@@ -259,6 +259,8 @@ pub fn run() {
             crate::integrations::integration_delete_secret,
             crate::integrations::bluebubbles_ping,
             crate::integrations::bluebubbles_recent_chats,
+            crate::integrations::bluebubbles_stream_start,
+            crate::integrations::bluebubbles_stream_stop,
             crate::integrations::signalrgb_status,
             crate::integrations::signalrgb_set_enabled,
             crate::integrations::signalrgb_set_brightness,

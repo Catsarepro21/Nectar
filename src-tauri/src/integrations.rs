@@ -429,3 +429,240 @@ pub fn signalrgb_apply_effect(base_url: Option<String>, effect_id: String) -> Re
     }
     Ok(())
 }
+
+// ── BlueBubbles Real-Time Socket.IO Notification Stream (Engine.IO v4 / Socket.IO v4) ──
+// Never sends read receipts (/api/v1/chat/*/read is intentionally never called).
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct BlueBubblesNotification {
+    pub guid: String,
+    pub chat_guid: String,
+    pub sender: String,
+    pub text: String,
+    pub date_ms: i64,
+}
+
+/// Parses a Socket.IO v4 event packet (`42["new-message",{...}]`).
+/// Returns `None` for non-matching packets or messages sent by the local user (`isFromMe == true`).
+pub fn parse_socketio_new_message(packet: &str) -> Option<BlueBubblesNotification> {
+    let payload = packet.strip_prefix("42")?;
+    let arr: serde_json::Value = serde_json::from_str(payload).ok()?;
+    let items = arr.as_array()?;
+    if items.first()?.as_str()? != "new-message" {
+        return None;
+    }
+    let msg = items.get(1)?;
+    if msg.get("isFromMe").and_then(|v| v.as_bool()).unwrap_or(false) {
+        return None;
+    }
+    let guid = msg.get("guid").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    if guid.is_empty() {
+        return None;
+    }
+    let chat_guid = msg
+        .get("chats")
+        .and_then(|c| c.as_array())
+        .and_then(|a| a.first())
+        .and_then(|c| c.get("guid"))
+        .and_then(|v| v.as_str())
+        .or_else(|| msg.get("chatGuid").and_then(|v| v.as_str()))
+        .unwrap_or("")
+        .to_string();
+    let sender = msg
+        .get("handle")
+        .and_then(|h| h.get("address"))
+        .and_then(|v| v.as_str())
+        .or_else(|| {
+            msg.get("chats")
+                .and_then(|c| c.as_array())
+                .and_then(|a| a.first())
+                .and_then(|c| c.get("displayName"))
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+        })
+        .unwrap_or("BlueBubbles")
+        .to_string();
+    let text = msg
+        .get("text")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let date_ms = msg.get("dateCreated").and_then(|v| v.as_i64()).unwrap_or(0);
+    Some(BlueBubblesNotification {
+        guid,
+        chat_guid,
+        sender,
+        text: if text.is_empty() { "New attachment".to_string() } else { text },
+        date_ms,
+    })
+}
+
+pub fn next_backoff_secs(current: u64) -> u64 {
+    (current.max(1).saturating_mul(2)).min(60)
+}
+
+struct BbStreamHandle {
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    thread: std::thread::JoinHandle<()>,
+}
+
+static BB_STREAM: std::sync::Mutex<Option<BbStreamHandle>> = std::sync::Mutex::new(None);
+
+fn sleep_interruptible(stop: &std::sync::atomic::AtomicBool, secs: u64) {
+    let steps = secs.saturating_mul(4);
+    for _ in 0..steps {
+        if stop.load(std::sync::atomic::Ordering::SeqCst) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
+#[tauri::command]
+pub fn bluebubbles_stream_stop() -> Result<(), String> {
+    let mut slot = BB_STREAM.lock().map_err(|_| "Stream lock poisoned".to_string())?;
+    if let Some(handle) = slot.take() {
+        handle.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        // Thread exits promptly once current poll or backoff slice finishes.
+        let _ = handle.thread;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn bluebubbles_stream_start(app: tauri::AppHandle, server_url: String) -> Result<bool, String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use tauri::Emitter;
+
+    let base = normalize_http_base(&server_url)?;
+    let pw = read_bluebubbles_password(&base)?;
+    let encoded_pw = percent_encode_component(&pw);
+
+    let mut slot = BB_STREAM.lock().map_err(|_| "Stream lock poisoned".to_string())?;
+    if let Some(prev) = slot.take() {
+        prev.stop.store(true, Ordering::SeqCst);
+    }
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_flag = Arc::clone(&stop);
+
+    let thread = std::thread::Builder::new()
+        .name("nectar-bb-socketio".to_string())
+        .spawn(move || {
+            let mut backoff_secs: u64 = 2;
+            let poll_client = match http_client(45) {
+                Ok(c) => c,
+                Err(_) => return,
+            };
+
+            while !stop_flag.load(Ordering::SeqCst) {
+                let handshake_url = format!("{base}/socket.io/?EIO=4&transport=polling&guid={encoded_pw}");
+                let sid = match poll_client.get(&handshake_url).send().and_then(|r| r.text()) {
+                    Ok(body) => body
+                        .strip_prefix('0')
+                        .and_then(|j| serde_json::from_str::<serde_json::Value>(j).ok())
+                        .and_then(|v| v.get("sid").and_then(|s| s.as_str()).map(|s| s.to_string())),
+                    Err(_) => None,
+                };
+
+                let Some(sid) = sid else {
+                    let _ = app.emit("bluebubbles-stream-status", "reconnecting");
+                    sleep_interruptible(&stop_flag, backoff_secs);
+                    backoff_secs = next_backoff_secs(backoff_secs);
+                    continue;
+                };
+
+                // Connect default Socket.IO namespace ("40")
+                let post_url = format!(
+                    "{base}/socket.io/?EIO=4&transport=polling&sid={}&guid={encoded_pw}",
+                    percent_encode_component(&sid)
+                );
+                if poll_client
+                    .post(&post_url)
+                    .header("Content-Type", "text/plain;charset=UTF-8")
+                    .body("40")
+                    .send()
+                    .is_err()
+                {
+                    sleep_interruptible(&stop_flag, backoff_secs);
+                    backoff_secs = next_backoff_secs(backoff_secs);
+                    continue;
+                }
+
+                backoff_secs = 2;
+                let _ = app.emit("bluebubbles-stream-status", "connected");
+
+                while !stop_flag.load(Ordering::SeqCst) {
+                    let resp = match poll_client.get(&post_url).send() {
+                        Ok(r) if r.status().is_success() => r,
+                        _ => break,
+                    };
+                    let body = match resp.text() {
+                        Ok(t) => t,
+                        Err(_) => break,
+                    };
+                    let mut should_reconnect = false;
+                    for packet in body.split('\x1e') {
+                        if packet == "2" {
+                            // Engine.IO ping -> respond with pong ("3")
+                            let _ = poll_client
+                                .post(&post_url)
+                                .header("Content-Type", "text/plain;charset=UTF-8")
+                                .body("3")
+                                .send();
+                        } else if packet == "1" || packet.starts_with("41") {
+                            should_reconnect = true;
+                            break;
+                        } else if let Some(notif) = parse_socketio_new_message(packet) {
+                            let _ = app.emit("bluebubbles-new-message", notif);
+                        }
+                    }
+                    if should_reconnect {
+                        break;
+                    }
+                }
+
+                if !stop_flag.load(Ordering::SeqCst) {
+                    let _ = app.emit("bluebubbles-stream-status", "reconnecting");
+                    sleep_interruptible(&stop_flag, backoff_secs);
+                    backoff_secs = next_backoff_secs(backoff_secs);
+                }
+            }
+            let _ = app.emit("bluebubbles-stream-status", "disconnected");
+        })
+        .map_err(|e| e.to_string())?;
+
+    *slot = Some(BbStreamHandle { stop, thread });
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_incoming_socketio_new_message() {
+        let pkt = r#"42["new-message",{"guid":"msg-1","text":"Hey there!","isFromMe":false,"dateCreated":1700000000000,"handle":{"address":"+15551234567"},"chats":[{"guid":"iMessage;-;+15551234567","displayName":"Alex"}]}]"#;
+        let parsed = parse_socketio_new_message(pkt).expect("should parse");
+        assert_eq!(parsed.guid, "msg-1");
+        assert_eq!(parsed.chat_guid, "iMessage;-;+15551234567");
+        assert_eq!(parsed.sender, "+15551234567");
+        assert_eq!(parsed.text, "Hey there!");
+    }
+
+    #[test]
+    fn ignores_outgoing_from_me_messages() {
+        let pkt = r#"42["new-message",{"guid":"msg-2","text":"Sent by me","isFromMe":true}]"#;
+        assert!(parse_socketio_new_message(pkt).is_none());
+    }
+
+    #[test]
+    fn backoff_doubles_and_caps_at_60s() {
+        assert_eq!(next_backoff_secs(2), 4);
+        assert_eq!(next_backoff_secs(16), 32);
+        assert_eq!(next_backoff_secs(40), 60);
+        assert_eq!(next_backoff_secs(60), 60);
+    }
+}

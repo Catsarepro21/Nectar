@@ -247,6 +247,8 @@ fn main() {
             integrations::integration_delete_secret,
             integrations::bluebubbles_ping,
             integrations::bluebubbles_recent_chats,
+            integrations::bluebubbles_stream_start,
+            integrations::bluebubbles_stream_stop,
             integrations::signalrgb_status,
             integrations::signalrgb_set_enabled,
             integrations::signalrgb_set_brightness,
