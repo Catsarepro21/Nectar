@@ -10,6 +10,7 @@ mod local_calendar;
 mod ics;
 mod i18n;
 mod integrations;
+#[allow(dead_code)] mod adaptive_model;
 mod clipboard_listener;
 
 // Windows only
