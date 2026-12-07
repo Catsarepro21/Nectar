@@ -2,7 +2,7 @@ name: Windows development build
 
 on:
   push:
-    branches: [dev, next, portable-safety, integration, integration-review]
+    branches: [dev, next, portable-safety, integration, integration-review, reliability]
   workflow_dispatch:
 
 permissions:
