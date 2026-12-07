@@ -184,6 +184,25 @@ pub static VOLUME_MIXER_RECT: Mutex<Option<(f64, f64, f64, f64)>> = Mutex::new(N
 pub static PROCESS_NAME_CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
 
 pub static THUMBNAIL_CACHE: OnceLock<Mutex<HashMap<isize, (String, i64)>>> = OnceLock::new();
+
+/// Limit retained thumbnail payloads, including previews of still-open windows.
+pub fn cache_thumbnail(hwnd: isize, image: String, timestamp: i64) {
+    const MAX_ENTRIES: usize = 32;
+    const MAX_BYTES: usize = 16 * 1024 * 1024;
+    if image.len() > MAX_BYTES { return; }
+    let Some(cache) = THUMBNAIL_CACHE.get() else { return; };
+    let Ok(mut guard) = cache.lock() else { return; };
+    guard.insert(hwnd, (image, timestamp));
+    let mut bytes: usize = guard.values().map(|(image, _)| image.len()).sum();
+    while guard.len() > MAX_ENTRIES || bytes > MAX_BYTES {
+        let oldest = guard.iter().min_by_key(|(_, (_, time))| *time).map(|(&key, _)| key);
+        let Some(key) = oldest else { break; };
+        if let Some((removed, _)) = guard.remove(&key) {
+            bytes = bytes.saturating_sub(removed.len());
+        }
+    }
+}
+
 pub static FOCUS_TIMESTAMPS: OnceLock<Mutex<HashMap<isize, i64>>> = OnceLock::new();
 pub static SETTINGS_CACHE: OnceLock<Mutex<HashMap<String, serde_json::Value>>> = OnceLock::new();
 
