@@ -2691,6 +2691,7 @@ fn registered_uninstaller() -> Option<std::path::PathBuf> {
 
 #[tauri::command]
 pub async fn uninstall_nectar(handle: AppHandle) -> Result<(), String> {
+    if crate::startup::PORTABLE_DEV { return Err("Portable development builds do not have an uninstaller. Quit the application before deleting it.".into()); }
     crate::uninstall_registry::heal_uninstall_registration();
 
     let mut uninstaller = std::env::current_exe()
