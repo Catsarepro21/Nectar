@@ -2013,3 +2013,282 @@ input:checked + .slider:before {
 .platform-linux.light-mode {
   --window-bg: rgb(240, 240, 244);
 }
+
+/* ── Live interactive appearance preview ── */
+.appearance-preview {
+  margin: 4px 14px 14px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--nectar-border, rgba(255, 255, 255, 0.12));
+  background:
+    radial-gradient(85% 95% at 22% 20%, rgba(124, 58, 237, 0.55), transparent 65%),
+    radial-gradient(80% 90% at 82% 85%, rgba(56, 189, 248, 0.42), transparent 65%),
+    linear-gradient(135deg, #0d0b1a 0%, #191233 52%, #0e172a 100%);
+  transition: background 0.25s ease;
+}
+
+.appearance-preview.ap-wall-light {
+  background:
+    radial-gradient(85% 95% at 20% 25%, rgba(196, 181, 253, 0.85), transparent 65%),
+    radial-gradient(80% 90% at 82% 80%, rgba(125, 211, 252, 0.8), transparent 65%),
+    linear-gradient(135deg, #f3e8ff 0%, #e0f2fe 55%, #fce7f3 100%);
+}
+
+.ap-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px 0;
+}
+
+.ap-badge {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.78);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.ap-wall-light .ap-badge {
+  color: rgba(24, 24, 34, 0.78);
+  text-shadow: none;
+}
+
+.ap-controls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ap-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(15, 15, 24, 0.45);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 500;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ap-chip:hover {
+  background: rgba(15, 15, 24, 0.68);
+}
+
+.ap-chip:active {
+  transform: scale(0.95);
+}
+
+.ap-chip.active {
+  border-color: var(--ap-accent);
+  background: color-mix(in srgb, var(--ap-accent) 32%, rgba(15, 15, 24, 0.6));
+}
+
+.ap-chip-icon {
+  width: 24px;
+  padding: 0;
+}
+
+.ap-stage {
+  position: relative;
+  height: 118px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px 10px;
+}
+
+.ap-notch {
+  margin-top: 6px;
+  min-width: 128px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: var(--ap-bg);
+  color: var(--ap-fg);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: width 0.24s cubic-bezier(0.22, 1, 0.36, 1), height 0.24s cubic-bezier(0.22, 1, 0.36, 1), border-radius 0.24s ease, transform 0.16s ease;
+}
+
+.ap-notch--expanded {
+  width: 224px;
+  height: 54px;
+  border-radius: 18px;
+  padding: 0 12px;
+}
+
+.ap-style-frosted .ap-notch,
+.ap-style-frosted .ap-dock {
+  backdrop-filter: blur(12px) saturate(1.25);
+  border-color: color-mix(in srgb, var(--ap-accent) 18%, rgba(255, 255, 255, 0.28));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26);
+}
+
+.ap-style-liquid .ap-notch,
+.ap-style-liquid .ap-dock {
+  backdrop-filter: blur(10px) saturate(1.35);
+  border-color: color-mix(in srgb, var(--ap-accent) 32%, rgba(255, 255, 255, 0.36));
+  background-image:
+    linear-gradient(0deg, rgba(255, 255, 255, 0.18), color-mix(in srgb, var(--ap-accent) 12%, transparent) 12px, transparent 26px),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.1), transparent 45%);
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--ap-accent) 26%, rgba(255, 255, 255, 0.28)), 0 6px 18px rgba(0, 0, 0, 0.22);
+}
+
+.ap-style-material .ap-notch,
+.ap-style-material .ap-dock {
+  border-color: color-mix(in srgb, var(--ap-accent) 36%, transparent);
+}
+
+.ap-notch-compact-inner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ap-pill-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ap-accent);
+}
+
+.ap-pill-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ap-muted);
+}
+
+.ap-notch-expanded-inner {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.ap-art {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, var(--ap-accent), color-mix(in srgb, var(--ap-accent) 45%, #1e1b4b));
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ap-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  flex: 1;
+}
+
+.ap-track {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.ap-artist {
+  font-size: 9.5px;
+  color: var(--ap-muted);
+}
+
+.ap-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ap-action-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ap-dock {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border-radius: 13px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: var(--ap-bg);
+}
+
+.ap-dock-icon {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.18);
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ap-dock-icon:hover {
+  transform: translateY(-2px) scale(1.1);
+}
+
+.ap-dock-icon--accent {
+  background: var(--ap-accent);
+}
+
+.ap-dock-icon--active::after {
+  content: "";
+  position: absolute;
+  bottom: -4px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  transform: translateX(-50%);
+  background: var(--ap-accent);
+}
+
+.ap-dock-sep {
+  width: 1px;
+  height: 14px;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.ap-dock-folder {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 2px;
+  padding: 3px;
+}
+
+.ap-dock-folder i {
+  display: block;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.65);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ap-notch,
+  .ap-dock-icon,
+  .ap-chip {
+    transition: none !important;
+  }
+}
