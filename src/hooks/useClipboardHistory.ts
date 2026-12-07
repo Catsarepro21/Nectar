@@ -1,6 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 
 export interface ClipboardEntry {
   id: string;
@@ -49,7 +47,7 @@ export function detectSensitiveText(raw: string): SensitiveReason | null {
   }
 
   if (
-    /\b(Bearer\s+[A-Za-z0-9._\-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9\-_]{16,}|sk_(?:live|test)_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z\-_]{30,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9\-]{10,})\b/.test(
+    /\b(Bearer\s+[A-Za-z0-9._\-]{16,}|ak_[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9\-_]{16,}|sk_(?:live|test)_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z\-_]{30,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9\-]{10,})\b/.test(
       text
     )
   ) {
@@ -91,6 +89,7 @@ function loadStoredItems(): ClipboardEntry[] {
           typeof x.pinned === "boolean" &&
           typeof x.createdAt === "number"
       )
+      .filter((x) => x.text.length <= MAX_TEXT_LENGTH && detectSensitiveText(x.text) === null)
       .slice(0, MAX_ENTRIES);
   } catch {
     return [];
@@ -107,7 +106,6 @@ interface UseClipboardHistoryOptions {
 export function useClipboardHistory({
   enabled,
   persist,
-  filterSensitive,
   isOpen,
 }: UseClipboardHistoryOptions) {
   const [items, setItems] = useState<ClipboardEntry[]>(() =>
@@ -141,11 +139,12 @@ export function useClipboardHistory({
       if (!enabled) return false;
       const trimmed = rawText.trim();
       if (!trimmed) return false;
-      if (filterSensitive && detectSensitiveText(trimmed) !== null) {
+      if (detectSensitiveText(trimmed) !== null) {
         setSkippedSensitiveCount((c) => c + 1);
         return false;
       }
-      const bounded = trimmed.slice(0, MAX_TEXT_LENGTH);
+      if (trimmed.length > MAX_TEXT_LENGTH) return false;
+      const bounded = trimmed;
       setItems((prev) => {
         const existing = prev.find((e) => e.text === bounded);
         const pinned = existing?.pinned ?? false;
@@ -163,7 +162,7 @@ export function useClipboardHistory({
       });
       return true;
     },
-    [enabled, filterSensitive]
+    [enabled]
   );
 
   // On-demand capture: reads system clipboard only when panel opens or user triggers capture.
@@ -175,23 +174,6 @@ export function useClipboardHistory({
     } catch {
       // Clipboard read can be denied when window is unfocused; ignore silently.
     }
-  }, [enabled, addText]);
-
-  // Event-driven OS clipboard listener (Windows WM_CLIPBOARDUPDATE) — zero polling.
-  useEffect(() => {
-    invoke<boolean>("set_clipboard_listener_enabled", { enabled }).catch(() => {});
-    if (!enabled) return;
-    let active = true;
-    const unlistenPromise = listen<string>("clipboard-updated", (event) => {
-      if (active && typeof event.payload === "string") {
-        addText(event.payload);
-      }
-    });
-    return () => {
-      active = false;
-      void unlistenPromise.then((unlisten) => unlisten());
-      invoke<boolean>("set_clipboard_listener_enabled", { enabled: false }).catch(() => {});
-    };
   }, [enabled, addText]);
 
   // Fallback on-demand capture when the panel opens (useful on platforms without native listener).
