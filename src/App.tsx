@@ -24,7 +24,11 @@ import { t as translate, useT } from "./i18n";
 import { NotchShelf, useShelf } from "./components/NotchShelf";
 import { NotchClipboard } from "./components/NotchClipboard";
 import { NotchSearch } from "./components/NotchSearch";
-import { NotchIntegrations } from "./components/NotchIntegrations";
+import {
+  NotchIntegrations,
+  type BlueBubblesNotification,
+  type NativeNotificationItem,
+} from "./components/NotchIntegrations";
 import { useClipboardHistory } from "./hooks/useClipboardHistory";
 import { parseCcLayout, parsePanelOrder, resolveCcLayout, type CcKind } from "./panelOrder";
 import { NotchProgressBorder } from "./components/NotchProgressBorder";
@@ -752,6 +756,10 @@ function App() {
   const [intSignalRgbUrl, setIntSignalRgbUrl] = useState(() => localStorage.getItem("nectar-int-signalrgb-url") || "http://127.0.0.1:16038");
   const [intSearch, setIntSearch] = useState(() => localStorage.getItem("nectar-int-search-enabled") === "true");
   const [adaptiveGaming, setAdaptiveGaming] = useState(() => localStorage.getItem("nectar-adaptive-gaming-enabled") !== "false");
+  const [intWinNotif, setIntWinNotif] = useState(() => localStorage.getItem("nectar-int-win-notif-enabled") === "true");
+  const [bbStreamStatus, setBbStreamStatus] = useState("disconnected");
+  const [bbLiveMessages, setBbLiveMessages] = useState<BlueBubblesNotification[]>([]);
+  const [winNotifications, setWinNotifications] = useState<NativeNotificationItem[]>([]);
   const [panelStatus, setPanelStatus] = useState(() => localStorage.getItem("nectar-panel-status-enabled") !== "false");
   const [panelOrder, setPanelOrder] = useState(() => parsePanelOrder(localStorage.getItem("nectar-panel-order")));
   const [ccLayout, setCcLayout] = useState(() => parseCcLayout(localStorage.getItem("nectar-cc-layout")));
@@ -1015,6 +1023,7 @@ function App() {
       "nectar-int-signalrgb-url": (v) => setIntSignalRgbUrl(String(v ?? "http://127.0.0.1:16038")),
       "nectar-int-search-enabled": (v) => setIntSearch(v === true || v === "true"),
       "nectar-adaptive-gaming-enabled": (v) => setAdaptiveGaming(v !== false && v !== "false"),
+      "nectar-int-win-notif-enabled": (v) => setIntWinNotif(v === true || v === "true"),
       "nectar-panel-status-enabled": (v) => setPanelStatus(v !== false && v !== "false"),
       "nectar-panel-order": (v) => setPanelOrder(parsePanelOrder(v === null ? null : String(v))),
       "nectar-cc-layout": (v) => setCcLayout(parseCcLayout(v === null ? null : String(v))),
@@ -1239,7 +1248,7 @@ function App() {
         ? ['command-center', 'music', 'status', 'calendar', 'shelf', 'clipboard', 'search', 'integrations']
         : ['command-center', 'status', 'music', 'calendar', 'shelf', 'clipboard', 'search', 'integrations'];
     const noStatusWidgets = !panelStatus || statusWidgets.left.length + statusWidgets.right.length === 0;
-    const anyIntegration = intBlueBubbles || intSignalRgb;
+    const anyIntegration = intBlueBubbles || intSignalRgb || intWinNotif;
     return modes.filter(m => {
       if (m === 'status' && noStatusWidgets && nectarMode !== 'status') return false;
       if (m === 'music' && (!settingsMusicModeEnabled || !mediaInfo.has_media)) return false;
@@ -1601,6 +1610,47 @@ function App() {
     document.documentElement.classList.toggle("gaming-mode", gamingPaused);
     return () => document.documentElement.classList.remove("gaming-mode");
   }, [gamingPaused]);
+
+  // Real-time BlueBubbles Socket.IO stream (opt-in, paused during fullscreen gaming, zero auto-read).
+  useEffect(() => {
+    if (!isNotchWindow || !intBlueBubbles || !intBlueBubblesUrl.trim() || gamingPaused) {
+      invoke("bluebubbles_stream_stop").catch(() => {});
+      setBbStreamStatus("disconnected");
+      return;
+    }
+    let active = true;
+    invoke("bluebubbles_stream_start", { serverUrl: intBlueBubblesUrl }).catch(() => {});
+    const unlistenMsg = listen<BlueBubblesNotification>("bluebubbles-new-message", (ev) => {
+      if (!active || !ev.payload?.guid) return;
+      setBbLiveMessages((prev) => [ev.payload, ...prev.filter((m) => m.guid !== ev.payload.guid)].slice(0, 8));
+    });
+    const unlistenSt = listen<string>("bluebubbles-stream-status", (ev) => {
+      if (active && typeof ev.payload === "string") setBbStreamStatus(ev.payload);
+    });
+    return () => {
+      active = false;
+      void unlistenMsg.then((u) => u());
+      void unlistenSt.then((u) => u());
+      invoke("bluebubbles_stream_stop").catch(() => {});
+    };
+  }, [isNotchWindow, intBlueBubbles, intBlueBubblesUrl, gamingPaused]);
+
+  // Opt-in native Windows notification listener (event-driven, paused in fullscreen gaming).
+  useEffect(() => {
+    const shouldRun = isNotchWindow && intWinNotif && !gamingPaused;
+    invoke("set_native_notifications_enabled", { enabled: shouldRun }).catch(() => {});
+    if (!shouldRun) return;
+    let active = true;
+    const unlisten = listen<NativeNotificationItem>("native-notification", (ev) => {
+      if (!active || !ev.payload?.id) return;
+      setWinNotifications((prev) => [ev.payload, ...prev.filter((n) => n.id !== ev.payload.id)].slice(0, 8));
+    });
+    return () => {
+      active = false;
+      void unlisten.then((u) => u());
+      invoke("set_native_notifications_enabled", { enabled: false }).catch(() => {});
+    };
+  }, [isNotchWindow, intWinNotif, gamingPaused]);
 
   // Keyboard shortcut (Ctrl+K or /) to open the Google Search panel when Notch is active.
   useEffect(() => {
@@ -2175,7 +2225,10 @@ function App() {
     if (nectarMode === 'shelf') return shelf.items.length === 0 ? 96 : 176;
     if (nectarMode === 'clipboard') return clipboard.items.length === 0 ? 112 : 204;
     if (nectarMode === 'search') return 112;
-    if (nectarMode === 'integrations') return intBlueBubbles && intSignalRgb ? 236 : 168;
+    if (nectarMode === 'integrations') {
+      const count = Number(intBlueBubbles) + Number(intSignalRgb) + Number(intWinNotif);
+      return count >= 2 ? 252 : 176;
+    }
     if (nectarMode === 'calendar') return settingsCalendarEnabled ? (caldav.connected ? 350 : 310) : 262;
     if (nectarMode === 'command-center') {
       if (!isHovered) return 36;
@@ -3028,7 +3081,7 @@ function App() {
               </AnimatePresence>
 
               <AnimatePresence>
-                {nectarMode === 'integrations' && (intBlueBubbles || intSignalRgb) && (
+                {nectarMode === 'integrations' && (intBlueBubbles || intSignalRgb || intWinNotif) && (
                   <motion.div
                     key="integrations"
                     initial={{ opacity: 0, y: 6, scale: 0.985 }}
@@ -3039,8 +3092,13 @@ function App() {
                     <NotchIntegrations
                       bbEnabled={intBlueBubbles}
                       bbUrl={intBlueBubblesUrl}
+                      bbStreamStatus={bbStreamStatus}
+                      bbLiveMessages={bbLiveMessages}
                       srgbEnabled={intSignalRgb}
                       srgbUrl={intSignalRgbUrl}
+                      winNotifEnabled={intWinNotif}
+                      winNotifications={winNotifications}
+                      onDismissWinNotif={(id) => setWinNotifications((prev) => prev.filter((n) => n.id !== id))}
                       paused={gamingPaused}
                     />
                   </motion.div>

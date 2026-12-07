@@ -13,7 +13,7 @@ import { PlayIcon, PauseIcon, SkipBackIcon, SkipForwardIcon } from './icons';
 import { setVisibleInterval } from "./hooks/visibleInterval";
 import { appAttention } from "./attention";
 import { DOCK_SPRING, DOCK_ICON_SPRING as ICON_SPRING, PANEL_SPRING, PANEL_EXIT } from "./motion";
-import { parseDockFolders, saveDockFolders, type DockFolder } from "./dockFolders";
+import { createFolderFromApps, parseDockFolders, renameDockFolder, saveDockFolders, type DockFolder } from "./dockFolders";
 
 interface AppInfo {
   name: string;
@@ -576,6 +576,11 @@ const Dock = memo(function Dock() {
   const [openFolderId, setOpenFolderId] = useState<string | null>(null);
   const [draggingAppPath, setDraggingAppPath] = useState<string | null>(null);
   const [dropTargetFolderId, setDropTargetFolderId] = useState<string | null>(null);
+  const [dropTargetAppPath, setDropTargetAppPath] = useState<string | null>(null);
+  const dockFoldersRef = useRef<DockFolder[]>(dockFolders);
+  useEffect(() => {
+    dockFoldersRef.current = dockFolders;
+  }, [dockFolders]);
   const [adaptiveGaming, setAdaptiveGaming] = useState(() => localStorage.getItem("nectar-adaptive-gaming-enabled") !== "false");
   const [menuItems, setMenuItems] = useState<string[]>(() => parseMenuItems(localStorage.getItem("nectar-dock-menu-items")));
   const [dockIconOnly, setDockIconOnly] = useState(() => localStorage.getItem("nectar-dock-icon-only") === "true");
@@ -1311,7 +1316,7 @@ const Dock = memo(function Dock() {
 
   const addAppToFolder = (folderId: string, appPath: string) => {
     if (!appPath || appPath === "start") return;
-    const next = dockFolders.map((f) => {
+    const next = dockFoldersRef.current.map((f) => {
       if (f.id === folderId) {
         return f.appPaths.includes(appPath) ? f : { ...f, appPaths: [...f.appPaths, appPath] };
       }
@@ -1319,6 +1324,14 @@ const Dock = memo(function Dock() {
     });
     setDockFolders(next);
     saveDockFolders(next);
+  };
+
+  const groupPinnedAppsIntoFolder = (targetPath: string, draggedPath: string) => {
+    const res = createFolderFromApps(dockFoldersRef.current, targetPath, draggedPath);
+    if (!res) return;
+    setDockFolders(res.folders);
+    saveDockFolders(res.folders);
+    setOpenFolderId(res.created.id);
   };
 
   const removeAppFromFolder = (folderId: string, appPath: string) => {
@@ -1334,27 +1347,48 @@ const Dock = memo(function Dock() {
     }
   };
 
-  // Hit-test pointer against folder tiles while dragging a pinned app on the Dock.
+  // Hit-test pointer against folder tiles AND other pinned app tiles while dragging a pinned app.
+  // Uses dockFoldersRef so pointer listeners attach once per drag (zero duplicate listeners).
   useEffect(() => {
     if (!draggingAppPath) {
       setDropTargetFolderId(null);
+      setDropTargetAppPath(null);
       return;
     }
-    const findFolderAt = (x: number, y: number): string | null => {
-      const nodes = document.querySelectorAll<HTMLElement>("[data-folder-id]");
-      for (const el of nodes) {
+    const findTargetAt = (x: number, y: number): { folderId: string | null; appPath: string | null } => {
+      const folderNodes = document.querySelectorAll<HTMLElement>("[data-folder-id]");
+      for (const el of folderNodes) {
         const r = el.getBoundingClientRect();
         if (x >= r.left - 4 && x <= r.right + 4 && y >= r.top - 4 && y <= r.bottom + 4) {
-          return el.dataset.folderId ?? null;
+          return { folderId: el.dataset.folderId ?? null, appPath: null };
         }
       }
-      return null;
+      const appNodes = document.querySelectorAll<HTMLElement>("[data-pinned-path]");
+      for (const el of appNodes) {
+        const path = el.dataset.pinnedPath;
+        if (!path || path === "start" || path === draggingAppPath) continue;
+        const r = el.getBoundingClientRect();
+        const padX = r.width * 0.18;
+        if (x >= r.left + padX && x <= r.right - padX && y >= r.top && y <= r.bottom) {
+          return { folderId: null, appPath: path };
+        }
+      }
+      return { folderId: null, appPath: null };
     };
-    const onMove = (e: PointerEvent) => setDropTargetFolderId(findFolderAt(e.clientX, e.clientY));
+    const onMove = (e: PointerEvent) => {
+      const hit = findTargetAt(e.clientX, e.clientY);
+      setDropTargetFolderId(hit.folderId);
+      setDropTargetAppPath(hit.appPath);
+    };
     const onUp = (e: PointerEvent) => {
-      const target = findFolderAt(e.clientX, e.clientY);
-      if (target) addAppToFolder(target, draggingAppPath);
+      const hit = findTargetAt(e.clientX, e.clientY);
+      if (hit.folderId) {
+        addAppToFolder(hit.folderId, draggingAppPath);
+      } else if (hit.appPath) {
+        groupPinnedAppsIntoFolder(hit.appPath, draggingAppPath);
+      }
       setDropTargetFolderId(null);
+      setDropTargetAppPath(null);
       setDraggingAppPath(null);
     };
     window.addEventListener("pointermove", onMove);
@@ -1363,7 +1397,7 @@ const Dock = memo(function Dock() {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
     };
-  }, [draggingAppPath, dockFolders]);
+  }, [draggingAppPath]);
 
   useEffect(() => {
     if (!openFolderId) return;
@@ -1913,8 +1947,9 @@ const Dock = memo(function Dock() {
                     }}
                   >
                     <motion.div
-                      className="dock-icon-wrapper"
+                      className={`dock-icon-wrapper${dropTargetAppPath === app.path ? " folder-drop-target" : ""}`}
                       data-app-key={itemKey(app)}
+                      data-pinned-path={app.path}
                       initial={ITEM_INITIAL}
                       animate={ITEM_ANIMATE}
                       exit={ITEM_EXIT}
@@ -2345,7 +2380,17 @@ const Dock = memo(function Dock() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="dock-folder-popup-head">
-              <span className="dock-folder-popup-title">{activeFolder.name}</span>
+              <input
+                type="text"
+                className="dock-folder-popup-title-input"
+                value={activeFolder.name}
+                onChange={(e) => {
+                  const next = renameDockFolder(dockFoldersRef.current, activeFolder.id, e.target.value);
+                  setDockFolders(next);
+                  saveDockFolders(next);
+                }}
+                aria-label={activeFolder.name}
+              />
               <span className="dock-folder-popup-count">{activeFolder.apps.length}</span>
             </div>
             <div className="dock-folder-popup-grid">

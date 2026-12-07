@@ -12,6 +12,7 @@ mod i18n;
 mod integrations;
 #[allow(dead_code)] mod adaptive_model;
 mod clipboard_listener;
+mod notifications;
 
 // Windows only
 #[cfg(windows)] mod startup;

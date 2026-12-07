@@ -259,6 +259,8 @@ pub fn run() {
             crate::integrations::integration_delete_secret,
             crate::integrations::bluebubbles_ping,
             crate::integrations::bluebubbles_recent_chats,
+            crate::integrations::bluebubbles_stream_start,
+            crate::integrations::bluebubbles_stream_stop,
             crate::integrations::signalrgb_status,
             crate::integrations::signalrgb_set_enabled,
             crate::integrations::signalrgb_set_brightness,
@@ -266,6 +268,8 @@ pub fn run() {
             crate::integrations::signalrgb_list_effects,
             crate::integrations::signalrgb_apply_effect,
             crate::clipboard_listener::set_clipboard_listener_enabled,
+            crate::notifications::set_native_notifications_enabled,
+            crate::notifications::activate_notification_source,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();

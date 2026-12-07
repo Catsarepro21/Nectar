@@ -10,8 +10,33 @@ import {
   SkipForward,
   Shuffle,
   Power,
+  Bell,
+  X,
 } from "lucide-react";
+import {
+  buildSignalRgbEffectUrl,
+  buildSignalRgbViewUrl,
+  parseSignalRgbFavorites,
+  SIGNALRGB_FAVORITES_KEY,
+  SIGNALRGB_VIEWS,
+} from "../integrations/signalrgbUrls";
 import { useT } from "../i18n";
+
+export interface BlueBubblesNotification {
+  guid: string;
+  chat_guid: string;
+  sender: string;
+  text: string;
+  date_ms: number;
+}
+
+export interface NativeNotificationItem {
+  id: string;
+  app_name: string;
+  title: string;
+  hwnd: number;
+  timestamp_ms: number;
+}
 
 interface BlueBubblesChat {
   guid: string;
@@ -33,16 +58,26 @@ interface SignalRgbStatus {
 interface NotchIntegrationsProps {
   bbEnabled: boolean;
   bbUrl: string;
+  bbStreamStatus: string;
+  bbLiveMessages: BlueBubblesNotification[];
   srgbEnabled: boolean;
   srgbUrl: string;
+  winNotifEnabled: boolean;
+  winNotifications: NativeNotificationItem[];
+  onDismissWinNotif: (id: string) => void;
   paused: boolean;
 }
 
 export function NotchIntegrations({
   bbEnabled,
   bbUrl,
+  bbStreamStatus,
+  bbLiveMessages,
   srgbEnabled,
   srgbUrl,
+  winNotifEnabled,
+  winNotifications,
+  onDismissWinNotif,
   paused,
 }: NotchIntegrationsProps) {
   const t = useT();
@@ -50,6 +85,7 @@ export function NotchIntegrations({
   const [bbError, setBbError] = useState<string | null>(null);
   const [srgbStatus, setSrgbStatus] = useState<SignalRgbStatus | null>(null);
   const [loading, setLoading] = useState(false);
+  const favorites = parseSignalRgbFavorites(localStorage.getItem(SIGNALRGB_FAVORITES_KEY));
 
   const refresh = useCallback(async () => {
     if (paused) return;
@@ -80,16 +116,28 @@ export function NotchIntegrations({
     }
   }, [bbEnabled, bbUrl, srgbEnabled, srgbUrl, paused]);
 
-  // Fetch on-demand when the panel mounts/opens (zero continuous background polling).
+  // On-demand fetch when panel opens (zero continuous REST polling).
   useEffect(() => {
     void refresh();
   }, [refresh]);
 
-  const openChat = (chat: BlueBubblesChat) => {
+  const openChatGuid = (guid: string) => {
     const clean = bbUrl.trim().replace(/\/+$/, "");
     if (!clean) return;
-    const target = `${clean}/?chat=${encodeURIComponent(chat.guid)}`;
+    const target = guid ? `${clean}/?chat=${encodeURIComponent(guid)}` : clean;
     void openUrl(target).catch(() => {});
+  };
+
+  const activateWinNotif = async (notif: NativeNotificationItem) => {
+    try {
+      const focused = await invoke<boolean>("activate_notification_source", { hwnd: notif.hwnd });
+      if (!focused) {
+        await invoke("open_notification_center").catch(() => {});
+      }
+    } catch {
+      await invoke("open_notification_center").catch(() => {});
+    }
+    onDismissWinNotif(notif.id);
   };
 
   const runSrgbAction = async (action: "previous" | "next" | "shuffle") => {
@@ -105,6 +153,11 @@ export function NotchIntegrations({
       await invoke("signalrgb_set_enabled", { baseUrl: srgbUrl, enabled: next });
       setSrgbStatus((prev) => (prev ? { ...prev, enabled: next } : prev));
     } catch {}
+  };
+
+  const applyFavoriteEffect = (name: string) => {
+    const url = buildSignalRgbEffectUrl(name);
+    if (url) void openUrl(url).catch(() => {});
   };
 
   return (
@@ -123,36 +176,98 @@ export function NotchIntegrations({
         </button>
       </div>
 
+      {winNotifEnabled && (
+        <div className="ni-card">
+          <div className="ni-card-head">
+            <span className="ni-card-title">
+              <Bell size={12} />
+              {t("integrations.winNotif.title")}
+            </span>
+            <button
+              type="button"
+              className="clip-icon-btn"
+              onClick={() => void invoke("open_notification_center").catch(() => {})}
+              title={t("integrations.openApp")}
+            >
+              <ExternalLink size={11} />
+            </button>
+          </div>
+          {winNotifications.length === 0 ? (
+            <div className="ni-muted">{t("integrations.winNotif.empty")}</div>
+          ) : (
+            <div className="ni-chat-list">
+              {winNotifications.slice(0, 4).map((n) => (
+                <div key={n.id} className="ni-notif-item">
+                  <button
+                    type="button"
+                    className="ni-chat-row"
+                    onClick={() => void activateWinNotif(n)}
+                    title={n.title}
+                  >
+                    <span className="ni-chat-name">{n.app_name}</span>
+                    <span className="ni-chat-msg">{n.title}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="clip-icon-btn"
+                    onClick={() => onDismissWinNotif(n.id)}
+                    aria-label={t("clipboard.delete")}
+                  >
+                    <X size={10} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {bbEnabled && (
         <div className="ni-card">
           <div className="ni-card-head">
             <span className="ni-card-title">
               <MessageSquare size={12} />
               BlueBubbles
+              <span
+                className={`ni-dot ni-dot--${bbStreamStatus === "connected" ? "connected" : bbStreamStatus === "reconnecting" ? "pro_required" : "offline"}`}
+                title={`Socket.IO: ${bbStreamStatus}`}
+              />
             </span>
             {bbUrl.trim() && (
               <button
                 type="button"
                 className="clip-icon-btn"
-                onClick={() => void openUrl(bbUrl.trim()).catch(() => {})}
+                onClick={() => openChatGuid("")}
                 title={t("integrations.openApp")}
               >
                 <ExternalLink size={11} />
               </button>
             )}
           </div>
-          {bbError ? (
+          {bbError && bbLiveMessages.length === 0 ? (
             <div className="ni-muted">{bbError}</div>
-          ) : chats.length === 0 ? (
+          ) : bbLiveMessages.length === 0 && chats.length === 0 ? (
             <div className="ni-muted">{t("integrations.bluebubbles.empty")}</div>
           ) : (
             <div className="ni-chat-list">
+              {bbLiveMessages.slice(0, 3).map((m) => (
+                <button
+                  key={`live-${m.guid}`}
+                  type="button"
+                  className="ni-chat-row ni-chat-row--live"
+                  onClick={() => openChatGuid(m.chat_guid)}
+                  title={m.text}
+                >
+                  <span className="ni-chat-name">{m.sender}</span>
+                  <span className="ni-chat-msg">{m.text}</span>
+                </button>
+              ))}
               {chats.map((chat) => (
                 <button
                   key={chat.guid}
                   type="button"
                   className="ni-chat-row"
-                  onClick={() => openChat(chat)}
+                  onClick={() => openChatGuid(chat.guid)}
                   title={chat.last_message || chat.display_name}
                 >
                   <span className="ni-chat-name">{chat.display_name}</span>
@@ -175,15 +290,21 @@ export function NotchIntegrations({
               SignalRGB
               <span className={`ni-dot ni-dot--${srgbStatus?.state ?? "offline"}`} />
             </span>
-            <button
-              type="button"
-              className="clip-icon-btn"
-              onClick={() => void openUrl("signalrgb://view/dashboard").catch(() => {})}
-              title="signalrgb://view/dashboard"
-            >
-              <ExternalLink size={11} />
-            </button>
+            <div className="ni-srgb-controls">
+              {SIGNALRGB_VIEWS.slice(0, 3).map((view) => (
+                <button
+                  key={view}
+                  type="button"
+                  className="ni-view-chip"
+                  onClick={() => void openUrl(buildSignalRgbViewUrl(view)).catch(() => {})}
+                  title={`signalrgb://view/${view}`}
+                >
+                  {view}
+                </button>
+              ))}
+            </div>
           </div>
+
           <div className="ni-srgb-row">
             <span className="ni-srgb-effect">
               {srgbStatus?.state === "connected"
@@ -208,6 +329,20 @@ export function NotchIntegrations({
                 </button>
               </div>
             )}
+          </div>
+
+          <div className="ni-fav-row">
+            {favorites.slice(0, 4).map((name) => (
+              <button
+                key={name}
+                type="button"
+                className="ns-chip"
+                onClick={() => applyFavoriteEffect(name)}
+                title={`signalrgb://effect/apply/${name}`}
+              >
+                {name}
+              </button>
+            ))}
           </div>
         </div>
       )}
