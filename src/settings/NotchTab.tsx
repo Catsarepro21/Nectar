@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { emit } from "@tauri-apps/api/event";
 import { AgentSounds } from "./AgentSounds";
 import { AgentIntro } from "./AgentIntro";
 import { NotchEdgeDelay } from "./NotchEdgeDelay";
@@ -36,6 +39,9 @@ import {
   Volume2,
   CalendarClock,
   ArrowLeftRight,
+  Clipboard,
+  ShieldCheck,
+  Database,
 } from "lucide-react";
 import { formatNotchDate, type NotchDateFormat, type NotchDatePosition } from "../notchDate";
 import { DEFAULT_PANEL_ORDER, type CcLayout, type PanelId } from "../panelOrder";
@@ -49,6 +55,7 @@ const PANEL_ICONS: Record<string, ComponentType<{ size?: number; strokeWidth?: n
   music: Music,
   calendar: CalendarDays,
   shelf: Inbox,
+  clipboard: Clipboard,
 };
 import { SettingRow } from "./SettingRow";
 import { SettingSection } from "./SettingSection";
@@ -235,6 +242,31 @@ export function NotchTab({
   toggleNotchEnabled,
 }: NotchTabProps) {
   const t = useT();
+  const [clipboardEnabled, setClipboardEnabled] = useState(
+    () => localStorage.getItem("nectar-clipboard-enabled") === "true"
+  );
+  const [clipboardFilterSensitive, setClipboardFilterSensitive] = useState(
+    () => localStorage.getItem("nectar-clipboard-filter-sensitive") !== "false"
+  );
+  const [clipboardPersist, setClipboardPersist] = useState(
+    () => localStorage.getItem("nectar-clipboard-persist") === "true"
+  );
+
+  const saveClipboardFlag = (key: string, next: boolean) => {
+    const val = String(next);
+    localStorage.setItem(key, val);
+    invoke("save_setting", { key, value: val }).catch(() => {});
+    emit("settings-changed", { key, value: val }).catch(() => {});
+  };
+
+  const toggleClipboardEnabled = () => {
+    const next = !clipboardEnabled;
+    setClipboardEnabled(next);
+    saveClipboardFlag("nectar-clipboard-enabled", next);
+    if (!next) {
+      try { localStorage.removeItem("nectar-clipboard-items"); } catch {}
+    }
+  };
   const caldav = useCaldav();
   const sources = (caldav.account ? 1 : 0) + caldav.links.length;
   const perMonitor = usePerMonitor(notchMode, notchModeByMonitor, replaceNotchModes, monitors);
@@ -511,12 +543,58 @@ export function NotchTab({
               return <Icon size={14} strokeWidth={2} />;
             }}
             onReorder={(order) => reorderPanels(order as PanelId[])}
-            enabled={(id) => ({ "command-center": panelControlCenter, status: panelStatus, shelf: panelShelf, music: musicModeEnabled, calendar: calendarEnabled } as Record<string, boolean>)[id] ?? true}
-            onToggle={(id) => ({ "command-center": togglePanelControlCenter, status: togglePanelStatus, shelf: togglePanelShelf, music: toggleMusicMode, calendar: toggleCalendar } as Record<string, () => void>)[id]?.()}
+            enabled={(id) => ({ "command-center": panelControlCenter, status: panelStatus, shelf: panelShelf, clipboard: clipboardEnabled, music: musicModeEnabled, calendar: calendarEnabled } as Record<string, boolean>)[id] ?? true}
+            onToggle={(id) => ({ "command-center": togglePanelControlCenter, status: togglePanelStatus, shelf: togglePanelShelf, clipboard: toggleClipboardEnabled, music: toggleMusicMode, calendar: toggleCalendar } as Record<string, () => void>)[id]?.()}
             onReset={panelOrder ? resetPanelOrder : undefined}
             resetLabel={t("notch.panelOrder.reset")}
           />
         </SettingRow>
+      </SettingSection>
+
+      <SettingSection id="notch-clipboard" title={t("clipboard.section")}>
+        <SettingRow icon={Clipboard} label={t("clipboard.enable")} desc={t("clipboard.enable.desc")}>
+          <label className="toggle-switch">
+            <input type="checkbox" checked={clipboardEnabled} onChange={toggleClipboardEnabled} />
+            <span className="slider"></span>
+          </label>
+        </SettingRow>
+
+        {clipboardEnabled && (
+          <>
+            <SettingRow icon={ShieldCheck} label={t("clipboard.filter")} desc={t("clipboard.filter.desc")}>
+              <label className="toggle-switch">
+                <input
+                  type="checkbox"
+                  checked={clipboardFilterSensitive}
+                  onChange={() => {
+                    const next = !clipboardFilterSensitive;
+                    setClipboardFilterSensitive(next);
+                    saveClipboardFlag("nectar-clipboard-filter-sensitive", next);
+                  }}
+                />
+                <span className="slider"></span>
+              </label>
+            </SettingRow>
+
+            <SettingRow icon={Database} label={t("clipboard.persist")} desc={t("clipboard.persist.desc")} divider={false}>
+              <label className="toggle-switch">
+                <input
+                  type="checkbox"
+                  checked={clipboardPersist}
+                  onChange={() => {
+                    const next = !clipboardPersist;
+                    setClipboardPersist(next);
+                    saveClipboardFlag("nectar-clipboard-persist", next);
+                    if (!next) {
+                      try { localStorage.removeItem("nectar-clipboard-items"); } catch {}
+                    }
+                  }}
+                />
+                <span className="slider"></span>
+              </label>
+            </SettingRow>
+          </>
+        )}
       </SettingSection>
 
       <SettingSection id="notch-cc" title={t("notch.section.cc")}>

@@ -2944,3 +2944,162 @@ img {
 .passive-metric.metric-crit .metric-bar-fill {
   background: #f87171;
 }
+
+/* ── Opt-in local Clipboard History panel ── */
+.clip-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 12px 10px;
+  box-sizing: border-box;
+  color: var(--nectar-text, #fff);
+}
+
+.clip-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.clip-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.clip-shield {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #a78bfa;
+  background: rgba(167, 139, 250, 0.16);
+  border: 1px solid rgba(167, 139, 250, 0.3);
+}
+
+.clip-header-actions,
+.clip-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.clip-search {
+  width: 100%;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--nectar-border, rgba(255, 255, 255, 0.12));
+  background: var(--nectar-group-bg, rgba(255, 255, 255, 0.05));
+  color: var(--nectar-text, #fff);
+  font-size: 11px;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.clip-search:focus {
+  border-color: var(--nectar-accent, #a78bfa);
+}
+
+.clip-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 128px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.clip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: var(--nectar-group-bg, rgba(255, 255, 255, 0.05));
+  border: 1px solid transparent;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.clip-row:hover {
+  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 34%, rgba(255, 255, 255, 0.18));
+}
+
+.clip-row--pinned {
+  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 38%, transparent);
+}
+
+.clip-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.clip-row-text {
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.clip-copied {
+  color: #4ade80;
+  flex-shrink: 0;
+}
+
+.clip-icon-btn {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--nectar-text-muted, rgba(255, 255, 255, 0.65));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.14s ease;
+}
+
+.clip-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--nectar-text, #fff);
+}
+
+.clip-icon-btn:active {
+  transform: scale(0.92);
+}
+
+.clip-icon-btn.active {
+  color: var(--nectar-accent, #a78bfa);
+}
+
+.clip-icon-btn--danger:hover {
+  color: #f87171;
+}
+
+.clip-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 54px;
+  font-size: 11px;
+  color: var(--nectar-text-muted, rgba(255, 255, 255, 0.62));
+  text-align: center;
+}

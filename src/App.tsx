@@ -22,6 +22,8 @@ import { NotchTour, TOUR_STEPS } from "./components/NotchTour";
 import { useStopwatch } from "./hooks/useStopwatch";
 import { t as translate, useT } from "./i18n";
 import { NotchShelf, useShelf } from "./components/NotchShelf";
+import { NotchClipboard } from "./components/NotchClipboard";
+import { useClipboardHistory } from "./hooks/useClipboardHistory";
 import { parseCcLayout, parsePanelOrder, resolveCcLayout, type CcKind } from "./panelOrder";
 import { NotchProgressBorder } from "./components/NotchProgressBorder";
 import { SurfaceShape } from "./components/SurfaceShape";
@@ -569,7 +571,7 @@ function App() {
   const dockModeInitial = useRef(true);
   const notchModeInitial = useRef(true);
 
-  const [nectarMode, setNectarMode] = useState<'music' | 'calendar' | 'command-center' | 'status' | 'shelf' | 'agent'>('status');
+  const [nectarMode, setNectarMode] = useState<'music' | 'calendar' | 'command-center' | 'status' | 'shelf' | 'clipboard' | 'agent'>('status');
   const [tourActive, setTourActive] = useState(false);
 
   const isAnyInteraction = isHovered || isNotchHovered || isEdgeHovered;
@@ -740,6 +742,9 @@ function App() {
   const [settingsRememberMode, setSettingsRememberMode] = useState(() => localStorage.getItem("nectar-notch-remember-mode") === "true");
   const [panelControlCenter, setPanelControlCenter] = useState(() => localStorage.getItem("nectar-panel-control-center-enabled") !== "false");
   const [panelShelf, setPanelShelf] = useState(() => localStorage.getItem("nectar-panel-shelf-enabled") !== "false");
+  const [panelClipboard, setPanelClipboard] = useState(() => localStorage.getItem("nectar-clipboard-enabled") === "true");
+  const [clipboardPersist, setClipboardPersist] = useState(() => localStorage.getItem("nectar-clipboard-persist") === "true");
+  const [clipboardFilterSensitive, setClipboardFilterSensitive] = useState(() => localStorage.getItem("nectar-clipboard-filter-sensitive") !== "false");
   const [panelStatus, setPanelStatus] = useState(() => localStorage.getItem("nectar-panel-status-enabled") !== "false");
   const [panelOrder, setPanelOrder] = useState(() => parsePanelOrder(localStorage.getItem("nectar-panel-order")));
   const [ccLayout, setCcLayout] = useState(() => parseCcLayout(localStorage.getItem("nectar-cc-layout")));
@@ -995,6 +1000,9 @@ function App() {
       "nectar-notch-remember-mode": setSettingsRememberMode,
       "nectar-panel-control-center-enabled": (v) => setPanelControlCenter(v !== false && v !== "false"),
       "nectar-panel-shelf-enabled": (v) => setPanelShelf(v !== false && v !== "false"),
+      "nectar-clipboard-enabled": (v) => setPanelClipboard(v === true || v === "true"),
+      "nectar-clipboard-persist": (v) => setClipboardPersist(v === true || v === "true"),
+      "nectar-clipboard-filter-sensitive": (v) => setClipboardFilterSensitive(v !== false && v !== "false"),
       "nectar-panel-status-enabled": (v) => setPanelStatus(v !== false && v !== "false"),
       "nectar-panel-order": (v) => setPanelOrder(parsePanelOrder(v === null ? null : String(v))),
       "nectar-cc-layout": (v) => setCcLayout(parseCcLayout(v === null ? null : String(v))),
@@ -1213,17 +1221,18 @@ function App() {
   // Paused:  command-center → status → music → calendar (secondary, after status)
   const availableNotchModes = () => {
     const musicBeforeStatus = isPlaying && mediaInfo.has_media && settingsMusicModeEnabled;
-    const modes: ('command-center' | 'status' | 'music' | 'calendar' | 'shelf')[] = panelOrder
+    const modes: ('command-center' | 'status' | 'music' | 'calendar' | 'shelf' | 'clipboard')[] = panelOrder
       ? [...panelOrder]
       : musicBeforeStatus
-        ? ['command-center', 'music', 'status', 'calendar', 'shelf']
-        : ['command-center', 'status', 'music', 'calendar', 'shelf'];
+        ? ['command-center', 'music', 'status', 'calendar', 'shelf', 'clipboard']
+        : ['command-center', 'status', 'music', 'calendar', 'shelf', 'clipboard'];
     const noStatusWidgets = !panelStatus || statusWidgets.left.length + statusWidgets.right.length === 0;
     return modes.filter(m => {
       if (m === 'status' && noStatusWidgets && nectarMode !== 'status') return false;
       if (m === 'music' && (!settingsMusicModeEnabled || !mediaInfo.has_media)) return false;
       if (m === 'calendar' && !productivityEnabled) return false;
       if (m === 'shelf' && (!isNotchWindow || settingsLegacyMode || !panelShelf)) return false;
+      if (m === 'clipboard' && (!isNotchWindow || settingsLegacyMode || !panelClipboard)) return false;
       if (m === 'command-center' && !panelControlCenter) return false;
       return true;
     });
@@ -1231,7 +1240,7 @@ function App() {
 
   const handleWheel = (e: React.WheelEvent) => {
     const target = e.target as HTMLElement;
-    const scroller = target.closest('.cal-scroll, .cv-list') as HTMLElement | null;
+    const scroller = target.closest('.cal-scroll, .cv-list, .clip-list') as HTMLElement | null;
     if (scroller && scroller.scrollHeight > scroller.clientHeight + 1) return;
 
     if (!isHovered) return;
@@ -2033,11 +2042,22 @@ function App() {
     onDrop: () => setNectarMode('shelf'),
   });
 
+  const clipboard = useClipboardHistory({
+    enabled: isNotchWindow && !settingsLegacyMode && panelClipboard,
+    persist: clipboardPersist,
+    filterSensitive: clipboardFilterSensitive,
+    isOpen: isHovered && nectarMode === 'clipboard',
+  });
+
   useEffect(() => {
-    if ((nectarMode === 'command-center' && !panelControlCenter) || (nectarMode === 'shelf' && !panelShelf)) {
+    if (
+      (nectarMode === 'command-center' && !panelControlCenter) ||
+      (nectarMode === 'shelf' && !panelShelf) ||
+      (nectarMode === 'clipboard' && !panelClipboard)
+    ) {
       setNectarMode('status');
     }
-  }, [nectarMode, panelControlCenter, panelShelf]);
+  }, [nectarMode, panelControlCenter, panelShelf, panelClipboard]);
 
   useEffect(() => {
     if (nectarMode === 'agent' && (!agentActivity || agentActivity.state === 'working' || agentActivity.state === 'tool' || agentActivity.state === 'done')) setNectarMode('status');
@@ -2072,6 +2092,7 @@ function App() {
       : 0;
     if (nectarMode === 'agent') return 340;
     if (nectarMode === 'shelf') return Math.max(300, Math.min(120 + shelf.items.length * 70, 460), widgetsRowWidth);
+    if (nectarMode === 'clipboard') return Math.max(360, widgetsRowWidth);
     if (isCalendarMode) return Math.max(settingsCalendarEnabled && showClockColumn ? 480 : settingsCalendarEnabled ? 310 : 270, 140 + dualClockExtra, widgetsRowWidth);
     if (nectarMode === 'command-center' && isHovered) {
       const totalWidgets = Math.max(statusWidgets.left.length, statusWidgets.right.length) * 2;
@@ -2112,6 +2133,7 @@ function App() {
       return Math.min(300, base + Math.max(0, lines - 2) * 16);
     }
     if (nectarMode === 'shelf') return shelf.items.length === 0 ? 96 : 176;
+    if (nectarMode === 'clipboard') return clipboard.items.length === 0 ? 112 : 204;
     if (nectarMode === 'calendar') return settingsCalendarEnabled ? (caldav.connected ? 350 : 310) : 262;
     if (nectarMode === 'command-center') {
       if (!isHovered) return 36;
@@ -2135,7 +2157,7 @@ function App() {
 
   const isCalendarMode = nectarMode === 'calendar';
   // Calendar, command center and shelf are big, dense panels; glass styles thicken the fill for them
-  const isPanelOpen = isHovered && (isCalendarMode || nectarMode === 'command-center' || nectarMode === 'shelf');
+  const isPanelOpen = isHovered && (isCalendarMode || nectarMode === 'command-center' || nectarMode === 'shelf' || nectarMode === 'clipboard');
 
   // Album tints the whole notch, collapsed pill included. The expanded state
   // reads --nectar-bg-expanded and the muted/border vars live on :root, so all
@@ -2234,7 +2256,7 @@ function App() {
           const targetMode = mediaInfo.has_media && isPlaying && settingsMusicCompactNotch ? 'music' : 'status';
           if (nectarMode === 'music') {
             setNectarMode(targetMode);
-          } else if (nectarMode === 'command-center' || nectarMode === 'calendar' || nectarMode === 'status' || nectarMode === 'shelf' || nectarMode === 'agent') {
+          } else if (nectarMode === 'command-center' || nectarMode === 'calendar' || nectarMode === 'status' || nectarMode === 'shelf' || nectarMode === 'clipboard' || nectarMode === 'agent') {
             setNectarMode(targetMode);
           }
         }}
@@ -2920,6 +2942,29 @@ function App() {
                         shelfDrag.current = { active: false, until: Date.now() + 2500 };
                         deferShelfCollapse();
                       }}
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              <AnimatePresence>
+                {nectarMode === 'clipboard' && panelClipboard && (
+                  <motion.div
+                    key="clipboard"
+                    initial={{ opacity: 0, y: 6, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
+                    transition={PANEL_SPRING}
+                  >
+                    <NotchClipboard
+                      items={clipboard.items}
+                      filterSensitive={clipboardFilterSensitive}
+                      skippedSensitiveCount={clipboard.skippedSensitiveCount}
+                      onCapture={() => void clipboard.captureNow()}
+                      onCopy={clipboard.copyItem}
+                      onTogglePin={clipboard.togglePin}
+                      onRemove={clipboard.removeItem}
+                      onClear={clipboard.clearAll}
                     />
                   </motion.div>
                 )}
