@@ -41,3 +41,37 @@ export function saveDockFolders(folders: DockFolder[]): void {
   invoke("save_setting", { key: DOCK_FOLDERS_KEY, value }).catch(() => {});
   emit("settings-changed", { key: DOCK_FOLDERS_KEY, value }).catch(() => {});
 }
+
+/**
+ * Creates a new folder from two pinned app paths (target + dragged),
+ * removing either app from any prior folder so no duplicates exist.
+ */
+export function createFolderFromApps(
+  folders: DockFolder[],
+  targetPath: string,
+  draggedPath: string,
+  baseName = "Folder"
+): { folders: DockFolder[]; created: DockFolder } | null {
+  const t = targetPath.trim();
+  const d = draggedPath.trim();
+  if (!t || !d || t === d || t === "start" || d === "start") return null;
+
+  const cleaned = folders
+    .map((f) => ({ ...f, appPaths: f.appPaths.filter((p) => p !== t && p !== d) }))
+    .filter((f) => f.appPaths.length > 0);
+
+  const nextIndex = cleaned.length + 1;
+  const name = nextIndex === 1 ? baseName : `${baseName} ${nextIndex}`;
+  const created: DockFolder = {
+    id: `folder-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name,
+    appPaths: [t, d],
+  };
+  return { folders: [...cleaned, created], created };
+}
+
+export function renameDockFolder(folders: DockFolder[], folderId: string, newName: string): DockFolder[] {
+  const trimmed = newName.trim();
+  if (!trimmed) return folders;
+  return folders.map((f) => (f.id === folderId ? { ...f, name: trimmed } : f));
+}

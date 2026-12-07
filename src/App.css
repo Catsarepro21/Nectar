@@ -3337,3 +3337,9 @@ img {
   flex: 1;
   min-width: 0;
 }
+
+.ns-chip--active {
+  border-color: var(--nectar-accent, #a78bfa);
+  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 24%, transparent);
+  color: var(--nectar-text, #fff);
+}

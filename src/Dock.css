@@ -1370,3 +1370,27 @@ body {
   animation: none !important;
   transition: none !important;
 }
+
+.dock-icon-wrapper.folder-drop-target .dock-icon {
+  border-color: var(--nectar-accent, #a78bfa) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--nectar-accent, #a78bfa) 55%, transparent);
+  transform: scale(1.1);
+}
+
+.dock-folder-popup-title-input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 2px 5px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  outline: none;
+}
+
+.dock-folder-popup-title-input:focus {
+  border-color: var(--nectar-accent, #a78bfa);
+  background: rgba(255, 255, 255, 0.06);
+}

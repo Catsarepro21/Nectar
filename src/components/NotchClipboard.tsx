@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Clipboard, Check, Pin, Trash2, ShieldCheck, RefreshCw } from "lucide-react";
 import type { ClipboardEntry } from "../hooks/useClipboardHistory";
 import { useT } from "../i18n";
@@ -27,6 +27,15 @@ export function NotchClipboard({
   const t = useT();
   const [query, setQuery] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const normalized = query.trim().toLowerCase();
   const visible = normalized
@@ -37,7 +46,11 @@ export function NotchClipboard({
     const ok = await onCopy(id);
     if (ok) {
       setCopiedId(id);
-      setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1100);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopiedId((cur) => (cur === id ? null : cur));
+      }, 1100);
     }
   };
 
