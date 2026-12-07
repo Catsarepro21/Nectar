@@ -6,6 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { stripTypeScriptTypes } from "node:module";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -20,21 +21,8 @@ function loadTsFunction(rel, startMarker, endMarker, fnName) {
   assert.notEqual(start, -1, `Missing start marker ${startMarker} in ${rel}`);
   const end = endMarker ? src.indexOf(endMarker, start) : src.length;
   assert.notEqual(end, -1, `Missing end marker ${endMarker} in ${rel}`);
-  const js = src
-    .slice(start, end)
-    .replace(/export\s+/g, "")
-    .replace(/:\s*SensitiveReason\s*\|\s*null/g, "")
-    .replace(/:\s*SignalRgbView/g, "")
-    .replace(/:\s*DockFolder\[\]/g, "")
-    .replace(/:\s*\{\s*folders:\s*DockFolder\[\];\s*created:\s*DockFolder\s*\}\s*\|\s*null/g, "")
-    .replace(/:\s*DockFolder\b/g, "")
-    .replace(/:\s*string\s*\|\s*null(\s*\|\s*undefined)?/g, "")
-    .replace(/:\s*string\[\]/g, "")
-    .replace(/:\s*string\b/g, "")
-    .replace(/:\s*boolean\b/g, "")
-    .replace(/<string>/g, "")
-    .replace(/\(p:\s*unknown\):\s*p\s+is\s+string/g, "(p)")
-    .replace(/\(s\):\s*s\s+is\s+string/g, "(s)");
+  const snippet = src.slice(start, end).replace(/\bexport\s+/g, "");
+  const js = stripTypeScriptTypes(snippet);
   return new Function(`${js}; return ${fnName};`)();
 }
 
@@ -122,10 +110,14 @@ test("Google Search URL builder supports Google and bang shortcuts", () => {
 
 test("Security invariants from integration-review remain intact", () => {
   const intRs = read("src-tauri/src/integrations.rs");
+  const intCodeOnly = intRs
+    .split("\n")
+    .filter((l) => !l.trimStart().startsWith("//"))
+    .join("\n");
   assert.ok(intRs.includes('const KEYRING_PREFIX: &str = "nectar-dev-integration";'));
   assert.ok(intRs.includes(".redirect(reqwest::redirect::Policy::none())"));
   assert.ok(intRs.includes(".no_proxy()"));
-  assert.ok(!intRs.includes("/read"), "BlueBubbles must never send automatic read receipts");
+  assert.ok(!intCodeOnly.includes("/read"), "BlueBubbles code must never send automatic read receipts");
 
   const clipRs = read("src-tauri/src/clipboard_listener.rs");
   assert.ok(clipRs.includes("GlobalSize(handle)"), "Clipboard listener must bound memory reads via GlobalSize");
