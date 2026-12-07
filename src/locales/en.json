@@ -734,5 +734,6 @@
   "fork.memory.desc": "Take a one-time snapshot of Nectar and its child processes. No background polling.",
   "fork.memory.result": "{working} MiB working set · {private} MiB private commit",
   "fork.memory.count": "Measured {measured} of {total} processes. Shared working-set pages may be counted more than once.",
-  "fork.memory.error": "Memory snapshot unavailable on this platform."
+  "fork.memory.error": "Memory snapshot unavailable on this platform.",
+  "fork.autostart.disabled": "Unavailable in portable development builds to protect existing startup configuration."
 }
