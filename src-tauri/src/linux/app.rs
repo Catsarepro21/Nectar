@@ -275,6 +275,10 @@ pub fn run() {
             crate::notifications::set_native_notifications_enabled,
             crate::notifications::activate_notification_source,
             crate::hardware_monitor::get_hardware_telemetry,
+            crate::quick_actions::list_fancontrol_profiles,
+            crate::quick_actions::switch_fancontrol_profile,
+            crate::quick_actions::list_power_plans,
+            crate::quick_actions::set_power_plan,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();

@@ -13,6 +13,7 @@ mod integrations;
 mod clipboard_listener;
 mod notifications;
 mod hardware_monitor;
+mod quick_actions;
 
 // Windows only
 #[cfg(windows)] mod startup;
