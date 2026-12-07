@@ -469,11 +469,7 @@ unsafe extern "system" fn focus_event_proc(
         let _guard = ThumbnailCaptureGuard;
 
         if let Some(img) = crate::utils::capture_hwnd_to_base64(hwnd, 480, 300) {
-            if let Some(cache) = crate::state::THUMBNAIL_CACHE.get() {
-                if let Ok(mut guard) = cache.lock() {
-                    guard.insert(hwnd_raw, (img, crate::utils::get_now_ms()));
-                }
-            }
+            crate::state::cache_thumbnail(hwnd_raw, img, crate::utils::get_now_ms());
         }
     });
 }
@@ -536,17 +532,7 @@ unsafe extern "system" fn thumbnail_capture_proc(
 
         let hwnd = HWND(hwnd_raw as *mut _);
         if let Some(img) = crate::utils::capture_hwnd_to_base64(hwnd, 480, 300) {
-            if let Some(cache) = crate::state::THUMBNAIL_CACHE.get() {
-                if let Ok(mut guard) = cache.lock() {
-                    guard.insert(hwnd_raw, (img, crate::utils::get_now_ms()));
-                    if guard.len() > 15 {
-                        use windows::Win32::UI::WindowsAndMessaging::IsWindow;
-                        guard.retain(|&k, _| {
-                            unsafe { IsWindow(Some(HWND(k as *mut _))).as_bool() }
-                        });
-                    }
-                }
-            }
+            crate::state::cache_thumbnail(hwnd_raw, img, crate::utils::get_now_ms());
         }
     });
 }
