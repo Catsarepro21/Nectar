@@ -13,6 +13,8 @@ import { DockReserveSpace } from "./DockReserveSpace";
 import { PreviewDelay } from "./PreviewDelay";
 import { EdgeArea } from "./EdgeArea";
 import { ShortcutField } from "./ShortcutField";
+import { Folder, FolderPlus } from "lucide-react";
+import { parseDockFolders, saveDockFolders, type DockFolder } from "../dockFolders";
 
 const SEARCH_PROVIDERS = ["windows", "cmdpal", "ptrun", "raycast", "shortcut"];
 
@@ -158,6 +160,52 @@ export function DockTab({
   replaceDockModes,
 }: DockTabProps) {
   const t = useT();
+  const [folders, setFolders] = useState<DockFolder[]>(() =>
+    parseDockFolders(localStorage.getItem("nectar-dock-folders"))
+  );
+  const [newFolderName, setNewFolderName] = useState("");
+  const [pinnedAppsList, setPinnedAppsList] = useState<{ name: string; path: string }[]>([]);
+
+  useEffect(() => {
+    invoke<{ name: string; path: string }[]>("load_pinned_apps")
+      .then((apps) => setPinnedAppsList(Array.isArray(apps) ? apps : []))
+      .catch(() => setPinnedAppsList([]));
+  }, []);
+
+  const updateFolders = (next: DockFolder[]) => {
+    setFolders(next);
+    saveDockFolders(next);
+  };
+
+  const addFolder = () => {
+    const trimmed = newFolderName.trim();
+    if (!trimmed) return;
+    updateFolders([
+      ...folders,
+      { id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, name: trimmed, appPaths: [] },
+    ]);
+    setNewFolderName("");
+  };
+
+  const removeFolder = (id: string) => {
+    updateFolders(folders.filter((f) => f.id !== id));
+  };
+
+  const toggleAppInFolder = (folderId: string, appPath: string) => {
+    updateFolders(
+      folders.map((f) => {
+        if (f.id === folderId) {
+          const has = f.appPaths.includes(appPath);
+          return {
+            ...f,
+            appPaths: has ? f.appPaths.filter((p) => p !== appPath) : [...f.appPaths, appPath],
+          };
+        }
+        // Keep each pinned app in at most one folder.
+        return { ...f, appPaths: f.appPaths.filter((p) => p !== appPath) };
+      })
+    );
+  };
   const perMonitor = usePerMonitor(dockMode, dockModeByMonitor, replaceDockModes, monitors);
   const multiMonitor = dockMonitorMode === "all" && monitors.length > 1;
   const showPerMonitor = multiMonitor && perMonitor.enabled;
@@ -392,6 +440,62 @@ export function DockTab({
               ))}
             </SettingSection>
           )}
+
+          <SettingSection id="dock-folders" title={t("dock.folders.title")}>
+            <SettingRow icon={FolderPlus} label={t("dock.folders.create")} desc={t("dock.folders.desc")}>
+              <div className="dock-folder-create">
+                <input
+                  type="text"
+                  className="dock-folder-input"
+                  value={newFolderName}
+                  onChange={(e) => setNewFolderName(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") addFolder(); }}
+                  placeholder={t("dock.folders.placeholder")}
+                  aria-label={t("dock.folders.placeholder")}
+                />
+                <button type="button" className="agent-sound-btn" onClick={addFolder}>
+                  {t("dock.folders.add")}
+                </button>
+              </div>
+            </SettingRow>
+
+            {folders.map((folder) => (
+              <div key={folder.id} className="dock-folder-card">
+                <div className="dock-folder-card-head">
+                  <span className="dock-folder-card-name">
+                    <Folder size={13} />
+                    {folder.name}
+                  </span>
+                  <button
+                    type="button"
+                    className="agent-sound-btn"
+                    onClick={() => removeFolder(folder.id)}
+                  >
+                    {t("dock.folders.delete")}
+                  </button>
+                </div>
+                {pinnedAppsList.length === 0 ? (
+                  <p className="dock-folder-empty">{t("dock.folders.noPinned")}</p>
+                ) : (
+                  <div className="dock-folder-chips">
+                    {pinnedAppsList.map((app) => {
+                      const active = folder.appPaths.includes(app.path);
+                      return (
+                        <button
+                          key={app.path}
+                          type="button"
+                          className={`widget-preset-btn${active ? " active" : ""}`}
+                          onClick={() => toggleAppInFolder(folder.id, app.path)}
+                        >
+                          {app.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ))}
+          </SettingSection>
 
           <SettingSection id="dock-menu" title={t("dock.menu.title")}>
             {([

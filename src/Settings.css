@@ -2364,3 +2364,62 @@ input:checked + .slider:before {
   justify-content: space-between;
   gap: 8px;
 }
+
+/* ── Dock folders manager in Settings ── */
+.dock-folder-create {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dock-folder-input {
+  width: 132px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--nectar-border, rgba(255, 255, 255, 0.14));
+  background: var(--nectar-group-bg, rgba(255, 255, 255, 0.05));
+  color: var(--nectar-text, #fff);
+  font-size: 11.5px;
+  outline: none;
+}
+
+.dock-folder-input:focus {
+  border-color: var(--nectar-accent, #a78bfa);
+}
+
+.dock-folder-card {
+  margin: 0 14px 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--nectar-group-bg, rgba(255, 255, 255, 0.04));
+  border: 1px solid var(--nectar-border, rgba(255, 255, 255, 0.1));
+}
+
+.dock-folder-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.dock-folder-card-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dock-folder-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dock-folder-empty {
+  margin: 0;
+  font-size: 11px;
+  color: var(--nectar-text-muted, rgba(255, 255, 255, 0.6));
+}
