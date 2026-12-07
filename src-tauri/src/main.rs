@@ -12,6 +12,7 @@ mod i18n;
 mod integrations;
 mod clipboard_listener;
 mod notifications;
+mod hardware_monitor;
 
 // Windows only
 #[cfg(windows)] mod startup;

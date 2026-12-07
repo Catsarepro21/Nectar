@@ -274,6 +274,7 @@ pub fn run() {
             crate::notifications::dismiss_native_notification,
             crate::notifications::set_native_notifications_enabled,
             crate::notifications::activate_notification_source,
+            crate::hardware_monitor::get_hardware_telemetry,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();

@@ -261,7 +261,8 @@ fn main() {
             notifications::get_native_notifications,
             notifications::dismiss_native_notification,
             notifications::set_native_notifications_enabled,
-            notifications::activate_notification_source
+            notifications::activate_notification_source,
+            hardware_monitor::get_hardware_telemetry
         ])
         .setup(|app| {
             startup::mark("setup started");
