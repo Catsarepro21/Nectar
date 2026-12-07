@@ -211,10 +211,7 @@ pub fn start_reclaim_worker(app: tauri::AppHandle) {
 
                 TRIM_SOON.store(false, Ordering::Relaxed);
                 last_trim = now;
-                let trimmed = trim_tree();
-                crate::diagnostics::log(&format!(
-                    "idle reclaim: trimmed {trimmed} processes"
-                ));
+                let _ = trim_tree();
             }
         })
         .ok();
