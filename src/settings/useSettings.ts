@@ -1177,6 +1177,18 @@ export function useSettings() {
     saveSetting("nectar-theme-brightness", String(preset.brightness));
     saveSetting("nectar-theme-accent", "custom");
     saveSetting("nectar-theme-accent-color", preset.accent);
+    if (preset.style && !legacyMode) {
+      setThemeStyle(preset.style);
+      saveSetting("nectar-theme-style", preset.style);
+      const nextOpacity = preset.opacity ?? STYLE_OPACITY[preset.style];
+      if (nextOpacity !== undefined) {
+        setThemeOpacity(nextOpacity);
+        saveSetting("nectar-theme-opacity", String(nextOpacity));
+      }
+    } else if (preset.opacity !== undefined) {
+      setThemeOpacity(preset.opacity);
+      saveSetting("nectar-theme-opacity", String(preset.opacity));
+    }
   };
 
   // ── City search ──

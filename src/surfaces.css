@@ -61,6 +61,20 @@
     --surface-outline: var(--nectar-border, rgba(255, 255, 255, 0.16));
 }
 
+/* Chromatic specular rim light for glass surfaces: blends a subtle touch of the active theme
+   accent into the hairline contour (static CSS, zero continuous repaint overhead). */
+:root.style-frosted:not(.light-mode) {
+    --surface-outline: color-mix(in srgb, var(--nectar-accent, #a78bfa) 16%, rgba(255, 255, 255, 0.26));
+}
+
+:root.style-liquid:not(.light-mode) {
+    --surface-outline: color-mix(in srgb, var(--nectar-accent, #a78bfa) 24%, rgba(255, 255, 255, 0.32));
+}
+
+:root.style-liquid.light-mode {
+    --surface-outline: color-mix(in srgb, var(--nectar-accent, #7c3aed) 18%, rgba(255, 255, 255, 0.65));
+}
+
 :root:is(.style-frosted, .style-liquid, .style-material, .light-mode) .edge-outline {
     display: block;
 }
@@ -166,24 +180,30 @@
     box-shadow: inset 0 0 0 999px rgba(255, 255, 255, 0.33);
 }
 
-/* Liquid: clear body, sheen and depth. The notch hangs from the top edge and the dock sits on the
-   bottom edge, so each catches the light on the side facing away from the screen. */
+/* Liquid: optical glass depth with directional caustic sheen and subtle accent rim dispersion.
+   The notch hangs from the top edge and the dock sits on the bottom edge, so each catches light
+   along the edge facing into the desktop. Static multi-layer gradients keep idle GPU cost near zero. */
 :root.style-liquid .surface-fill {
     background-image:
-        radial-gradient(120% 140% at 50% 115%, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 55%),
-        linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 45%);
+        radial-gradient(120% 140% at 50% 115%, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 55%),
+        radial-gradient(90% 110% at 50% 0%, color-mix(in srgb, var(--nectar-accent, #a78bfa) 14%, transparent), transparent 62%),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0) 45%);
+    box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 :root.style-liquid .nectar > .surface-fill {
     background-image:
-        linear-gradient(0deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 22px),
-        linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 40px);
+        linear-gradient(0deg, rgba(255, 255, 255, 0.16), color-mix(in srgb, var(--nectar-accent, #a78bfa) 10%, transparent) 12px, rgba(255, 255, 255, 0) 26px),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 40px);
+    box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--nectar-accent, #a78bfa) 22%, rgba(255, 255, 255, 0.24));
 }
 
 :root.style-liquid .dock > .surface-fill {
     background-image:
-        radial-gradient(120% 140% at 50% -15%, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 55%),
-        linear-gradient(0deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 45%);
+        radial-gradient(120% 140% at 50% -15%, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 55%),
+        radial-gradient(85% 110% at 50% 100%, color-mix(in srgb, var(--nectar-accent, #a78bfa) 14%, transparent), transparent 65%),
+        linear-gradient(0deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 45%);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nectar-accent, #a78bfa) 22%, rgba(255, 255, 255, 0.26));
 }
 
 /* ── Wallpaper backdrop (Frosted and Liquid on the notch and dock) ──
@@ -226,18 +246,25 @@
 
 :root.has-backdrop.style-liquid .nectar > .surface-fill {
     background-image:
-        linear-gradient(0deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 22px),
-        linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 40px),
+        linear-gradient(0deg, rgba(255, 255, 255, 0.17), color-mix(in srgb, var(--nectar-accent, #a78bfa) 10%, transparent) 12px, rgba(255, 255, 255, 0) 26px),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 40px),
         linear-gradient(var(--glass-tint), var(--glass-tint)),
         var(--backdrop-image);
 }
 
 :root.has-backdrop.style-liquid .dock > .surface-fill {
     background-image:
-        linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 22px),
-        linear-gradient(0deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 30px),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.17), color-mix(in srgb, var(--nectar-accent, #a78bfa) 10%, transparent) 12px, rgba(255, 255, 255, 0) 26px),
+        linear-gradient(0deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 32px),
         linear-gradient(var(--glass-tint), var(--glass-tint)),
         var(--backdrop-image);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .edge-outline,
+    :root:not(.style-frosted, .style-liquid) .nectar > .surface-fill {
+        transition: none !important;
+    }
 }
 
 /* The album glow fades into the glass instead of into a solid dark edge */
