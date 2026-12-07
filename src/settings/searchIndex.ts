@@ -35,7 +35,7 @@ export const SEARCH_ENTRIES: SearchEntry[] = [
     "overlays.volume", "overlays.brightness", "overlays.edgeHover", "overlays.edgeDelay", "overlays.volumeSide", "overlays.brightnessSide",
   ]),
   ...group("about", [
-    "about.autoUpdate", "about.prerelease", "about.update.check", "about.tour", "about.export", "about.import", "about.reset", "about.uninstall",
+    "fork.builds", "about.tour", "about.export", "about.import", "about.reset", "fork.portable",
   ]),
   ...group("diagnostics", [
     "about.diagnostics.copy", "about.logs", "about.hitbox", "about.icons",
@@ -82,9 +82,9 @@ export const KEYWORDS: Record<string, string> = {
   "overlays.volume": "sound audio slider hud",
   "overlays.brightness": "screen light slider hud",
   "about.reset": "factory default restore erase",
-  "about.uninstall": "remove delete",
+  "fork.portable": "portable quit replace executable",
   "about.export": "backup save file",
   "about.import": "restore load file backup",
-  "about.autoUpdate": "upgrade version",
+  "fork.builds": "upgrade update version github download",
   "about.logs": "debug folder",
 };
