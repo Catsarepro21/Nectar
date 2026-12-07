@@ -93,6 +93,8 @@ export interface ThemePreset {
   saturation: number;
   brightness: number;
   accent: string;
+  style?: (typeof THEME_STYLES)[number];
+  opacity?: number;
 }
 
 // Background hue comes from `color`, kept low in saturation so surfaces stay calm; the accent is picked by eye.
@@ -102,6 +104,7 @@ export const THEME_PRESETS: ThemePreset[] = [
   { name: "Ocean", color: "#2ec4d6", saturation: 0.45, brightness: 0.09, accent: "#35d0e0" },
   { name: "Forest", color: "#34c77b", saturation: 0.28, brightness: 0.09, accent: "#4ade80" },
   { name: "Plum", color: "#c77dff", saturation: 0.3, brightness: 0.11, accent: "#c58bff" },
+  { name: "Amethyst", color: "#7c3aed", saturation: 0.38, brightness: 0.08, accent: "#a78bfa", style: "liquid", opacity: 0.46 },
   { name: "Rose", color: "#ff5e8a", saturation: 0.3, brightness: 0.11, accent: "#ff6b95" },
   { name: "Ember", color: "#ff7a45", saturation: 0.32, brightness: 0.1, accent: "#ff8a5c" },
   { name: "Latte", color: "#c0742d", saturation: 0.18, brightness: 0.95, accent: "#b8641c" },

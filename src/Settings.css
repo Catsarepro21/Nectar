@@ -1639,15 +1639,26 @@ input:checked + .slider:before {
   border: 1.5px solid transparent;
   color: var(--nectar-text-muted, rgba(255, 255, 255, 0.6));
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  transition: background 0.18s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s cubic-bezier(0.22, 1, 0.36, 1), color 0.18s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .style-tile:hover {
   background: var(--nectar-group-bg, rgba(255, 255, 255, 0.04));
+  transform: translateY(-1px);
+}
+
+.style-tile:active {
+  transform: scale(0.97);
+}
+
+.style-tile:focus-visible {
+  outline: 2px solid var(--nectar-highlight, var(--nectar-accent, #a78bfa));
+  outline-offset: 2px;
 }
 
 .style-tile.active {
   border-color: var(--nectar-highlight, var(--nectar-accent, #007aff));
+  background: color-mix(in srgb, var(--nectar-highlight, var(--nectar-accent, #007aff)) 10%, transparent);
   color: var(--nectar-text, #fff);
 }
 
@@ -1726,6 +1737,8 @@ input:checked + .slider:before {
 
 .preset-swatches {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 7px;
 }
 
@@ -1739,7 +1752,12 @@ input:checked + .slider:before {
   border-radius: 50%;
   border: 1px solid var(--nectar-border, rgba(255, 255, 255, 0.12));
   cursor: pointer;
-  transition: transform 0.15s ease;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease;
+}
+
+.preset-swatch.preset-glass {
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.48), inset 0 -1px 2px rgba(167, 139, 250, 0.45);
+  border-color: rgba(167, 139, 250, 0.55);
 }
 
 .preset-swatch span {
@@ -1749,12 +1767,28 @@ input:checked + .slider:before {
 }
 
 .preset-swatch:hover {
-  transform: scale(1.1);
+  transform: scale(1.14);
+}
+
+.preset-swatch:active {
+  transform: scale(0.95);
+}
+
+.preset-swatch:focus-visible {
+  outline: 2px solid var(--nectar-highlight, var(--nectar-accent, #a78bfa));
+  outline-offset: 2px;
 }
 
 .preset-swatch.active {
   outline: 2px solid var(--nectar-highlight, var(--nectar-text, #fff));
   outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .style-tile,
+  .preset-swatch {
+    transition: none !important;
+  }
 }
 
 .agent-sound-actions {

@@ -865,3 +865,34 @@ button {
 .cw-modal-actions button:not(.cw-primary) { padding: 7px 12px; border: 1px solid var(--cw-line); border-radius: 8px; background: transparent; color: var(--cw-text); font-size: 12px; cursor: pointer; }
 .cw-modal-actions .cw-danger { color: #ff6b6b; }
 .cw-primary.small { display: inline-flex; align-items: center; gap: 4px; }
+
+/* ── Gemini UI Polish: tactile hover/active feedback, focus rings & reduced motion ── */
+.cw-cell,
+.cw-primary,
+.cw-manage,
+.cw-agenda-heading,
+.cw-task-clear {
+  transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.cw-primary:active,
+.cw-manage:active,
+.cw-task-clear:active {
+  transform: scale(0.96);
+}
+
+button:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--nectar-highlight, var(--nectar-accent, #a78bfa));
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -134,7 +134,7 @@ export function AppearanceTab({
                 <button
                   key={preset.name}
                   type="button"
-                  className={`preset-swatch${isActivePreset(preset) ? " active" : ""}`}
+                  className={`preset-swatch${preset.style === "liquid" || preset.style === "frosted" ? " preset-glass" : ""}${isActivePreset(preset) ? " active" : ""}`}
                   style={{ background: presetBackground(preset) }}
                   onClick={() => applyThemePreset(preset)}
                   title={name}

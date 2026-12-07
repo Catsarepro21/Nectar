@@ -12,6 +12,7 @@ import { useT } from './i18n';
 import { PlayIcon, PauseIcon, SkipBackIcon, SkipForwardIcon } from './icons';
 import { setVisibleInterval } from "./hooks/visibleInterval";
 import { appAttention } from "./attention";
+import { DOCK_SPRING, DOCK_ICON_SPRING as ICON_SPRING } from "./motion";
 
 interface AppInfo {
   name: string;
@@ -181,12 +182,9 @@ const ITEM_ENTRY_TRANSITION = {
   opacity: { duration: 0.15, delay: 0.15 },
   scale: { type: 'spring' as const, stiffness: 400, damping: 25, delay: 0.15 }
 };
-const DOCK_SPRING = { type: "spring", stiffness: 250, damping: 28, mass: 0.8 } as const;
 const ITEM_INITIAL = { opacity: 0, scale: 0 };
 const ITEM_ANIMATE = { opacity: 1, scale: 1 };
 const ITEM_EXIT = { opacity: 0, scale: 0 };
-// Without an explicit transition framer-motion's default spring makes the hover lift bounce.
-const ICON_SPRING = { type: "spring", stiffness: 500, damping: 38 } as const;
 const ICON_VARIANTS = {
   idle: { y: 0, scale: 1, transition: ICON_SPRING },
   hover: { y: -5, scale: 1.1, transition: ICON_SPRING },
