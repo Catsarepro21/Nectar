@@ -755,6 +755,17 @@ function App() {
   const [settingsCompactGlowEnabled, setSettingsCompactGlowEnabled] = useState(() => localStorage.getItem("nectar-media-compact-glow-enabled") !== "false");
   const [settingsArtworkTheme, setSettingsArtworkTheme] = useState(() => localStorage.getItem("nectar-media-artwork-theme") === "true");
   const [settingsCornersEnabled, setSettingsCornersEnabled] = useState(() => localStorage.getItem("nectar-corners-enabled") === "true");
+  const [metricsIntervalMs, setMetricsIntervalMs] = useState<number>(() => {
+    const n = Number(localStorage.getItem("nectar-metrics-interval"));
+    return Number.isFinite(n) && n >= 1500 && n <= 10000 ? n : 3000;
+  });
+  const [metricsWarnThreshold, setMetricsWarnThreshold] = useState<number>(() => {
+    const n = Number(localStorage.getItem("nectar-metrics-warn-threshold"));
+    return Number.isFinite(n) && n >= 50 && n <= 95 ? n : 80;
+  });
+  const [metricsShowBars, setMetricsShowBars] = useState<boolean>(
+    () => localStorage.getItem("nectar-metrics-bars") !== "false"
+  );
   const [mediaLayout, setMediaLayout] = useState<'classic' | 'compact'>(() => (localStorage.getItem("nectar-media-layout") as 'classic' | 'compact') || 'classic');
   const [compactVolumeExpanded, setCompactVolumeExpanded] = useState(false);
 
@@ -1008,6 +1019,15 @@ function App() {
       "nectar-notch-monitor-mode": refreshNotchMode,
       "nectar-notch-monitor-id": refreshNotchMode,
       "nectar-net-widget-mode": (value) => setNetWidgetMode(value === "status" ? "status" : "speed"),
+      "nectar-metrics-interval": (value) => {
+        const n = Number(value);
+        if (Number.isFinite(n) && n >= 1500 && n <= 10000) setMetricsIntervalMs(n);
+      },
+      "nectar-metrics-warn-threshold": (value) => {
+        const n = Number(value);
+        if (Number.isFinite(n) && n >= 50 && n <= 95) setMetricsWarnThreshold(n);
+      },
+      "nectar-metrics-bars": (value) => setMetricsShowBars(String(value) !== "false"),
       "nectar-status-widgets": (value) => {
         try {
           const parsed = JSON.parse(value);
@@ -1550,7 +1570,11 @@ function App() {
     return () => clearInterval(interval);
   }, []);
 
+  const metricsActive = ["cpu", "ram", "disk", "net"].some(
+    (id) => statusWidgets.left.includes(id) || statusWidgets.right.includes(id)
+  );
   useEffect(() => {
+    if (!metricsActive) return;
     interface SystemMetrics {
       cpu: number;
       ram: number;
@@ -1569,9 +1593,9 @@ function App() {
       }).catch((e) => console.warn("metrics:", e));
     };
     fetchMetrics();
-    const interval = setVisibleInterval(fetchMetrics, 3000);
+    const interval = setVisibleInterval(fetchMetrics, metricsIntervalMs);
     return () => clearInterval(interval);
-  }, []);
+  }, [metricsActive, metricsIntervalMs]);
 
   const pingActive = statusWidgets.left.includes("ping") || statusWidgets.right.includes("ping");
   useEffect(() => {
@@ -1909,20 +1933,36 @@ function App() {
             <span className="label">{batteryLevel}%</span>
           </div>
         );
-      case "cpu":
+      case "cpu": {
+        const cpuPct = Math.max(0, Math.min(100, Math.round(cpuUsage)));
+        const cpuLevel = cpuPct >= 92 ? " metric-crit" : cpuPct >= metricsWarnThreshold ? " metric-warn" : "";
         return (
-          <div className="passive-feature" key="cpu" {...tip(t("widgets.cpu.tip"))}>
+          <div className={`passive-feature passive-metric${cpuLevel}`} key="cpu" {...tip(`${t("widgets.cpu.tip")} (${cpuPct}%)`)}>
             <Cpu size={12} strokeWidth={2} />
-            <span className="label">{cpuUsage}%</span>
+            <span className="label">{cpuPct}%</span>
+            {metricsShowBars && (
+              <span className="metric-bar" aria-hidden="true">
+                <span className="metric-bar-fill" style={{ width: `${cpuPct}%` }} />
+              </span>
+            )}
           </div>
         );
-      case "ram":
+      }
+      case "ram": {
+        const ramPct = Math.max(0, Math.min(100, Math.round(ramUsage)));
+        const ramLevel = ramPct >= 92 ? " metric-crit" : ramPct >= metricsWarnThreshold ? " metric-warn" : "";
         return (
-          <div className="passive-feature" key="ram" {...tip(t("widgets.ram.tip"))}>
+          <div className={`passive-feature passive-metric${ramLevel}`} key="ram" {...tip(`${t("widgets.ram.tip")} (${ramPct}%)`)}>
             <MemoryStick size={12} strokeWidth={2} />
-            <span className="label">{Math.round(ramUsage)}%</span>
+            <span className="label">{ramPct}%</span>
+            {metricsShowBars && (
+              <span className="metric-bar" aria-hidden="true">
+                <span className="metric-bar-fill" style={{ width: `${ramPct}%` }} />
+              </span>
+            )}
           </div>
         );
+      }
       case "ping":
         return (
           <div className="passive-feature" key="ping" {...tip(t("widgets.ping.tip"))}>

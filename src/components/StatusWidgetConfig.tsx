@@ -32,6 +32,8 @@ import {
   ChevronDown,
 } from "lucide-react";
 import type { ComponentType, SVGProps } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { emit } from "@tauri-apps/api/event";
 import { useT } from "../i18n";
 
 export interface WidgetConfig {
@@ -62,8 +64,38 @@ const DEFAULT_CONFIG: WidgetConfig = {
 
 const MAX_PER_ZONE = 2;
 
-/* ── Draggable pool chip ── */
-function PoolChip({ id }: { id: string }) {
+const WIDGET_LAYOUT_PRESETS: { id: string; config: WidgetConfig }[] = [
+  { id: "default", config: { left: ["weather"], right: ["battery"] } },
+  { id: "balanced", config: { left: ["weather", "cpu"], right: ["ram", "battery"] } },
+  { id: "system", config: { left: ["cpu", "ram"], right: ["net", "disk"] } },
+];
+
+const METRIC_INTERVALS = [
+  { value: 5000, key: "widgets.metrics.eco" },
+  { value: 3000, key: "widgets.metrics.balanced" },
+  { value: 1500, key: "widgets.metrics.fast" },
+] as const;
+
+const METRIC_THRESHOLDS = [70, 80, 90] as const;
+
+function persistMetricSetting(key: string, value: string) {
+  localStorage.setItem(key, value);
+  invoke("save_setting", { key, value }).catch(() => {});
+  emit("settings-changed", { key, value }).catch(() => {});
+}
+
+/* ── Draggable pool chip with click-to-place buttons ── */
+function PoolChip({
+  id,
+  canAddLeft,
+  canAddRight,
+  onAdd,
+}: {
+  id: string;
+  canAddLeft: boolean;
+  canAddRight: boolean;
+  onAdd: (id: string, side: "left" | "right") => void;
+}) {
   const t = useT();
   const def = WIDGET_DEFS.find((w) => w.id === id)!;
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id });
@@ -72,11 +104,35 @@ function PoolChip({ id }: { id: string }) {
     <div
       ref={setNodeRef}
       className={`widget-pill widget-pill--available ${isDragging ? "dragging" : ""}`}
-      {...listeners}
-      {...attributes}
     >
-      <Icon size={12} strokeWidth={2} style={{ color: def.color }} />
-      <span>{t(`widgets.${def.id}`)}</span>
+      <div className="widget-pill-drag-handle" {...listeners} {...attributes}>
+        <Icon size={12} strokeWidth={2} style={{ color: def.color }} />
+        <span>{t(`widgets.${def.id}`)}</span>
+      </div>
+      <div className="widget-pill-btns">
+        {canAddLeft && (
+          <button
+            type="button"
+            className="widget-pill-btn widget-pill-btn--add"
+            title={t("widgets.addLeft")}
+            aria-label={t("widgets.addLeft")}
+            onClick={() => onAdd(id, "left")}
+          >
+            L
+          </button>
+        )}
+        {canAddRight && (
+          <button
+            type="button"
+            className="widget-pill-btn widget-pill-btn--add"
+            title={t("widgets.addRight")}
+            aria-label={t("widgets.addRight")}
+            onClick={() => onAdd(id, "right")}
+          >
+            R
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -209,6 +265,17 @@ export function StatusWidgetConfig({ value, onChange, hasBattery = true }: Statu
   const [config, setConfig] = useState<WidgetConfig>(() => sanitize(value || DEFAULT_CONFIG));
   const [activeId, setActiveId] = useState<string | null>(null);
   const draggedFromZone = useRef<"left" | "right" | null>(null);
+  const [metricInterval, setMetricInterval] = useState<number>(() => {
+    const raw = Number(localStorage.getItem("nectar-metrics-interval"));
+    return Number.isFinite(raw) && raw >= 1500 && raw <= 10000 ? raw : 3000;
+  });
+  const [metricThreshold, setMetricThreshold] = useState<number>(() => {
+    const raw = Number(localStorage.getItem("nectar-metrics-warn-threshold"));
+    return Number.isFinite(raw) && raw >= 50 && raw <= 95 ? raw : 80;
+  });
+  const [metricBars, setMetricBars] = useState<boolean>(
+    () => localStorage.getItem("nectar-metrics-bars") !== "false"
+  );
 
   useEffect(() => {
     const next = sanitize(value || DEFAULT_CONFIG);
@@ -229,6 +296,15 @@ export function StatusWidgetConfig({ value, onChange, hasBattery = true }: Statu
   const emit = (next: WidgetConfig) => {
     setConfig(next);
     onChange(next);
+  };
+
+  const addToSide = (id: string, side: "left" | "right") => {
+    if (config[side].length >= MAX_PER_ZONE || allPlaced.has(id)) return;
+    emit({ ...config, [side]: [...config[side], id] });
+  };
+
+  const applyPreset = (presetCfg: WidgetConfig) => {
+    emit(sanitize(presetCfg));
   };
 
   const remove = (id: string) => {
@@ -360,6 +436,22 @@ export function StatusWidgetConfig({ value, onChange, hasBattery = true }: Statu
       onDragEnd={handleDragEnd}
     >
       <div className="widget-config">
+        <div className="widget-presets-bar">
+          <span className="widget-presets-label">{t("widgets.presets.label")}</span>
+          <div className="widget-presets-chips">
+            {WIDGET_LAYOUT_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                className="widget-preset-btn"
+                onClick={() => applyPreset(preset.config)}
+              >
+                {t(`widgets.presets.${preset.id}`)}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <DropZone
           id="zone-left"
           side="left"
@@ -381,11 +473,74 @@ export function StatusWidgetConfig({ value, onChange, hasBattery = true }: Statu
           <div className="widget-config-pool">
             <div className="widget-config-pool-chips">
               {pool.map((id) => (
-                <PoolChip key={id} id={id} />
+                <PoolChip
+                  key={id}
+                  id={id}
+                  canAddLeft={config.left.length < MAX_PER_ZONE}
+                  canAddRight={config.right.length < MAX_PER_ZONE}
+                  onAdd={addToSide}
+                />
               ))}
             </div>
           </div>
         )}
+
+        <div className="widget-metrics-opts">
+          <div className="widget-metrics-row">
+            <span className="widget-metrics-label">{t("widgets.metrics.interval")}</span>
+            <div className="widget-metrics-seg">
+              {METRIC_INTERVALS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className={`widget-preset-btn${metricInterval === opt.value ? " active" : ""}`}
+                  onClick={() => {
+                    setMetricInterval(opt.value);
+                    persistMetricSetting("nectar-metrics-interval", String(opt.value));
+                  }}
+                >
+                  {t(opt.key)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="widget-metrics-row">
+            <span className="widget-metrics-label">{t("widgets.metrics.threshold")}</span>
+            <div className="widget-metrics-seg">
+              {METRIC_THRESHOLDS.map((thr) => (
+                <button
+                  key={thr}
+                  type="button"
+                  className={`widget-preset-btn${metricThreshold === thr ? " active" : ""}`}
+                  onClick={() => {
+                    setMetricThreshold(thr);
+                    persistMetricSetting("nectar-metrics-warn-threshold", String(thr));
+                  }}
+                >
+                  {thr}%
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="widget-metrics-row">
+            <span className="widget-metrics-label">{t("widgets.metrics.bars")}</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={metricBars}
+              className={`widget-preset-btn${metricBars ? " active" : ""}`}
+              onClick={() => {
+                const next = !metricBars;
+                setMetricBars(next);
+                persistMetricSetting("nectar-metrics-bars", String(next));
+              }}
+            >
+              {metricBars ? t("widgets.metrics.on") : t("widgets.metrics.off")}
+            </button>
+          </div>
+        </div>
       </div>
 
       <DragOverlay>

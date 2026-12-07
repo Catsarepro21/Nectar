@@ -2905,3 +2905,42 @@ img {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ── Customizable system resource widgets ── */
+.passive-metric.metric-warn {
+  color: #fbbf24;
+}
+
+.passive-metric.metric-crit {
+  color: #f87171;
+}
+
+.metric-bar {
+  display: inline-block;
+  width: 18px;
+  height: 3.5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+  vertical-align: middle;
+}
+
+.light-mode .metric-bar {
+  background: rgba(0, 0, 0, 0.14);
+}
+
+.metric-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--nectar-accent, #a78bfa);
+  transition: width 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.passive-metric.metric-warn .metric-bar-fill {
+  background: #fbbf24;
+}
+
+.passive-metric.metric-crit .metric-bar-fill {
+  background: #f87171;
+}

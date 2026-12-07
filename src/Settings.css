@@ -2292,3 +2292,75 @@ input:checked + .slider:before {
     transition: none !important;
   }
 }
+
+/* ── Widget presets & resource options ── */
+.widget-presets-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.widget-presets-label,
+.widget-metrics-label {
+  font-size: 11px;
+  color: var(--nectar-text-muted, rgba(255, 255, 255, 0.65));
+}
+
+.widget-presets-chips,
+.widget-metrics-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.widget-preset-btn {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--nectar-border, rgba(255, 255, 255, 0.12));
+  background: var(--nectar-group-bg, rgba(255, 255, 255, 0.04));
+  color: var(--nectar-text, #fff);
+  font-size: 10.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.14s ease;
+}
+
+.widget-preset-btn:hover {
+  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 45%, transparent);
+}
+
+.widget-preset-btn:active {
+  transform: scale(0.96);
+}
+
+.widget-preset-btn.active {
+  border-color: var(--nectar-highlight, var(--nectar-accent, #a78bfa));
+  background: color-mix(in srgb, var(--nectar-highlight, var(--nectar-accent, #a78bfa)) 22%, transparent);
+}
+
+.widget-pill-btn--add {
+  font-size: 9px;
+  font-weight: 700;
+  width: 15px;
+  height: 15px;
+}
+
+.widget-metrics-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--nectar-border, rgba(255, 255, 255, 0.1));
+}
+
+.widget-metrics-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
