@@ -1319,3 +1319,54 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* ── Dock folder drag-and-drop & inline ungroup + gaming mode ── */
+.dock-folder-tile.drop-target {
+  border-color: var(--nectar-accent, #a78bfa) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--nectar-accent, #a78bfa) 55%, transparent);
+  transform: scale(1.12);
+}
+
+.dock-folder-app-slot {
+  position: relative;
+}
+
+.dock-folder-app-slot .dock-folder-app {
+  width: 100%;
+}
+
+.dock-folder-app-remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 11px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 0.14s ease, background-color 0.14s ease;
+}
+
+.dock-folder-app-slot:hover .dock-folder-app-remove,
+.dock-folder-app-remove:focus-visible {
+  opacity: 1;
+}
+
+.dock-folder-app-remove:hover {
+  background: #ef4444;
+}
+
+:root.gaming-mode .dock *,
+:root.gaming-mode .dock *::before,
+:root.gaming-mode .dock *::after {
+  animation: none !important;
+  transition: none !important;
+}

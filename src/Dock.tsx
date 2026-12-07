@@ -1,5 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, memo } from 'react';
-import { motion, AnimatePresence, Reorder, useIsPresent } from 'framer-motion';
+import { motion, AnimatePresence, MotionConfig, Reorder, useIsPresent } from 'framer-motion';
 import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
@@ -13,7 +13,7 @@ import { PlayIcon, PauseIcon, SkipBackIcon, SkipForwardIcon } from './icons';
 import { setVisibleInterval } from "./hooks/visibleInterval";
 import { appAttention } from "./attention";
 import { DOCK_SPRING, DOCK_ICON_SPRING as ICON_SPRING, PANEL_SPRING, PANEL_EXIT } from "./motion";
-import { parseDockFolders, type DockFolder } from "./dockFolders";
+import { parseDockFolders, saveDockFolders, type DockFolder } from "./dockFolders";
 
 interface AppInfo {
   name: string;
@@ -574,6 +574,9 @@ const Dock = memo(function Dock() {
   const [hiddenApps, setHiddenApps] = useState<HiddenApp[]>(() => parseHiddenApps(localStorage.getItem("nectar-dock-hidden-apps")));
   const [dockFolders, setDockFolders] = useState<DockFolder[]>(() => parseDockFolders(localStorage.getItem("nectar-dock-folders")));
   const [openFolderId, setOpenFolderId] = useState<string | null>(null);
+  const [draggingAppPath, setDraggingAppPath] = useState<string | null>(null);
+  const [dropTargetFolderId, setDropTargetFolderId] = useState<string | null>(null);
+  const [adaptiveGaming, setAdaptiveGaming] = useState(() => localStorage.getItem("nectar-adaptive-gaming-enabled") !== "false");
   const [menuItems, setMenuItems] = useState<string[]>(() => parseMenuItems(localStorage.getItem("nectar-dock-menu-items")));
   const [dockIconOnly, setDockIconOnly] = useState(() => localStorage.getItem("nectar-dock-icon-only") === "true");
   const [windowIndicator, setWindowIndicator] = useState(() => localStorage.getItem("nectar-dock-indicator") ?? "bar");
@@ -897,6 +900,7 @@ const Dock = memo(function Dock() {
         setDockFolders(next);
         setOpenFolderId((cur) => (cur && next.some((f) => f.id === cur) ? cur : null));
       },
+      "nectar-adaptive-gaming-enabled": (v) => setAdaptiveGaming(v !== false && v !== "false"),
       "nectar-dock-menu-items": (v) => setMenuItems(parseMenuItems(v)),
       "nectar-dock-icon-only": setDockIconOnly,
       "nectar-dock-indicator": (v) => setWindowIndicator(String(v)),
@@ -1297,6 +1301,69 @@ const Dock = memo(function Dock() {
     () => resolvedFolders.find((f) => f.id === openFolderId) ?? null,
     [resolvedFolders, openFolderId]
   );
+
+  const dockGamingPaused = isFullscreen && adaptiveGaming;
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("gaming-mode", dockGamingPaused);
+    return () => document.documentElement.classList.remove("gaming-mode");
+  }, [dockGamingPaused]);
+
+  const addAppToFolder = (folderId: string, appPath: string) => {
+    if (!appPath || appPath === "start") return;
+    const next = dockFolders.map((f) => {
+      if (f.id === folderId) {
+        return f.appPaths.includes(appPath) ? f : { ...f, appPaths: [...f.appPaths, appPath] };
+      }
+      return { ...f, appPaths: f.appPaths.filter((p) => p !== appPath) };
+    });
+    setDockFolders(next);
+    saveDockFolders(next);
+  };
+
+  const removeAppFromFolder = (folderId: string, appPath: string) => {
+    const next = dockFolders.map((f) =>
+      f.id === folderId ? { ...f, appPaths: f.appPaths.filter((p) => p !== appPath) } : f
+    );
+    setDockFolders(next);
+    saveDockFolders(next);
+    const updated = next.find((f) => f.id === folderId);
+    if (!updated || updated.appPaths.length === 0) {
+      setOpenFolderId(null);
+      invoke("set_menu_open", { open: false, rect: null }).catch(() => {});
+    }
+  };
+
+  // Hit-test pointer against folder tiles while dragging a pinned app on the Dock.
+  useEffect(() => {
+    if (!draggingAppPath) {
+      setDropTargetFolderId(null);
+      return;
+    }
+    const findFolderAt = (x: number, y: number): string | null => {
+      const nodes = document.querySelectorAll<HTMLElement>("[data-folder-id]");
+      for (const el of nodes) {
+        const r = el.getBoundingClientRect();
+        if (x >= r.left - 4 && x <= r.right + 4 && y >= r.top - 4 && y <= r.bottom + 4) {
+          return el.dataset.folderId ?? null;
+        }
+      }
+      return null;
+    };
+    const onMove = (e: PointerEvent) => setDropTargetFolderId(findFolderAt(e.clientX, e.clientY));
+    const onUp = (e: PointerEvent) => {
+      const target = findFolderAt(e.clientX, e.clientY);
+      if (target) addAppToFolder(target, draggingAppPath);
+      setDropTargetFolderId(null);
+      setDraggingAppPath(null);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp, { once: true });
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, [draggingAppPath, dockFolders]);
 
   useEffect(() => {
     if (!openFolderId) return;
@@ -1834,8 +1901,8 @@ const Dock = memo(function Dock() {
                     key={itemKey(app)}
                     value={itemKey(app)}
                     style={{ position: 'relative' }}
-                    onDragStart={() => { setIsDragging(true); setHoveredApp(null); setPressedApp(null); }}
-                    onDragEnd={handleDragEnd}
+                    onDragStart={() => { setIsDragging(true); setDraggingAppPath(app.path); setHoveredApp(null); setPressedApp(null); }}
+                    onDragEnd={() => { setDraggingAppPath(null); handleDragEnd(); }}
                     onContextMenu={(e) => handleContextMenu(e, app)}
                     onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
                     onAuxClick={(e) => handleMiddleClick(e, app)}
@@ -2086,7 +2153,8 @@ const Dock = memo(function Dock() {
                       >
                         <motion.button
                           type="button"
-                          className={`dock-icon dock-folder-tile${isOpen ? " active" : ""}`}
+                          data-folder-id={folder.id}
+                          className={`dock-icon dock-folder-tile${isOpen ? " active" : ""}${dropTargetFolderId === folder.id ? " drop-target" : ""}`}
                           title={folder.name}
                           aria-label={folder.name}
                           aria-expanded={isOpen}
@@ -2283,26 +2351,39 @@ const Dock = memo(function Dock() {
               {activeFolder.apps.map((app) => {
                 const iconSrc = iconsRef.current[app.path] || app.icon;
                 return (
-                  <button
-                    key={app.path}
-                    type="button"
-                    className={`dock-folder-app${app.is_running ? " running" : ""}`}
-                    onClick={() => {
-                      setOpenFolderId(null);
-                      invoke("set_menu_open", { open: false, rect: null }).catch(() => {});
-                      void handleAppClick(app);
-                    }}
-                    title={displayName(app)}
-                  >
-                    <span className="dock-folder-app-icon">
-                      {iconSrc ? (
-                        <img src={iconSrc} alt="" draggable={false} />
-                      ) : (
-                        <span>{app.name.slice(0, 1).toUpperCase()}</span>
-                      )}
-                    </span>
-                    <span className="dock-folder-app-name">{displayName(app)}</span>
-                  </button>
+                  <div key={app.path} className="dock-folder-app-slot">
+                    <button
+                      type="button"
+                      className={`dock-folder-app${app.is_running ? " running" : ""}`}
+                      onClick={() => {
+                        setOpenFolderId(null);
+                        invoke("set_menu_open", { open: false, rect: null }).catch(() => {});
+                        void handleAppClick(app);
+                      }}
+                      title={displayName(app)}
+                    >
+                      <span className="dock-folder-app-icon">
+                        {iconSrc ? (
+                          <img src={iconSrc} alt="" draggable={false} />
+                        ) : (
+                          <span>{app.name.slice(0, 1).toUpperCase()}</span>
+                        )}
+                      </span>
+                      <span className="dock-folder-app-name">{displayName(app)}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="dock-folder-app-remove"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        removeAppFromFolder(activeFolder.id, app.path);
+                      }}
+                      title={t("dock.folders.delete")}
+                      aria-label={t("dock.folders.delete")}
+                    >
+                      ×
+                    </button>
+                  </div>
                 );
               })}
             </div>
