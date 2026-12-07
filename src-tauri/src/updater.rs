@@ -14,6 +14,8 @@ const CHECK_TIMEOUT_SECS: u64 = 10;
 /// A release must be at least this old before auto-update installs it, so a
 /// broken release cannot reach everyone within minutes of being published.
 const MIN_AUTO_INSTALL_AGE_SECS: i64 = 24 * 60 * 60;
+// Keep custom builds isolated until a fork-owned signed update channel is ready.
+const FORK_UPDATES_ENABLED: bool = false;
 const STATE_FILE: &str = "update-state.json";
 const RELEASES_API: &str = "https://api.github.com/repos/kua8/Nectar/releases?per_page=10";
 
@@ -153,6 +155,9 @@ pub fn release_is_old_enough(result: &UpdateCheckResult) -> bool {
 /// is set. Development builds skip the automatic network check because their
 /// version never tracks releases; manual checks still work.
 pub async fn check(app: &AppHandle, force: bool) -> Result<UpdateCheckResult, String> {
+    if !FORK_UPDATES_ENABLED {
+        return Ok(UpdateCheckResult::default());
+    }
     if !force {
         if let Some(cached) = cached_result(app) {
             return Ok(cached);
@@ -212,6 +217,9 @@ pub async fn check(app: &AppHandle, force: bool) -> Result<UpdateCheckResult, St
 /// launches the NSIS installer and terminates this process, which then
 /// relaunches the app; on other platforms this returns after restarting.
 pub async fn install(app: &AppHandle) -> Result<(), String> {
+    if !FORK_UPDATES_ENABLED {
+        return Err("Automatic updates are disabled for custom builds; use the fork's build artifacts.".into());
+    }
     if !is_installed_copy() {
         crate::diagnostics::log("update: this copy is not installed (portable or development build), opening the release page instead of running the installer");
         let _ = tauri_plugin_opener::open_url(RELEASES_PAGE, None::<&str>);
@@ -370,6 +378,9 @@ pub async fn install_update(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub fn get_update_state(app: AppHandle) -> UpdateCheckResult {
+    if !FORK_UPDATES_ENABLED {
+        return UpdateCheckResult::default();
+    }
     if let Ok(cached) = LAST_CHECK.lock() {
         if let Some(result) = cached.as_ref() {
             return result.clone();
