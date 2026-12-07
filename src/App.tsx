@@ -746,7 +746,6 @@ function App() {
   const [panelShelf, setPanelShelf] = useState(() => localStorage.getItem("nectar-panel-shelf-enabled") !== "false");
   const [panelClipboard, setPanelClipboard] = useState(() => localStorage.getItem("nectar-clipboard-enabled") === "true");
   const [clipboardPersist, setClipboardPersist] = useState(() => localStorage.getItem("nectar-clipboard-persist") === "true");
-  const [clipboardFilterSensitive, setClipboardFilterSensitive] = useState(() => localStorage.getItem("nectar-clipboard-filter-sensitive") !== "false");
   const [intBlueBubbles, setIntBlueBubbles] = useState(() => localStorage.getItem("nectar-int-bluebubbles-enabled") === "true");
   const [intBlueBubblesUrl, setIntBlueBubblesUrl] = useState(() => localStorage.getItem("nectar-int-bluebubbles-url") || "");
   const [intSignalRgb, setIntSignalRgb] = useState(() => localStorage.getItem("nectar-int-signalrgb-enabled") === "true");
@@ -1010,7 +1009,6 @@ function App() {
       "nectar-panel-shelf-enabled": (v) => setPanelShelf(v !== false && v !== "false"),
       "nectar-clipboard-enabled": (v) => setPanelClipboard(v === true || v === "true"),
       "nectar-clipboard-persist": (v) => setClipboardPersist(v === true || v === "true"),
-      "nectar-clipboard-filter-sensitive": (v) => setClipboardFilterSensitive(v !== false && v !== "false"),
       "nectar-int-bluebubbles-enabled": (v) => setIntBlueBubbles(v === true || v === "true"),
       "nectar-int-bluebubbles-url": (v) => setIntBlueBubblesUrl(String(v ?? "")),
       "nectar-int-signalrgb-enabled": (v) => setIntSignalRgb(v === true || v === "true"),
@@ -2086,7 +2084,6 @@ function App() {
   const clipboard = useClipboardHistory({
     enabled: isNotchWindow && !settingsLegacyMode && panelClipboard,
     persist: clipboardPersist,
-    filterSensitive: clipboardFilterSensitive,
     isOpen: isHovered && nectarMode === 'clipboard',
   });
 
@@ -3004,7 +3001,7 @@ function App() {
                   >
                     <NotchClipboard
                       items={clipboard.items}
-                      filterSensitive={clipboardFilterSensitive}
+                      filterSensitive={true}
                       skippedSensitiveCount={clipboard.skippedSensitiveCount}
                       onCapture={() => void clipboard.captureNow()}
                       onCopy={clipboard.copyItem}
