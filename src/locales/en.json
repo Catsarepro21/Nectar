@@ -728,5 +728,11 @@
   "fork.builds.desc": "Open GitHub Actions to download a custom build. Automatic updates are disabled.",
   "fork.builds.error": "Could not open the browser. Visit Catsarepro21/Nectar on GitHub.",
   "fork.portable": "Portable Build",
-  "fork.portable.desc": "Quit Nectar before replacing or deleting the executable. Use one desktop shell at a time."
+  "fork.portable.desc": "Quit Nectar before replacing or deleting the executable. Use one desktop shell at a time.",
+  "fork.memory.title": "Resource Usage",
+  "fork.memory.measure": "Measure Nectar Memory",
+  "fork.memory.desc": "Take a one-time snapshot of Nectar and its child processes. No background polling.",
+  "fork.memory.result": "{working} MiB working set · {private} MiB private commit",
+  "fork.memory.count": "Measured {measured} of {total} processes. Shared working-set pages may be counted more than once.",
+  "fork.memory.error": "Memory snapshot unavailable on this platform."
 }
