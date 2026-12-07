@@ -55,19 +55,19 @@ export function IntegrationsTab() {
   useEffect(() => {
     invoke<boolean>("integration_has_secret", {
       service: "bluebubbles",
-      account: "server-password",
+      account: bbUrl,
     })
       .then((has) => setBbHasSecret(Boolean(has)))
       .catch(() => setBbHasSecret(false));
-  }, []);
+  }, [bbUrl]);
 
   const saveBbPassword = async () => {
     const trimmed = bbSecretInput.trim();
-    if (!trimmed) return;
+    if (!trimmed || !bbUrl.trim()) return;
     try {
       await invoke("integration_set_secret", {
         service: "bluebubbles",
-        account: "server-password",
+        account: bbUrl,
         secret: trimmed,
       });
       setBbSecretInput("");
@@ -82,7 +82,7 @@ export function IntegrationsTab() {
     try {
       await invoke("integration_delete_secret", {
         service: "bluebubbles",
-        account: "server-password",
+        account: bbUrl,
       });
       setBbHasSecret(false);
       setBbStatus(t("integrations.secretCleared"));
