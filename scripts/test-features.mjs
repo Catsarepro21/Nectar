@@ -146,3 +146,70 @@ test("All 8 locales parse cleanly and contain required polish/integration keys",
     }
   }
 });
+
+test("Outlook and BlueBubbles verification-code extraction is accurate and ephemeral", () => {
+  const isVerificationSource = loadTsFunction(
+    "src/notifications/verificationCode.ts",
+    "export function isVerificationSource",
+    "export function extractVerificationCode",
+    "isVerificationSource"
+  );
+  const extractVerificationCode = loadTsFunction(
+    "src/notifications/verificationCode.ts",
+    "export function extractVerificationCode",
+    "export function getEphemeralCode",
+    "extractVerificationCode"
+  );
+  const groupNotificationsByApp = loadTsFunction(
+    "src/notifications/verificationCode.ts",
+    "export function groupNotificationsByApp",
+    null,
+    "groupNotificationsByApp"
+  );
+
+  assert.equal(isVerificationSource("Microsoft Outlook", "", "windows"), true);
+  assert.equal(isVerificationSource("Alex", "", "bluebubbles"), true);
+  assert.equal(isVerificationSource("Discord", "", "windows"), false);
+
+  assert.equal(extractVerificationCode("Your Microsoft security code is 482910"), "482910");
+  assert.equal(extractVerificationCode("One-time verification code: 739-412"), "739412");
+  assert.equal(extractVerificationCode("Your login OTP is 98451234. Do not share."), "98451234");
+  assert.equal(extractVerificationCode("Meeting moved to 14:30 in room 2048"), null);
+  assert.equal(extractVerificationCode("Order total $1299.00 arriving Friday"), null);
+
+  const groups = groupNotificationsByApp([
+    { id: "1", source: "windows", appName: "Outlook", title: "Code", body: "123456", timestampMs: 100 },
+    { id: "2", source: "bluebubbles", appName: "Alex", title: "Alex", body: "Hi", timestampMs: 300 },
+    { id: "3", source: "windows", appName: "Outlook", title: "Mail", body: "Hello", timestampMs: 200 },
+  ]);
+  assert.equal(groups.length, 2);
+  assert.equal(groups[0].appName, "Alex");
+  assert.equal(groups[1].appName, "Outlook");
+  assert.equal(groups[1].items.length, 2);
+
+  // Verify verificationCode.ts never persists or logs codes
+  const vcSrc = read("src/notifications/verificationCode.ts");
+  assert.ok(!vcSrc.includes("localStorage"), "Verification codes must never touch localStorage");
+  assert.ok(!vcSrc.includes("console."), "Verification codes must never be logged");
+});
+
+test("Native notification, hardware monitor, quick actions, and benchmark invariants hold", () => {
+  const notifRs = read("src-tauri/src/notifications.rs");
+  assert.ok(notifRs.includes("UserNotificationListener::Current()"));
+  assert.ok(notifRs.includes("RequestAccessAsync"));
+  assert.ok(!notifRs.toLowerCase().includes("wpndatabase"), "Must never scrape undocumented notification DB");
+
+  const hwRs = read("src-tauri/src/hardware_monitor.rs");
+  assert.ok(hwRs.includes("OnceLock<Option<NvmlApi>>"), "NVML library handle must be cached without leaking");
+  assert.ok(!hwRs.includes("std::thread::spawn"), "Hardware monitor must remain strictly demand-driven");
+
+  const qaRs = read("src-tauri/src/quick_actions.rs");
+  assert.ok(qaRs.includes("is_safe_profile_filename"));
+  assert.ok(qaRs.includes("is_valid_guid"));
+  assert.ok(qaRs.includes('args(["-c", profile_name.trim()])'));
+  assert.ok(!qaRs.includes("std::fs::write"), "Must never overwrite FanControl config files");
+
+  const bench = read("scripts/benchmark-windows.ps1");
+  assert.ok(bench.includes("PrivateMemorySize64"));
+  assert.ok(!bench.includes("EmptyWorkingSet("), "Benchmark must never trim working set");
+});
