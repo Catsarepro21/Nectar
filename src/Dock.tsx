@@ -1716,6 +1716,7 @@ const Dock = memo(function Dock() {
   );
 
   return (
+    <MotionConfig reducedMotion={dockGamingPaused ? "always" : "user"}>
     <div className={`dock-container ${isDragging ? 'dragging' : ''}`} onClick={closeMenu}>
       <div style={{ width: '100%', height: '100%', display: 'flex', justifyContent: 'center', alignItems: 'flex-end' }}>
         <motion.div
@@ -2417,6 +2418,7 @@ const Dock = memo(function Dock() {
         )}
       </AnimatePresence>
     </div>
+    </MotionConfig>
   );
 });
 
