@@ -65,7 +65,7 @@ struct Activity {
 }
 
 pub fn data_dir() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|dir| PathBuf::from(dir).join("com.kua8.nectar"))
+    std::env::var_os("APPDATA").map(|dir| PathBuf::from(dir).join("com.catsarepro21.nectar.dev"))
 }
 
 fn config_path() -> Option<PathBuf> {
@@ -347,7 +347,7 @@ fn sync_claude_hooks(enable: bool) {
 
 pub fn set_hooks(enable: bool) {
     let is_build_output = std::env::current_exe().is_ok_and(|p| p.components().any(|c| c.as_os_str() == "target"));
-    if cfg!(debug_assertions) || is_build_output {
+    if crate::startup::PORTABLE_DEV || cfg!(debug_assertions) || is_build_output {
         return;
     }
     if enable && !std::env::var_os("USERPROFILE").is_some_and(|d| PathBuf::from(d).join(".claude").is_dir()) {
