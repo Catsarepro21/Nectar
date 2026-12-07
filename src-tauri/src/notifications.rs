@@ -72,7 +72,10 @@ mod imp {
 
     pub fn get_access_status() -> NotificationAccessState {
         match UserNotificationListener::Current() {
-            Ok(listener) => map_access(listener.GetAccessStatus()),
+            Ok(listener) => match listener.GetAccessStatus() {
+                Ok(status) => map_access(status),
+                Err(_) => NotificationAccessState { status: "unsupported".into(), message: Some("Could not query Windows notification access".into()) },
+            },
             Err(_) => NotificationAccessState {
                 status: "unsupported".to_string(),
                 message: Some("UserNotificationListener is unavailable on this system".to_string()),
@@ -95,7 +98,7 @@ mod imp {
     pub fn fetch_notifications() -> Result<Vec<NativeNotification>, String> {
         let listener = UserNotificationListener::Current()
             .map_err(|_| "UserNotificationListener is unavailable".to_string())?;
-        if listener.GetAccessStatus() != UserNotificationListenerAccessStatus::Allowed {
+        if !matches!(listener.GetAccessStatus(), Ok(UserNotificationListenerAccessStatus::Allowed)) {
             return Err("Notification permission not granted".to_string());
         }
 
@@ -183,7 +186,7 @@ mod imp {
     pub fn dismiss_notification(native_id: u32) -> Result<(), String> {
         let listener = UserNotificationListener::Current()
             .map_err(|_| "UserNotificationListener is unavailable".to_string())?;
-        if listener.GetAccessStatus() != UserNotificationListenerAccessStatus::Allowed {
+        if !matches!(listener.GetAccessStatus(), Ok(UserNotificationListenerAccessStatus::Allowed)) {
             return Ok(());
         }
         listener
@@ -212,7 +215,7 @@ mod imp {
 
         let listener = UserNotificationListener::Current()
             .map_err(|_| "UserNotificationListener is unavailable".to_string())?;
-        if listener.GetAccessStatus() != UserNotificationListenerAccessStatus::Allowed {
+        if !matches!(listener.GetAccessStatus(), Ok(UserNotificationListenerAccessStatus::Allowed)) {
             return Ok(false);
         }
 
