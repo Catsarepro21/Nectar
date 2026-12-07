@@ -268,6 +268,8 @@ pub fn run() {
             crate::integrations::signalrgb_list_effects,
             crate::integrations::signalrgb_apply_effect,
             crate::clipboard_listener::set_clipboard_listener_enabled,
+            crate::notifications::set_native_notifications_enabled,
+            crate::notifications::activate_notification_source,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();

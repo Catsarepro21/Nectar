@@ -11,6 +11,7 @@ mod ics;
 mod i18n;
 mod integrations;
 mod clipboard_listener;
+mod notifications;
 
 // Windows only
 #[cfg(windows)] mod startup;

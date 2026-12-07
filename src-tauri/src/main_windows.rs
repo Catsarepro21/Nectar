@@ -255,7 +255,9 @@ fn main() {
             integrations::signalrgb_action,
             integrations::signalrgb_list_effects,
             integrations::signalrgb_apply_effect,
-            clipboard_listener::set_clipboard_listener_enabled
+            clipboard_listener::set_clipboard_listener_enabled,
+            notifications::set_native_notifications_enabled,
+            notifications::activate_notification_source
         ])
         .setup(|app| {
             startup::mark("setup started");
