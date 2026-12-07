@@ -1,0 +1,50 @@
+name: Windows development build
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-dev-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+      - name: Compile Windows executable
+        run: bun run tauri build --no-bundle
+      - name: Run Rust tests
+        working-directory: src-tauri
+        run: cargo test --locked --bin nectar
+      - name: Package executable and checksum
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dev-artifact -Force
+          Copy-Item src-tauri/target/release/nectar.exe dev-artifact/Nectar-Dev.exe
+          Copy-Item LICENSE dev-artifact/LICENSE
+          (Get-FileHash dev-artifact/Nectar-Dev.exe -Algorithm SHA256).Hash + "  Nectar-Dev.exe" | Set-Content dev-artifact/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nectar-Windows-Dev
+          path: dev-artifact/
+          if-no-files-found: error
+          retention-days: 14
