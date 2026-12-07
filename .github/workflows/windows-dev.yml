@@ -2,7 +2,7 @@ name: Windows development build
 
 on:
   push:
-    branches: [dev, next]
+    branches: [dev, next, portable-safety]
   workflow_dispatch:
 
 permissions:
@@ -44,7 +44,7 @@ jobs:
           (Get-FileHash dev-artifact/Nectar-Dev.exe -Algorithm SHA256).Hash + "  Nectar-Dev.exe" | Set-Content dev-artifact/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Nectar-Windows-Dev
+          name: Nectar-Windows-${{ github.ref_name }}
           path: dev-artifact/
           if-no-files-found: error
           retention-days: 14
