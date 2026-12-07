@@ -1,5 +1,7 @@
 import { emit } from "@tauri-apps/api/event";
-import { Compass, Download, FlaskConical, RefreshCw, FileDown, Upload, RotateCcw, Trash2 } from "lucide-react";
+import { Compass, Download, FileDown, Upload, RotateCcw } from "lucide-react";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { useState } from "react";
 import { SettingRow } from "./SettingRow";
 import { useT } from "../i18n";
 
@@ -26,68 +28,24 @@ interface AboutTabProps {
 
 export function AboutTab({
   appVersion,
-  autoUpdate,
-  toggleAutoUpdate,
-  prereleaseChannel,
-  togglePrereleaseChannel,
-  updateStatus,
-  updateVersion,
-  checkForUpdates,
-  installUpdate,
   exportStatus,
   importStatus,
   handleExportSettings,
   handleImportSettings,
   resetStatus,
   handleResetSettings,
-  uninstallStatus,
-  uninstallError,
-  handleUninstallNectar,
 }: AboutTabProps) {
   const t = useT();
 
-  const getUpdateLabel = () => {
-    switch (updateStatus) {
-      case "checking":
-        return t("about.update.checking");
-      case "available":
-        return t("about.update.available", { version: updateVersion });
-      case "uptodate":
-        return t("about.update.uptodate");
-      case "downloading":
-        return t("about.update.downloading");
-      case "installing":
-        return t("about.update.installing");
-      case "error":
-        return t("about.update.error");
-      default:
-        return t("about.update.check");
+  const [buildLinkError, setBuildLinkError] = useState(false);
+  const openBuilds = async () => {
+    setBuildLinkError(false);
+    try {
+      await openUrl("https://github.com/Catsarepro21/Nectar/actions");
+    } catch {
+      setBuildLinkError(true);
     }
   };
-
-  const getUpdateDesc = () =>
-    updateStatus === "available" ? t("about.update.available.desc") : t("about.update.current", { version: appVersion });
-
-  const getPillLabel = () => {
-    switch (updateStatus) {
-      case "checking":
-        return t("about.update.checking");
-      case "available":
-        return t("about.pill.update", { version: updateVersion });
-      case "uptodate":
-        return t("about.pill.uptodate");
-      case "downloading":
-        return t("about.pill.downloading");
-      case "installing":
-        return t("about.update.installing");
-      case "error":
-        return t("about.pill.error");
-      default:
-        return t("about.pill.check");
-    }
-  };
-
-  const pillBusy = ["checking", "downloading", "installing"].includes(updateStatus);
 
   const getExportLabel = () => {
     if (exportStatus === "exporting") return t("about.export.working");
@@ -110,60 +68,22 @@ export function AboutTab({
   const getResetDesc = () =>
     resetStatus === "confirm" ? t("about.reset.confirm.desc") : t("about.reset.desc");
 
-  const getUninstallLabel = () => {
-    if (uninstallStatus === "uninstalling") return t("about.uninstall.working");
-    if (uninstallStatus === "confirm") return t("about.confirmAgain");
-    if (uninstallStatus === "error") return t("about.uninstall.error");
-    return t("about.uninstall");
-  };
-
-  const getUninstallDesc = () => {
-    if (uninstallStatus === "confirm") return t("about.uninstall.confirm.desc");
-    if (uninstallStatus === "error") return uninstallError || t("about.uninstall.error.desc");
-    return t("about.uninstall.desc");
-  };
-
-
   return (
     <div className="about-tab-container">
       <div className="about-header">
         <img src="/nectar.png" className="about-logo" alt="Nectar Logo" />
-        <h1 className="about-title">Nectar</h1>
+        <h1 className="about-title">Nectar Dev</h1>
         <p className="about-version">{t("about.version", { version: appVersion || "—" })}</p>
-        <button
-          className={`update-pill update-pill--${updateStatus || "idle"}`}
-          disabled={pillBusy}
-          onClick={() => (updateStatus === "available" ? installUpdate() : checkForUpdates())}
-        >
-          {getPillLabel()}
+        <button className="update-pill" onClick={openBuilds}>
+          {t("fork.builds")}
         </button>
       </div>
 
       <div className="setting-group-label">{t("about.updates.group")}</div>
       <div className="setting-group">
-        <SettingRow icon={Download} label={t("about.autoUpdate")} desc={t("about.autoUpdate.desc")}>
-          <label className="toggle-switch">
-            <input type="checkbox" checked={autoUpdate} onChange={toggleAutoUpdate} />
-            <span className="slider"></span>
-          </label>
-        </SettingRow>
-
-        <SettingRow icon={FlaskConical} label={t("about.prerelease")} desc={t("about.prerelease.desc")}>
-          <label className="toggle-switch">
-            <input type="checkbox" checked={prereleaseChannel} onChange={togglePrereleaseChannel} />
-            <span className="slider"></span>
-          </label>
-        </SettingRow>
-
-        <SettingRow
-          icon={RefreshCw}
-          label={getUpdateLabel()}
-          desc={getUpdateDesc()}
-          action
-          divider={false}
-          onClick={() => (updateStatus === "available" ? installUpdate() : checkForUpdates())}
-        />
+        <SettingRow icon={Download} label={t("fork.builds")} desc={t("fork.builds.desc")} action divider={false} onClick={openBuilds} />
       </div>
+      {buildLinkError && <p role="alert">{t("fork.builds.error")}</p>}
 
       <div className="setting-group-label setting-group-label--spaced">
         {t("about.data.group")}
@@ -184,18 +104,10 @@ export function AboutTab({
       </div>
 
       <div className="setting-group-label setting-group-label--spaced">
-        {t("about.danger.group")}
+        {t("fork.portable")}
       </div>
       <div className="setting-group">
-        <SettingRow
-          icon={Trash2}
-          label={getUninstallLabel()}
-          desc={getUninstallDesc()}
-          action
-          divider={false}
-          danger={uninstallStatus === "confirm" || uninstallStatus === "error"}
-          onClick={handleUninstallNectar}
-        />
+        <SettingRow icon={Compass} label={t("fork.portable")} desc={t("fork.portable.desc")} divider={false} />
       </div>
 
       <div className="about-footer">
