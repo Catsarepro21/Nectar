@@ -38,7 +38,7 @@ export const SEARCH_ENTRIES: SearchEntry[] = [
     "fork.builds", "about.tour", "about.export", "about.import", "about.reset", "fork.portable",
   ]),
   ...group("diagnostics", [
-    "about.diagnostics.copy", "about.logs", "about.hitbox", "about.icons",
+    "fork.memory.measure", "about.diagnostics.copy", "about.logs", "about.hitbox", "about.icons",
   ]),
 ];
 
@@ -86,5 +86,6 @@ export const KEYWORDS: Record<string, string> = {
   "about.export": "backup save file",
   "about.import": "restore load file backup",
   "fork.builds": "upgrade update version github download",
+  "fork.memory.measure": "memory ram performance resource usage process working set private commit",
   "about.logs": "debug folder",
 };
