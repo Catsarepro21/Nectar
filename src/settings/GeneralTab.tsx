@@ -28,16 +28,12 @@ interface GeneralTabProps {
 }
 
 export function GeneralTab({
-  autostart,
   weekStart,
   changeWeekStart,
-  toggleAutostart,
   timeFormat24h,
   toggleTimeFormat24h,
   legacyMode,
   toggleLegacyMode,
-  showUpdateIndicator,
-  toggleUpdateIndicator,
   ramSaver,
   toggleRamSaver,
   ramUltra,
@@ -56,19 +52,8 @@ export function GeneralTab({
   return (
     <>
       <SettingSection id="general-system" title={t("general.system")} defaultOpen>
-        <SettingRow icon={Power} label={t("general.launchAtLogin")} desc={t("general.launchAtLogin.desc")}>
-          <label className="toggle-switch">
-            <input type="checkbox" checked={autostart} onChange={toggleAutostart} />
-            <span className="slider"></span>
-          </label>
-        </SettingRow>
-
-        <SettingRow icon={Download} label={t("general.updateIndicator")} desc={t("general.updateIndicator.desc")}>
-          <label className="toggle-switch">
-            <input type="checkbox" checked={showUpdateIndicator} onChange={toggleUpdateIndicator} />
-            <span className="slider"></span>
-          </label>
-        </SettingRow>
+        <SettingRow icon={Power} label={t("general.launchAtLogin")} desc={t("fork.autostart.disabled")} />
+        <SettingRow icon={Download} label={t("fork.builds")} desc={t("fork.builds.desc")} />
 
         <SettingRow icon={Languages} label={t("general.language")} desc={t("general.language.desc")}>
           <Dropdown value={getLanguagePreference()} options={languageOptions} onChange={setLanguagePreference} />
