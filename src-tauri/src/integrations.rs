@@ -7,15 +7,15 @@
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
-const KEYRING_PREFIX: &str = "nectar-integration";
+const KEYRING_PREFIX: &str = "nectar-dev-integration";
 
 fn keyring_entry(service: &str, account: &str) -> Result<keyring::Entry, String> {
-    let svc = format!("{KEYRING_PREFIX}:{}", service.trim());
-    let acct = account.trim();
-    if service.trim().is_empty() || acct.is_empty() {
-        return Err("Service and account must not be empty".to_string());
+    if service != "bluebubbles" {
+        return Err("Unsupported integration credential".into());
     }
-    keyring::Entry::new(&svc, acct).map_err(|e| e.to_string())
+    let acct = normalize_http_base(account)?;
+    let svc = format!("{KEYRING_PREFIX}:bluebubbles");
+    keyring::Entry::new(&svc, &acct).map_err(|_| "Credential storage unavailable".into())
 }
 
 fn percent_encode_component(input: &str) -> String {
@@ -31,16 +31,22 @@ fn percent_encode_component(input: &str) -> String {
 }
 
 fn normalize_http_base(url: &str) -> Result<String, String> {
-    let trimmed = url.trim().trim_end_matches('/');
-    if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
-        return Err("URL must start with http:// or https://".to_string());
+    let parsed = reqwest::Url::parse(url.trim()).map_err(|_| "Invalid server URL".to_string())?;
+    let loopback = matches!(parsed.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    if !(parsed.scheme() == "https" || (parsed.scheme() == "http" && loopback))
+        || parsed.host_str().is_none() || !parsed.username().is_empty() || parsed.password().is_some()
+        || parsed.query().is_some() || parsed.fragment().is_some()
+        || parsed.path() != "/" {
+        return Err("Use an HTTPS server origin, or HTTP on localhost only, without a path or credentials".into());
     }
-    Ok(trimmed.to_string())
+    Ok(parsed.origin().ascii_serialization())
 }
 
 fn http_client(timeout_secs: u64) -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(timeout_secs))
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
         .build()
         .map_err(|e| e.to_string())
 }
@@ -94,8 +100,8 @@ pub struct BlueBubblesChat {
     pub is_from_me: bool,
 }
 
-fn read_bluebubbles_password() -> Result<String, String> {
-    let entry = keyring_entry("bluebubbles", "server-password")?;
+fn read_bluebubbles_password(base: &str) -> Result<String, String> {
+    let entry = keyring_entry("bluebubbles", base)?;
     entry
         .get_password()
         .map_err(|_| "BlueBubbles server password is not saved in OS Credential Manager".to_string())
@@ -104,10 +110,10 @@ fn read_bluebubbles_password() -> Result<String, String> {
 #[tauri::command]
 pub fn bluebubbles_ping(server_url: String) -> Result<BlueBubblesPingResult, String> {
     let base = normalize_http_base(&server_url)?;
-    let pw = read_bluebubbles_password()?;
+    let pw = read_bluebubbles_password(&base)?;
     let url = format!("{base}/api/v1/ping?password={}", percent_encode_component(&pw));
     let client = http_client(5)?;
-    let resp = client.get(&url).send().map_err(|e| e.to_string())?;
+    let resp = client.get(&url).send().map_err(|_| "Integration request failed".to_string())?;
     let status = resp.status();
     let body = resp.text().unwrap_or_default();
     if !status.is_success() {
@@ -131,7 +137,7 @@ pub fn bluebubbles_ping(server_url: String) -> Result<BlueBubblesPingResult, Str
 #[tauri::command]
 pub fn bluebubbles_recent_chats(server_url: String, limit: Option<u32>) -> Result<Vec<BlueBubblesChat>, String> {
     let base = normalize_http_base(&server_url)?;
-    let pw = read_bluebubbles_password()?;
+    let pw = read_bluebubbles_password(&base)?;
     let capped = limit.unwrap_or(8).clamp(1, 20);
     let url = format!("{base}/api/v1/chat/query?password={}", percent_encode_component(&pw));
     let payload = serde_json::json!({
@@ -146,11 +152,11 @@ pub fn bluebubbles_recent_chats(server_url: String, limit: Option<u32>) -> Resul
         .header("Content-Type", "application/json")
         .body(payload.to_string())
         .send()
-        .map_err(|e| e.to_string())?;
+        .map_err(|_| "Integration request failed".to_string())?;
     if !resp.status().is_success() {
         return Err(format!("BlueBubbles API returned HTTP {}", resp.status().as_u16()));
     }
-    let body = resp.text().map_err(|e| e.to_string())?;
+    let body = resp.text().map_err(|_| "Could not read integration response".to_string())?;
     let root: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
     let arr = root
         .get("data")
@@ -236,8 +242,12 @@ fn signalrgb_base(base_url: Option<String>) -> Result<String, String> {
     let raw = base_url
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| "http://127.0.0.1:16038".to_string());
-    let base = normalize_http_base(&raw)?;
-    Ok(base.trim_end_matches("/api/v1").to_string())
+    let base = normalize_http_base(raw.trim_end_matches('/').trim_end_matches("/api/v1"))?;
+    let url = reqwest::Url::parse(&base).map_err(|_| "Invalid SignalRGB URL".to_string())?;
+    if !matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")) {
+        return Err("SignalRGB must use a local loopback address".into());
+    }
+    Ok(base)
 }
 
 #[tauri::command]
@@ -319,7 +329,7 @@ pub fn signalrgb_set_enabled(base_url: Option<String>, enabled: bool) -> Result<
         .header("Content-Type", "application/json")
         .body(body)
         .send()
-        .map_err(|e| e.to_string())?;
+        .map_err(|_| "Integration request failed".to_string())?;
     if !resp.status().is_success() {
         return Err(format!("SignalRGB returned HTTP {}", resp.status().as_u16()));
     }
@@ -336,7 +346,7 @@ pub fn signalrgb_set_brightness(base_url: Option<String>, brightness: u8) -> Res
         .header("Content-Type", "application/json")
         .body(body)
         .send()
-        .map_err(|e| e.to_string())?;
+        .map_err(|_| "Integration request failed".to_string())?;
     if !resp.status().is_success() {
         return Err(format!("SignalRGB returned HTTP {}", resp.status().as_u16()));
     }
@@ -356,7 +366,7 @@ pub fn signalrgb_action(base_url: Option<String>, action: String) -> Result<(), 
     let resp = http_client(3)?
         .post(&url)
         .send()
-        .map_err(|e| e.to_string())?;
+        .map_err(|_| "Integration request failed".to_string())?;
     if !resp.status().is_success() {
         return Err(format!("SignalRGB returned HTTP {}", resp.status().as_u16()));
     }
@@ -370,11 +380,11 @@ pub fn signalrgb_list_effects(base_url: Option<String>) -> Result<Vec<SignalRgbE
     let resp = http_client(4)?
         .get(&url)
         .send()
-        .map_err(|e| e.to_string())?;
+        .map_err(|_| "Integration request failed".to_string())?;
     if !resp.status().is_success() {
         return Err(format!("SignalRGB returned HTTP {}", resp.status().as_u16()));
     }
-    let body = resp.text().map_err(|e| e.to_string())?;
+    let body = resp.text().map_err(|_| "Could not read integration response".to_string())?;
     let root: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
     let items = root
         .get("data")
@@ -413,7 +423,7 @@ pub fn signalrgb_apply_effect(base_url: Option<String>, effect_id: String) -> Re
     let resp = http_client(3)?
         .post(&url)
         .send()
-        .map_err(|e| e.to_string())?;
+        .map_err(|_| "Integration request failed".to_string())?;
     if !resp.status().is_success() {
         return Err(format!("SignalRGB returned HTTP {}", resp.status().as_u16()));
     }
