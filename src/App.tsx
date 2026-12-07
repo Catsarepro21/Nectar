@@ -1,4 +1,4 @@
-import { motion, AnimatePresence, useAnimation } from "framer-motion";
+import { motion, AnimatePresence, MotionConfig, useAnimation } from "framer-motion";
 import { useEffect, useState, useCallback, useRef, useMemo, memo } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
@@ -23,6 +23,8 @@ import { useStopwatch } from "./hooks/useStopwatch";
 import { t as translate, useT } from "./i18n";
 import { NotchShelf, useShelf } from "./components/NotchShelf";
 import { NotchClipboard } from "./components/NotchClipboard";
+import { NotchSearch } from "./components/NotchSearch";
+import { NotchIntegrations } from "./components/NotchIntegrations";
 import { useClipboardHistory } from "./hooks/useClipboardHistory";
 import { parseCcLayout, parsePanelOrder, resolveCcLayout, type CcKind } from "./panelOrder";
 import { NotchProgressBorder } from "./components/NotchProgressBorder";
@@ -571,7 +573,7 @@ function App() {
   const dockModeInitial = useRef(true);
   const notchModeInitial = useRef(true);
 
-  const [nectarMode, setNectarMode] = useState<'music' | 'calendar' | 'command-center' | 'status' | 'shelf' | 'clipboard' | 'agent'>('status');
+  const [nectarMode, setNectarMode] = useState<'music' | 'calendar' | 'command-center' | 'status' | 'shelf' | 'clipboard' | 'search' | 'integrations' | 'agent'>('status');
   const [tourActive, setTourActive] = useState(false);
 
   const isAnyInteraction = isHovered || isNotchHovered || isEdgeHovered;
@@ -745,6 +747,12 @@ function App() {
   const [panelClipboard, setPanelClipboard] = useState(() => localStorage.getItem("nectar-clipboard-enabled") === "true");
   const [clipboardPersist, setClipboardPersist] = useState(() => localStorage.getItem("nectar-clipboard-persist") === "true");
   const [clipboardFilterSensitive, setClipboardFilterSensitive] = useState(() => localStorage.getItem("nectar-clipboard-filter-sensitive") !== "false");
+  const [intBlueBubbles, setIntBlueBubbles] = useState(() => localStorage.getItem("nectar-int-bluebubbles-enabled") === "true");
+  const [intBlueBubblesUrl, setIntBlueBubblesUrl] = useState(() => localStorage.getItem("nectar-int-bluebubbles-url") || "");
+  const [intSignalRgb, setIntSignalRgb] = useState(() => localStorage.getItem("nectar-int-signalrgb-enabled") === "true");
+  const [intSignalRgbUrl, setIntSignalRgbUrl] = useState(() => localStorage.getItem("nectar-int-signalrgb-url") || "http://127.0.0.1:16038");
+  const [intSearch, setIntSearch] = useState(() => localStorage.getItem("nectar-int-search-enabled") === "true");
+  const [adaptiveGaming, setAdaptiveGaming] = useState(() => localStorage.getItem("nectar-adaptive-gaming-enabled") !== "false");
   const [panelStatus, setPanelStatus] = useState(() => localStorage.getItem("nectar-panel-status-enabled") !== "false");
   const [panelOrder, setPanelOrder] = useState(() => parsePanelOrder(localStorage.getItem("nectar-panel-order")));
   const [ccLayout, setCcLayout] = useState(() => parseCcLayout(localStorage.getItem("nectar-cc-layout")));
@@ -1003,6 +1011,12 @@ function App() {
       "nectar-clipboard-enabled": (v) => setPanelClipboard(v === true || v === "true"),
       "nectar-clipboard-persist": (v) => setClipboardPersist(v === true || v === "true"),
       "nectar-clipboard-filter-sensitive": (v) => setClipboardFilterSensitive(v !== false && v !== "false"),
+      "nectar-int-bluebubbles-enabled": (v) => setIntBlueBubbles(v === true || v === "true"),
+      "nectar-int-bluebubbles-url": (v) => setIntBlueBubblesUrl(String(v ?? "")),
+      "nectar-int-signalrgb-enabled": (v) => setIntSignalRgb(v === true || v === "true"),
+      "nectar-int-signalrgb-url": (v) => setIntSignalRgbUrl(String(v ?? "http://127.0.0.1:16038")),
+      "nectar-int-search-enabled": (v) => setIntSearch(v === true || v === "true"),
+      "nectar-adaptive-gaming-enabled": (v) => setAdaptiveGaming(v !== false && v !== "false"),
       "nectar-panel-status-enabled": (v) => setPanelStatus(v !== false && v !== "false"),
       "nectar-panel-order": (v) => setPanelOrder(parsePanelOrder(v === null ? null : String(v))),
       "nectar-cc-layout": (v) => setCcLayout(parseCcLayout(v === null ? null : String(v))),
@@ -1221,18 +1235,21 @@ function App() {
   // Paused:  command-center → status → music → calendar (secondary, after status)
   const availableNotchModes = () => {
     const musicBeforeStatus = isPlaying && mediaInfo.has_media && settingsMusicModeEnabled;
-    const modes: ('command-center' | 'status' | 'music' | 'calendar' | 'shelf' | 'clipboard')[] = panelOrder
+    const modes: ('command-center' | 'status' | 'music' | 'calendar' | 'shelf' | 'clipboard' | 'search' | 'integrations')[] = panelOrder
       ? [...panelOrder]
       : musicBeforeStatus
-        ? ['command-center', 'music', 'status', 'calendar', 'shelf', 'clipboard']
-        : ['command-center', 'status', 'music', 'calendar', 'shelf', 'clipboard'];
+        ? ['command-center', 'music', 'status', 'calendar', 'shelf', 'clipboard', 'search', 'integrations']
+        : ['command-center', 'status', 'music', 'calendar', 'shelf', 'clipboard', 'search', 'integrations'];
     const noStatusWidgets = !panelStatus || statusWidgets.left.length + statusWidgets.right.length === 0;
+    const anyIntegration = intBlueBubbles || intSignalRgb;
     return modes.filter(m => {
       if (m === 'status' && noStatusWidgets && nectarMode !== 'status') return false;
       if (m === 'music' && (!settingsMusicModeEnabled || !mediaInfo.has_media)) return false;
       if (m === 'calendar' && !productivityEnabled) return false;
       if (m === 'shelf' && (!isNotchWindow || settingsLegacyMode || !panelShelf)) return false;
       if (m === 'clipboard' && (!isNotchWindow || settingsLegacyMode || !panelClipboard)) return false;
+      if (m === 'search' && (!isNotchWindow || settingsLegacyMode || !intSearch)) return false;
+      if (m === 'integrations' && (!isNotchWindow || settingsLegacyMode || !anyIntegration)) return false;
       if (m === 'command-center' && !panelControlCenter) return false;
       return true;
     });
@@ -1240,7 +1257,7 @@ function App() {
 
   const handleWheel = (e: React.WheelEvent) => {
     const target = e.target as HTMLElement;
-    const scroller = target.closest('.cal-scroll, .cv-list, .clip-list') as HTMLElement | null;
+    const scroller = target.closest('.cal-scroll, .cv-list, .clip-list, .ni-chat-list') as HTMLElement | null;
     if (scroller && scroller.scrollHeight > scroller.clientHeight + 1) return;
 
     if (!isHovered) return;
@@ -1579,7 +1596,31 @@ function App() {
     return () => clearInterval(interval);
   }, []);
 
-  const metricsActive = ["cpu", "ram", "disk", "net"].some(
+  const gamingPaused = isFullscreen && adaptiveGaming;
+
+  // Toggle .gaming-mode class on <html> during fullscreen gaming to cut compositor overhead.
+  useEffect(() => {
+    document.documentElement.classList.toggle("gaming-mode", gamingPaused);
+    return () => document.documentElement.classList.remove("gaming-mode");
+  }, [gamingPaused]);
+
+  // Keyboard shortcut (Ctrl+K or /) to open the Google Search panel when Notch is active.
+  useEffect(() => {
+    if (!intSearch || !isHovered) return;
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if ((e.ctrlKey && e.key.toLowerCase() === "k") || (!e.ctrlKey && !e.altKey && !e.metaKey && e.key === "/")) {
+        e.preventDefault();
+        setNectarMode("search");
+        invoke("set_window_keyboard_focus", { focused: true }).catch(() => {});
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [intSearch, isHovered]);
+
+  const metricsActive = !gamingPaused && ["cpu", "ram", "disk", "net"].some(
     (id) => statusWidgets.left.includes(id) || statusWidgets.right.includes(id)
   );
   useEffect(() => {
@@ -1606,7 +1647,7 @@ function App() {
     return () => clearInterval(interval);
   }, [metricsActive, metricsIntervalMs]);
 
-  const pingActive = statusWidgets.left.includes("ping") || statusWidgets.right.includes("ping");
+  const pingActive = !gamingPaused && (statusWidgets.left.includes("ping") || statusWidgets.right.includes("ping"));
   useEffect(() => {
     if (!pingActive) return;
     const measure = () => invoke<number | null>("get_ping_ms").then(setPingMs).catch(() => setPingMs(null));
@@ -2093,6 +2134,8 @@ function App() {
     if (nectarMode === 'agent') return 340;
     if (nectarMode === 'shelf') return Math.max(300, Math.min(120 + shelf.items.length * 70, 460), widgetsRowWidth);
     if (nectarMode === 'clipboard') return Math.max(360, widgetsRowWidth);
+    if (nectarMode === 'search') return Math.max(380, widgetsRowWidth);
+    if (nectarMode === 'integrations') return Math.max(380, widgetsRowWidth);
     if (isCalendarMode) return Math.max(settingsCalendarEnabled && showClockColumn ? 480 : settingsCalendarEnabled ? 310 : 270, 140 + dualClockExtra, widgetsRowWidth);
     if (nectarMode === 'command-center' && isHovered) {
       const totalWidgets = Math.max(statusWidgets.left.length, statusWidgets.right.length) * 2;
@@ -2134,6 +2177,8 @@ function App() {
     }
     if (nectarMode === 'shelf') return shelf.items.length === 0 ? 96 : 176;
     if (nectarMode === 'clipboard') return clipboard.items.length === 0 ? 112 : 204;
+    if (nectarMode === 'search') return 112;
+    if (nectarMode === 'integrations') return intBlueBubbles && intSignalRgb ? 236 : 168;
     if (nectarMode === 'calendar') return settingsCalendarEnabled ? (caldav.connected ? 350 : 310) : 262;
     if (nectarMode === 'command-center') {
       if (!isHovered) return 36;
@@ -2157,7 +2202,7 @@ function App() {
 
   const isCalendarMode = nectarMode === 'calendar';
   // Calendar, command center and shelf are big, dense panels; glass styles thicken the fill for them
-  const isPanelOpen = isHovered && (isCalendarMode || nectarMode === 'command-center' || nectarMode === 'shelf' || nectarMode === 'clipboard');
+  const isPanelOpen = isHovered && (isCalendarMode || nectarMode === 'command-center' || nectarMode === 'shelf' || nectarMode === 'clipboard' || nectarMode === 'search' || nectarMode === 'integrations');
 
   // Album tints the whole notch, collapsed pill included. The expanded state
   // reads --nectar-bg-expanded and the muted/border vars live on :root, so all
@@ -2189,6 +2234,7 @@ function App() {
 
 
   return (
+    <MotionConfig reducedMotion={gamingPaused ? "always" : "user"}>
     <div className="screen" style={{ overflow: 'hidden' }}>
       {/* Screen Corners (Top) */}
       <AnimatePresence>
@@ -2256,7 +2302,7 @@ function App() {
           const targetMode = mediaInfo.has_media && isPlaying && settingsMusicCompactNotch ? 'music' : 'status';
           if (nectarMode === 'music') {
             setNectarMode(targetMode);
-          } else if (nectarMode === 'command-center' || nectarMode === 'calendar' || nectarMode === 'status' || nectarMode === 'shelf' || nectarMode === 'clipboard' || nectarMode === 'agent') {
+          } else if (nectarMode === 'command-center' || nectarMode === 'calendar' || nectarMode === 'status' || nectarMode === 'shelf' || nectarMode === 'clipboard' || nectarMode === 'search' || nectarMode === 'integrations' || nectarMode === 'agent') {
             setNectarMode(targetMode);
           }
         }}
@@ -2971,6 +3017,40 @@ function App() {
               </AnimatePresence>
 
               <AnimatePresence>
+                {nectarMode === 'search' && intSearch && (
+                  <motion.div
+                    key="search"
+                    initial={{ opacity: 0, y: 6, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
+                    transition={PANEL_SPRING}
+                  >
+                    <NotchSearch onClose={() => setNectarMode('status')} />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              <AnimatePresence>
+                {nectarMode === 'integrations' && (intBlueBubbles || intSignalRgb) && (
+                  <motion.div
+                    key="integrations"
+                    initial={{ opacity: 0, y: 6, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
+                    transition={PANEL_SPRING}
+                  >
+                    <NotchIntegrations
+                      bbEnabled={intBlueBubbles}
+                      bbUrl={intBlueBubblesUrl}
+                      srgbEnabled={intSignalRgb}
+                      srgbUrl={intSignalRgbUrl}
+                      paused={gamingPaused}
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              <AnimatePresence>
                 {tourActive && (
                   <motion.div
                     key="tour"
@@ -3104,6 +3184,7 @@ function App() {
     </div>
 
     </div>
+    </MotionConfig>
   );
 }
 

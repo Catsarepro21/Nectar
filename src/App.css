@@ -3103,3 +3103,200 @@ img {
   color: var(--nectar-text-muted, rgba(255, 255, 255, 0.62));
   text-align: center;
 }
+
+/* ── Google Search & Integrations notch panels ── */
+.ns-panel,
+.ni-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 100%;
+  padding: 8px 12px 10px;
+  box-sizing: border-box;
+  color: var(--nectar-text, #fff);
+}
+
+.ns-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 9px;
+  border-radius: 10px;
+  background: var(--nectar-group-bg, rgba(255, 255, 255, 0.07));
+  border: 1px solid var(--nectar-border, rgba(255, 255, 255, 0.14));
+}
+
+.ns-form:focus-within {
+  border-color: var(--nectar-accent, #a78bfa);
+}
+
+.ns-icon {
+  color: var(--nectar-text-muted, rgba(255, 255, 255, 0.6));
+  flex-shrink: 0;
+}
+
+.ns-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  outline: none;
+}
+
+.ns-submit {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: none;
+  background: var(--nectar-accent, #a78bfa);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.ns-submit:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.ns-recent {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.ns-chip {
+  max-width: 110px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--nectar-border, rgba(255, 255, 255, 0.12));
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--nectar-text-muted, rgba(255, 255, 255, 0.78));
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.ni-head,
+.ni-card-head,
+.ni-srgb-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ni-title,
+.ni-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.ni-card {
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: var(--nectar-group-bg, rgba(255, 255, 255, 0.05));
+  border: 1px solid var(--nectar-border, rgba(255, 255, 255, 0.1));
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ni-muted {
+  font-size: 10.5px;
+  color: var(--nectar-text-muted, rgba(255, 255, 255, 0.62));
+}
+
+.ni-chat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 76px;
+  overflow-y: auto;
+}
+
+.ni-chat-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  border: none;
+  background: rgba(255, 255, 255, 0.04);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ni-chat-row:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.ni-chat-name {
+  font-size: 10.5px;
+  font-weight: 600;
+  flex-shrink: 0;
+  max-width: 110px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ni-chat-msg {
+  font-size: 10.5px;
+  color: var(--nectar-text-muted, rgba(255, 255, 255, 0.68));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ni-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #9ca3af;
+}
+
+.ni-dot--connected {
+  background: #4ade80;
+}
+
+.ni-dot--pro_required {
+  background: #fbbf24;
+}
+
+.ni-srgb-effect {
+  font-size: 10.5px;
+  color: var(--nectar-text-muted, rgba(255, 255, 255, 0.72));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ni-srgb-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+/* ── Adaptive Fullscreen Gaming Mode: strip continuous blur & transitions ── */
+:root.gaming-mode .nectar *,
+:root.gaming-mode .nectar *::before,
+:root.gaming-mode .nectar *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+:root.gaming-mode .notch-ambient-glow {
+  display: none !important;
+}
