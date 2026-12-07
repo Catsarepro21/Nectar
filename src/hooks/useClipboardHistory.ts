@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 
 export interface ClipboardEntry {
   id: string;
@@ -173,6 +175,25 @@ export function useClipboardHistory({
     } catch {
       // Clipboard read can be denied when window is unfocused; ignore silently.
     }
+  }, [enabled, addText]);
+
+  // Event-driven OS clipboard listener (Windows WM_CLIPBOARDUPDATE, zero polling).
+  useEffect(() => {
+    let cancelled = false;
+    invoke<boolean>("set_clipboard_listener_enabled", { enabled }).catch(() => {});
+    if (!enabled) return;
+
+    const unlistenPromise = listen<string>("clipboard-updated", (event) => {
+      if (!cancelled && typeof event.payload === "string") {
+        addText(event.payload);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      void unlistenPromise.then((unlisten) => unlisten());
+      invoke<boolean>("set_clipboard_listener_enabled", { enabled: false }).catch(() => {});
+    };
   }, [enabled, addText]);
 
   // Fallback on-demand capture when the panel opens (useful on platforms without native listener).
