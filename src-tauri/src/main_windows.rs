@@ -256,8 +256,17 @@ fn main() {
             integrations::signalrgb_list_effects,
             integrations::signalrgb_apply_effect,
             clipboard_listener::set_clipboard_listener_enabled,
+            notifications::get_notification_access_status,
+            notifications::request_notification_access,
+            notifications::get_native_notifications,
+            notifications::dismiss_native_notification,
             notifications::set_native_notifications_enabled,
-            notifications::activate_notification_source
+            notifications::activate_notification_source,
+            hardware_monitor::get_hardware_telemetry,
+            quick_actions::list_fancontrol_profiles,
+            quick_actions::switch_fancontrol_profile,
+            quick_actions::list_power_plans,
+            quick_actions::set_power_plan
         ])
         .setup(|app| {
             startup::mark("setup started");

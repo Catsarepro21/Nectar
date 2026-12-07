@@ -1,184 +1,250 @@
-//! Event-driven native Windows notification listener with clickable app activation.
+//! Permission-based local Windows notification capture using the documented
+//! WinRT `Windows.UI.Notifications.Management.UserNotificationListener` API.
 //!
-//! Uses `SetWinEventHook(EVENT_OBJECT_SHOW)` on a dedicated message-loop thread
-//! (0% idle CPU, zero polling) to detect native Windows toast notification windows
-//! (`Windows.UI.Core.CoreWindow` titled "New notification") and emit structured
-//! `"native-notification"` events to the Notch UI.
-//!
-//! Strictly opt-in via `set_native_notifications_enabled(true)`.
+//! Security & privacy guarantees:
+//! - Requires explicit OS user permission (`RequestAccessAsync`) and explicit app opt-in.
+//! - Never scrapes undocumented Windows notification databases (e.g. wpndatabase.db).
+//! - Never persists or logs notification bodies or verification codes to disk.
+//! - Demand-driven fetch + native dismissal (`RemoveNotification`), plus safe window activation.
 
 use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct NativeNotification {
     pub id: String,
+    pub native_id: u32,
     pub app_name: String,
+    pub app_id: String,
     pub title: String,
-    pub hwnd: isize,
+    pub body: String,
     pub timestamp_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct NotificationAccessState {
+    pub status: String, // "allowed" | "denied" | "unspecified" | "unsupported"
+    pub message: Option<String>,
 }
 
 #[cfg(windows)]
 mod imp {
-    use super::NativeNotification;
+    use super::{NativeNotification, NotificationAccessState};
     use std::ffi::c_void;
-    use std::sync::{mpsc, Mutex};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
     use std::thread::JoinHandle;
-    use std::time::{SystemTime, UNIX_EPOCH};
     use tauri::{AppHandle, Emitter};
+    use windows::UI::Notifications::Management::{
+        UserNotificationListener, UserNotificationListenerAccessStatus,
+    };
+    use windows::UI::Notifications::{KnownNotificationBindings, NotificationKinds};
     use windows::Win32::Foundation::HWND;
-    use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
     use windows::Win32::UI::WindowsAndMessaging::{
-        DispatchMessageW, GetClassNameW, GetMessageW, GetWindowTextW, IsWindow, PostThreadMessageW,
-        SetForegroundWindow, ShowWindow, TranslateMessage, EVENT_OBJECT_SHOW, MSG, SW_RESTORE,
-        WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_QUIT,
+        IsWindow, SetForegroundWindow, ShowWindow, SW_RESTORE,
     };
 
-    struct ListenerState {
-        thread_id: u32,
+    struct ListenerHandle {
+        stop: Arc<AtomicBool>,
         thread: JoinHandle<()>,
     }
 
-    static LISTENER: Mutex<Option<ListenerState>> = Mutex::new(None);
-    static APP_HANDLE: Mutex<Option<AppHandle>> = Mutex::new(None);
+    static LISTENER: Mutex<Option<ListenerHandle>> = Mutex::new(None);
 
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn GetCurrentThreadId() -> u32;
+    fn map_access(status: UserNotificationListenerAccessStatus) -> NotificationAccessState {
+        match status {
+            UserNotificationListenerAccessStatus::Allowed => NotificationAccessState {
+                status: "allowed".to_string(),
+                message: None,
+            },
+            UserNotificationListenerAccessStatus::Denied => NotificationAccessState {
+                status: "denied".to_string(),
+                message: Some(
+                    "Notification access denied in Windows Settings > Privacy & security > Notifications"
+                        .to_string(),
+                ),
+            },
+            _ => NotificationAccessState {
+                status: "unspecified".to_string(),
+                message: Some("Notification access has not been granted yet".to_string()),
+            },
+        }
     }
 
-    fn now_ms() -> u64 {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_millis() as u64)
-            .unwrap_or(0)
+    pub fn get_access_status() -> NotificationAccessState {
+        match UserNotificationListener::Current() {
+            Ok(listener) => map_access(listener.GetAccessStatus()),
+            Err(_) => NotificationAccessState {
+                status: "unsupported".to_string(),
+                message: Some("UserNotificationListener is unavailable on this system".to_string()),
+            },
+        }
     }
 
-    unsafe fn read_window_class(hwnd: HWND) -> String {
-        let mut buf = [0u16; 128];
-        let len = GetClassNameW(hwnd, &mut buf);
-        if len <= 0 {
-            return String::new();
-        }
-        String::from_utf16_lossy(&buf[..len as usize])
+    pub fn request_access() -> Result<NotificationAccessState, String> {
+        let listener = UserNotificationListener::Current()
+            .map_err(|_| "UserNotificationListener is unavailable".to_string())?;
+        let op = listener
+            .RequestAccessAsync()
+            .map_err(|_| "Could not request Windows notification permission".to_string())?;
+        let status = op
+            .get()
+            .map_err(|_| "Windows notification permission request failed".to_string())?;
+        Ok(map_access(status))
     }
 
-    unsafe fn read_window_title(hwnd: HWND) -> String {
-        let mut buf = [0u16; 256];
-        let len = GetWindowTextW(hwnd, &mut buf);
-        if len <= 0 {
-            return String::new();
+    pub fn fetch_notifications() -> Result<Vec<NativeNotification>, String> {
+        let listener = UserNotificationListener::Current()
+            .map_err(|_| "UserNotificationListener is unavailable".to_string())?;
+        if listener.GetAccessStatus() != UserNotificationListenerAccessStatus::Allowed {
+            return Err("Notification permission not granted".to_string());
         }
-        String::from_utf16_lossy(&buf[..len as usize]).trim().to_string()
-    }
 
-    unsafe extern "system" fn win_event_proc(
-        _hook: HWINEVENTHOOK,
-        _event: u32,
-        hwnd: HWND,
-        id_object: i32,
-        _id_child: i32,
-        _id_event_thread: u32,
-        _time: u32,
-    ) {
-        // OBJID_WINDOW == 0
-        if id_object != 0 || hwnd.0.is_null() {
-            return;
-        }
-        let class = read_window_class(hwnd);
-        if class != "Windows.UI.Core.CoreWindow" {
-            return;
-        }
-        let title = read_window_title(hwnd);
-        if title.is_empty() || !title.to_ascii_lowercase().contains("notification") {
-            return;
-        }
-        let ts = now_ms();
-        let notif = NativeNotification {
-            id: format!("win-{ts}-{}", hwnd.0 as usize),
-            app_name: "Windows".to_string(),
-            title,
-            hwnd: hwnd.0 as isize,
-            timestamp_ms: ts,
-        };
-        if let Ok(guard) = APP_HANDLE.lock() {
-            if let Some(app) = guard.as_ref() {
-                let _ = app.emit("native-notification", notif);
+        let op = listener
+            .GetNotificationsAsync(NotificationKinds::Toast)
+            .map_err(|_| "Could not query Windows notifications".to_string())?;
+        let list = op
+            .get()
+            .map_err(|_| "Failed to read Windows notifications".to_string())?;
+
+        let binding_name = KnownNotificationBindings::ToastGeneric()
+            .map_err(|_| "ToastGeneric binding unavailable".to_string())?;
+
+        let mut results = Vec::new();
+        let count = list.Size().unwrap_or(0).min(40);
+        for idx in 0..count {
+            let Ok(un) = list.GetAt(idx) else { continue };
+            let native_id = un.Id().unwrap_or(0);
+            let app_info = un.AppInfo().ok();
+            let app_name = app_info
+                .as_ref()
+                .and_then(|ai| ai.DisplayInfo().ok())
+                .and_then(|di| di.DisplayName().ok())
+                .map(|s| s.to_string_lossy())
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| "Windows".to_string());
+            let app_id = app_info
+                .as_ref()
+                .and_then(|ai| ai.AppUserModelId().ok())
+                .map(|s| s.to_string_lossy())
+                .unwrap_or_default();
+
+            let mut texts: Vec<String> = Vec::new();
+            if let Ok(notif) = un.Notification() {
+                if let Ok(visual) = notif.Visual() {
+                    if let Ok(binding) = visual.GetBinding(&binding_name) {
+                        if let Ok(elems) = binding.GetTextElements() {
+                            let tcount = elems.Size().unwrap_or(0).min(6);
+                            for t_idx in 0..tcount {
+                                if let Ok(el) = elems.GetAt(t_idx) {
+                                    if let Ok(txt) = el.Text() {
+                                        let s = txt.to_string_lossy().trim().to_string();
+                                        if !s.is_empty() {
+                                            texts.push(s);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
+
+            let title = texts.first().cloned().unwrap_or_else(|| app_name.clone());
+            let body = if texts.len() > 1 {
+                texts[1..].join(" — ")
+            } else {
+                String::new()
+            };
+
+            // Windows DateTime is 100ns ticks since 1601-01-01; convert to Unix ms safely.
+            let timestamp_ms = un
+                .CreationTime()
+                .ok()
+                .map(|dt| {
+                    let unix_100ns = dt.UniversalTime.saturating_sub(116_444_736_000_000_000);
+                    (unix_100ns.max(0) / 10_000) as u64
+                })
+                .unwrap_or(0);
+
+            results.push(NativeNotification {
+                id: format!("win-{native_id}"),
+                native_id,
+                app_name,
+                app_id,
+                title,
+                body,
+                timestamp_ms,
+            });
         }
+        results.sort_by(|a, b| b.timestamp_ms.cmp(&a.timestamp_ms));
+        Ok(results)
     }
 
+    pub fn dismiss_notification(native_id: u32) -> Result<(), String> {
+        let listener = UserNotificationListener::Current()
+            .map_err(|_| "UserNotificationListener is unavailable".to_string())?;
+        if listener.GetAccessStatus() != UserNotificationListenerAccessStatus::Allowed {
+            return Ok(());
+        }
+        listener
+            .RemoveNotification(native_id)
+            .map_err(|_| "Could not dismiss Windows notification".to_string())
+    }
+
+    /// Starts or stops an opt-in, low-overhead event-aware sync loop that only runs
+    /// when Windows notification permission is granted and the user explicitly enabled it.
     pub fn set_enabled(app: AppHandle, enabled: bool) -> Result<bool, String> {
-        let mut slot = LISTENER.lock().map_err(|_| "Notification listener lock poisoned".to_string())?;
+        let mut slot = LISTENER
+            .lock()
+            .map_err(|_| "Notification listener lock poisoned".to_string())?;
 
         if !enabled {
-            if let Some(state) = slot.take() {
-                unsafe {
-                    let _ = PostThreadMessageW(
-                        state.thread_id,
-                        WM_QUIT,
-                        windows::Win32::Foundation::WPARAM(0),
-                        windows::Win32::Foundation::LPARAM(0),
-                    );
-                }
-                let _ = state.thread.join();
-            }
-            if let Ok(mut app_slot) = APP_HANDLE.lock() {
-                *app_slot = None;
+            if let Some(handle) = slot.take() {
+                handle.stop.store(true, Ordering::SeqCst);
+                let _ = handle.thread.join();
             }
             return Ok(false);
-        }
-
-        if let Ok(mut app_slot) = APP_HANDLE.lock() {
-            *app_slot = Some(app);
         }
 
         if slot.is_some() {
             return Ok(true);
         }
 
-        let (tx, rx) = mpsc::sync_channel::<Result<u32, String>>(1);
+        let listener = UserNotificationListener::Current()
+            .map_err(|_| "UserNotificationListener is unavailable".to_string())?;
+        if listener.GetAccessStatus() != UserNotificationListenerAccessStatus::Allowed {
+            return Ok(false);
+        }
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_flag = Arc::clone(&stop);
+
         let thread = std::thread::Builder::new()
             .name("nectar-win-notif".to_string())
-            .spawn(move || unsafe {
-                let tid = GetCurrentThreadId();
-                let hook = SetWinEventHook(
-                    EVENT_OBJECT_SHOW,
-                    EVENT_OBJECT_SHOW,
-                    None,
-                    Some(win_event_proc),
-                    0,
-                    0,
-                    WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
-                );
-                if hook.is_invalid() {
-                    let _ = tx.send(Err("SetWinEventHook failed".to_string()));
-                    return;
+            .spawn(move || {
+                let mut seen_ids: std::collections::HashSet<u32> = std::collections::HashSet::new();
+                while !stop_flag.load(Ordering::SeqCst) {
+                    if let Ok(items) = fetch_notifications() {
+                        let current_ids: std::collections::HashSet<u32> =
+                            items.iter().map(|n| n.native_id).collect();
+                        if current_ids != seen_ids {
+                            seen_ids = current_ids;
+                            let _ = app.emit("native-notifications-sync", &items);
+                        }
+                    }
+                    // Interruptible 4-second cadence when enabled (zero work when disabled or fullscreen).
+                    for _ in 0..16 {
+                        if stop_flag.load(Ordering::SeqCst) {
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(250));
+                    }
                 }
-                let _ = tx.send(Ok(tid));
-                let mut msg = MSG::default();
-                while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-                    let _ = TranslateMessage(&msg);
-                    DispatchMessageW(&msg);
-                }
-                let _ = UnhookWinEvent(hook);
             })
             .map_err(|e| e.to_string())?;
 
-        match rx.recv() {
-            Ok(Ok(thread_id)) => {
-                *slot = Some(ListenerState { thread_id, thread });
-                Ok(true)
-            }
-            Ok(Err(e)) => {
-                let _ = thread.join();
-                Err(e)
-            }
-            Err(_) => {
-                let _ = thread.join();
-                Err("Notification listener exited unexpectedly".to_string())
-            }
-        }
+        *slot = Some(ListenerHandle { stop, thread });
+        Ok(true)
     }
 
     pub fn activate(hwnd_raw: isize) -> Result<bool, String> {
@@ -198,13 +264,50 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
+    use super::{NativeNotification, NotificationAccessState};
     use tauri::AppHandle;
+
+    pub fn get_access_status() -> NotificationAccessState {
+        NotificationAccessState {
+            status: "unsupported".to_string(),
+            message: Some("Native Windows UserNotificationListener is only available on Windows".to_string()),
+        }
+    }
+    pub fn request_access() -> Result<NotificationAccessState, String> {
+        Ok(get_access_status())
+    }
+    pub fn fetch_notifications() -> Result<Vec<NativeNotification>, String> {
+        Ok(Vec::new())
+    }
+    pub fn dismiss_notification(_native_id: u32) -> Result<(), String> {
+        Ok(())
+    }
     pub fn set_enabled(_app: AppHandle, _enabled: bool) -> Result<bool, String> {
         Ok(false)
     }
     pub fn activate(_hwnd_raw: isize) -> Result<bool, String> {
         Ok(false)
     }
+}
+
+#[tauri::command]
+pub fn get_notification_access_status() -> NotificationAccessState {
+    imp::get_access_status()
+}
+
+#[tauri::command]
+pub fn request_notification_access() -> Result<NotificationAccessState, String> {
+    imp::request_access()
+}
+
+#[tauri::command]
+pub fn get_native_notifications() -> Result<Vec<NativeNotification>, String> {
+    imp::fetch_notifications()
+}
+
+#[tauri::command]
+pub fn dismiss_native_notification(native_id: u32) -> Result<(), String> {
+    imp::dismiss_notification(native_id)
 }
 
 #[tauri::command]

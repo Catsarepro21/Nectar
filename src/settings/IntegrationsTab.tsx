@@ -14,6 +14,8 @@ import {
   ExternalLink,
   Trash2,
   Bell,
+  Fan,
+  Cpu,
 } from "lucide-react";
 import {
   buildSignalRgbEffectUrl,
@@ -62,6 +64,43 @@ export function IntegrationsTab() {
   const [winNotifEnabled, setWinNotifEnabled] = useState(
     () => localStorage.getItem("nectar-int-win-notif-enabled") === "true"
   );
+  const [winNotifAccess, setWinNotifAccess] = useState<{ status: string; message?: string | null }>({
+    status: "unspecified",
+  });
+  const [fcEnabled, setFcEnabled] = useState(
+    () => localStorage.getItem("nectar-int-fancontrol-enabled") === "true"
+  );
+  const [fcExe, setFcExe] = useState(
+    () => localStorage.getItem("nectar-fc-exe-path") || ""
+  );
+  const [fcStatus, setFcStatus] = useState<string | null>(null);
+  const [hwEnabled, setHwEnabled] = useState(
+    () => localStorage.getItem("nectar-int-hardware-enabled") === "true"
+  );
+
+  useEffect(() => {
+    invoke<{ status: string; message?: string | null }>("get_notification_access_status")
+      .then((st) => setWinNotifAccess(st))
+      .catch(() => {});
+  }, []);
+
+  const requestWinNotifPermission = async () => {
+    try {
+      const st = await invoke<{ status: string; message?: string | null }>("request_notification_access");
+      setWinNotifAccess(st);
+    } catch (e) {
+      setWinNotifAccess({ status: "denied", message: String(e) });
+    }
+  };
+
+  const checkFanControlProfiles = async () => {
+    try {
+      const list = await invoke<string[]>("list_fancontrol_profiles", { exePath: fcExe });
+      setFcStatus(list.length > 0 ? `${list.length} profiles: ${list.slice(0, 3).join(", ")}` : t("integrations.fancontrol.noProfiles"));
+    } catch (e) {
+      setFcStatus(String(e));
+    }
+  };
 
   const [searchEnabled, setSearchEnabled] = useState(() => localStorage.getItem("nectar-int-search-enabled") === "true");
   const [adaptiveGaming, setAdaptiveGaming] = useState(() => localStorage.getItem("nectar-adaptive-gaming-enabled") !== "false");
@@ -374,7 +413,6 @@ export function IntegrationsTab() {
           icon={Bell}
           label={t("integrations.winNotif.enable")}
           desc={t("integrations.winNotif.desc")}
-          divider={false}
         >
           <label className="toggle-switch">
             <input
@@ -384,6 +422,91 @@ export function IntegrationsTab() {
                 const next = !winNotifEnabled;
                 setWinNotifEnabled(next);
                 saveIntSetting("nectar-int-win-notif-enabled", String(next));
+              }}
+            />
+            <span className="slider"></span>
+          </label>
+        </SettingRow>
+
+        {winNotifEnabled && (
+          <SettingRow
+            icon={ShieldCheck}
+            label={t("integrations.winNotif.permission")}
+            desc={winNotifAccess.message || `${t("integrations.status")}: ${winNotifAccess.status}`}
+            divider={false}
+          >
+            <button
+              type="button"
+              className="agent-sound-btn"
+              onClick={() => void requestWinNotifPermission()}
+            >
+              {t("nc.grantPermission")}
+            </button>
+          </SettingRow>
+        )}
+      </SettingSection>
+
+      <SettingSection id="int-fancontrol" title="FanControl">
+        <SettingRow
+          icon={Fan}
+          label={t("integrations.fancontrol.enable")}
+          desc={t("integrations.fancontrol.desc")}
+        >
+          <label className="toggle-switch">
+            <input
+              type="checkbox"
+              checked={fcEnabled}
+              onChange={() => {
+                const next = !fcEnabled;
+                setFcEnabled(next);
+                saveIntSetting("nectar-int-fancontrol-enabled", String(next));
+              }}
+            />
+            <span className="slider"></span>
+          </label>
+        </SettingRow>
+
+        {fcEnabled && (
+          <SettingRow
+            icon={Link2}
+            label={t("integrations.fancontrol.exePath")}
+            desc={fcStatus || t("integrations.fancontrol.exeDesc")}
+            divider={false}
+          >
+            <div className="int-inline-controls">
+              <input
+                type="text"
+                className="dock-folder-input int-url-input"
+                value={fcExe}
+                onChange={(e) => {
+                  setFcExe(e.target.value);
+                  saveIntSetting("nectar-fc-exe-path", e.target.value.trim());
+                }}
+                placeholder="C:\Program Files\FanControl\FanControl.exe"
+              />
+              <button type="button" className="agent-sound-btn" onClick={() => void checkFanControlProfiles()}>
+                {t("integrations.check")}
+              </button>
+            </div>
+          </SettingRow>
+        )}
+      </SettingSection>
+
+      <SettingSection id="int-hardware" title={t("hw.title")}>
+        <SettingRow
+          icon={Cpu}
+          label={t("hw.enable")}
+          desc={t("hw.desc")}
+          divider={false}
+        >
+          <label className="toggle-switch">
+            <input
+              type="checkbox"
+              checked={hwEnabled}
+              onChange={() => {
+                const next = !hwEnabled;
+                setHwEnabled(next);
+                saveIntSetting("nectar-int-hardware-enabled", String(next));
               }}
             />
             <span className="slider"></span>

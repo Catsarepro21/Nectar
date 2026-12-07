@@ -268,8 +268,17 @@ pub fn run() {
             crate::integrations::signalrgb_list_effects,
             crate::integrations::signalrgb_apply_effect,
             crate::clipboard_listener::set_clipboard_listener_enabled,
+            crate::notifications::get_notification_access_status,
+            crate::notifications::request_notification_access,
+            crate::notifications::get_native_notifications,
+            crate::notifications::dismiss_native_notification,
             crate::notifications::set_native_notifications_enabled,
             crate::notifications::activate_notification_source,
+            crate::hardware_monitor::get_hardware_telemetry,
+            crate::quick_actions::list_fancontrol_profiles,
+            crate::quick_actions::switch_fancontrol_profile,
+            crate::quick_actions::list_power_plans,
+            crate::quick_actions::set_power_plan,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
