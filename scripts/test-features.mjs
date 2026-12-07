@@ -195,9 +195,10 @@ test("Outlook and BlueBubbles verification-code extraction is accurate and ephem
 
 test("Native notification, hardware monitor, quick actions, and benchmark invariants hold", () => {
   const notifRs = read("src-tauri/src/notifications.rs");
+  const notifCodeOnly = notifRs.split("\n").filter((l) => !l.trimStart().startsWith("//")).join("\n");
   assert.ok(notifRs.includes("UserNotificationListener::Current()"));
   assert.ok(notifRs.includes("RequestAccessAsync"));
-  assert.ok(!notifRs.toLowerCase().includes("wpndatabase"), "Must never scrape undocumented notification DB");
+  assert.ok(!notifCodeOnly.toLowerCase().includes("wpndatabase"), "Must never scrape undocumented notification DB");
 
   const hwRs = read("src-tauri/src/hardware_monitor.rs");
   assert.ok(hwRs.includes("OnceLock<Option<NvmlApi>>"), "NVML library handle must be cached without leaking");
