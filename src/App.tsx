@@ -29,6 +29,10 @@ import {
   type BlueBubblesNotification,
   type NativeNotificationItem,
 } from "./components/NotchIntegrations";
+import { NotificationCenter } from "./components/NotificationCenter";
+import { HardwareMonitor } from "./components/HardwareMonitor";
+import { ControlCenterQuickActions } from "./components/ControlCenterQuickActions";
+import type { UnifiedNotification } from "./notifications/verificationCode";
 import { useClipboardHistory } from "./hooks/useClipboardHistory";
 import { parseCcLayout, parsePanelOrder, resolveCcLayout, type CcKind } from "./panelOrder";
 import { NotchProgressBorder } from "./components/NotchProgressBorder";
@@ -577,7 +581,7 @@ function App() {
   const dockModeInitial = useRef(true);
   const notchModeInitial = useRef(true);
 
-  const [nectarMode, setNectarMode] = useState<'music' | 'calendar' | 'command-center' | 'status' | 'shelf' | 'clipboard' | 'search' | 'integrations' | 'agent'>('status');
+  const [nectarMode, setNectarMode] = useState<'music' | 'calendar' | 'command-center' | 'status' | 'shelf' | 'clipboard' | 'search' | 'notifications' | 'hardware' | 'integrations' | 'agent'>('status');
   const [tourActive, setTourActive] = useState(false);
 
   const isAnyInteraction = isHovered || isNotchHovered || isEdgeHovered;
@@ -760,6 +764,10 @@ function App() {
   const [bbStreamStatus, setBbStreamStatus] = useState("disconnected");
   const [bbLiveMessages, setBbLiveMessages] = useState<BlueBubblesNotification[]>([]);
   const [winNotifications, setWinNotifications] = useState<NativeNotificationItem[]>([]);
+  const [winNotifAccess, setWinNotifAccess] = useState<string>("unspecified");
+  const [intFanControl, setIntFanControl] = useState(() => localStorage.getItem("nectar-int-fancontrol-enabled") === "true");
+  const [fanControlExe, setFanControlExe] = useState(() => localStorage.getItem("nectar-fc-exe-path") || "");
+  const [intHardware, setIntHardware] = useState(() => localStorage.getItem("nectar-int-hardware-enabled") === "true");
   const [panelStatus, setPanelStatus] = useState(() => localStorage.getItem("nectar-panel-status-enabled") !== "false");
   const [panelOrder, setPanelOrder] = useState(() => parsePanelOrder(localStorage.getItem("nectar-panel-order")));
   const [ccLayout, setCcLayout] = useState(() => parseCcLayout(localStorage.getItem("nectar-cc-layout")));
@@ -1024,6 +1032,9 @@ function App() {
       "nectar-int-search-enabled": (v) => setIntSearch(v === true || v === "true"),
       "nectar-adaptive-gaming-enabled": (v) => setAdaptiveGaming(v !== false && v !== "false"),
       "nectar-int-win-notif-enabled": (v) => setIntWinNotif(v === true || v === "true"),
+      "nectar-int-fancontrol-enabled": (v) => setIntFanControl(v === true || v === "true"),
+      "nectar-fc-exe-path": (v) => setFanControlExe(String(v ?? "")),
+      "nectar-int-hardware-enabled": (v) => setIntHardware(v === true || v === "true"),
       "nectar-panel-status-enabled": (v) => setPanelStatus(v !== false && v !== "false"),
       "nectar-panel-order": (v) => setPanelOrder(parsePanelOrder(v === null ? null : String(v))),
       "nectar-cc-layout": (v) => setCcLayout(parseCcLayout(v === null ? null : String(v))),
@@ -1242,13 +1253,14 @@ function App() {
   // Paused:  command-center → status → music → calendar (secondary, after status)
   const availableNotchModes = () => {
     const musicBeforeStatus = isPlaying && mediaInfo.has_media && settingsMusicModeEnabled;
-    const modes: ('command-center' | 'status' | 'music' | 'calendar' | 'shelf' | 'clipboard' | 'search' | 'integrations')[] = panelOrder
+    const modes: ('command-center' | 'status' | 'music' | 'calendar' | 'shelf' | 'clipboard' | 'search' | 'notifications' | 'hardware' | 'integrations')[] = panelOrder
       ? [...panelOrder]
       : musicBeforeStatus
-        ? ['command-center', 'music', 'status', 'calendar', 'shelf', 'clipboard', 'search', 'integrations']
-        : ['command-center', 'status', 'music', 'calendar', 'shelf', 'clipboard', 'search', 'integrations'];
+        ? ['command-center', 'music', 'status', 'calendar', 'shelf', 'clipboard', 'search', 'notifications', 'hardware', 'integrations']
+        : ['command-center', 'status', 'music', 'calendar', 'shelf', 'clipboard', 'search', 'notifications', 'hardware', 'integrations'];
     const noStatusWidgets = !panelStatus || statusWidgets.left.length + statusWidgets.right.length === 0;
     const anyIntegration = intBlueBubbles || intSignalRgb || intWinNotif;
+    const notifPanelActive = intWinNotif || intBlueBubbles;
     return modes.filter(m => {
       if (m === 'status' && noStatusWidgets && nectarMode !== 'status') return false;
       if (m === 'music' && (!settingsMusicModeEnabled || !mediaInfo.has_media)) return false;
@@ -1256,6 +1268,8 @@ function App() {
       if (m === 'shelf' && (!isNotchWindow || settingsLegacyMode || !panelShelf)) return false;
       if (m === 'clipboard' && (!isNotchWindow || settingsLegacyMode || !panelClipboard)) return false;
       if (m === 'search' && (!isNotchWindow || settingsLegacyMode || !intSearch)) return false;
+      if (m === 'notifications' && (!isNotchWindow || settingsLegacyMode || !notifPanelActive)) return false;
+      if (m === 'hardware' && (!isNotchWindow || settingsLegacyMode || !intHardware)) return false;
       if (m === 'integrations' && (!isNotchWindow || settingsLegacyMode || !anyIntegration)) return false;
       if (m === 'command-center' && !panelControlCenter) return false;
       return true;
@@ -1264,7 +1278,7 @@ function App() {
 
   const handleWheel = (e: React.WheelEvent) => {
     const target = e.target as HTMLElement;
-    const scroller = target.closest('.cal-scroll, .cv-list, .clip-list, .ni-chat-list') as HTMLElement | null;
+    const scroller = target.closest('.cal-scroll, .cv-list, .clip-list, .ni-chat-list, .nc-groups') as HTMLElement | null;
     if (scroller && scroller.scrollHeight > scroller.clientHeight + 1) return;
 
     if (!isHovered) return;
@@ -1635,19 +1649,42 @@ function App() {
     };
   }, [isNotchWindow, intBlueBubbles, intBlueBubblesUrl, gamingPaused]);
 
-  // Opt-in native Windows notification listener (event-driven, paused in fullscreen gaming).
+  // Opt-in permission-based Windows UserNotificationListener sync (paused in fullscreen gaming).
   useEffect(() => {
     const shouldRun = isNotchWindow && intWinNotif && !gamingPaused;
-    invoke("set_native_notifications_enabled", { enabled: shouldRun }).catch(() => {});
-    if (!shouldRun) return;
+    if (!shouldRun) {
+      invoke("set_native_notifications_enabled", { enabled: false }).catch(() => {});
+      return;
+    }
     let active = true;
-    const unlisten = listen<NativeNotificationItem>("native-notification", (ev) => {
-      if (!active || !ev.payload?.id) return;
-      setWinNotifications((prev) => [ev.payload, ...prev.filter((n) => n.id !== ev.payload.id)].slice(0, 8));
-    });
+    invoke<{ status: string }>("get_notification_access_status")
+      .then((st) => {
+        if (!active) return;
+        setWinNotifAccess(st.status);
+        if (st.status === "allowed") {
+          invoke("set_native_notifications_enabled", { enabled: true }).catch(() => {});
+        }
+      })
+      .catch(() => {});
+
+    const unlistenSync = listen<{ id: string; native_id: number; app_name: string; app_id: string; title: string; body: string; timestamp_ms: number }[]>(
+      "native-notifications-sync",
+      (ev) => {
+        if (!active || !Array.isArray(ev.payload)) return;
+        setWinNotifications(
+          ev.payload.slice(0, 20).map((n) => ({
+            id: n.id,
+            app_name: n.app_name,
+            title: n.body ? `${n.title}: ${n.body}` : n.title,
+            hwnd: n.native_id,
+            timestamp_ms: n.timestamp_ms,
+          }))
+        );
+      }
+    );
     return () => {
       active = false;
-      void unlisten.then((u) => u());
+      void unlistenSync.then((u) => u());
       invoke("set_native_notifications_enabled", { enabled: false }).catch(() => {});
     };
   }, [isNotchWindow, intWinNotif, gamingPaused]);
@@ -2182,6 +2219,8 @@ function App() {
     if (nectarMode === 'shelf') return Math.max(300, Math.min(120 + shelf.items.length * 70, 460), widgetsRowWidth);
     if (nectarMode === 'clipboard') return Math.max(360, widgetsRowWidth);
     if (nectarMode === 'search') return Math.max(380, widgetsRowWidth);
+    if (nectarMode === 'notifications') return Math.max(400, widgetsRowWidth);
+    if (nectarMode === 'hardware') return Math.max(400, widgetsRowWidth);
     if (nectarMode === 'integrations') return Math.max(380, widgetsRowWidth);
     if (isCalendarMode) return Math.max(settingsCalendarEnabled && showClockColumn ? 480 : settingsCalendarEnabled ? 310 : 270, 140 + dualClockExtra, widgetsRowWidth);
     if (nectarMode === 'command-center' && isHovered) {
@@ -2225,6 +2264,8 @@ function App() {
     if (nectarMode === 'shelf') return shelf.items.length === 0 ? 96 : 176;
     if (nectarMode === 'clipboard') return clipboard.items.length === 0 ? 112 : 204;
     if (nectarMode === 'search') return 112;
+    if (nectarMode === 'notifications') return 256;
+    if (nectarMode === 'hardware') return 238;
     if (nectarMode === 'integrations') {
       const count = Number(intBlueBubbles) + Number(intSignalRgb) + Number(intWinNotif);
       return count >= 2 ? 252 : 176;
@@ -2252,7 +2293,7 @@ function App() {
 
   const isCalendarMode = nectarMode === 'calendar';
   // Calendar, command center and shelf are big, dense panels; glass styles thicken the fill for them
-  const isPanelOpen = isHovered && (isCalendarMode || nectarMode === 'command-center' || nectarMode === 'shelf' || nectarMode === 'clipboard' || nectarMode === 'search' || nectarMode === 'integrations');
+  const isPanelOpen = isHovered && (isCalendarMode || nectarMode === 'command-center' || nectarMode === 'shelf' || nectarMode === 'clipboard' || nectarMode === 'search' || nectarMode === 'notifications' || nectarMode === 'hardware' || nectarMode === 'integrations');
 
   // Album tints the whole notch, collapsed pill included. The expanded state
   // reads --nectar-bg-expanded and the muted/border vars live on :root, so all
@@ -2352,7 +2393,7 @@ function App() {
           const targetMode = mediaInfo.has_media && isPlaying && settingsMusicCompactNotch ? 'music' : 'status';
           if (nectarMode === 'music') {
             setNectarMode(targetMode);
-          } else if (nectarMode === 'command-center' || nectarMode === 'calendar' || nectarMode === 'status' || nectarMode === 'shelf' || nectarMode === 'clipboard' || nectarMode === 'search' || nectarMode === 'integrations' || nectarMode === 'agent') {
+          } else if (nectarMode === 'command-center' || nectarMode === 'calendar' || nectarMode === 'status' || nectarMode === 'shelf' || nectarMode === 'clipboard' || nectarMode === 'search' || nectarMode === 'notifications' || nectarMode === 'hardware' || nectarMode === 'integrations' || nectarMode === 'agent') {
             setNectarMode(targetMode);
           }
         }}
@@ -3076,6 +3117,88 @@ function App() {
                     transition={PANEL_SPRING}
                   >
                     <NotchSearch onClose={() => setNectarMode('status')} />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              <AnimatePresence>
+                {nectarMode === 'notifications' && (intWinNotif || intBlueBubbles) && (
+                  <motion.div
+                    key="notifications"
+                    initial={{ opacity: 0, y: 6, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
+                    transition={PANEL_SPRING}
+                  >
+                    <NotificationCenter
+                      items={[
+                        ...bbLiveMessages.map<UnifiedNotification>((m) => ({
+                          id: `bb-${m.guid}`,
+                          source: "bluebubbles",
+                          chatGuid: m.chat_guid,
+                          appName: m.sender || "BlueBubbles",
+                          title: m.sender || "BlueBubbles",
+                          body: m.text,
+                          timestampMs: m.date_ms,
+                        })),
+                        ...winNotifications.map<UnifiedNotification>((n) => ({
+                          id: n.id,
+                          source: "windows",
+                          nativeId: n.hwnd,
+                          appName: n.app_name,
+                          title: n.title,
+                          body: "",
+                          timestampMs: n.timestamp_ms,
+                        })),
+                      ]}
+                      winAccessStatus={winNotifAccess}
+                      bbUrl={intBlueBubblesUrl}
+                      onRequestWinAccess={() => {
+                        invoke<{ status: string }>("request_notification_access")
+                          .then((st) => setWinNotifAccess(st.status))
+                          .catch(() => {});
+                      }}
+                      onDismiss={(item) => {
+                        if (item.source === "bluebubbles") {
+                          setBbLiveMessages((prev) => prev.filter((m) => `bb-${m.guid}` !== item.id));
+                        } else {
+                          if (item.nativeId) {
+                            invoke("dismiss_native_notification", { nativeId: item.nativeId }).catch(() => {});
+                          }
+                          setWinNotifications((prev) => prev.filter((n) => n.id !== item.id));
+                        }
+                      }}
+                      onDismissGroup={(appName, source) => {
+                        if (source === "bluebubbles") {
+                          setBbLiveMessages((prev) => prev.filter((m) => (m.sender || "BlueBubbles") !== appName));
+                        } else {
+                          setWinNotifications((prev) => prev.filter((n) => n.app_name !== appName));
+                        }
+                      }}
+                      onClearAll={() => {
+                        setBbLiveMessages([]);
+                        setWinNotifications([]);
+                      }}
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              <AnimatePresence>
+                {nectarMode === 'hardware' && intHardware && (
+                  <motion.div
+                    key="hardware"
+                    initial={{ opacity: 0, y: 6, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
+                    transition={PANEL_SPRING}
+                  >
+                    <HardwareMonitor paused={gamingPaused} intervalMs={metricsIntervalMs} />
+                    <ControlCenterQuickActions
+                      fanControlEnabled={intFanControl}
+                      fanControlExe={fanControlExe}
+                      srgbEnabled={intSignalRgb}
+                    />
                   </motion.div>
                 )}
               </AnimatePresence>
