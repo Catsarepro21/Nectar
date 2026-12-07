@@ -9,6 +9,8 @@ mod calendar_sync;
 mod local_calendar;
 mod ics;
 mod i18n;
+mod integrations;
+mod clipboard_listener;
 
 // Windows only
 #[cfg(windows)] mod startup;

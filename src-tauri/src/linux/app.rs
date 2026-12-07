@@ -253,7 +253,19 @@ pub fn run() {
             crate::local_calendar::todo_clear_done,
             crate::ics::ics_add_link,
             crate::ics::ics_remove_link,
-            crate::ics::ics_detect
+            crate::ics::ics_detect,
+            crate::integrations::integration_set_secret,
+            crate::integrations::integration_has_secret,
+            crate::integrations::integration_delete_secret,
+            crate::integrations::bluebubbles_ping,
+            crate::integrations::bluebubbles_recent_chats,
+            crate::integrations::signalrgb_status,
+            crate::integrations::signalrgb_set_enabled,
+            crate::integrations::signalrgb_set_brightness,
+            crate::integrations::signalrgb_action,
+            crate::integrations::signalrgb_list_effects,
+            crate::integrations::signalrgb_apply_effect,
+            crate::clipboard_listener::set_clipboard_listener_enabled,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();

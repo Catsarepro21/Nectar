@@ -241,7 +241,19 @@ fn main() {
             local_calendar::todo_clear_done,
             ics::ics_add_link,
             ics::ics_remove_link,
-            ics::ics_detect
+            ics::ics_detect,
+            integrations::integration_set_secret,
+            integrations::integration_has_secret,
+            integrations::integration_delete_secret,
+            integrations::bluebubbles_ping,
+            integrations::bluebubbles_recent_chats,
+            integrations::signalrgb_status,
+            integrations::signalrgb_set_enabled,
+            integrations::signalrgb_set_brightness,
+            integrations::signalrgb_action,
+            integrations::signalrgb_list_effects,
+            integrations::signalrgb_apply_effect,
+            clipboard_listener::set_clipboard_listener_enabled
         ])
         .setup(|app| {
             startup::mark("setup started");
