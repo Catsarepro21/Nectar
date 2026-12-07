@@ -2,7 +2,7 @@ name: Windows development build
 
 on:
   push:
-    branches: [dev, next, portable-safety, integration, integration-review, reliability, adaptive-engine]
+    branches: [dev, next, portable-safety, integration, integration-review, reliability, adaptive-engine, alpha-validation]
   workflow_dispatch:
 
 permissions:
@@ -23,13 +23,22 @@ jobs:
           bun-version: 1.4.0
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
       - name: Install frontend dependencies
         run: bun install --frozen-lockfile
+      - name: Run frontend feature tests
+        run: node --test scripts/test-features.mjs
+      - name: Validate benchmark script syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'scripts/Measure-Nectar.ps1'), [ref]$tokens, [ref]$errors)
+          if ($errors.Count -gt 0) { $errors | Format-List; throw 'Benchmark script syntax errors' }
       - name: Compile Windows executable
         run: bun run tauri build --no-bundle
       - name: Run Rust tests
