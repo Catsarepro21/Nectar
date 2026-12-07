@@ -6,7 +6,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Effect, EffectState } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Settings, Palette, PanelTop, Monitor, Layers, Info, Bug } from "lucide-react";
+import { Settings, Palette, PanelTop, Monitor, Layers, Plug, Info, Bug } from "lucide-react";
 import { WindowControls } from "./components/WindowControls";
 import {
   useSettings,
@@ -16,6 +16,7 @@ import {
   CalendarSyncPage,
   DockTab,
   OverlaysTab,
+  IntegrationsTab,
   AboutTab,
   DiagnosticsTab,
 } from "./settings/index";
@@ -34,6 +35,7 @@ const TABS: { id: SettingsTab; labelKey: string; icon: typeof Settings }[] = [
   { id: "notch", labelKey: "tabs.notch", icon: PanelTop },
   { id: "dock", labelKey: "tabs.dock", icon: Monitor },
   { id: "overlays", labelKey: "tabs.overlays", icon: Layers },
+  { id: "integrations", labelKey: "tabs.integrations", icon: Plug },
   { id: "about", labelKey: "tabs.about", icon: Info },
   { id: "diagnostics", labelKey: "tabs.diagnostics", icon: Bug },
 ];
@@ -347,6 +349,7 @@ function SettingsApp() {
               toggleBrightnessEdge={settings.toggleBrightnessEdge}
             />
           )}
+          {!query.trim() && activeTab === "integrations" && <IntegrationsTab />}
           {!query.trim() && activeTab === "about" && (
             <AboutTab
               appVersion={settings.appVersion}

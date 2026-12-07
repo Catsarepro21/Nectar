@@ -6,6 +6,7 @@ export { NotchTab } from "./NotchTab";
 export { CalendarSyncPage } from "./CalendarSyncPage";
 export { DockTab } from "./DockTab";
 export { OverlaysTab } from "./OverlaysTab";
+export { IntegrationsTab } from "./IntegrationsTab";
 export { ProcessesTab } from "./ProcessesTab";
 export { AboutTab } from "./AboutTab";
 export { DiagnosticsTab } from "./DiagnosticsTab";

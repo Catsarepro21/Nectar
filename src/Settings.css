@@ -2423,3 +2423,14 @@ input:checked + .slider:before {
   font-size: 11px;
   color: var(--nectar-text-muted, rgba(255, 255, 255, 0.6));
 }
+
+/* ── Modular Integrations tab controls ── */
+.int-inline-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.int-url-input {
+  width: 196px;
+}
