@@ -1,0 +1,271 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import { invoke } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import {
+  Bell,
+  Mail,
+  MessageSquare,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Check,
+  X,
+  ShieldAlert,
+  ExternalLink,
+  Trash2,
+} from "lucide-react";
+import { PANEL_SPRING, PANEL_EXIT } from "../motion";
+import {
+  getEphemeralCode,
+  groupNotificationsByApp,
+  type UnifiedNotification,
+} from "../notifications/verificationCode";
+import { useT } from "../i18n";
+
+type FilterMode = "all" | "windows" | "bluebubbles" | "codes";
+
+interface NotificationCenterProps {
+  items: UnifiedNotification[];
+  winAccessStatus: string;
+  bbUrl: string;
+  onRequestWinAccess: () => void;
+  onDismiss: (item: UnifiedNotification) => void;
+  onDismissGroup: (appName: string, source: "windows" | "bluebubbles") => void;
+  onClearAll: () => void;
+}
+
+function isSafeHttpOrigin(url: string): boolean {
+  try {
+    const u = new URL(url.trim());
+    const loopback = u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname === "[::1]";
+    return u.protocol === "https:" || (u.protocol === "http:" && loopback);
+  } catch {
+    return false;
+  }
+}
+
+export function NotificationCenter({
+  items,
+  winAccessStatus,
+  bbUrl,
+  onRequestWinAccess,
+  onDismiss,
+  onDismissGroup,
+  onClearAll,
+}: NotificationCenterProps) {
+  const t = useT();
+  const [filter, setFilter] = useState<FilterMode>("all");
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const enriched = useMemo(
+    () =>
+      items.map((item) => ({
+        item,
+        code: getEphemeralCode(item),
+      })),
+    [items]
+  );
+
+  const codeCount = useMemo(() => enriched.filter((e) => e.code !== null).length, [enriched]);
+
+  const filteredItems = useMemo(() => {
+    if (filter === "windows") return enriched.filter((e) => e.item.source === "windows");
+    if (filter === "bluebubbles") return enriched.filter((e) => e.item.source === "bluebubbles");
+    if (filter === "codes") return enriched.filter((e) => e.code !== null);
+    return enriched;
+  }, [enriched, filter]);
+
+  const codeMap = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const e of filteredItems) {
+      if (e.code) m.set(e.item.id, e.code);
+    }
+    return m;
+  }, [filteredItems]);
+
+  const groups = useMemo(
+    () => groupNotificationsByApp(filteredItems.map((e) => e.item)),
+    [filteredItems]
+  );
+
+  const copyCode = async (id: string, code: string) => {
+    if (!navigator.clipboard?.writeText) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedId(id);
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      timerRef.current = window.setTimeout(() => {
+        timerRef.current = null;
+        setCopiedId((cur) => (cur === id ? null : cur));
+      }, 1400);
+    } catch {}
+  };
+
+  const openNotificationApp = (item: UnifiedNotification) => {
+    if (item.source === "bluebubbles") {
+      if (!isSafeHttpOrigin(bbUrl)) return;
+      const base = bbUrl.trim().replace(/\/+$/, "");
+      const target = item.chatGuid ? `${base}/?chat=${encodeURIComponent(item.chatGuid)}` : base;
+      void openUrl(target).catch(() => {});
+      return;
+    }
+    void invoke("open_notification_center").catch(() => {});
+  };
+
+  const renderAppIcon = (appName: string, source: "windows" | "bluebubbles") => {
+    if (source === "bluebubbles") return <MessageSquare size={12} />;
+    if (appName.toLowerCase().includes("outlook")) return <Mail size={12} />;
+    return <Bell size={12} />;
+  };
+
+  return (
+    <div className="nc-panel" onClick={(e) => e.stopPropagation()}>
+      <div className="nc-header">
+        <div className="nc-filters" role="tablist" aria-label={t("nc.title")}>
+          {(["all", "windows", "bluebubbles", "codes"] as const).map((f) => (
+            <button
+              key={f}
+              type="button"
+              role="tab"
+              aria-selected={filter === f}
+              className={`nc-filter-chip${filter === f ? " active" : ""}`}
+              onClick={() => setFilter(f)}
+            >
+              {t(`nc.filter.${f}`)}
+              {f === "codes" && codeCount > 0 && <span className="nc-count">{codeCount}</span>}
+            </button>
+          ))}
+        </div>
+        {items.length > 0 && (
+          <button
+            type="button"
+            className="clip-icon-btn clip-icon-btn--danger"
+            onClick={onClearAll}
+            title={t("nc.clearAll")}
+            aria-label={t("nc.clearAll")}
+          >
+            <Trash2 size={11} />
+          </button>
+        )}
+      </div>
+
+      {winAccessStatus !== "allowed" && winAccessStatus !== "unsupported" && (
+        <div className="nc-perm-banner">
+          <span className="nc-perm-text">
+            <ShieldAlert size={12} />
+            {t("nc.permissionNeeded")}
+          </span>
+          <button type="button" className="nc-perm-btn" onClick={onRequestWinAccess}>
+            {t("nc.grantPermission")}
+          </button>
+        </div>
+      )}
+
+      {groups.length === 0 ? (
+        <div className="nc-empty">{t("nc.empty")}</div>
+      ) : (
+        <div className="nc-groups">
+          {groups.map((group) => {
+            const groupKey = `${group.source}:${group.appName}`;
+            const isCollapsed = !!collapsed[groupKey];
+            return (
+              <div key={groupKey} className="nc-group">
+                <div className="nc-group-head">
+                  <button
+                    type="button"
+                    className="nc-group-toggle"
+                    onClick={() => setCollapsed((prev) => ({ ...prev, [groupKey]: !prev[groupKey] }))}
+                    aria-expanded={!isCollapsed}
+                  >
+                    {isCollapsed ? <ChevronRight size={11} /> : <ChevronDown size={11} />}
+                    <span className="nc-app-badge">{renderAppIcon(group.appName, group.source)}</span>
+                    <span className="nc-app-name">{group.appName}</span>
+                    <span className="nc-count">{group.items.length}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="clip-icon-btn"
+                    onClick={() => onDismissGroup(group.appName, group.source)}
+                    title={t("nc.dismissGroup")}
+                    aria-label={t("nc.dismissGroup")}
+                  >
+                    <X size={10} />
+                  </button>
+                </div>
+
+                <AnimatePresence initial={false}>
+                  {!isCollapsed && (
+                    <motion.div
+                      className="nc-group-list"
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: "auto" }}
+                      exit={{ opacity: 0, height: 0, transition: PANEL_EXIT }}
+                      transition={PANEL_SPRING}
+                    >
+                      {group.items.map((item) => {
+                        const code = codeMap.get(item.id);
+                        return (
+                          <div key={item.id} className="nc-card">
+                            <button
+                              type="button"
+                              className="nc-card-main"
+                              onClick={() => openNotificationApp(item)}
+                              title={t("nc.openApp")}
+                            >
+                              <span className="nc-card-title">{item.title}</span>
+                              {item.body && <span className="nc-card-body">{item.body}</span>}
+                            </button>
+                            <div className="nc-card-actions">
+                              {code && (
+                                <button
+                                  type="button"
+                                  className="nc-otp-btn"
+                                  onClick={() => void copyCode(item.id, code)}
+                                  title={t("nc.copyCode")}
+                                >
+                                  {copiedId === item.id ? <Check size={10} /> : <Copy size={10} />}
+                                  <span>{copiedId === item.id ? t("nc.copied") : code}</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="clip-icon-btn"
+                                onClick={() => openNotificationApp(item)}
+                                title={t("nc.openApp")}
+                                aria-label={t("nc.openApp")}
+                              >
+                                <ExternalLink size={10} />
+                              </button>
+                              <button
+                                type="button"
+                                className="clip-icon-btn"
+                                onClick={() => onDismiss(item)}
+                                title={t("nc.dismiss")}
+                                aria-label={t("nc.dismiss")}
+                              >
+                                <X size={10} />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
