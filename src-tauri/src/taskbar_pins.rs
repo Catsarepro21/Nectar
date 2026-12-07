@@ -380,8 +380,9 @@ mod tests {
     }
 
     fn app_tree(folders: &[&str], exe: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("nectar-vers-{}", folders.join("-")));
-        let _ = std::fs::remove_dir_all(&root);
+        static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!("nectar-vers-{}-{}-{}", std::process::id(), id, folders.join("-")));
         for f in folders {
             std::fs::create_dir_all(root.join(f)).unwrap();
             std::fs::write(root.join(f).join(exe), b"").unwrap();
