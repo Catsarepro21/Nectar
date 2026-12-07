@@ -797,3 +797,30 @@ body,
     radial-gradient(circle at 13px 13px, transparent 12px, var(--nectar-border, rgba(255, 255, 255, 0.1)) 12.7px, var(--nectar-border, rgba(255, 255, 255, 0.1)) 13.3px, transparent 14px),
     var(--nectar-bg, rgba(0, 0, 0, 0.8));
 }
+
+/* ── Gemini UI Polish: overlay focus rings & reduced motion ── */
+.volume-notch-action,
+.volume-notch-device,
+.volume-device-row {
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease, opacity 0.16s ease;
+}
+
+.volume-notch-action:active,
+.volume-notch-device:active {
+  transform: scale(0.95);
+}
+
+button:focus-visible {
+  outline: 2px solid var(--nectar-highlight, var(--nectar-accent, #a78bfa));
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

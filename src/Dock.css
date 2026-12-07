@@ -1139,3 +1139,40 @@ body {
 .dock.dock-floating::after {
   display: none;
 }
+
+/* ── Gemini UI Polish: tactile hover/active feedback, focus rings & reduced motion ── */
+.dock-show-desktop,
+.menu-item,
+.popup-app-row,
+.popup-app-pin,
+.preview-item,
+.preview-close-btn {
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease, border-color 0.16s ease, opacity 0.16s ease;
+}
+
+.dock-show-desktop:active,
+.menu-item:active,
+.popup-app-pin:active,
+.preview-close-btn:active {
+  transform: scale(0.95);
+}
+
+:root:is(.style-frosted, .style-liquid) .preview-item:hover {
+  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 36%, rgba(255, 255, 255, 0.24));
+}
+
+.dock button:focus-visible,
+.dock [tabindex]:focus-visible {
+  outline: 2px solid var(--nectar-highlight, var(--nectar-accent, #a78bfa));
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dock *,
+  .dock *::before,
+  .dock *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

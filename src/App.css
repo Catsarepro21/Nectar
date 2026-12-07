@@ -2848,3 +2848,60 @@ img {
     margin-right: 6px;
     color: var(--nectar-text-muted, rgba(255, 255, 255, 0.6));
 }
+
+/* ── Gemini UI Polish: tactile hover/active micro-interactions, focus rings & reduced motion ── */
+.cc-pill-tile,
+.cc-circular-btn,
+.cc-pill-more,
+.music-calendar-btn,
+.media-source-btn,
+.cmp-btn,
+.cmp-btn-side,
+.shelf-item,
+.preset-btn-small,
+.cal-nav,
+.cal-today,
+.cal-open,
+.cv-row,
+.cv-back,
+.cv-icon-btn {
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease, border-color 0.16s ease, opacity 0.16s ease;
+}
+
+.cc-pill-tile:active,
+.cc-circular-btn:active,
+.cc-pill-more:active,
+.music-calendar-btn:active,
+.media-source-btn:active,
+.cmp-btn:active,
+.cmp-btn-side:active,
+.preset-btn-small:active,
+.cal-nav:active,
+.cal-today:active,
+.cal-open:active,
+.cv-back:active,
+.cv-icon-btn:active {
+  transform: scale(0.95);
+}
+
+:root:is(.style-frosted, .style-liquid) .cc-pill-tile:hover,
+:root:is(.style-frosted, .style-liquid) .cc-circular-btn:hover,
+:root:is(.style-frosted, .style-liquid) .shelf-item:hover {
+  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 34%, rgba(255, 255, 255, 0.22));
+}
+
+.nectar button:focus-visible,
+.nectar [tabindex]:focus-visible {
+  outline: 2px solid var(--nectar-highlight, var(--nectar-accent, #a78bfa));
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nectar *,
+  .nectar *::before,
+  .nectar *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
