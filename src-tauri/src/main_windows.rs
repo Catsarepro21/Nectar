@@ -26,7 +26,7 @@ fn main() {
     }
 
     if native_uninstall::requested() {
-        native_uninstall::run();
+        if !startup::PORTABLE_DEV { native_uninstall::run(); }
         return;
     }
 
@@ -263,7 +263,9 @@ fn main() {
             agent_api::start(app.handle().clone());
 
             #[cfg(not(debug_assertions))]
-            std::thread::spawn(crate::uninstall_registry::heal_uninstall_registration);
+            if !startup::PORTABLE_DEV {
+                std::thread::spawn(crate::uninstall_registry::heal_uninstall_registration);
+            }
 
             // Update check on startup (non-blocking). Always runs so the UI can
             // show an update badge; auto-install only happens when the user
