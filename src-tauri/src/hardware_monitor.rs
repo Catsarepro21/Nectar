@@ -37,7 +37,7 @@ pub fn acpi_tenths_kelvin_to_c(raw_tenths_k: u32) -> Option<f32> {
     }
     let c = (raw_tenths_k as f32 / 10.0) - 273.15;
     if (5.0..=125.0).contains(&c) {
-        Some((c * 10.0).round() / 10.0)
+        Some(((raw_tenths_k as f64 - 2731.5).round() / 10.0) as f32)
     } else {
         None
     }
@@ -46,7 +46,7 @@ pub fn acpi_tenths_kelvin_to_c(raw_tenths_k: u32) -> Option<f32> {
 #[cfg(windows)]
 mod imp {
     use super::{acpi_tenths_kelvin_to_c, HardwareTelemetry};
-    use std::ffi::{c_char, c_void, CStr};
+    use std::ffi::{c_char, c_void};
     use std::sync::OnceLock;
     use windows::core::{PCSTR, PCWSTR};
     use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
@@ -89,7 +89,6 @@ mod imp {
     fn nvml() -> Option<&'static NvmlApi> {
         NVML.get_or_init(|| unsafe {
             let candidates = [
-                windows::core::w!("nvml.dll"),
                 windows::core::w!("C:\\Windows\\System32\\nvml.dll"),
             ];
             let mut module = None;
@@ -189,7 +188,7 @@ mod imp {
                 if let Some(get_name) = api.get_name {
                     let mut buf = [0u8; 96];
                     if get_name(dev, buf.as_mut_ptr() as *mut c_char, buf.len() as u32) == 0 {
-                        if let Ok(s) = CStr::from_ptr(buf.as_ptr() as *const c_char).to_str() {
+                        if let Ok(s) = std::str::from_utf8(&buf[..buf.iter().position(|&b| b == 0).unwrap_or(buf.len())]) {
                             let clean = s.trim();
                             if !clean.is_empty() {
                                 gpu_name = Some(clean.to_string());
