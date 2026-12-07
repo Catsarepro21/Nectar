@@ -723,5 +723,10 @@
   "events.needDate": "Pick a date.",
   "events.save": "Save",
   "events.cancel": "Cancel",
-  "events.delete": "Delete"
+  "events.delete": "Delete",
+  "fork.builds": "Development Builds",
+  "fork.builds.desc": "Open GitHub Actions to download a custom build. Automatic updates are disabled.",
+  "fork.builds.error": "Could not open the browser. Visit Catsarepro21/Nectar on GitHub.",
+  "fork.portable": "Portable Build",
+  "fork.portable.desc": "Quit Nectar before replacing or deleting the executable. Use one desktop shell at a time."
 }
