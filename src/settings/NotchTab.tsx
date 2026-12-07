@@ -245,9 +245,6 @@ export function NotchTab({
   const [clipboardEnabled, setClipboardEnabled] = useState(
     () => localStorage.getItem("nectar-clipboard-enabled") === "true"
   );
-  const [clipboardFilterSensitive, setClipboardFilterSensitive] = useState(
-    () => localStorage.getItem("nectar-clipboard-filter-sensitive") !== "false"
-  );
   const [clipboardPersist, setClipboardPersist] = useState(
     () => localStorage.getItem("nectar-clipboard-persist") === "true"
   );
@@ -561,20 +558,7 @@ export function NotchTab({
 
         {clipboardEnabled && (
           <>
-            <SettingRow icon={ShieldCheck} label={t("clipboard.filter")} desc={t("clipboard.filter.desc")}>
-              <label className="toggle-switch">
-                <input
-                  type="checkbox"
-                  checked={clipboardFilterSensitive}
-                  onChange={() => {
-                    const next = !clipboardFilterSensitive;
-                    setClipboardFilterSensitive(next);
-                    saveClipboardFlag("nectar-clipboard-filter-sensitive", next);
-                  }}
-                />
-                <span className="slider"></span>
-              </label>
-            </SettingRow>
+            <SettingRow icon={ShieldCheck} label={t("clipboard.filter")} desc={t("clipboard.filter.desc")} />
 
             <SettingRow icon={Database} label={t("clipboard.persist")} desc={t("clipboard.persist.desc")} divider={false}>
               <label className="toggle-switch">
