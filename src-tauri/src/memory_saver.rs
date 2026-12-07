@@ -54,7 +54,7 @@ fn system_idle_ms() -> i64 {
             dwTime: 0,
         };
         if !GetLastInputInfo(&mut info).as_bool() {
-            return i64::MAX;
+            return 0;
         }
         let now = windows::Win32::System::SystemInformation::GetTickCount();
         let elapsed = now.wrapping_sub(info.dwTime);
@@ -187,8 +187,8 @@ pub fn start_reclaim_worker(app: tauri::AppHandle) {
                     continue;
                 }
 
-                let forced = TRIM_SOON.swap(false, Ordering::Relaxed);
-                if !forced && foreground_is_ours() {
+                let forced = TRIM_SOON.load(Ordering::Relaxed);
+                if foreground_is_ours() {
                     mark_interaction();
                     continue;
                 }
@@ -209,6 +209,7 @@ pub fn start_reclaim_worker(app: tauri::AppHandle) {
                     continue;
                 }
 
+                TRIM_SOON.store(false, Ordering::Relaxed);
                 last_trim = now;
                 let trimmed = trim_tree();
                 crate::diagnostics::log(&format!(
