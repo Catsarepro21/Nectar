@@ -66,10 +66,14 @@ import {
   BatteryCharging,
 } from "lucide-react";
 import { setVisibleInterval } from "./hooks/visibleInterval";
-
-// One critically damped spring for the notch's width, height and corners, so the shape settles
-// together without overshooting or wobbling.
-const SHELL_SPRING = { type: "spring", stiffness: 400, damping: 40 } as const;
+import {
+  SHELL_SPRING,
+  SHELL_Y_SPRING,
+  PANEL_SPRING,
+  PANEL_EXIT,
+  CONTROL_SPRING,
+  FADE_FAST,
+} from "./motion";
 
 // Timer chime, synthesized with Web Audio so there's no asset. The context is made on the
 // Start click so autoplay lets it play when the timer ends.
@@ -2131,14 +2135,16 @@ function App() {
             <motion.div
               className="screen-corner top-left"
               initial={{ opacity: 0 }}
-              animate={{ opacity: 1, filter: "blur(0px)" }}
-              exit={{ opacity: 0, filter: "blur(10px)" }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={FADE_FAST}
             />
             <motion.div
               className="screen-corner top-right"
               initial={{ opacity: 0 }}
-              animate={{ opacity: 1, filter: "blur(0px)" }}
-              exit={{ opacity: 0, filter: "blur(10px)" }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={FADE_FAST}
             />
           </>
         )}
@@ -2196,7 +2202,7 @@ function App() {
         transition={{
           width: SHELL_SPRING,
           height: SHELL_SPRING,
-          y: { type: "spring", stiffness: 550, damping: 45, mass: 0.8, restDelta: 0.001 },
+          y: SHELL_Y_SPRING,
           opacity: { duration: 0.2 },
           borderTopLeftRadius: SHELL_SPRING,
           borderTopRightRadius: SHELL_SPRING,
@@ -2317,9 +2323,9 @@ function App() {
                           <motion.button
                             className="sleek-btn previous-btn"
                             onClick={(e) => { e.stopPropagation(); animatePrev(); }}
-                            whileHover={{ scale: 1.2 }}
+                            whileHover={{ scale: 1.16 }}
                             whileTap={{ scale: 0.9 }}
-                            transition={{ type: "spring", stiffness: 400, damping: 25 }}
+                            transition={CONTROL_SPRING}
                           >
                             <div style={{ position: 'relative', width: 32, height: 16, overflow: 'hidden' }}>
                               <motion.div animate={prevBack} style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -2334,17 +2340,17 @@ function App() {
                           <motion.button
                             className="sleek-btn play-pause-btn-floating"
                             onClick={(e) => { e.stopPropagation(); togglePlayPause(); }}
-                            whileHover={{ scale: 1.2 }}
-                            whileTap={{ scale: 0.95 }}
-                            transition={{ type: "spring", stiffness: 400, damping: 25 }}
+                            whileHover={{ scale: 1.16 }}
+                            whileTap={{ scale: 0.92 }}
+                            transition={CONTROL_SPRING}
                           >
                             <AnimatePresence mode="wait" initial={false}>
                               <motion.div
                                 key={isPlaying ? "pause" : "play"}
-                                initial={{ opacity: 0, scale: 0.8 }}
+                                initial={{ opacity: 0, scale: 0.82 }}
                                 animate={{ opacity: 1, scale: 1 }}
-                                exit={{ opacity: 0, scale: 0.8 }}
-                                transition={{ duration: 0.15 }}
+                                exit={{ opacity: 0, scale: 0.82 }}
+                                transition={FADE_FAST}
                                 style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                               >
                                 {isPlaying ? <PauseIcon size={26} /> : <PlayIcon size={26} />}
@@ -2355,9 +2361,9 @@ function App() {
                           <motion.button
                             className="sleek-btn next-btn"
                             onClick={(e) => { e.stopPropagation(); animateNext(); }}
-                            whileHover={{ scale: 1.2 }}
+                            whileHover={{ scale: 1.16 }}
                             whileTap={{ scale: 0.9 }}
-                            transition={{ type: "spring", stiffness: 400, damping: 25 }}
+                            transition={CONTROL_SPRING}
                           >
                             <div style={{ position: 'relative', width: 32, height: 16, overflow: 'hidden' }}>
                               <motion.div animate={nextBack} style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -2412,9 +2418,10 @@ function App() {
                           showUpdatePulse ? (
                             <motion.div
                               key="update-pulse-view"
-                              initial={{ opacity: 0, scale: 0.95, filter: "blur(4px)" }}
-                              animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
-                              exit={{ opacity: 0, scale: 1.05, filter: "blur(4px)" }}
+                              initial={{ opacity: 0, scale: 0.96, y: 3 }}
+                              animate={{ opacity: 1, scale: 1, y: 0 }}
+                              exit={{ opacity: 0, scale: 0.98, y: -3, transition: PANEL_EXIT }}
+                              transition={PANEL_SPRING}
                               className="power-pulse-content"
                             >
                               <GreenDownArrowIcon />
@@ -2425,9 +2432,10 @@ function App() {
                           ) : (
                             <motion.div
                               key="pulse-view"
-                              initial={{ opacity: 0, scale: 0.95, filter: "blur(4px)" }}
-                              animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
-                              exit={{ opacity: 0, scale: 1.05, filter: "blur(4px)" }}
+                              initial={{ opacity: 0, scale: 0.96, y: 3 }}
+                              animate={{ opacity: 1, scale: 1, y: 0 }}
+                              exit={{ opacity: 0, scale: 0.98, y: -3, transition: PANEL_EXIT }}
+                              transition={PANEL_SPRING}
                               className="power-pulse-content"
                             >
                               {updateAvailable && <GreenDownArrowIcon />}
@@ -2557,10 +2565,10 @@ function App() {
                                   <motion.div
                                     key="album-art"
                                     className="album-art-glow-wrapper"
-                                    initial={{ opacity: 0, scale: 0.8 }}
+                                    initial={{ opacity: 0, scale: 0.86 }}
                                     animate={{ opacity: 1, scale: 1 }}
-                                    exit={{ opacity: 0, y: -20, scale: 0.8, filter: "blur(8px)" }}
-                                    transition={{ duration: 0.12 }}
+                                    exit={{ opacity: 0, y: -10, scale: 0.86 }}
+                                    transition={FADE_FAST}
                                   >
                                     {albumArtUrl && settingsCompactGlowEnabled && (
                                       <img
@@ -2649,10 +2657,10 @@ function App() {
                   <motion.div
                     className="command-center-content-minimal"
                     onClick={e => e.stopPropagation()}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0, transition: { duration: 0.1 } }}
-                    transition={{ type: "spring", stiffness: 400, damping: 30, delay: 0.12 }}
+                    initial={{ opacity: 0, y: 6, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
+                    transition={{ ...PANEL_SPRING, delay: 0.08 }}
                   >
                     {showConnections && (
                       <ConnectionsView
@@ -2853,10 +2861,10 @@ function App() {
                 {nectarMode === 'shelf' && (
                   <motion.div
                     key="shelf"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0, transition: { duration: 0.1 } }}
-                    transition={{ type: "spring", stiffness: 400, damping: 30 }}
+                    initial={{ opacity: 0, y: 6, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
+                    transition={PANEL_SPRING}
                   >
                     <NotchShelf
                       items={shelf.items}
@@ -2881,10 +2889,10 @@ function App() {
                 {tourActive && (
                   <motion.div
                     key="tour"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0, transition: { duration: 0.1 } }}
-                    transition={{ type: "spring", stiffness: 400, damping: 30 }}
+                    initial={{ opacity: 0, y: 6, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
+                    transition={PANEL_SPRING}
                   >
                     <NotchTour
                       step={tourStep}
@@ -2908,10 +2916,10 @@ function App() {
                     key="agent-panel"
                     className="agent-panel"
                     onClick={e => e.stopPropagation()}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0, transition: { duration: 0.1 } }}
-                    transition={{ duration: 0.18, delay: 0.22 }}
+                    initial={{ opacity: 0, y: 6, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
+                    transition={{ ...PANEL_SPRING, delay: 0.1 }}
                   >
                     <AgentPanel
                       activity={agentActivity}
@@ -2935,10 +2943,10 @@ function App() {
                   <motion.div
                     className="calendar-timer-content split-view"
                     onClick={e => e.stopPropagation()} /* Block mode switches when clicking inside */
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0, transition: { duration: 0.1 } }}
-                    transition={{ type: "spring", stiffness: 400, damping: 30 }}
+                    initial={{ opacity: 0, y: 6, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
+                    transition={PANEL_SPRING}
                   >
                     {settingsCalendarEnabled && (
                       <div className="calendar-column">

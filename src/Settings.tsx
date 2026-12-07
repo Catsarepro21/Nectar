@@ -1,6 +1,7 @@
 import './platform';
 import { StrictMode, useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
+import { MotionConfig } from "framer-motion";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Effect, EffectState } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
@@ -377,6 +378,8 @@ function SettingsApp() {
 
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
-    <SettingsApp />
+    <MotionConfig reducedMotion="user">
+      <SettingsApp />
+    </MotionConfig>
   </StrictMode>
 );
