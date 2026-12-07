@@ -2937,6 +2937,7 @@ pub fn save_setting(app: AppHandle, key: String, value: serde_json::Value) -> Re
     if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
     let mut settings = HashMap::new();
     if let Ok(content) = std::fs::read_to_string(&path) { if let Ok(existing) = serde_json::from_str::<HashMap<String, serde_json::Value>>(&content) { settings = existing; } }
+    if settings.get(&key) == Some(&value) { return Ok(()); }
     settings.insert(key.clone(), value);
     let content = serde_json::to_string(&settings).map_err(|e| e.to_string())?;
     std::fs::write(path, content).map_err(|e| e.to_string())?;
@@ -3075,18 +3076,7 @@ pub async fn capture_window_thumbnail(hwnd: isize, max_width: u32, max_height: u
         }
 
         if let Some(ref img) = result {
-            if let Some(cache) = crate::state::THUMBNAIL_CACHE.get() {
-                if let Ok(mut guard) = cache.lock() {
-                    guard.insert(hwnd_key, (img.clone(), crate::utils::get_now_ms()));
-                    // Prune dead windows if cache size exceeds 15
-                    // Minimized windows (IsWindow == true) are kept intact
-                    if guard.len() > 15 {
-                        guard.retain(|&k, _| {
-                            IsWindow(Some(HWND(k as *mut _))).as_bool()
-                        });
-                    }
-                }
-            }
+            crate::state::cache_thumbnail(hwnd_key, img.clone(), crate::utils::get_now_ms());
         }
 
         result.map(|img| (img, focus_time))
