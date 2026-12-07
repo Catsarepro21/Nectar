@@ -43,8 +43,10 @@ pub fn log(msg: &str) {
     let Some(dir) = LOG_DIR.get() else { return };
     let _guard = LOG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = dir.join(LOG_FILE);
-    if fs::metadata(&path).map(|m| m.len() > MAX_LOG_BYTES).unwrap_or(false) {
-        let _ = fs::rename(&path, dir.join("nectar.old.log"));
+    if fs::metadata(&path).map(|m| m.len() >= MAX_LOG_BYTES).unwrap_or(false) {
+        let previous = dir.join("nectar.old.log");
+        if previous.exists() && fs::remove_file(&previous).is_err() { return; }
+        if fs::rename(&path, previous).is_err() { return; }
     }
     if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&path) {
         let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f");
