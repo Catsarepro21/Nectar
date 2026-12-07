@@ -157,10 +157,8 @@ export function IntegrationsTab() {
                 type="url"
                 className="dock-folder-input int-url-input"
                 value={bbUrl}
-                onChange={(e) => {
-                  setBbUrl(e.target.value);
-                  saveIntSetting("nectar-int-bluebubbles-url", e.target.value.trim());
-                }}
+                onChange={(e) => setBbUrl(e.target.value)}
+                onBlur={(e) => saveIntSetting("nectar-int-bluebubbles-url", e.target.value.trim())}
                 placeholder="https://your-server:1234"
               />
             </SettingRow>
@@ -246,10 +244,8 @@ export function IntegrationsTab() {
                 type="url"
                 className="dock-folder-input int-url-input"
                 value={srgbUrl}
-                onChange={(e) => {
-                  setSrgbUrl(e.target.value);
-                  saveIntSetting("nectar-int-signalrgb-url", e.target.value.trim());
-                }}
+                onChange={(e) => setSrgbUrl(e.target.value)}
+                onBlur={(e) => saveIntSetting("nectar-int-signalrgb-url", e.target.value.trim())}
                 placeholder="http://127.0.0.1:16038"
               />
             </SettingRow>
