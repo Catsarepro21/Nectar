@@ -6,9 +6,9 @@ use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
-use windows::Win32::System::ProcessStatus::EmptyWorkingSet;
+use windows::Win32::System::ProcessStatus::{EmptyWorkingSet, K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
+    GetCurrentProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
@@ -218,4 +218,53 @@ pub fn start_reclaim_worker(app: tauri::AppHandle) {
             }
         })
         .ok();
+}
+
+#[derive(serde::Serialize)]
+pub struct MemorySnapshot {
+    processes_found: usize,
+    processes_measured: usize,
+    working_set_bytes: u64,
+    private_commit_bytes: u64,
+}
+
+/// On-demand snapshot only. Working sets can include shared pages more than once.
+#[tauri::command]
+pub fn memory_snapshot() -> MemorySnapshot {
+    let pids = tree_pids();
+    let mut snapshot = MemorySnapshot {
+        processes_found: pids.len(),
+        processes_measured: 0,
+        working_set_bytes: 0,
+        private_commit_bytes: 0,
+    };
+    for pid in pids {
+        unsafe {
+            let own = pid == std::process::id();
+            let handle = if own {
+                GetCurrentProcess()
+            } else {
+                match OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, pid) {
+                    Ok(handle) => handle,
+                    Err(_) => continue,
+                }
+            };
+            let size = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+            let mut counters = PROCESS_MEMORY_COUNTERS_EX { cb: size, ..Default::default() };
+            let measured = K32GetProcessMemoryInfo(
+                handle,
+                (&mut counters as *mut PROCESS_MEMORY_COUNTERS_EX).cast::<PROCESS_MEMORY_COUNTERS>(),
+                size,
+            ).as_bool();
+            if !own {
+                let _ = CloseHandle(handle);
+            }
+            if measured {
+                snapshot.processes_measured += 1;
+                snapshot.working_set_bytes = snapshot.working_set_bytes.saturating_add(counters.WorkingSetSize as u64);
+                snapshot.private_commit_bytes = snapshot.private_commit_bytes.saturating_add(counters.PrivateUsage as u64);
+            }
+        }
+    }
+    snapshot
 }
