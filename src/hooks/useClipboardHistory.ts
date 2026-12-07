@@ -99,7 +99,6 @@ function loadStoredItems(): ClipboardEntry[] {
 interface UseClipboardHistoryOptions {
   enabled: boolean;
   persist: boolean;
-  filterSensitive: boolean;
   isOpen: boolean;
 }
 
