@@ -1,11 +1,35 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ClipboardCopy, FolderOpen, Crosshair, Image as ImageIcon } from "lucide-react";
+import { ClipboardCopy, FolderOpen, Crosshair, Activity, Image as ImageIcon } from "lucide-react";
 import { SettingRow } from "./SettingRow";
 import { useT } from "../i18n";
 
+interface MemorySnapshot {
+  processes_found: number;
+  processes_measured: number;
+  working_set_bytes: number;
+  private_commit_bytes: number;
+}
+
+const mib = (bytes: number) => (bytes / 1048576).toFixed(1);
+
 export function DiagnosticsTab() {
   const t = useT();
+  const [memory, setMemory] = useState<MemorySnapshot | null>(null);
+  const [memoryStatus, setMemoryStatus] = useState<"idle" | "working" | "error">("idle");
+
+  const measureMemory = async () => {
+    if (memoryStatus === "working") return;
+    setMemoryStatus("working");
+    try {
+      const result = await invoke<MemorySnapshot>("memory_snapshot");
+      setMemory(result);
+      setMemoryStatus("idle");
+    } catch {
+      setMemory(null);
+      setMemoryStatus("error");
+    }
+  };
   const [diagStatus, setDiagStatus] = useState<"idle" | "working" | "copied" | "error">("idle");
   const [hitboxLogging, setHitboxLogging] = useState(false);
   const [iconStatus, setIconStatus] = useState<"idle" | "working" | "done" | "error">("idle");
@@ -57,7 +81,16 @@ export function DiagnosticsTab() {
 
   return (
     <div>
-      <div className="setting-group-label">{t("about.diagnostics.group")}</div>
+      <div className="setting-group-label">{t("fork.memory.title")}</div>
+      <div className="setting-group">
+        <SettingRow icon={Activity} label={t(memoryStatus === "working" ? "about.diagnostics.working" : "fork.memory.measure")} desc={t("fork.memory.desc")} action divider={!!memory} onClick={measureMemory} />
+        {memory && (
+          <SettingRow icon={Activity} label={t("fork.memory.result", { working: mib(memory.working_set_bytes), private: mib(memory.private_commit_bytes) })}
+            desc={t("fork.memory.count", { measured: String(memory.processes_measured), total: String(memory.processes_found) })} stacked divider={false} />
+        )}
+      </div>
+      {memoryStatus === "error" && <p role="alert">{t("fork.memory.error")}</p>}
+      <div className="setting-group-label setting-group-label--spaced">{t("about.diagnostics.group")}</div>
       <div className="setting-group">
         <SettingRow icon={ClipboardCopy} label={diagLabel} desc={t("about.diagnostics.desc")} action onClick={copyDiagnostics} />
         <SettingRow icon={FolderOpen} label={t("about.logs")} desc={t("about.logs.desc")} action onClick={() => invoke("open_log_folder").catch(() => {})} />
