@@ -13,7 +13,15 @@ import {
   RefreshCw,
   ExternalLink,
   Trash2,
+  Bell,
 } from "lucide-react";
+import {
+  buildSignalRgbEffectUrl,
+  buildSignalRgbViewUrl,
+  parseSignalRgbFavorites,
+  SIGNALRGB_FAVORITES_KEY,
+  SIGNALRGB_VIEWS,
+} from "../integrations/signalrgbUrls";
 import { SettingRow } from "./SettingRow";
 import { SettingSection } from "./SettingSection";
 import { useT } from "../i18n";
@@ -48,6 +56,12 @@ export function IntegrationsTab() {
   const [srgbStatus, setSrgbStatus] = useState<SignalRgbStatus | null>(null);
   const [srgbChecking, setSrgbChecking] = useState(false);
   const [srgbQuickEffect, setSrgbQuickEffect] = useState("");
+  const [srgbFavorites, setSrgbFavorites] = useState<string[]>(() =>
+    parseSignalRgbFavorites(localStorage.getItem(SIGNALRGB_FAVORITES_KEY))
+  );
+  const [winNotifEnabled, setWinNotifEnabled] = useState(
+    () => localStorage.getItem("nectar-int-win-notif-enabled") === "true"
+  );
 
   const [searchEnabled, setSearchEnabled] = useState(() => localStorage.getItem("nectar-int-search-enabled") === "true");
   const [adaptiveGaming, setAdaptiveGaming] = useState(() => localStorage.getItem("nectar-adaptive-gaming-enabled") !== "false");
@@ -119,9 +133,23 @@ export function IntegrationsTab() {
   };
 
   const applySignalRgbUrlEffect = () => {
-    const name = srgbQuickEffect.trim();
-    if (!name) return;
-    void openUrl(`signalrgb://effect/apply/${encodeURIComponent(name)}`).catch(() => {});
+    const url = buildSignalRgbEffectUrl(srgbQuickEffect);
+    if (url) void openUrl(url).catch(() => {});
+  };
+
+  const addSignalRgbFavorite = () => {
+    const trimmed = srgbQuickEffect.trim();
+    if (!trimmed || srgbFavorites.includes(trimmed)) return;
+    const next = [...srgbFavorites, trimmed].slice(0, 12);
+    setSrgbFavorites(next);
+    saveIntSetting(SIGNALRGB_FAVORITES_KEY, JSON.stringify(next));
+    setSrgbQuickEffect("");
+  };
+
+  const removeSignalRgbFavorite = (name: string) => {
+    const next = srgbFavorites.filter((f) => f !== name);
+    setSrgbFavorites(next);
+    saveIntSetting(SIGNALRGB_FAVORITES_KEY, JSON.stringify(next));
   };
 
   return (
@@ -303,10 +331,68 @@ export function IntegrationsTab() {
                 <button type="button" className="agent-sound-btn" onClick={applySignalRgbUrlEffect}>
                   {t("integrations.apply")}
                 </button>
+                <button type="button" className="agent-sound-btn" onClick={addSignalRgbFavorite}>
+                  +
+                </button>
               </div>
             </SettingRow>
+
+            <div className="dock-folder-card">
+              <div className="dock-folder-chips">
+                {srgbFavorites.map((fav) => (
+                  <button
+                    key={fav}
+                    type="button"
+                    className="widget-preset-btn"
+                    onClick={() => {
+                      const url = buildSignalRgbEffectUrl(fav);
+                      if (url) void openUrl(url).catch(() => {});
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      removeSignalRgbFavorite(fav);
+                    }}
+                    title={`${fav} (right-click to remove)`}
+                  >
+                    {fav}
+                  </button>
+                ))}
+                {SIGNALRGB_VIEWS.map((view) => (
+                  <button
+                    key={view}
+                    type="button"
+                    className="widget-preset-btn"
+                    onClick={() => void openUrl(buildSignalRgbViewUrl(view)).catch(() => {})}
+                  >
+                    /{view}
+                  </button>
+                ))}
+              </div>
+            </div>
           </>
         )}
+      </SettingSection>
+
+      <SettingSection id="int-win-notif" title={t("integrations.winNotif.title")}>
+        <SettingRow
+          icon={Bell}
+          label={t("integrations.winNotif.enable")}
+          desc={t("integrations.winNotif.desc")}
+          divider={false}
+        >
+          <label className="toggle-switch">
+            <input
+              type="checkbox"
+              checked={winNotifEnabled}
+              onChange={() => {
+                const next = !winNotifEnabled;
+                setWinNotifEnabled(next);
+                saveIntSetting("nectar-int-win-notif-enabled", String(next));
+              }}
+            />
+            <span className="slider"></span>
+          </label>
+        </SettingRow>
       </SettingSection>
 
       <SettingSection id="int-search" title={t("integrations.search.title")}>

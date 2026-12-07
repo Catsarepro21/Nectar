@@ -3300,3 +3300,40 @@ img {
 :root.gaming-mode .notch-ambient-glow {
   display: none !important;
 }
+
+/* ── SignalRGB Free URLs, Live BlueBubbles & Windows Notifications ── */
+.ni-fav-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ni-view-chip {
+  padding: 1px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--nectar-border, rgba(255, 255, 255, 0.12));
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--nectar-text-muted, rgba(255, 255, 255, 0.72));
+  font-size: 9.5px;
+  cursor: pointer;
+}
+
+.ni-view-chip:hover {
+  color: var(--nectar-text, #fff);
+  border-color: var(--nectar-accent, #a78bfa);
+}
+
+.ni-chat-row--live {
+  border: 1px solid color-mix(in srgb, var(--nectar-accent, #a78bfa) 42%, transparent);
+}
+
+.ni-notif-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ni-notif-item .ni-chat-row {
+  flex: 1;
+  min-width: 0;
+}
