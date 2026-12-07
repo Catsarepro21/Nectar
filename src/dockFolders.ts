@@ -25,7 +25,7 @@ export function parseDockFolders(raw: string | null | undefined): DockFolder[] {
       if (!id || !name || seen.has(id)) continue;
       seen.add(id);
       const appPaths = Array.from(
-        new Set(item.appPaths.filter((p: unknown): p is string => typeof p === "string" && p.trim().length > 0))
+        new Set<string>((item.appPaths as unknown[]).filter((p: unknown): p is string => typeof p === "string" && p.trim().length > 0))
       );
       out.push({ id, name, appPaths });
     }
