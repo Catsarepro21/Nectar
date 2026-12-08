@@ -58,6 +58,7 @@ export function useGmailInbox(enabled: boolean, paused: boolean, intervalMs: num
     if (!enabled) {
       setMessages([]);
       setError(null);
+      setDismissed(new Set());
       return;
     }
     let active = true;
@@ -89,9 +90,9 @@ export function useGmailInbox(enabled: boolean, paused: boolean, intervalMs: num
       }
       inFlight.current = true;
       try {
-        const status = await invoke<{ connected: boolean }>("gmail_status");
+        const connected = await invoke<boolean>("integration_has_secret", { service: "gmail", account: "refresh-token" });
         if (!active) return;
-        if (!status.connected) {
+        if (!connected) {
           setMessages([]);
           setError(null);
           return;
@@ -102,7 +103,10 @@ export function useGmailInbox(enabled: boolean, paused: boolean, intervalMs: num
           setError(null);
         }
       } catch {
-        if (active) setError("Gmail refresh failed. Check your connection in Settings.");
+        if (active) {
+          setMessages([]);
+          setError("Gmail refresh failed. Check your connection in Settings.");
+        }
       } finally {
         inFlight.current = false;
         schedule(intervalMs);
