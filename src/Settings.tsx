@@ -321,6 +321,12 @@ function SettingsApp() {
               toggleDockMenuItem={settings.toggleDockMenuItem}
               dockIconOnly={settings.dockIconOnly}
               toggleDockIconOnly={settings.toggleDockIconOnly}
+              dockIconSize={settings.dockIconSize}
+              changeDockIconSize={settings.changeDockIconSize}
+              dockMagnification={settings.dockMagnification}
+              toggleDockMagnification={settings.toggleDockMagnification}
+              dockMagnificationScale={settings.dockMagnificationScale}
+              changeDockMagnificationScale={settings.changeDockMagnificationScale}
               dockAdaptive={settings.dockAdaptive}
               toggleDockAdaptive={settings.toggleDockAdaptive}
               dockFloatGap={settings.dockFloatGap}

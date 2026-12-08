@@ -10,12 +10,21 @@ use std::time::Duration;
 const KEYRING_PREFIX: &str = "nectar-dev-integration";
 
 fn keyring_entry(service: &str, account: &str) -> Result<keyring::Entry, String> {
-    if service != "bluebubbles" {
-        return Err("Unsupported integration credential".into());
+    match service {
+        "bluebubbles" => {
+            let acct = normalize_http_base(account)?;
+            let svc = format!("{KEYRING_PREFIX}:bluebubbles");
+            keyring::Entry::new(&svc, &acct).map_err(|_| "Credential storage unavailable".into())
+        }
+        "gmail" => {
+            if !matches!(account, "client-id" | "client-secret" | "refresh-token" | "access-token" | "email") {
+                return Err("Unsupported Gmail credential key".into());
+            }
+            let svc = format!("{KEYRING_PREFIX}:gmail");
+            keyring::Entry::new(&svc, account).map_err(|_| "Credential storage unavailable".into())
+        }
+        _ => Err("Unsupported integration credential".into()),
     }
-    let acct = normalize_http_base(account)?;
-    let svc = format!("{KEYRING_PREFIX}:bluebubbles");
-    keyring::Entry::new(&svc, &acct).map_err(|_| "Credential storage unavailable".into())
 }
 
 fn percent_encode_component(input: &str) -> String {
@@ -636,6 +645,447 @@ pub fn bluebubbles_stream_start(app: tauri::AppHandle, server_url: String) -> Re
 
     *slot = Some(BbStreamHandle { stop, thread });
     Ok(true)
+}
+
+// ── SignalRGB Protocol URL Launcher ──
+
+#[tauri::command]
+pub fn signalrgb_open_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("signalrgb://")
+        || trimmed.len() > 200
+        || trimmed.chars().any(|c| c.is_control() || matches!(c, '"' | '\'' | '`' | '&' | '|' | ';' | '<' | '>'))
+    {
+        return Err("Invalid SignalRGB URL".into());
+    }
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_url(trimmed, None::<&str>)
+        .map_err(|e| format!("Could not open SignalRGB URL: {e}"))
+}
+
+// ── Gmail OAuth2 PKCE + Read-Only Metadata Sync ──
+
+#[derive(Debug, Serialize, Clone)]
+pub struct GmailStatus {
+    pub connected: bool,
+    pub email: Option<String>,
+    pub message: Option<String>,
+}
+
+#[derive(Debug, Serialize, Clone)]
+pub struct GmailMessageSummary {
+    pub id: String,
+    pub thread_id: String,
+    pub from: String,
+    pub subject: String,
+    pub snippet: String,
+    pub date_ms: i64,
+    pub unread: bool,
+    pub web_url: String,
+}
+
+fn gmail_get_secret(key: &str) -> Option<String> {
+    keyring_entry("gmail", key)
+        .ok()
+        .and_then(|e| e.get_password().ok())
+        .filter(|s| !s.is_empty())
+}
+
+fn gmail_set_secret(key: &str, value: &str) -> Result<(), String> {
+    let entry = keyring_entry("gmail", key)?;
+    entry.set_password(value.trim()).map_err(|e| e.to_string())
+}
+
+fn gmail_delete_secret(key: &str) {
+    if let Ok(entry) = keyring_entry("gmail", key) {
+        let _ = entry.delete_credential();
+    }
+}
+
+#[cfg(windows)]
+fn random_urlsafe(len_bytes: usize) -> Result<String, String> {
+    use base64::Engine;
+    use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
+    let mut buf = vec![0u8; len_bytes];
+    unsafe {
+        BCryptGenRandom(None, &mut buf, BCRYPT_USE_SYSTEM_PREFERRED_RNG)
+            .ok()
+            .map_err(|_| "System RNG unavailable".to_string())?;
+    }
+    Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&buf))
+}
+
+#[cfg(not(windows))]
+fn random_urlsafe(_len_bytes: usize) -> Result<String, String> {
+    Err("Gmail PKCE RNG is only supported on Windows".into())
+}
+
+#[cfg(windows)]
+fn sha256_urlsafe(input: &[u8]) -> Result<String, String> {
+    use base64::Engine;
+    use windows::Win32::Security::Cryptography::{
+        BCryptCloseAlgorithmProvider, BCryptHash, BCryptOpenAlgorithmProvider,
+        BCRYPT_ALG_HANDLE, BCRYPT_SHA256_ALGORITHM,
+    };
+    let mut alg = BCRYPT_ALG_HANDLE::default();
+    let mut digest = [0u8; 32];
+    unsafe {
+        BCryptOpenAlgorithmProvider(&mut alg, BCRYPT_SHA256_ALGORITHM, None, Default::default())
+            .ok()
+            .map_err(|_| "SHA-256 provider unavailable".to_string())?;
+        let res = BCryptHash(alg, None, input, &mut digest);
+        let _ = BCryptCloseAlgorithmProvider(alg, 0);
+        res.ok().map_err(|_| "SHA-256 hash failed".to_string())?;
+    }
+    Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(digest))
+}
+
+#[cfg(not(windows))]
+fn sha256_urlsafe(_input: &[u8]) -> Result<String, String> {
+    Err("Gmail PKCE SHA-256 is only supported on Windows".into())
+}
+
+fn parse_query_param(query: &str, key: &str) -> Option<String> {
+    for pair in query.split('&') {
+        let mut parts = pair.splitn(2, '=');
+        if parts.next() == Some(key) {
+            return parts.next().map(|v| {
+                reqwest::Url::parse(&format!("http://localhost/?v={v}"))
+                    .ok()
+                    .and_then(|u| u.query_pairs().next().map(|(_, val)| val.into_owned()))
+                    .unwrap_or_else(|| v.to_string())
+            });
+        }
+    }
+    None
+}
+
+fn gmail_refresh_access_token() -> Result<String, String> {
+    let client_id = gmail_get_secret("client-id").ok_or("Gmail OAuth Client ID is not configured")?;
+    let refresh_token = gmail_get_secret("refresh-token").ok_or("Gmail is not connected")?;
+    let client_secret = gmail_get_secret("client-secret");
+
+    let mut form = vec![
+        ("client_id", client_id),
+        ("refresh_token", refresh_token),
+        ("grant_type", "refresh_token".to_string()),
+    ];
+    if let Some(secret) = client_secret {
+        form.push(("client_secret", secret));
+    }
+    let body: String = form
+        .iter()
+        .map(|(k, v)| format!("{k}={}", percent_encode_component(v)))
+        .collect::<Vec<_>>()
+        .join("&");
+
+    let client = http_client(8)?;
+    let resp = client
+        .post("https://oauth2.googleapis.com/token")
+        .header("Content-Type", "application/x-www-form-urlencoded")
+        .body(body)
+        .send()
+        .map_err(|_| "Could not reach Google OAuth endpoint".to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("Google token refresh failed (HTTP {})", resp.status().as_u16()));
+    }
+    let body_text = resp.text().unwrap_or_default();
+    let json: serde_json::Value = serde_json::from_str(&body_text).map_err(|_| "Invalid token response".to_string())?;
+    let access = json
+        .get("access_token")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .ok_or("Missing access_token in Google response")?
+        .to_string();
+    let _ = gmail_set_secret("access-token", &access);
+    Ok(access)
+}
+
+#[tauri::command]
+pub fn gmail_connect(
+    app: tauri::AppHandle,
+    client_id: String,
+    client_secret: Option<String>,
+) -> Result<GmailStatus, String> {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use tauri_plugin_opener::OpenerExt;
+
+    let cid = client_id.trim();
+    if cid.is_empty() || cid.len() > 200 || !cid.contains(".apps.googleusercontent.com") {
+        return Err("Enter a valid Google Desktop OAuth Client ID (*.apps.googleusercontent.com)".into());
+    }
+    gmail_set_secret("client-id", cid)?;
+    if let Some(sec) = client_secret.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        gmail_set_secret("client-secret", sec)?;
+    } else {
+        gmail_delete_secret("client-secret");
+    }
+
+    let verifier = random_urlsafe(48)?;
+    let challenge = sha256_urlsafe(verifier.as_bytes())?;
+    let state = random_urlsafe(24)?;
+
+    let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| format!("Loopback listener failed: {e}"))?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let redirect_uri = format!("http://127.0.0.1:{port}/callback");
+    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+
+    let auth_url = format!(
+        "https://accounts.google.com/o/oauth2/v2/auth?client_id={}&redirect_uri={}&response_type=code&scope={}&code_challenge={}&code_challenge_method=S256&state={}&access_type=offline&prompt=consent",
+        percent_encode_component(cid),
+        percent_encode_component(&redirect_uri),
+        percent_encode_component("https://www.googleapis.com/auth/gmail.readonly"),
+        percent_encode_component(&challenge),
+        percent_encode_component(&state),
+    );
+    app.opener()
+        .open_url(&auth_url, None::<&str>)
+        .map_err(|e| format!("Could not open browser for Google sign-in: {e}"))?;
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(120);
+    let mut code: Option<String> = None;
+    let mut oauth_err: Option<String> = None;
+    while std::time::Instant::now() < deadline {
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first_line = req.lines().next().unwrap_or("");
+                let path = first_line.split_whitespace().nth(1).unwrap_or("");
+                let query = path.splitn(2, '?').nth(1).unwrap_or("");
+                let got_state = parse_query_param(query, "state");
+                if got_state.as_deref() == Some(state.as_str()) {
+                    code = parse_query_param(query, "code");
+                    oauth_err = parse_query_param(query, "error");
+                } else {
+                    oauth_err = Some("state_mismatch".to_string());
+                }
+                let html = if code.is_some() {
+                    "<html><body style='font-family:system-ui;background:#0f1117;color:#f5f5f7;display:flex;align-items:center;justify-content:center;height:100vh;margin:0'><div><h2>Gmail connected to Nectar</h2><p>You can close this tab and return to Nectar.</p></div></body></html>"
+                } else {
+                    "<html><body style='font-family:system-ui;background:#0f1117;color:#f5f5f7;display:flex;align-items:center;justify-content:center;height:100vh;margin:0'><div><h2>Authorization cancelled</h2><p>You can close this tab and try again in Nectar.</p></div></body></html>"
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    html.len(),
+                    html
+                );
+                let _ = stream.write_all(resp.as_bytes());
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(120));
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+
+    if let Some(err) = oauth_err {
+        return Err(format!("Google sign-in failed: {err}"));
+    }
+    let auth_code = code.ok_or("Google sign-in timed out")?;
+
+    let mut form = vec![
+        ("code", auth_code),
+        ("client_id", cid.to_string()),
+        ("redirect_uri", redirect_uri),
+        ("code_verifier", verifier),
+        ("grant_type", "authorization_code".to_string()),
+    ];
+    if let Some(sec) = client_secret.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        form.push(("client_secret", sec.to_string()));
+    }
+    let body: String = form
+        .iter()
+        .map(|(k, v)| format!("{k}={}", percent_encode_component(v)))
+        .collect::<Vec<_>>()
+        .join("&");
+
+    let client = http_client(10)?;
+    let resp = client
+        .post("https://oauth2.googleapis.com/token")
+        .header("Content-Type", "application/x-www-form-urlencoded")
+        .body(body)
+        .send()
+        .map_err(|_| "Token exchange request failed".to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("Google token exchange failed (HTTP {})", resp.status().as_u16()));
+    }
+    let body_text = resp.text().unwrap_or_default();
+    let json: serde_json::Value = serde_json::from_str(&body_text).map_err(|_| "Invalid token response".to_string())?;
+    let access = json
+        .get("access_token")
+        .and_then(|v| v.as_str())
+        .ok_or("Missing access_token")?;
+    let _ = gmail_set_secret("access-token", access);
+    if let Some(refresh) = json.get("refresh_token").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+        gmail_set_secret("refresh-token", refresh)?;
+    }
+
+    let profile_resp = client
+        .get("https://gmail.googleapis.com/gmail/v1/users/me/profile")
+        .bearer_auth(access)
+        .send()
+        .map_err(|_| "Could not fetch Gmail profile".to_string())?;
+    let email = if profile_resp.status().is_success() {
+        profile_resp
+            .text()
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            .and_then(|v| v.get("emailAddress").and_then(|e| e.as_str()).map(|s| s.to_string()))
+    } else {
+        None
+    };
+    if let Some(ref em) = email {
+        let _ = gmail_set_secret("email", em);
+    }
+
+    Ok(GmailStatus {
+        connected: true,
+        email,
+        message: Some("Connected".to_string()),
+    })
+}
+
+#[tauri::command]
+pub fn gmail_status() -> GmailStatus {
+    let has_refresh = gmail_get_secret("refresh-token").is_some();
+    let email = gmail_get_secret("email");
+    if !has_refresh {
+        return GmailStatus {
+            connected: false,
+            email: None,
+            message: Some("Not connected".to_string()),
+        };
+    }
+    match gmail_refresh_access_token() {
+        Ok(_) => GmailStatus {
+            connected: true,
+            email,
+            message: Some("Connected".to_string()),
+        },
+        Err(e) => GmailStatus {
+            connected: false,
+            email,
+            message: Some(e),
+        },
+    }
+}
+
+#[tauri::command]
+pub fn gmail_disconnect() -> Result<(), String> {
+    for k in ["refresh-token", "access-token", "email", "client-id", "client-secret"] {
+        gmail_delete_secret(k);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn gmail_recent_messages(limit: Option<u32>) -> Result<Vec<GmailMessageSummary>, String> {
+    let access = match gmail_get_secret("access-token") {
+        Some(t) => t,
+        None => gmail_refresh_access_token()?,
+    };
+    let capped = limit.unwrap_or(6).clamp(1, 15);
+    let client = http_client(8)?;
+    let list_url = format!(
+        "https://gmail.googleapis.com/gmail/v1/users/me/messages?q=in:inbox&maxResults={capped}"
+    );
+    let mut resp = client
+        .get(&list_url)
+        .bearer_auth(&access)
+        .send()
+        .map_err(|_| "Gmail request failed".to_string())?;
+    let active_access = if resp.status().as_u16() == 401 {
+        let refreshed = gmail_refresh_access_token()?;
+        resp = client
+            .get(&list_url)
+            .bearer_auth(&refreshed)
+            .send()
+            .map_err(|_| "Gmail request failed".to_string())?;
+        refreshed
+    } else {
+        access
+    };
+    if !resp.status().is_success() {
+        return Err(format!("Gmail API returned HTTP {}", resp.status().as_u16()));
+    }
+    let list_text = resp.text().unwrap_or_default();
+    let list_json: serde_json::Value = serde_json::from_str(&list_text).map_err(|_| "Invalid Gmail list response".to_string())?;
+    let ids: Vec<String> = list_json
+        .get("messages")
+        .and_then(|m| m.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|item| item.get("id").and_then(|v| v.as_str()).map(|s| s.to_string()))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let mut out = Vec::with_capacity(ids.len());
+    for id in ids {
+        let msg_url = format!(
+            "https://gmail.googleapis.com/gmail/v1/users/me/messages/{}?format=metadata&metadataHeaders=From&metadataHeaders=Subject",
+            percent_encode_component(&id)
+        );
+        let Ok(mresp) = client.get(&msg_url).bearer_auth(&active_access).send() else {
+            continue;
+        };
+        if !mresp.status().is_success() {
+            continue;
+        }
+        let Ok(mtext) = mresp.text() else {
+            continue;
+        };
+        let Ok(msg) = serde_json::from_str::<serde_json::Value>(&mtext) else {
+            continue;
+        };
+        let thread_id = msg.get("threadId").and_then(|v| v.as_str()).unwrap_or(&id).to_string();
+        let snippet = msg.get("snippet").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let date_ms = msg
+            .get("internalDate")
+            .and_then(|v| v.as_str())
+            .and_then(|s| s.parse::<i64>().ok())
+            .unwrap_or(0);
+        let unread = msg
+            .get("labelIds")
+            .and_then(|v| v.as_array())
+            .is_some_and(|arr| arr.iter().any(|l| l.as_str() == Some("UNREAD")));
+        let headers = msg
+            .get("payload")
+            .and_then(|p| p.get("headers"))
+            .and_then(|h| h.as_array());
+        let mut from = String::new();
+        let mut subject = String::new();
+        if let Some(hdrs) = headers {
+            for h in hdrs {
+                match h.get("name").and_then(|v| v.as_str()) {
+                    Some(n) if n.eq_ignore_ascii_case("From") => {
+                        from = h.get("value").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    }
+                    Some(n) if n.eq_ignore_ascii_case("Subject") => {
+                        subject = h.get("value").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    }
+                    _ => {}
+                }
+            }
+        }
+        out.push(GmailMessageSummary {
+            web_url: format!("https://mail.google.com/mail/u/0/#inbox/{thread_id}"),
+            id,
+            thread_id,
+            from,
+            subject,
+            snippet,
+            date_ms,
+            unread,
+        });
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

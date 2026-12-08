@@ -1,66 +1,434 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Laptop, Radio, Smartphone, RefreshCw, Upload, Download } from "lucide-react";
+import {
+  Laptop,
+  Monitor,
+  Radio,
+  Smartphone,
+  Tablet,
+  RefreshCw,
+  Upload,
+  Download,
+  PlugZap,
+  Unplug,
+  Inbox,
+  CheckCircle2,
+  AlertCircle,
+  X,
+} from "lucide-react";
+import { TransferProgressRing } from "./components/TransferProgressRing";
 import "./nectarDrop.css";
 
-type Peer = { id: string; name: string; model: string; protocol: string; busy: boolean; state: string; progress: number };
-type Snapshot = { state: string; looking: boolean; devices: Peer[]; pendingIncomingCount: number; sendToSupported: boolean };
-const labels: Record<string,string> = { airdrop:"AirDrop", quickshare:"Quick Share", "quick-share":"Quick Share", qs:"Quick Share", mta2:"Android MTA", localsend:"LocalSend", xiaomi:"Xiaomi Share", huawei:"Huawei Share" };
+type Peer = {
+  id: string;
+  name: string;
+  model: string;
+  protocol: string;
+  busy: boolean;
+  state: string;
+  progress: number;
+};
+
+type Snapshot = {
+  state: string;
+  looking: boolean;
+  devices: Peer[];
+  pendingIncomingCount: number;
+  sendToSupported: boolean;
+};
+
+type ConnectionStatus = "connecting" | "connected" | "offline" | "disconnected";
+
+const PROTOCOL_LABELS: Record<string, string> = {
+  airdrop: "AirDrop",
+  quickshare: "Quick Share",
+  "quick-share": "Quick Share",
+  qs: "Quick Share",
+  mta2: "Android MTA",
+  localsend: "LocalSend",
+  xiaomi: "Xiaomi Share",
+  huawei: "Huawei Share",
+};
+
+function DeviceIcon({ model }: { model: string }) {
+  const m = model.toLowerCase();
+  if (/ipad|tablet/.test(m)) return <Tablet size={20} strokeWidth={1.75} />;
+  if (/iphone|phone|pixel|galaxy|android|mobile/.test(m)) {
+    return <Smartphone size={20} strokeWidth={1.75} />;
+  }
+  if (/imac|studio|desktop|pc/.test(m)) return <Monitor size={20} strokeWidth={1.75} />;
+  return <Laptop size={20} strokeWidth={1.75} />;
+}
 
 export function CompanionPanel() {
-  const [connected, setConnected] = useState(false);
-  const [snapshot,setSnapshot] = useState<Snapshot | null>(null);
-  const [error,setError] = useState("");
-  const [busy,setBusy] = useState(false);
+  const [status, setStatus] = useState<ConnectionStatus>("connecting");
+  const [manualDisconnect, setManualDisconnect] = useState(false);
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [error, setError] = useState("");
+  const [hint, setHint] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+  const [dropzoneActive, setDropzoneActive] = useState(false);
+
   const alive = useRef(false);
   const inFlight = useRef(false);
-  useEffect(() => { alive.current = true; return () => {alive.current = false;}; }, []);
-  async function refresh() {
-    if (inFlight.current) return;
-    inFlight.current = true; setBusy(true);
+  const manualDisconnectRef = useRef(false);
+  manualDisconnectRef.current = manualDisconnect;
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  const refresh = useCallback(async (opts?: { silent?: boolean }) => {
+    if (inFlight.current || manualDisconnectRef.current) return;
+    inFlight.current = true;
+    if (!opts?.silent) setBusy(true);
     try {
       const next = await invoke<Snapshot>("companion_snapshot");
-      if (alive.current) { setSnapshot(next); setConnected(true); setError(""); }
+      if (!alive.current || manualDisconnectRef.current) return;
+      setSnapshot(next);
+      setStatus("connected");
+      setError("");
     } catch {
-      if (alive.current) { setSnapshot(null); setConnected(false); setError("Start the patched NekoDrop companion with its bridge enabled, then reconnect."); }
-    } finally {inFlight.current = false; if (alive.current) setBusy(false);}
-  }
-  async function action(command: "companion_open_send" | "companion_open_receive" | "companion_send_to", peer?: string) {
-    if (inFlight.current) return;
-    inFlight.current = true; setBusy(true); setError("");
-    try { await invoke(command, peer ? {peer} : {}); }
-    catch { if (alive.current) setError("NekoDrop could not open the requested dialog. Refresh and try again."); }
-    finally { inFlight.current = false; if (alive.current) setBusy(false); }
-  }
-  // Only refresh after explicit connection, only while this panel is mounted and visible.
+      if (!alive.current || manualDisconnectRef.current) return;
+      setSnapshot(null);
+      setStatus("offline");
+      if (!opts?.silent) {
+        setError("NekoDrop companion is offline. Start NekoDrop with --nectar-bridge to share.");
+      }
+    } finally {
+      inFlight.current = false;
+      if (alive.current) setBusy(false);
+    }
+  }, []);
+
+  // Auto-connect on mount, then poll while connected (2.5s) or gently retry when offline (5s).
   useEffect(() => {
-    if (!connected) return;
-    const timer = window.setInterval(() => { if (!document.hidden && !inFlight.current) void refresh(); }, 2500);
+    if (manualDisconnect) return;
+    void refresh({ silent: true });
+    const intervalMs = status === "connected" ? 2500 : 5000;
+    const timer = window.setInterval(() => {
+      if (!document.hidden && !inFlight.current && !manualDisconnectRef.current) {
+        void refresh({ silent: true });
+      }
+    }, intervalMs);
     return () => window.clearInterval(timer);
-  }, [connected]);
-  return <section className="nd-shell nd-companion" aria-label="Nectar Drop">
-    <header className="nd-header"><div className="nd-brand"><div className="nd-brand-orb"><Radio size={18}/></div><div><h2 className="nd-title">Nectar Drop</h2><p className="nd-subtitle">Native sharing via NekoDrop</p></div></div>
-      <button className="nd-btn" type="button" disabled={busy} onClick={() => void refresh()}><RefreshCw size={13}/>{connected ? "Refresh" : "Connect"}</button></header>
-    {error && <div className="nd-error-banner" role="status">{error}</div>}
-    {!connected ? <p className="nd-companion-note">Connect only when you want to share. No drivers or background network services are started by Nectar.</p> : <>
-      <div className="nd-companion-actions">
-        <button className="nd-btn" disabled={busy} onClick={() => void action("companion_open_send")}><Upload size={14}/> Find / send</button>
-        <button className="nd-btn" disabled={busy} onClick={() => void action("companion_open_receive")}><Download size={14}/> Incoming ({snapshot?.pendingIncomingCount ?? 0})</button>
-      </div>
-      <div className="nd-radar nd-companion-radar">
-        <div className="nd-radar-rings" aria-hidden="true"><span className="nd-radar-ring nd-radar-ring--1"/><span className="nd-radar-ring nd-radar-ring--2"/><span className="nd-radar-ring nd-radar-ring--3"/></div>
-        <div className="nd-radar-self"><div className="nd-radar-self-core"><Radio size={18}/></div><span className="nd-radar-self-name">This PC</span><span className="nd-radar-self-sub">{snapshot?.looking ? "Discovery active" : "Open Find / send to discover devices"}</span></div>
-        <div className="nd-peers-grid">
-          {snapshot?.devices.map(peer => <button key={peer.id} type="button" className="nd-peer-card" disabled={busy || peer.busy || !snapshot.sendToSupported} onClick={() => void action("companion_send_to",peer.id)}>
-            <div className="nd-peer-avatar">{/mac|desktop|windows|laptop/i.test(peer.model) ? <Laptop size={22}/> : <Smartphone size={22}/>}</div>
-            <div className="nd-peer-name">{peer.name || "Nearby device"}</div><span className="nd-peer-meta">{labels[peer.protocol.toLowerCase()] ?? (peer.protocol || "Sharing")}</span>
-            {peer.busy && <><progress max={1} value={peer.progress} aria-label="Transfer progress"/><span>{Math.round(peer.progress*100)}%</span></>}
-            {!peer.busy && peer.state && <span className="nd-peer-meta">{peer.state}</span>}
-          </button>)}
+  }, [manualDisconnect, status, refresh]);
+
+  const handleDisconnect = () => {
+    setManualDisconnect(true);
+    setStatus("disconnected");
+    setSnapshot(null);
+    setError("");
+    setHint("");
+  };
+
+  const handleConnect = () => {
+    setManualDisconnect(false);
+    setStatus("connecting");
+    setError("");
+    void refresh();
+  };
+
+  async function runAction(
+    command: "companion_open_send" | "companion_open_receive" | "companion_send_to",
+    peer?: string,
+    fromDrop?: boolean
+  ) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setError("");
+    if (fromDrop) {
+      setHint("Confirm your files in the native NekoDrop dialog to send securely.");
+    } else {
+      setHint("");
+    }
+    try {
+      await invoke(command, peer ? { peer } : {});
+    } catch (e) {
+      if (alive.current) {
+        const msg = String(e || "");
+        setError(
+          msg.includes("busy")
+            ? "A NekoDrop file picker is already open."
+            : "NekoDrop could not open the dialog. Refresh and try again."
+        );
+      }
+    } finally {
+      inFlight.current = false;
+      if (alive.current) setBusy(false);
+    }
+  }
+
+  const connected = status === "connected";
+  const incomingCount = snapshot?.pendingIncomingCount ?? 0;
+
+  const statusLabel =
+    status === "connected"
+      ? snapshot?.looking
+        ? "Discovering"
+        : "Connected"
+      : status === "connecting"
+        ? "Connecting…"
+        : status === "offline"
+          ? "Companion Offline"
+          : "Disconnected";
+
+  return (
+    <section
+      className="nd-shell nd-companion"
+      aria-label="Nectar Drop"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <header className="nd-header">
+        <div className="nd-brand">
+          <div className={`nd-brand-orb${connected ? " nd-brand-orb--on" : ""}`}>
+            <Radio size={16} strokeWidth={2} />
+          </div>
+          <div className="nd-brand-text">
+            <div className="nd-title-row">
+              <h2 className="nd-title">Nectar Drop</h2>
+              <span className={`nd-status-pill nd-status-pill--${status}`}>
+                <span className="nd-status-dot" />
+                {statusLabel}
+              </span>
+            </div>
+            <p className="nd-subtitle">AirDrop &amp; Nearby Sharing via NekoDrop</p>
+          </div>
         </div>
-        {!snapshot?.devices.length && <p className="nd-radar-empty">No nearby devices reported yet.</p>}
-      </div>
-      <p className="nd-companion-note">Choose a device to open the native file picker. Confirm all sends and incoming offers in NekoDrop. Transfer progress is read from the companion while this tab is open.</p>
-    </>}
-  </section>;
+
+        <div className="nd-header-actions">
+          {connected && (
+            <button
+              className="nd-chip-btn"
+              type="button"
+              disabled={busy}
+              onClick={() => void refresh()}
+              title="Refresh nearby devices"
+              aria-label="Refresh nearby devices"
+            >
+              <RefreshCw size={12} className={busy ? "nd-spin-icon" : ""} />
+              <span>Refresh</span>
+            </button>
+          )}
+          {connected || status === "connecting" || status === "offline" ? (
+            <button
+              className="nd-chip-btn"
+              type="button"
+              onClick={handleDisconnect}
+              title="Disconnect from NekoDrop companion"
+            >
+              <Unplug size={12} />
+              <span>Disconnect</span>
+            </button>
+          ) : (
+            <button
+              className="nd-chip-btn nd-chip-btn--active"
+              type="button"
+              disabled={busy}
+              onClick={handleConnect}
+            >
+              <PlugZap size={12} />
+              <span>Connect</span>
+            </button>
+          )}
+        </div>
+      </header>
+
+      {error && (
+        <div className="nd-error-banner" role="status">
+          <span className="nd-error-text">
+            <AlertCircle size={13} />
+            <span>{error}</span>
+          </span>
+          <button type="button" aria-label="Dismiss error" onClick={() => setError("")}>
+            <X size={12} />
+          </button>
+        </div>
+      )}
+
+      {hint && (
+        <div className="nd-hint-banner" role="status">
+          <CheckCircle2 size={12} />
+          <span>{hint}</span>
+          <button type="button" aria-label="Dismiss hint" onClick={() => setHint("")}>
+            <X size={11} />
+          </button>
+        </div>
+      )}
+
+      {!connected ? (
+        <div className="nd-disabled-gate nd-companion-gate">
+          <div className="nd-disabled-orb">
+            <Radio size={20} />
+          </div>
+          <h3>
+            {status === "connecting"
+              ? "Looking for NekoDrop Companion…"
+              : status === "offline"
+                ? "NekoDrop Companion is Offline"
+                : "Nectar Drop Disconnected"}
+          </h3>
+          <p>
+            {status === "offline"
+              ? "Launch NekoDrop with --nectar-bridge enabled. Nectar will automatically reconnect when available."
+              : "Connect to discover nearby Apple & Android devices. Transfers always require your explicit confirmation."}
+          </p>
+          <button
+            className="nd-btn nd-btn--primary"
+            type="button"
+            disabled={busy}
+            onClick={handleConnect}
+          >
+            <PlugZap size={13} />
+            <span>{status === "connecting" ? "Retry Now" : "Connect"}</span>
+          </button>
+        </div>
+      ) : (
+        <>
+          {incomingCount > 0 && (
+            <div className="nd-incoming-alert" role="alert">
+              <div className="nd-incoming-alert-text">
+                <Inbox size={14} />
+                <span>
+                  {incomingCount === 1
+                    ? "1 incoming transfer waiting for your approval"
+                    : `${incomingCount} incoming transfers waiting for your approval`}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="nd-btn nd-btn--primary nd-btn--sm"
+                disabled={busy}
+                onClick={() => void runAction("companion_open_receive")}
+              >
+                Review &amp; Accept / Decline
+              </button>
+            </div>
+          )}
+
+          <div className="nd-companion-actions">
+            <button
+              className="nd-btn nd-btn--primary nd-btn--sm"
+              type="button"
+              disabled={busy}
+              onClick={() => void runAction("companion_open_send")}
+            >
+              <Upload size={13} />
+              <span>Find / Send Files</span>
+            </button>
+            <button
+              className={`nd-btn nd-btn--sm${incomingCount > 0 ? " nd-chip-btn--active" : ""}`}
+              type="button"
+              disabled={busy}
+              onClick={() => void runAction("companion_open_receive")}
+            >
+              <Download size={13} />
+              <span>Incoming ({incomingCount})</span>
+            </button>
+            <div
+              className={`nd-dropzone nd-dropzone--compact${dropzoneActive ? " nd-dropzone--active" : ""}`}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDropzoneActive(true);
+              }}
+              onDragLeave={() => setDropzoneActive(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDropzoneActive(false);
+                void runAction("companion_open_send", undefined, true);
+              }}
+              onClick={() => void runAction("companion_open_send")}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  void runAction("companion_open_send");
+                }
+              }}
+            >
+              <Upload size={12} />
+              <span>Drop files here or click to choose</span>
+            </div>
+          </div>
+
+          <div className={`nd-radar nd-companion-radar${snapshot?.looking ? " nd-radar--scanning" : ""}`}>
+            <div className="nd-radar-rings" aria-hidden="true">
+              <span className="nd-radar-ring nd-radar-ring--1" />
+              <span className="nd-radar-ring nd-radar-ring--2" />
+            </div>
+
+            {snapshot?.devices.length ? (
+              <div className="nd-peers-grid">
+                {snapshot.devices.map((peer) => {
+                  const pct = Math.round(peer.progress * 100);
+                  const protoLabel =
+                    PROTOCOL_LABELS[peer.protocol.toLowerCase()] ?? (peer.protocol || "Nearby");
+                  const isDropTarget = dropTargetId === peer.id;
+                  return (
+                    <button
+                      key={peer.id}
+                      type="button"
+                      className={`nd-peer-card${isDropTarget ? " nd-peer-card--drop" : ""}`}
+                      disabled={busy || peer.busy || !snapshot.sendToSupported}
+                      title={`${peer.name || "Nearby device"} (${protoLabel})`}
+                      onClick={() => void runAction("companion_send_to", peer.id)}
+                      onDragOver={(e) => {
+                        if (peer.busy || !snapshot.sendToSupported) return;
+                        e.preventDefault();
+                        setDropTargetId(peer.id);
+                      }}
+                      onDragLeave={() => {
+                        setDropTargetId((cur) => (cur === peer.id ? null : cur));
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setDropTargetId(null);
+                        if (!peer.busy && snapshot.sendToSupported) {
+                          void runAction("companion_send_to", peer.id, true);
+                        }
+                      }}
+                    >
+                      <div className="nd-peer-avatar-wrap">
+                        <div className="nd-peer-avatar">
+                          <DeviceIcon model={peer.model || peer.name} />
+                        </div>
+                        {peer.busy && (
+                          <TransferProgressRing
+                            progress={peer.progress}
+                            status="transferring"
+                            size={54}
+                            strokeWidth={3}
+                          />
+                        )}
+                      </div>
+                      <div className="nd-peer-name">{peer.name || "Nearby device"}</div>
+                      <span className="nd-peer-meta">{protoLabel}</span>
+                      <span className="nd-peer-state">
+                        {peer.busy ? `${pct}%` : peer.state || "Ready"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="nd-radar-empty">
+                <span className="nd-radar-self-name">This PC · {snapshot?.state || "Ready"}</span>
+                <p>
+                  {snapshot?.looking
+                    ? "Scanning for nearby Apple & Android devices…"
+                    : "No nearby devices visible yet. Click Find / Send Files to start discovery."}
+                </p>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </section>
+  );
 }

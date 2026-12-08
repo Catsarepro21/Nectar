@@ -82,6 +82,12 @@ interface DockTabProps {
   toggleDockMenuItem: (id: string) => void;
   dockIconOnly: boolean;
   toggleDockIconOnly: () => void;
+  dockIconSize: number;
+  changeDockIconSize: (size: number) => void;
+  dockMagnification: boolean;
+  toggleDockMagnification: () => void;
+  dockMagnificationScale: number;
+  changeDockMagnificationScale: (scale: number) => void;
   dockAdaptive: boolean;
   toggleDockAdaptive: () => void;
   dockFloatGap: string;
@@ -140,6 +146,12 @@ export function DockTab({
   toggleDockMenuItem,
   dockIconOnly,
   toggleDockIconOnly,
+  dockIconSize,
+  changeDockIconSize,
+  dockMagnification,
+  toggleDockMagnification,
+  dockMagnificationScale,
+  changeDockMagnificationScale,
   dockAdaptive,
   toggleDockAdaptive,
   dockFloatGap,
@@ -557,6 +569,63 @@ export function DockTab({
           </SettingSection>
 
           <SettingSection id="dock-style" title={t("dock.section.style")}>
+            <SettingRow
+              icon={LayoutGrid}
+              label="Icon Size"
+              desc={`Base dock icon size (${dockIconSize}px)`}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                <input
+                  type="range"
+                  min={32}
+                  max={64}
+                  step={2}
+                  value={dockIconSize}
+                  onChange={(e) => changeDockIconSize(Number(e.target.value))}
+                  className="settings-slider"
+                  aria-label="Dock Icon Size"
+                />
+                <span style={{ fontSize: "12px", fontWeight: 600, fontVariantNumeric: "tabular-nums", minWidth: "36px", textAlign: "right" }}>
+                  {dockIconSize}px
+                </span>
+              </div>
+            </SettingRow>
+
+            <SettingRow
+              icon={Sparkles}
+              label="Hover Magnification"
+              desc="Smoothly enlarge hovered and neighboring dock icons"
+            >
+              <label className="toggle-switch">
+                <input type="checkbox" checked={dockMagnification} onChange={toggleDockMagnification} />
+                <span className="slider"></span>
+              </label>
+            </SettingRow>
+
+            {dockMagnification && (
+              <SettingRow
+                icon={Maximize2}
+                label="Magnification Scale"
+                desc={`Peak hover scale (${Math.round(dockMagnificationScale * 100)}%)`}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                  <input
+                    type="range"
+                    min={1.1}
+                    max={1.7}
+                    step={0.05}
+                    value={dockMagnificationScale}
+                    onChange={(e) => changeDockMagnificationScale(Number(e.target.value))}
+                    className="settings-slider"
+                    aria-label="Dock Magnification Scale"
+                  />
+                  <span style={{ fontSize: "12px", fontWeight: 600, fontVariantNumeric: "tabular-nums", minWidth: "38px", textAlign: "right" }}>
+                    {Math.round(dockMagnificationScale * 100)}%
+                  </span>
+                </div>
+              </SettingRow>
+            )}
+
             <SettingRow icon={Square} label={t("dock.iconOnly")} desc={t("dock.iconOnly.desc")}>
               <label className="toggle-switch">
                 <input type="checkbox" checked={dockIconOnly} onChange={toggleDockIconOnly} />

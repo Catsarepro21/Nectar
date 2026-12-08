@@ -16,6 +16,7 @@ import {
   Bell,
   Fan,
   Cpu,
+  Mail,
 } from "lucide-react";
 import {
   buildSignalRgbEffectUrl,
@@ -77,10 +78,25 @@ export function IntegrationsTab() {
   const [hwEnabled, setHwEnabled] = useState(
     () => localStorage.getItem("nectar-int-hardware-enabled") === "true"
   );
+  const [gmailEnabled, setGmailEnabled] = useState(
+    () => localStorage.getItem("nectar-int-gmail-enabled") === "true"
+  );
+  const [gmailInterval, setGmailInterval] = useState(
+    () => localStorage.getItem("nectar-int-gmail-interval") || "60"
+  );
+  const [gmailClientId, setGmailClientId] = useState("");
+  const [gmailClientSecret, setGmailClientSecret] = useState("");
+  const [gmailStatus, setGmailStatus] = useState<{ connected: boolean; email?: string | null; message?: string | null }>({
+    connected: false,
+  });
+  const [gmailConnecting, setGmailConnecting] = useState(false);
 
   useEffect(() => {
     invoke<{ status: string; message?: string | null }>("get_notification_access_status")
       .then((st) => setWinNotifAccess(st))
+      .catch(() => {});
+    invoke<{ connected: boolean; email?: string | null; message?: string | null }>("gmail_status")
+      .then((st) => setGmailStatus(st))
       .catch(() => {});
   }, []);
 
@@ -171,9 +187,37 @@ export function IntegrationsTab() {
     }
   };
 
+  const openSignalRgb = (url: string) => {
+    invoke("signalrgb_open_url", { url }).catch(() => {
+      void openUrl(url).catch(() => {});
+    });
+  };
+
   const applySignalRgbUrlEffect = () => {
     const url = buildSignalRgbEffectUrl(srgbQuickEffect);
-    if (url) void openUrl(url).catch(() => {});
+    if (url) openSignalRgb(url);
+  };
+
+  const connectGmail = async () => {
+    setGmailConnecting(true);
+    try {
+      const st = await invoke<{ connected: boolean; email?: string | null; message?: string | null }>("gmail_connect", {
+        clientId: gmailClientId.trim(),
+        clientSecret: gmailClientSecret.trim() || null,
+      });
+      setGmailStatus(st);
+      setGmailClientId("");
+      setGmailClientSecret("");
+    } catch (e) {
+      setGmailStatus({ connected: false, message: String(e) });
+    } finally {
+      setGmailConnecting(false);
+    }
+  };
+
+  const disconnectGmail = async () => {
+    await invoke("gmail_disconnect").catch(() => {});
+    setGmailStatus({ connected: false, email: null, message: "Disconnected" });
   };
 
   const addSignalRgbFavorite = () => {
@@ -340,7 +384,7 @@ export function IntegrationsTab() {
                 <button
                   type="button"
                   className="agent-sound-btn"
-                  onClick={() => void openUrl("signalrgb://view/dashboard").catch(() => {})}
+                  onClick={() => openSignalRgb("signalrgb://view/dashboard")}
                   title="signalrgb://view/dashboard"
                 >
                   <ExternalLink size={12} />
@@ -381,7 +425,7 @@ export function IntegrationsTab() {
                     className="widget-preset-btn"
                     onClick={() => {
                       const url = buildSignalRgbEffectUrl(fav);
-                      if (url) void openUrl(url).catch(() => {});
+                      if (url) openSignalRgb(url);
                     }}
                     onContextMenu={(e) => {
                       e.preventDefault();
@@ -397,7 +441,7 @@ export function IntegrationsTab() {
                     key={view}
                     type="button"
                     className="widget-preset-btn"
-                    onClick={() => void openUrl(buildSignalRgbViewUrl(view)).catch(() => {})}
+                    onClick={() => openSignalRgb(buildSignalRgbViewUrl(view))}
                   >
                     /{view}
                   </button>
@@ -534,6 +578,100 @@ export function IntegrationsTab() {
             <span className="slider"></span>
           </label>
         </SettingRow>
+      </SettingSection>
+
+      <SettingSection id="int-gmail" title="Gmail (OAuth2 PKCE)">
+        <SettingRow
+          icon={Mail}
+          label="Enable Gmail Notifications"
+          desc="Read-only inbox & verification code sync via Google OAuth2 PKCE. Credentials stay in Windows Credential Manager."
+        >
+          <label className="toggle-switch">
+            <input
+              type="checkbox"
+              checked={gmailEnabled}
+              onChange={() => {
+                const next = !gmailEnabled;
+                setGmailEnabled(next);
+                saveIntSetting("nectar-int-gmail-enabled", String(next));
+              }}
+            />
+            <span className="slider"></span>
+          </label>
+        </SettingRow>
+
+        {gmailEnabled && (
+          <>
+            <SettingRow
+              icon={KeyRound}
+              label="Google OAuth Client ID"
+              desc={
+                gmailStatus.connected
+                  ? `Connected as ${gmailStatus.email || "Gmail account"}`
+                  : gmailStatus.message || "Create a Desktop App OAuth2 client in Google Cloud Console with gmail.readonly scope."
+              }
+            >
+              <div className="int-inline-controls">
+                {!gmailStatus.connected && (
+                  <>
+                    <input
+                      type="text"
+                      className="dock-folder-input"
+                      value={gmailClientId}
+                      onChange={(e) => setGmailClientId(e.target.value)}
+                      placeholder="...apps.googleusercontent.com"
+                    />
+                    <input
+                      type="password"
+                      className="dock-folder-input"
+                      value={gmailClientSecret}
+                      onChange={(e) => setGmailClientSecret(e.target.value)}
+                      placeholder="Client secret (optional)"
+                    />
+                    <button
+                      type="button"
+                      className="agent-sound-btn"
+                      disabled={gmailConnecting || !gmailClientId.trim()}
+                      onClick={() => void connectGmail()}
+                    >
+                      {gmailConnecting ? "Connecting…" : "Connect"}
+                    </button>
+                  </>
+                )}
+                {gmailStatus.connected && (
+                  <button
+                    type="button"
+                    className="agent-sound-btn"
+                    onClick={() => void disconnectGmail()}
+                  >
+                    Disconnect
+                  </button>
+                )}
+              </div>
+            </SettingRow>
+
+            <SettingRow
+              icon={RefreshCw}
+              label="Sync Interval"
+              desc="How often Nectar checks recent inbox metadata when visible."
+              divider={false}
+            >
+              <select
+                className="dock-folder-input"
+                value={gmailInterval}
+                onChange={(e) => {
+                  setGmailInterval(e.target.value);
+                  saveIntSetting("nectar-int-gmail-interval", e.target.value);
+                }}
+              >
+                <option value="30">30s</option>
+                <option value="60">60s</option>
+                <option value="120">2m</option>
+                <option value="300">5m</option>
+              </select>
+            </SettingRow>
+          </>
+        )}
       </SettingSection>
 
       <SettingSection id="int-gaming" title={t("integrations.gaming.title")}>

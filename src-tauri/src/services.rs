@@ -1329,7 +1329,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                                                 let scale = cached_scale;
                                                 let d_left = (dr.x as f64 * scale) as i32;
                                                 let d_right = d_left + (dr.width as f64 * scale) as i32;
-                                                let res_h = (56.0 * scale) as i32;
+                                                let res_h = ((dr.height as f64).max(56.0) * scale) as i32;
                                                 let trigger_y = screen_rect.bottom - res_h;
 
                                                 if rect.left < d_right - 4 && rect.right > d_left + 4 &&
@@ -1527,9 +1527,11 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                                 true
                             } else if is_dock {
                                 crate::state::dock_overlap_rect(&label).is_some_and(|dr| {
-                                    let d_left = mx + (dr.x as f64 * cached_scale) as i32;
-                                    let d_right = d_left + (dr.width as f64 * cached_scale) as i32;
-                                    let trigger_y = screen.bottom - (56.0 * cached_scale) as i32;
+                                    let win_scale = win.scale_factor().unwrap_or(cached_scale);
+                                    let d_left = mx + (dr.x as f64 * win_scale) as i32;
+                                    let d_right = d_left + (dr.width as f64 * win_scale) as i32;
+                                    let res_h = ((dr.height as f64).max(56.0) * win_scale) as i32;
+                                    let trigger_y = screen.bottom - res_h;
                                     rect.left < d_right - 4 && rect.right > d_left + 4 && rect.bottom > trigger_y + 4
                                 })
                             } else {
@@ -2363,7 +2365,7 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                     }
 
                     // Hot-edge detection (Bottom edge)
-                    let in_dock_hover = crate::state::get_flag(crate::state::dock_hovered(), "dock");
+                    let in_dock_hover = is_click_interactive && crate::state::get_flag(crate::state::dock_hovered(), "dock");
                     let scale = dock_win.scale_factor().unwrap_or(1.0);
                     let over_dock_span = !edge_area_narrow(app_handle, "nectar-dock-edge-area")
                         || dock_span.map_or(true, |(l, r)| {
@@ -2411,6 +2413,9 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                     let should_ignore = dock_fg_fs || (!is_click_interactive
                         && !MENU_IS_OPEN.load(Ordering::Relaxed)
                         && !DOCK_IS_DRAGGING.load(Ordering::Relaxed));
+                    if should_ignore {
+                        crate::state::set_flag(crate::state::dock_hovered(), "dock", false);
+                    }
                     let prev_ignore = MH_LAST_DOCK_IGNORE.load(Ordering::Relaxed);
                     let new_ignore = if should_ignore { 1 } else { 0 };
                     if prev_ignore != new_ignore {

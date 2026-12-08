@@ -1,8 +1,9 @@
 export interface UnifiedNotification {
   id: string;
-  source: "windows" | "bluebubbles";
+  source: "windows" | "bluebubbles" | "gmail";
   nativeId?: number;
   chatGuid?: string;
+  webUrl?: string;
   appName: string;
   appId?: string;
   title: string;
@@ -12,7 +13,7 @@ export interface UnifiedNotification {
 
 export interface NotificationGroup {
   appName: string;
-  source: "windows" | "bluebubbles";
+  source: "windows" | "bluebubbles" | "gmail";
   latestMs: number;
   items: UnifiedNotification[];
 }
@@ -25,9 +26,9 @@ const CODE_TTL_MS = 5 * 60 * 1000;
 export function isVerificationSource(
   appName: string,
   appId = "",
-  source: "windows" | "bluebubbles" = "windows"
+  source: "windows" | "bluebubbles" | "gmail" = "windows"
 ): boolean {
-  if (source === "bluebubbles") return true;
+  if (source === "bluebubbles" || source === "gmail") return true;
   const hay = `${appName} ${appId}`.toLowerCase();
   return hay.includes("outlook") || hay.includes("hxmail");
 }

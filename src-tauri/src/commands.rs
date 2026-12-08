@@ -2946,6 +2946,11 @@ pub fn save_setting(app: AppHandle, key: String, value: serde_json::Value) -> Re
 
     let _ = app.emit("settings-changed", serde_json::json!({ "key": &key, "value": &settings[&key] }));
 
+    if key == "nectar-ram-saver" {
+        let enabled = settings.get(&key).and_then(|v| v.as_str().map(|s| s == "true").or_else(|| v.as_bool())).unwrap_or(false);
+        crate::memory_saver::set_ram_saver_enabled(enabled);
+    }
+
     if key == "nectar-scale" {
         re_register_appbars(&app, &settings);
     }
@@ -3023,7 +3028,13 @@ pub fn load_settings(app: AppHandle) -> Result<HashMap<String, serde_json::Value
         Ok(p) => p.join("settings.json"),
         Err(_) => return Ok(HashMap::new()),
     };
-    if let Ok(content) = std::fs::read_to_string(path) { if let Ok(settings) = serde_json::from_str(&content) { return Ok(settings); } }
+    if let Ok(content) = std::fs::read_to_string(path) {
+        if let Ok(settings) = serde_json::from_str::<HashMap<String, serde_json::Value>>(&content) {
+            let ram_saver = settings.get("nectar-ram-saver").and_then(|v| v.as_str().map(|s| s == "true").or_else(|| v.as_bool())).unwrap_or(false);
+            crate::memory_saver::set_ram_saver_enabled(ram_saver);
+            return Ok(settings);
+        }
+    }
     Ok(HashMap::new())
 }
 
@@ -3726,10 +3737,17 @@ pub fn windows_accent_backup_exists(app: AppHandle) -> bool {
 pub fn export_settings(app: AppHandle) -> Result<String, String> {
     let path = app.path().app_config_dir().map_err(|e| e.to_string())?.join("settings.json");
     if let Ok(content) = std::fs::read_to_string(&path) {
-        // Validate it's valid JSON before returning
-        let _settings: HashMap<String, serde_json::Value> =
+        let mut settings: HashMap<String, serde_json::Value> =
             serde_json::from_str(&content).map_err(|e| format!("Invalid settings file: {}", e))?;
-        Ok(content)
+        settings.retain(|k, _| {
+            let low = k.to_ascii_lowercase();
+            !low.contains("secret")
+                && !low.contains("password")
+                && !low.contains("token")
+                && !low.contains("credential")
+                && !low.contains("auth-code")
+        });
+        serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())
     } else {
         Err("No settings file found".into())
     }
@@ -3803,6 +3821,14 @@ pub fn import_settings(app: AppHandle, settings: String) -> Result<(), String> {
     // Broadcast changes for every imported key so all windows re-sync
     for (key, value) in &imported {
         let _ = app.emit("settings-changed", serde_json::json!({ "key": key, "value": value }));
+    }
+
+    if imported.get("nectar-ram-saver").is_some() {
+        let enabled = imported
+            .get("nectar-ram-saver")
+            .and_then(|v| v.as_str().map(|s| s == "true").or_else(|| v.as_bool()))
+            .unwrap_or(false);
+        crate::memory_saver::set_ram_saver_enabled(enabled);
     }
 
     if imported.get("nectar-scale").is_some() {

@@ -17,7 +17,9 @@ pub struct Peer { id: String, name: String, model: String, protocol: String, bus
 #[serde(rename_all = "camelCase")]
 pub struct CompanionSnapshot { state: String, looking: bool, devices: Vec<Peer>, pending_incoming_count: u32, send_to_supported: bool }
 async fn exchange(request: Value) -> Result<Value, String> {
-    let _guard = IPC_LOCK.try_lock().map_err(|_| "Another NekoDrop request is in progress".to_string())?;
+    let _guard = tokio::time::timeout(Duration::from_secs(2), IPC_LOCK.lock())
+        .await
+        .map_err(|_| "Another NekoDrop request is in progress".to_string())?;
     tokio::time::timeout(Duration::from_secs(6), async {
         // SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION: no impersonation of this client.
         let mut pipe = ClientOptions::new().security_qos_flags(0x0011_0000).open(PIPE)
@@ -76,4 +78,18 @@ mod tests {
         assert!(s.send_to_supported); assert_eq!(s.pending_incoming_count,64); assert_eq!(s.devices[0].name,"AB"); assert_eq!(s.devices[0].progress,1.0);
     }
     #[test] fn rejects_incorrect_protocol() { assert!(parse_snapshot(json!({"ok":true,"version":99,"capabilities":[],"state":"ready","looking":false,"pendingIncomingCount":0,"devices":[]})).is_err()); }
+    #[test] fn filters_invalid_and_duplicate_peers() {
+        let s = parse_snapshot(json!({
+            "ok": true, "version": 1, "capabilities": ["snapshot"], "state": "ready", "looking": false, "pendingIncomingCount": 0,
+            "devices": [
+                {"id": "", "name": "Empty", "model": "", "protocol": "airdrop", "busy": false, "state": "", "progress": 0.0},
+                {"id": "p1", "name": "Mac\u{0007}Book", "model": "MacBook", "protocol": "airdrop", "busy": true, "state": "sending", "progress": -0.5},
+                {"id": "p1", "name": "Duplicate", "model": "MacBook", "protocol": "airdrop", "busy": false, "state": "", "progress": 0.5}
+            ]
+        })).unwrap();
+        assert_eq!(s.devices.len(), 1);
+        assert_eq!(s.devices[0].name, "MacBook");
+        assert_eq!(s.devices[0].progress, 0.0);
+        assert!(!s.send_to_supported);
+    }
 }

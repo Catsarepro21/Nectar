@@ -12,7 +12,11 @@ import {
   Power,
   Bell,
   X,
+  Mail,
+  Copy,
+  Check,
 } from "lucide-react";
+import { extractVerificationCode } from "../notifications/verificationCode";
 import {
   buildSignalRgbEffectUrl,
   buildSignalRgbViewUrl,
@@ -46,6 +50,17 @@ interface BlueBubblesChat {
   last_message: string;
   last_date_ms: number;
   is_from_me: boolean;
+}
+
+interface GmailMessageSummary {
+  id: string;
+  thread_id: string;
+  from: string;
+  subject: string;
+  snippet: string;
+  date_ms: number;
+  unread: boolean;
+  web_url: string;
 }
 
 interface SignalRgbStatus {
@@ -85,8 +100,12 @@ export function NotchIntegrations({
   const [chats, setChats] = useState<BlueBubblesChat[]>([]);
   const [bbError, setBbError] = useState<string | null>(null);
   const [srgbStatus, setSrgbStatus] = useState<SignalRgbStatus | null>(null);
+  const [gmailMessages, setGmailMessages] = useState<GmailMessageSummary[]>([]);
+  const [gmailError, setGmailError] = useState<string | null>(null);
+  const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const favorites = parseSignalRgbFavorites(localStorage.getItem(SIGNALRGB_FAVORITES_KEY));
+  const gmailEnabled = localStorage.getItem("nectar-int-gmail-enabled") === "true";
 
   const refresh = useCallback(async () => {
     if (paused) return;
@@ -112,10 +131,19 @@ export function NotchIntegrations({
           setSrgbStatus({ state: "offline", message: String(e) });
         }
       }
+      if (gmailEnabled) {
+        try {
+          const list = await invoke<GmailMessageSummary[]>("gmail_recent_messages", { limit: 4 });
+          setGmailMessages(Array.isArray(list) ? list : []);
+          setGmailError(null);
+        } catch (e) {
+          setGmailError(String(e));
+        }
+      }
     } finally {
       setLoading(false);
     }
-  }, [bbEnabled, bbUrl, srgbEnabled, srgbUrl, paused]);
+  }, [bbEnabled, bbUrl, srgbEnabled, srgbUrl, gmailEnabled, paused]);
 
   // On-demand fetch when panel opens (zero continuous REST polling).
   useEffect(() => {
@@ -156,9 +184,23 @@ export function NotchIntegrations({
     } catch {}
   };
 
+  const openSignalRgb = (url: string) => {
+    invoke("signalrgb_open_url", { url }).catch(() => {
+      void openUrl(url).catch(() => {});
+    });
+  };
+
   const applyFavoriteEffect = (name: string) => {
     const url = buildSignalRgbEffectUrl(name);
-    if (url) void openUrl(url).catch(() => {});
+    if (url) openSignalRgb(url);
+  };
+
+  const copyGmailCode = async (id: string, code: string) => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedCodeId(id);
+      window.setTimeout(() => setCopiedCodeId((c) => (c === id ? null : c)), 1400);
+    } catch {}
   };
 
   return (
@@ -297,7 +339,7 @@ export function NotchIntegrations({
                   key={view}
                   type="button"
                   className="ni-view-chip"
-                  onClick={() => void openUrl(buildSignalRgbViewUrl(view)).catch(() => {})}
+                  onClick={() => openSignalRgb(buildSignalRgbViewUrl(view))}
                   title={`signalrgb://view/${view}`}
                 >
                   {view}
@@ -345,6 +387,55 @@ export function NotchIntegrations({
               </button>
             ))}
           </div>
+        </div>
+      )}
+
+      {gmailEnabled && (
+        <div className="ni-card">
+          <div className="ni-card-head">
+            <span className="ni-card-title">
+              <Mail size={12} />
+              Gmail
+            </span>
+            <button
+              type="button"
+              className="clip-icon-btn"
+              onClick={() => void openUrl("https://mail.google.com/mail/u/0/#inbox").catch(() => {})}
+              title="Open Gmail"
+            >
+              <ExternalLink size={11} />
+            </button>
+          </div>
+          {gmailError && <div className="ni-error">{gmailError}</div>}
+          {gmailMessages.length === 0 ? (
+            <div className="ni-muted">No recent inbox messages</div>
+          ) : (
+            <div className="ni-chat-list">
+              {gmailMessages.slice(0, 4).map((m) => {
+                const code = extractVerificationCode(`${m.subject} ${m.snippet}`);
+                return (
+                  <div key={m.id} className="ni-chat-row" onClick={() => void openUrl(m.web_url).catch(() => {})}>
+                    <span className="ni-chat-sender">{m.from.replace(/<.*>/, "").trim() || m.from}</span>
+                    <span className="ni-chat-msg">{m.subject || m.snippet}</span>
+                    {code && (
+                      <button
+                        type="button"
+                        className="nc-otp-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void copyGmailCode(m.id, code);
+                        }}
+                        title={`Copy code ${code}`}
+                      >
+                        {copiedCodeId === m.id ? <Check size={10} /> : <Copy size={10} />}
+                        <span>{code}</span>
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>

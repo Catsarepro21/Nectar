@@ -24,7 +24,7 @@ import {
 import { useT } from "../i18n";
 import "./panels.css";
 
-type FilterMode = "all" | "windows" | "bluebubbles" | "codes";
+type FilterMode = "all" | "windows" | "bluebubbles" | "gmail" | "codes";
 
 interface NotificationCenterProps {
   items: UnifiedNotification[];
@@ -32,7 +32,7 @@ interface NotificationCenterProps {
   bbUrl: string;
   onRequestWinAccess: () => void;
   onDismiss: (item: UnifiedNotification) => void;
-  onDismissGroup: (appName: string, source: "windows" | "bluebubbles") => void;
+  onDismissGroup: (appName: string, source: "windows" | "bluebubbles" | "gmail") => void;
   onClearAll: () => void;
 }
 
@@ -81,6 +81,7 @@ export function NotificationCenter({
   const filteredItems = useMemo(() => {
     if (filter === "windows") return enriched.filter((e) => e.item.source === "windows");
     if (filter === "bluebubbles") return enriched.filter((e) => e.item.source === "bluebubbles");
+    if (filter === "gmail") return enriched.filter((e) => e.item.source === "gmail");
     if (filter === "codes") return enriched.filter((e) => e.code !== null);
     return enriched;
   }, [enriched, filter]);
@@ -112,6 +113,12 @@ export function NotificationCenter({
   };
 
   const openNotificationApp = (item: UnifiedNotification) => {
+    if (item.source === "gmail") {
+      if (item.webUrl && item.webUrl.startsWith("https://mail.google.com/")) {
+        void openUrl(item.webUrl).catch(() => {});
+      }
+      return;
+    }
     if (item.source === "bluebubbles") {
       if (!isSafeHttpOrigin(bbUrl)) return;
       const base = bbUrl.trim().replace(/\/+$/, "");
@@ -122,9 +129,9 @@ export function NotificationCenter({
     void invoke("open_notification_center").catch(() => {});
   };
 
-  const renderAppIcon = (appName: string, source: "windows" | "bluebubbles") => {
+  const renderAppIcon = (appName: string, source: "windows" | "bluebubbles" | "gmail") => {
     if (source === "bluebubbles") return <MessageSquare size={12} />;
-    if (appName.toLowerCase().includes("outlook")) return <Mail size={12} />;
+    if (source === "gmail" || appName.toLowerCase().includes("outlook")) return <Mail size={12} />;
     return <Bell size={12} />;
   };
 
@@ -132,7 +139,7 @@ export function NotificationCenter({
     <div className="nc-panel" onClick={(e) => e.stopPropagation()}>
       <div className="nc-header">
         <div className="nc-filters" role="tablist" aria-label={t("nc.title")}>
-          {(["all", "windows", "bluebubbles", "codes"] as const).map((f) => (
+          {(["all", "windows", "bluebubbles", "gmail", "codes"] as const).map((f) => (
             <button
               key={f}
               type="button"
@@ -141,7 +148,7 @@ export function NotificationCenter({
               className={`nc-filter-chip${filter === f ? " active" : ""}`}
               onClick={() => setFilter(f)}
             >
-              {t(`nc.filter.${f}`)}
+              {f === "gmail" ? "Gmail" : t(`nc.filter.${f}`)}
               {f === "codes" && codeCount > 0 && <span className="nc-count">{codeCount}</span>}
             </button>
           ))}

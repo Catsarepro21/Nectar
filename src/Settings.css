@@ -22,7 +22,8 @@
 body {
   margin: 0;
   padding: 0;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
   background-color: transparent;
   color: var(--text-color);
   user-select: none;
@@ -264,6 +265,7 @@ body {
 .setting-item {
   display: flex;
   align-items: center;
+  gap: 8px;
   padding: 10px 14px;
 }
 
@@ -301,20 +303,25 @@ body {
 .setting-info {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   flex: 1;
+  min-width: 0;
+  margin-right: 8px;
 }
 
 .setting-label {
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 13.5px;
+  font-weight: 550;
+  line-height: 1.3;
+  letter-spacing: -0.005em;
   color: var(--nectar-text, rgba(255, 255, 255, 0.95));
 }
 
 .setting-desc {
-  font-size: 11px;
+  font-size: 11.5px;
+  line-height: 1.35;
   color: var(--text-muted);
-  opacity: 0.8;
+  opacity: 0.82;
 }
 
 .setting-divider {

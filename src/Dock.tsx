@@ -590,6 +590,17 @@ const Dock = memo(function Dock() {
   const [adaptiveGaming, setAdaptiveGaming] = useState(() => localStorage.getItem("nectar-adaptive-gaming-enabled") !== "false");
   const [menuItems, setMenuItems] = useState<string[]>(() => parseMenuItems(localStorage.getItem("nectar-dock-menu-items")));
   const [dockIconOnly, setDockIconOnly] = useState(() => localStorage.getItem("nectar-dock-icon-only") === "true");
+  const [dockIconSize, setDockIconSize] = useState(() => {
+    const v = Number(localStorage.getItem("nectar-dock-icon-size"));
+    return Number.isFinite(v) && v >= 32 && v <= 64 ? v : 48;
+  });
+  const [dockMagnification, setDockMagnification] = useState(() => localStorage.getItem("nectar-dock-magnification") !== "false");
+  const [dockMagnificationScale, setDockMagnificationScale] = useState(() => {
+    const v = Number(localStorage.getItem("nectar-dock-magnification-scale"));
+    return Number.isFinite(v) && v >= 1.1 && v <= 1.7 ? v : 1.35;
+  });
+  const reorderContainerRef = useRef<HTMLDivElement>(null);
+  const magRafRef = useRef<number | null>(null);
   const [windowIndicator, setWindowIndicator] = useState(() => localStorage.getItem("nectar-dock-indicator") ?? "bar");
   const [dockAdaptive, setDockAdaptive] = useState(() => localStorage.getItem("nectar-dock-adaptive") === "true");
   const [floatGap, setFloatGap] = useState(() => Number(localStorage.getItem("nectar-dock-float-gap")) || 0);
@@ -744,6 +755,16 @@ const Dock = memo(function Dock() {
     let lastSent = "";
     const updateRect = () => {
       if (dockRef.current) {
+        if (isHidden) {
+          const key = "hidden";
+          if (key === lastSent) return;
+          lastSent = key;
+          invoke('update_dock_rect', {
+            rect: { x: 0, y: 9999, width: 0, height: 0 },
+            expanded: false,
+          }).catch(() => { lastSent = ""; });
+          return;
+        }
         const rect = dockRef.current.getBoundingClientRect();
         const hasPreview = !!previewData;
         const tip = hasPreview ? document.querySelector('.preview-tooltip')?.getBoundingClientRect() : undefined;
@@ -776,7 +797,7 @@ const Dock = memo(function Dock() {
       observer.disconnect();
       clearInterval(poll);
     };
-  }, [isHidden, isExpanded, previewData, scale]);
+  }, [isHidden, isExpanded, previewData, scale, dockIconSize]);
 
   const refreshDockMode = () => {
     invoke<string>('get_dock_mode_for_window').then(setDockMode).catch(() => {});
@@ -821,6 +842,15 @@ const Dock = memo(function Dock() {
 
       const iconOnly = getVal("nectar-dock-icon-only", "false");
       setDockIconOnly(iconOnly === "true");
+      const iconSizeVal = Number(getVal("nectar-dock-icon-size", "48"));
+      if (Number.isFinite(iconSizeVal) && iconSizeVal >= 32 && iconSizeVal <= 64) {
+        setDockIconSize(iconSizeVal);
+      }
+      setDockMagnification(getVal("nectar-dock-magnification", "true") !== "false");
+      const magScaleVal = Number(getVal("nectar-dock-magnification-scale", "1.35"));
+      if (Number.isFinite(magScaleVal) && magScaleVal >= 1.1 && magScaleVal <= 1.7) {
+        setDockMagnificationScale(magScaleVal);
+      }
       setWindowIndicator(getVal("nectar-dock-indicator", "bar") ?? "bar");
 
       const adaptive = getVal("nectar-dock-adaptive", "false");
@@ -916,6 +946,15 @@ const Dock = memo(function Dock() {
       "nectar-adaptive-gaming-enabled": (v) => setAdaptiveGaming(v !== false && v !== "false"),
       "nectar-dock-menu-items": (v) => setMenuItems(parseMenuItems(v)),
       "nectar-dock-icon-only": setDockIconOnly,
+      "nectar-dock-icon-size": (v) => {
+        const n = Number(v);
+        if (Number.isFinite(n)) setDockIconSize(Math.min(64, Math.max(32, n)));
+      },
+      "nectar-dock-magnification": (v) => setDockMagnification(v !== false && v !== "false"),
+      "nectar-dock-magnification-scale": (v) => {
+        const n = Number(v);
+        if (Number.isFinite(n)) setDockMagnificationScale(Math.min(1.7, Math.max(1.1, n)));
+      },
       "nectar-dock-indicator": (v) => setWindowIndicator(String(v)),
       "nectar-dock-adaptive": setDockAdaptive,
       "nectar-dock-float-gap": (v) => setFloatGap(Number(v) || 0),
@@ -1598,8 +1637,72 @@ const Dock = memo(function Dock() {
   useEffect(() => {
     // Only report true dock-window hover, not the edge-hover from Rust,
     // to avoid a feedback loop that keeps the dock open.
-    invoke('set_dock_hovered', { hovered: isDockHovered }).catch(() => {});
-  }, [isDockHovered]);
+    invoke('set_dock_hovered', { hovered: isDockHovered && !isHidden }).catch(() => {});
+  }, [isDockHovered, isHidden]);
+
+  useEffect(() => {
+    if (isHidden) {
+      setIsDockHovered(false);
+      setIsEdgeHovered(false);
+      setHoveredApp(null);
+      setPressedApp(null);
+      invoke('set_dock_hovered', { hovered: false }).catch(() => {});
+    }
+  }, [isHidden]);
+
+  const clearMagnification = () => {
+    if (magRafRef.current !== null) {
+      cancelAnimationFrame(magRafRef.current);
+      magRafRef.current = null;
+    }
+    const container = reorderContainerRef.current;
+    if (!container) return;
+    container.querySelectorAll<HTMLElement>('.dock-icon-wrapper').forEach((el) => {
+      el.style.removeProperty('--mag-scale');
+      el.style.removeProperty('--mag-lift');
+      el.style.removeProperty('--mag-spread');
+    });
+  };
+
+  useEffect(() => {
+    if (!dockMagnification || isHidden || isDragging || dockGamingPaused) {
+      clearMagnification();
+    }
+    return () => {
+      if (magRafRef.current !== null) cancelAnimationFrame(magRafRef.current);
+    };
+  }, [dockMagnification, isHidden, isDragging, dockGamingPaused]);
+
+  const handleDockMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!dockMagnification || !isExpanded || isHidden || isDragging || dockGamingPaused) return;
+    const clientX = e.clientX;
+    if (magRafRef.current !== null) cancelAnimationFrame(magRafRef.current);
+    magRafRef.current = requestAnimationFrame(() => {
+      magRafRef.current = null;
+      const container = reorderContainerRef.current;
+      if (!container) return;
+      const radius = dockIconSize * 2.35 * (scale || 1);
+      const items = container.querySelectorAll<HTMLElement>('.dock-icon-wrapper');
+      items.forEach((el) => {
+        const rect = el.getBoundingClientRect();
+        const centerX = rect.left + rect.width / 2;
+        const dist = Math.abs(clientX - centerX);
+        if (dist >= radius) {
+          el.style.setProperty('--mag-scale', '1');
+          el.style.setProperty('--mag-lift', '0px');
+          el.style.setProperty('--mag-spread', '0px');
+          return;
+        }
+        const t = Math.cos((dist / radius) * (Math.PI / 2));
+        const mag = 1 + (dockMagnificationScale - 1) * t * t;
+        const lift = -Math.round((mag - 1) * dockIconSize * 0.42);
+        const spread = Math.round((mag - 1) * dockIconSize * 0.34);
+        el.style.setProperty('--mag-scale', mag.toFixed(3));
+        el.style.setProperty('--mag-lift', `${lift}px`);
+        el.style.setProperty('--mag-spread', `${spread}px`);
+      });
+    });
+  };
 
   useEffect(() => {
     invoke('set_dock_dragging', { dragging: isDragging }).catch(() => {});
@@ -1802,24 +1905,28 @@ const Dock = memo(function Dock() {
 
   return (
     <MotionConfig reducedMotion={dockGamingPaused ? "always" : "user"}>
-    <div className={`dock-container ${isDragging ? 'dragging' : ''}`} onClick={closeMenu}>
+    <div
+      className={`dock-container ${isDragging ? 'dragging' : ''}`}
+      style={{ pointerEvents: isHidden ? 'none' : 'auto' }}
+      onClick={closeMenu}
+    >
       <div style={{ width: '100%', height: '100%', display: 'flex', justifyContent: 'center', alignItems: 'flex-end' }}>
         <motion.div
           ref={dockRef}
           layout={!startupAnimating}
-          className={`dock ${isExpanded && !isHidden ? 'dock-expanded' : ''} ${isImpacted && !isExpanded && !isHidden ? 'dock-impacted' : ''} ${dockIconOnly ? 'dock-icon-only' : ''} ${isAdaptive ? 'dock-adaptive' : ''} ${floating ? 'dock-floating' : ''}`}
-          onMouseEnter={() => setIsDockHovered(true)}
-          onMouseLeave={() => { setIsDockHovered(false); setHoveredApp(null); setPressedApp(null); }}
+          className={`dock ${isExpanded && !isHidden ? 'dock-expanded' : ''} ${isImpacted && !isExpanded && !isHidden ? 'dock-impacted' : ''} ${dockIconOnly ? 'dock-icon-only' : ''} ${dockMagnification ? 'dock-magnify' : ''} ${isAdaptive ? 'dock-adaptive' : ''} ${floating ? 'dock-floating' : ''}`}
+          onMouseEnter={() => { if (!isHidden) setIsDockHovered(true); }}
+          onMouseLeave={() => { setIsDockHovered(false); setHoveredApp(null); setPressedApp(null); clearMagnification(); }}
         initial={{ y: -800, opacity: 1, width: 34, height: 34, borderTopLeftRadius: 17, borderTopRightRadius: 17, borderBottomLeftRadius: 17, borderBottomRightRadius: 17 }}
         animate={{
-          y: !isReady ? -800 : (isHidden ? 100 + gap : 0),
+          y: !isReady ? -800 : (isHidden ? Math.max(140, Math.ceil((dockIconSize + 44) * scale)) + gap : 0),
           width: isExpanded && !isHidden ? (isAdaptive ? adaptiveWidth : 'auto') : 34,
           height: isExpanded && !isHidden ? 'auto' : 34,
           borderTopLeftRadius: (isImpacted || isExpanded) && !isHidden ? 18 : 17,
           borderTopRightRadius: (isImpacted || isExpanded) && !isHidden ? 18 : 17,
           borderBottomLeftRadius: (isImpacted || isExpanded) && !isHidden ? (floating ? 18 : 0) : 17,
           borderBottomRightRadius: (isImpacted || isExpanded) && !isHidden ? (floating ? 18 : 0) : 17,
-          opacity: 1,
+          opacity: isHidden ? 0 : 1,
           scale: scale,
         }}
         transition={{
@@ -1835,7 +1942,16 @@ const Dock = memo(function Dock() {
           opacity: { type: "tween", duration: 0.2 },
           scale: { duration: 0 },
         }}
-        style={{ originX: 0.5, originY: 1, minWidth: 34, marginBottom: gap }}
+        style={{
+          originX: 0.5,
+          originY: 1,
+          minWidth: 34,
+          marginBottom: gap,
+          pointerEvents: isHidden ? 'none' : 'auto',
+          '--dock-icon-size': `${dockIconSize}px`,
+          '--dock-tile-radius': `${Math.round(dockIconSize * 0.26)}px`,
+          '--dock-icon-img-size': `${Math.round(dockIconSize * 0.88)}px`,
+        } as React.CSSProperties}
         onContextMenu={(e) => handleContextMenu(e, null)}
       >
         <SurfaceShape
@@ -1848,12 +1964,15 @@ const Dock = memo(function Dock() {
         <AnimatePresence>
           {isExpanded && (
             <motion.div
+              ref={reorderContainerRef}
               key="dock-content"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.15, delay: startupAnimating ? 0.3 : 0 }}
               className="dock-reorder-container"
+              onMouseMove={handleDockMouseMove}
+              onMouseLeave={clearMagnification}
             >
               {startItem && (
                 <motion.div

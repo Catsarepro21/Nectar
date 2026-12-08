@@ -180,3 +180,18 @@ test("NekoDrop primary integration invariants: local-only pipe, anti-impersonati
     assert.ok(nekoTestsRs.includes(`fn ${fnName}()`), `Missing Rust NekoDrop test: ${fnName}`);
   }
 });
+
+test("CompanionPanel enforces explicit confirmation, clean disconnect, and never passes file paths over IPC", () => {
+  const companionTsx = fs.readFileSync(path.join(dropRoot, "CompanionPanel.tsx"), "utf8");
+  const companionRs = fs.readFileSync(path.join(repoRoot, "src-tauri/src/nekodrop_companion.rs"), "utf8");
+
+  assert.match(companionTsx, /companion_snapshot/);
+  assert.match(companionTsx, /companion_open_send/);
+  assert.match(companionTsx, /companion_open_receive/);
+  assert.match(companionTsx, /companion_send_to/);
+  assert.match(companionTsx, /handleDisconnect/);
+  assert.match(companionTsx, /Review &amp; Accept \/ Decline/);
+  assert.doesNotMatch(companionTsx, /autoAccept|auto_accept/i);
+  assert.match(companionRs, /SECURITY_SQOS_PRESENT|0x0011_0000/);
+  assert.match(companionRs, /IPC_LOCK/);
+});

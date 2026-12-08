@@ -199,6 +199,17 @@ export function useSettings() {
   const [dockFloatGap, setDockFloatGap] = useState(
     () => localStorage.getItem("nectar-dock-float-gap") ?? "0"
   );
+  const [dockIconSize, setDockIconSize] = useState<number>(() => {
+    const n = Number(localStorage.getItem("nectar-dock-icon-size"));
+    return Number.isFinite(n) && n >= 32 && n <= 64 ? Math.round(n) : 48;
+  });
+  const [dockMagnification, setDockMagnification] = useState(
+    () => localStorage.getItem("nectar-dock-magnification") !== "false"
+  );
+  const [dockMagnificationScale, setDockMagnificationScale] = useState<number>(() => {
+    const n = Number(localStorage.getItem("nectar-dock-magnification-scale"));
+    return Number.isFinite(n) && n >= 1.1 && n <= 1.7 ? n : 1.35;
+  });
   const [dockWinNumberEnabled, setDockWinNumberEnabled] = useState(
     () => localStorage.getItem("nectar-dock-win-number-enabled") !== "false"
   );
@@ -345,6 +356,15 @@ export function useSettings() {
       apply(getVal("nectar-dock-adaptive"), setDockAdaptive, readBool);
       apply(getVal("nectar-notch-enabled"), setNotchEnabled, (v) => String(v) !== "false");
       apply(getVal("nectar-dock-float-gap"), setDockFloatGap, (v) => String(v ?? "0"));
+      apply(getVal("nectar-dock-icon-size"), setDockIconSize, (v) => {
+        const n = Number(v);
+        return Number.isFinite(n) ? Math.max(32, Math.min(64, Math.round(n))) : 48;
+      });
+      apply(getVal("nectar-dock-magnification"), setDockMagnification, (v) => v !== "false");
+      apply(getVal("nectar-dock-magnification-scale"), setDockMagnificationScale, (v) => {
+        const n = Number(v);
+        return Number.isFinite(n) ? Math.max(1.1, Math.min(1.7, n)) : 1.35;
+      });
       apply(getVal("nectar-dock-win-number-enabled"), setDockWinNumberEnabled, readBool);
       apply(getVal("nectar-dock-mixed-reorder"), setDockMixedReorder, readBool);
 
@@ -460,6 +480,15 @@ export function useSettings() {
     "nectar-dock-adaptive": setDockAdaptive,
     "nectar-notch-enabled": (v) => setNotchEnabled(String(v) !== "false"),
     "nectar-dock-float-gap": (v) => setDockFloatGap(String(v)),
+    "nectar-dock-icon-size": (v) => {
+      const n = Number(v);
+      setDockIconSize(Number.isFinite(n) ? Math.max(32, Math.min(64, Math.round(n))) : 48);
+    },
+    "nectar-dock-magnification": (v) => setDockMagnification(v !== false && v !== "false"),
+    "nectar-dock-magnification-scale": (v) => {
+      const n = Number(v);
+      setDockMagnificationScale(Number.isFinite(n) ? Math.max(1.1, Math.min(1.7, n)) : 1.35);
+    },
     "nectar-dock-win-number-enabled": setDockWinNumberEnabled,
     "nectar-dock-preview-enabled": setDockPreviewEnabled,
     "nectar-dock-attention-enabled": (v) => setDockAttentionEnabled(v !== false && v !== "false"),
@@ -987,6 +1016,24 @@ export function useSettings() {
     saveSetting("nectar-dock-float-gap", value);
   };
 
+  const changeDockIconSize = (size: number) => {
+    const clamped = Math.max(32, Math.min(64, Math.round(size)));
+    setDockIconSize(clamped);
+    saveSetting("nectar-dock-icon-size", String(clamped));
+  };
+
+  const toggleDockMagnification = () => {
+    const next = !dockMagnification;
+    setDockMagnification(next);
+    saveSetting("nectar-dock-magnification", String(next));
+  };
+
+  const changeDockMagnificationScale = (scale: number) => {
+    const clamped = Math.max(1.1, Math.min(1.7, Number(scale.toFixed(2))));
+    setDockMagnificationScale(clamped);
+    saveSetting("nectar-dock-magnification-scale", String(clamped));
+  };
+
   const toggleNotchEnabled = () => {
     const next = !notchEnabled;
     setNotchEnabled(next);
@@ -1468,6 +1515,12 @@ export function useSettings() {
     toggleNotchEnabled,
     dockFloatGap,
     changeDockFloatGap,
+    dockIconSize,
+    changeDockIconSize,
+    dockMagnification,
+    toggleDockMagnification,
+    dockMagnificationScale,
+    changeDockMagnificationScale,
     dockWinNumberEnabled,
     toggleDockWinNumber,
     dockMixedReorder,
