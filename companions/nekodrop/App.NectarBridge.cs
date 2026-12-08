@@ -13,7 +13,8 @@ public sealed partial class App
     private CancellationTokenSource? _nectarBridgeLifetime;
     private Task? _nectarBridgeTask;
     private const string NectarBridgePipe = "nekodrop-nectar-v1";
-    private const int NectarRequestLimit = 4096;
+    private const int NectarRequestLimit = 32768;
+    private const int NectarMaxHandoffFiles = 50;
     private const int NectarResponseLimit = 65536;
     private bool _nectarPickerOpen;
 
@@ -65,6 +66,18 @@ public sealed partial class App
                     {
                         string? command = op.GetString();
                         string? peerId = root.TryGetProperty("peer", out var peer) && peer.ValueKind == JsonValueKind.String ? peer.GetString() : null;
+                            List<string>? rawPaths = null;
+                            if (root.TryGetProperty("paths", out var pathsProp) && pathsProp.ValueKind == JsonValueKind.Array)
+                            {
+                                rawPaths = new List<string>();
+                                foreach (var item in pathsProp.EnumerateArray())
+                                {
+                                    if (item.ValueKind != JsonValueKind.String || rawPaths.Count >= NectarMaxHandoffFiles) { rawPaths = null; break; }
+                                    var p = item.GetString();
+                                    if (string.IsNullOrWhiteSpace(p) || p.Length > 1024) { rawPaths = null; break; }
+                                    rawPaths.Add(p);
+                                }
+                            }
                         // Read-only model access or an explicit visible native send window.
                         // No external file-path execution, acceptance, settings or radio commands.
                         reply = await Dispatcher.InvokeAsync<object>(() =>
@@ -91,6 +104,16 @@ public sealed partial class App
                                 _ = Dispatcher.BeginInvoke(new Action(() => NectarPickAndSend(peerId)));
                                 return new { ok = true, version = 1, opened = true };
                             }
+                        if (command == "send-files" && peerId is { Length: > 0 and <= 256 } && rawPaths is { Count: > 0 and <= NectarMaxHandoffFiles })
+                        {
+                            if (_nectarPickerOpen) return new { ok = false, error = "file-picker-busy" };
+                            var target = Model.Devices.FirstOrDefault(d => d.Id == peerId && !d.ForAsk && !d.Stale && !d.Busy);
+                            if (target is null) return new { ok = false, error = "device-unavailable" };
+                            _nectarPickerOpen = true;
+                            var handoffPaths = rawPaths.ToList();
+                            _ = Dispatcher.BeginInvoke(new Action(() => NectarSendFiles(peerId, handoffPaths)));
+                            return new { ok = true, version = 1, opened = true };
+                        }
                             return new { ok = false, error = "unsupported-command" };
                         }, System.Windows.Threading.DispatcherPriority.Normal, ct).Task;
                     }
@@ -145,6 +168,38 @@ public sealed partial class App
         finally { _nectarPickerOpen = false; }
     }
 
+private void NectarSendFiles(string peerId, List<string> rawPaths)
+    {
+        try
+        {
+            if (_quitting) return;
+            var validated = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var raw in rawPaths)
+            {
+                var trimmed = raw.Trim();
+                if (trimmed.Length is 0 or > 1024) continue;
+                if (trimmed.Any(char.IsControl)) continue;
+                if (trimmed.StartsWith("\\\\") || !System.IO.Path.IsPathFullyQualified(trimmed)) continue;
+                var full = System.IO.Path.GetFullPath(trimmed);
+                if (full.StartsWith("\\\\") || !System.IO.File.Exists(full)) continue;
+                var attrs = System.IO.File.GetAttributes(full);
+                if ((attrs & (System.IO.FileAttributes.Directory | System.IO.FileAttributes.ReparsePoint)) != 0) continue;
+                if (seen.Add(full)) validated.Add(full);
+            }
+            if (validated.Count is < 1 or > NectarMaxHandoffFiles) return;
+            var target = Model.Devices.FirstOrDefault(d => d.Id == peerId && !d.ForAsk && !d.Stale && !d.Busy);
+            if (target is null) return;
+            var name = NectarBound(new string(target.Name.Where(c => !char.IsControl(c) && char.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.Format).ToArray()), 96);
+            var preview = string.Join(", ", validated.Take(3).Select(p => NectarBound(new string(System.IO.Path.GetFileName(p).Where(c => !char.IsControl(c) && char.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.Format).ToArray()), 64)));
+            if (System.Windows.MessageBox.Show($"Send {validated.Count} dropped file(s) ({preview}) to {name}?", "Nectar Drop", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            if (_quitting) return;
+            var live = Model.Devices.FirstOrDefault(d => d.Id == peerId && !d.ForAsk && !d.Stale && !d.Busy);
+            if (live is not null && ReferenceEquals(live, target)) SendFilesTo([live], validated.ToArray());
+        }
+        finally { _nectarPickerOpen = false; }
+}
+
     private static string NectarBound(string value, int limit) => value.Length <= limit ? value : value[..limit];
 
     private object NectarBridgeSnapshot() => new
@@ -152,7 +207,7 @@ public sealed partial class App
         ok = true,
         version = 1,
         // Deliberately not the unfinished supervisor transfer schema.
-        capabilities = new[] { "snapshot", "open-send", "open-receive", "send-to" },
+        capabilities = new[] { "snapshot", "open-send", "open-receive", "send-to", "send-files" },
         state = NectarBound(Model.Air, 32),
         looking = Model.Looking,
         devices = Model.Devices.Where(d => !d.ForAsk && !d.Stale).Take(64).Select(d => new
