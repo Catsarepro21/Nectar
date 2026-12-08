@@ -22,6 +22,7 @@ import {
   type UnifiedNotification,
 } from "../notifications/verificationCode";
 import { useT } from "../i18n";
+import { safeGmailUrl } from "../hooks/useGmailInbox";
 import "./panels.css";
 
 type FilterMode = "all" | "windows" | "bluebubbles" | "gmail" | "codes";
@@ -114,9 +115,7 @@ export function NotificationCenter({
 
   const openNotificationApp = (item: UnifiedNotification) => {
     if (item.source === "gmail") {
-      if (item.webUrl && item.webUrl.startsWith("https://mail.google.com/")) {
-        void openUrl(item.webUrl).catch(() => {});
-      }
+      void openUrl(safeGmailUrl(item.webUrl)).catch(() => {});
       return;
     }
     if (item.source === "bluebubbles") {
