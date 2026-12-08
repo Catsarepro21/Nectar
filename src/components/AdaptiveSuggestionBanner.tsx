@@ -62,6 +62,7 @@ export function AdaptiveSuggestionBanner({
   const lastSuggestionAtRef = useRef<number>(0);
   const lastAppliedEffectRef = useRef<string | null>(null);
   const lastEffectAtRef = useRef<number>(0);
+  const inFlight = useRef(false);
 
   useEffect(() => {
     const u1 = listen<{ enabled?: boolean; mode?: string; cooldownSec?: number }>(
@@ -89,16 +90,24 @@ export function AdaptiveSuggestionBanner({
     };
   }, []);
 
-  const evaluate = useCallback(async () => {
+  const evaluate = useCallback(async (isCurrent: () => boolean) => {
     if (!enabled || isFullscreen) {
       setSuggestion(null);
       return;
     }
+    if (inFlight.current || document.hidden) return;
+    inFlight.current = true;
     try {
       const snap = await invoke<AdaptiveSnapshot>("evaluate_adaptive_context", {
         mediaPlaying,
         isFullscreen,
       });
+      if (!isCurrent() || document.hidden) return;
+      if (snap.source === "abstain" || snap.manualOverride || !Number.isFinite(snap.confidence) || snap.confidence < 0.8) {
+        setSuggestion(null);
+        return;
+      }
+      setSuggestion((prev) => prev && prev.activity !== snap.activity ? null : prev);
       const mapping = mappings[snap.activity];
       if (!mapping) return;
       const now = Date.now();
@@ -131,6 +140,7 @@ export function AdaptiveSuggestionBanner({
       // Optional SignalRGB effect actuation (strictly opted-in, cooldown + dedupe guarded).
       // Automatic fan control is intentionally never invoked.
       if (
+        localStorage.getItem("nectar-int-signalrgb-enabled") === "true" &&
         canTriggerSignalRgbEffect({
           enabled,
           mode,
@@ -151,6 +161,8 @@ export function AdaptiveSuggestionBanner({
       }
     } catch {
       // Silent fail — never interrupt the user
+    } finally {
+      inFlight.current = false;
     }
   }, [enabled, isFullscreen, mediaPlaying, mappings, currentMode, cooldownSec, mode]);
 
@@ -160,11 +172,13 @@ export function AdaptiveSuggestionBanner({
       setSuggestion(null);
       return;
     }
-    void evaluate();
+    let active = true;
+    const isCurrent = () => active;
+    void evaluate(isCurrent);
     const id = setVisibleInterval(() => {
-      void evaluate();
+      void evaluate(isCurrent);
     }, 30_000);
-    return () => window.clearInterval(id);
+    return () => { active = false; window.clearInterval(id); };
   }, [enabled, evaluate]);
 
   if (!enabled || !suggestion || isFullscreen) return null;
@@ -186,10 +200,6 @@ export function AdaptiveSuggestionBanner({
         type="button"
         className="adaptive-island-btn adaptive-island-btn--accept"
         onClick={() => {
-          void invoke("submit_adaptive_feedback", {
-            label: suggestion.activity,
-            confirmTransition: true,
-          }).catch(() => {});
           onSelectDashboard(suggestion.target);
           setSuggestion(null);
         }}
