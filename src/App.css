@@ -3861,7 +3861,7 @@ img {
 .nectar-tab {
   position: relative; min-width: 0; padding: 3px 4px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font: 600 10px/1.2 inherit; font-family: inherit; font-size: 10px;
+  font-family: inherit; font-size: 10px; font-weight: 600; line-height: 1.2;
   color: var(--nectar-text, white); opacity: .78;
   background: transparent; border: 1px solid transparent; border-radius: 8px;
   cursor: pointer; transition: background-color .14s ease, opacity .14s ease;
