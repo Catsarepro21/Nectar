@@ -118,6 +118,8 @@ impl AdaptiveModel {
 
     pub fn is_valid(&self) -> bool {
         self.classes.iter().all(|&c| c <= MAX_CLASS_SAMPLES)
+            && self.counts.iter().enumerate().all(|(c, features)| features.iter().all(|row| row.iter().map(|&n| u64::from(n)).sum::<u64>() <= u64::from(self.classes[c])))
+            && self.transitions.iter().all(|row| row.iter().map(|&n| u64::from(n)).sum::<u64>() <= u64::from(MAX_CLASS_SAMPLES))
     }
 
     /// For dashboard preselection only; never predictive hardware actuation.
