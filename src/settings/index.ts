@@ -9,5 +9,6 @@ export { OverlaysTab } from "./OverlaysTab";
 export { IntegrationsTab } from "./IntegrationsTab";
 export { ProcessesTab } from "./ProcessesTab";
 export { AboutTab } from "./AboutTab";
+export { PerformanceTab } from "./PerformanceTab";
 export { DiagnosticsTab } from "./DiagnosticsTab";
 export type { WidgetConfig, SettingsTab, SettingRowProps } from "./types";

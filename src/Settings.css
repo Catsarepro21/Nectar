@@ -2445,3 +2445,447 @@ input:checked + .slider:before {
   border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 22%, rgba(255, 255, 255, 0.14));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 6px 20px rgba(0, 0, 0, 0.18);
 }
+
+
+/* ── Nectar Performance Inspector (Liquid Glass) ── */
+.perf-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.perf-header-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+}
+
+.perf-header-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.perf-header-sub {
+  font-size: 11px;
+  opacity: 0.68;
+  margin-top: 2px;
+}
+
+.perf-header-actions,
+.perf-bench-presets,
+.perf-bench-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.perf-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.perf-pill-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 22%, rgba(255, 255, 255, 0.1));
+}
+
+.perf-pill-btn--active {
+  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 28%, rgba(255, 255, 255, 0.1));
+  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 55%, rgba(255, 255, 255, 0.2));
+}
+
+.perf-pill-btn--danger {
+  background: rgba(239, 68, 68, 0.24);
+  border-color: rgba(239, 68, 68, 0.55);
+}
+
+.perf-profile-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.perf-profile-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 10px 11px;
+  border-radius: 12px;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, transform 0.16s ease;
+}
+
+.perf-profile-card--active {
+  border-color: var(--nectar-accent, #a78bfa);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--nectar-accent, #a78bfa) 45%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.26);
+}
+
+.perf-profile-name {
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.perf-profile-desc {
+  font-size: 10.5px;
+  opacity: 0.7;
+  line-height: 1.3;
+}
+
+.perf-profile-meta {
+  font-size: 9.5px;
+  opacity: 0.55;
+  margin-top: auto;
+}
+
+.perf-alerts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.perf-alert-card,
+.perf-healthy-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 11.5px;
+}
+
+.perf-alert-card--warn {
+  border-color: rgba(251, 191, 36, 0.55);
+}
+
+.perf-alert-card--critical {
+  border-color: rgba(239, 68, 68, 0.65);
+}
+
+.perf-healthy-banner {
+  border-color: rgba(52, 211, 153, 0.4);
+}
+
+.perf-alert-title {
+  font-weight: 650;
+}
+
+.perf-alert-detail {
+  font-size: 10.5px;
+  opacity: 0.78;
+}
+
+.perf-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 8px;
+}
+
+.perf-kpi-card {
+  padding: 10px 12px;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.perf-kpi-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  opacity: 0.7;
+}
+
+.perf-kpi-value {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.perf-kpi-sub {
+  font-size: 10px;
+  opacity: 0.6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.perf-charts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.perf-chart-card {
+  padding: 10px 12px;
+  border-radius: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.perf-chart-head,
+.perf-chart-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.perf-chart-title {
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.82;
+}
+
+.perf-chart-val {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.perf-chart-unit {
+  font-size: 10px;
+  opacity: 0.65;
+  margin-left: 3px;
+}
+
+.perf-chart-svg {
+  width: 100%;
+  height: 74px;
+  display: block;
+}
+
+.perf-chart-foot {
+  font-size: 9.5px;
+  opacity: 0.58;
+}
+
+.perf-bench-card {
+  padding: 12px 14px;
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.perf-bench-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.perf-progress-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.perf-progress-fill {
+  height: 100%;
+  background: var(--nectar-accent, #a78bfa);
+  transition: width 0.25s linear;
+}
+
+.perf-bench-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  font-size: 11px;
+}
+
+.perf-bench-summary > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.perf-bench-summary span {
+  font-size: 9.5px;
+  opacity: 0.65;
+}
+
+.perf-scripts-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.perf-scripts-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  opacity: 0.78;
+}
+
+.perf-script-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.perf-script-row code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.25);
+  font-size: 10px;
+}
+
+.perf-workers-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.perf-worker-card {
+  padding: 9px 11px;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.perf-worker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.perf-worker-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.perf-worker-detail {
+  font-size: 10px;
+  opacity: 0.66;
+}
+
+.perf-status-badge {
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  text-transform: capitalize;
+}
+
+.perf-status-badge--active {
+  background: rgba(52, 211, 153, 0.22);
+  color: #6ee7b7;
+}
+
+.perf-status-badge--idle {
+  background: rgba(167, 139, 250, 0.22);
+  color: #ddd6fe;
+}
+
+.perf-status-badge--stopped {
+  background: rgba(255, 255, 255, 0.1);
+  opacity: 0.7;
+}
+
+.perf-status-badge--permission-required {
+  background: rgba(251, 191, 36, 0.22);
+  color: #fde68a;
+}
+
+.perf-table-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.perf-table-wrap {
+  border-radius: 13px;
+  overflow-x: auto;
+  padding: 6px;
+}
+
+.perf-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+
+.perf-table th,
+.perf-table td {
+  padding: 6px 8px;
+  text-align: left;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  white-space: nowrap;
+}
+
+.perf-table th {
+  font-size: 10px;
+  opacity: 0.62;
+  font-weight: 600;
+}
+
+.perf-td-name {
+  font-weight: 600;
+}
+
+.perf-role-tag {
+  font-size: 9.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.perf-role-tag--nectar {
+  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 28%, transparent);
+}
+
+.perf-role-tag--webview2 {
+  background: rgba(56, 189, 248, 0.2);
+}
+
+.perf-limitations {
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 10.5px;
+  opacity: 0.78;
+  line-height: 1.45;
+}
+
+.perf-limitations p {
+  margin: 4px 0 0;
+}

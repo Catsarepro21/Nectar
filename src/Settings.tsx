@@ -6,7 +6,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Effect, EffectState } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Settings, Palette, PanelTop, Monitor, Layers, Plug, Info, Bug } from "lucide-react";
+import { Settings, Palette, PanelTop, Monitor, Layers, Plug, Info, Bug, Gauge } from "lucide-react";
 import { WindowControls } from "./components/WindowControls";
 import {
   useSettings,
@@ -18,6 +18,7 @@ import {
   OverlaysTab,
   IntegrationsTab,
   AboutTab,
+  PerformanceTab,
   DiagnosticsTab,
 } from "./settings/index";
 import type { SettingsTab } from "./settings/index";
@@ -37,6 +38,7 @@ const TABS: { id: SettingsTab; labelKey: string; icon: typeof Settings }[] = [
   { id: "overlays", labelKey: "tabs.overlays", icon: Layers },
   { id: "integrations", labelKey: "tabs.integrations", icon: Plug },
   { id: "about", labelKey: "tabs.about", icon: Info },
+  { id: "performance", labelKey: "tabs.performance", icon: Gauge },
   { id: "diagnostics", labelKey: "tabs.diagnostics", icon: Bug },
 ];
 
@@ -372,6 +374,7 @@ function SettingsApp() {
               handleUninstallNectar={settings.handleUninstallNectar}
             />
           )}
+          {!query.trim() && activeTab === "performance" && <PerformanceTab />}
           {!query.trim() && activeTab === "diagnostics" && <DiagnosticsTab />}
         </div>
       </div>
