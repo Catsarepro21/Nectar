@@ -113,6 +113,10 @@ resvg = "0.45"
 libc = "0.2"
 gtk = "0.18"
 
+[target.'cfg(windows)'.dev-dependencies]
+rcgen = "0.13"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
 [profile.release]
 strip = true
 

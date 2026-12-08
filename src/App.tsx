@@ -3087,11 +3087,11 @@ function App() {
                 mediaPlaying={Boolean(mediaInfo?.is_playing)}
                 onSelectDashboard={(target) => {
                   if (target === "status") setNectarMode("status");
-                  else if (target === "media") setNectarMode("media");
+                  else if (target === "media") setNectarMode("music");
                   else if (target === "calendar") setNectarMode("calendar");
                   else if (target === "hardware") setNectarMode("hardware");
                   else if (target === "notifications") setNectarMode("notifications");
-                  else if (target === "quick-actions") setNectarMode("control");
+                  else if (target === "quick-actions") setNectarMode("command-center");
                   else if (target === "search") setNectarMode("search");
                 }}
               />
