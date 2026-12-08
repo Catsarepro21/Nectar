@@ -147,7 +147,7 @@ export function NotificationCenter({
               className={`nc-filter-chip${filter === f ? " active" : ""}`}
               onClick={() => setFilter(f)}
             >
-              {f === "gmail" ? "Gmail" : t(`nc.filter.${f}`)}
+              {t(`nc.filter.${f}`)}
               {f === "codes" && codeCount > 0 && <span className="nc-count">{codeCount}</span>}
             </button>
           ))}
