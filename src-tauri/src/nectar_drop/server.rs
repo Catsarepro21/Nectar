@@ -1,9 +1,25 @@
 //! Bounded, streaming HTTPS/HTTP LocalSend v2.2 receiver server.
+//!
+//! Security & reliability guarantees:
+//! - **LocalSend-compatible HTTPS**: wraps incoming connections in `rustls::ServerConnection`
+//!   with self-signed certificate whose SHA-256 DER hash is our advertised `fingerprint`.
+//! - **Never auto-accepts unauthenticated fingerprints**: passes `PeerAuthState::Unauthenticated`
+//!   (since LocalSend v2.2 does not perform mutual-TLS client-cert auth) into
+//!   `TrustedDeviceStore::can_auto_accept()`, guaranteeing explicit user approval.
+//! - **Bounded connections, workers, streams, and pending prompts**: enforces
+//!   `max_concurrent_connections`, `max_concurrent_streams`, and `MAX_PENDING_DECISIONS`
+//!   BEFORE spawning worker threads, and joins EVERY worker deterministically on `stop()`.
+//! - **Race-free atomic file finalization + RAII `.part` cleanup**: uses `PartFileGuard` and
+//!   `atomic_finalize_without_overwrite` so incomplete transfers never leak `.part` files and
+//!   concurrent collisions never overwrite existing files.
+//! - **Official LocalSend compatibility**: supports `Content-Length` and `Transfer-Encoding: chunked`
+//!   on JSON and binary uploads, `GET /info`, `POST /register`, `POST /prepare-upload`,
+//!   `POST /upload`, and `POST /cancel`.
 
 use crate::nectar_drop::discovery::{now_ms, sanitize_alias, PeerRegistry};
 use crate::nectar_drop::metrics::TransferMetrics;
 use crate::nectar_drop::protocol::{
-    DeviceType, DiscoveredPeer, FileMetadata, FileTransferProgress, IncomingTransferPrompt,
+    DeviceType, DiscoveredPeer, DropProviderKind, ShareProtocol, FileMetadata, FileTransferProgress, IncomingTransferPrompt,
     InfoResponse, PrepareUploadRequest, PrepareUploadResponse, RegisterRequest, TransferDirection,
     TransferSnapshot, TransferStatus, DEFAULT_PORT, PROTOCOL_VERSION,
 };
@@ -32,6 +48,7 @@ pub struct IncomingDecision {
     pub accepted: bool,
     pub accepted_file_ids: Option<Vec<String>>,
     pub trust_device: bool,
+    /// Ignored for unauthenticated LocalSend v2.2 peers (retained only for future mTLS).
     pub auto_accept_future: bool,
 }
 
@@ -80,6 +97,8 @@ impl ActiveReceiveSession {
             eta_seconds: eta,
             started_at_ms: self.started_at_ms,
             error,
+            provider: DropProviderKind::LocalSend,
+            share_protocol: ShareProtocol::LocalSend,
         }
     }
 }
@@ -161,6 +180,7 @@ impl ServerSharedState {
         None
     }
 
+    /// Cancels every pending incoming prompt and active session (called during deterministic shutdown).
     pub fn cancel_all(&self) {
         let senders: Vec<_> = {
             let mut map = self.pending_decisions.lock().unwrap();
@@ -195,6 +215,7 @@ pub struct DropHttpServer {
 }
 
 impl DropHttpServer {
+    /// Starts the receiver server on `bind_addr`. When `tls_config` is `Some`, serves HTTPS.
     pub fn start(
         bind_host: &str,
         bind_port: u16,
@@ -221,6 +242,7 @@ impl DropHttpServer {
             .name("nectar-drop-accept".to_string())
             .spawn(move || {
                 while !stop_clone.load(Ordering::Relaxed) {
+                    // Reap completed worker threads so handle list stays bounded
                     {
                         let mut list = workers_clone.lock().unwrap();
                         let mut i = 0;
@@ -236,6 +258,7 @@ impl DropHttpServer {
 
                     match listener.accept() {
                         Ok((stream, peer_addr)) => {
+                            // Strictly enforce bounded concurrent connections BEFORE spawning a thread
                             let prev = shared_clone
                                 .active_connections
                                 .fetch_add(1, Ordering::SeqCst);
@@ -298,6 +321,8 @@ impl DropHttpServer {
         self.bound_addr.port()
     }
 
+    /// Deterministically shuts down the accept loop, cancels all active transfers,
+    /// joins EVERY worker thread, and cleans up any `.part` files.
     pub fn stop(&mut self) {
         self.stop_flag.store(true, Ordering::SeqCst);
         self.shared.cancel_all();
@@ -400,6 +425,7 @@ fn handle_connection(
         None => ServerStream::Plain(tcp),
     };
 
+    // Standard LocalSend v2.2 does not authenticate senders via mutual-TLS client certs.
     let peer_auth = PeerAuthState::Unauthenticated;
 
     let head = match read_http_head(&mut stream, shared.limits.max_header_bytes, &stop_flag) {
@@ -485,6 +511,8 @@ fn handle_connection(
                 download: req.download,
                 trusted: false,
                 last_seen_ms: now_ms(),
+                provider: DropProviderKind::LocalSend,
+                share_protocol: ShareProtocol::LocalSend,
             };
             let updated_list = {
                 let t_guard = shared.trusted.lock().unwrap();
@@ -710,6 +738,7 @@ fn handle_prepare_upload(
     let sender_alias = sanitize_alias(&req.info.alias);
     let sender_device_type = req.info.device_type.unwrap_or(DeviceType::Desktop).normalized();
 
+    // CRITICAL SECURITY INVARIANT: Never auto-accept based on unauthenticated JSON fingerprints.
     let (is_trusted, auto_accept) = {
         let t = shared.trusted.lock().unwrap();
         (
@@ -756,6 +785,8 @@ fn handle_prepare_upload(
             total_bytes,
             files: files_vec,
             received_at_ms: now_ms(),
+            provider: DropProviderKind::LocalSend,
+            share_protocol: ShareProtocol::LocalSend,
         });
 
         let wait_deadline = Instant::now() + Duration::from_secs(60);
@@ -800,6 +831,7 @@ fn handle_prepare_upload(
 
     if decision.trust_device {
         let mut t = shared.trusted.lock().unwrap();
+        // Never enable auto_accept for unauthenticated fingerprints
         let allow_auto = peer_auth.is_authenticated() && decision.auto_accept_future;
         let _ = t.upsert(crate::nectar_drop::security::TrustedDevice {
             fingerprint: req.info.fingerprint.clone(),
@@ -1033,6 +1065,7 @@ fn handle_upload(
 
     if let Err(err) = stream_res {
         drop(writer);
+        // `part_guard` automatically deletes `.part` file on drop!
         match err {
             UploadStreamError::Cancelled => {
                 let _ = write_json_response(
@@ -1088,6 +1121,7 @@ fn handle_upload(
             expected_sha.to_ascii_lowercase().as_bytes(),
             actual_sha.as_bytes(),
         ) {
+            // `part_guard` deletes `.part` automatically on drop
             let _ = write_json_response(
                 stream,
                 422,
@@ -1235,6 +1269,7 @@ where
     let mut last_activity = Instant::now();
 
     loop {
+        // Read until CRLF for chunk size line
         let line_end = loop {
             if let Some(pos) = pending.windows(2).position(|w| w == b"\r\n") {
                 break pos;
@@ -1311,6 +1346,7 @@ where
             }
         }
 
+        // Consume trailing CRLF after chunk data
         while pending.len() < 2 {
             if cancelled.load(Ordering::Relaxed) || stop_flag.load(Ordering::Relaxed) {
                 return Err(UploadStreamError::Cancelled);
