@@ -13,7 +13,7 @@ import { DockReserveSpace } from "./DockReserveSpace";
 import { PreviewDelay } from "./PreviewDelay";
 import { EdgeArea } from "./EdgeArea";
 import { ShortcutField } from "./ShortcutField";
-import { Folder, FolderPlus } from "lucide-react";
+import { Folder, FolderPlus, Clock } from "lucide-react";
 import { parseDockFolders, saveDockFolders, type DockFolder } from "../dockFolders";
 
 const SEARCH_PROVIDERS = ["windows", "cmdpal", "ptrun", "raycast", "shortcut"];
@@ -210,6 +210,23 @@ export function DockTab({
   const multiMonitor = dockMonitorMode === "all" && monitors.length > 1;
   const showPerMonitor = multiMonitor && perMonitor.enabled;
   const [drives, setDrives] = useState<DriveInfo[]>([]);
+  const [dockClockEnabled, setDockClockEnabled] = useState(() => localStorage.getItem("nectar-dock-clock-enabled") !== "false");
+  const [winKeySearchEnabled, setWinKeySearchEnabled] = useState(() => localStorage.getItem("nectar-win-key-search-enabled") === "true");
+
+  const toggleDockClock = () => {
+    const next = !dockClockEnabled;
+    setDockClockEnabled(next);
+    localStorage.setItem("nectar-dock-clock-enabled", String(next));
+    invoke("save_setting", { key: "nectar-dock-clock-enabled", value: String(next) }).catch(() => {});
+  };
+
+  const toggleWinKeySearch = () => {
+    const next = !winKeySearchEnabled;
+    setWinKeySearchEnabled(next);
+    localStorage.setItem("nectar-win-key-search-enabled", String(next));
+    invoke("save_setting", { key: "nectar-win-key-search-enabled", value: String(next) }).catch(() => {});
+    invoke("set_win_key_search_enabled", { enabled: next }).catch(() => {});
+  };
 
   useEffect(() => {
     invoke<DriveInfo[]>("get_drives").then(setDrives).catch(() => {});
@@ -382,6 +399,30 @@ export function DockTab({
                 <span className="slider"></span>
               </label>
             </SettingRow>
+            {!legacyMode && (
+              <SettingRow
+                icon={Clock}
+                label={t("dock.clockAgenda")}
+                desc={t("dock.clockAgendaDesc")}
+              >
+                <label className="toggle-switch">
+                  <input type="checkbox" checked={dockClockEnabled} onChange={toggleDockClock} />
+                  <span className="toggle-slider" />
+                </label>
+              </SettingRow>
+            )}
+            {!legacyMode && (
+              <SettingRow
+                icon={Keyboard}
+                label={t("dock.winKeySearch")}
+                desc={t("dock.winKeySearchDesc")}
+              >
+                <label className="toggle-switch">
+                  <input type="checkbox" checked={winKeySearchEnabled} onChange={toggleWinKeySearch} />
+                  <span className="toggle-slider" />
+                </label>
+              </SettingRow>
+            )}
 
             {!legacyMode && (
               <>

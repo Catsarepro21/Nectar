@@ -976,6 +976,27 @@ function App() {
       setIsNotchHovered(false);
     });
 
+    const unlistenWinSearch = listen("win-key-search-toggle", () => {
+      setHotkeyHidden(false);
+      setNectarMode((cur) => {
+        const next = cur === "search" ? "status" : "search";
+        if (next === "search") {
+          invoke("set_window_keyboard_focus", { focused: true }).catch(() => {});
+        }
+        return next;
+      });
+    });
+
+    const unlistenOpenNotifs = listen("open-notification-center", () => {
+      setHotkeyHidden(false);
+      setNectarMode((cur) => (cur === "notifications" ? "status" : "notifications"));
+    });
+
+    const unlistenOpenHardware = listen("open-hardware-monitor", () => {
+      setHotkeyHidden(false);
+      setNectarMode((cur) => (cur === "hardware" ? "status" : "hardware"));
+    });
+
     const unlistenNotchFullscreen = thisWindow.listen<boolean>("notch-fullscreen", (event) => {
       setIsFullscreen(event.payload);
       if (event.payload) {
@@ -995,6 +1016,9 @@ function App() {
       unlistenNotchEdgeHover.then(f => f());
       unlistenNotchFullscreen.then(f => f());
       unlistenHotkey.then(f => f());
+      unlistenWinSearch.then(f => f());
+      unlistenOpenNotifs.then(f => f());
+      unlistenOpenHardware.then(f => f());
       unlistenSettingsReset.then(f => f());
       document.removeEventListener('contextmenu', preventContext);
     };

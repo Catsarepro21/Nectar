@@ -13,6 +13,7 @@ import { PlayIcon, PauseIcon, SkipBackIcon, SkipForwardIcon } from './icons';
 import { setVisibleInterval } from "./hooks/visibleInterval";
 import { appAttention } from "./attention";
 import { DOCK_SPRING, DOCK_ICON_SPRING as ICON_SPRING, PANEL_SPRING, PANEL_EXIT } from "./motion";
+import { DockClockAgenda } from "./components/DockClockAgenda";
 import { createFolderFromApps, parseDockFolders, renameDockFolder, saveDockFolders, type DockFolder } from "./dockFolders";
 
 interface AppInfo {
@@ -567,6 +568,10 @@ const Dock = memo(function Dock() {
   const [dockCalendarEnabled, setDockCalendarEnabled] = useState(() => localStorage.getItem("nectar-dock-calendar-enabled") !== "false");
   const [legacyMode, setLegacyMode] = useState(() => localStorage.getItem("nectar-legacy-mode") === "true");
   const [dockTray, setDockTray] = useState(() => localStorage.getItem("nectar-dock-tray-enabled") !== "false");
+  const [dockClockEnabled, setDockClockEnabled] = useState(() => localStorage.getItem("nectar-dock-clock-enabled") !== "false");
+  const [clockPopoverOpen, setClockPopoverOpen] = useState(false);
+  const [notifCountsByApp, setNotifCountsByApp] = useState<Record<string, number>>({});
+  const [totalNotifCount, setTotalNotifCount] = useState(0);
   const [dockTaskView, setDockTaskView] = useState(() => localStorage.getItem("nectar-dock-taskview-enabled") === "true");
   const [dockShowDesktop, setDockShowDesktop] = useState(() => localStorage.getItem("nectar-dock-show-desktop-corner") === "true");
   const [dockRecycle, setDockRecycle] = useState(() => localStorage.getItem("nectar-dock-recycle-enabled") === "true");
@@ -1449,10 +1454,43 @@ const Dock = memo(function Dock() {
 
   const startItem = useMemo(() => dockItems.find(i => i.path === 'start') as AppInfo, [dockItems]);
 
+  useEffect(() => {
+    if (!dockAttentionEnabled || legacyMode) return;
+    const applyNotifs = (items: Array<{ appName?: string; app_name?: string }>) => {
+      const counts: Record<string, number> = {};
+      for (const n of items.slice(0, 120)) {
+        const key = (n.appName || n.app_name || "").trim().toLowerCase();
+        if (key) counts[key] = (counts[key] || 0) + 1;
+      }
+      setNotifCountsByApp(counts);
+      setTotalNotifCount(items.length);
+    };
+    if (localStorage.getItem("nectar-native-notifications-enabled") === "true") {
+      invoke<Array<{ appName?: string; app_name?: string }>>("get_native_notifications")
+        .then((list) => { if (Array.isArray(list)) applyNotifs(list); })
+        .catch(() => {});
+    }
+    const unlisten = listen<Array<{ appName?: string; app_name?: string }>>("native-notifications-updated", (ev) => {
+      if (Array.isArray(ev.payload)) applyNotifs(ev.payload);
+    });
+    return () => { unlisten.then((f) => f()); };
+  }, [dockAttentionEnabled, legacyMode]);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    if (openFolderId) setOpenFolderId(null);
+    if (contextMenu) setContextMenu(null);
+    if (clockPopoverOpen) setClockPopoverOpen(false);
+  }, [isFullscreen, openFolderId, contextMenu, clockPopoverOpen]);
+
   const attentionBadge = (app: AppInfo) => {
-    if (!dockAttentionEnabled || legacyMode || !app.is_running) return null;
-    const { flashing, count } = appAttention(app, attentionWindows);
-    return flashing || count > 0 ? <AttentionBadge count={count} /> : null;
+    if (!dockAttentionEnabled || legacyMode) return null;
+    const { flashing, count } = app.is_running
+      ? appAttention(app, attentionWindows)
+      : { flashing: false, count: 0 };
+    const notifCount = notifCountsByApp[app.name.trim().toLowerCase()] || 0;
+    const merged = Math.max(count, notifCount);
+    return flashing || merged > 0 ? <AttentionBadge count={merged} /> : null;
   };
   const pinnedItems = useMemo(() => dockItems.filter(i => i.path !== 'start' && i.is_pinned), [dockItems]);
   const unpinnedItems = useMemo(() => dockItems.filter(i => !i.is_pinned), [dockItems]);
@@ -2226,6 +2264,40 @@ const Dock = memo(function Dock() {
                       </motion.div>
                     );
                   })}
+                </>
+              )}
+
+              {!legacyMode && dockClockEnabled && (
+                <>
+                  <div className="dock-separator" />
+                  <div className="dock-utility-cluster">
+                    <button
+                      type="button"
+                      className="dock-notif-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        emit("open-notification-center", {}).catch(() => {});
+                      }}
+                      title={t("dock.notificationsTooltip")}
+                      aria-label={t("dock.notificationsTooltip")}
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                        <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+                      </svg>
+                      {totalNotifCount > 0 && (
+                        <span className="dock-notif-pill">{totalNotifCount > 99 ? "99+" : totalNotifCount}</span>
+                      )}
+                    </button>
+                    <DockClockAgenda
+                      isFullscreen={isFullscreen}
+                      popupBottom={popupBottom}
+                      onOpenChange={(isOpen) => {
+                        setClockPopoverOpen(isOpen);
+                        invoke("set_menu_open", { open: isOpen, rect: null }).catch(() => {});
+                      }}
+                    />
+                  </div>
                 </>
               )}
 
