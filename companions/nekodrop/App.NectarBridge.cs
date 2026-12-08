@@ -15,6 +15,7 @@ public sealed partial class App
     private const string NectarBridgePipe = "nekodrop-nectar-v1";
     private const int NectarRequestLimit = 4096;
     private const int NectarResponseLimit = 65536;
+    private bool _nectarPickerOpen;
 
     private void StartNectarBridge()
     {
@@ -63,6 +64,7 @@ public sealed partial class App
                     else
                     {
                         string? command = op.GetString();
+                        string? peerId = root.TryGetProperty("peer", out var peer) && peer.ValueKind == JsonValueKind.String ? peer.GetString() : null;
                         // Read-only model access or an explicit visible native send window.
                         // No external file-path execution, acceptance, settings or radio commands.
                         reply = await Dispatcher.InvokeAsync<object>(() =>
@@ -72,6 +74,21 @@ public sealed partial class App
                             if (command == "open-send")
                             {
                                 ShowSendWindow();
+                                return new { ok = true, version = 1, opened = true };
+                            }
+                            if (command == "open-receive")
+                            {
+                                ShowWindow();
+                                return new { ok = true, version = 1, opened = true };
+                            }
+                            if (command == "send-to" && peerId is { Length: > 0 and <= 256 })
+                            {
+                                if (_nectarPickerOpen) return new { ok = false, error = "file-picker-busy" };
+                                var target = Model.Devices.FirstOrDefault(d => d.Id == peerId && !d.ForAsk && !d.Stale && !d.Busy);
+                                if (target is null) return new { ok = false, error = "device-unavailable" };
+                                _nectarPickerOpen = true;
+                                // Native file chooser and native confirmation are required; paths never come from IPC.
+                                _ = Dispatcher.BeginInvoke(new Action(() => NectarPickAndSend(peerId)));
                                 return new { ok = true, version = 1, opened = true };
                             }
                             return new { ok = false, error = "unsupported-command" };
@@ -105,6 +122,29 @@ public sealed partial class App
         return null;
     }
 
+    private void NectarPickAndSend(string peerId)
+    {
+        try
+        {
+            if (_quitting) return;
+            var target = Model.Devices.FirstOrDefault(d => d.Id == peerId && !d.ForAsk && !d.Stale && !d.Busy);
+            if (target is null) return;
+            var picker = new Microsoft.Win32.OpenFileDialog { Multiselect = true, CheckFileExists = true, Title = "Nectar Drop: choose files" };
+            if (picker.ShowDialog() != true || _quitting) return;
+            var paths = picker.FileNames;
+            if (paths.Length is < 1 or > 100) return;
+            target = Model.Devices.FirstOrDefault(d => d.Id == peerId && !d.ForAsk && !d.Stale && !d.Busy);
+            if (target is null) return;
+            // Device labels are untrusted display text; remove control characters.
+            var name = NectarBound(new string(target.Name.Where(c => !char.IsControl(c) && char.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.Format).ToArray()), 96);
+            if (System.Windows.MessageBox.Show($"Send {paths.Length} selected file(s) to {name}?", "Nectar Drop", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            if (_quitting) return;
+            var live = Model.Devices.FirstOrDefault(d => d.Id == peerId && !d.ForAsk && !d.Stale && !d.Busy);
+            if (live is not null && ReferenceEquals(live, target)) SendFilesTo([live], paths);
+        }
+        finally { _nectarPickerOpen = false; }
+    }
+
     private static string NectarBound(string value, int limit) => value.Length <= limit ? value : value[..limit];
 
     private object NectarBridgeSnapshot() => new
@@ -112,7 +152,7 @@ public sealed partial class App
         ok = true,
         version = 1,
         // Deliberately not the unfinished supervisor transfer schema.
-        capabilities = new[] { "snapshot", "open-send" },
+        capabilities = new[] { "snapshot", "open-send", "open-receive", "send-to" },
         state = NectarBound(Model.Air, 32),
         looking = Model.Looking,
         devices = Model.Devices.Where(d => !d.ForAsk && !d.Stale).Take(64).Select(d => new
@@ -125,6 +165,6 @@ public sealed partial class App
             state = NectarBound(d.State, 32),
             progress = double.IsFinite(d.Progress) ? d.Progress : 0
         }).ToArray(),
-        pendingIncomingCount = Model.Requests.Count
+        pendingIncomingCount = Math.Min(Model.Requests.Count, 64)
     };
 }

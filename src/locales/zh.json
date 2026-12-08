@@ -969,5 +969,6 @@
   "fork.update.up-to-date": "No newer approved build is available.",
   "fork.update.unknown-build": "This executable has no build ID. An approved release is available to review.",
   "fork.update.download": "View release and download",
-  "fork.update.error": "Could not check releases. Try again later."
+  "fork.update.error": "Could not check releases. Try again later.",
+  "panel.drop": "Drop"
 }

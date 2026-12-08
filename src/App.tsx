@@ -24,6 +24,7 @@ import { t as translate, useT } from "./i18n";
 import { NotchShelf, useShelf } from "./components/NotchShelf";
 import { NotchClipboard } from "./components/NotchClipboard";
 import { NotchSearch } from "./components/NotchSearch";
+import { CompanionPanel } from "./nectar-drop/CompanionPanel";
 import {
   NotchIntegrations,
   type BlueBubblesNotification,
@@ -582,7 +583,7 @@ function App() {
   const dockModeInitial = useRef(true);
   const notchModeInitial = useRef(true);
 
-  const [nectarMode, setNectarMode] = useState<'music' | 'calendar' | 'command-center' | 'status' | 'shelf' | 'clipboard' | 'search' | 'notifications' | 'hardware' | 'integrations' | 'agent'>('status');
+  const [nectarMode, setNectarMode] = useState<'music' | 'calendar' | 'command-center' | 'status' | 'shelf' | 'clipboard' | 'search' | 'notifications' | 'hardware' | 'integrations' | 'drop' | 'agent'>('status');
   const [tourActive, setTourActive] = useState(false);
 
   const isAnyInteraction = isHovered || isNotchHovered || isEdgeHovered;
@@ -1278,11 +1279,11 @@ function App() {
   // Paused:  command-center → status → music → calendar (secondary, after status)
   const availableNotchModes = () => {
     const musicBeforeStatus = isPlaying && mediaInfo.has_media && settingsMusicModeEnabled;
-    const modes: ('command-center' | 'status' | 'music' | 'calendar' | 'shelf' | 'clipboard' | 'search' | 'notifications' | 'hardware' | 'integrations')[] = panelOrder
+    const modes: ('command-center' | 'status' | 'music' | 'calendar' | 'shelf' | 'clipboard' | 'search' | 'notifications' | 'hardware' | 'integrations' | 'drop')[] = panelOrder
       ? [...panelOrder]
       : musicBeforeStatus
-        ? ['command-center', 'music', 'status', 'calendar', 'shelf', 'clipboard', 'search', 'notifications', 'hardware', 'integrations']
-        : ['command-center', 'status', 'music', 'calendar', 'shelf', 'clipboard', 'search', 'notifications', 'hardware', 'integrations'];
+        ? ['command-center', 'music', 'status', 'calendar', 'shelf', 'clipboard', 'search', 'notifications', 'hardware', 'integrations', 'drop']
+        : ['command-center', 'status', 'music', 'calendar', 'shelf', 'clipboard', 'search', 'notifications', 'hardware', 'integrations', 'drop'];
     const noStatusWidgets = !panelStatus || statusWidgets.left.length + statusWidgets.right.length === 0;
     const anyIntegration = intBlueBubbles || intSignalRgb || intWinNotif;
     const notifPanelActive = intWinNotif || intBlueBubbles;
@@ -1296,6 +1297,7 @@ function App() {
       if (m === 'notifications' && (!isNotchWindow || settingsLegacyMode || !notifPanelActive)) return false;
       if (m === 'hardware' && (!isNotchWindow || settingsLegacyMode || !intHardware)) return false;
       if (m === 'integrations' && (!isNotchWindow || settingsLegacyMode || !anyIntegration)) return false;
+      if (m === 'drop' && (!isNotchWindow || settingsLegacyMode)) return false;
       if (m === 'command-center' && !panelControlCenter) return false;
       return true;
     });
@@ -2240,7 +2242,7 @@ function App() {
 
   const tabsVisible = isHovered && isExpanded && !isHidden && isNotchWindow && !settingsLegacyMode && !tourActive && nectarMode !== 'agent';
   const tabHeaderHeight = 64;
-  const tabOrder = panelOrder ?? (['status', 'command-center', 'notifications', 'music', 'calendar', 'hardware', 'search', 'clipboard', 'shelf', 'integrations'] as const);
+  const tabOrder = panelOrder ?? (['status', 'command-center', 'notifications', 'music', 'calendar', 'hardware', 'search', 'clipboard', 'shelf', 'integrations', 'drop'] as const);
   const availableTabs = availableNotchModes();
 
   const getDynamicWidth = () => {
@@ -2254,6 +2256,7 @@ function App() {
     if (nectarMode === 'notifications') return Math.max(400, widgetsRowWidth);
     if (nectarMode === 'hardware') return Math.max(400, widgetsRowWidth);
     if (nectarMode === 'integrations') return Math.max(380, widgetsRowWidth);
+    if (nectarMode === 'drop') return 570;
     if (isCalendarMode) return Math.max(settingsCalendarEnabled && showClockColumn ? 480 : settingsCalendarEnabled ? 310 : 270, 140 + dualClockExtra, widgetsRowWidth);
     if (nectarMode === 'command-center' && isHovered) {
       const totalWidgets = Math.max(statusWidgets.left.length, statusWidgets.right.length) * 2;
@@ -2298,6 +2301,7 @@ function App() {
     if (nectarMode === 'search') return 112;
     if (nectarMode === 'notifications') return 256;
     if (nectarMode === 'hardware') return 340;
+    if (nectarMode === 'drop') return 340;
     if (nectarMode === 'integrations') {
       const count = Number(intBlueBubbles) + Number(intSignalRgb) + Number(intWinNotif);
       return count >= 2 ? 252 : 176;
@@ -2325,7 +2329,7 @@ function App() {
 
   const isCalendarMode = nectarMode === 'calendar';
   // Calendar, command center and shelf are big, dense panels; glass styles thicken the fill for them
-  const isPanelOpen = isHovered && (isCalendarMode || nectarMode === 'command-center' || nectarMode === 'shelf' || nectarMode === 'clipboard' || nectarMode === 'search' || nectarMode === 'notifications' || nectarMode === 'hardware' || nectarMode === 'integrations');
+  const isPanelOpen = isHovered && (isCalendarMode || nectarMode === 'command-center' || nectarMode === 'shelf' || nectarMode === 'clipboard' || nectarMode === 'search' || nectarMode === 'notifications' || nectarMode === 'hardware' || nectarMode === 'integrations' || nectarMode === 'drop');
 
   // Album tints the whole notch, collapsed pill included. The expanded state
   // reads --nectar-bg-expanded and the muted/border vars live on :root, so all
@@ -2425,7 +2429,7 @@ function App() {
           const targetMode = mediaInfo.has_media && isPlaying && settingsMusicCompactNotch ? 'music' : 'status';
           if (nectarMode === 'music') {
             setNectarMode(targetMode);
-          } else if (nectarMode === 'command-center' || nectarMode === 'calendar' || nectarMode === 'status' || nectarMode === 'shelf' || nectarMode === 'clipboard' || nectarMode === 'search' || nectarMode === 'notifications' || nectarMode === 'hardware' || nectarMode === 'integrations' || nectarMode === 'agent') {
+          } else if (nectarMode === 'command-center' || nectarMode === 'calendar' || nectarMode === 'status' || nectarMode === 'shelf' || nectarMode === 'clipboard' || nectarMode === 'search' || nectarMode === 'notifications' || nectarMode === 'hardware' || nectarMode === 'integrations' || nectarMode === 'drop' || nectarMode === 'agent') {
             setNectarMode(targetMode);
           }
         }}
@@ -3298,6 +3302,8 @@ function App() {
                   </motion.div>
                 )}
               </AnimatePresence>
+
+              {nectarMode === 'drop' && isHovered && <CompanionPanel />}
 
               <AnimatePresence>
                 {tourActive && (

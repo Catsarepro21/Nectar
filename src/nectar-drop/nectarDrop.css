@@ -157,3 +157,13 @@
     animation: none;
   }
 }
+
+.nd-companion { width: 100%; box-sizing: border-box; padding: 8px; gap: 7px; border: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; background: transparent; white-space: normal; min-height: 0; overflow: auto; }
+.nd-companion-note { color: var(--nd-muted); font-size: 11px; margin: 1px 0; line-height: 1.35; }
+.nd-companion-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.nd-companion-radar { gap: 8px; padding: 8px; flex-shrink: 0; }
+.nd-companion .nd-peers-grid { grid-template-columns: repeat(auto-fill,minmax(108px,1fr)); }
+.nd-companion .nd-peer-card { color: var(--nd-text); min-width: 0; padding: 8px; font: inherit; }
+.nd-companion .nd-peer-card:disabled { opacity: .8; cursor: default; }
+.nd-companion .nd-peer-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nd-companion progress { width: 100%; height: 5px; accent-color: var(--nd-accent); }

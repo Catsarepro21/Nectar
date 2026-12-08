@@ -1,0 +1,79 @@
+//! Bounded, one-shot IPC to the opt-in user-session companion only.
+//! Never connects to the privileged radio service and never passes file paths or approvals.
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::windows::named_pipe::ClientOptions;
+const PIPE: &str = r"\\.\pipe\nekodrop-nectar-v1";
+const MAX_RESPONSE: usize = 65536;
+static IPC_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireSnapshot { ok: bool, version: u32, capabilities: Vec<String>, state: String, looking: bool, devices: Vec<Peer>, pending_incoming_count: u32 }
+#[derive(Serialize, Deserialize)]
+pub struct Peer { id: String, name: String, model: String, protocol: String, busy: bool, state: String, progress: f64 }
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompanionSnapshot { state: String, looking: bool, devices: Vec<Peer>, pending_incoming_count: u32, send_to_supported: bool }
+async fn exchange(request: Value) -> Result<Value, String> {
+    let _guard = IPC_LOCK.try_lock().map_err(|_| "Another NekoDrop request is in progress".to_string())?;
+    tokio::time::timeout(Duration::from_secs(6), async {
+        // SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION: no impersonation of this client.
+        let mut pipe = ClientOptions::new().security_qos_flags(0x0011_0000).open(PIPE)
+            .map_err(|_| "NekoDrop companion is not connected".to_string())?;
+        let mut bytes = serde_json::to_vec(&request).map_err(|_| "Invalid request".to_string())?;
+        bytes.push(b'\n');
+        if bytes.len() > 4096 { return Err("Request too large".to_string()); }
+        pipe.write_all(&bytes).await.map_err(|_| "Companion write failed".to_string())?;
+        let mut out = Vec::with_capacity(4096);
+        let mut chunk = [0u8; 4096];
+        loop {
+            let n = pipe.read(&mut chunk).await.map_err(|_| "Companion read failed".to_string())?;
+            if n == 0 { return Err("Incomplete companion response".into()); }
+            let end = chunk[..n].iter().position(|&b| b == b'\n');
+            let count = end.unwrap_or(n);
+            if count > MAX_RESPONSE.saturating_sub(out.len()) { return Err("Companion response too large".into()); }
+            out.extend_from_slice(&chunk[..count]);
+            if end.is_some() { break; }
+        }
+        let response: Value = serde_json::from_slice(&out).map_err(|_| "Invalid companion response".to_string())?;
+        if response.get("ok").and_then(Value::as_bool) != Some(true) || response.get("version").and_then(Value::as_u64) != Some(1) {
+            return Err("Companion rejected the request or uses an unsupported protocol".into());
+        }
+        Ok(response)
+    }).await.map_err(|_| "NekoDrop companion timed out".to_string())?
+}
+fn clean(s: &str, max: usize) -> String { s.chars().filter(|c| !c.is_control() && !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')).take(max).collect() }
+fn parse_snapshot(raw: Value) -> Result<CompanionSnapshot, String> {
+    let w: WireSnapshot = serde_json::from_value(raw).map_err(|_| "Invalid companion snapshot".to_string())?;
+    if !w.ok || w.version != 1 { return Err("Unsupported companion".into()); }
+    let mut peers = Vec::new();
+    for mut p in w.devices.into_iter().take(64) {
+        if p.id.is_empty() || p.id.chars().count() > 256 || p.id.chars().any(char::is_control) || peers.iter().any(|q: &Peer| q.id == p.id) { continue; }
+        p.name = clean(&p.name,96); p.model = clean(&p.model,96); p.protocol = clean(&p.protocol,32); p.state = clean(&p.state,32);
+        p.progress = if p.progress.is_finite() { p.progress.clamp(0.0,1.0) } else { 0.0 };
+        peers.push(p);
+    }
+    Ok(CompanionSnapshot { state: clean(&w.state,32), looking: w.looking, devices: peers, pending_incoming_count: w.pending_incoming_count.min(64), send_to_supported: w.capabilities.iter().any(|c| c == "send-to") })
+}
+#[tauri::command]
+pub async fn companion_snapshot() -> Result<CompanionSnapshot,String> { parse_snapshot(exchange(json!({"do":"snapshot"})).await?) }
+#[tauri::command]
+pub async fn companion_open_send() -> Result<(),String> { exchange(json!({"do":"open-send"})).await.map(|_| ()) }
+#[tauri::command]
+pub async fn companion_open_receive() -> Result<(),String> { exchange(json!({"do":"open-receive"})).await.map(|_| ()) }
+#[tauri::command]
+pub async fn companion_send_to(peer: String) -> Result<(),String> {
+    if peer.is_empty() || peer.chars().count() > 256 || peer.chars().any(char::is_control) { return Err("Invalid peer".into()); }
+    exchange(json!({"do":"send-to","peer":peer})).await.map(|_| ())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn validates_snapshot() {
+        let s = parse_snapshot(json!({"ok":true,"version":1,"capabilities":["send-to"],"state":"ready","looking":true,"pendingIncomingCount":999,"devices":[{"id":"p","name":"A\u{202e}B","model":"","protocol":"airdrop","busy":true,"state":"sending","progress":1.5}]})).unwrap();
+        assert!(s.send_to_supported); assert_eq!(s.pending_incoming_count,64); assert_eq!(s.devices[0].name,"AB"); assert_eq!(s.devices[0].progress,1.0);
+    }
+    #[test] fn rejects_incorrect_protocol() { assert!(parse_snapshot(json!({"ok":true,"version":99,"capabilities":[],"state":"ready","looking":false,"pendingIncomingCount":0,"devices":[]})).is_err()); }
+}

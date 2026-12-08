@@ -31,6 +31,7 @@ mod performance_inspector;
 #[cfg(windows)] mod commands;
 #[cfg(windows)] mod monitors;
 #[cfg(windows)] mod updater;
+#[cfg(windows)] mod nekodrop_companion;
 #[cfg(windows)] mod uninstall_registry;
 #[cfg(windows)] mod native_uninstall;
 #[cfg(windows)] mod diagnostics;
