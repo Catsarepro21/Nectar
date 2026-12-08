@@ -206,6 +206,7 @@ export function IntegrationsTab() {
         clientSecret: gmailClientSecret.trim() || null,
       });
       setGmailStatus(st);
+      if (st.connected) void emit("gmail-connection-changed").catch(() => {});
       setGmailClientId("");
       setGmailClientSecret("");
     } catch (e) {
@@ -216,8 +217,13 @@ export function IntegrationsTab() {
   };
 
   const disconnectGmail = async () => {
-    await invoke("gmail_disconnect").catch(() => {});
-    setGmailStatus({ connected: false, email: null, message: "Disconnected" });
+    try {
+      await invoke("gmail_disconnect");
+      setGmailStatus({ connected: false, email: null, message: "Disconnected" });
+      void emit("gmail-connection-changed").catch(() => {});
+    } catch {
+      setGmailStatus((prev) => ({ ...prev, message: "Disconnect failed. Please try again." }));
+    }
   };
 
   const addSignalRgbFavorite = () => {
