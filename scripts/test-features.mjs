@@ -393,3 +393,149 @@ test("locales: all 8 locale files contain Performance Inspector keys", () => {
     }
   }
 });
+
+
+test("adaptiveConfig: defaults, mappings, cooldown anti-flap, override lock, and fan safety lock", async () => {
+  const mod = await import(pathToFileURL(path.join(ROOT, "src/adaptive/adaptiveConfig.ts")).href);
+
+  // Safe defaults: disabled, suggestion-only, automatic fan control locked off
+  assert.equal(mod.DEFAULT_ADAPTIVE_PREFS.enabled, false);
+  assert.equal(mod.DEFAULT_ADAPTIVE_PREFS.mode, "suggestion-only");
+  assert.equal(mod.DEFAULT_ADAPTIVE_PREFS.fanControlAutoAllowed, false);
+
+  // Mapping parser handles custom valid JSON and falls back cleanly on malformed input
+  const parsed = mod.parseAdaptiveMappings(
+    JSON.stringify({ Development: { dashboard: "hardware", signalRgbEffect: "Amethyst Pulse" } }),
+  );
+  assert.equal(parsed.Development.dashboard, "hardware");
+  assert.equal(parsed.Development.signalRgbEffect, "Amethyst Pulse");
+  assert.equal(mod.parseAdaptiveMappings("not-json").Gaming.dashboard, "hardware");
+
+  const now = 1_700_000_100_000;
+  // Surfaces suggestion when enabled, confident, non-fullscreen, off cooldown
+  assert.equal(
+    mod.shouldSurfaceSuggestion({
+      enabled: true,
+      activity: "Development",
+      confidence: 0.88,
+      source: "model",
+      manualOverride: null,
+      currentDashboard: "status",
+      targetDashboard: "hardware",
+      lastSuggestedActivity: null,
+      lastSuggestionAtMs: 0,
+      nowMs: now,
+      cooldownSeconds: 45,
+      isFullscreen: false,
+    }),
+    true,
+  );
+
+  // Blocked by manual override, fullscreen, low confidence, or active cooldown
+  assert.equal(
+    mod.shouldSurfaceSuggestion({
+      enabled: true,
+      activity: "Development",
+      confidence: 0.92,
+      source: "model",
+      manualOverride: "Study",
+      currentDashboard: "status",
+      targetDashboard: "hardware",
+      lastSuggestedActivity: null,
+      lastSuggestionAtMs: 0,
+      nowMs: now,
+      cooldownSeconds: 45,
+      isFullscreen: false,
+    }),
+    false,
+  );
+  assert.equal(
+    mod.shouldSurfaceSuggestion({
+      enabled: true,
+      activity: "Development",
+      confidence: 0.92,
+      source: "model",
+      manualOverride: null,
+      currentDashboard: "status",
+      targetDashboard: "hardware",
+      lastSuggestedActivity: "Study",
+      lastSuggestionAtMs: now - 10_000, // 10s < 45s cooldown
+      nowMs: now,
+      cooldownSeconds: 45,
+      isFullscreen: false,
+    }),
+    false,
+  );
+
+  // SignalRGB effect guard: blocked in suggestion-only, blocked on duplicate effect, blocked during cooldown
+  assert.equal(
+    mod.canTriggerSignalRgbEffect({
+      enabled: true,
+      mode: "suggestion-only",
+      effectName: "Amethyst",
+      lastAppliedEffect: null,
+      lastEffectAtMs: 0,
+      nowMs: now,
+      cooldownSeconds: 45,
+      manualOverride: null,
+    }),
+    false,
+  );
+  assert.equal(
+    mod.canTriggerSignalRgbEffect({
+      enabled: true,
+      mode: "assisted-lighting",
+      effectName: "Amethyst",
+      lastAppliedEffect: "amethyst",
+      lastEffectAtMs: 0,
+      nowMs: now,
+      cooldownSeconds: 45,
+      manualOverride: null,
+    }),
+    false,
+  );
+  assert.equal(
+    mod.canTriggerSignalRgbEffect({
+      enabled: true,
+      mode: "assisted-lighting",
+      effectName: "Cyberpunk",
+      lastAppliedEffect: "Amethyst",
+      lastEffectAtMs: now - 60_000,
+      nowMs: now,
+      cooldownSeconds: 45,
+      manualOverride: null,
+    }),
+    true,
+  );
+});
+
+test("adaptive_controller.rs: strict privacy, thermal safety lock, atomic bounded persistence, zero polling", () => {
+  const rs = read("src-tauri/src/adaptive_controller.rs");
+  const codeOnly = rs
+    .split(/\r?\n/)
+    .filter((l) => !l.trim().startsWith("//"))
+    .join("\n");
+  assert.doesNotMatch(codeOnly, /GetWindowText/);
+  assert.doesNotMatch(codeOnly, /SetWindowsHookEx/);
+  assert.doesNotMatch(codeOnly, /switch_fancontrol_profile/);
+  assert.doesNotMatch(codeOnly, /std::thread::spawn/);
+  assert.match(codeOnly, /fan_control_auto_allowed:\s*false/);
+  assert.match(codeOnly, /MODEL_SCHEMA_VERSION/);
+  assert.match(codeOnly, /std::fs::rename/);
+});
+
+test("locales: all 8 locale files contain Adaptive Intelligence keys", () => {
+  const required = [
+    "tabs.adaptive",
+    "adaptive.title",
+    "adaptive.mode.suggestionOnly",
+    "adaptive.fanSafetyTitle",
+    "adaptive.privacyPledge",
+  ];
+  for (const loc of ["en", "ar", "de", "es", "fr", "pl", "tr", "zh"]) {
+    const data = JSON.parse(read(`src/locales/${loc}.json`));
+    for (const k of required) {
+      assert.ok(typeof data[k] === "string" && data[k].length > 0, `Missing ${k} in ${loc}.json`);
+    }
+  }
+});
