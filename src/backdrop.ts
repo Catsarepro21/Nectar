@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { setVisibleInterval } from "./hooks/visibleInterval";
+import { classifyWallpaperContrast } from "./dockClockUtils";
 
 
 interface WallpaperBackdrop {
@@ -14,12 +15,14 @@ interface WallpaperBackdrop {
   windowY: number;
   windowWidth: number;
   windowHeight: number;
+  luminanceTop?: number;
+  luminanceBottom?: number;
 }
 
 // Blur of the 640px copy per glass style; on screen it is about three times larger.
 const STYLE_BLUR: Record<string, number> = { frosted: 9, liquid: 3 };
 
-const VARS = ["--backdrop-image", "--backdrop-size", "--backdrop-x", "--backdrop-top", "--backdrop-bottom"];
+const VARS = ["--backdrop-image", "--backdrop-size", "--backdrop-x", "--backdrop-top", "--backdrop-bottom", "--glass-adaptive-scrim"];
 
 let enabled = false;
 let generation = 0;
@@ -74,6 +77,7 @@ function clearBackdrop(root: HTMLElement) {
   window.clearInterval(watch);
   watch = undefined;
   root.classList.remove("has-backdrop");
+  root.removeAttribute("data-wallpaper-tone");
   for (const name of VARS) root.style.removeProperty(name);
 }
 
@@ -103,6 +107,11 @@ export async function applyBackdrop(root: HTMLElement, style: string) {
   // The notch hangs from the top of its window; the dock sits on the bottom of its window.
   root.style.setProperty("--backdrop-top", px(r.y - d.windowY));
   root.style.setProperty("--backdrop-bottom", `calc(100% + ${px(r.y + r.h - d.windowY - d.windowHeight)})`);
+  const isDockWindow = !!document.querySelector(".dock");
+  const sampleLum = isDockWindow ? (d.luminanceBottom ?? 0.25) : (d.luminanceTop ?? 0.25);
+  const contrast = classifyWallpaperContrast(sampleLum);
+  root.setAttribute("data-wallpaper-tone", contrast.tone);
+  root.style.setProperty("--glass-adaptive-scrim", `${Math.round(contrast.scrimAlpha * 100)}%`);
   loaded = true;
   showBackdrop(root);
   watch ??= setVisibleInterval(() => checkCovered(root), 600);

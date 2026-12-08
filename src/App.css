@@ -3656,3 +3656,147 @@ img {
   color: var(--nectar-accent, #a78bfa);
   text-align: right;
 }
+
+
+/* ── Universal Desktop Search (Win-Key + Island) & Liquid Glass Surface Refinement ── */
+.ns-panel--desktop {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.ns-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ns-cat-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 10px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.ns-cat-pill--active,
+.ns-cat-pill:hover {
+  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 26%, rgba(255, 255, 255, 0.1));
+  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 50%, rgba(255, 255, 255, 0.2));
+  color: #ffffff;
+}
+
+.ns-results {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 196px;
+  overflow-y: auto;
+}
+
+.ns-result-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.04);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.ns-result-row--active,
+.ns-result-row:hover {
+  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 22%, rgba(255, 255, 255, 0.09));
+  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 44%, rgba(255, 255, 255, 0.18));
+}
+
+.ns-result-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+}
+
+.ns-result-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.ns-result-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ns-result-sub {
+  font-size: 9.5px;
+  opacity: 0.62;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ns-result-badge {
+  font-size: 9px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  opacity: 0.78;
+  flex-shrink: 0;
+}
+
+.ns-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ns-hint {
+  font-size: 9.5px;
+  opacity: 0.56;
+}
+
+.ns-fallback-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font-size: 9.5px;
+  cursor: pointer;
+}
+
+.ns-fallback-btn:hover {
+  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 24%, rgba(255, 255, 255, 0.1));
+}
+
+/* Liquid Glass reflective bevel for Notification Center, Control Center & Hardware cards */
+:root.style-liquid .nc-group-card,
+:root.style-liquid .cc-qa-btn,
+:root.style-liquid .hm-card {
+  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 24%, rgba(255, 255, 255, 0.18));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 4px 14px rgba(0, 0, 0, 0.22);
+}
