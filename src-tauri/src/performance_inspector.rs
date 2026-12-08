@@ -494,13 +494,13 @@ fn setting_enabled(app: &AppHandle, key: &str) -> bool {
 #[tauri::command]
 pub fn get_integration_worker_states(app: AppHandle) -> Vec<IntegrationWorkerState> {
     let win_search = crate::win_search::get_win_key_search_status();
-    let notif_access = crate::notifications::get_notification_access_status();
 
-    let bb_enabled = setting_enabled(&app, "nectar-bluebubbles-enabled");
-    let srgb_enabled = setting_enabled(&app, "nectar-signalrgb-enabled");
-    let clip_enabled = setting_enabled(&app, "nectar-clipboard-history-enabled");
-    let notif_enabled = setting_enabled(&app, "nectar-native-notifications-enabled");
-    let hw_enabled = setting_enabled(&app, "nectar-hardware-monitor-enabled");
+    let bb_enabled = setting_enabled(&app, "nectar-int-bluebubbles-enabled");
+    let srgb_enabled = setting_enabled(&app, "nectar-int-signalrgb-enabled");
+    let clip_enabled = setting_enabled(&app, "nectar-clipboard-enabled");
+    let notif_enabled = setting_enabled(&app, "nectar-int-win-notif-enabled");
+    let hw_enabled = setting_enabled(&app, "nectar-int-hardware-enabled");
+    let notif_access = if notif_enabled { crate::notifications::get_notification_access_status().status } else { "disabled".to_string() };
 
     vec![
         IntegrationWorkerState {
@@ -526,26 +526,26 @@ pub fn get_integration_worker_states(app: AppHandle) -> Vec<IntegrationWorkerSta
             enabled: notif_enabled,
             status: if !notif_enabled {
                 "stopped".to_string()
-            } else if notif_access.allowed {
-                "active".to_string()
+            } else if notif_access == "allowed" {
+                "idle".to_string()
             } else {
                 "permission-required".to_string()
             },
             detail: if !notif_enabled {
                 "Disabled — listener stopped".to_string()
-            } else if notif_access.allowed {
-                "UserNotificationListener granted".to_string()
+            } else if notif_access == "allowed" {
+                "Permission granted; worker runtime not measured".to_string()
             } else {
-                format!("Access status: {}", notif_access.status)
+                format!("Access status: {}", notif_access)
             },
         },
         IntegrationWorkerState {
             id: "clipboard-listener".to_string(),
             name: "Clipboard History Listener".to_string(),
             enabled: clip_enabled,
-            status: if clip_enabled { "active" } else { "stopped" }.to_string(),
+            status: if clip_enabled { "idle" } else { "stopped" }.to_string(),
             detail: if clip_enabled {
-                "Event-driven WM_CLIPBOARDUPDATE active".to_string()
+                "Enabled; worker runtime not measured".to_string()
             } else {
                 "Disabled — opt-in only".to_string()
             },
