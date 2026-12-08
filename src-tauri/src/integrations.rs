@@ -674,7 +674,7 @@ async fn gmail_worker<T: Send + 'static>(
     task: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let _guard = GMAIL_OPERATION_LOCK.lock().map_err(|_| "Gmail worker unavailable".to_string())?;
+        let _guard = GMAIL_OPERATION_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         task()
     })
     .await
@@ -761,6 +761,16 @@ fn sha256_urlsafe(input: &[u8]) -> Result<String, String> {
 fn sha256_urlsafe(_input: &[u8]) -> Result<String, String> {
     Err("Gmail PKCE SHA-256 is only supported on Windows".into())
 }
+fn extract_oauth_callback_query(req: &str) -> Option<&str> {
+    let first_line = req.lines().next()?;
+let path = first_line.split_whitespace().nth(1)?;
+let mut parts = path.splitn(2, '?');
+let route = parts.next()?;
+if route != "/callback" {
+    return None;
+}
+    Some(parts.next().unwrap_or(""))
+}
 
 fn parse_query_param(query: &str, key: &str) -> Option<String> {
     for pair in query.split('&') {
@@ -815,6 +825,9 @@ fn gmail_refresh_access_token() -> Result<String, String> {
         .ok_or("Missing access_token in Google response")?
         .to_string();
     let _ = gmail_set_secret("access-token", &access);
+    if let Some(rotated_refresh) = json.get("refresh_token").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+        let _ = gmail_set_secret("refresh-token", rotated_refresh);
+    }
     Ok(access)
 }
 
@@ -868,12 +881,17 @@ fn gmail_connect_blocking(
         match listener.accept() {
             Ok((mut stream, _)) => {
                 let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-                let mut buf = [0u8; 4096];
-                let n = stream.read(&mut buf).unwrap_or(0);
+              let mut buf = [0u8; 4096];
+let n = stream.read(&mut buf).unwrap_or(0);
+if n == 0 {
+let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+continue;
+}
                 let req = String::from_utf8_lossy(&buf[..n]);
-                let first_line = req.lines().next().unwrap_or("");
-                let path = first_line.split_whitespace().nth(1).unwrap_or("");
-                let query = path.splitn(2, '?').nth(1).unwrap_or("");
+                let Some(query) = extract_oauth_callback_query(&req) else {
+                    let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    continue;
+                };
                 let got_state = parse_query_param(query, "state");
                 if got_state.as_deref() == Some(state.as_str()) {
                     code = parse_query_param(query, "code");
@@ -958,8 +976,7 @@ fn gmail_connect_blocking(
     // Do not replace stored account credentials until authorization and profile
     // verification have completed. Invalidate the previous refresh token first.
     let email = email.ok_or("Could not verify the Gmail account")?;
-    gmail_delete_secret("refresh-token");
-    gmail_set_secret("client-id", cid)?;
+   gmail_set_secret("client-id", cid)?;
     if let Some(sec) = client_secret.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         gmail_set_secret("client-secret", sec)?;
     } else {
@@ -1162,6 +1179,19 @@ mod tests {
         assert!(parse_socketio_new_message(pkt).is_none());
     }
 
+    #[test]
+    fn oauth_callback_ignores_non_callback_requests() {
+        assert_eq!(
+            extract_oauth_callback_query("GET /callback?state=abc&code=123 HTTP/1.1\r\n"),
+            Some("state=abc&code=123")
+        );
+        assert_eq!(
+            extract_oauth_callback_query("GET /favicon.ico HTTP/1.1\r\n"),
+            None
+        );
+        assert_eq!(extract_oauth_callback_query(""), None);
+    }
+    
     #[test]
     fn backoff_doubles_and_caps_at_60s() {
         assert_eq!(next_backoff_secs(2), 4);
