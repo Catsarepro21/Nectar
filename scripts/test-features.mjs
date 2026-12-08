@@ -539,3 +539,55 @@ test("locales: all 8 locale files contain Adaptive Intelligence keys", () => {
     }
   }
 });
+
+
+test("Gmail interval is restricted to supported settings", () => {
+  const interval = loadTsFunction("src/hooks/useGmailInbox.ts", "export function gmailPollIntervalMs", "export function safeGmailUrl", "gmailPollIntervalMs");
+  for (const seconds of [30, 60, 120, 300]) assert.equal(interval(String(seconds)), seconds * 1000);
+  for (const invalid of [null, "", 0, 1, -1, "oops", Infinity]) assert.equal(interval(invalid), 60000);
+});
+
+test("Gmail URLs cannot open an unrelated origin", () => {
+  const safe = loadTsFunction("src/hooks/useGmailInbox.ts", "export function safeGmailUrl", "export function gmailNotificationItems", "safeGmailUrl");
+  const inbox = "https://mail.google.com/mail/u/0/#inbox";
+  const good = inbox + "/abc123";
+  assert.equal(safe(good), good);
+  for (const invalid of [undefined, "", "http://mail.google.com/", "https://mail.google.com.evil.test/", "https://mail.google.com@evil.test/", "https://user:password@mail.google.com/", "javascript:alert(1)"]) {
+    assert.equal(safe(invalid), inbox);
+  }
+});
+
+test("Gmail notification mapping keeps only distinct unread undismissed messages", () => {
+  const map = loadTsFunction("src/hooks/useGmailInbox.ts", "export function safeGmailUrl", "export function useGmailInbox", "gmailNotificationItems");
+  const base = { id: "one", thread_id: "thread", from: "Example", subject: "Hello", snippet: "Example body", date_ms: 1, unread: true, web_url: "https://mail.google.com/mail/u/0/#inbox/thread" };
+  const items = map([base, base, {...base, id: "two", unread: false}, {...base, id: "three"}, {...base, id: ""}], new Set(["three"]));
+  assert.equal(items.length, 1);
+  assert.equal(items[0].id, "gmail-one");
+  assert.equal(items[0].source, "gmail");
+  assert.equal(items[0].webUrl, base.web_url);
+});
+
+test("Gmail has one shared inbox poller and local notification dismissal", () => {
+  const app = read("src/App.tsx");
+  const panel = read("src/components/NotchIntegrations.tsx");
+  const hook = read("src/hooks/useGmailInbox.ts");
+  assert.ok(app.includes("intWinNotif || intBlueBubbles || intGmail"));
+  assert.ok(app.includes("intBlueBubbles || intSignalRgb || intWinNotif || intGmail"));
+  assert.ok(app.includes("...gmailItems"));
+  assert.ok(app.includes("gmail.dismiss("));
+  assert.ok(!panel.includes('"gmail_recent_messages"'));
+  assert.ok(hook.includes("if (!enabled || paused) return;"));
+  assert.ok(hook.includes("schedule(intervalMs)"));
+  assert.ok(!hook.includes("localStorage"));
+});
+
+test("Settings export strips additional sensitive credential key patterns", () => {
+  const source = read("src-tauri/src/commands.rs");
+  const start = source.indexOf("pub fn export_settings(");
+  const end = source.indexOf("pub async fn export_settings_dialog", start);
+  assert.ok(start >= 0 && end > start);
+  const body = source.slice(start, end);
+  for (const key of ["password", "token", "secret", "credential", "api-key", "api_key", "apikey", "client-id", "client_id", "cookie", "bearer"]) {
+    assert.ok(body.includes('!low.contains("' + key + '")'), "Missing redaction for " + key);
+  }
+});
