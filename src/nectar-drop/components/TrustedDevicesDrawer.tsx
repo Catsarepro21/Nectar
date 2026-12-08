@@ -13,7 +13,7 @@ export interface TrustedDevicesDrawerProps {
 
 export function TrustedDevicesDrawer({
   devices,
-  onToggleAutoAccept,
+  onToggleAutoAccept: _onToggleAutoAccept,
   onRemove,
   onClose,
 }: TrustedDevicesDrawerProps) {
@@ -50,14 +50,12 @@ export function TrustedDevicesDrawer({
                 </div>
               </div>
 
-              <label className="nd-auto-toggle" title="Automatically accept incoming files from this device">
-                <input
-                  type="checkbox"
-                  checked={dev.autoAccept}
-                  onChange={(e) => onToggleAutoAccept(dev, e.target.checked)}
-                />
-                <span>Auto-accept</span>
-              </label>
+              <span
+                className="nd-auto-toggle"
+                title="LocalSend v2.2 sender fingerprints are unauthenticated; confirmation is always required"
+              >
+                Confirm always
+              </span>
 
               <motion.button
                 type="button"

@@ -1,44 +1,38 @@
 # Nectar Drop — Dependencies & Build Requirements
 
-## 1. Required Dependencies (Zero New Dependencies Needed)
+## 1. Added TLS Dependencies (`src-tauri/Cargo.toml`)
 
-Nectar Drop's core LocalSend v2.2 HTTP backend and React/Liquid Glass UI use **only dependencies already present in `Catsarepro21/Nectar` (`alpha-control`)**:
-
-### Rust (`src-tauri/Cargo.toml` — already present)
-- `tauri = "2.11"` — IPC commands and event emission (`nectar-drop://*`)
-- `serde = "1"` / `serde_json = "1"` — LocalSend v2.2 JSON payloads
-- `reqwest = "0.12"` (`blocking` feature already enabled) — outbound `/register`, `/prepare-upload`, `/cancel`
-- `windows = "0.61"` (`Win32_Security_Cryptography` already enabled) — `BCryptGenRandom` CSPRNG on Windows 11
-- Rust `std` — `TcpListener`, `TcpStream`, `UdpSocket`, `BufReader`/`BufWriter` (64 KiB streaming), and built-in pure-Rust FIPS 180-4 SHA-256 (`security::Sha256`)
-
-### Frontend (`package.json` — already present)
-- `react` / `react-dom` (`^19.1.0`)
-- `framer-motion` (`^12.38.0`) — spring animations synchronized with `src/motion.ts`
-- `lucide-react` (`^1.28.0`) — platform & action glyphs
-- `@tauri-apps/api` (`~2.11.1`) — `invoke` and `listen`
-- `@tauri-apps/plugin-dialog` (`^2.7.2`) — native Windows 11 multi-file picker
-
----
-
-## 2. Optional Dependencies (Future HTTPS / LocalSend Default Encryption Mode)
-
-Official LocalSend clients default to **HTTPS with self-signed certificates** where the device `fingerprint` is the SHA-256 hash of the peer's TLS certificate. HTTP mode works today with LocalSend clients that have Encryption turned off or advertise `protocol: "http"`.
-
-To enable full HTTPS/TLS LocalSend interoperability in a follow-up integration PR, add the following optional crates to `src-tauri/Cargo.toml`:
+To implement LocalSend v2.2-compatible HTTPS with SHA-256 certificate fingerprint verification using maintained, memory-safe Rust TLS libraries (zero OpenSSL system dependency):
 
 ```toml
-rcgen = "0.13"          # Generate ephemeral self-signed X.509 cert on enable()
-rustls = "0.23"         # Pure-Rust TLS 1.3 server & client with custom fingerprint verifier
-rustls-pemfile = "2"    # PEM/DER certificate parsing
+rcgen = "0.13"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 ```
+
+- **`rcgen = "0.13"`**: Generates ephemeral self-signed X.509 certificates when Nectar Drop is enabled; the SHA-256 digest of the DER leaf certificate is advertised as the LocalSend v2.2 `fingerprint`.
+- **`rustls = "0.23"` (`ring`, `std`, `tls12`)**: Provides TLS 1.3 / TLS 1.2 server (`ServerConnection`) and client (`ClientConnection`) transport with a custom `ServerCertVerifier` (`FingerprintCertVerifier`) that verifies both the constant-time SHA-256 certificate fingerprint match and the cryptographic TLS handshake signature.
+
+### Lockfile Note
+`src-tauri/Cargo.lock` was not regenerated in this sandbox because `cargo` is not installed in the execution environment. Run the following on a Rust-equipped machine or CI runner to refresh `Cargo.lock` and execute the full Rust integration test suite:
+
+```bash
+cd src-tauri
+cargo update --workspace
+cargo test nectar_drop
+```
+
+## 2. Existing Dependencies Reused
+
+- **Rust**: `tauri = "2.11"`, `serde = "1"`, `serde_json = "1"`, `windows = "0.61"` (`Win32_Storage_FileSystem` for atomic `MoveFileExW` without `MOVEFILE_REPLACE_EXISTING`, `Win32_Security_Cryptography` for `BCryptGenRandom`), Rust `std`, and built-in pure-Rust FIPS 180-4 SHA-256 (`security::Sha256`).
+- **Frontend**: `react`, `framer-motion`, `lucide-react`, `@tauri-apps/api`, `@tauri-apps/plugin-dialog` (zero new npm packages).
 
 ## 3. Running Automated Tests
 
-- **Frontend / Protocol / Security Suite (zero dependencies, Node 18+)**:
+- **Node Automated Suite (zero external dependencies, Node 18+)**:
   ```bash
   node --test src/nectar-drop/__tests__/nectarDrop.test.mjs
   ```
-- **Rust Unit Tests** (once `mod nectar_drop;` is wired into `src-tauri/src/main.rs`):
+- **Rust Unit & Integration Tests** (`src-tauri/src/main.rs` compiles `nectar_drop` under `#[cfg(all(windows, test))]`, keeping it out of production builds):
   ```bash
   cd src-tauri && cargo test nectar_drop
   ```

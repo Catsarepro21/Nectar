@@ -55,6 +55,7 @@ export interface FileTransferProgress {
 
 export interface TransferSnapshot {
   sessionId: string;
+  remoteSessionId?: string | null;
   direction: TransferDirection;
   peerAlias: string;
   peerFingerprint: string;
@@ -78,6 +79,7 @@ export interface IncomingTransferPrompt {
   senderDeviceType: DeviceType;
   senderDeviceModel?: string | null;
   isTrusted: boolean;
+  peerAuthenticated?: boolean;
   totalBytes: number;
   files: FileMetadata[];
   receivedAtMs: number;

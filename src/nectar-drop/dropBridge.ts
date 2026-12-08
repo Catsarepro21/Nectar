@@ -21,7 +21,7 @@ export const DEFAULT_DISABLED_STATUS: NectarDropStatus = {
   alias: "Nectar PC",
   fingerprint: "",
   port: 53317,
-  protocol: "http",
+  protocol: "https",
   downloadDir: "",
   pinProtected: false,
   peerCount: 0,
@@ -82,7 +82,7 @@ export async function respondIncomingTransfer(params: {
     accepted: params.accepted,
     acceptedFileIds: params.acceptedFileIds ?? null,
     trustDevice: params.trustDevice ?? false,
-    autoAcceptFuture: params.autoAcceptFuture ?? false,
+    autoAcceptFuture: false,
   });
 }
 
@@ -105,7 +105,7 @@ export async function trustDevice(params: {
     fingerprint: params.fingerprint,
     alias: params.alias,
     deviceModel: params.deviceModel ?? null,
-    autoAccept: params.autoAccept,
+    autoAccept: false,
   });
 }
 

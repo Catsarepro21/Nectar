@@ -16,7 +16,6 @@ export interface IncomingTransferSheetProps {
 
 export function IncomingTransferSheet({ prompt, onRespond }: IncomingTransferSheetProps) {
   const [trustDevice, setTrustDevice] = useState(prompt.isTrusted);
-  const [autoAcceptFuture, setAutoAcceptFuture] = useState(false);
 
   return (
     <motion.div
@@ -36,13 +35,14 @@ export function IncomingTransferSheet({ prompt, onRespond }: IncomingTransferShe
             <span>{prompt.senderAlias}</span>
             {prompt.isTrusted && (
               <span className="nd-trusted-pill">
-                <ShieldCheck size={12} /> Trusted
+                <ShieldCheck size={12} /> Known
               </span>
             )}
           </div>
           <div className="nd-incoming-sub">
             {prompt.senderDeviceModel ?? prompt.senderDeviceType} · {prompt.senderIp} · ID{" "}
             {shortFingerprint(prompt.senderFingerprint)}
+            {!prompt.peerAuthenticated ? " · Confirmation required" : ""}
           </div>
         </div>
         <div className="nd-incoming-size">{formatBytes(prompt.totalBytes)}</div>
@@ -66,23 +66,10 @@ export function IncomingTransferSheet({ prompt, onRespond }: IncomingTransferShe
           <input
             type="checkbox"
             checked={trustDevice}
-            onChange={(e) => {
-              setTrustDevice(e.target.checked);
-              if (!e.target.checked) setAutoAcceptFuture(false);
-            }}
+            onChange={(e) => setTrustDevice(e.target.checked)}
           />
-          <span>Remember as Trusted Device</span>
+          <span>Remember as known device (confirmation still required)</span>
         </label>
-        {trustDevice && (
-          <label className="nd-checkbox-row nd-checkbox-row--indent">
-            <input
-              type="checkbox"
-              checked={autoAcceptFuture}
-              onChange={(e) => setAutoAcceptFuture(e.target.checked)}
-            />
-            <span>Auto-accept future files from this fingerprint</span>
-          </label>
-        )}
       </div>
 
       <div className="nd-incoming-actions">
@@ -105,7 +92,7 @@ export function IncomingTransferSheet({ prompt, onRespond }: IncomingTransferShe
           whileTap={{ scale: 0.97 }}
           transition={CONTROL_SPRING}
           onClick={() =>
-            onRespond({ accepted: true, trustDevice, autoAcceptFuture })
+            onRespond({ accepted: true, trustDevice, autoAcceptFuture: false })
           }
         >
           <Check size={14} /> Accept {prompt.files.length === 1 ? "File" : `${prompt.files.length} Files`}
