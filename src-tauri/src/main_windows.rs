@@ -225,6 +225,8 @@ fn main() {
             export_settings_dialog,
             import_settings_dialog,
             updater::check_for_updates,
+            updater::check_fork_release,
+            updater::fork_current_build,
             updater::install_update,
             updater::get_update_state,
             memory_saver::memory_snapshot,

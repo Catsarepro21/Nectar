@@ -445,3 +445,95 @@ mod tests {
         assert_eq!(days_from_civil(2026, 9, 13), 20_709);
     }
 }
+
+ // Fork-only, user-initiated release discovery. No writes, credentials or installer execution.
+const FORK_RELEASE_API: &str = "https://api.github.com/repos/Catsarepro21/Nectar/releases?per_page=10";
+const FORK_RELEASE_PAGE: &str = "https://github.com/Catsarepro21/Nectar/releases";
+const MAX_RELEASE_RESPONSE: usize = 512 * 1024;
+const FORK_TAG_PREFIX: &str = "nectar-dev-";
+
+#[derive(Deserialize)]
+struct ForkAsset { name: String }
+
+#[derive(Deserialize)]
+struct ForkRelease { tag_name: String, draft: bool, assets: Vec<ForkAsset> }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForkReleaseStatus {
+    current_build: Option<String>,
+    latest_build: Option<String>,
+    status: &'static str,
+    release_url: String,
+}
+
+fn fork_release_id(tag: &str) -> Option<u64> {
+    let digits = tag.strip_prefix(FORK_TAG_PREFIX)?;
+    if digits.is_empty() || digits.len() > 20 || !digits.bytes().all(|b| b.is_ascii_digit()) { return None; }
+    let id = digits.parse::<u64>().ok()?;
+    (id > 0 && id.to_string() == digits).then_some(id)
+}
+
+fn newest_fork_release(releases: &[ForkRelease]) -> Option<u64> {
+    releases.iter().filter(|r| !r.draft && r.assets.iter().any(|a| a.name == "Nectar-Dev.zip"))
+        .filter_map(|r| fork_release_id(&r.tag_name)).max()
+}
+
+#[tauri::command]
+pub fn fork_current_build() -> Option<String> {
+    option_env!("NECTAR_BUILD_RUN_ID").and_then(|s| s.parse::<u64>().ok()).map(|id| id.to_string())
+}
+
+#[tauri::command]
+pub async fn check_fork_release() -> Result<ForkReleaseStatus, String> {
+    let _guard = CHECK_LOCK.lock().await;
+    let client = reqwest::Client::builder().user_agent("Nectar-Dev-release-check")
+        .timeout(Duration::from_secs(10)).redirect(reqwest::redirect::Policy::none())
+        .build().map_err(|_| "Could not initialize release check".to_string())?;
+    let mut response = client.get(FORK_RELEASE_API).send().await
+        .map_err(|_| "Could not contact GitHub".to_string())?;
+    if !response.status().is_success() { return Err("GitHub release check failed".into()); }
+    if response.content_length().is_some_and(|n| n > MAX_RELEASE_RESPONSE as u64) { return Err("Release response too large".into()); }
+    let mut data = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| "Could not read release response".to_string())? {
+        if chunk.len() > MAX_RELEASE_RESPONSE.saturating_sub(data.len()) { return Err("Release response too large".into()); }
+        data.extend_from_slice(&chunk);
+    }
+    let releases: Vec<ForkRelease> = serde_json::from_slice(&data).map_err(|_| "Invalid release response".to_string())?;
+    let latest = newest_fork_release(&releases);
+    let current = fork_current_build();
+    let status = match (latest, current.as_deref().and_then(|v| v.parse::<u64>().ok())) {
+        (None, _) => "no-release",
+        (Some(a), Some(b)) if a > b => "available",
+        (Some(_), Some(_)) => "up-to-date",
+        (Some(_), None) => "unknown-build",
+    };
+    Ok(ForkReleaseStatus {
+        current_build: current, latest_build: latest.map(|x| x.to_string()), status,
+        release_url: latest.map(|x| format!("{FORK_RELEASE_PAGE}/tag/{FORK_TAG_PREFIX}{x}"))
+            .unwrap_or_else(|| FORK_RELEASE_PAGE.to_string()),
+    })
+}
+
+#[cfg(test)]
+mod fork_release_tests {
+    use super::*;
+    #[test]
+    fn accepts_only_canonical_fork_release_tags() {
+        assert_eq!(fork_release_id("nectar-dev-123"), Some(123));
+        for tag in ["v1.11.7", "nectar-dev-0", "nectar-dev-01", "nectar-dev-../x", "nectar-dev-+1", "nectar-dev-18446744073709551616"] {
+            assert_eq!(fork_release_id(tag), None);
+        }
+    }
+    #[test]
+    fn ignores_drafts_unrelated_tags_and_missing_assets() {
+        let releases: Vec<ForkRelease> = serde_json::from_value(serde_json::json!([
+            {"tag_name":"nectar-dev-10","draft":false,"assets":[{"name":"Nectar-Dev.zip"}]},
+            {"tag_name":"nectar-dev-11","draft":true,"assets":[{"name":"Nectar-Dev.zip"}]},
+            {"tag_name":"nectar-dev-12","draft":false,"assets":[]},
+            {"tag_name":"v999","draft":false,"assets":[{"name":"Nectar-Dev.zip"}]},
+            {"tag_name":"nectar-dev-9","draft":false,"assets":[{"name":"Nectar-Dev.zip"}]}
+        ])).unwrap();
+        assert_eq!(newest_fork_release(&releases), Some(10));
+    }
+}

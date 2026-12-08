@@ -974,5 +974,12 @@
   "adaptive.resetModel": "Reset Model",
   "adaptive.privacyPledge": "Privacy guarantee: Never collects screenshots, keystrokes, window titles, message contents, clipboard text, or browsing history.",
   "adaptive.openSuggested": "Open",
-  "adaptive.dismiss": "Dismiss"
+  "adaptive.dismiss": "Dismiss",
+  "fork.update.desc": "Manually check this fork's approved releases. No automatic downloads or installation.",
+  "fork.update.no-release": "No approved release has been published yet.",
+  "fork.update.available": "A newer approved build is available.",
+  "fork.update.up-to-date": "No newer approved build is available.",
+  "fork.update.unknown-build": "This executable has no build ID. An approved release is available to review.",
+  "fork.update.download": "View release and download",
+  "fork.update.error": "Could not check releases. Try again later."
 }
