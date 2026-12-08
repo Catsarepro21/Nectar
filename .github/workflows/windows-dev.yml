@@ -2,7 +2,7 @@ name: Windows development build
 
 on:
   push:
-    branches: [dev, next, portable-safety, integration, integration-review, reliability, adaptive-engine, alpha-validation, alpha-control, alpha-desktop, alpha-performance]
+    branches: [dev, next, portable-safety, integration, integration-review, reliability, adaptive-engine, alpha-validation, alpha-control, alpha-desktop, alpha-performance, alpha-drop-review]
   workflow_dispatch:
 
 permissions:
@@ -32,6 +32,9 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Run frontend feature tests
         run: node --test scripts/test-features.mjs
+      - name: Run Nectar Drop frontend tests
+        if: github.ref_name == 'alpha-drop-review'
+        run: node --test src/nectar-drop/__tests__/nectarDrop.test.mjs
       - name: Validate benchmark script syntax
         shell: pwsh
         run: |
