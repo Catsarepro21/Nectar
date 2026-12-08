@@ -1,7 +1,19 @@
 /**
- * TypeScript contracts for Nectar Drop (LocalSend v2.2 compatible)
- * and reusable Dynamic Island transfer progress components.
+ * TypeScript contracts for multi-provider Nectar Drop:
+ * - Primary: External NekoDrop (native Apple AirDrop + Android Quick Share / MTA / Xiaomi / Huawei)
+ * - Optional Fallback: LocalSend v2.2 HTTPS
+ * Shared seamlessly by the Liquid Glass DeviceRadar and reusable Dynamic Island components.
  */
+
+export type DropProviderKind = "neko_drop" | "local_send";
+
+export type ShareProtocol =
+  | "air_drop"
+  | "quick_share"
+  | "android_mta"
+  | "xiaomi_share"
+  | "huawei_share"
+  | "local_send";
 
 export type DeviceType = "mobile" | "desktop" | "web" | "headless" | "server";
 
@@ -20,6 +32,17 @@ export type TransferStatus =
   | "rejected"
   | "failed";
 
+export interface NekoDropBridgeStatus {
+  enabled: boolean;
+  connected: boolean;
+  serviceState: string;
+  networkMode?: string | null;
+  detectedCard?: string | null;
+  transferIpcSupported: boolean;
+  supportedProtocols: ShareProtocol[];
+  lastError?: string | null;
+}
+
 export interface DiscoveredPeer {
   fingerprint: string;
   alias: string;
@@ -32,6 +55,8 @@ export interface DiscoveredPeer {
   download: boolean;
   trusted: boolean;
   lastSeenMs: number;
+  provider?: DropProviderKind;
+  shareProtocol?: ShareProtocol;
 }
 
 export interface FileMetadata {
@@ -69,6 +94,8 @@ export interface TransferSnapshot {
   etaSeconds?: number | null;
   startedAtMs: number;
   error?: string | null;
+  provider?: DropProviderKind;
+  shareProtocol?: ShareProtocol;
 }
 
 export interface IncomingTransferPrompt {
@@ -83,6 +110,8 @@ export interface IncomingTransferPrompt {
   totalBytes: number;
   files: FileMetadata[];
   receivedAtMs: number;
+  provider?: DropProviderKind;
+  shareProtocol?: ShareProtocol;
 }
 
 export interface TrustedDevice {
@@ -95,6 +124,9 @@ export interface TrustedDevice {
 
 export interface NectarDropStatus {
   enabled: boolean;
+  activeProvider?: DropProviderKind | null;
+  nekodrop: NekoDropBridgeStatus;
+  localsendEnabled: boolean;
   discovering: boolean;
   alias: string;
   fingerprint: string;

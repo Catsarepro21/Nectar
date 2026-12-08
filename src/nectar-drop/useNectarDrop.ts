@@ -3,10 +3,14 @@ import {
   DEFAULT_DISABLED_STATUS,
   cancelTransfer,
   disableDropService,
-  enableDropService,
+  disableLocalSendFallback,
+  disableNekoDrop,
+  enableLocalSendFallback,
+  enableNekoDrop,
   fetchDropPeers,
   fetchDropStatus,
   listTrustedDevices,
+  probeNekoDrop,
   respondIncomingTransfer,
   sendFilesToPeer,
   startDropDiscovery,
@@ -37,6 +41,7 @@ export function useNectarDrop(options: UseNectarDropOptions = {}) {
   const { stopDiscoveryOnUnmount = true } = options;
 
   const [status, setStatus] = useState<NectarDropStatus>(DEFAULT_DISABLED_STATUS);
+  const [nekoDropAvailable, setNekoDropAvailable] = useState<boolean>(false);
   const [peers, setPeers] = useState<DiscoveredPeer[]>([]);
   const [trustedDevices, setTrustedDevices] = useState<TrustedDevice[]>([]);
   const [stagedFiles, setStagedFiles] = useState<StagedFile[]>([]);
@@ -50,12 +55,13 @@ export function useNectarDrop(options: UseNectarDropOptions = {}) {
 
   useEffect(() => {
     let active = true;
-    Promise.all([fetchDropStatus(), fetchDropPeers(), listTrustedDevices()])
-      .then(([s, p, t]) => {
+    Promise.all([fetchDropStatus(), fetchDropPeers(), listTrustedDevices(), probeNekoDrop()])
+      .then(([s, p, t, nkAvail]) => {
         if (!active) return;
         setStatus(s);
         setPeers(p);
         setTrustedDevices(t);
+        setNekoDropAvailable(nkAvail);
       })
       .catch(() => {});
 
@@ -80,15 +86,59 @@ export function useNectarDrop(options: UseNectarDropOptions = {}) {
     };
   }, [stopDiscoveryOnUnmount]);
 
+  const toggleNekoDrop = useCallback(async (nextEnabled: boolean) => {
+    setBusy(true);
+    setErrorMessage(null);
+    try {
+      const next = nextEnabled ? await enableNekoDrop() : await disableNekoDrop();
+      setStatus(next);
+      if (nextEnabled) {
+        const disc = await startDropDiscovery();
+        setStatus(disc);
+      }
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  const toggleLocalSendFallback = useCallback(async (nextEnabled: boolean) => {
+    setBusy(true);
+    setErrorMessage(null);
+    try {
+      const next = nextEnabled
+        ? await enableLocalSendFallback()
+        : await disableLocalSendFallback();
+      setStatus(next);
+      if (nextEnabled) {
+        const disc = await startDropDiscovery();
+        setStatus(disc);
+      }
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
   const toggleEnabled = useCallback(async (nextEnabled: boolean) => {
     setBusy(true);
     setErrorMessage(null);
     try {
       if (nextEnabled) {
-        const next = await enableDropService();
-        setStatus(next);
-        const disc = await startDropDiscovery();
-        setStatus(disc);
+        const avail = await probeNekoDrop();
+        setNekoDropAvailable(avail);
+        if (avail) {
+          const next = await enableNekoDrop();
+          setStatus(next);
+          const disc = await startDropDiscovery();
+          setStatus(disc);
+        } else {
+          setErrorMessage(
+            "NekoDrop service is not running. Start NekoDrop for native AirDrop & Android sharing, or explicitly enable LocalSend fallback below."
+          );
+        }
       } else {
         const next = await disableDropService();
         setStatus(next);
@@ -184,7 +234,7 @@ export function useNectarDrop(options: UseNectarDropOptions = {}) {
           accepted: opts.accepted,
           acceptedFileIds: opts.acceptedFileIds,
           trustDevice: opts.trustDevice,
-          autoAcceptFuture: opts.autoAcceptFuture,
+          autoAcceptFuture: false,
         });
         if (opts.trustDevice) {
           const updated = await listTrustedDevices();
@@ -206,13 +256,13 @@ export function useNectarDrop(options: UseNectarDropOptions = {}) {
   }, []);
 
   const setDeviceTrust = useCallback(
-    async (peer: { fingerprint: string; alias: string; deviceModel?: string | null }, autoAccept: boolean) => {
+    async (peer: { fingerprint: string; alias: string; deviceModel?: string | null }, _autoAccept: boolean) => {
       try {
         const updated = await trustDevice({
           fingerprint: peer.fingerprint,
           alias: peer.alias,
           deviceModel: peer.deviceModel,
-          autoAccept,
+          autoAccept: false,
         });
         setTrustedDevices(updated);
       } catch (err) {
@@ -261,6 +311,7 @@ export function useNectarDrop(options: UseNectarDropOptions = {}) {
 
   return {
     status,
+    nekoDropAvailable,
     peers,
     trustedDevices,
     stagedFiles,
@@ -271,6 +322,8 @@ export function useNectarDrop(options: UseNectarDropOptions = {}) {
     errorMessage,
     busy,
     toggleEnabled,
+    toggleNekoDrop,
+    toggleLocalSendFallback,
     toggleDiscovery,
     stageFiles,
     removeStagedFile,

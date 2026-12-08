@@ -17,6 +17,24 @@ export const DROP_EVENTS = {
 
 export const DEFAULT_DISABLED_STATUS: NectarDropStatus = {
   enabled: false,
+  activeProvider: null,
+  nekodrop: {
+    enabled: false,
+    connected: false,
+    serviceState: "disconnected",
+    networkMode: null,
+    detectedCard: null,
+    transferIpcSupported: false,
+    supportedProtocols: [
+      "air_drop",
+      "quick_share",
+      "android_mta",
+      "xiaomi_share",
+      "huawei_share",
+    ],
+    lastError: null,
+  },
+  localsendEnabled: false,
   discovering: false,
   alias: "Nectar PC",
   fingerprint: "",
@@ -35,6 +53,27 @@ export function isTauriRuntime(): boolean {
 export async function fetchDropStatus(): Promise<NectarDropStatus> {
   if (!isTauriRuntime()) return DEFAULT_DISABLED_STATUS;
   return invoke<NectarDropStatus>("nectar_drop_status");
+}
+
+export async function probeNekoDrop(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  return invoke<boolean>("nectar_drop_probe_nekodrop");
+}
+
+export async function enableNekoDrop(): Promise<NectarDropStatus> {
+  return invoke<NectarDropStatus>("nectar_drop_enable_nekodrop");
+}
+
+export async function disableNekoDrop(): Promise<NectarDropStatus> {
+  return invoke<NectarDropStatus>("nectar_drop_disable_nekodrop");
+}
+
+export async function enableLocalSendFallback(): Promise<NectarDropStatus> {
+  return invoke<NectarDropStatus>("nectar_drop_enable_localsend");
+}
+
+export async function disableLocalSendFallback(): Promise<NectarDropStatus> {
+  return invoke<NectarDropStatus>("nectar_drop_disable_localsend");
 }
 
 export async function enableDropService(): Promise<NectarDropStatus> {

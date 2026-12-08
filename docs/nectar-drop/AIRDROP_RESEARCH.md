@@ -1,57 +1,39 @@
 # Nectar Drop — Apple AirDrop Interoperability Research
 
-This document separates **supported functionality implemented in Nectar Drop today** from **experimental and research-only Apple AirDrop interoperability concepts** for Windows 11.
+This document separates **supported functionality implemented in Nectar Drop** from **external service dependencies and experimental concepts** for Windows 11.
 
 ---
 
-## 1. Supported Functionality (Production Scope)
+## 1. Current Architecture (Primary + Fallback)
 
-| Capability | Protocol | Platforms Supported | Status |
+| Capability | Provider / Protocol | Platforms Supported | Status |
 |---|---|---|---|
-| Nearby LAN device discovery | LocalSend v2.2 Multicast UDP (`224.0.0.167:53317`) + HTTP `/api/localsend/v2/register` | Windows 11, iPhone/iPad (LocalSend iOS), Android (LocalSend), macOS (LocalSend), Linux | **Supported** |
-| Direct LAN file transfer (Upload API) | LocalSend v2.2 `POST /prepare-upload`, `POST /upload`, `POST /cancel` | Windows ↔ iPhone, Android, macOS, Linux | **Supported** |
-| Streaming SHA-256 verification | LocalSend v2.2 `sha256` field (`422` on mismatch) | All LocalSend v2.2 peers | **Supported** |
-| Trusted devices & PIN protection | Fingerprint allowlist + `?pin=...` query parameter | All LocalSend v2.2 peers | **Supported** |
-| LocalSend HTTPS transport (self-signed TLS cert SHA-256 fingerprint) | TLS 1.3 + SHA-256 cert fingerprint | Official LocalSend default mode | **Planned via optional TLS crates** (see `DEPENDENCIES.md`); HTTP mode works out-of-the-box when LocalSend Encryption is toggled off or peer advertises `http` |
+| **Native Apple AirDrop** | External **NekoDrop** service (`\\.\pipe\nekodrop`, UMDF `winawdl_regproxy` + `iwxradio` AWDL) | iPhone, iPad, macOS ↔ Windows 11 (supported Wi-Fi hardware such as **Intel AX210 `8086:2725`**) | **Primary Provider (Opt-In External Service)** — see `NEKODROP_INTEGRATION.md` for live `ControlPipe.cs` vs. `docs/CLIENT.md` Section 5 IPC status |
+| **Android Nearby Sharing** | External **NekoDrop** service (Google Quick Share, Android MTA v2, Xiaomi Share, Huawei Share) | Pixel, Samsung, OPPO, OnePlus, realme, Xiaomi, Huawei ↔ Windows 11 | **Supported via NekoDrop Plugins (Experimental upstream)** |
+| **Cross-Platform LAN Fallback** | Built-in **LocalSend v2.2 HTTPS** (self-signed TLS + SHA-256 cert fingerprint pinning) | Windows 11, iPhone/iPad, Android, macOS, Linux (any Wi-Fi/Ethernet adapter) | **Optional Fallback (Opt-In)** |
 
 ---
 
-## 2. Why Genuine Apple AirDrop Is Not Natively Supported on Windows 11
+## 2. How NekoDrop Solves AWDL on Windows 11 (and Its Boundaries)
 
-Genuine Apple AirDrop is a proprietary multi-layer stack tightly coupled to Apple Wi-Fi firmware and Apple's PKI:
+Genuine Apple AirDrop relies on three proprietary layers:
+1. **BLE Proximity Wake** (Apple Continuity manufacturer frame `0x004C`).
+2. **Apple Wireless Direct Link (AWDL)** — synchronized multi-channel peer-to-peer Wi-Fi action frames (channels 6, 44, 149) not exposed by standard Windows NDIS/WDI Wi-Fi APIs.
+3. **mDNS (`_airdrop._tcp.local`) + HTTPS `/Discover`, `/Ask`, `/Upload` (`cpio.gz`)**.
 
-1. **Bluetooth Low Energy (BLE) Proximity Wake Trigger**
-   - iOS and macOS keep their AirDrop Wi-Fi listener dormant to save battery.
-   - An AirDrop sender first broadcasts a proprietary Apple Continuity BLE advertisement containing truncated SHA-256 hashes of the sender's Apple ID email/phone numbers.
-   - Only after receiving a matching BLE trigger (or when the user manually selects *"Everyone for 10 Minutes"*) does the Apple device spin up its AWDL interface and AirDrop HTTPS server.
-   - On Windows 11, WinRT `BluetoothLEAdvertisementPublisher` can emit custom manufacturer-specific frames (`0x004C`), but Windows restricts certain BLE advertising flags and MAC rotation behavior compared to Apple's Continuity daemon.
+### Why NekoDrop Works Without Replacing Kernel Drivers
+- Rather than requiring a Linux VM or an unsigned kernel-mode NDIS driver (which would require disabling Secure Boot), **NekoDrop** (`https://github.com/zheznanohana/nekodrop`) uses a **UMDF register-proxy driver (`winawdl_regproxy`)** paired with a user-mode radio backend (`iwxradio`) to drive supported Intel Wi-Fi cards (including **Intel AX210 `8086:2725`, Platinum tier**).
+- On Intel AX210, NekoDrop supports **Concurrent Wi-Fi + AirDrop** as well as **On-Demand mode** and hands the adapter cleanly back to Windows when idle.
 
-2. **Apple Wireless Direct Link (AWDL) — The Primary Blocker on Windows**
-   - AirDrop does **not** run over the home/office Wi-Fi router's infrastructure LAN. It establishes a peer-to-peer Wi-Fi mesh directly between devices over **AWDL**, a proprietary IEEE 802.11 vendor-specific action-frame protocol with synchronized channel hopping (typically channels 6, 44, and 149).
-   - On **Linux**, the academic project **OWL** (Open Wireless Link, TU Darmstadt SEEMOO Lab) re-implements AWDL in user space using raw 802.11 frame injection on a narrow subset of Wi-Fi chipsets (e.g., Atheros ath9k / Broadcom) placed into monitor mode.
-   - On **Windows 11**, standard NDIS / WDI Wi-Fi drivers (Intel AX200/AX210/BE200, Realtek, MediaTek, Qualcomm) **do not expose raw 802.11 vendor action-frame injection or synchronized AWDL channel-hopping APIs** to user-mode applications. Achieving true AWDL on Windows would require a signed kernel-mode NDIS/WDI driver or a dedicated external Linux/USB Wi-Fi dongle — violating Nectar's lightweight, user-mode, zero-driver safety goals.
-
-3. **mDNS Discovery & HTTPS Mutual Authentication**
-   - Once AWDL forms an IPv6 link-local interface (`awdl0`), devices discover `_airdrop._tcp.local` via Bonjour/mDNS and perform HTTPS requests (`/Discover`, `/Ask`, `/Upload` using `cpio.gz` archives).
-   - For *"Contacts Only"* mode, Apple validates Apple-signed X.509 identity records tied to iCloud accounts. Third-party implementations such as **OpenDrop** (`seemoo-lab/opendrop`) cannot obtain Apple-signed certificates and therefore only work in *"Everyone"* mode without genuine Apple root-CA peer verification.
+### Why NekoDrop Remains a Separate External Application
+- **License Compatibility**: NekoDrop is **GPL-2.0-only**, while Nectar is **GPL-3.0-only**. Nectar never copies NekoDrop source code; it speaks strictly over the local Windows named pipe `\\.\pipe\nekodrop`.
+- **System Safety**: Nectar never installs drivers, elevates privileges, or modifies Windows networking. Users who want native AirDrop install NekoDrop separately from its sole official release page (`https://github.com/zheznanohana/nekodrop/releases` — avoid fake domain `neko-drop.com`).
 
 ---
 
-## 3. Experimental & Future Concepts (Not Enabled in Nectar Drop)
+## 3. Remaining Limitations & Experimental Directions
 
-The following concepts are documented strictly as **experimental research directions** and are **not** implemented or enabled in `gemini-drop`:
-
-| Concept | Mechanism | Pros | Cons / Blockers | Classification |
-|---|---|---|---|---|
-| **Apple Shortcuts Zero-App iOS Bridge** | Pair Windows PC via QR code + bearer token; user installs a lightweight iOS Shortcut that `POST`s files over local Wi-Fi to Nectar Drop's HTTP endpoint from the native iOS Share Sheet. | Zero third-party App Store app required on iPhone; works over standard Windows Wi-Fi; streaming friendly. | One-way (iPhone → Windows) unless paired with reverse download URL; iOS Shortcuts rejects self-signed HTTPS certs unless trusted or using LAN HTTP with bearer token. | **Experimental (Promising Next Step)** |
-| **LocalSend Reverse Download (Browser Share)** | Nectar Drop hosts a temporary local HTTP URL (`http://<pc-ip>:53317`) per LocalSend v2.2 Section 5 (`/prepare-download`, `/download`) with QR code. | Lets an iPhone or Mac download files from Windows via Safari with zero apps installed. | One-way (Windows → peer); requires both devices on same LAN. | **Experimental (Spec-Aligned)** |
-| **Wi-Fi Aware (NAN) Interoperability** | Apple introduced Wi-Fi Aware (IEEE 802.11 NAN) compliance hooks in iOS 26 / EU DMA frameworks; Windows 11 supports Wi-Fi Direct / NAN on select adapters. | Potential future standards-based peer-to-peer link layer without AWDL. | Apple's AirDrop protocol above NAN remains undocumented/region-restricted; Windows WinRT Wi-Fi Aware support varies by OEM driver. | **Research Only** |
-| **OpenDrop + OWL Bridge** | Run OWL + OpenDrop in a Linux VM / WSL2 with USB Wi-Fi passthrough (monitor-mode chipset). | Closest to true AirDrop *"Everyone"* mode. | Requires external compatible USB Wi-Fi hardware, root/monitor mode, breaks normal Wi-Fi connectivity, and fails Contacts-Only authentication. | **Out of Scope for Nectar** |
-
----
-
-## 4. Recommendation for Nectar
-
-1. **Primary Transport**: Standardize on **LocalSend Protocol v2.2** for reliable, cross-platform, zero-driver transfers between Windows 11, iPhone, Android, and macOS.
-2. **Next Milestone**: Add optional TLS crates (`rcgen` + `rustls`) so Nectar Drop seamlessly interoperates with LocalSend's default HTTPS mode out of the box without users toggling Encryption off.
-3. **Optional Zero-App iPhone Enhancement**: Explore the **LocalSend v2.2 Reverse Download QR** and **iOS Shortcuts Share Sheet bridge** in a future opt-in milestone, keeping genuine AWDL AirDrop clearly labeled as unsupported on native Windows Wi-Fi drivers.
+- **Apple Contacts-Only Mode**: Without Apple-signed iCloud X.509 certificates, third-party Windows AirDrop requires Apple devices to enable *"Everyone for 10 Minutes"*.
+- **Upstream Pipe Exposure**: Live `NekoDropService` (`app/service/ControlPipe.cs`) currently exposes radio/supervisor commands only; `docs/CLIENT.md` Section 5 transfer/device events are supported in Nectar's client (`nekodrop.rs`) ready for compatible NekoDrop builds.
+- **Non-Supported Wi-Fi Hardware**: Users on unsupported adapters (Realtek, MediaTek, Qualcomm, or non-supported Intel CNVi cards) can enable Nectar Drop's built-in **LocalSend v2.2 HTTPS fallback**, which works over any standard LAN interface with zero driver requirements.
+- **Future Research**: Wi-Fi Aware (IEEE 802.11 NAN) interoperability and LocalSend v2.2 Reverse Download QR sharing remain future optional enhancements.

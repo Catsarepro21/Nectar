@@ -10,6 +10,7 @@ import {
 import type {
   DevicePlatform,
   DiscoveredPeer,
+  ShareProtocol,
   StagedFile,
   TransferSnapshot,
 } from "../types";
@@ -27,18 +28,18 @@ function PlatformIcon({ platform }: { platform: DevicePlatform }) {
   }
 }
 
-function platformLabel(platform: DevicePlatform): string {
-  switch (platform) {
-    case "iphone":
-      return "iPhone / iPad";
-    case "macos":
-      return "macOS";
-    case "android":
-      return "Android";
-    case "windows":
-      return "Windows";
-    case "linux":
-      return "Linux";
+function protocolBadgeLabel(protocol?: ShareProtocol): string {
+  switch (protocol) {
+    case "air_drop":
+      return "AirDrop";
+    case "quick_share":
+      return "Quick Share";
+    case "android_mta":
+      return "Android MTA";
+    case "xiaomi_share":
+      return "Xiaomi Share";
+    case "huawei_share":
+      return "Huawei Share";
     default:
       return "LocalSend";
   }
@@ -48,6 +49,7 @@ export interface DeviceRadarProps {
   enabled: boolean;
   discovering: boolean;
   selfAlias: string;
+  activeProtocolSummary?: string;
   peers: DiscoveredPeer[];
   activeTransfer: TransferSnapshot | null;
   stagedFileCount: number;
@@ -56,10 +58,15 @@ export interface DeviceRadarProps {
   onToggleTrust: (peer: DiscoveredPeer) => void;
 }
 
+/**
+ * AirDrop-inspired Liquid Glass device discovery radar.
+ * Reused seamlessly across NekoDrop (AirDrop + Android) and LocalSend fallback peers.
+ */
 export function DeviceRadar({
   enabled,
   discovering,
   selfAlias,
+  activeProtocolSummary,
   peers,
   activeTransfer,
   stagedFileCount,
@@ -107,12 +114,12 @@ export function DeviceRadar({
           {!enabled
             ? "Sharing Off"
             : discovering
-              ? "Discoverable via LocalSend v2.2"
+              ? activeProtocolSummary ?? "Discoverable nearby"
               : "Discovery Paused"}
         </span>
       </div>
 
-      <div className="nd-peers-grid" role="list" aria-label="Nearby LocalSend devices">
+      <div className="nd-peers-grid" role="list" aria-label="Nearby devices">
         <AnimatePresence mode="popLayout">
           {peers.map((peer) => {
             const platform = inferDevicePlatform(peer.deviceModel, peer.deviceType, peer.alias);
@@ -127,7 +134,7 @@ export function DeviceRadar({
 
             return (
               <motion.div
-                key={peer.fingerprint}
+                key={`${peer.provider ?? "local_send"}-${peer.fingerprint}`}
                 role="listitem"
                 layout
                 initial={{ opacity: 0, scale: 0.84, y: 8 }}
@@ -166,7 +173,7 @@ export function DeviceRadar({
                     />
                   )}
                   {peer.trusted && (
-                    <span className="nd-peer-trust-badge" title="Trusted device">
+                    <span className="nd-peer-trust-badge" title="Known device">
                       <ShieldCheck size={12} />
                     </span>
                   )}
@@ -174,7 +181,7 @@ export function DeviceRadar({
 
                 <div className="nd-peer-name">{peer.alias}</div>
                 <div className="nd-peer-meta">
-                  <span>{peer.deviceModel || platformLabel(platform)}</span>
+                  <span>{protocolBadgeLabel(peer.shareProtocol)}</span>
                   <span className="nd-dot">•</span>
                   <span className="nd-peer-fp">{shortFingerprint(peer.fingerprint)}</span>
                 </div>
@@ -189,7 +196,7 @@ export function DeviceRadar({
                     onToggleTrust(peer);
                   }}
                 >
-                  {peer.trusted ? "Trusted" : "Trust"}
+                  {peer.trusted ? "Known" : "Remember"}
                 </motion.button>
               </motion.div>
             );
@@ -200,8 +207,8 @@ export function DeviceRadar({
       {enabled && peers.length === 0 && (
         <div className="nd-radar-empty">
           {discovering
-            ? "Looking for Windows, iPhone, Android, and macOS devices running LocalSend on this network…"
-            : "Start discovery to find nearby LocalSend devices."}
+            ? "Looking for nearby Apple AirDrop, Android, and LocalSend devices…"
+            : "Start discovery to find nearby devices."}
         </div>
       )}
     </div>
