@@ -403,3 +403,19 @@
 }
 :root.style-liquid .nectar-tabbed .cc-pill-tile:hover { background: var(--nectar-group-bg,rgba(255,255,255,.10)); }
 :root.style-liquid.light-mode .nectar-tabbed .cc-pill-tile { background: rgba(255,255,255,.48); border-color: rgba(0,0,0,.08); }
+
+/* The wallpaper cache is not a live window blur. Use a contrast floor when an
+   application is behind the glass; keep the existing static reflective edge. */
+:root:is(.style-liquid,.style-frosted):not(.light-mode) .nectar:is(.expanded,.nectar-contained-panel) > .surface-fill {
+    background-color: color-mix(in srgb, var(--notch-bg,rgba(15,18,24,.9)) 28%, rgb(17,20,28) 72%);
+}
+:root:is(.style-liquid,.style-frosted).light-mode .nectar:is(.expanded,.nectar-contained-panel) > .surface-fill {
+    background-color: color-mix(in srgb, var(--notch-bg,rgba(239,242,249,.9)) 28%, rgb(238,241,247) 72%);
+}
+:root.has-backdrop:is(.style-liquid,.style-frosted):not(.light-mode) .nectar:is(.expanded,.nectar-contained-panel) {
+    --glass-tint: color-mix(in srgb, rgb(15,18,25) 78%, var(--notch-bg,rgba(15,18,25,.85)) 22%);
+}
+:root.has-backdrop:is(.style-liquid,.style-frosted).light-mode .nectar:is(.expanded,.nectar-contained-panel) {
+    --glass-tint: color-mix(in srgb, rgb(238,241,247) 78%, var(--notch-bg,rgba(238,241,247,.85)) 22%);
+}
+:root.style-liquid .nectar:is(.expanded,.nectar-contained-panel) { --surface-outline: rgba(200,215,235,.24); }

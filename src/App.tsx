@@ -980,6 +980,7 @@ function App() {
 
     const unlistenWinSearch = listen("win-key-search-toggle", () => {
       setHotkeyHidden(false);
+      setIsHovered(true);
       setNectarMode((cur) => {
         const next = cur === "search" ? "status" : "search";
         if (next === "search") {
@@ -991,11 +992,13 @@ function App() {
 
     const unlistenOpenNotifs = listen("open-notification-center", () => {
       setHotkeyHidden(false);
+      setIsHovered(true);
       setNectarMode((cur) => (cur === "notifications" ? "status" : "notifications"));
     });
 
     const unlistenOpenHardware = listen("open-hardware-monitor", () => {
       setHotkeyHidden(false);
+      setIsHovered(true);
       setNectarMode((cur) => (cur === "hardware" ? "status" : "hardware"));
     });
 
@@ -2298,8 +2301,8 @@ function App() {
     }
     if (nectarMode === 'shelf') return shelf.items.length === 0 ? 96 : 176;
     if (nectarMode === 'clipboard') return clipboard.items.length === 0 ? 112 : 204;
-    if (nectarMode === 'search') return 112;
-    if (nectarMode === 'notifications') return 256;
+    if (nectarMode === 'search') return 340;
+    if (nectarMode === 'notifications') return 340;
     if (nectarMode === 'hardware') return 340;
     if (nectarMode === 'drop') return 340;
     if (nectarMode === 'integrations') {
@@ -2388,7 +2391,7 @@ function App() {
       <div style={{ zoom: scale, width: '100%', display: notchEnabled ? 'flex' : 'none', justifyContent: 'center' }}>
         <motion.div
           ref={nectarRef}
-          className={`nectar ${isHovered ? 'expanded' : ''} ${isImpacted ? 'is-impacted' : ''} ${isPanelOpen ? 'panel-open' : ''} ${tabsVisible ? 'nectar-tabbed' : ''}`}
+          className={`nectar ${isHovered ? 'expanded' : ''} ${isImpacted ? 'is-impacted' : ''} ${isPanelOpen ? 'panel-open' : ''} ${tabsVisible ? 'nectar-tabbed' : ''} ${nectarMode !== 'status' && nectarMode !== 'music' ? 'nectar-contained-panel' : ''}`}
           onMouseEnter={() => setIsNotchHovered(true)}
         onMouseLeave={() => setIsNotchHovered(false)}
         onWheel={handleWheel}
@@ -2396,7 +2399,7 @@ function App() {
         animate={{
           y: !isReady ? 250 : (isHidden ? -100 : 0),
           width: !isReady ? 34 : (isExpanded && !isHidden ? (tabsVisible ? Math.min(Math.max(getDynamicWidth(), 570), Math.max(300, window.innerWidth / scale - 32)) : getDynamicWidth()) : (isImpacted ? 39.1 : 30.6)),
-          height: !isReady ? 34 : getDynamicHeight() + (tabsVisible ? tabHeaderHeight + (nectarMode === 'status' ? 40 : 0) : 0),
+          height: !isReady ? 34 : Math.min(getDynamicHeight() + (tabsVisible ? tabHeaderHeight + (nectarMode === 'status' ? 40 : 0) : 0), Math.max(44, window.innerHeight / Math.max(scale, 0.1) - 4)),
           opacity: isReady ? 1 : 0,
           scaleX: 1,
           scaleY: 1,
@@ -2414,6 +2417,7 @@ function App() {
           if (nectarMode !== 'shelf') {
             const remembered = settingsRememberMode ? rememberedModeRef.current : null;
             if (agentNeedsYou) setNectarMode('agent');
+            else if (nectarMode !== 'status' && nectarMode !== 'music') { /* Preserve a panel opened by a shortcut. */ }
             else if (remembered && availableNotchModes().includes(remembered)) setNectarMode(remembered);
             else setNectarMode(mediaInfo.has_media && isPlaying ? 'music' : 'status');
           }
@@ -2452,6 +2456,7 @@ function App() {
           {isExpanded && (
             <motion.div
               key="nectar-content"
+              className="nectar-content-frame"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -2664,6 +2669,7 @@ function App() {
                 ) : (
                   <motion.div
                     key="standard-view-group"
+                    className="nectar-standard-header"
                     initial={{ opacity: 0, y: -5 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: 5, transition: { duration: 0.1 } }}
@@ -3135,6 +3141,7 @@ function App() {
                 {nectarMode === 'shelf' && (
                   <motion.div
                     key="shelf"
+                    className="nectar-panel-frame nectar-panel-shelf"
                     initial={{ opacity: 0, y: 6, scale: 0.985 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
@@ -3163,6 +3170,7 @@ function App() {
                 {nectarMode === 'clipboard' && panelClipboard && (
                   <motion.div
                     key="clipboard"
+                    className="nectar-panel-frame nectar-panel-clipboard"
                     initial={{ opacity: 0, y: 6, scale: 0.985 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
@@ -3186,6 +3194,7 @@ function App() {
                 {nectarMode === 'search' && intSearch && (
                   <motion.div
                     key="search"
+                    className="nectar-panel-frame nectar-panel-search"
                     initial={{ opacity: 0, y: 6, scale: 0.985 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
@@ -3200,6 +3209,7 @@ function App() {
                 {nectarMode === 'notifications' && (intWinNotif || intBlueBubbles) && (
                   <motion.div
                     key="notifications"
+                    className="nectar-panel-frame nectar-panel-notifications"
                     initial={{ opacity: 0, y: 6, scale: 0.985 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
@@ -3263,6 +3273,7 @@ function App() {
                 {nectarMode === 'hardware' && isHovered && intHardware && (
                   <motion.div
                     key="hardware"
+                    className="nectar-panel-frame nectar-panel-hardware"
                     initial={{ opacity: 0, y: 6, scale: 0.985 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
@@ -3282,6 +3293,7 @@ function App() {
                 {nectarMode === 'integrations' && (intBlueBubbles || intSignalRgb || intWinNotif) && (
                   <motion.div
                     key="integrations"
+                    className="nectar-panel-frame nectar-panel-integrations"
                     initial={{ opacity: 0, y: 6, scale: 0.985 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
@@ -3303,7 +3315,7 @@ function App() {
                 )}
               </AnimatePresence>
 
-              {nectarMode === 'drop' && isHovered && <CompanionPanel />}
+              {nectarMode === 'drop' && isHovered && <div className="nectar-panel-frame nectar-panel-drop"><CompanionPanel /></div>}
 
               <AnimatePresence>
                 {tourActive && (

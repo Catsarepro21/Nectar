@@ -3880,3 +3880,31 @@ img {
 .nectar-tabbed .cc-pill-icon-wrapper { background: transparent; }
 .nectar-tabbed .adaptive-island-banner { max-width: calc(100% - 16px); box-sizing: border-box; }
 @media(prefers-reduced-motion:reduce) { .nectar-tab { transition: none; } }
+
+/* Contain each expanded view inside the measured glass shell.
+   Intrinsic notification strings must never determine panel or window width. */
+.nectar { min-width: 0; max-width: calc(100vw - 4px); }
+.nectar-content-frame { min-width: 0; min-height: 0; max-width: 100%; flex: 1 1 auto; overflow: hidden; }
+.nectar-tab-content { min-width: 0; max-width: 100%; overflow: hidden; isolation: isolate; }
+.nectar-standard-header { width: 100%; min-width: 0; max-width: 100%; flex: 0 0 36px; overflow: hidden; }
+.nectar-panel-frame { position: absolute; inset: 36px 0 0; min-width: 0; min-height: 0; max-width: 100%; overflow: auto; overscroll-behavior: contain; box-sizing: border-box; }
+.nectar-panel-frame > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.nectar-panel-frame > .shelf-panel { position: relative; inset: auto; height: 100%; }
+.nectar-panel-frame > .nd-companion { height: 100%; }
+.nectar-tab-content > :is(.command-center-content-minimal,.calendar-timer-content) { min-width: 0; max-width: 100%; overflow: auto; }
+.nectar-panel-frame :is(.nc-panel,.ns-panel,.ni-panel,.clip-panel) { min-width: 0; max-width: 100%; }
+.nectar-panel-frame :is(.nc-group,.nc-groups,.nc-group-head,.nc-group-toggle,.nc-group-list,.nc-card,.nc-card-main,.nc-app-name,.nc-perm-text,.ns-results,.ns-result-row,.ns-result-text,.ns-form,.ns-input,.ns-footer) { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.nectar-panel-frame .nc-app-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nectar-panel-frame .nc-card-body { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 1.35; }
+.nectar-panel-frame .nc-card-title { text-overflow: ellipsis; }
+.nectar-panel-frame .nc-group { flex-shrink: 0; }
+.nectar-panel-frame .ns-results { max-height: 190px; min-height: 0; flex: 1 1 auto; }
+.nectar-panel-frame .ns-panel { height: 100%; overflow: hidden; }
+.nectar-panel-frame .ns-form,.nectar-panel-frame .ns-cats,.nectar-panel-frame .ns-footer { flex-shrink: 0; }
+.nectar-panel-frame .ns-footer { flex-wrap: wrap; }
+.nectar-panel-frame .ns-hint { white-space: normal; }
+.nectar-panel-frame .nc-panel { height: 100%; overflow: hidden; }
+.nectar-panel-frame .nc-groups { min-height: 0; flex: 1 1 auto; max-height: none; }
+.nectar-panel-frame .nc-perm-text { white-space: normal; }
+.nectar-panel-frame :is(.nc-groups,.ns-results),.nectar-panel-frame { scrollbar-width: thin; scrollbar-color: rgba(160,170,190,.48) transparent; }
+.nectar-tab-bar { flex-shrink: 0; }
