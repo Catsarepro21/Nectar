@@ -15,6 +15,7 @@ mod clipboard_listener;
 mod notifications;
 mod hardware_monitor;
 mod quick_actions;
+mod win_search;
 
 // Windows only
 #[cfg(windows)] mod startup;

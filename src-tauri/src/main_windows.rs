@@ -14,6 +14,7 @@ unsafe extern "system" fn ctrl_handler(ctrl_type: u32) -> BOOL {
     if ctrl_type == CTRL_C_EVENT || ctrl_type == CTRL_BREAK_EVENT || ctrl_type == CTRL_CLOSE_EVENT {
         set_taskbar_visibility(true, true);
         NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
+            win_search::stop();
 
     }
     BOOL(0)
@@ -266,7 +267,12 @@ fn main() {
             quick_actions::list_fancontrol_profiles,
             quick_actions::switch_fancontrol_profile,
             quick_actions::list_power_plans,
-            quick_actions::set_power_plan
+            quick_actions::set_power_plan,
+            win_search::set_win_key_search_enabled,
+            win_search::get_win_key_search_status,
+            win_search::search_local_files,
+            win_search::open_native_windows_search,
+            win_search::open_windows_settings_uri
         ])
         .setup(|app| {
             startup::mark("setup started");
