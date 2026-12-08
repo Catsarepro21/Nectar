@@ -271,7 +271,11 @@ fn main() {
             win_search::get_win_key_search_status,
             win_search::search_local_files,
             win_search::open_native_windows_search,
-            win_search::open_windows_settings_uri
+            win_search::open_windows_settings_uri,
+            performance_inspector::sample_nectar_performance,
+            performance_inspector::reset_performance_baseline,
+            performance_inspector::get_integration_worker_states,
+            performance_inspector::get_benchmark_commands
         ])
         .setup(|app| {
             startup::mark("setup started");

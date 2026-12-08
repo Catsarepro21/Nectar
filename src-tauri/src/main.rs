@@ -16,6 +16,7 @@ mod notifications;
 mod hardware_monitor;
 mod quick_actions;
 mod win_search;
+mod performance_inspector;
 
 // Windows only
 #[cfg(windows)] mod startup;
