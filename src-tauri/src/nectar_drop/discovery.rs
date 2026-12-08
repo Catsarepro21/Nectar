@@ -1,8 +1,15 @@
 //! On-demand LocalSend v2.2 peer discovery (Multicast UDP + HTTPS/HTTP `/register`).
+//!
+//! Reliability & resource guarantees:
+//! - Zero sockets bound until discovery is explicitly started.
+//! - Tracks live `running` state via RAII guard so idle-timeout exit automatically
+//!   clears `discovering` and allows clean restart via `start_discovery()`.
+//! - Deterministic `stop()` joins the worker thread cleanly within <= 250ms.
+//! - Bounded peer table (`MAX_PEERS = 64`) with TTL eviction and LAN-only origin validation.
 
 use crate::nectar_drop::client::send_register_request;
 use crate::nectar_drop::protocol::{
-    DeviceType, DiscoveredPeer, MulticastAnnouncement, RegisterRequest, DEFAULT_MULTICAST_ADDR,
+    DeviceType, DiscoveredPeer, DropProviderKind, ShareProtocol, MulticastAnnouncement, RegisterRequest, DEFAULT_MULTICAST_ADDR,
     DEFAULT_PORT, PROTOCOL_VERSION,
 };
 use crate::nectar_drop::security::{validate_peer_destination, TrustedDeviceStore};
@@ -84,6 +91,7 @@ impl PeerRegistry {
     }
 }
 
+/// Active on-demand multicast discovery worker with live `is_running()` tracking.
 pub struct DiscoveryWorker {
     stop_flag: Arc<AtomicBool>,
     running: Arc<AtomicBool>,
@@ -170,6 +178,7 @@ impl DiscoveryWorker {
                                     packet.port
                                 };
                                 let src_ip = src.ip().to_string();
+                                // Ignore announcements claiming non-LAN origins or privileged ports
                                 if validate_peer_destination(&src_ip, peer_port, allow_loopback)
                                     .is_err()
                                 {
@@ -191,6 +200,8 @@ impl DiscoveryWorker {
                                     download: packet.download,
                                     trusted: false,
                                     last_seen_ms: now_ms(),
+                                    provider: DropProviderKind::LocalSend,
+                                    share_protocol: ShareProtocol::LocalSend,
                                 };
 
                                 let updated_list = {
@@ -208,6 +219,7 @@ impl DiscoveryWorker {
                                     on_peers_changed(list);
                                 }
 
+                                // Spec Section 3.1: respond only when `announce` is true
                                 if packet.announce {
                                     reply_to_announcement(
                                         &socket,
@@ -241,10 +253,12 @@ impl DiscoveryWorker {
         })
     }
 
+    /// Returns `true` while the discovery loop is actively running (becomes `false` on idle timeout).
     pub fn is_running(&self) -> bool {
         self.running.load(Ordering::SeqCst)
     }
 
+    /// Stops discovery and deterministically joins the worker thread.
     pub fn stop(&mut self) {
         self.stop_flag.store(true, Ordering::SeqCst);
         if let Some(h) = self.handle.take() {
@@ -290,6 +304,7 @@ fn reply_to_announcement(
     self_info: &RegisterRequest,
     allow_loopback: bool,
 ) {
+    // Prefer pinned HTTPS/HTTP POST /api/localsend/v2/register; fallback to UDP `announce: false`
     if send_register_request(peer, self_info, allow_loopback).is_err() {
         send_multicast_packet(socket, multicast_target, self_info, false);
     }

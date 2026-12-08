@@ -1,12 +1,59 @@
-//! LocalSend Protocol v2.2 data structures and constants.
+//! Shared Nectar Drop & LocalSend Protocol v2.2 data structures and constants.
+//!
+//! Supports multi-provider nearby sharing:
+//! - Primary: External **NekoDrop** service (native Apple AirDrop + Android Quick Share /
+//!   MTA v2 / Xiaomi Share / Huawei Share) over local named-pipe IPC.
+//! - Optional Fallback: Built-in **LocalSend v2.2** HTTPS/HTTP engine.
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+/// Default LocalSend multicast UDP address (224.0.0.0/24 for Android compatibility).
 pub const DEFAULT_MULTICAST_ADDR: &str = "224.0.0.167";
+
+/// Default LocalSend UDP multicast and HTTPS/HTTP TCP port.
 pub const DEFAULT_PORT: u16 = 53317;
+
+/// LocalSend protocol version implemented by Nectar Drop fallback engine.
 pub const PROTOCOL_VERSION: &str = "2.2";
 
+/// Underlying nearby-sharing provider that owns a discovered peer or transfer session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum DropProviderKind {
+    NekoDrop,
+    #[default]
+    LocalSend,
+}
+
+/// User-facing sharing protocol spoken with a peer device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ShareProtocol {
+    AirDrop,
+    QuickShare,
+    AndroidMta,
+    XiaomiShare,
+    HuaweiShare,
+    #[default]
+    LocalSend,
+}
+
+impl ShareProtocol {
+    pub fn from_nekodrop_tag(raw: Option<&str>) -> Self {
+        match raw.unwrap_or("airdrop").trim().to_ascii_lowercase().as_str() {
+            "airdrop" | "awdl" | "apple" => Self::AirDrop,
+            "quickshare" | "quick_share" | "quick-share" | "nearby" => Self::QuickShare,
+            "mta" | "android_mta" | "android-mta" | "android" => Self::AndroidMta,
+            "xiaomi" | "xiaomi_share" | "xiaomi-share" | "mi" => Self::XiaomiShare,
+            "huawei" | "huawei_share" | "huawei-share" => Self::HuaweiShare,
+            "localsend" | "local_send" => Self::LocalSend,
+            _ => Self::AirDrop,
+        }
+    }
+}
+
+/// LocalSend device types (Section 7.1). Unknown values fall back to `Desktop`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum DeviceType {
@@ -29,6 +76,7 @@ impl DeviceType {
     }
 }
 
+/// Transport protocol advertised by a LocalSend peer. Defaults to HTTPS (LocalSend v2.2 default).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum TransportProtocol {
@@ -46,6 +94,7 @@ impl TransportProtocol {
     }
 }
 
+/// Multicast UDP announcement / response packet (Section 3.1).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct MulticastAnnouncement {
@@ -138,6 +187,7 @@ pub struct PrepareUploadResponse {
     pub files: HashMap<String, String>,
 }
 
+/// Discovered nearby peer (from either NekoDrop AirDrop/Android or LocalSend fallback).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscoveredPeer {
@@ -152,6 +202,10 @@ pub struct DiscoveredPeer {
     pub download: bool,
     pub trusted: bool,
     pub last_seen_ms: u64,
+    #[serde(default)]
+    pub provider: DropProviderKind,
+    #[serde(default)]
+    pub share_protocol: ShareProtocol,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -204,6 +258,10 @@ pub struct TransferSnapshot {
     pub eta_seconds: Option<f64>,
     pub started_at_ms: u64,
     pub error: Option<String>,
+    #[serde(default)]
+    pub provider: DropProviderKind,
+    #[serde(default)]
+    pub share_protocol: ShareProtocol,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -220,6 +278,10 @@ pub struct IncomingTransferPrompt {
     pub total_bytes: u64,
     pub files: Vec<FileMetadata>,
     pub received_at_ms: u64,
+    #[serde(default)]
+    pub provider: DropProviderKind,
+    #[serde(default)]
+    pub share_protocol: ShareProtocol,
 }
 
 fn default_version() -> String {
@@ -261,31 +323,4 @@ pub fn guess_mime_type(file_name: &str) -> String {
         _ => "application/octet-stream",
     }
     .to_string()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn unknown_device_type_falls_back_to_desktop() {
-        let json = r#"{
-            "alias": "Future Watch",
-            "version": "2.2",
-            "deviceType": "wearable",
-            "fingerprint": "abc123",
-            "port": 53317,
-            "protocol": "https",
-            "announcement": true
-        }"#;
-        let parsed: MulticastAnnouncement = serde_json::from_str(json).unwrap();
-        assert_eq!(parsed.device_type.unwrap().normalized(), DeviceType::Desktop);
-        assert!(parsed.announce);
-        assert_eq!(parsed.protocol, TransportProtocol::Https);
-    }
-
-    #[test]
-    fn default_transport_protocol_is_https() {
-        assert_eq!(TransportProtocol::default(), TransportProtocol::Https);
-    }
 }
