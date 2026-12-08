@@ -666,6 +666,22 @@ pub fn signalrgb_open_url(app: tauri::AppHandle, url: String) -> Result<(), Stri
 
 // ── Gmail OAuth2 PKCE + Read-Only Metadata Sync ──
 
+// Serialize OAuth/token operations so an in-flight poll cannot restore tokens
+// after a disconnect. Blocking network work runs on Tauri's worker pool.
+static GMAIL_OPERATION_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+async fn gmail_worker<T: Send + 'static>(
+    task: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = GMAIL_OPERATION_LOCK.lock().map_err(|_| "Gmail worker unavailable".to_string())?;
+        task()
+    })
+    .await
+    .map_err(|_| "Gmail worker failed".to_string())?
+}
+
+
 #[derive(Debug, Serialize, Clone)]
 pub struct GmailStatus {
     pub connected: bool,
@@ -803,7 +819,15 @@ fn gmail_refresh_access_token() -> Result<String, String> {
 }
 
 #[tauri::command]
-pub fn gmail_connect(
+pub async fn gmail_connect(
+    app: tauri::AppHandle,
+    client_id: String,
+    client_secret: Option<String>,
+) -> Result<GmailStatus, String> {
+    gmail_worker(move || gmail_connect_blocking(app, client_id, client_secret)).await
+}
+
+fn gmail_connect_blocking(
     app: tauri::AppHandle,
     client_id: String,
     client_secret: Option<String>,
@@ -952,7 +976,11 @@ pub fn gmail_connect(
 }
 
 #[tauri::command]
-pub fn gmail_status() -> GmailStatus {
+pub async fn gmail_status() -> Result<GmailStatus, String> {
+    gmail_worker(|| Ok(gmail_status_blocking())).await
+}
+
+fn gmail_status_blocking() -> GmailStatus {
     let has_refresh = gmail_get_secret("refresh-token").is_some();
     let email = gmail_get_secret("email");
     if !has_refresh {
@@ -977,15 +1005,27 @@ pub fn gmail_status() -> GmailStatus {
 }
 
 #[tauri::command]
-pub fn gmail_disconnect() -> Result<(), String> {
-    for k in ["refresh-token", "access-token", "email", "client-id", "client-secret"] {
-        gmail_delete_secret(k);
-    }
-    Ok(())
+pub async fn gmail_disconnect() -> Result<(), String> {
+    gmail_worker(|| {
+        for k in ["refresh-token", "access-token", "email", "client-id", "client-secret"] {
+            match keyring_entry("gmail", k)?.delete_credential() {
+                Ok(()) | Err(keyring::Error::NoEntry) => {}
+                Err(_) => return Err("Could not remove Gmail credentials".into()),
+            }
+        }
+        Ok(())
+    }).await
 }
 
 #[tauri::command]
-pub fn gmail_recent_messages(limit: Option<u32>) -> Result<Vec<GmailMessageSummary>, String> {
+pub async fn gmail_recent_messages(limit: Option<u32>) -> Result<Vec<GmailMessageSummary>, String> {
+    gmail_worker(move || gmail_recent_messages_blocking(limit)).await
+}
+
+fn gmail_recent_messages_blocking(limit: Option<u32>) -> Result<Vec<GmailMessageSummary>, String> {
+    if gmail_get_secret("refresh-token").is_none() {
+        return Err("Gmail is not connected".into());
+    }
     let access = match gmail_get_secret("access-token") {
         Some(t) => t,
         None => gmail_refresh_access_token()?,
@@ -1091,6 +1131,19 @@ pub fn gmail_recent_messages(limit: Option<u32>) -> Result<Vec<GmailMessageSumma
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_oauth_query_values() {
+        assert_eq!(parse_query_param("state=abc&code=a%2Bb%3D", "code").as_deref(), Some("a+b="));
+        assert_eq!(parse_query_param("error=access_denied", "state"), None);
+        assert_eq!(parse_query_param("state=hello+world", "state").as_deref(), Some("hello world"));
+    }
+
+    #[test]
+    fn rejects_unrecognized_gmail_credential_keys() {
+        assert!(keyring_entry("gmail", "arbitrary-key").is_err());
+        assert!(keyring_entry("unknown-service", "access-token").is_err());
+    }
 
     #[test]
     fn parses_incoming_socketio_new_message() {
