@@ -377,7 +377,7 @@ fn main() {
             start_window_style_guard(app.handle().clone());
             setup_audio_visualization(app.handle().clone());
             setup_settings_watcher(app.handle().clone());
-            memory_saver::start_reclaim_worker(app.handle().clone());
+            // Verification builds must not trim working sets or distort memory benchmarks.
             {
                 let ah = app.handle().clone();
                 std::thread::spawn(move || startup::migrate(&ah));
