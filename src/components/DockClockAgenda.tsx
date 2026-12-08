@@ -53,6 +53,7 @@ export function DockClockAgenda({
   const [timerDone, setTimerDone] = useState<boolean>(false);
   const [customMinutes, setCustomMinutes] = useState<string>("20");
   const rootRef = useRef<HTMLDivElement>(null);
+  const deadlineRef = useRef<number | null>(null);
 
   const setOpenState = useCallback(
     (next: boolean) => {
@@ -91,20 +92,26 @@ export function DockClockAgenda({
   // Low-overhead clock tick: 1s only when seconds or timer active; otherwise 15s visible check.
   useEffect(() => {
     const period = showSeconds || timerRunning ? 1000 : 15_000;
-    const id = setVisibleInterval(() => {
+    const tick = () => {
       setNow(new Date());
-      if (timerRunning) {
-        setTimerRemainingSec((prev) => {
-          if (prev <= 1) {
-            setTimerRunning(false);
-            setTimerDone(true);
-            return 0;
-          }
-          return prev - 1;
-        });
+      const deadline = deadlineRef.current;
+      if (timerRunning && deadline !== null) {
+        const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+        setTimerRemainingSec(remaining);
+        if (remaining === 0) {
+          deadlineRef.current = null;
+          setTimerRunning(false);
+          setTimerDone(true);
+        }
       }
-    }, period);
-    return () => window.clearInterval(id);
+    };
+    const id = setVisibleInterval(tick, period);
+    document.addEventListener("visibilitychange", tick);
+    tick();
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", tick);
+    };
   }, [showSeconds, timerRunning]);
 
   // On-demand agenda fetch from Nectar's existing calendar cache when opened (zero idle polling).
@@ -172,6 +179,7 @@ export function DockClockAgenda({
   const startTimerMinutes = (minutes: number) => {
     const clamped = Math.max(1, Math.min(240, Math.round(minutes)));
     const sec = clamped * 60;
+    deadlineRef.current = Date.now() + sec * 1000;
     setTimerTotalSec(sec);
     setTimerRemainingSec(sec);
     setTimerDone(false);
@@ -394,12 +402,18 @@ export function DockClockAgenda({
                     type="button"
                     className="dock-agenda-mini-btn"
                     onClick={() => {
-                      if (timerDone) {
-                        setTimerRemainingSec(timerTotalSec);
+                      if (timerRunning) {
+                        const remaining = Math.max(0, Math.ceil(((deadlineRef.current ?? Date.now()) - Date.now()) / 1000));
+                        deadlineRef.current = null;
+                        setTimerRemainingSec(remaining);
+                        setTimerRunning(false);
+                        setTimerDone(remaining === 0);
+                      } else {
+                        const remaining = timerDone ? timerTotalSec : timerRemainingSec;
+                        deadlineRef.current = Date.now() + remaining * 1000;
+                        setTimerRemainingSec(remaining);
                         setTimerDone(false);
                         setTimerRunning(true);
-                      } else {
-                        setTimerRunning((r) => !r);
                       }
                     }}
                   >
@@ -410,6 +424,7 @@ export function DockClockAgenda({
                     type="button"
                     className="dock-agenda-mini-btn"
                     onClick={() => {
+                      deadlineRef.current = null;
                       setTimerRunning(false);
                       setTimerRemainingSec(0);
                       setTimerTotalSec(0);
