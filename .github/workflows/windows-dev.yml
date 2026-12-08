@@ -2,7 +2,7 @@ name: Windows development build
 
 on:
   push:
-    branches: [dev, next, portable-safety, integration, integration-review, reliability, adaptive-engine, alpha-validation, alpha-control, alpha-desktop]
+    branches: [dev, next, portable-safety, integration, integration-review, reliability, adaptive-engine, alpha-validation, alpha-control, alpha-desktop, alpha-performance]
   workflow_dispatch:
 
 permissions:
