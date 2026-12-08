@@ -72,6 +72,17 @@ export function PerformanceTab() {
   const [benchSummary, setBenchSummary] = useState<BenchmarkSummary | null>(null);
   const benchRunningRef = useRef(false);
   const benchEndAtRef = useRef(0);
+  const sampleInFlight = useRef(false);
+  const mounted = useRef(false);
+  const copyTimer = useRef<number | null>(null);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      benchRunningRef.current = false;
+      if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+    };
+  }, []);
 
   const activeProfileSpec = useMemo(
     () => PERF_PROFILES.find((p) => p.id === profile) ?? PERF_PROFILES[1],
@@ -90,10 +101,13 @@ export function PerformanceTab() {
   }, [profile]);
 
   const sampleOnce = useCallback(async () => {
+    if (sampleInFlight.current || document.hidden || !mounted.current) return;
+    sampleInFlight.current = true;
     try {
       const snap = await invoke<ProcessTreeSnapshot>("sample_nectar_performance", {
         includeGpu: profile !== "eco",
       });
+      if (!mounted.current) return;
       setSnapshot(snap);
       const pt = snapshotToSample(snap);
       setHistory((prev) => appendBoundedSample(prev, pt, MAX_HISTORY_SAMPLES));
@@ -111,13 +125,15 @@ export function PerformanceTab() {
       }
     } catch {
       // Non-fatal: keep last valid snapshot
+    } finally {
+      sampleInFlight.current = false;
     }
   }, [profile]);
 
   const refreshWorkers = useCallback(() => {
     invoke<IntegrationWorkerState[]>("get_integration_worker_states")
       .then((list) => {
-        if (Array.isArray(list)) setWorkers(list);
+        if (mounted.current && Array.isArray(list)) setWorkers(list);
       })
       .catch(() => {});
   }, []);
@@ -126,7 +142,7 @@ export function PerformanceTab() {
   useEffect(() => {
     refreshWorkers();
     invoke<BenchmarkCommands>("get_benchmark_commands")
-      .then(setBenchCommands)
+      .then((commands) => { if (mounted.current) setBenchCommands(commands); })
       .catch(() => {});
 
     if (!liveEnabled && !benchRunning) return;
@@ -159,8 +175,10 @@ export function PerformanceTab() {
 
   const copyText = (key: string, text: string) => {
     navigator.clipboard.writeText(text).then(() => {
+      if (!mounted.current) return;
       setCopiedKey(key);
-      window.setTimeout(() => setCopiedKey(null), 2000);
+      if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+      copyTimer.current = window.setTimeout(() => { setCopiedKey(null); copyTimer.current = null; }, 2000);
     }).catch(() => {});
   };
 
