@@ -386,11 +386,11 @@ pub fn evaluate_adaptive_context(
         return Err("Adaptive Intelligence is disabled".into());
     }
     let (exe_lower, idle_sec) = sample_foreground_exe_and_idle();
-    let hw = crate::hardware_monitor::get_hardware_telemetry();
+    let (cpu, gpu) = crate::hardware_monitor::adaptive_utilization();
 
     let app_bin = categorize_executable(&exe_lower);
-    let cpu_band = bucket_percent(hw.cpu_percent);
-    let gpu_band = bucket_percent(hw.gpu_percent.unwrap_or(0));
+    let cpu_band = bucket_percent(cpu.unwrap_or(0));
+    let gpu_band = bucket_percent(gpu.unwrap_or(0));
     let fullscreen = is_fullscreen.unwrap_or(false);
     let idle_band = bucket_idle_sec(idle_sec);
     let media = media_playing.unwrap_or(false);
@@ -399,8 +399,8 @@ pub fn evaluate_adaptive_context(
 
     let ctx = Context([
         Some(app_bin),
-        Some(cpu_band),
-        Some(gpu_band),
+        cpu.map(bucket_percent),
+        gpu.map(bucket_percent),
         Some(u8::from(fullscreen)),
         Some(idle_band),
         Some(u8::from(media)),
