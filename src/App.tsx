@@ -31,6 +31,7 @@ import {
   type NativeNotificationItem,
 } from "./components/NotchIntegrations";
 import { NotificationCenter } from "./components/NotificationCenter";
+import { useGmailInbox, gmailPollIntervalMs, gmailNotificationItems } from "./hooks/useGmailInbox";
 import { AdaptiveSuggestionBanner } from "./components/AdaptiveSuggestionBanner";
 import { HardwareMonitor } from "./components/HardwareMonitor";
 import { ControlCenterQuickActions } from "./components/ControlCenterQuickActions";
@@ -763,6 +764,8 @@ function App() {
   const [intSearch, setIntSearch] = useState(() => localStorage.getItem("nectar-int-search-enabled") === "true");
   const [adaptiveGaming, setAdaptiveGaming] = useState(() => localStorage.getItem("nectar-adaptive-gaming-enabled") !== "false");
   const [intWinNotif, setIntWinNotif] = useState(() => localStorage.getItem("nectar-int-win-notif-enabled") === "true");
+  const [intGmail, setIntGmail] = useState(() => localStorage.getItem("nectar-int-gmail-enabled") === "true");
+  const [gmailInterval, setGmailInterval] = useState(() => gmailPollIntervalMs(localStorage.getItem("nectar-int-gmail-interval")));
   const [bbStreamStatus, setBbStreamStatus] = useState("disconnected");
   const [bbLiveMessages, setBbLiveMessages] = useState<BlueBubblesNotification[]>([]);
   const [winNotifications, setWinNotifications] = useState<NativeNotificationItem[]>([]);
@@ -1061,6 +1064,8 @@ function App() {
       "nectar-int-search-enabled": (v) => setIntSearch(v === true || v === "true"),
       "nectar-adaptive-gaming-enabled": (v) => setAdaptiveGaming(v !== false && v !== "false"),
       "nectar-int-win-notif-enabled": (v) => setIntWinNotif(v === true || v === "true"),
+      "nectar-int-gmail-enabled": (v) => setIntGmail(v === true || v === "true"),
+      "nectar-int-gmail-interval": (v) => setGmailInterval(gmailPollIntervalMs(v)),
       "nectar-int-fancontrol-enabled": (v) => setIntFanControl(v === true || v === "true"),
       "nectar-fc-exe-path": (v) => setFanControlExe(String(v ?? "")),
       "nectar-int-hardware-enabled": (v) => setIntHardware(v === true || v === "true"),
@@ -1288,8 +1293,8 @@ function App() {
         ? ['command-center', 'music', 'status', 'calendar', 'shelf', 'clipboard', 'search', 'notifications', 'hardware', 'integrations', 'drop']
         : ['command-center', 'status', 'music', 'calendar', 'shelf', 'clipboard', 'search', 'notifications', 'hardware', 'integrations', 'drop'];
     const noStatusWidgets = !panelStatus || statusWidgets.left.length + statusWidgets.right.length === 0;
-    const anyIntegration = intBlueBubbles || intSignalRgb || intWinNotif;
-    const notifPanelActive = intWinNotif || intBlueBubbles;
+    const anyIntegration = intBlueBubbles || intSignalRgb || intWinNotif || intGmail;
+    const notifPanelActive = intWinNotif || intBlueBubbles || intGmail;
     return modes.filter(m => {
       if (m === 'status' && noStatusWidgets && nectarMode !== 'status') return false;
       if (m === 'music' && (!settingsMusicModeEnabled || !mediaInfo.has_media)) return false;
@@ -1650,6 +1655,8 @@ function App() {
   }, []);
 
   const gamingPaused = isFullscreen && adaptiveGaming;
+  const gmail = useGmailInbox(isNotchWindow && intGmail, gamingPaused, gmailInterval);
+  const gmailItems = intGmail ? gmailNotificationItems(gmail.messages, gmail.dismissed) : [];
 
   // Toggle .gaming-mode class on <html> during fullscreen gaming to cut compositor overhead.
   useEffect(() => {
@@ -2306,7 +2313,7 @@ function App() {
     if (nectarMode === 'hardware') return 340;
     if (nectarMode === 'drop') return 340;
     if (nectarMode === 'integrations') {
-      const count = Number(intBlueBubbles) + Number(intSignalRgb) + Number(intWinNotif);
+      const count = Number(intBlueBubbles) + Number(intSignalRgb) + Number(intWinNotif) + Number(intGmail);
       return count >= 2 ? 252 : 176;
     }
     if (nectarMode === 'calendar') return settingsCalendarEnabled ? (caldav.connected ? 350 : 310) : 262;
@@ -3220,7 +3227,7 @@ function App() {
               </AnimatePresence>
 
               <AnimatePresence>
-                {nectarMode === 'notifications' && (intWinNotif || intBlueBubbles) && (
+                {nectarMode === 'notifications' && (intWinNotif || intBlueBubbles || intGmail) && (
                   <motion.div
                     key="notifications"
                     className="nectar-panel-frame nectar-panel-notifications"
@@ -3231,6 +3238,7 @@ function App() {
                   >
                     <NotificationCenter
                       items={[
+                        ...gmailItems,
                         ...bbLiveMessages.map<UnifiedNotification>((m) => ({
                           id: `bb-${m.guid}`,
                           source: "bluebubbles",
@@ -3250,7 +3258,7 @@ function App() {
                           timestampMs: n.timestamp_ms,
                         })),
                       ]}
-                      winAccessStatus={winNotifAccess}
+                      winAccessStatus={intWinNotif ? winNotifAccess : "unsupported"}
                       bbUrl={intBlueBubblesUrl}
                       onRequestWinAccess={() => {
                         invoke<{ status: string }>("request_notification_access")
@@ -3258,7 +3266,9 @@ function App() {
                           .catch(() => {});
                       }}
                       onDismiss={(item) => {
-                        if (item.source === "bluebubbles") {
+                        if (item.source === "gmail") {
+                          gmail.dismiss([item.id.slice("gmail-".length)]);
+                        } else if (item.source === "bluebubbles") {
                           setBbLiveMessages((prev) => prev.filter((m) => `bb-${m.guid}` !== item.id));
                         } else {
                           if (item.nativeId) {
@@ -3268,13 +3278,16 @@ function App() {
                         }
                       }}
                       onDismissGroup={(appName, source) => {
-                        if (source === "bluebubbles") {
+                        if (source === "gmail") {
+                          gmail.dismiss(gmailItems.map((item) => item.id.slice("gmail-".length)));
+                        } else if (source === "bluebubbles") {
                           setBbLiveMessages((prev) => prev.filter((m) => (m.sender || "BlueBubbles") !== appName));
                         } else {
                           setWinNotifications((prev) => prev.filter((n) => n.app_name !== appName));
                         }
                       }}
                       onClearAll={() => {
+                        gmail.dismiss(gmailItems.map((item) => item.id.slice("gmail-".length)));
                         setBbLiveMessages([]);
                         setWinNotifications([]);
                       }}
@@ -3304,7 +3317,7 @@ function App() {
               </AnimatePresence>
 
               <AnimatePresence>
-                {nectarMode === 'integrations' && (intBlueBubbles || intSignalRgb || intWinNotif) && (
+                {nectarMode === 'integrations' && (intBlueBubbles || intSignalRgb || intWinNotif || intGmail) && (
                   <motion.div
                     key="integrations"
                     className="nectar-panel-frame nectar-panel-integrations"
@@ -3324,6 +3337,10 @@ function App() {
                       winNotifications={winNotifications}
                       onDismissWinNotif={(id) => setWinNotifications((prev) => prev.filter((n) => n.id !== id))}
                       paused={gamingPaused}
+                      gmailEnabled={intGmail}
+                      gmailMessages={gmail.messages}
+                      gmailError={gmail.error}
+                      onRefreshGmail={gmail.refresh}
                     />
                   </motion.div>
                 )}
