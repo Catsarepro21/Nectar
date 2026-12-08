@@ -220,9 +220,13 @@ mod imp {
 
     pub fn start_hook(app: AppHandle) -> Result<(), String> {
         let mut rt = runtime().lock().map_err(|e| e.to_string())?;
-        if rt.thread.is_some() {
-            ENABLED.store(true, Ordering::SeqCst);
-            return Ok(());
+        if let Some(thread) = rt.thread.as_ref() {
+            if !thread.is_finished() && HOOK_ACTIVE.load(Ordering::SeqCst) {
+                return Ok(());
+            }
+        }
+        if let Some(thread) = rt.thread.take() {
+            let _ = thread.join();
         }
         if let Ok(mut slot) = app_slot().lock() {
             *slot = Some(app);
@@ -230,7 +234,7 @@ mod imp {
         if let Ok(mut det) = detector().lock() {
             det.reset();
         }
-        ENABLED.store(true, Ordering::SeqCst);
+        let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel::<bool>(1);
 
         let handle = std::thread::Builder::new()
             .name("nectar-win-search-hook".to_string())
@@ -243,27 +247,38 @@ mod imp {
                 else {
                     HOOK_ACTIVE.store(false, Ordering::SeqCst);
                     HOOK_THREAD_ID.store(0, Ordering::SeqCst);
+                    let _ = ready_tx.send(false);
                     return;
                 };
                 HOOK_ACTIVE.store(true, Ordering::SeqCst);
+                ENABLED.store(true, Ordering::SeqCst);
+                let _ = ready_tx.send(true);
 
-                while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
                     // Message loop keeps WH_KEYBOARD_LL responsive with zero polling.
                 }
 
                 let _ = UnhookWindowsHookEx(hook);
+                ENABLED.store(false, Ordering::SeqCst);
                 HOOK_ACTIVE.store(false, Ordering::SeqCst);
                 HOOK_THREAD_ID.store(0, Ordering::SeqCst);
             })
             .map_err(|e| e.to_string())?;
 
+        if ready_rx.recv() != Ok(true) {
+            let _ = handle.join();
+            ENABLED.store(false, Ordering::SeqCst);
+            if let Ok(mut slot) = app_slot().lock() { *slot = None; }
+            return Err("Windows-key search hook could not start".into());
+        }
         rt.thread = Some(handle);
         Ok(())
     }
 
     pub fn stop_hook() {
+        let Ok(mut rt) = runtime().lock() else { return; };
         ENABLED.store(false, Ordering::SeqCst);
-        let thread = runtime().lock().ok().and_then(|mut rt| rt.thread.take());
+        let thread = rt.thread.take();
         let tid = HOOK_THREAD_ID.load(Ordering::SeqCst);
         if tid != 0 {
             unsafe {
@@ -277,6 +292,7 @@ mod imp {
             det.reset();
         }
         HOOK_ACTIVE.store(false, Ordering::SeqCst);
+        if let Ok(mut slot) = app_slot().lock() { *slot = None; }
     }
 
     pub fn open_settings_uri(uri: &str) -> Result<(), String> {
