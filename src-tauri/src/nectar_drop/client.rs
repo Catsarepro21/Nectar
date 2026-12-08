@@ -1,9 +1,21 @@
 //! Direct, pinned HTTPS/HTTP LocalSend v2.2 client.
+//!
+//! Security & reliability guarantees:
+//! - **HTTPS certificate fingerprint pinning**: uses `rustls::ClientConnection` with
+//!   `FingerprintCertVerifier` to verify the peer's X.509 leaf SHA-256 DER digest in
+//!   constant time and cryptographically verify TLS 1.2/1.3 handshake signatures.
+//! - **Zero HTTP redirects**: any `3xx` response is rejected immediately (never followed).
+//! - **LAN-only destinations**: validates every peer IP/port via `validate_peer_destination`
+//!   before opening any TCP socket (blocks public IPs, cloud metadata, DNS rebinding).
+//! - **Canonical `transfer_id`**: emits the caller's stable `transfer_id` as `session_id`
+//!   across every progress snapshot, tracking the receiver's wire ID in `remote_session_id`.
+//! - **Reliable mid-stream cancellation**: uses short socket timeouts (250ms) so cancellation
+//!   interrupts immediately and notifies the receiver via `POST /api/localsend/v2/cancel`.
 
 use crate::nectar_drop::discovery::now_ms;
 use crate::nectar_drop::metrics::TransferMetrics;
 use crate::nectar_drop::protocol::{
-    guess_mime_type, DiscoveredPeer, FileMetadata, FileTransferProgress, PrepareUploadRequest,
+    guess_mime_type, DiscoveredPeer, DropProviderKind, ShareProtocol, FileMetadata, FileTransferProgress, PrepareUploadRequest,
     PrepareUploadResponse, RegisterRequest, TransferDirection, TransferSnapshot, TransferStatus,
     TransportProtocol,
 };
@@ -27,6 +39,7 @@ const IO_POLL_TIMEOUT: Duration = Duration::from_millis(250);
 const MAX_RESPONSE_HEADER_BYTES: usize = 16 * 1024;
 const MAX_RESPONSE_BODY_BYTES: usize = 256 * 1024;
 
+/// Unified plain TCP or pinned-TLS client stream.
 enum ClientStream {
     Plain(TcpStream),
     Tls(Box<StreamOwned<ClientConnection, TcpStream>>),
@@ -57,6 +70,7 @@ impl Write for ClientStream {
     }
 }
 
+/// Opens a direct LAN-validated TCP (and optionally pinned TLS) connection to a LocalSend peer.
 fn connect_peer(
     peer: &DiscoveredPeer,
     allow_loopback: bool,
@@ -77,6 +91,7 @@ fn connect_peer(
             let conn = ClientConnection::new(cfg, server_name)
                 .map_err(|e| format!("TLS client init failed: {}", e))?;
             let mut tls = StreamOwned::new(conn, tcp);
+            // Force handshake immediately under a bounded deadline so fingerprint mismatches fail fast
             let deadline = Instant::now() + CONNECT_TIMEOUT;
             loop {
                 match tls.conn.complete_io(&mut tls.sock) {
@@ -101,6 +116,7 @@ pub struct RawHttpResponse {
     pub body: Vec<u8>,
 }
 
+/// Executes a bounded JSON POST request with zero redirect following and cancellation awareness.
 pub fn post_json_no_redirect(
     peer: &DiscoveredPeer,
     path_and_query: &str,
@@ -140,6 +156,7 @@ pub fn post_json_no_redirect(
     Ok(resp)
 }
 
+/// Sends `POST /api/localsend/v2/register` to a discovered peer (used by discovery).
 pub fn send_register_request(
     peer: &DiscoveredPeer,
     self_info: &RegisterRequest,
@@ -161,6 +178,7 @@ pub fn send_register_request(
     }
 }
 
+/// Sends `POST /api/localsend/v2/cancel?sessionId=...` to a peer.
 pub fn send_cancel_request(
     peer: &DiscoveredPeer,
     remote_session_id: &str,
@@ -177,6 +195,8 @@ pub fn send_cancel_request(
     );
 }
 
+/// Sends one or more local files to a discovered LocalSend v2.2 peer using `transfer_id`
+/// consistently across all emitted snapshots.
 #[allow(clippy::too_many_arguments)]
 pub fn send_files_to_peer<F>(
     transfer_id: &str,
@@ -192,6 +212,7 @@ pub fn send_files_to_peer<F>(
 where
     F: Fn(TransferSnapshot) + Send + Sync,
 {
+    // Validate destination up front before reading any disk files
     validate_peer_destination(&peer.ip, peer.port, allow_loopback).map_err(|e| e.to_string())?;
 
     if file_paths.is_empty() {
@@ -284,6 +305,8 @@ where
             eta_seconds: eta,
             started_at_ms,
             error,
+            provider: DropProviderKind::LocalSend,
+            share_protocol: ShareProtocol::LocalSend,
         };
         on_progress(snap.clone());
         snap
@@ -291,6 +314,7 @@ where
 
     emit(None, TransferStatus::Connecting, &progress_list, 0.0, None, None);
 
+    // 2. POST /api/localsend/v2/prepare-upload (direct, pinned TLS, zero redirects)
     let prepare_req = PrepareUploadRequest {
         info: self_info.clone(),
         files: files_meta,
@@ -368,6 +392,7 @@ where
         .map_err(|e| format!("invalid prepare-upload response: {}", e))?;
     let remote_session_id = prepared.session_id.clone();
 
+    // 3. Stream each accepted file over pinned HTTPS/HTTP with bounded 64 KiB chunks
     let mut metrics = TransferMetrics::new(Instant::now());
     let mut cumulative_bytes: u64 = 0;
 

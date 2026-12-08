@@ -1,9 +1,22 @@
 //! Comprehensive Rust integration tests for Nectar Drop security & reliability.
+//!
+//! Covers:
+//! 1. LocalSend v2.2 HTTPS end-to-end transfer with real `rcgen` + `rustls` fingerprint pinning
+//! 2. Certificate fingerprint mismatch rejection (MITM defense)
+//! 3. Unauthenticated trusted fingerprints NEVER auto-accept
+//! 4. Reliable mid-transfer cancellation, `.part` cleanup, and cancellation-map eviction
+//! 5. Simultaneous incoming transfer rejection (`409 Conflict`)
+//! 6. Deterministic shutdown of all sockets and worker threads (port immediately re-bindable)
+//! 7. Malformed HTTP requests, oversized headers/metadata, path traversal, PIN/token errors,
+//!    SHA-256 mismatch (`422`), rate limiting (`429`), and HTTP `302` redirect rejection
+//! 8. Concurrent filename collisions (8 parallel writers -> 8 distinct intact files, zero overwrites)
+//! 9. Discovery restart cleanly after short idle timeout
+//! 10. Unauthorized destination rejection (public IPs, cloud metadata, privileged ports)
 
 use crate::nectar_drop::client::{post_json_no_redirect, send_files_to_peer};
 use crate::nectar_drop::discovery::{DiscoveryWorker, PeerRegistry};
 use crate::nectar_drop::protocol::{
-    DeviceType, DiscoveredPeer, FileMetadata, IncomingTransferPrompt, PrepareUploadRequest,
+    DeviceType, DiscoveredPeer, DropProviderKind, ShareProtocol, FileMetadata, IncomingTransferPrompt, PrepareUploadRequest,
     RegisterRequest, TransferSnapshot, TransferStatus, TransportProtocol, DEFAULT_MULTICAST_ADDR,
     PROTOCOL_VERSION,
 };
@@ -13,7 +26,9 @@ use crate::nectar_drop::security::{
 };
 use crate::nectar_drop::server::{DropHttpServer, IncomingDecision, ServerEventSink, ServerSharedState};
 use crate::nectar_drop::tls::TlsIdentity;
-use crate::nectar_drop::{record_retained_transfer, OutgoingJobGuard, OutgoingJobRegistry};
+use crate::nectar_drop::{
+    record_retained_transfer, OutgoingJobGuard, OutgoingJobRegistry,
+};
 use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::io::{Read, Write};
@@ -50,7 +65,10 @@ impl ServerEventSink for TestSink {
     fn on_peers_updated(&self, _peers: Vec<DiscoveredPeer>) {}
 
     fn on_incoming_prompt(&self, prompt: IncomingTransferPrompt) {
-        assert!(!prompt.peer_authenticated);
+        assert!(
+            !prompt.peer_authenticated,
+            "LocalSend v2.2 sender must be marked unauthenticated"
+        );
         self.prompt_count.fetch_add(1, Ordering::SeqCst);
         let decision = self.auto_decision.lock().unwrap().clone();
         if let Some(d) = decision {
@@ -160,6 +178,8 @@ fn https_end_to_end_transfer_with_fingerprint_pinning() {
         download: false,
         trusted: false,
         last_seen_ms: 0,
+        provider: DropProviderKind::LocalSend,
+        share_protocol: ShareProtocol::LocalSend,
     };
 
     let emitted_ids = Arc::new(Mutex::new(Vec::<String>::new()));
@@ -183,7 +203,10 @@ fn https_end_to_end_transfer_with_fingerprint_pinning() {
     assert_eq!(snap.status, TransferStatus::Completed);
     assert_eq!(snap.session_id, canonical_id);
     assert!(snap.remote_session_id.is_some());
-    assert!(emitted_ids.lock().unwrap().iter().all(|id| id == canonical_id));
+    assert!(
+        emitted_ids.lock().unwrap().iter().all(|id| id == canonical_id),
+        "Every emitted snapshot must retain the canonical transfer_id"
+    );
     assert_eq!(sink.prompt_count.load(Ordering::SeqCst), 1);
 
     let saved = recv_dir.join("vacation.bin");
@@ -213,7 +236,7 @@ fn https_rejects_mismatched_certificate_fingerprint() {
     );
 
     let wrong_peer = DiscoveredPeer {
-        fingerprint: "f".repeat(64),
+        fingerprint: "f".repeat(64), // Wrong SHA-256 cert fingerprint
         alias: "Spoofed PC".into(),
         version: PROTOCOL_VERSION.into(),
         device_model: None,
@@ -224,6 +247,8 @@ fn https_rejects_mismatched_certificate_fingerprint() {
         download: false,
         trusted: false,
         last_seen_ms: 0,
+        provider: DropProviderKind::LocalSend,
+        share_protocol: ShareProtocol::LocalSend,
     };
 
     let res = send_files_to_peer(
@@ -237,7 +262,7 @@ fn https_rejects_mismatched_certificate_fingerprint() {
         Arc::new(AtomicBool::new(false)),
         |_| {},
     );
-    assert!(res.is_err());
+    assert!(res.is_err(), "Mismatched TLS fingerprint must fail handshake");
     assert!(!recv_dir.join("secret.txt").exists());
 
     server.stop();
@@ -252,6 +277,8 @@ fn never_auto_accepts_unauthenticated_trusted_fingerprint() {
     let src_file = send_dir.join("note.txt");
     fs::write(&src_file, b"hello").unwrap();
 
+    // Even if the user rejects (or does not auto-respond), a trusted fingerprint with
+    // `auto_accept: true` MUST still prompt and NOT auto-accept.
     let (mut server, shared, sink, server_fp) = start_https_test_server(
         recv_dir.clone(),
         None,
@@ -288,6 +315,8 @@ fn never_auto_accepts_unauthenticated_trusted_fingerprint() {
         download: false,
         trusted: true,
         last_seen_ms: 0,
+        provider: DropProviderKind::LocalSend,
+        share_protocol: ShareProtocol::LocalSend,
     };
 
     let res = send_files_to_peer(
@@ -302,8 +331,12 @@ fn never_auto_accepts_unauthenticated_trusted_fingerprint() {
         |_| {},
     );
 
-    assert!(res.is_err());
-    assert_eq!(sink.prompt_count.load(Ordering::SeqCst), 1);
+    assert!(res.is_err(), "Declined unauthenticated transfer must be rejected");
+    assert_eq!(
+        sink.prompt_count.load(Ordering::SeqCst),
+        1,
+        "Unauthenticated trusted device MUST still trigger user confirmation prompt"
+    );
     assert!(!recv_dir.join("note.txt").exists());
 
     server.stop();
@@ -341,6 +374,8 @@ fn cancellation_cleans_up_part_files_and_outgoing_registry() {
         download: false,
         trusted: false,
         last_seen_ms: 0,
+        provider: DropProviderKind::LocalSend,
+        share_protocol: ShareProtocol::LocalSend,
     };
 
     let registry = Arc::new(OutgoingJobRegistry::default());
@@ -348,6 +383,7 @@ fn cancellation_cleans_up_part_files_and_outgoing_registry() {
     let cancel_flag = registry.try_register(tid, 4).unwrap();
     assert_eq!(registry.active_count(), 1);
 
+    // Trigger cancellation immediately when progress begins
     let reg_c = Arc::clone(&registry);
     let tid_s = tid.to_string();
     let handle = thread::spawn(move || {
@@ -370,15 +406,18 @@ fn cancellation_cleans_up_part_files_and_outgoing_registry() {
         );
     });
     handle.join().unwrap();
+
+    // Verify completed/cancelled job was automatically removed from cancellation map
     assert_eq!(registry.active_count(), 0);
 
     server.stop();
+    // Verify no `.part` files remain after cancellation + shutdown
     let leftover_parts: Vec<_> = fs::read_dir(&recv_dir)
         .unwrap()
         .flatten()
         .filter(|e| e.file_name().to_string_lossy().ends_with(".part"))
         .collect();
-    assert!(leftover_parts.is_empty());
+    assert!(leftover_parts.is_empty(), "No .part files may remain after cancel");
 
     let _ = fs::remove_dir_all(&recv_dir);
     let _ = fs::remove_dir_all(&send_dir);
@@ -410,6 +449,8 @@ fn simultaneous_incoming_sessions_rejected_with_409_conflict() {
         download: false,
         trusted: false,
         last_seen_ms: 0,
+        provider: DropProviderKind::LocalSend,
+        share_protocol: ShareProtocol::LocalSend,
     };
 
     let mut files = HashMap::new();
@@ -431,10 +472,28 @@ fn simultaneous_incoming_sessions_rejected_with_409_conflict() {
     })
     .unwrap();
 
-    let r1 = post_json_no_redirect(&peer, "/api/localsend/v2/prepare-upload", &body, true, None, Duration::from_secs(5)).unwrap();
+    // First session opens and stays active (no upload sent yet)
+    let r1 = post_json_no_redirect(
+        &peer,
+        "/api/localsend/v2/prepare-upload",
+        &body,
+        true,
+        None,
+        Duration::from_secs(5),
+    )
+    .unwrap();
     assert_eq!(r1.status, 200);
 
-    let r2 = post_json_no_redirect(&peer, "/api/localsend/v2/prepare-upload", &body, true, None, Duration::from_secs(5)).unwrap();
+    // Second simultaneous session must be rejected with 409 Conflict
+    let r2 = post_json_no_redirect(
+        &peer,
+        "/api/localsend/v2/prepare-upload",
+        &body,
+        true,
+        None,
+        Duration::from_secs(5),
+    )
+    .unwrap();
     assert_eq!(r2.status, 409);
 
     server.stop();
@@ -450,8 +509,9 @@ fn deterministic_shutdown_releases_port_and_joins_workers() {
     server.stop();
     assert_eq!(shared.active_connection_count(), 0);
 
+    // Port must be immediately re-bindable after deterministic shutdown
     let rebind = TcpListener::bind(("127.0.0.1", port));
-    assert!(rebind.is_ok());
+    assert!(rebind.is_ok(), "Port {} should be released after server.stop()", port);
     drop(rebind);
     let _ = fs::remove_dir_all(&recv_dir);
 }
@@ -482,14 +542,35 @@ fn malformed_requests_pin_and_redirect_rejection() {
         download: false,
         trusted: false,
         last_seen_ms: 0,
+        provider: DropProviderKind::LocalSend,
+        share_protocol: ShareProtocol::LocalSend,
     };
 
-    let r_no_pin = post_json_no_redirect(&peer, "/api/localsend/v2/prepare-upload", b"{}", true, None, Duration::from_secs(3)).unwrap();
+    // Missing PIN -> 401
+    let r_no_pin = post_json_no_redirect(
+        &peer,
+        "/api/localsend/v2/prepare-upload",
+        b"{}",
+        true,
+        None,
+        Duration::from_secs(3),
+    )
+    .unwrap();
     assert_eq!(r_no_pin.status, 401);
 
-    let r_bad_json = post_json_no_redirect(&peer, "/api/localsend/v2/prepare-upload?pin=987654", b"{not json", true, None, Duration::from_secs(3)).unwrap();
+    // Valid PIN + malformed JSON -> 400
+    let r_bad_json = post_json_no_redirect(
+        &peer,
+        "/api/localsend/v2/prepare-upload?pin=987654",
+        b"{not json",
+        true,
+        None,
+        Duration::from_secs(3),
+    )
+    .unwrap();
     assert_eq!(r_bad_json.status, 400);
 
+    // Valid PIN + path traversal filename -> 400
     let mut bad_files = HashMap::new();
     bad_files.insert(
         "f1".into(),
@@ -508,9 +589,18 @@ fn malformed_requests_pin_and_redirect_rejection() {
         files: bad_files,
     })
     .unwrap();
-    let r_traversal = post_json_no_redirect(&peer, "/api/localsend/v2/prepare-upload?pin=987654", &bad_body, true, None, Duration::from_secs(3)).unwrap();
+    let r_traversal = post_json_no_redirect(
+        &peer,
+        "/api/localsend/v2/prepare-upload?pin=987654",
+        &bad_body,
+        true,
+        None,
+        Duration::from_secs(3),
+    )
+    .unwrap();
     assert_eq!(r_traversal.status, 400);
 
+    // HTTP redirect server -> client must reject 302
     let redir_listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let redir_port = redir_listener.local_addr().unwrap().port();
     let redir_thread = thread::spawn(move || {
@@ -534,9 +624,18 @@ fn malformed_requests_pin_and_redirect_rejection() {
         download: false,
         trusted: false,
         last_seen_ms: 0,
+        provider: DropProviderKind::LocalSend,
+        share_protocol: ShareProtocol::LocalSend,
     };
-    let r_redir = post_json_no_redirect(&redir_peer, "/api/localsend/v2/register", b"{}", true, None, Duration::from_secs(3));
-    assert!(r_redir.is_err());
+    let r_redir = post_json_no_redirect(
+        &redir_peer,
+        "/api/localsend/v2/register",
+        b"{}",
+        true,
+        None,
+        Duration::from_secs(3),
+    );
+    assert!(r_redir.is_err(), "HTTP 302 redirect must be rejected");
     let _ = redir_thread.join();
 
     server.stop();
@@ -564,7 +663,7 @@ fn concurrent_filename_collisions_never_overwrite() {
     let mut seen_paths = std::collections::HashSet::new();
     for h in handles {
         let (path, expected) = h.join().unwrap();
-        assert!(seen_paths.insert(path.clone()));
+        assert!(seen_paths.insert(path.clone()), "Duplicate path allocated: {:?}", path);
         assert_eq!(fs::read_to_string(&path).unwrap(), expected);
     }
     assert_eq!(seen_paths.len(), 8);
@@ -593,11 +692,13 @@ fn discovery_restarts_cleanly_after_idle_timeout() {
     )
     .expect("start discovery 1");
 
+    // Wait for idle timeout to naturally finish worker 1
     thread::sleep(Duration::from_millis(450));
-    assert!(!w1.is_running());
+    assert!(!w1.is_running(), "Worker 1 must report not running after idle timeout");
     assert_eq!(stopped_hits.load(Ordering::SeqCst), 1);
     w1.stop();
 
+    // Restart cleanly
     let mut w2 = DiscoveryWorker::start(
         make_sender_info(),
         DEFAULT_MULTICAST_ADDR.into(),
@@ -637,6 +738,8 @@ fn retained_transfer_history_stays_bounded() {
                 eta_seconds: Some(0.0),
                 started_at_ms: i as u64,
                 error: None,
+                provider: DropProviderKind::LocalSend,
+                share_protocol: ShareProtocol::LocalSend,
             },
             32,
         );
