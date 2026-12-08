@@ -7,6 +7,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::windows::named_pipe::ClientOptions;
 const PIPE: &str = r"\\.\pipe\nekodrop-nectar-v1";
 const MAX_RESPONSE: usize = 65536;
+const MAX_REQUEST: usize = 32 * 1024;
+const MAX_HANDOFF_FILES: usize = 50;
 static IPC_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -15,7 +17,7 @@ struct WireSnapshot { ok: bool, version: u32, capabilities: Vec<String>, state: 
 pub struct Peer { id: String, name: String, model: String, protocol: String, busy: bool, state: String, progress: f64 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CompanionSnapshot { state: String, looking: bool, devices: Vec<Peer>, pending_incoming_count: u32, send_to_supported: bool }
+pub struct CompanionSnapshot { state: String, looking: bool, devices: Vec<Peer>, pending_incoming_count: u32, send_to_supported: bool pub , send_files_supported: bool
 async fn exchange(request: Value) -> Result<Value, String> {
     let _guard = tokio::time::timeout(Duration::from_secs(2), IPC_LOCK.lock())
         .await
