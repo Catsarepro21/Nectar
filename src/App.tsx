@@ -30,6 +30,7 @@ import {
   type NativeNotificationItem,
 } from "./components/NotchIntegrations";
 import { NotificationCenter } from "./components/NotificationCenter";
+import { AdaptiveSuggestionBanner } from "./components/AdaptiveSuggestionBanner";
 import { HardwareMonitor } from "./components/HardwareMonitor";
 import { ControlCenterQuickActions } from "./components/ControlCenterQuickActions";
 import type { UnifiedNotification } from "./notifications/verificationCode";
@@ -3079,6 +3080,21 @@ function App() {
                   </motion.div>
                 )}
               </AnimatePresence>
+
+              <AdaptiveSuggestionBanner
+                currentMode={nectarMode}
+                isFullscreen={isFullscreen}
+                mediaPlaying={Boolean(mediaInfo?.is_playing)}
+                onSelectDashboard={(target) => {
+                  if (target === "status") setNectarMode("status");
+                  else if (target === "media") setNectarMode("media");
+                  else if (target === "calendar") setNectarMode("calendar");
+                  else if (target === "hardware") setNectarMode("hardware");
+                  else if (target === "notifications") setNectarMode("notifications");
+                  else if (target === "quick-actions") setNectarMode("control");
+                  else if (target === "search") setNectarMode("search");
+                }}
+              />
 
               <AnimatePresence>
                 {nectarMode === 'shelf' && (
