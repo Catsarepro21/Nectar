@@ -78,4 +78,4 @@ jobs:
         if: github.ref_name == 'ui-polish' || github.ref_name == 'verification'
         timeout-minutes: 5
         working-directory: src-tauri
-        run: cargo test --locked --bin nectar nectar_drop:: -- --test-threads=1
+        run: 'cargo test --locked --bin nectar nectar_drop:: -- --test-threads=1'
