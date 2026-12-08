@@ -275,7 +275,14 @@ fn main() {
             performance_inspector::sample_nectar_performance,
             performance_inspector::reset_performance_baseline,
             performance_inspector::get_integration_worker_states,
-            performance_inspector::get_benchmark_commands
+            performance_inspector::get_benchmark_commands,
+            adaptive_controller::get_adaptive_state,
+            adaptive_controller::evaluate_adaptive_context,
+            adaptive_controller::submit_adaptive_feedback,
+            adaptive_controller::set_adaptive_override,
+            adaptive_controller::set_adaptive_persistence,
+            adaptive_controller::reset_adaptive_model,
+            adaptive_controller::export_adaptive_model
         ])
         .setup(|app| {
             startup::mark("setup started");

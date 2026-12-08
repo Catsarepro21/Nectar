@@ -1,12 +1,14 @@
 //! Small, bounded activity classifier. No OS hooks, disk I/O, or hardware control.
 //! Only explicit user corrections should call learn(). The controller will
 //! consume suggestions; it must not treat predictions as unrestricted commands.
+use serde::{Deserialize, Serialize};
+
 const ACTIVITIES: usize = 7;
 const FEATURES: usize = 7;
 const BINS: usize = 8;
 const MAX_CLASS_SAMPLES: u32 = 4096;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(usize)]
 pub enum Activity {
     Idle, Study, Development, Gaming, Creative, Media, General,
@@ -28,6 +30,7 @@ pub struct Suggestion {
     pub confidence: f64,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AdaptiveModel {
     classes: [u32; ACTIVITIES],
     counts: [[[u32; BINS]; FEATURES]; ACTIVITIES],
@@ -98,6 +101,23 @@ impl AdaptiveModel {
             for n in row.iter_mut() { *n /= 2; }
         }
         row[to as usize] += 1;
+    }
+
+
+    pub fn total_samples(&self) -> u32 {
+        self.classes.iter().sum()
+    }
+
+    pub fn class_counts(&self) -> [u32; ACTIVITIES] {
+        self.classes
+    }
+
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn is_valid(&self) -> bool {
+        self.classes.iter().all(|&c| c <= MAX_CLASS_SAMPLES)
     }
 
     /// For dashboard preselection only; never predictive hardware actuation.
