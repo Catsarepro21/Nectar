@@ -110,23 +110,23 @@ export function AdaptiveTab() {
   const changeCooldown = (raw: number) => {
     const clamped = clampCooldownSeconds(raw);
     setCooldownSec(clamped);
+    if (localStorage.getItem("nectar-adaptive-cooldown") === String(clamped)) return;
     localStorage.setItem("nectar-adaptive-cooldown", String(clamped));
     invoke("save_setting", { key: "nectar-adaptive-cooldown", value: String(clamped) }).catch(() => {});
     emit("adaptive-config-changed", { enabled, mode, cooldownSec: clamped }).catch(() => {});
   };
 
   const updateMapping = (act: ActivityName, patch: Partial<{ dashboard: DashboardTarget; signalRgbEffect: string }>) => {
-    setMappings((prev) => {
-      const next: ActivityMappingMap = {
-        ...prev,
-        [act]: { ...prev[act], ...patch },
-      };
-      const serialized = JSON.stringify(next);
-      localStorage.setItem("nectar-adaptive-mappings", serialized);
-      invoke("save_setting", { key: "nectar-adaptive-mappings", value: serialized }).catch(() => {});
-      emit("adaptive-mappings-changed", next).catch(() => {});
-      return next;
-    });
+    const next: ActivityMappingMap = {
+      ...mappings,
+      [act]: { ...mappings[act], ...patch },
+    };
+    setMappings(next);
+    const serialized = JSON.stringify(next);
+    if (localStorage.getItem("nectar-adaptive-mappings") === serialized) return;
+    localStorage.setItem("nectar-adaptive-mappings", serialized);
+    invoke("save_setting", { key: "nectar-adaptive-mappings", value: serialized }).catch(() => {});
+    emit("adaptive-mappings-changed", next).catch(() => {});
   };
 
   const handleFeedback = async (label: ActivityName) => {
@@ -332,7 +332,10 @@ export function AdaptiveTab() {
             max={300}
             step={5}
             value={cooldownSec}
-            onChange={(e) => changeCooldown(Number(e.target.value))}
+            onChange={(e) => setCooldownSec(clampCooldownSeconds(Number(e.target.value)))}
+            onBlur={(e) => changeCooldown(Number(e.target.value))}
+            onPointerUp={(e) => changeCooldown(Number(e.currentTarget.value))}
+            onKeyUp={(e) => changeCooldown(Number(e.currentTarget.value))}
           />
         </div>
         <table className="perf-table">
@@ -369,7 +372,8 @@ export function AdaptiveTab() {
                     value={mappings[act].signalRgbEffect}
                     placeholder={t("adaptive.effectPlaceholder")}
                     maxLength={64}
-                    onChange={(e) => updateMapping(act, { signalRgbEffect: e.target.value })}
+                    onChange={(e) => { const value = e.target.value; setMappings((prev) => ({ ...prev, [act]: { ...prev[act], signalRgbEffect: value } })); }}
+                    onBlur={(e) => updateMapping(act, { signalRgbEffect: e.target.value.trim() })}
                   />
                 </td>
               </tr>
