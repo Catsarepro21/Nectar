@@ -837,16 +837,9 @@ fn gmail_connect_blocking(
     use tauri_plugin_opener::OpenerExt;
 
     let cid = client_id.trim();
-    if cid.is_empty() || cid.len() > 200 || !cid.contains(".apps.googleusercontent.com") {
+    if cid.is_empty() || cid.len() > 200 || !cid.ends_with(".apps.googleusercontent.com") || !cid.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')) {
         return Err("Enter a valid Google Desktop OAuth Client ID (*.apps.googleusercontent.com)".into());
     }
-    gmail_set_secret("client-id", cid)?;
-    if let Some(sec) = client_secret.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        gmail_set_secret("client-secret", sec)?;
-    } else {
-        gmail_delete_secret("client-secret");
-    }
-
     let verifier = random_urlsafe(48)?;
     let challenge = sha256_urlsafe(verifier.as_bytes())?;
     let state = random_urlsafe(24)?;
@@ -945,10 +938,8 @@ fn gmail_connect_blocking(
         .get("access_token")
         .and_then(|v| v.as_str())
         .ok_or("Missing access_token")?;
-    let _ = gmail_set_secret("access-token", access);
-    if let Some(refresh) = json.get("refresh_token").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
-        gmail_set_secret("refresh-token", refresh)?;
-    }
+    let refresh = json.get("refresh_token").and_then(|v| v.as_str()).filter(|s| !s.is_empty())
+        .ok_or("Google did not return an offline refresh token; please reconnect")?;
 
     let profile_resp = client
         .get("https://gmail.googleapis.com/gmail/v1/users/me/profile")
@@ -964,13 +955,23 @@ fn gmail_connect_blocking(
     } else {
         None
     };
-    if let Some(ref em) = email {
-        let _ = gmail_set_secret("email", em);
+    // Do not replace stored account credentials until authorization and profile
+    // verification have completed. Invalidate the previous refresh token first.
+    let email = email.ok_or("Could not verify the Gmail account")?;
+    gmail_delete_secret("refresh-token");
+    gmail_set_secret("client-id", cid)?;
+    if let Some(sec) = client_secret.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        gmail_set_secret("client-secret", sec)?;
+    } else {
+        gmail_delete_secret("client-secret");
     }
+    gmail_set_secret("access-token", access)?;
+    gmail_set_secret("email", &email)?;
+    gmail_set_secret("refresh-token", refresh)?;
 
     Ok(GmailStatus {
         connected: true,
-        email,
+        email: Some(email),
         message: Some("Connected".to_string()),
     })
 }
@@ -1069,7 +1070,7 @@ fn gmail_recent_messages_blocking(limit: Option<u32>) -> Result<Vec<GmailMessage
     let mut out = Vec::with_capacity(ids.len());
     for id in ids {
         let msg_url = format!(
-            "https://gmail.googleapis.com/gmail/v1/users/me/messages/{}?format=metadata&metadataHeaders=From&metadataHeaders=Subject",
+            "https://gmail.googleapis.com/gmail/v1/users/me/messages/{}?format=full&fields=id%2CthreadId%2ClabelIds%2Csnippet%2CinternalDate%2Cpayload%28headers%29",
             percent_encode_component(&id)
         );
         let Ok(mresp) = client.get(&msg_url).bearer_auth(&active_access).send() else {
