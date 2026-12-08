@@ -60,7 +60,7 @@ jobs:
         run: bun run tauri build --no-bundle
       - name: Run Rust tests
         working-directory: src-tauri
-        run: cargo test --locked --bin nectar -- --skip nectar_drop::
+        run: 'cargo test --locked --bin nectar -- --skip nectar_drop::'
       - name: Package executable and checksum
         shell: pwsh
         run: |
