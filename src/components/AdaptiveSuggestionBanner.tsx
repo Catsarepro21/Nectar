@@ -18,6 +18,7 @@ import {
 } from "../adaptive/adaptiveConfig";
 
 interface AdaptiveSuggestionBannerProps {
+  visible?: boolean;
   currentMode: string;
   isFullscreen: boolean;
   mediaPlaying: boolean;
@@ -32,6 +33,7 @@ interface AdaptiveSnapshot {
 }
 
 export function AdaptiveSuggestionBanner({
+  visible = true,
   currentMode,
   isFullscreen,
   mediaPlaying,
@@ -181,7 +183,7 @@ export function AdaptiveSuggestionBanner({
     return () => { active = false; window.clearInterval(id); };
   }, [enabled, evaluate]);
 
-  if (!enabled || !suggestion || isFullscreen) return null;
+  if (!visible || !enabled || !suggestion || isFullscreen) return null;
 
   const targetLabel =
     DASHBOARD_TARGETS.find((d) => d.id === suggestion.target)?.label ?? suggestion.target;

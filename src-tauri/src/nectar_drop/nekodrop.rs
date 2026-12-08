@@ -165,7 +165,7 @@ impl NekoDropClient {
         let peers = Arc::new(Mutex::new(Vec::<DiscoveredPeer>::new()));
         let transfers = Arc::new(Mutex::new(HashMap::<String, TrackedTransfer>::new()));
 
-        let client = Self {
+        let mut client = Self {
             stop_flag: Arc::clone(&stop_flag),
             writer: Arc::clone(&writer_arc),
             status: Arc::clone(&status),
@@ -225,10 +225,8 @@ impl NekoDropClient {
             })
             .map_err(|e| format!("failed to spawn NekoDrop IPC reader thread: {}", e))?;
 
-        Ok(Self {
-            reader_handle: Some(handle),
-            ..client
-        })
+        client.reader_handle = Some(handle);
+        Ok(client)
     }
 
     pub fn status(&self) -> NekoDropBridgeStatus {

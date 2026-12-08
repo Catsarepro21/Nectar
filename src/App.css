@@ -3849,3 +3849,34 @@ img {
   color: inherit;
   cursor: pointer;
 }
+
+/* Direct navigation; a stable two-row header does not change the compact notch. */
+.nectar-tab-bar {
+  width: 100%; height: 64px; flex: 0 0 64px;
+  display: grid; grid-template-columns: repeat(6,minmax(0,1fr));
+  grid-template-rows: repeat(2,26px); gap: 3px;
+  align-content: center; box-sizing: border-box;
+  padding: 4px 0; z-index: 5; position: relative;
+}
+.nectar-tab {
+  position: relative; min-width: 0; padding: 3px 4px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 600 10px/1.2 inherit; font-family: inherit; font-size: 10px;
+  color: var(--nectar-text, white); opacity: .78;
+  background: transparent; border: 1px solid transparent; border-radius: 8px;
+  cursor: pointer; transition: background-color .14s ease, opacity .14s ease;
+}
+.nectar-tab:hover { background: var(--nectar-group-bg, rgba(255,255,255,.10)); opacity: 1; }
+.nectar-tab.active {
+  opacity: 1;
+  background: linear-gradient(180deg,rgba(255,255,255,.15),rgba(255,255,255,.035)),var(--nectar-group-bg,rgba(255,255,255,.08));
+  border-color: var(--nectar-border,rgba(255,255,255,.22));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.2);
+}
+.nectar-tab-disabled-dot { display: inline-block; margin-inline-start: 3px; width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: .45; }
+.nectar-tab-settings { color: var(--nectar-text-muted, inherit); }
+.nectar-tab:focus-visible { outline: 2px solid var(--nectar-accent,#a78bfa); outline-offset: -2px; }
+.nectar-tabbed .cc-pill-tile { border-radius: 10px; }
+.nectar-tabbed .cc-pill-icon-wrapper { background: transparent; }
+.nectar-tabbed .adaptive-island-banner { max-width: calc(100% - 16px); box-sizing: border-box; }
+@media(prefers-reduced-motion:reduce) { .nectar-tab { transition: none; } }

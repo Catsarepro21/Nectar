@@ -380,3 +380,26 @@
         0 14px 34px rgba(0, 0, 0, 0.14),
         inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
+
+/* Static crystal treatment. Keep the current opacity/tint preferences and backdrop positioning. */
+:root.style-liquid:not(.light-mode) :is(.nectar,.dock) {
+  --surface-outline: color-mix(in srgb, var(--nectar-accent,#a78bfa) 8%, rgba(255,255,255,.30));
+}
+:root.style-liquid .nectar.expanded > .surface-fill {
+  box-shadow: inset 0 -1px 0 rgba(255,255,255,.40),
+    inset 0 -8px 18px rgba(255,255,255,.045),
+    inset 1px 0 0 rgba(255,255,255,.12), inset -1px 0 0 rgba(255,255,255,.12);
+}
+:root.style-liquid .dock > .surface-fill {
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.42), inset 0 5px 14px rgba(255,255,255,.045),
+    inset 0 -1px 0 rgba(0,0,0,.24);
+}
+:root.style-liquid:not(.light-mode) .nectar-tabbed {
+  --notch-bg: color-mix(in srgb, var(--nectar-bg-expanded,rgba(15,18,28,.68)) 84%, rgba(13,15,23,.50));
+}
+:root.style-liquid .nectar-tabbed .cc-pill-tile { 
+  background: linear-gradient(150deg,rgba(255,255,255,.10),rgba(255,255,255,.015));
+  border-color: rgba(255,255,255,.12);
+}
+:root.style-liquid .nectar-tabbed .cc-pill-tile:hover { background: var(--nectar-group-bg,rgba(255,255,255,.10)); }
+:root.style-liquid.light-mode .nectar-tabbed .cc-pill-tile { background: rgba(255,255,255,.48); border-color: rgba(0,0,0,.08); }

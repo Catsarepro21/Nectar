@@ -104,6 +104,7 @@ export const THEME_PRESETS: ThemePreset[] = [
   { name: "Ocean", color: "#2ec4d6", saturation: 0.45, brightness: 0.09, accent: "#35d0e0" },
   { name: "Forest", color: "#34c77b", saturation: 0.28, brightness: 0.09, accent: "#4ade80" },
   { name: "Plum", color: "#c77dff", saturation: 0.3, brightness: 0.11, accent: "#c58bff" },
+  { name: "Crystal", color: "#91a5bc", saturation: 0.12, brightness: 0.12, accent: "#b8d5f2", style: "liquid", opacity: 0.40 },
   { name: "Amethyst", color: "#7c3aed", saturation: 0.38, brightness: 0.08, accent: "#a78bfa", style: "liquid", opacity: 0.46 },
   { name: "Sapphire", color: "#2563eb", saturation: 0.42, brightness: 0.08, accent: "#60a5fa", style: "liquid", opacity: 0.46 },
   { name: "Emerald", color: "#059669", saturation: 0.36, brightness: 0.08, accent: "#34d399", style: "liquid", opacity: 0.46 },

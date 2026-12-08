@@ -880,7 +880,8 @@ pub fn nectar_drop_cancel_transfer(
 #[tauri::command]
 pub fn nectar_drop_list_trusted(state: State<'_, NectarDropState>) -> Vec<TrustedDevice> {
     let guard = state.inner.lock().unwrap();
-    guard.trusted.lock().unwrap().list()
+    let devices = guard.trusted.lock().unwrap().list();
+    devices
 }
 
 #[tauri::command]

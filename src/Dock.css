@@ -1764,3 +1764,15 @@ body {
     transition: none !important;
   }
 }
+
+/* Compact app-first dock; preserve icon sizes, scaling, floating mode and hit geometry. */
+.dock.dock-expanded { padding: 5px 8px; }
+.dock.dock-expanded .dock-reorder-container, .dock.dock-expanded .dock-reorder-group { gap: 8px; }
+.dock.dock-expanded:not(.dock-icon-only) .dock-icon { border-radius: 10px; box-shadow: none; }
+:root:is(.style-frosted,.style-liquid) .dock.dock-expanded:not(.dock-icon-only) .dock-icon {
+  background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+:root:is(.style-frosted,.style-liquid) .dock.dock-expanded:not(.dock-icon-only) .dock-icon-wrapper:hover .dock-icon { background: var(--nectar-group-bg,rgba(255,255,255,.09)); }
+.dock-utility-cluster { gap: 4px; padding-right: 0; }
+.dock-notif-btn, .dock-clock-pill { background: transparent; border-color: transparent; }
+.dock-notif-btn:hover, .dock-clock-pill:hover, .dock-clock-pill--open { background: var(--nectar-group-bg,rgba(255,255,255,.08)); border-color: var(--nectar-border,rgba(255,255,255,.15)); }

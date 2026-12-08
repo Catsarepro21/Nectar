@@ -1302,6 +1302,8 @@ function App() {
   };
 
   const handleWheel = (e: React.WheelEvent) => {
+    // Visible tabs are the primary navigation; retain wheel cycling only in legacy mode.
+    if (isNotchWindow && !settingsLegacyMode && !tourActive) return;
     const target = e.target as HTMLElement;
     const scroller = target.closest('.cal-scroll, .cv-list, .clip-list, .ni-chat-list, .nc-groups') as HTMLElement | null;
     if (scroller && scroller.scrollHeight > scroller.clientHeight + 1) return;
@@ -2236,6 +2238,11 @@ function App() {
   const agentNeedsYou = !!agentActivity && isNotchWindow && (agentActivity.state === 'needs_input' || agentActivity.state === 'error');
   const agentWings = !!agentActivity && isNotchWindow && !isHovered && (nectarMode === 'status' || isMusicMode);
 
+  const tabsVisible = isHovered && isExpanded && !isHidden && isNotchWindow && !settingsLegacyMode && !tourActive && nectarMode !== 'agent';
+  const tabHeaderHeight = 64;
+  const tabOrder = panelOrder ?? (['status', 'command-center', 'notifications', 'music', 'calendar', 'hardware', 'search', 'clipboard', 'shelf', 'integrations'] as const);
+  const availableTabs = availableNotchModes();
+
   const getDynamicWidth = () => {
     const widgetsRowWidth = isHovered && statusWidgets.left.length + statusWidgets.right.length > 0
       ? Math.min(200 + Math.max(statusWidgets.left.length, statusWidgets.right.length) * 2 * 65, 530) + dualClockExtra
@@ -2290,7 +2297,7 @@ function App() {
     if (nectarMode === 'clipboard') return clipboard.items.length === 0 ? 112 : 204;
     if (nectarMode === 'search') return 112;
     if (nectarMode === 'notifications') return 256;
-    if (nectarMode === 'hardware') return 238;
+    if (nectarMode === 'hardware') return 340;
     if (nectarMode === 'integrations') {
       const count = Number(intBlueBubbles) + Number(intSignalRgb) + Number(intWinNotif);
       return count >= 2 ? 252 : 176;
@@ -2377,15 +2384,15 @@ function App() {
       <div style={{ zoom: scale, width: '100%', display: notchEnabled ? 'flex' : 'none', justifyContent: 'center' }}>
         <motion.div
           ref={nectarRef}
-          className={`nectar ${isHovered ? 'expanded' : ''} ${isImpacted ? 'is-impacted' : ''} ${isPanelOpen ? 'panel-open' : ''}`}
+          className={`nectar ${isHovered ? 'expanded' : ''} ${isImpacted ? 'is-impacted' : ''} ${isPanelOpen ? 'panel-open' : ''} ${tabsVisible ? 'nectar-tabbed' : ''}`}
           onMouseEnter={() => setIsNotchHovered(true)}
         onMouseLeave={() => setIsNotchHovered(false)}
         onWheel={handleWheel}
         initial={{ y: 250, width: 30.6, height: 44.2, borderTopLeftRadius: 18, borderTopRightRadius: 18, borderBottomLeftRadius: 18, borderBottomRightRadius: 18, scaleX: 1, scaleY: 1, opacity: 0 }}
         animate={{
           y: !isReady ? 250 : (isHidden ? -100 : 0),
-          width: !isReady ? 34 : (isExpanded && !isHidden ? getDynamicWidth() : (isImpacted ? 39.1 : 30.6)),
-          height: !isReady ? 34 : getDynamicHeight(),
+          width: !isReady ? 34 : (isExpanded && !isHidden ? (tabsVisible ? Math.min(Math.max(getDynamicWidth(), 570), Math.max(300, window.innerWidth / scale - 32)) : getDynamicWidth()) : (isImpacted ? 39.1 : 30.6)),
+          height: !isReady ? 34 : getDynamicHeight() + (tabsVisible ? tabHeaderHeight + (nectarMode === 'status' ? 40 : 0) : 0),
           opacity: isReady ? 1 : 0,
           scaleX: 1,
           scaleY: 1,
@@ -2447,6 +2454,29 @@ function App() {
               transition={{ duration: 0.1 }}
               style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', position: 'relative', borderRadius: 'inherit' }}
             >
+              {tabsVisible && (
+                <nav className="nectar-tab-bar" aria-label={t("notch.panelOrder")} onClick={e => e.stopPropagation()}>
+                  {tabOrder.map(mode => {
+                    const available = mode === 'status' || availableTabs.includes(mode);
+                    return (
+                      <button key={mode} type="button"
+                        className={nectarMode === mode ? "nectar-tab active" : "nectar-tab"}
+                        aria-pressed={nectarMode === mode}
+                        title={available ? t(`panel.${mode}`) : `${t(`panel.${mode}`)} · ${t("settings.title")}`}
+                        onClick={() => {
+                          if (!available) { void openSettingsWindow(); return; }
+                          manualMusicRef.current = mode === 'music';
+                          setNectarMode(mode);
+                          tourSignal('panel');
+                        }}>
+                        {t(`panel.${mode}`)}{!available && <span className="nectar-tab-disabled-dot" aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                  <button className="nectar-tab nectar-tab-settings" type="button" onClick={() => void openSettingsWindow()}>{t("settings.title")}</button>
+                </nav>
+              )}
+              <div className="nectar-tab-content" style={{ flex: 1, minHeight: 0, width: '100%', position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
               {/* Faster Waiting Transition Area */}
               <AnimatePresence mode="wait">
                 {isHovered && isMusicMode && !isCalendarMode ? (
@@ -3082,6 +3112,7 @@ function App() {
               </AnimatePresence>
 
               <AdaptiveSuggestionBanner
+                visible={tabsVisible && nectarMode === 'status'}
                 currentMode={nectarMode}
                 isFullscreen={isFullscreen}
                 mediaPlaying={Boolean(mediaInfo?.is_playing)}
@@ -3225,7 +3256,7 @@ function App() {
               </AnimatePresence>
 
               <AnimatePresence>
-                {nectarMode === 'hardware' && intHardware && (
+                {nectarMode === 'hardware' && isHovered && intHardware && (
                   <motion.div
                     key="hardware"
                     initial={{ opacity: 0, y: 6, scale: 0.985 }}
@@ -3354,7 +3385,7 @@ function App() {
                   </motion.div>
                 )}
               </AnimatePresence>
-
+              </div>
             </motion.div>
           )}
         </AnimatePresence>
