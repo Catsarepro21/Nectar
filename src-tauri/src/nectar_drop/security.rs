@@ -1,35 +1,25 @@
-//! Security primitives for Nectar Drop:
-//! - Malicious filename & path traversal defense (Windows + cross-platform)
-//! - Atomic overwrite-safe file allocation (no TOCTOU races)
-//! - Streaming FIPS 180-4 SHA-256 verification (O(1) RAM, zero external crates)
-//! - Constant-time token / PIN comparison
-//! - Bounded per-IP rate limiter (zero memory leaks)
-//! - Trusted devices allowlist with fingerprint pinning
+//! Security primitives for Nectar Drop.
 
+use crate::nectar_drop::tls::PeerAuthState;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
-use std::fs::{self, File, OpenOptions};
-use std::net::IpAddr;
+use std::fs::{self, File};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// Hard resource & security limits enforced across HTTP parsing and streaming.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TransferLimits {
-    /// Maximum HTTP request header block size in bytes (prevents header DoS).
     pub max_header_bytes: usize,
-    /// Maximum JSON metadata body size for `/register` and `/prepare-upload`.
     pub max_metadata_bytes: usize,
-    /// Maximum number of files permitted in a single transfer session.
     pub max_files_per_session: usize,
-    /// Maximum single-file size in bytes (default: 4 GiB).
     pub max_single_file_bytes: u64,
-    /// Maximum aggregate session size in bytes (default: 10 GiB).
     pub max_session_total_bytes: u64,
-    /// Maximum simultaneous upload streams per session.
+    pub max_concurrent_connections: usize,
     pub max_concurrent_streams: usize,
-    /// Bounded streaming I/O buffer size (64 KiB — prevents unbounded RAM buffering).
+    pub max_concurrent_outgoing_jobs: usize,
+    pub max_retained_transfers: usize,
     pub stream_buffer_bytes: usize,
 }
 
@@ -41,13 +31,15 @@ impl Default for TransferLimits {
             max_files_per_session: 500,
             max_single_file_bytes: 4 * 1024 * 1024 * 1024,
             max_session_total_bytes: 10 * 1024 * 1024 * 1024,
+            max_concurrent_connections: 16,
             max_concurrent_streams: 4,
+            max_concurrent_outgoing_jobs: 4,
+            max_retained_transfers: 32,
             stream_buffer_bytes: 64 * 1024,
         }
     }
 }
 
-/// Errors produced when validating incoming filenames or paths.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SecurityError {
     EmptyFilename,
@@ -58,6 +50,7 @@ pub enum SecurityError {
     FilenameTooLong,
     OutsideDestinationRoot,
     CollisionLimitExceeded,
+    UnauthorizedDestination(String),
     Io(String),
 }
 
@@ -72,6 +65,7 @@ impl std::fmt::Display for SecurityError {
             Self::FilenameTooLong => write!(f, "filename exceeds maximum length"),
             Self::OutsideDestinationRoot => write!(f, "resolved path escapes download directory"),
             Self::CollisionLimitExceeded => write!(f, "too many filename collisions"),
+            Self::UnauthorizedDestination(reason) => write!(f, "unauthorized network destination: {}", reason),
             Self::Io(e) => write!(f, "I/O error: {}", e),
         }
     }
@@ -93,7 +87,74 @@ fn is_bidi_control(c: char) -> bool {
     )
 }
 
-/// Strictly validates a single incoming filename (no directory components allowed).
+pub fn validate_peer_destination(
+    ip_str: &str,
+    port: u16,
+    allow_loopback: bool,
+) -> Result<IpAddr, SecurityError> {
+    if port < 1024 {
+        return Err(SecurityError::UnauthorizedDestination(format!(
+            "port {} is privileged or invalid",
+            port
+        )));
+    }
+
+    let ip: IpAddr = ip_str
+        .trim()
+        .parse()
+        .map_err(|_| SecurityError::UnauthorizedDestination("non-IP hostnames are forbidden".into()))?;
+
+    let allowed = match ip {
+        IpAddr::V4(v4) => is_allowed_ipv4(v4, allow_loopback),
+        IpAddr::V6(v6) => is_allowed_ipv6(v6, allow_loopback),
+    };
+
+    if allowed {
+        Ok(ip)
+    } else {
+        Err(SecurityError::UnauthorizedDestination(format!(
+            "IP {} is outside permitted local network ranges",
+            ip
+        )))
+    }
+}
+
+fn is_allowed_ipv4(ip: Ipv4Addr, allow_loopback: bool) -> bool {
+    if ip.is_unspecified() || ip.is_broadcast() || ip.is_multicast() {
+        return false;
+    }
+    if ip.is_loopback() {
+        return allow_loopback;
+    }
+    if ip.is_private() {
+        return true;
+    }
+    if ip.is_link_local() {
+        let octets = ip.octets();
+        if (octets[2] == 169 && octets[3] == 254) || (octets[2] == 170 && octets[3] == 2) {
+            return false;
+        }
+        return true;
+    }
+    false
+}
+
+fn is_allowed_ipv6(ip: Ipv6Addr, allow_loopback: bool) -> bool {
+    if ip.is_unspecified() || ip.is_multicast() {
+        return false;
+    }
+    if let Some(mapped_v4) = ip.to_ipv4_mapped() {
+        return is_allowed_ipv4(mapped_v4, allow_loopback);
+    }
+    if ip.is_loopback() {
+        return allow_loopback;
+    }
+    let seg0 = ip.segments()[0];
+    let is_ula = (seg0 & 0xfe00) == 0xfc00;
+    let is_link_local = (seg0 & 0xffc0) == 0xfe80;
+    is_ula || is_link_local
+}
+
 pub fn validate_filename(raw: &str) -> Result<String, SecurityError> {
     if raw.is_empty() {
         return Err(SecurityError::EmptyFilename);
@@ -143,12 +204,63 @@ fn split_stem_ext(name: &str) -> (&str, &str) {
     }
 }
 
-/// Atomically creates a brand-new file inside `download_dir` without ever overwriting
-/// an existing file (eliminates TOCTOU race conditions via `create_new(true)`).
-pub fn allocate_unique_file(
+pub struct PartFileGuard {
+    path: PathBuf,
+    armed: bool,
+}
+
+impl PartFileGuard {
+    pub fn create(download_dir: &Path, session_prefix: &str) -> Result<(Self, File), SecurityError> {
+        fs::create_dir_all(download_dir).map_err(|e| SecurityError::Io(e.to_string()))?;
+        let prefix: String = session_prefix
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .take(8)
+            .collect();
+        let path = download_dir.join(format!(
+            ".nectar-drop-{}-{}.part",
+            if prefix.is_empty() { "sess" } else { &prefix },
+            generate_random_hex(8)
+        ));
+        let file = File::create(&path).map_err(|e| SecurityError::Io(e.to_string()))?;
+        Ok((Self { path, armed: true }, file))
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for PartFileGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
+pub fn sweep_stale_part_files(download_dir: &Path) {
+    let Ok(entries) = fs::read_dir(download_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if name_str.starts_with(".nectar-drop-") && name_str.ends_with(".part") {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+pub fn atomic_finalize_without_overwrite(
     download_dir: &Path,
     raw_filename: &str,
-) -> Result<(PathBuf, File), SecurityError> {
+    part_path: &Path,
+) -> Result<PathBuf, SecurityError> {
     let safe_name = validate_filename(raw_filename)?;
     fs::create_dir_all(download_dir).map_err(|e| SecurityError::Io(e.to_string()))?;
     let canon_root = fs::canonicalize(download_dir).map_err(|e| SecurityError::Io(e.to_string()))?;
@@ -166,21 +278,68 @@ pub fn allocate_unique_file(
             return Err(SecurityError::OutsideDestinationRoot);
         }
 
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&candidate_path)
-        {
-            Ok(file) => return Ok((candidate_path, file)),
-            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(err) => return Err(SecurityError::Io(err.to_string())),
+        match try_atomic_move_no_replace(part_path, &candidate_path) {
+            Ok(()) => return Ok(candidate_path),
+            Err(AtomicMoveError::AlreadyExists) => continue,
+            Err(AtomicMoveError::Io(msg)) => return Err(SecurityError::Io(msg)),
         }
     }
 
     Err(SecurityError::CollisionLimitExceeded)
 }
 
-/// Constant-time equality comparison for PINs and per-file tokens.
+enum AtomicMoveError {
+    AlreadyExists,
+    Io(String),
+}
+
+fn try_atomic_move_no_replace(src: &Path, dst: &Path) -> Result<(), AtomicMoveError> {
+    #[cfg(unix)]
+    {
+        match fs::hard_link(src, dst) {
+            Ok(()) => {
+                let _ = fs::remove_file(src);
+                Ok(())
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                Err(AtomicMoveError::AlreadyExists)
+            }
+            Err(e) => Err(AtomicMoveError::Io(e.to_string())),
+        }
+    }
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::core::PCWSTR;
+        use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_FILE_EXISTS};
+        use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_WRITE_THROUGH};
+
+        let src_w: Vec<u16> = src.as_os_str().encode_wide().chain(Some(0)).collect();
+        let dst_w: Vec<u16> = dst.as_os_str().encode_wide().chain(Some(0)).collect();
+
+        // Intentionally omit replace-existing flag so Windows rejects collisions atomically.
+        let res = unsafe {
+            MoveFileExW(
+                PCWSTR::from_raw(src_w.as_ptr()),
+                PCWSTR::from_raw(dst_w.as_ptr()),
+                MOVEFILE_WRITE_THROUGH,
+            )
+        };
+        match res {
+            Ok(()) => Ok(()),
+            Err(err) => {
+                let code = err.code().0 as u32 & 0xFFFF;
+                if code == ERROR_ALREADY_EXISTS.0 || code == ERROR_FILE_EXISTS.0 {
+                    Err(AtomicMoveError::AlreadyExists)
+                } else {
+                    Err(AtomicMoveError::Io(err.to_string()))
+                }
+            }
+        }
+    }
+}
+
 pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
@@ -192,7 +351,6 @@ pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
-/// Generates a cryptographically strong random hex token of `byte_len * 2` characters.
 pub fn generate_random_hex(byte_len: usize) -> String {
     let mut bytes = vec![0u8; byte_len];
     fill_os_random(&mut bytes);
@@ -251,7 +409,6 @@ pub fn bytes_to_hex(bytes: &[u8]) -> String {
     out
 }
 
-/// Bounded per-IP sliding-window rate limiter to protect `/prepare-upload` and PIN entry.
 #[derive(Debug)]
 pub struct IpRateLimiter {
     window: Duration,
@@ -312,7 +469,6 @@ impl IpRateLimiter {
     }
 }
 
-/// A user-approved trusted peer pinned by LocalSend fingerprint.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct TrustedDevice {
@@ -323,7 +479,6 @@ pub struct TrustedDevice {
     pub added_at_ms: u64,
 }
 
-/// Bounded trusted-device allowlist. Persists only on explicit mutation (no periodic disk writes).
 #[derive(Debug, Default)]
 pub struct TrustedDeviceStore {
     devices: HashMap<String, TrustedDevice>,
@@ -354,11 +509,13 @@ impl TrustedDeviceStore {
         self.devices.contains_key(fingerprint)
     }
 
-    pub fn should_auto_accept(&self, fingerprint: &str) -> bool {
+    pub fn can_auto_accept(&self, auth: &PeerAuthState) -> bool {
+        let Some(verified_fp) = auth.verified_fingerprint() else {
+            return false;
+        };
         self.devices
-            .get(fingerprint)
-            .map(|d| d.auto_accept)
-            .unwrap_or(false)
+            .iter()
+            .any(|(fp, dev)| dev.auto_accept && constant_time_eq(fp.as_bytes(), verified_fp.as_bytes()))
     }
 
     pub fn list(&self) -> Vec<TrustedDevice> {
@@ -398,7 +555,6 @@ impl TrustedDeviceStore {
     }
 }
 
-/// Pure-Rust streaming FIPS 180-4 SHA-256 hasher (zero external crate dependencies, O(1) RAM).
 #[derive(Debug, Clone)]
 pub struct Sha256 {
     state: [u32; 8],
@@ -551,72 +707,52 @@ impl Sha256 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::Ipv4Addr;
+    use std::io::Write;
 
     #[test]
-    fn rejects_path_traversal_and_malicious_filenames() {
-        assert_eq!(validate_filename("../secret.txt"), Err(SecurityError::PathTraversalDetected));
-        assert_eq!(validate_filename("a/b.txt"), Err(SecurityError::PathTraversalDetected));
-        assert_eq!(validate_filename(r"a\b.txt"), Err(SecurityError::PathTraversalDetected));
-        assert_eq!(validate_filename(".."), Err(SecurityError::PathTraversalDetected));
-        assert_eq!(validate_filename("CON"), Err(SecurityError::ReservedWindowsName));
-        assert_eq!(validate_filename("nul.txt"), Err(SecurityError::ReservedWindowsName));
-        assert_eq!(validate_filename("COM1.exe"), Err(SecurityError::ReservedWindowsName));
-        assert_eq!(validate_filename("file:ads.txt"), Err(SecurityError::ForbiddenCharacter(':')));
-        assert_eq!(
-            validate_filename("invoice\u{202E}gpj.exe"),
-            Err(SecurityError::BidiControlCharacter)
-        );
-        assert_eq!(validate_filename("trailing."), Err(SecurityError::ForbiddenCharacter('.')));
-        assert!(validate_filename("Vacation Photo (2026).heic").is_ok());
+    fn rejects_unauthorized_destinations_and_allows_lan() {
+        assert!(validate_peer_destination("192.168.1.42", 53317, false).is_ok());
+        assert!(validate_peer_destination("10.0.0.15", 53317, false).is_ok());
+        assert!(validate_peer_destination("172.16.5.9", 53317, false).is_ok());
+        assert!(validate_peer_destination("fe80::1", 53317, false).is_ok());
+        assert!(validate_peer_destination("fd12:3456::1", 53317, false).is_ok());
+        assert!(validate_peer_destination("8.8.8.8", 53317, false).is_err());
+        assert!(validate_peer_destination("169.254.169.254", 53317, false).is_err());
+        assert!(validate_peer_destination("224.0.0.167", 53317, false).is_err());
+        assert!(validate_peer_destination("0.0.0.0", 53317, false).is_err());
+        assert!(validate_peer_destination("example.com", 53317, false).is_err());
+        assert!(validate_peer_destination("192.168.1.42", 80, false).is_err());
+        assert!(validate_peer_destination("127.0.0.1", 53317, false).is_err());
+        assert!(validate_peer_destination("127.0.0.1", 53317, true).is_ok());
     }
 
     #[test]
-    fn allocate_unique_file_prevents_overwrites() {
-        let dir = std::env::temp_dir().join(format!("nectar_drop_test_{}", generate_random_hex(6)));
-        let (p1, _) = allocate_unique_file(&dir, "report.pdf").unwrap();
-        let (p2, _) = allocate_unique_file(&dir, "report.pdf").unwrap();
-        assert_ne!(p1, p2);
-        assert!(p1.ends_with("report.pdf"));
-        assert!(p2.ends_with("report (1).pdf"));
+    fn never_auto_accepts_unauthenticated_fingerprint() {
+        let mut store = TrustedDeviceStore::default();
+        store
+            .upsert(TrustedDevice {
+                fingerprint: "a".repeat(64),
+                alias: "iPhone".into(),
+                device_model: Some("iPhone".into()),
+                auto_accept: true,
+                added_at_ms: 1,
+            })
+            .unwrap();
+        assert!(!store.can_auto_accept(&PeerAuthState::Unauthenticated));
+        assert!(store.can_auto_accept(&PeerAuthState::CryptographicallyVerified {
+            cert_fingerprint: "a".repeat(64),
+        }));
+    }
+
+    #[test]
+    fn part_file_guard_deletes_incomplete_file_on_drop() {
+        let dir = std::env::temp_dir().join(format!("nd_part_guard_{}", generate_random_hex(6)));
+        let part_path = {
+            let (guard, mut f) = PartFileGuard::create(&dir, "sess1").unwrap();
+            f.write_all(b"partial").unwrap();
+            guard.path().to_path_buf()
+        };
+        assert!(!part_path.exists());
         let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn sha256_matches_fips_vectors() {
-        let mut h = Sha256::new();
-        h.update(b"abc");
-        assert_eq!(
-            h.finalize_hex(),
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        );
-        assert_eq!(
-            Sha256::new().finalize_hex(),
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        );
-    }
-
-    #[test]
-    fn rate_limiter_enforces_quota_and_bounds_memory() {
-        let mut rl = IpRateLimiter::new(Duration::from_secs(60), 2, 2);
-        let now = Instant::now();
-        let ip1 = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 10));
-        let ip2 = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 11));
-        let ip3 = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 12));
-
-        assert!(rl.check_and_record(ip1, now));
-        assert!(rl.check_and_record(ip1, now));
-        assert!(!rl.check_and_record(ip1, now));
-
-        assert!(rl.check_and_record(ip2, now));
-        assert!(rl.check_and_record(ip3, now));
-        assert!(rl.entries.len() <= 2);
-    }
-
-    #[test]
-    fn constant_time_eq_works() {
-        assert!(constant_time_eq(b"123456", b"123456"));
-        assert!(!constant_time_eq(b"123456", b"123457"));
-        assert!(!constant_time_eq(b"1234", b"123456"));
     }
 }

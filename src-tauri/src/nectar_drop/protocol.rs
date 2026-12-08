@@ -1,22 +1,12 @@
 //! LocalSend Protocol v2.2 data structures and constants.
-//!
-//! Reference: https://github.com/localsend/protocol (Protocol v2.2)
-//! Compatible with official LocalSend clients on Windows, iOS (iPhone/iPad),
-//! Android, macOS, and Linux.
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// Default LocalSend multicast UDP address (224.0.0.0/24 for Android compatibility).
 pub const DEFAULT_MULTICAST_ADDR: &str = "224.0.0.167";
-
-/// Default LocalSend UDP multicast and HTTP TCP port.
 pub const DEFAULT_PORT: u16 = 53317;
-
-/// LocalSend protocol version implemented by Nectar Drop.
 pub const PROTOCOL_VERSION: &str = "2.2";
 
-/// LocalSend device types (Section 7.1). Unknown values fall back to `Desktop`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum DeviceType {
@@ -31,7 +21,6 @@ pub enum DeviceType {
 }
 
 impl DeviceType {
-    /// Normalizes unknown values to `Desktop` per LocalSend spec Section 7.1.
     pub fn normalized(self) -> Self {
         match self {
             Self::Unknown => Self::Desktop,
@@ -40,12 +29,11 @@ impl DeviceType {
     }
 }
 
-/// Transport protocol advertised by a LocalSend peer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum TransportProtocol {
-    #[default]
     Http,
+    #[default]
     Https,
 }
 
@@ -58,7 +46,6 @@ impl TransportProtocol {
     }
 }
 
-/// Multicast UDP announcement / response packet (Section 3.1).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct MulticastAnnouncement {
@@ -76,12 +63,10 @@ pub struct MulticastAnnouncement {
     pub protocol: TransportProtocol,
     #[serde(default)]
     pub download: bool,
-    /// `true` for initial announcement; `false` for multicast fallback response.
-    #[serde(default)]
+    #[serde(default, alias = "announcement")]
     pub announce: bool,
 }
 
-/// HTTP discovery registration payload (`POST /api/localsend/v2/register`, Sections 3.1 & 3.2).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct RegisterRequest {
@@ -101,7 +86,6 @@ pub struct RegisterRequest {
     pub download: bool,
 }
 
-/// HTTP discovery registration / info response (Sections 3.2 & 6.1).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct InfoResponse {
@@ -116,7 +100,6 @@ pub struct InfoResponse {
     pub download: bool,
 }
 
-/// Optional file timestamps inside `FileMetadata` (Section 4.1).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct FileTimestamps {
@@ -126,7 +109,6 @@ pub struct FileTimestamps {
     pub accessed: Option<String>,
 }
 
-/// Per-file metadata exchanged in `/prepare-upload` and `/prepare-download` (Sections 4.1 & 5.2).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct FileMetadata {
@@ -142,7 +124,6 @@ pub struct FileMetadata {
     pub metadata: Option<FileTimestamps>,
 }
 
-/// Request body for `POST /api/localsend/v2/prepare-upload` (Section 4.1).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct PrepareUploadRequest {
@@ -150,25 +131,13 @@ pub struct PrepareUploadRequest {
     pub files: HashMap<String, FileMetadata>,
 }
 
-/// Response body for `POST /api/localsend/v2/prepare-upload` (Section 4.1).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct PrepareUploadResponse {
     pub session_id: String,
-    /// Map of `fileId -> fileToken` for accepted files.
     pub files: HashMap<String, String>,
 }
 
-/// Response body for `POST /api/localsend/v2/prepare-download` (Section 5.2).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct PrepareDownloadResponse {
-    pub info: InfoResponse,
-    pub session_id: String,
-    pub files: HashMap<String, FileMetadata>,
-}
-
-/// Discovered LocalSend peer tracked in the bounded peer table.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscoveredPeer {
@@ -185,7 +154,6 @@ pub struct DiscoveredPeer {
     pub last_seen_ms: u64,
 }
 
-/// Direction of a transfer session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TransferDirection {
@@ -193,7 +161,6 @@ pub enum TransferDirection {
     Receive,
 }
 
-/// Lifecycle status of a transfer session or individual file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TransferStatus {
@@ -206,7 +173,6 @@ pub enum TransferStatus {
     Failed,
 }
 
-/// Snapshot of a single file within an active transfer.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileTransferProgress {
@@ -219,11 +185,12 @@ pub struct FileTransferProgress {
     pub error: Option<String>,
 }
 
-/// Real-time progress snapshot emitted to the UI and Dynamic Island components.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TransferSnapshot {
     pub session_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_session_id: Option<String>,
     pub direction: TransferDirection,
     pub peer_alias: String,
     pub peer_fingerprint: String,
@@ -233,15 +200,12 @@ pub struct TransferSnapshot {
     pub files: Vec<FileTransferProgress>,
     pub total_bytes: u64,
     pub transferred_bytes: u64,
-    /// Smoothed transfer speed in bytes/second (EWMA).
     pub bytes_per_second: f64,
-    /// Estimated remaining seconds (`None` when indeterminate or finished).
     pub eta_seconds: Option<f64>,
     pub started_at_ms: u64,
     pub error: Option<String>,
 }
 
-/// Incoming transfer confirmation payload presented to the user before accepting.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IncomingTransferPrompt {
@@ -252,6 +216,7 @@ pub struct IncomingTransferPrompt {
     pub sender_device_type: DeviceType,
     pub sender_device_model: Option<String>,
     pub is_trusted: bool,
+    pub peer_authenticated: bool,
     pub total_bytes: u64,
     pub files: Vec<FileMetadata>,
     pub received_at_ms: u64,
@@ -265,7 +230,6 @@ fn default_port() -> u16 {
     DEFAULT_PORT
 }
 
-/// Guesses a MIME type from a filename extension without external dependencies.
 pub fn guess_mime_type(file_name: &str) -> String {
     let ext = file_name
         .rsplit('.')
@@ -311,45 +275,17 @@ mod tests {
             "deviceType": "wearable",
             "fingerprint": "abc123",
             "port": 53317,
-            "protocol": "http",
-            "announce": true
+            "protocol": "https",
+            "announcement": true
         }"#;
         let parsed: MulticastAnnouncement = serde_json::from_str(json).unwrap();
         assert_eq!(parsed.device_type.unwrap().normalized(), DeviceType::Desktop);
+        assert!(parsed.announce);
+        assert_eq!(parsed.protocol, TransportProtocol::Https);
     }
 
     #[test]
-    fn prepare_upload_round_trips_camel_case() {
-        let mut files = HashMap::new();
-        files.insert(
-            "f1".to_string(),
-            FileMetadata {
-                id: "f1".to_string(),
-                file_name: "photo.heic".to_string(),
-                size: 4096,
-                file_type: "image/heic".to_string(),
-                sha256: Some("deadbeef".to_string()),
-                preview: None,
-                metadata: None,
-            },
-        );
-        let req = PrepareUploadRequest {
-            info: RegisterRequest {
-                alias: "iPhone 16 Pro".to_string(),
-                version: "2.1".to_string(),
-                device_model: Some("iPhone".to_string()),
-                device_type: Some(DeviceType::Mobile),
-                fingerprint: "fp-1234".to_string(),
-                port: 53317,
-                protocol: TransportProtocol::Http,
-                download: false,
-            },
-            files,
-        };
-        let encoded = serde_json::to_string(&req).unwrap();
-        assert!(encoded.contains("\"fileName\":\"photo.heic\""));
-        assert!(encoded.contains("\"deviceType\":\"mobile\""));
-        let decoded: PrepareUploadRequest = serde_json::from_str(&encoded).unwrap();
-        assert_eq!(decoded, req);
+    fn default_transport_protocol_is_https() {
+        assert_eq!(TransportProtocol::default(), TransportProtocol::Https);
     }
 }

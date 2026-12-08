@@ -1,4 +1,4 @@
-//! Bounded, streaming HTTP/1.1 LocalSend v2.2 receiver server.
+//! Bounded, streaming HTTPS/HTTP LocalSend v2.2 receiver server.
 
 use crate::nectar_drop::discovery::{now_ms, sanitize_alias, PeerRegistry};
 use crate::nectar_drop::metrics::TransferMetrics;
@@ -8,18 +8,24 @@ use crate::nectar_drop::protocol::{
     TransferSnapshot, TransferStatus, DEFAULT_PORT, PROTOCOL_VERSION,
 };
 use crate::nectar_drop::security::{
-    allocate_unique_file, constant_time_eq, generate_random_hex, validate_filename, IpRateLimiter,
-    Sha256, TransferLimits, TrustedDeviceStore,
+    atomic_finalize_without_overwrite, constant_time_eq, generate_random_hex,
+    sweep_stale_part_files, validate_filename, IpRateLimiter, PartFileGuard, Sha256,
+    TransferLimits, TrustedDeviceStore,
 };
+use crate::nectar_drop::tls::PeerAuthState;
+use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use std::collections::HashMap;
-use std::fs::{self, File};
-use std::io::{BufReader, BufWriter, Read, Write};
+use std::io::{self, BufWriter, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+
+const MAX_PENDING_DECISIONS: usize = 4;
+const SOCKET_POLL_TIMEOUT: Duration = Duration::from_millis(200);
+const REQUEST_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone)]
 pub struct IncomingDecision {
@@ -60,6 +66,7 @@ impl ActiveReceiveSession {
         let eta = self.metrics.eta_seconds(transferred_bytes, self.total_bytes);
         TransferSnapshot {
             session_id: self.session_id.clone(),
+            remote_session_id: Some(self.session_id.clone()),
             direction: TransferDirection::Receive,
             peer_alias: self.peer_alias.clone(),
             peer_fingerprint: self.peer_fingerprint.clone(),
@@ -87,6 +94,7 @@ pub struct ServerSharedState {
     pub rate_limiter: Mutex<IpRateLimiter>,
     active_session: Mutex<Option<ActiveReceiveSession>>,
     pending_decisions: Mutex<HashMap<String, mpsc::Sender<IncomingDecision>>>,
+    active_connections: AtomicUsize,
     active_streams: AtomicUsize,
 }
 
@@ -109,6 +117,7 @@ impl ServerSharedState {
             rate_limiter: Mutex::new(IpRateLimiter::new(Duration::from_secs(60), 20, 256)),
             active_session: Mutex::new(None),
             pending_decisions: Mutex::new(HashMap::new()),
+            active_connections: AtomicUsize::new(0),
             active_streams: AtomicUsize::new(0),
         }
     }
@@ -151,22 +160,50 @@ impl ServerSharedState {
         }
         None
     }
+
+    pub fn cancel_all(&self) {
+        let senders: Vec<_> = {
+            let mut map = self.pending_decisions.lock().unwrap();
+            map.drain().map(|(_, tx)| tx).collect()
+        };
+        for tx in senders {
+            let _ = tx.send(IncomingDecision {
+                accepted: false,
+                accepted_file_ids: None,
+                trust_device: false,
+                auto_accept_future: false,
+            });
+        }
+        let mut guard = self.active_session.lock().unwrap();
+        if let Some(sess) = guard.as_mut() {
+            sess.cancelled.store(true, Ordering::SeqCst);
+        }
+        *guard = None;
+    }
+
+    pub fn active_connection_count(&self) -> usize {
+        self.active_connections.load(Ordering::SeqCst)
+    }
 }
 
 pub struct DropHttpServer {
     stop_flag: Arc<AtomicBool>,
     bound_addr: SocketAddr,
-    handle: Option<JoinHandle<()>>,
+    shared: Arc<ServerSharedState>,
+    accept_handle: Option<JoinHandle<()>>,
+    worker_handles: Arc<Mutex<Vec<JoinHandle<()>>>>,
 }
 
 impl DropHttpServer {
     pub fn start(
+        bind_host: &str,
         bind_port: u16,
+        tls_config: Option<Arc<ServerConfig>>,
         shared: Arc<ServerSharedState>,
         sink: Arc<dyn ServerEventSink>,
     ) -> Result<Self, String> {
-        let listener = TcpListener::bind(("0.0.0.0", bind_port))
-            .map_err(|e| format!("failed to bind LocalSend HTTP server on port {}: {}", bind_port, e))?;
+        let listener = TcpListener::bind((bind_host, bind_port))
+            .map_err(|e| format!("failed to bind LocalSend server on {}:{}: {}", bind_host, bind_port, e))?;
         let bound_addr = listener
             .local_addr()
             .map_err(|e| format!("failed to read bound addr: {}", e))?;
@@ -176,24 +213,69 @@ impl DropHttpServer {
 
         let stop_flag = Arc::new(AtomicBool::new(false));
         let stop_clone = Arc::clone(&stop_flag);
+        let shared_clone = Arc::clone(&shared);
+        let worker_handles: Arc<Mutex<Vec<JoinHandle<()>>>> = Arc::new(Mutex::new(Vec::new()));
+        let workers_clone = Arc::clone(&worker_handles);
 
-        let handle = thread::Builder::new()
-            .name("nectar-drop-http".to_string())
+        let accept_handle = thread::Builder::new()
+            .name("nectar-drop-accept".to_string())
             .spawn(move || {
                 while !stop_clone.load(Ordering::Relaxed) {
+                    {
+                        let mut list = workers_clone.lock().unwrap();
+                        let mut i = 0;
+                        while i < list.len() {
+                            if list[i].is_finished() {
+                                let h = list.swap_remove(i);
+                                let _ = h.join();
+                            } else {
+                                i += 1;
+                            }
+                        }
+                    }
+
                     match listener.accept() {
                         Ok((stream, peer_addr)) => {
-                            let shared_c = Arc::clone(&shared);
+                            let prev = shared_clone
+                                .active_connections
+                                .fetch_add(1, Ordering::SeqCst);
+                            if prev >= shared_clone.limits.max_concurrent_connections {
+                                shared_clone
+                                    .active_connections
+                                    .fetch_sub(1, Ordering::SeqCst);
+                                drop(stream);
+                                continue;
+                            }
+
+                            let shared_c = Arc::clone(&shared_clone);
                             let sink_c = Arc::clone(&sink);
                             let stop_c = Arc::clone(&stop_clone);
-                            let _ = thread::Builder::new()
+                            let tls_c = tls_config.clone();
+
+                            match thread::Builder::new()
                                 .name("nectar-drop-conn".to_string())
                                 .spawn(move || {
-                                    handle_connection(stream, peer_addr, shared_c, sink_c, stop_c);
-                                });
+                                    struct ConnGuard(Arc<ServerSharedState>);
+                                    impl Drop for ConnGuard {
+                                        fn drop(&mut self) {
+                                            self.0.active_connections.fetch_sub(1, Ordering::SeqCst);
+                                        }
+                                    }
+                                    let _conn_guard = ConnGuard(Arc::clone(&shared_c));
+                                    handle_connection(stream, peer_addr, tls_c, shared_c, sink_c, stop_c);
+                                }) {
+                                Ok(h) => {
+                                    workers_clone.lock().unwrap().push(h);
+                                }
+                                Err(_) => {
+                                    shared_clone
+                                        .active_connections
+                                        .fetch_sub(1, Ordering::SeqCst);
+                                }
+                            }
                         }
-                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                            thread::sleep(Duration::from_millis(25));
+                        Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                            thread::sleep(Duration::from_millis(20));
                         }
                         Err(_) => {
                             thread::sleep(Duration::from_millis(50));
@@ -201,12 +283,14 @@ impl DropHttpServer {
                     }
                 }
             })
-            .map_err(|e| format!("failed to spawn HTTP server thread: {}", e))?;
+            .map_err(|e| format!("failed to spawn server accept thread: {}", e))?;
 
         Ok(Self {
             stop_flag,
             bound_addr,
-            handle: Some(handle),
+            shared,
+            accept_handle: Some(accept_handle),
+            worker_handles,
         })
     }
 
@@ -215,10 +299,21 @@ impl DropHttpServer {
     }
 
     pub fn stop(&mut self) {
-        self.stop_flag.store(true, Ordering::Relaxed);
-        if let Some(h) = self.handle.take() {
+        self.stop_flag.store(true, Ordering::SeqCst);
+        self.shared.cancel_all();
+
+        if let Some(h) = self.accept_handle.take() {
             let _ = h.join();
         }
+        let handles: Vec<_> = {
+            let mut list = self.worker_handles.lock().unwrap();
+            std::mem::take(&mut *list)
+        };
+        for h in handles {
+            let _ = h.join();
+        }
+        let dir = self.shared.download_dir.lock().unwrap().clone();
+        sweep_stale_part_files(&dir);
     }
 }
 
@@ -228,36 +323,104 @@ impl Drop for DropHttpServer {
     }
 }
 
+enum ServerStream {
+    Plain(TcpStream),
+    Tls(Box<StreamOwned<ServerConnection, TcpStream>>),
+}
+
+impl Read for ServerStream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Plain(s) => s.read(buf),
+            Self::Tls(s) => s.read(buf),
+        }
+    }
+}
+
+impl Write for ServerStream {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        match self {
+            Self::Plain(s) => s.write(buf),
+            Self::Tls(s) => s.write(buf),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            Self::Plain(s) => s.flush(),
+            Self::Tls(s) => s.flush(),
+        }
+    }
+}
+
 struct ParsedHttpHead {
     method: String,
     path: String,
     query: HashMap<String, String>,
-    content_length: u64,
+    content_length: Option<u64>,
+    is_chunked: bool,
+    leftover: Vec<u8>,
 }
 
 fn handle_connection(
-    mut stream: TcpStream,
+    tcp: TcpStream,
     peer_addr: SocketAddr,
+    tls_config: Option<Arc<ServerConfig>>,
     shared: Arc<ServerSharedState>,
     sink: Arc<dyn ServerEventSink>,
     stop_flag: Arc<AtomicBool>,
 ) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
+    let _ = tcp.set_read_timeout(Some(SOCKET_POLL_TIMEOUT));
+    let _ = tcp.set_write_timeout(Some(SOCKET_POLL_TIMEOUT));
 
-    let mut reader = BufReader::with_capacity(8192, match stream.try_clone() {
-        Ok(s) => s,
-        Err(_) => return,
-    });
+    let mut stream = match tls_config {
+        Some(cfg) => {
+            let Ok(conn) = ServerConnection::new(cfg) else {
+                return;
+            };
+            let mut tls = StreamOwned::new(conn, tcp);
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                if stop_flag.load(Ordering::Relaxed) || Instant::now() >= deadline {
+                    return;
+                }
+                match tls.conn.complete_io(&mut tls.sock) {
+                    Ok(_) => break,
+                    Err(e)
+                        if e.kind() == io::ErrorKind::WouldBlock
+                            || e.kind() == io::ErrorKind::TimedOut =>
+                    {
+                        continue;
+                    }
+                    Err(_) => return,
+                }
+            }
+            ServerStream::Tls(Box::new(tls))
+        }
+        None => ServerStream::Plain(tcp),
+    };
 
-    let head = match read_http_head(&mut reader, shared.limits.max_header_bytes) {
+    let peer_auth = PeerAuthState::Unauthenticated;
+
+    let head = match read_http_head(&mut stream, shared.limits.max_header_bytes, &stop_flag) {
         Ok(h) => h,
         Err(HttpReadError::HeaderTooLarge) => {
-            let _ = write_json_response(&mut stream, 431, "Request Header Fields Too Large", r#"{"message":"Headers too large"}"#);
+            let _ = write_json_response(
+                &mut stream,
+                431,
+                "Request Header Fields Too Large",
+                r#"{"message":"Headers too large"}"#,
+            );
             return;
         }
-        Err(_) => {
-            let _ = write_json_response(&mut stream, 400, "Bad Request", r#"{"message":"Malformed HTTP request"}"#);
+        Err(HttpReadError::ShuttingDown) => return,
+        Err(HttpReadError::Malformed) => {
+            let _ = write_json_response(
+                &mut stream,
+                400,
+                "Bad Request",
+                r#"{"message":"Malformed HTTP request"}"#,
+            );
             return;
         }
     };
@@ -280,17 +443,32 @@ fn handle_connection(
         }
 
         ("POST", "/api/localsend/v2/register") => {
-            let body = match read_bounded_body(&mut reader, head.content_length, shared.limits.max_metadata_bytes) {
+            let body = match read_bounded_body(
+                &mut stream,
+                &head,
+                shared.limits.max_metadata_bytes,
+                &stop_flag,
+            ) {
                 Ok(b) => b,
                 Err(_) => {
-                    let _ = write_json_response(&mut stream, 413, "Payload Too Large", r#"{"message":"Metadata body too large"}"#);
+                    let _ = write_json_response(
+                        &mut stream,
+                        413,
+                        "Payload Too Large",
+                        r#"{"message":"Metadata body too large"}"#,
+                    );
                     return;
                 }
             };
             let req: RegisterRequest = match serde_json::from_slice(&body) {
                 Ok(r) => r,
                 Err(_) => {
-                    let _ = write_json_response(&mut stream, 400, "Bad Request", r#"{"message":"Invalid register body"}"#);
+                    let _ = write_json_response(
+                        &mut stream,
+                        400,
+                        "Bad Request",
+                        r#"{"message":"Invalid register body"}"#,
+                    );
                     return;
                 }
             };
@@ -333,17 +511,37 @@ fn handle_connection(
         }
 
         ("POST", "/api/localsend/v2/prepare-upload") => {
-            handle_prepare_upload(&mut reader, &mut stream, &head, peer_addr.ip(), &shared, &sink);
+            handle_prepare_upload(
+                &mut stream,
+                &head,
+                peer_addr.ip(),
+                &peer_auth,
+                &shared,
+                &sink,
+                &stop_flag,
+            );
         }
 
         ("POST", "/api/localsend/v2/upload") => {
-            handle_upload(&mut reader, &mut stream, &head, peer_addr.ip(), &shared, &sink, &stop_flag);
+            handle_upload(
+                &mut stream,
+                &head,
+                peer_addr.ip(),
+                &shared,
+                &sink,
+                &stop_flag,
+            );
         }
 
         ("POST", "/api/localsend/v2/cancel") => {
             let session_id = head.query.get("sessionId").cloned().unwrap_or_default();
             if session_id.is_empty() {
-                let _ = write_json_response(&mut stream, 400, "Bad Request", r#"{"message":"Missing sessionId"}"#);
+                let _ = write_json_response(
+                    &mut stream,
+                    400,
+                    "Bad Request",
+                    r#"{"message":"Missing sessionId"}"#,
+                );
                 return;
             }
             let ip_matches = {
@@ -354,7 +552,12 @@ fn handle_connection(
                     .unwrap_or(false)
             };
             if !ip_matches {
-                let _ = write_json_response(&mut stream, 403, "Forbidden", r#"{"message":"Unauthorized cancel"}"#);
+                let _ = write_json_response(
+                    &mut stream,
+                    403,
+                    "Forbidden",
+                    r#"{"message":"Unauthorized cancel"}"#,
+                );
                 return;
             }
             if let Some(snap) = shared.cancel_active_session(&session_id) {
@@ -364,23 +567,35 @@ fn handle_connection(
         }
 
         _ => {
-            let _ = write_json_response(&mut stream, 404, "Not Found", r#"{"message":"Route not found"}"#);
+            let _ = write_json_response(
+                &mut stream,
+                404,
+                "Not Found",
+                r#"{"message":"Route not found"}"#,
+            );
         }
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn handle_prepare_upload(
-    reader: &mut BufReader<TcpStream>,
-    stream: &mut TcpStream,
+    stream: &mut ServerStream,
     head: &ParsedHttpHead,
     peer_ip: IpAddr,
+    peer_auth: &PeerAuthState,
     shared: &Arc<ServerSharedState>,
     sink: &Arc<dyn ServerEventSink>,
+    stop_flag: &Arc<AtomicBool>,
 ) {
     {
         let mut rl = shared.rate_limiter.lock().unwrap();
         if !rl.check_and_record(peer_ip, Instant::now()) {
-            let _ = write_json_response(stream, 429, "Too Many Requests", r#"{"message":"Rate limit exceeded"}"#);
+            let _ = write_json_response(
+                stream,
+                429,
+                "Too Many Requests",
+                r#"{"message":"Rate limit exceeded"}"#,
+            );
             return;
         }
     }
@@ -390,7 +605,12 @@ fn handle_prepare_upload(
         if let Some(ref pin) = *expected_pin {
             let provided = head.query.get("pin").map(|s| s.as_str()).unwrap_or("");
             if !constant_time_eq(pin.as_bytes(), provided.as_bytes()) {
-                let _ = write_json_response(stream, 401, "Unauthorized", r#"{"message":"Invalid or missing PIN"}"#);
+                let _ = write_json_response(
+                    stream,
+                    401,
+                    "Unauthorized",
+                    r#"{"message":"Invalid or missing PIN"}"#,
+                );
                 return;
             }
         }
@@ -399,22 +619,37 @@ fn handle_prepare_upload(
     {
         let guard = shared.active_session.lock().unwrap();
         if guard.is_some() {
-            let _ = write_json_response(stream, 409, "Conflict", r#"{"message":"Blocked by another session"}"#);
+            let _ = write_json_response(
+                stream,
+                409,
+                "Conflict",
+                r#"{"message":"Blocked by another session"}"#,
+            );
             return;
         }
     }
 
-    let body = match read_bounded_body(reader, head.content_length, shared.limits.max_metadata_bytes) {
+    let body = match read_bounded_body(stream, head, shared.limits.max_metadata_bytes, stop_flag) {
         Ok(b) => b,
         Err(_) => {
-            let _ = write_json_response(stream, 413, "Payload Too Large", r#"{"message":"Metadata exceeds limit"}"#);
+            let _ = write_json_response(
+                stream,
+                413,
+                "Payload Too Large",
+                r#"{"message":"Metadata exceeds limit"}"#,
+            );
             return;
         }
     };
     let req: PrepareUploadRequest = match serde_json::from_slice(&body) {
         Ok(r) => r,
         Err(_) => {
-            let _ = write_json_response(stream, 400, "Bad Request", r#"{"message":"Invalid prepare-upload payload"}"#);
+            let _ = write_json_response(
+                stream,
+                400,
+                "Bad Request",
+                r#"{"message":"Invalid prepare-upload payload"}"#,
+            );
             return;
         }
     };
@@ -424,9 +659,15 @@ fn handle_prepare_upload(
         return;
     }
     if req.files.len() > shared.limits.max_files_per_session {
-        let _ = write_json_response(stream, 400, "Bad Request", r#"{"message":"Too many files in session"}"#);
+        let _ = write_json_response(
+            stream,
+            400,
+            "Bad Request",
+            r#"{"message":"Too many files in session"}"#,
+        );
         return;
     }
+
     let mut total_bytes: u64 = 0;
     for (file_id, meta) in &req.files {
         if file_id.is_empty() || file_id.len() > 128 {
@@ -434,17 +675,32 @@ fn handle_prepare_upload(
             return;
         }
         if validate_filename(&meta.file_name).is_err() {
-            let _ = write_json_response(stream, 400, "Bad Request", r#"{"message":"Rejected malicious or unsafe filename"}"#);
+            let _ = write_json_response(
+                stream,
+                400,
+                "Bad Request",
+                r#"{"message":"Rejected malicious or unsafe filename"}"#,
+            );
             return;
         }
         if meta.size > shared.limits.max_single_file_bytes {
-            let _ = write_json_response(stream, 413, "Payload Too Large", r#"{"message":"Single file exceeds maximum allowed size"}"#);
+            let _ = write_json_response(
+                stream,
+                413,
+                "Payload Too Large",
+                r#"{"message":"Single file exceeds maximum allowed size"}"#,
+            );
             return;
         }
         total_bytes = match total_bytes.checked_add(meta.size) {
             Some(v) if v <= shared.limits.max_session_total_bytes => v,
             _ => {
-                let _ = write_json_response(stream, 413, "Payload Too Large", r#"{"message":"Session total size exceeds maximum limit"}"#);
+                let _ = write_json_response(
+                    stream,
+                    413,
+                    "Payload Too Large",
+                    r#"{"message":"Session total size exceeds maximum limit"}"#,
+                );
                 return;
             }
         };
@@ -453,11 +709,12 @@ fn handle_prepare_upload(
     let session_id = generate_random_hex(16);
     let sender_alias = sanitize_alias(&req.info.alias);
     let sender_device_type = req.info.device_type.unwrap_or(DeviceType::Desktop).normalized();
+
     let (is_trusted, auto_accept) = {
         let t = shared.trusted.lock().unwrap();
         (
             t.is_trusted(&req.info.fingerprint),
-            t.should_auto_accept(&req.info.fingerprint),
+            t.can_auto_accept(peer_auth),
         )
     };
 
@@ -472,8 +729,18 @@ fn handle_prepare_upload(
         let (tx, rx) = mpsc::channel();
         {
             let mut map = shared.pending_decisions.lock().unwrap();
+            if map.len() >= MAX_PENDING_DECISIONS {
+                let _ = write_json_response(
+                    stream,
+                    429,
+                    "Too Many Requests",
+                    r#"{"message":"Too many pending transfer prompts"}"#,
+                );
+                return;
+            }
             map.insert(session_id.clone(), tx);
         }
+
         let mut files_vec: Vec<FileMetadata> = req.files.values().cloned().collect();
         files_vec.sort_by(|a, b| a.file_name.cmp(&b.file_name));
 
@@ -485,37 +752,60 @@ fn handle_prepare_upload(
             sender_device_type,
             sender_device_model: req.info.device_model.clone(),
             is_trusted,
+            peer_authenticated: peer_auth.is_authenticated(),
             total_bytes,
             files: files_vec,
             received_at_ms: now_ms(),
         });
 
-        let wait_result = rx.recv_timeout(Duration::from_secs(60));
+        let wait_deadline = Instant::now() + Duration::from_secs(60);
+        let mut received_decision = None;
+        while Instant::now() < wait_deadline && !stop_flag.load(Ordering::Relaxed) {
+            match rx.recv_timeout(Duration::from_millis(200)) {
+                Ok(d) => {
+                    received_decision = Some(d);
+                    break;
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
         {
             let mut map = shared.pending_decisions.lock().unwrap();
             map.remove(&session_id);
         }
-        match wait_result {
-            Ok(d) => d,
-            Err(_) => {
-                let _ = write_json_response(stream, 403, "Forbidden", r#"{"message":"Confirmation timed out"}"#);
+        match received_decision {
+            Some(d) => d,
+            None => {
+                let _ = write_json_response(
+                    stream,
+                    403,
+                    "Forbidden",
+                    r#"{"message":"Confirmation timed out or service stopped"}"#,
+                );
                 return;
             }
         }
     };
 
     if !decision.accepted {
-        let _ = write_json_response(stream, 403, "Forbidden", r#"{"message":"Transfer rejected by user"}"#);
+        let _ = write_json_response(
+            stream,
+            403,
+            "Forbidden",
+            r#"{"message":"Transfer rejected by user"}"#,
+        );
         return;
     }
 
     if decision.trust_device {
         let mut t = shared.trusted.lock().unwrap();
+        let allow_auto = peer_auth.is_authenticated() && decision.auto_accept_future;
         let _ = t.upsert(crate::nectar_drop::security::TrustedDevice {
             fingerprint: req.info.fingerprint.clone(),
             alias: sender_alias.clone(),
             device_model: req.info.device_model.clone(),
-            auto_accept: decision.auto_accept_future,
+            auto_accept: allow_auto,
             added_at_ms: now_ms(),
         });
     }
@@ -562,7 +852,12 @@ fn handle_prepare_upload(
     let initial_snap = {
         let mut guard = shared.active_session.lock().unwrap();
         if guard.is_some() {
-            let _ = write_json_response(stream, 409, "Conflict", r#"{"message":"Blocked by another session"}"#);
+            let _ = write_json_response(
+                stream,
+                409,
+                "Conflict",
+                r#"{"message":"Blocked by another session"}"#,
+            );
             return;
         }
         let sess = ActiveReceiveSession {
@@ -591,8 +886,7 @@ fn handle_prepare_upload(
 }
 
 fn handle_upload(
-    reader: &mut BufReader<TcpStream>,
-    stream: &mut TcpStream,
+    stream: &mut ServerStream,
     head: &ParsedHttpHead,
     peer_ip: IpAddr,
     shared: &Arc<ServerSharedState>,
@@ -615,7 +909,12 @@ fn handle_upload(
     let prev = shared.active_streams.fetch_add(1, Ordering::SeqCst);
     if prev >= shared.limits.max_concurrent_streams {
         shared.active_streams.fetch_sub(1, Ordering::SeqCst);
-        let _ = write_json_response(stream, 429, "Too Many Requests", r#"{"message":"Too many concurrent upload streams"}"#);
+        let _ = write_json_response(
+            stream,
+            429,
+            "Too Many Requests",
+            r#"{"message":"Too many concurrent upload streams"}"#,
+        );
         return;
     }
     struct StreamGuard<'a>(&'a AtomicUsize);
@@ -633,7 +932,12 @@ fn handle_upload(
             return;
         };
         if sess.session_id != *session_id || sess.peer_ip != peer_ip {
-            let _ = write_json_response(stream, 403, "Forbidden", r#"{"message":"Invalid session or IP address"}"#);
+            let _ = write_json_response(
+                stream,
+                403,
+                "Forbidden",
+                r#"{"message":"Invalid session or IP address"}"#,
+            );
             return;
         }
         let Some(expected_token) = sess.file_tokens.get(file_id) else {
@@ -648,9 +952,16 @@ fn handle_upload(
             let _ = write_json_response(stream, 403, "Forbidden", r#"{"message":"Missing file metadata"}"#);
             return;
         };
-        if head.content_length > meta.size || head.content_length > shared.limits.max_single_file_bytes {
-            let _ = write_json_response(stream, 413, "Payload Too Large", r#"{"message":"Upload exceeds declared size"}"#);
-            return;
+        if let Some(cl) = head.content_length {
+            if cl > meta.size || cl > shared.limits.max_single_file_bytes {
+                let _ = write_json_response(
+                    stream,
+                    413,
+                    "Payload Too Large",
+                    r#"{"message":"Upload exceeds declared size"}"#,
+                );
+                return;
+            }
         }
         if let Some(p) = sess.progress.get_mut(file_id) {
             p.status = TransferStatus::Transferring;
@@ -659,90 +970,114 @@ fn handle_upload(
     };
 
     let download_dir = shared.download_dir.lock().unwrap().clone();
-    if let Err(e) = fs::create_dir_all(&download_dir) {
-        let _ = write_json_response(stream, 500, "Internal Server Error", &format!(r#"{{"message":"{}"}}"#, e));
-        return;
-    }
-    let part_path = download_dir.join(format!(".nectar-drop-{}-{}.part", &session_id[..8.min(session_id.len())], generate_random_hex(6)));
-    let part_file = match File::create(&part_path) {
-        Ok(f) => f,
+    let (mut part_guard, part_file) = match PartFileGuard::create(&download_dir, session_id) {
+        Ok(pair) => pair,
         Err(_) => {
-            let _ = write_json_response(stream, 500, "Internal Server Error", r#"{"message":"Cannot create temp file"}"#);
+            let _ = write_json_response(
+                stream,
+                500,
+                "Internal Server Error",
+                r#"{"message":"Cannot create temporary file"}"#,
+            );
             return;
         }
     };
 
+    let max_allowed = file_meta.size.min(shared.limits.max_single_file_bytes);
     let mut writer = BufWriter::with_capacity(shared.limits.stream_buffer_bytes, part_file);
-    let mut buf = vec![0u8; shared.limits.stream_buffer_bytes];
     let mut hasher = Sha256::new();
-    let mut remaining = head.content_length;
     let mut received: u64 = 0;
 
-    while remaining > 0 {
-        if cancelled_flag.load(Ordering::Relaxed) || stop_flag.load(Ordering::Relaxed) {
-            drop(writer);
-            let _ = fs::remove_file(&part_path);
-            let _ = write_json_response(stream, 499, "Client Closed Request", r#"{"message":"Transfer cancelled"}"#);
-            return;
-        }
-        let to_read = (remaining as usize).min(buf.len());
-        match reader.read(&mut buf[..to_read]) {
-            Ok(0) => {
-                drop(writer);
-                let _ = fs::remove_file(&part_path);
-                let _ = write_json_response(stream, 400, "Bad Request", r#"{"message":"Unexpected EOF"}"#);
-                return;
-            }
-            Ok(n) => {
-                if writer.write_all(&buf[..n]).is_err() {
-                    drop(writer);
-                    let _ = fs::remove_file(&part_path);
-                    let _ = write_json_response(stream, 500, "Internal Server Error", r#"{"message":"Disk write failed"}"#);
-                    return;
-                }
-                hasher.update(&buf[..n]);
-                received += n as u64;
-                remaining -= n as u64;
+    let stream_res = stream_upload_body(
+        stream,
+        head,
+        max_allowed,
+        shared.limits.stream_buffer_bytes,
+        &cancelled_flag,
+        stop_flag,
+        |chunk| {
+            writer
+                .write_all(chunk)
+                .map_err(|_| UploadStreamError::Io)?;
+            hasher.update(chunk);
+            received += chunk.len() as u64;
 
-                let maybe_snap = {
-                    let mut guard = shared.active_session.lock().unwrap();
-                    if let Some(sess) = guard.as_mut() {
-                        if sess.session_id == *session_id {
-                            if let Some(p) = sess.progress.get_mut(file_id) {
-                                p.transferred_bytes = received;
-                            }
-                            let agg: u64 = sess.progress.values().map(|p| p.transferred_bytes).sum();
-                            let now = Instant::now();
-                            sess.metrics.record(agg, now);
-                            if sess.metrics.should_emit(now, remaining == 0) {
-                                Some(sess.to_snapshot(TransferStatus::Transferring, None))
-                            } else {
-                                None
-                            }
+            let maybe_snap = {
+                let mut guard = shared.active_session.lock().unwrap();
+                if let Some(sess) = guard.as_mut() {
+                    if sess.session_id == *session_id {
+                        if let Some(p) = sess.progress.get_mut(file_id) {
+                            p.transferred_bytes = received;
+                        }
+                        let agg: u64 = sess.progress.values().map(|p| p.transferred_bytes).sum();
+                        let now = Instant::now();
+                        sess.metrics.record(agg, now);
+                        if sess.metrics.should_emit(now, received >= max_allowed) {
+                            Some(sess.to_snapshot(TransferStatus::Transferring, None))
                         } else {
                             None
                         }
                     } else {
                         None
                     }
-                };
-                if let Some(snap) = maybe_snap {
-                    sink.on_transfer_updated(snap);
+                } else {
+                    None
                 }
+            };
+            if let Some(snap) = maybe_snap {
+                sink.on_transfer_updated(snap);
             }
-            Err(_) => {
-                drop(writer);
-                let _ = fs::remove_file(&part_path);
-                let _ = write_json_response(stream, 500, "Internal Server Error", r#"{"message":"Stream read error"}"#);
-                return;
+            Ok(())
+        },
+    );
+
+    if let Err(err) = stream_res {
+        drop(writer);
+        match err {
+            UploadStreamError::Cancelled => {
+                let _ = write_json_response(
+                    stream,
+                    499,
+                    "Client Closed Request",
+                    r#"{"message":"Transfer cancelled"}"#,
+                );
+            }
+            UploadStreamError::TooLarge => {
+                let _ = write_json_response(
+                    stream,
+                    413,
+                    "Payload Too Large",
+                    r#"{"message":"Upload stream exceeded declared file size"}"#,
+                );
+            }
+            UploadStreamError::Malformed => {
+                let _ = write_json_response(
+                    stream,
+                    400,
+                    "Bad Request",
+                    r#"{"message":"Unexpected EOF or malformed chunked body"}"#,
+                );
+            }
+            UploadStreamError::Io => {
+                let _ = write_json_response(
+                    stream,
+                    500,
+                    "Internal Server Error",
+                    r#"{"message":"Upload I/O failure"}"#,
+                );
             }
         }
+        return;
     }
 
     if writer.flush().is_err() {
         drop(writer);
-        let _ = fs::remove_file(&part_path);
-        let _ = write_json_response(stream, 500, "Internal Server Error", r#"{"message":"Disk flush failed"}"#);
+        let _ = write_json_response(
+            stream,
+            500,
+            "Internal Server Error",
+            r#"{"message":"Disk flush failed"}"#,
+        );
         return;
     }
     drop(writer);
@@ -753,20 +1088,33 @@ fn handle_upload(
             expected_sha.to_ascii_lowercase().as_bytes(),
             actual_sha.as_bytes(),
         ) {
-            let _ = fs::remove_file(&part_path);
-            let _ = write_json_response(stream, 422, "Unprocessable Entity", r#"{"message":"SHA-256 checksum mismatch"}"#);
+            let _ = write_json_response(
+                stream,
+                422,
+                "Unprocessable Entity",
+                r#"{"message":"SHA-256 checksum mismatch"}"#,
+            );
             return;
         }
     }
 
-    let final_path = match finalize_part_file(&download_dir, &file_meta.file_name, &part_path) {
-        Ok(p) => p,
-        Err(_) => {
-            let _ = fs::remove_file(&part_path);
-            let _ = write_json_response(stream, 500, "Internal Server Error", r#"{"message":"Failed to save file safely"}"#);
-            return;
-        }
-    };
+    let final_path =
+        match atomic_finalize_without_overwrite(&download_dir, &file_meta.file_name, part_guard.path())
+        {
+            Ok(p) => {
+                part_guard.disarm();
+                p
+            }
+            Err(_) => {
+                let _ = write_json_response(
+                    stream,
+                    500,
+                    "Internal Server Error",
+                    r#"{"message":"Failed to save file safely"}"#,
+                );
+                return;
+            }
+        };
 
     let final_snap = {
         let mut guard = shared.active_session.lock().unwrap();
@@ -805,58 +1153,242 @@ fn handle_upload(
     let _ = write_empty_response(stream, 200, "OK");
 }
 
-fn finalize_part_file(download_dir: &Path, raw_filename: &str, part_path: &Path) -> Result<PathBuf, String> {
-    let (dest_path, dest_file) = allocate_unique_file(download_dir, raw_filename)
-        .map_err(|e| e.to_string())?;
-    drop(dest_file);
-    let _ = fs::remove_file(&dest_path);
-    match fs::rename(part_path, &dest_path) {
-        Ok(()) => Ok(dest_path),
-        Err(_) => {
-            fs::copy(part_path, &dest_path).map_err(|e| e.to_string())?;
-            let _ = fs::remove_file(part_path);
-            Ok(dest_path)
+enum UploadStreamError {
+    Cancelled,
+    TooLarge,
+    Malformed,
+    Io,
+}
+
+fn stream_upload_body<F>(
+    stream: &mut ServerStream,
+    head: &ParsedHttpHead,
+    max_allowed: u64,
+    buf_size: usize,
+    cancelled: &Arc<AtomicBool>,
+    stop_flag: &Arc<AtomicBool>,
+    mut on_chunk: F,
+) -> Result<(), UploadStreamError>
+where
+    F: FnMut(&[u8]) -> Result<(), UploadStreamError>,
+{
+    if head.is_chunked {
+        return stream_chunked_body(stream, &head.leftover, max_allowed, cancelled, stop_flag, on_chunk);
+    }
+
+    let expected_len = head.content_length.ok_or(UploadStreamError::Malformed)?;
+    if expected_len > max_allowed {
+        return Err(UploadStreamError::TooLarge);
+    }
+
+    let mut remaining = expected_len;
+    if !head.leftover.is_empty() && remaining > 0 {
+        let take = (remaining as usize).min(head.leftover.len());
+        on_chunk(&head.leftover[..take])?;
+        remaining -= take as u64;
+    }
+
+    let mut buf = vec![0u8; buf_size];
+    let mut last_activity = Instant::now();
+    while remaining > 0 {
+        if cancelled.load(Ordering::Relaxed) || stop_flag.load(Ordering::Relaxed) {
+            return Err(UploadStreamError::Cancelled);
         }
+        if last_activity.elapsed() >= REQUEST_IDLE_TIMEOUT {
+            return Err(UploadStreamError::Io);
+        }
+        let to_read = (remaining as usize).min(buf.len());
+        match stream.read(&mut buf[..to_read]) {
+            Ok(0) => return Err(UploadStreamError::Malformed),
+            Ok(n) => {
+                last_activity = Instant::now();
+                on_chunk(&buf[..n])?;
+                remaining -= n as u64;
+            }
+            Err(e)
+                if e.kind() == io::ErrorKind::WouldBlock
+                    || e.kind() == io::ErrorKind::TimedOut
+                    || e.kind() == io::ErrorKind::Interrupted =>
+            {
+                continue;
+            }
+            Err(_) => return Err(UploadStreamError::Io),
+        }
+    }
+    Ok(())
+}
+
+fn stream_chunked_body<F>(
+    stream: &mut ServerStream,
+    leftover: &[u8],
+    max_allowed: u64,
+    cancelled: &Arc<AtomicBool>,
+    stop_flag: &Arc<AtomicBool>,
+    mut on_chunk: F,
+) -> Result<(), UploadStreamError>
+where
+    F: FnMut(&[u8]) -> Result<(), UploadStreamError>,
+{
+    let mut pending = leftover.to_vec();
+    let mut total: u64 = 0;
+    let mut tmp = [0u8; 8192];
+    let mut last_activity = Instant::now();
+
+    loop {
+        let line_end = loop {
+            if let Some(pos) = pending.windows(2).position(|w| w == b"\r\n") {
+                break pos;
+            }
+            if pending.len() > 128 {
+                return Err(UploadStreamError::Malformed);
+            }
+            if cancelled.load(Ordering::Relaxed) || stop_flag.load(Ordering::Relaxed) {
+                return Err(UploadStreamError::Cancelled);
+            }
+            if last_activity.elapsed() >= REQUEST_IDLE_TIMEOUT {
+                return Err(UploadStreamError::Io);
+            }
+            match stream.read(&mut tmp) {
+                Ok(0) => return Err(UploadStreamError::Malformed),
+                Ok(n) => {
+                    last_activity = Instant::now();
+                    pending.extend_from_slice(&tmp[..n]);
+                }
+                Err(e)
+                    if e.kind() == io::ErrorKind::WouldBlock
+                        || e.kind() == io::ErrorKind::TimedOut =>
+                {
+                    continue;
+                }
+                Err(_) => return Err(UploadStreamError::Io),
+            }
+        };
+
+        let size_line = String::from_utf8_lossy(&pending[..line_end]);
+        let hex_part = size_line.split(';').next().unwrap_or("").trim();
+        let chunk_len = usize::from_str_radix(hex_part, 16)
+            .map_err(|_| UploadStreamError::Malformed)?;
+        pending.drain(..line_end + 2);
+
+        if chunk_len == 0 {
+            return Ok(());
+        }
+        total = total
+            .checked_add(chunk_len as u64)
+            .filter(|&v| v <= max_allowed)
+            .ok_or(UploadStreamError::TooLarge)?;
+
+        let mut remaining_chunk = chunk_len;
+        while remaining_chunk > 0 {
+            if !pending.is_empty() {
+                let take = remaining_chunk.min(pending.len());
+                on_chunk(&pending[..take])?;
+                pending.drain(..take);
+                remaining_chunk -= take;
+                continue;
+            }
+            if cancelled.load(Ordering::Relaxed) || stop_flag.load(Ordering::Relaxed) {
+                return Err(UploadStreamError::Cancelled);
+            }
+            if last_activity.elapsed() >= REQUEST_IDLE_TIMEOUT {
+                return Err(UploadStreamError::Io);
+            }
+            let to_read = remaining_chunk.min(tmp.len());
+            match stream.read(&mut tmp[..to_read]) {
+                Ok(0) => return Err(UploadStreamError::Malformed),
+                Ok(n) => {
+                    last_activity = Instant::now();
+                    on_chunk(&tmp[..n])?;
+                    remaining_chunk -= n;
+                }
+                Err(e)
+                    if e.kind() == io::ErrorKind::WouldBlock
+                        || e.kind() == io::ErrorKind::TimedOut =>
+                {
+                    continue;
+                }
+                Err(_) => return Err(UploadStreamError::Io),
+            }
+        }
+
+        while pending.len() < 2 {
+            if cancelled.load(Ordering::Relaxed) || stop_flag.load(Ordering::Relaxed) {
+                return Err(UploadStreamError::Cancelled);
+            }
+            match stream.read(&mut tmp[..2]) {
+                Ok(0) => return Err(UploadStreamError::Malformed),
+                Ok(n) => {
+                    last_activity = Instant::now();
+                    pending.extend_from_slice(&tmp[..n]);
+                }
+                Err(e)
+                    if e.kind() == io::ErrorKind::WouldBlock
+                        || e.kind() == io::ErrorKind::TimedOut =>
+                {
+                    continue;
+                }
+                Err(_) => return Err(UploadStreamError::Io),
+            }
+        }
+        if &pending[..2] != b"\r\n" {
+            return Err(UploadStreamError::Malformed);
+        }
+        pending.drain(..2);
     }
 }
 
 enum HttpReadError {
     HeaderTooLarge,
     Malformed,
+    ShuttingDown,
 }
 
 fn read_http_head(
-    reader: &mut BufReader<TcpStream>,
+    stream: &mut ServerStream,
     max_header_bytes: usize,
+    stop_flag: &Arc<AtomicBool>,
 ) -> Result<ParsedHttpHead, HttpReadError> {
-    let mut header_buf = Vec::with_capacity(1024);
-    let mut byte = [0u8; 1];
+    let mut buf = Vec::with_capacity(1024);
+    let mut chunk = [0u8; 1024];
+    let started = Instant::now();
 
-    while header_buf.len() < max_header_bytes {
-        match reader.read(&mut byte) {
+    let header_end = loop {
+        if stop_flag.load(Ordering::Relaxed) {
+            return Err(HttpReadError::ShuttingDown);
+        }
+        if started.elapsed() >= REQUEST_IDLE_TIMEOUT {
+            return Err(HttpReadError::Malformed);
+        }
+        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            break pos;
+        }
+        if buf.len() >= max_header_bytes {
+            return Err(HttpReadError::HeaderTooLarge);
+        }
+        match stream.read(&mut chunk) {
             Ok(0) => return Err(HttpReadError::Malformed),
-            Ok(_) => {
-                header_buf.push(byte[0]);
-                if header_buf.len() >= 4 && &header_buf[header_buf.len() - 4..] == b"\r\n\r\n" {
-                    break;
-                }
+            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+            Err(e)
+                if e.kind() == io::ErrorKind::WouldBlock
+                    || e.kind() == io::ErrorKind::TimedOut
+                    || e.kind() == io::ErrorKind::Interrupted =>
+            {
+                continue;
             }
             Err(_) => return Err(HttpReadError::Malformed),
         }
-    }
-    if header_buf.len() >= max_header_bytes {
-        return Err(HttpReadError::HeaderTooLarge);
-    }
+    };
 
-    let text = String::from_utf8_lossy(&header_buf);
-    let mut lines = text.split("\r\n");
+    let head_text = String::from_utf8_lossy(&buf[..header_end]);
+    let mut lines = head_text.split("\r\n");
     let request_line = lines.next().ok_or(HttpReadError::Malformed)?;
     let mut parts = request_line.split_whitespace();
     let method = parts.next().ok_or(HttpReadError::Malformed)?.to_string();
     let raw_target = parts.next().ok_or(HttpReadError::Malformed)?;
 
     let (path, query) = split_path_query(raw_target);
-    let mut content_length: u64 = 0;
+    let mut content_length: Option<u64> = None;
+    let mut is_chunked = false;
 
     for line in lines {
         if line.is_empty() {
@@ -864,30 +1396,53 @@ fn read_http_head(
         }
         if let Some((k, v)) = line.split_once(':') {
             if k.trim().eq_ignore_ascii_case("content-length") {
-                content_length = v.trim().parse::<u64>().map_err(|_| HttpReadError::Malformed)?;
+                content_length = Some(
+                    v.trim()
+                        .parse::<u64>()
+                        .map_err(|_| HttpReadError::Malformed)?,
+                );
+            } else if k.trim().eq_ignore_ascii_case("transfer-encoding")
+                && v.to_ascii_lowercase().contains("chunked")
+            {
+                is_chunked = true;
             }
         }
     }
+
+    let leftover = buf[(header_end + 4)..].to_vec();
 
     Ok(ParsedHttpHead {
         method,
         path,
         query,
         content_length,
+        is_chunked,
+        leftover,
     })
 }
 
 fn read_bounded_body(
-    reader: &mut BufReader<TcpStream>,
-    content_length: u64,
+    stream: &mut ServerStream,
+    head: &ParsedHttpHead,
     max_bytes: usize,
+    stop_flag: &Arc<AtomicBool>,
 ) -> Result<Vec<u8>, ()> {
-    if content_length as usize > max_bytes {
-        return Err(());
-    }
-    let mut buf = vec![0u8; content_length as usize];
-    reader.read_exact(&mut buf).map_err(|_| ())?;
-    Ok(buf)
+    let mut out = Vec::new();
+    let dummy_cancel = Arc::new(AtomicBool::new(false));
+    stream_upload_body(
+        stream,
+        head,
+        max_bytes as u64,
+        8192,
+        &dummy_cancel,
+        stop_flag,
+        |chunk| {
+            out.extend_from_slice(chunk);
+            Ok(())
+        },
+    )
+    .map_err(|_| ())?;
+    Ok(out)
 }
 
 fn split_path_query(target: &str) -> (String, HashMap<String, String>) {
@@ -927,7 +1482,12 @@ fn url_decode(input: &str) -> String {
     String::from_utf8_lossy(&out).to_string()
 }
 
-fn write_json_response(stream: &mut TcpStream, status: u16, reason: &str, body: &str) -> std::io::Result<()> {
+fn write_json_response(
+    stream: &mut ServerStream,
+    status: u16,
+    reason: &str,
+    body: &str,
+) -> io::Result<()> {
     let resp = format!(
         "HTTP/1.1 {} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         status,
@@ -939,7 +1499,7 @@ fn write_json_response(stream: &mut TcpStream, status: u16, reason: &str, body: 
     stream.flush()
 }
 
-fn write_empty_response(stream: &mut TcpStream, status: u16, reason: &str) -> std::io::Result<()> {
+fn write_empty_response(stream: &mut ServerStream, status: u16, reason: &str) -> io::Result<()> {
     let resp = format!(
         "HTTP/1.1 {} {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
         status, reason

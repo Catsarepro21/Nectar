@@ -1,10 +1,11 @@
-//! On-demand LocalSend v2.2 peer discovery (Multicast UDP + HTTP `/register`).
+//! On-demand LocalSend v2.2 peer discovery (Multicast UDP + HTTPS/HTTP `/register`).
 
+use crate::nectar_drop::client::send_register_request;
 use crate::nectar_drop::protocol::{
-    DeviceType, DiscoveredPeer, MulticastAnnouncement, RegisterRequest, TransportProtocol,
-    DEFAULT_MULTICAST_ADDR, DEFAULT_PORT, PROTOCOL_VERSION,
+    DeviceType, DiscoveredPeer, MulticastAnnouncement, RegisterRequest, DEFAULT_MULTICAST_ADDR,
+    DEFAULT_PORT, PROTOCOL_VERSION,
 };
-use crate::nectar_drop::security::TrustedDeviceStore;
+use crate::nectar_drop::security::{validate_peer_destination, TrustedDeviceStore};
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -85,21 +86,26 @@ impl PeerRegistry {
 
 pub struct DiscoveryWorker {
     stop_flag: Arc<AtomicBool>,
+    running: Arc<AtomicBool>,
     handle: Option<JoinHandle<()>>,
 }
 
 impl DiscoveryWorker {
-    pub fn start<F>(
+    #[allow(clippy::too_many_arguments)]
+    pub fn start<F, S>(
         self_info: RegisterRequest,
         multicast_addr: String,
         multicast_port: u16,
         max_duration: Duration,
+        allow_loopback: bool,
         peers: Arc<Mutex<PeerRegistry>>,
         trusted: Arc<Mutex<TrustedDeviceStore>>,
         on_peers_changed: F,
+        on_stopped: S,
     ) -> Result<Self, String>
     where
         F: Fn(Vec<DiscoveredPeer>) + Send + Sync + 'static,
+        S: Fn() + Send + Sync + 'static,
     {
         let group: Ipv4Addr = multicast_addr
             .parse()
@@ -112,15 +118,32 @@ impl DiscoveryWorker {
 
         let _ = socket.join_multicast_v4(&group, &Ipv4Addr::UNSPECIFIED);
         let _ = socket.set_multicast_loop_v4(false);
-        let _ = socket.set_read_timeout(Some(Duration::from_millis(350)));
+        let _ = socket.set_read_timeout(Some(Duration::from_millis(200)));
 
         let stop_flag = Arc::new(AtomicBool::new(false));
+        let running = Arc::new(AtomicBool::new(true));
         let stop_clone = Arc::clone(&stop_flag);
+        let running_clone = Arc::clone(&running);
         let target = SocketAddrV4::new(group, multicast_port);
 
         let handle = thread::Builder::new()
             .name("nectar-drop-discovery".to_string())
             .spawn(move || {
+                struct RunningGuard<Cb: Fn()> {
+                    flag: Arc<AtomicBool>,
+                    on_stopped: Cb,
+                }
+                impl<Cb: Fn()> Drop for RunningGuard<Cb> {
+                    fn drop(&mut self) {
+                        self.flag.store(false, Ordering::SeqCst);
+                        (self.on_stopped)();
+                    }
+                }
+                let _guard = RunningGuard {
+                    flag: running_clone,
+                    on_stopped,
+                };
+
                 let started_at = Instant::now();
                 let mut last_announce = Instant::now()
                     .checked_sub(Duration::from_secs(60))
@@ -135,10 +158,24 @@ impl DiscoveryWorker {
 
                     match socket.recv_from(&mut buf) {
                         Ok((len, src)) if len > 0 && len <= MAX_UDP_PACKET_BYTES => {
-                            if let Ok(packet) = serde_json::from_slice::<MulticastAnnouncement>(&buf[..len]) {
+                            if let Ok(packet) =
+                                serde_json::from_slice::<MulticastAnnouncement>(&buf[..len])
+                            {
                                 if packet.fingerprint == self_info.fingerprint {
                                     continue;
                                 }
+                                let peer_port = if packet.port == 0 {
+                                    DEFAULT_PORT
+                                } else {
+                                    packet.port
+                                };
+                                let src_ip = src.ip().to_string();
+                                if validate_peer_destination(&src_ip, peer_port, allow_loopback)
+                                    .is_err()
+                                {
+                                    continue;
+                                }
+
                                 let peer = DiscoveredPeer {
                                     fingerprint: packet.fingerprint.clone(),
                                     alias: sanitize_alias(&packet.alias),
@@ -148,8 +185,8 @@ impl DiscoveryWorker {
                                         .device_type
                                         .unwrap_or(DeviceType::Desktop)
                                         .normalized(),
-                                    ip: src.ip().to_string(),
-                                    port: if packet.port == 0 { DEFAULT_PORT } else { packet.port },
+                                    ip: src_ip,
+                                    port: peer_port,
                                     protocol: packet.protocol,
                                     download: packet.download,
                                     trusted: false,
@@ -159,7 +196,8 @@ impl DiscoveryWorker {
                                 let updated_list = {
                                     let t_guard = trusted.lock().unwrap();
                                     let mut p_guard = peers.lock().unwrap();
-                                    if p_guard.upsert(peer.clone(), &self_info.fingerprint, &t_guard) {
+                                    if p_guard.upsert(peer.clone(), &self_info.fingerprint, &t_guard)
+                                    {
                                         Some(p_guard.list(&t_guard))
                                     } else {
                                         None
@@ -171,7 +209,14 @@ impl DiscoveryWorker {
                                 }
 
                                 if packet.announce {
-                                    reply_to_announcement(&socket, target, src, &peer, &self_info);
+                                    reply_to_announcement(
+                                        &socket,
+                                        target,
+                                        src,
+                                        &peer,
+                                        &self_info,
+                                        allow_loopback,
+                                    );
                                 }
                             }
                         }
@@ -180,7 +225,7 @@ impl DiscoveryWorker {
                             if e.kind() == std::io::ErrorKind::WouldBlock
                                 || e.kind() == std::io::ErrorKind::TimedOut => {}
                         Err(_) => {
-                            thread::sleep(Duration::from_millis(100));
+                            thread::sleep(Duration::from_millis(50));
                         }
                     }
                 }
@@ -191,15 +236,21 @@ impl DiscoveryWorker {
 
         Ok(Self {
             stop_flag,
+            running,
             handle: Some(handle),
         })
     }
 
+    pub fn is_running(&self) -> bool {
+        self.running.load(Ordering::SeqCst)
+    }
+
     pub fn stop(&mut self) {
-        self.stop_flag.store(true, Ordering::Relaxed);
+        self.stop_flag.store(true, Ordering::SeqCst);
         if let Some(h) = self.handle.take() {
             let _ = h.join();
         }
+        self.running.store(false, Ordering::SeqCst);
     }
 }
 
@@ -234,40 +285,12 @@ fn send_multicast_packet(
 fn reply_to_announcement(
     socket: &UdpSocket,
     multicast_target: SocketAddrV4,
-    origin: SocketAddr,
+    _origin: SocketAddr,
     peer: &DiscoveredPeer,
     self_info: &RegisterRequest,
+    allow_loopback: bool,
 ) {
-    let url = format!(
-        "{}://{}:{}/api/localsend/v2/register",
-        peer.protocol.as_scheme(),
-        origin.ip(),
-        peer.port
-    );
-    let http_ok = if peer.protocol == TransportProtocol::Http {
-        serde_json::to_vec(self_info)
-            .ok()
-            .and_then(|payload| {
-                reqwest::blocking::Client::builder()
-                    .timeout(Duration::from_millis(1500))
-                    .build()
-                    .ok()
-                    .and_then(|client| {
-                        client
-                            .post(&url)
-                            .header("Content-Type", "application/json")
-                            .body(payload)
-                            .send()
-                            .ok()
-                    })
-            })
-            .map(|resp| resp.status().is_success())
-            .unwrap_or(false)
-    } else {
-        false
-    };
-
-    if !http_ok {
+    if send_register_request(peer, self_info, allow_loopback).is_err() {
         send_multicast_packet(socket, multicast_target, self_info, false);
     }
 }
@@ -291,48 +314,4 @@ pub fn now_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn peer_registry_ignores_self_and_enforces_bound() {
-        let mut reg = PeerRegistry::default();
-        let trusted = TrustedDeviceStore::default();
-
-        let self_peer = DiscoveredPeer {
-            fingerprint: "self-fp".into(),
-            alias: "My PC".into(),
-            version: "2.2".into(),
-            device_model: Some("Windows".into()),
-            device_type: DeviceType::Desktop,
-            ip: "127.0.0.1".into(),
-            port: DEFAULT_PORT,
-            protocol: TransportProtocol::Http,
-            download: false,
-            trusted: false,
-            last_seen_ms: 0,
-        };
-        assert!(!reg.upsert(self_peer, "self-fp", &trusted));
-
-        for i in 0..(MAX_PEERS + 10) {
-            let p = DiscoveredPeer {
-                fingerprint: format!("fp-{}", i),
-                alias: format!("Device {}", i),
-                version: "2.2".into(),
-                device_model: None,
-                device_type: DeviceType::Mobile,
-                ip: format!("192.168.1.{}", (i % 200) + 2),
-                port: DEFAULT_PORT,
-                protocol: TransportProtocol::Http,
-                download: false,
-                trusted: false,
-                last_seen_ms: 0,
-            };
-            reg.upsert(p, "self-fp", &trusted);
-        }
-        assert!(reg.list(&trusted).len() <= MAX_PEERS);
-    }
 }

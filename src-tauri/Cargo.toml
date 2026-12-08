@@ -35,6 +35,8 @@ roxmltree = "0.20"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 rrule = "0.14"
 chrono-tz = "0.10"
+rcgen = "0.13"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-core = "0.61"
