@@ -168,6 +168,17 @@ mod imp {
             .max_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
     }
 
+    // Adaptive classification needs only utilization, not WMI, disk or network queries.
+    pub fn utilization() -> (Option<u32>, Option<u32>) {
+        let cpu = crate::commands::get_cpu_usage().ok();
+        let gpu = nvml().and_then(|api| {
+            let mut util = NvmlUtilization::default();
+            let result = unsafe { (api.get_util)(api.device as *mut c_void, &mut util) };
+            (result == 0).then_some(util.gpu.min(100))
+        });
+        (cpu, gpu)
+    }
+
     pub fn sample() -> HardwareTelemetry {
         let cpu_percent = crate::commands::get_cpu_usage().unwrap_or(0);
         let (ram_percent, ram_used_mb, ram_total_mb) = read_ram_mb();
@@ -258,6 +269,13 @@ mod imp {
             net_down_bps: 0,
         }
     }
+}
+
+pub fn adaptive_utilization() -> (Option<u32>, Option<u32>) {
+    #[cfg(windows)]
+    { imp::utilization() }
+    #[cfg(not(windows))]
+    { (None, None) }
 }
 
 #[tauri::command]
