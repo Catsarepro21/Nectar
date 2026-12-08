@@ -806,6 +806,7 @@ const Dock = memo(function Dock() {
 
       const calendarEnabled = getVal("nectar-dock-calendar-enabled", "true");
       setDockCalendarEnabled(calendarEnabled === "true");
+      setDockClockEnabled(getVal("nectar-dock-clock-enabled", "true") !== "false");
 
       setLegacyMode(getVal("nectar-legacy-mode", "false") === "true");
       setDockTray(getVal("nectar-dock-tray-enabled", "true") !== "false");
@@ -898,6 +899,7 @@ const Dock = memo(function Dock() {
       "nectar-dock-attention-enabled": (v) => setDockAttentionEnabled(v !== false && v !== "false"),
       "nectar-dock-search-enabled": setDockSearchEnabled,
       "nectar-dock-calendar-enabled": setDockCalendarEnabled,
+      "nectar-dock-clock-enabled": (v) => setDockClockEnabled(v !== false && v !== "false"),
       "nectar-legacy-mode": setLegacyMode,
       "nectar-dock-tray-enabled": (v) => setDockTray(v !== false && v !== "false"),
       "nectar-dock-taskview-enabled": setDockTaskView,
