@@ -1,0 +1,28 @@
+name: NekoDrop companion compile check
+on:
+  push:
+    branches: [nekodrop-companion]
+    paths: ['companions/nekodrop/**', '.github/workflows/nekodrop-companion.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: zheznanohana/nekodrop
+          ref: d37d6bf3bba450afc4d8e314bdbd2ed65b9605ee
+          path: upstream-nekodrop
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Apply adapter to clean upstream checkout
+        shell: pwsh
+        run: ./companions/nekodrop/Apply-Bridge.ps1 -Checkout ./upstream-nekodrop
+      - name: Compile user-mode client only
+        run: dotnet build upstream-nekodrop/app/client/NekoDrop.csproj -c Release
