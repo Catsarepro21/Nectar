@@ -722,6 +722,7 @@
   "nc.filter.all": "All",
   "nc.filter.windows": "Windows",
   "nc.filter.bluebubbles": "BlueBubbles",
+  "nc.filter.gmail": "Gmail",
   "nc.filter.codes": "Codes",
   "nc.clearAll": "Clear all notifications",
   "nc.permissionNeeded": "Windows notification access required",
