@@ -94,6 +94,8 @@ body {
   user-select: none;
   flex-shrink: 0;
   height: 100%;
+  overflow-y: auto;
+  scrollbar-width: none;
   box-sizing: border-box;
 }
 
@@ -207,8 +209,10 @@ body {
 
 .settings-content {
   flex: 1;
+  min-width: 0;
   padding: 10px 16px 20px 16px;
   overflow-y: auto;
+  overflow-x: hidden;
   height: 100%;
   box-sizing: border-box;
   cursor: default;
@@ -2529,15 +2533,39 @@ input:checked + .slider:before {
   gap: 4px;
   padding: 10px 11px;
   border-radius: 12px;
-  color: inherit;
+  background: var(--group-bg, rgba(255, 255, 255, 0.06));
+  border: 1px solid var(--window-line, rgba(255, 255, 255, 0.12));
+  color: var(--text-color, #f5f5f5);
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.16s ease, transform 0.16s ease;
+  transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+.perf-profile-card:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.light-mode .perf-profile-card {
+  background: rgba(255, 255, 255, 0.78);
+  border-color: rgba(15, 23, 42, 0.14);
+  color: var(--text-color, #1d1d1f);
+}
+
+.light-mode .perf-profile-card:hover {
+  background: rgba(255, 255, 255, 0.94);
+  border-color: rgba(15, 23, 42, 0.24);
 }
 
 .perf-profile-card--active {
+  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 20%, rgba(255, 255, 255, 0.08));
   border-color: var(--nectar-accent, #a78bfa);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--nectar-accent, #a78bfa) 45%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.26);
+}
+
+.light-mode .perf-profile-card--active {
+  background: color-mix(in srgb, var(--nectar-accent, #7c3aed) 14%, rgba(255, 255, 255, 0.92));
+  border-color: var(--nectar-accent, #7c3aed);
 }
 
 .perf-profile-name {

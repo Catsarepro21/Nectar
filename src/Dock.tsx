@@ -570,6 +570,7 @@ const Dock = memo(function Dock() {
   const [dockTray, setDockTray] = useState(() => localStorage.getItem("nectar-dock-tray-enabled") !== "false");
   const [dockClockEnabled, setDockClockEnabled] = useState(() => localStorage.getItem("nectar-dock-clock-enabled") !== "false");
   const [clockPopoverOpen, setClockPopoverOpen] = useState(false);
+  const agendaPopoverRef = useRef<HTMLDivElement>(null);
   const [notifCountsByApp, setNotifCountsByApp] = useState<Record<string, number>>({});
   const [totalNotifCount, setTotalNotifCount] = useState(0);
   const [dockTaskView, setDockTaskView] = useState(() => localStorage.getItem("nectar-dock-taskview-enabled") === "true");
@@ -670,7 +671,7 @@ const Dock = memo(function Dock() {
 
   const isCurrentlyHovered = isDockHovered || isEdgeHovered;
   const [interactionState, setInteractionState] = useState<'active' | 'grace' | 'none'>('none');
-  const isAnyInteraction = isCurrentlyHovered || !!contextMenu || popupOpen;
+  const isAnyInteraction = isCurrentlyHovered || !!contextMenu || popupOpen || clockPopoverOpen;
   
   const previewTimerRef = useRef<any>(null);
   const isPreviewHoveredRef = useRef(false);
@@ -1165,6 +1166,7 @@ const Dock = memo(function Dock() {
   const closePopup = () => {
     setShowAddPopup(false);
     setRenameApp(null);
+    setOpenFolderId(null);
     invoke('set_menu_open', { open: false, rect: null }).catch(() => {});
   };
 
@@ -1206,11 +1208,20 @@ const Dock = memo(function Dock() {
         height: Math.round(r.height) 
       };
       open = true;
+    } else if (clockPopoverOpen && agendaPopoverRef.current) {
+      const r = agendaPopoverRef.current.getBoundingClientRect();
+      rect = {
+        x: Math.round(r.x),
+        y: Math.round(r.y),
+        width: Math.round(r.width),
+        height: Math.round(r.height),
+      };
+      open = true;
     }
 
     invoke('set_menu_open', { open, rect }).catch(() => {});
 
-  }, [contextMenu, contextMenuHeight, contextMenuWidth, popupOpen, pinnedApps, activeApps, activeSubmenu, scale]);
+  }, [contextMenu, contextMenuHeight, contextMenuWidth, popupOpen, clockPopoverOpen, pinnedApps, activeApps, activeSubmenu, scale]);
 
   const dockItems = useMemo(() => {
     const runningMap = new Map();
@@ -2271,7 +2282,7 @@ const Dock = memo(function Dock() {
 
               {!legacyMode && dockClockEnabled && (
                 <>
-                  <div className="dock-separator" />
+                  <div className="dock-group-divider" />
                   <div className="dock-utility-cluster">
                     <button
                       type="button"
@@ -2293,11 +2304,8 @@ const Dock = memo(function Dock() {
                     </button>
                     <DockClockAgenda
                       isFullscreen={isFullscreen}
-                      popupBottom={popupBottom}
-                      onOpenChange={(isOpen) => {
-                        setClockPopoverOpen(isOpen);
-                        invoke("set_menu_open", { open: isOpen, rect: null }).catch(() => {});
-                      }}
+                      popoverRef={agendaPopoverRef}
+                      onOpenChange={setClockPopoverOpen}
                     />
                   </div>
                 </>
@@ -2443,10 +2451,10 @@ const Dock = memo(function Dock() {
           />
         )}
         {activeFolder && (
+          <div className="add-popup-anchor" style={{ zoom: scale, bottom: popupBottom + 20 }}>
           <motion.div
             ref={popupRef}
-            className="dock-folder-popup"
-            style={{ bottom: popupBottom, zoom: scale }}
+            className="dock-folder-popup liquid-glass-panel"
             initial={{ opacity: 0, y: 10, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.96, transition: PANEL_EXIT }}
@@ -2508,6 +2516,7 @@ const Dock = memo(function Dock() {
               })}
             </div>
           </motion.div>
+          </div>
         )}
         {showAddPopup && (
           <AddAppPopup 

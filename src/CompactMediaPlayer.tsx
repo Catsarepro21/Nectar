@@ -7,6 +7,7 @@ import { PlayIcon, PauseIcon, SkipBackIcon, SkipForwardIcon, MusicNoteIcon, Spea
 import { ChevronRight } from 'lucide-react';
 import { MediaSourceButton, type MediaSession } from "./components/MediaSourceButton";
 import { setVisibleInterval } from "./hooks/visibleInterval";
+import "./components/panels.css";
 
 interface MediaInfo {
   title: string;

@@ -383,39 +383,84 @@
 
 /* Static crystal treatment. Keep the current opacity/tint preferences and backdrop positioning. */
 :root.style-liquid:not(.light-mode) :is(.nectar,.dock) {
-  --surface-outline: color-mix(in srgb, var(--nectar-accent,#a78bfa) 8%, rgba(255,255,255,.30));
+  --surface-outline: color-mix(in srgb, var(--nectar-accent,#a78bfa) 12%, rgba(255,255,255,.34));
+}
+:root.style-liquid.light-mode :is(.nectar,.dock) {
+  --surface-outline: rgba(15, 23, 42, 0.16);
+}
+:root.style-liquid .nectar > .surface-fill {
+  background-image:
+    linear-gradient(0deg, rgba(255, 255, 255, 0.16), color-mix(in srgb, var(--nectar-accent, #a78bfa) 8%, transparent) 10px, rgba(255, 255, 255, 0) 28px),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 36px);
+  box-shadow:
+    inset 0 -1px 0 rgba(255, 255, 255, 0.34),
+    inset 0 -6px 14px rgba(255, 255, 255, 0.04),
+    inset 1px 0 0 rgba(255, 255, 255, 0.12),
+    inset -1px 0 0 rgba(255, 255, 255, 0.12);
+}
+:root.style-liquid.light-mode .nectar > .surface-fill {
+  background-image:
+    linear-gradient(0deg, rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0) 24px),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0) 40px);
+  box-shadow:
+    inset 0 -1px 0 rgba(255, 255, 255, 0.85),
+    inset 0 -6px 14px rgba(255, 255, 255, 0.25),
+    inset 1px 0 0 rgba(255, 255, 255, 0.65),
+    inset -1px 0 0 rgba(255, 255, 255, 0.65);
 }
 :root.style-liquid .nectar.expanded > .surface-fill {
-  box-shadow: inset 0 -1px 0 rgba(255,255,255,.40),
-    inset 0 -8px 18px rgba(255,255,255,.045),
-    inset 1px 0 0 rgba(255,255,255,.12), inset -1px 0 0 rgba(255,255,255,.12);
+  box-shadow: inset 0 -1px 0 rgba(255,255,255,.42),
+    inset 0 -8px 18px rgba(255,255,255,.05),
+    inset 1px 0 0 rgba(255,255,255,.14), inset -1px 0 0 rgba(255,255,255,.14);
+}
+:root.style-liquid.light-mode .nectar.expanded > .surface-fill {
+  box-shadow: inset 0 -1px 0 rgba(255,255,255,.9),
+    inset 0 -8px 18px rgba(255,255,255,.3),
+    inset 1px 0 0 rgba(255,255,255,.7), inset -1px 0 0 rgba(255,255,255,.7);
 }
 :root.style-liquid .dock > .surface-fill {
   box-shadow: inset 0 1px 0 rgba(255,255,255,.42), inset 0 5px 14px rgba(255,255,255,.045),
     inset 0 -1px 0 rgba(0,0,0,.24);
 }
 :root.style-liquid:not(.light-mode) .nectar-tabbed {
-  --notch-bg: color-mix(in srgb, var(--nectar-bg-expanded,rgba(15,18,28,.68)) 84%, rgba(13,15,23,.50));
+  --notch-bg: color-mix(in srgb, var(--nectar-bg-expanded,rgba(15,18,28,.84)) 84%, rgba(13,15,23,.65));
 }
-:root.style-liquid .nectar-tabbed .cc-pill-tile { 
-  background: linear-gradient(150deg,rgba(255,255,255,.10),rgba(255,255,255,.015));
-  border-color: rgba(255,255,255,.12);
+:root.style-liquid .nectar-tabbed .cc-pill-tile:not(.active) { 
+  background: linear-gradient(150deg,rgba(255,255,255,.10),rgba(255,255,255,.02));
+  border-color: rgba(255,255,255,.14);
 }
-:root.style-liquid .nectar-tabbed .cc-pill-tile:hover { background: var(--nectar-group-bg,rgba(255,255,255,.10)); }
-:root.style-liquid.light-mode .nectar-tabbed .cc-pill-tile { background: rgba(255,255,255,.48); border-color: rgba(0,0,0,.08); }
+:root.style-liquid .nectar-tabbed .cc-pill-tile:not(.active):hover { background: var(--nectar-group-bg,rgba(255,255,255,.12)); }
+:root.style-liquid.light-mode .nectar-tabbed .cc-pill-tile:not(.active) { background: rgba(255,255,255,.62); border-color: rgba(0,0,0,.09); }
 
-/* The wallpaper cache is not a live window blur. Use a contrast floor when an
-   application is behind the glass; keep the existing static reflective edge. */
+/* The wallpaper cache is not a live window blur. Enforce a high-contrast scrim floor
+   on BOTH collapsed and expanded notch states whenever an app window is behind the glass
+   (or wallpaper backdrop is off), and over high-contrast wallpapers. */
+:root:is(.style-liquid,.style-frosted) .nectar > .surface-fill {
+    transition: background-color 0.22s ease;
+}
+:root:not(.has-backdrop):is(.style-liquid,.style-frosted):not(.light-mode) .nectar > .surface-fill {
+    background-color: color-mix(in srgb, var(--notch-bg,rgba(12,14,20,.92)) 22%, rgb(12,14,20) 78%);
+}
+:root:not(.has-backdrop):is(.style-liquid,.style-frosted).light-mode .nectar > .surface-fill {
+    background-color: color-mix(in srgb, var(--notch-bg,rgba(244,246,250,.92)) 22%, rgb(242,245,250) 78%);
+}
 :root:is(.style-liquid,.style-frosted):not(.light-mode) .nectar:is(.expanded,.nectar-contained-panel) > .surface-fill {
-    background-color: color-mix(in srgb, var(--notch-bg,rgba(15,18,24,.9)) 28%, rgb(17,20,28) 72%);
+    background-color: color-mix(in srgb, var(--notch-bg,rgba(14,17,24,.94)) 18%, rgb(14,17,24) 82%);
 }
 :root:is(.style-liquid,.style-frosted).light-mode .nectar:is(.expanded,.nectar-contained-panel) > .surface-fill {
-    background-color: color-mix(in srgb, var(--notch-bg,rgba(239,242,249,.9)) 28%, rgb(238,241,247) 72%);
+    background-color: color-mix(in srgb, var(--notch-bg,rgba(244,246,250,.94)) 18%, rgb(244,246,250) 82%);
 }
 :root.has-backdrop:is(.style-liquid,.style-frosted):not(.light-mode) .nectar:is(.expanded,.nectar-contained-panel) {
-    --glass-tint: color-mix(in srgb, rgb(15,18,25) 78%, var(--notch-bg,rgba(15,18,25,.85)) 22%);
+    --glass-tint: color-mix(in srgb, rgb(14,17,24) 80%, var(--notch-bg,rgba(14,17,24,.88)) 20%);
 }
 :root.has-backdrop:is(.style-liquid,.style-frosted).light-mode .nectar:is(.expanded,.nectar-contained-panel) {
-    --glass-tint: color-mix(in srgb, rgb(238,241,247) 78%, var(--notch-bg,rgba(238,241,247,.85)) 22%);
+    --glass-tint: color-mix(in srgb, rgb(242,245,250) 80%, var(--notch-bg,rgba(242,245,250,.88)) 20%);
 }
-:root.style-liquid .nectar:is(.expanded,.nectar-contained-panel) { --surface-outline: rgba(200,215,235,.24); }
+:root.has-backdrop[data-wallpaper-tone="light"]:is(.style-liquid,.style-frosted):not(.light-mode) .nectar {
+    --glass-tint: color-mix(in srgb, rgb(10,12,18) 82%, var(--notch-bg,rgba(10,12,18,.9)) 18%);
+}
+:root.has-backdrop[data-wallpaper-tone="dark"]:is(.style-liquid,.style-frosted).light-mode .nectar {
+    --glass-tint: color-mix(in srgb, rgb(242,245,250) 82%, var(--notch-bg,rgba(242,245,250,.9)) 18%);
+}
+:root.style-liquid:not(.light-mode) .nectar:is(.expanded,.nectar-contained-panel) { --surface-outline: rgba(210,224,245,.26); }
+:root.style-liquid.light-mode .nectar:is(.expanded,.nectar-contained-panel) { --surface-outline: rgba(15,23,42,.18); }

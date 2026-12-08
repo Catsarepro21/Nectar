@@ -21,6 +21,7 @@ import {
   SIGNALRGB_VIEWS,
 } from "../integrations/signalrgbUrls";
 import { useT } from "../i18n";
+import "./panels.css";
 
 export interface BlueBubblesNotification {
   guid: string;

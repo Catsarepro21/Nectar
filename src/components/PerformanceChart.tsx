@@ -91,7 +91,8 @@ export function PerformanceChart({
           y1={height / 2}
           x2={width - padX}
           y2={height / 2}
-          stroke="rgba(255,255,255,0.08)"
+          stroke="currentColor"
+          strokeOpacity="0.12"
           strokeDasharray="3 3"
         />
         {areaPath && <path d={areaPath} fill={`url(#${gradId})`} />}

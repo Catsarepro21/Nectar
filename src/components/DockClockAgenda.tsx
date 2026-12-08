@@ -25,7 +25,8 @@ import {
 
 interface DockClockAgendaProps {
   isFullscreen: boolean;
-  popupBottom: number;
+  popupBottom?: number;
+  popoverRef?: React.RefObject<HTMLDivElement | null>;
   onOpenChange?: (open: boolean) => void;
 }
 
@@ -33,7 +34,7 @@ const TIMER_PRESETS_MIN = [5, 10, 15, 25];
 
 export function DockClockAgenda({
   isFullscreen,
-  popupBottom,
+  popoverRef,
   onOpenChange,
 }: DockClockAgendaProps) {
   const t = useT();
@@ -215,8 +216,8 @@ export function DockClockAgenda({
       <AnimatePresence>
         {open && (
           <motion.div
+            ref={popoverRef}
             className="dock-agenda-popover liquid-glass-panel"
-            style={{ bottom: `${popupBottom}px` }}
             initial={{ opacity: 0, y: 10, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.97, transition: PANEL_EXIT }}

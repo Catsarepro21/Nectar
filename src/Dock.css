@@ -1101,6 +1101,14 @@ body {
   background: rgba(255, 255, 255, 0.45);
 }
 
+.light-mode .dock-show-desktop {
+  background: rgba(0, 0, 0, 0.16);
+}
+
+.light-mode .dock-show-desktop:hover {
+  background: rgba(0, 0, 0, 0.4);
+}
+
 .preview-fallback-glyph {
   opacity: 0.5;
 }
@@ -1201,11 +1209,15 @@ body {
   align-items: center;
   justify-content: center;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--nectar-group-bg, rgba(255, 255, 255, 0.08));
   overflow: hidden;
   font-size: 8px;
   font-weight: 700;
   color: var(--nectar-text, #fff);
+}
+
+.light-mode .dock-folder-cell {
+  background: rgba(0, 0, 0, 0.06);
 }
 
 .dock-folder-cell img {
@@ -1215,19 +1227,21 @@ body {
 }
 
 .dock-folder-popup {
-  position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 40;
+  position: relative;
+  pointer-events: auto;
   min-width: 220px;
   max-width: 320px;
   padding: 10px 12px 12px;
   border-radius: 16px;
-  background: var(--nectar-bg-panel, rgba(18, 16, 28, 0.9));
-  border: 1px solid color-mix(in srgb, var(--nectar-accent, #a78bfa) 28%, rgba(255, 255, 255, 0.2));
+  background: var(--nectar-bg-expanded, rgba(18, 16, 28, 0.9));
+  border: 1px solid var(--nectar-border, color-mix(in srgb, var(--nectar-accent, #a78bfa) 28%, rgba(255, 255, 255, 0.2)));
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.22);
   backdrop-filter: blur(18px) saturate(1.3);
   color: var(--nectar-text, #fff);
+}
+
+.light-mode .dock-folder-popup {
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
 .dock-folder-popup-head {
@@ -1247,8 +1261,12 @@ body {
   font-size: 10px;
   padding: 1px 6px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--nectar-group-bg, rgba(255, 255, 255, 0.1));
   color: var(--nectar-text-muted, rgba(255, 255, 255, 0.7));
+}
+
+.light-mode .dock-folder-popup-count {
+  background: rgba(0, 0, 0, 0.07);
 }
 
 .dock-folder-popup-grid {
@@ -1271,10 +1289,18 @@ body {
   transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.light-mode .dock-folder-app {
+  background: rgba(0, 0, 0, 0.04);
+}
+
 .dock-folder-app:hover {
   background: rgba(255, 255, 255, 0.1);
   border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 38%, transparent);
   transform: translateY(-1px);
+}
+
+.light-mode .dock-folder-app:hover {
+  background: rgba(0, 0, 0, 0.08);
 }
 
 .dock-folder-app:active {
@@ -1303,6 +1329,10 @@ body {
   background: rgba(255, 255, 255, 0.08);
   font-size: 12px;
   font-weight: 700;
+}
+
+.light-mode .dock-folder-app-icon {
+  background: rgba(0, 0, 0, 0.06);
 }
 
 .dock-folder-app-icon img {
@@ -1409,20 +1439,31 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.07);
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.08);
   color: var(--nectar-text, #f5f5f7);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
   cursor: pointer;
   transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background 0.16s ease, border-color 0.16s ease;
+}
+
+.light-mode .dock-notif-btn {
+  background: rgba(0, 0, 0, 0.055);
+  border-color: rgba(0, 0, 0, 0.08);
 }
 
 .dock-notif-btn:hover {
   background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 22%, rgba(255, 255, 255, 0.12));
   border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 42%, rgba(255, 255, 255, 0.2));
   transform: translateY(-1px);
+}
+
+.light-mode .dock-notif-btn:hover {
+  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 16%, rgba(0, 0, 0, 0.08));
+  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 38%, rgba(0, 0, 0, 0.14));
 }
 
 .dock-notif-btn:focus-visible,
@@ -1462,21 +1503,34 @@ body {
   align-items: flex-end;
   justify-content: center;
   gap: 1px;
-  padding: 4px 10px;
-  min-height: 32px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.06);
+  padding: 3px 10px;
+  min-height: 36px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.08);
   color: var(--nectar-text, #f5f5f7);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
   cursor: pointer;
   font-variant-numeric: tabular-nums;
   transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.light-mode .dock-clock-pill {
+  background: rgba(0, 0, 0, 0.055);
+  border-color: rgba(0, 0, 0, 0.08);
 }
 
 .dock-clock-pill:hover,
 .dock-clock-pill--open {
   background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 20%, rgba(255, 255, 255, 0.12));
   border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 44%, rgba(255, 255, 255, 0.24));
+}
+
+.light-mode .dock-clock-pill:hover,
+.light-mode .dock-clock-pill--open {
+  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 16%, rgba(0, 0, 0, 0.08));
+  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 38%, rgba(0, 0, 0, 0.14));
 }
 
 .dock-clock-pill--done {
@@ -1510,10 +1564,13 @@ body {
 }
 
 .dock-agenda-popover {
-  position: fixed;
-  right: 14px;
+  position: absolute;
+  bottom: calc(100% + 12px);
+  right: 0;
   width: 286px;
   max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 96px);
+  overflow-y: auto;
   padding: 12px;
   border-radius: 16px;
   color: var(--nectar-text, #f5f5f7);
@@ -1566,6 +1623,17 @@ body {
   background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 24%, rgba(255, 255, 255, 0.1));
 }
 
+.light-mode .dock-agenda-icon-btn,
+.light-mode .dock-agenda-mini-btn {
+  border-color: rgba(0, 0, 0, 0.1);
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.light-mode .dock-agenda-icon-btn:hover,
+.light-mode .dock-agenda-mini-btn:hover {
+  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 18%, rgba(0, 0, 0, 0.08));
+}
+
 .dock-agenda-weekdays,
 .dock-agenda-grid {
   display: grid;
@@ -1602,6 +1670,10 @@ body {
   background: rgba(255, 255, 255, 0.1);
 }
 
+.light-mode .dock-agenda-day:hover {
+  background: rgba(0, 0, 0, 0.07);
+}
+
 .dock-agenda-day--muted {
   opacity: 0.36;
 }
@@ -1631,6 +1703,10 @@ body {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.light-mode .dock-agenda-section {
+  border-top-color: rgba(0, 0, 0, 0.09);
 }
 
 .dock-agenda-section-title {
@@ -1673,6 +1749,10 @@ body {
   font-size: 11px;
 }
 
+.light-mode .dock-agenda-event {
+  background: rgba(0, 0, 0, 0.045);
+}
+
 .dock-agenda-event-bar {
   width: 3px;
   height: 14px;
@@ -1700,6 +1780,10 @@ body {
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.12);
   overflow: hidden;
+}
+
+.light-mode .dock-timer-bar-track {
+  background: rgba(0, 0, 0, 0.1);
 }
 
 .dock-timer-bar-fill {
@@ -1731,6 +1815,15 @@ body {
   background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 24%, rgba(255, 255, 255, 0.1));
 }
 
+.light-mode .dock-timer-chip {
+  border-color: rgba(0, 0, 0, 0.1);
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.light-mode .dock-timer-chip:hover {
+  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 18%, rgba(0, 0, 0, 0.08));
+}
+
 .dock-timer-custom {
   display: inline-flex;
   align-items: center;
@@ -1751,6 +1844,11 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.light-mode .dock-timer-input {
+  border-color: rgba(0, 0, 0, 0.14);
+  background: rgba(0, 0, 0, 0.05);
+}
+
 .dock-timer-controls {
   display: flex;
   align-items: center;
@@ -1764,15 +1862,3 @@ body {
     transition: none !important;
   }
 }
-
-/* Compact app-first dock; preserve icon sizes, scaling, floating mode and hit geometry. */
-.dock.dock-expanded { padding: 5px 8px; }
-.dock.dock-expanded .dock-reorder-container, .dock.dock-expanded .dock-reorder-group { gap: 8px; }
-.dock.dock-expanded:not(.dock-icon-only) .dock-icon { border-radius: 10px; box-shadow: none; }
-:root:is(.style-frosted,.style-liquid) .dock.dock-expanded:not(.dock-icon-only) .dock-icon {
-  background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none;
-}
-:root:is(.style-frosted,.style-liquid) .dock.dock-expanded:not(.dock-icon-only) .dock-icon-wrapper:hover .dock-icon { background: var(--nectar-group-bg,rgba(255,255,255,.09)); }
-.dock-utility-cluster { gap: 4px; padding-right: 0; }
-.dock-notif-btn, .dock-clock-pill { background: transparent; border-color: transparent; }
-.dock-notif-btn:hover, .dock-clock-pill:hover, .dock-clock-pill--open { background: var(--nectar-group-bg,rgba(255,255,255,.08)); border-color: var(--nectar-border,rgba(255,255,255,.15)); }

@@ -712,8 +712,9 @@ body,
 /* ─── Light Mode ────────────────────────────────────────────────────────── */
 
 .light-mode .volume-notch-bar,
+.light-mode .volume-mixer-bar,
 .light-mode .brightness-notch-bar {
-    background: rgba(0, 0, 0, 0.12);
+    background: rgba(0, 0, 0, 0.14);
 }
 
 .volume-notch-wrapper.side-right {

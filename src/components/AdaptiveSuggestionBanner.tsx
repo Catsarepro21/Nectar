@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Sparkles, X, Lock } from "lucide-react";
 import { useT } from "../i18n";
+import "./panels.css";
 import { setVisibleInterval } from "../hooks/visibleInterval";
 import { buildSignalRgbEffectUrl } from "../integrations/signalrgbUrls";
 import {

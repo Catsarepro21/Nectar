@@ -22,6 +22,7 @@ import {
   type UnifiedNotification,
 } from "../notifications/verificationCode";
 import { useT } from "../i18n";
+import "./panels.css";
 
 type FilterMode = "all" | "windows" | "bluebubbles" | "codes";
 

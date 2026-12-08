@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Cpu, Gauge, HardDrive, MemoryStick, ArrowUpDown, Thermometer } from "lucide-react";
 import { useT } from "../i18n";
+import "./panels.css";
 
 export interface HardwareTelemetry {
   cpu_percent: number;

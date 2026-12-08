@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Clipboard, Check, Pin, Trash2, ShieldCheck, RefreshCw } from "lucide-react";
 import type { ClipboardEntry } from "../hooks/useClipboardHistory";
 import { useT } from "../i18n";
+import { invoke } from "@tauri-apps/api/core";
+import "./panels.css";
 
 interface NotchClipboardProps {
   items: ClipboardEntry[];
@@ -28,12 +30,14 @@ export function NotchClipboard({
   const [query, setQuery] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     return () => {
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
       }
+      void invoke("set_window_keyboard_focus", { enabled: false }).catch(() => {});
     };
   }, []);
 
@@ -100,9 +104,12 @@ export function NotchClipboard({
 
       {items.length >= 4 && (
         <input
+          ref={searchRef}
           type="text"
           className="clip-search"
           value={query}
+          onMouseDown={() => void invoke("set_window_keyboard_focus", { enabled: true }).catch(() => {}).finally(() => searchRef.current?.focus())}
+          onBlur={() => void invoke("set_window_keyboard_focus", { enabled: false }).catch(() => {})}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t("clipboard.search")}
           aria-label={t("clipboard.search")}

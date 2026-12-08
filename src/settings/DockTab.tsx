@@ -407,7 +407,7 @@ export function DockTab({
               >
                 <label className="toggle-switch">
                   <input type="checkbox" checked={dockClockEnabled} onChange={toggleDockClock} />
-                  <span className="toggle-slider" />
+                  <span className="slider" />
                 </label>
               </SettingRow>
             )}
@@ -419,7 +419,7 @@ export function DockTab({
               >
                 <label className="toggle-switch">
                   <input type="checkbox" checked={winKeySearchEnabled} onChange={toggleWinKeySearch} />
-                  <span className="toggle-slider" />
+                  <span className="slider" />
                 </label>
               </SettingRow>
             )}

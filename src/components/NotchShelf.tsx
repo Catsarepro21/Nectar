@@ -5,6 +5,7 @@ import { startDrag } from "@crabnebula/tauri-plugin-drag";
 import { AnimatePresence, Reorder } from "framer-motion";
 import { Trash2 } from "lucide-react";
 import { useT } from "../i18n";
+import "./panels.css";
 
 export type ShelfItem = {
   id: string;

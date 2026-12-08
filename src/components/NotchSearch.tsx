@@ -14,6 +14,7 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { useT } from "../i18n";
+import "./panels.css";
 import {
   buildSearchUrl,
   rankDesktopResults,
@@ -46,11 +47,14 @@ export function NotchSearch({ onClose }: NotchSearchProps) {
   const [selectedIdx, setSelectedIdx] = useState<number>(0);
 
   useEffect(() => {
-    inputRef.current?.focus();
+    const setFocus = (enabled: boolean) => invoke("set_window_keyboard_focus", { enabled }).catch(() => {});
+    void setFocus(true).finally(() => inputRef.current?.focus());
     const now = Date.now();
     if (cachedApps.length > 0 && now - cachedAppsAt < APP_CACHE_TTL_MS) {
       setApps(cachedApps);
-      return;
+      return () => {
+        void setFocus(false);
+      };
     }
     let cancelled = false;
     invoke<SearchableApp[]>("get_installed_apps")
@@ -64,6 +68,7 @@ export function NotchSearch({ onClose }: NotchSearchProps) {
       .catch(() => {});
     return () => {
       cancelled = true;
+      void setFocus(false);
     };
   }, []);
 
@@ -191,6 +196,8 @@ export function NotchSearch({ onClose }: NotchSearchProps) {
           type="text"
           className="ns-input"
           value={query}
+          onMouseDown={() => void invoke("set_window_keyboard_focus", { enabled: true }).catch(() => {}).finally(() => inputRef.current?.focus())}
+          onBlur={() => void invoke("set_window_keyboard_focus", { enabled: false }).catch(() => {})}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
             if (e.altKey && e.key === "Enter") {

@@ -2333,6 +2333,20 @@ function App() {
   const isCalendarMode = nectarMode === 'calendar';
   // Calendar, command center and shelf are big, dense panels; glass styles thicken the fill for them
   const isPanelOpen = isHovered && (isCalendarMode || nectarMode === 'command-center' || nectarMode === 'shelf' || nectarMode === 'clipboard' || nectarMode === 'search' || nectarMode === 'notifications' || nectarMode === 'hardware' || nectarMode === 'integrations' || nectarMode === 'drop');
+  const desiredNotchHeight = getDynamicHeight() + (tabsVisible ? tabHeaderHeight + (nectarMode === 'status' ? 40 : 0) : 0);
+  const lastWindowHeightRef = useRef<number>(420);
+
+  useEffect(() => {
+    if (!isNotchWindow || tourActive) return;
+    const screenCap = window.screen?.availHeight ? Math.max(420, window.screen.availHeight - 24) : 900;
+    const needed = isExpanded && !isHidden
+      ? Math.min(screenCap, Math.max(420, Math.ceil((desiredNotchHeight + 16) * scale)))
+      : 420;
+    if (needed !== lastWindowHeightRef.current) {
+      lastWindowHeightRef.current = needed;
+      invoke("set_window_height", { height: needed }).catch(() => {});
+    }
+  }, [isNotchWindow, tourActive, isExpanded, isHidden, desiredNotchHeight, scale]);
 
   // Album tints the whole notch, collapsed pill included. The expanded state
   // reads --nectar-bg-expanded and the muted/border vars live on :root, so all
@@ -2399,7 +2413,7 @@ function App() {
         animate={{
           y: !isReady ? 250 : (isHidden ? -100 : 0),
           width: !isReady ? 34 : (isExpanded && !isHidden ? (tabsVisible ? Math.min(Math.max(getDynamicWidth(), 570), Math.max(300, window.innerWidth / scale - 32)) : getDynamicWidth()) : (isImpacted ? 39.1 : 30.6)),
-          height: !isReady ? 34 : Math.min(getDynamicHeight() + (tabsVisible ? tabHeaderHeight + (nectarMode === 'status' ? 40 : 0) : 0), Math.max(44, window.innerHeight / Math.max(scale, 0.1) - 4)),
+          height: !isReady ? 34 : Math.min(desiredNotchHeight, Math.max(44, window.innerHeight / Math.max(scale, 0.1) - 4)),
           opacity: isReady ? 1 : 0,
           scaleX: 1,
           scaleY: 1,

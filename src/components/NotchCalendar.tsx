@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { CaldavState, CalEvent } from "../hooks/useCaldav";
 import { dateLocale, useT, weekdayNames } from "../i18n";
 import { daysSinceWeekStart, useWeekStart } from "../weekStart";
+import "./panels.css";
 
 type View = "day" | "week" | "month" | "agenda";
 
