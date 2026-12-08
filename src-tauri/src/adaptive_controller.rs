@@ -281,7 +281,10 @@ fn load_persisted_if_needed(app: &AppHandle, st: &mut ControllerState) {
         return;
     }
     let Some(path) = model_file_path(app) else { return };
-    let Ok(raw) = std::fs::read_to_string(&path) else { return };
+    use std::io::Read;
+    let Ok(file) = std::fs::File::open(&path) else { return };
+    let mut raw = String::new();
+    if file.take(32_769).read_to_string(&mut raw).is_err() { return; }
     if raw.len() > 32_768 {
         return; // Reject oversized or corrupted files
     }
@@ -378,6 +381,10 @@ pub fn evaluate_adaptive_context(
     media_playing: Option<bool>,
     is_fullscreen: Option<bool>,
 ) -> Result<AdaptiveStateSnapshot, String> {
+    #[cfg(windows)]
+    if crate::utils::get_setting_str(&app, "nectar-adaptive-enabled").as_deref() != Some("true") {
+        return Err("Adaptive Intelligence is disabled".into());
+    }
     let (exe_lower, idle_sec) = sample_foreground_exe_and_idle();
     let hw = crate::hardware_monitor::get_hardware_telemetry();
 
