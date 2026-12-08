@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { stripTypeScriptTypes } from "node:module";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -95,9 +95,9 @@ test("Dock folder creation groups pinned apps cleanly without duplicates", () =>
 
 test("Google Search URL builder supports Google and bang shortcuts", () => {
   const buildSearchUrl = loadTsFunction(
-    "src/components/NotchSearch.tsx",
+    "src/search/desktopSearch.ts",
     "export function buildSearchUrl",
-    "interface NotchSearchProps",
+    "export function scoreMatch",
     "buildSearchUrl"
   );
 
@@ -213,4 +213,87 @@ test("Native notification, hardware monitor, quick actions, and benchmark invari
   const bench = read("scripts/benchmark-windows.ps1");
   assert.ok(bench.includes("PrivateMemorySize64"));
   assert.ok(!bench.includes("EmptyWorkingSet("), "Benchmark must never trim working set");
+});
+
+
+test("desktopSearch: ranks apps, settings, actions, files, and web bangs cleanly", async () => {
+  const mod = await import(pathToFileURL(path.join(ROOT, "src/search/desktopSearch.ts")).href);
+  assert.equal(mod.buildSearchUrl("w:Rust"), "https://en.wikipedia.org/w/index.php?search=Rust");
+  assert.equal(mod.buildSearchUrl("gh:nectar"), "https://github.com/search?q=nectar");
+
+  const apps = [
+    { name: "Visual Studio Code", path: "C:\\Code.exe", executable: "Code.exe" },
+    { name: "Spotify", path: "C:\\Spotify.exe", executable: "Spotify.exe" },
+  ];
+  const files = [
+    { name: "roadmap-notes.md", path: "C:\\Users\\Me\\Documents\\roadmap-notes.md", folder: "Documents", isDir: false },
+  ];
+
+  const appRes = mod.rankDesktopResults({ query: "spot", category: "all", apps, files });
+  assert.equal(appRes[0].category, "apps");
+  assert.equal(appRes[0].title, "Spotify");
+
+  const fileRes = mod.rankDesktopResults({ query: "roadmap", category: "files", apps, files });
+  assert.equal(fileRes.length, 1);
+  assert.equal(fileRes[0].category, "files");
+
+  const setRes = mod.rankDesktopResults({ query: "bluetooth", category: "settings", apps, files });
+  assert.ok(setRes.some((r) => r.payload.kind === "win-setting" && r.payload.uri === "ms-settings:bluetooth"));
+
+  const emptyActions = mod.rankDesktopResults({ query: "", category: "all", apps, files });
+  assert.ok(emptyActions.length >= 4 && emptyActions.every((r) => r.category === "actions"));
+});
+
+test("dockClockUtils: month grid, agenda filtering, countdown formatting, and wallpaper contrast", async () => {
+  const mod = await import(pathToFileURL(path.join(ROOT, "src/dockClockUtils.ts")).href);
+  const grid = mod.buildMonthGrid(2026, 11, 0, new Date(2026, 11, 7)); // Dec 2026
+  assert.equal(grid.length, 42);
+  assert.equal(grid.filter((c) => c.inMonth).length, 31);
+  assert.equal(grid.filter((c) => c.isToday).length, 1);
+  assert.equal(grid.find((c) => c.isToday).dateKey, "2026-12-07");
+
+  const evs = [
+    { id: "1", title: "Standup", start: "2026-12-07T09:30:00" },
+    { id: "2", title: "Other Day", start: "2026-12-08T11:00:00" },
+  ];
+  const todayEvs = mod.filterEventsForDate(evs, "2026-12-07");
+  assert.equal(todayEvs.length, 1);
+  assert.equal(todayEvs[0].title, "Standup");
+
+  assert.equal(mod.formatCountdown(0), "00:00");
+  assert.equal(mod.formatCountdown(65), "01:05");
+  assert.equal(mod.formatCountdown(3661), "1:01:01");
+
+  assert.equal(mod.classifyWallpaperContrast(0.85).tone, "light");
+  assert.equal(mod.classifyWallpaperContrast(0.50).tone, "mid");
+  assert.equal(mod.classifyWallpaperContrast(0.15).tone, "dark");
+});
+
+test("win_search.rs & wallpaper.rs: safety, hook cleanup, allowlist, and bounded search invariants", () => {
+  const ws = read("src-tauri/src/win_search.rs");
+  assert.match(ws, /UnhookWindowsHookEx/);
+  assert.match(ws, /ALLOWED_MS_SETTINGS_URIS/);
+  assert.match(ws, /FILE_SEARCH_BUDGET_MS/);
+  assert.match(ws, /FILE_SEARCH_MAX_RESULTS/);
+  assert.doesNotMatch(ws, /EmptyWorkingSet/);
+
+  const wp = read("src-tauri/src/wallpaper.rs");
+  assert.match(wp, /luminance_top/);
+  assert.match(wp, /luminance_bottom/);
+});
+
+test("locales: all 8 locale files contain new desktop search and dock clock keys", () => {
+  const required = [
+    "dock.clockAgenda",
+    "dock.winKeySearch",
+    "search.desktopPlaceholder",
+    "search.nativeFallback",
+    "dock.timers",
+  ];
+  for (const loc of ["en", "ar", "de", "es", "fr", "pl", "tr", "zh"]) {
+    const json = JSON.parse(read(`src/locales/${loc}.json`));
+    for (const key of required) {
+      assert.ok(typeof json[key] === "string" && json[key].length > 0, `Missing ${key} in ${loc}.json`);
+    }
+  }
 });
