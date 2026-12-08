@@ -3746,6 +3746,13 @@ pub fn export_settings(app: AppHandle) -> Result<String, String> {
                 && !low.contains("token")
                 && !low.contains("credential")
                 && !low.contains("auth-code")
+                && !low.contains("api-key")
+                && !low.contains("api_key")
+                && !low.contains("apikey")
+                && !low.contains("client-id")
+                && !low.contains("client_id")
+                && !low.contains("cookie")
+                && !low.contains("bearer")
         });
         serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())
     } else {
