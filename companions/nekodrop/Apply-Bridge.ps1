@@ -14,6 +14,11 @@ $quit = '        _quitting = true;'
 if (($s.Split([string[]]@($startup),[StringSplitOptions]::None).Length -ne 2) -or ($s.Split([string[]]@($quit),[StringSplitOptions]::None).Length -ne 2)) { throw 'Startup/shutdown anchors changed' }
 $s = $s.Replace($startup, "$startup`n        StartNectarBridge();")
 $s = $s.Replace($quit, "$quit`n        await StopNectarBridgeAsync();")
+$register = '        try { Shell.Register(Settings.StartWithWindows); } catch (Exception) { }'
+$update = '        updates.Start();'
+if (!$s.Contains($register) -or !$s.Contains($update)) { throw 'Expected startup anchors changed' }
+$s = $s.Replace($register, '        if (!_startArgs.Contains("--nectar-bridge")) { try { Shell.Register(Settings.StartWithWindows); } catch (Exception) { } }')
+$s = $s.Replace($update, '        if (!_startArgs.Contains("--nectar-bridge")) updates.Start();')
 [IO.File]::WriteAllText($appPath, $s, [Text.UTF8Encoding]::new($false))
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'App.NectarBridge.cs') -Destination (Join-Path $client 'App.NectarBridge.cs')
 Write-Host 'Applied opt-in user-session bridge. No driver, service or network changes performed.'

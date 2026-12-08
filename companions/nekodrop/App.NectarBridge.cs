@@ -16,6 +16,7 @@ public sealed partial class App
     private const int NectarRequestLimit = 4096;
     private const int NectarResponseLimit = 65536;
     private bool _nectarPickerOpen;
+    private long _nectarLastActionMs;
 
     private void StartNectarBridge()
     {
@@ -71,6 +72,9 @@ public sealed partial class App
                         {
                             if (_quitting || ct.IsCancellationRequested) return new { ok = false, error = "closing" };
                             if (command == "snapshot") return NectarBridgeSnapshot();
+                            var now = Environment.TickCount64;
+                            if (_nectarLastActionMs != 0 && now - _nectarLastActionMs < 1500) return new { ok = false, error = "action-rate-limited" };
+                            _nectarLastActionMs = now;
                             if (command == "open-send")
                             {
                                 ShowSendWindow();
@@ -106,6 +110,7 @@ public sealed partial class App
             catch (JsonException) { }
             catch (IOException) { if (!stop.IsCancellationRequested) await Task.Delay(250, stop); }
             catch (UnauthorizedAccessException) { return; }
+            finally { if (!stop.IsCancellationRequested) await Task.Delay(150, stop); }
         }
     }
 
@@ -141,6 +146,10 @@ public sealed partial class App
             if (_quitting) return;
             var live = Model.Devices.FirstOrDefault(d => d.Id == peerId && !d.ForAsk && !d.Stale && !d.Busy);
             if (live is not null && ReferenceEquals(live, target)) SendFilesTo([live], paths);
+        }
+        catch (Exception)
+        {
+            if (!_quitting) System.Windows.MessageBox.Show("NekoDrop could not start this transfer.", "Nectar Drop", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally { _nectarPickerOpen = false; }
     }

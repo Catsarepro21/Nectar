@@ -1,0 +1,41 @@
+name: NekoDrop user-mode companion package
+on:
+  push:
+    branches: [nekodrop-package]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: zheznanohana/nekodrop
+          ref: d37d6bf3bba450afc4d8e314bdbd2ed65b9605ee
+          path: upstream-nekodrop
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Apply client-only changes
+        shell: pwsh
+        run: ./companions/nekodrop/Apply-Bridge.ps1 -Checkout ./upstream-nekodrop
+      - name: Publish matching user-mode assembly
+        shell: pwsh
+        run: |
+          dotnet publish upstream-nekodrop/app/client/NekoDrop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:DebugType=none -o companion-publish
+          if ($LASTEXITCODE -ne 0) { throw 'Companion publish failed' }
+          New-Item -ItemType Directory companion-artifact | Out-Null
+          Copy-Item companion-publish/nekodrop.dll companion-artifact/
+          Copy-Item upstream-nekodrop/LICENSE companion-artifact/LICENSE-NekoDrop
+          Copy-Item companions/nekodrop/README.md,companions/nekodrop/App.NectarBridge.cs,companions/nekodrop/Apply-Bridge.ps1,companions/nekodrop/PACKAGE.md companion-artifact/
+          (Get-FileHash companion-artifact/nekodrop.dll -Algorithm SHA256).Hash + '  nekodrop.dll' | Set-Content companion-artifact/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NekoDrop-Companion-2.8.6-ClientOnly
+          path: companion-artifact/
+          if-no-files-found: error
+          retention-days: 14
