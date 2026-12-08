@@ -297,3 +297,99 @@ test("locales: all 8 locale files contain new desktop search and dock clock keys
     }
   }
 });
+
+
+test("perfAnalytics: bounded ring buffer, sustained private memory leak detection, and benchmark summary", async () => {
+  const mod = await import(pathToFileURL(path.join(ROOT, "src/performance/perfAnalytics.ts")).href);
+  assert.equal(mod.MAX_HISTORY_SAMPLES, 120);
+
+  // Ring buffer strictly bounds length
+  let buf = [];
+  for (let i = 0; i < 150; i++) {
+    buf = mod.appendBoundedSample(buf, i);
+  }
+  assert.equal(buf.length, 120);
+  assert.equal(buf[0], 30);
+  assert.equal(buf[119], 149);
+
+  // Monotonic Private Committed Memory leak (even if Working Set drops!) triggers memory-growth alert
+  const t0 = 1_700_000_000_000;
+  const leaky = Array.from({ length: 8 }, (_, i) => ({
+    timestampMs: t0 + i * 60_000, // 1 min apart
+    cpuPercent: 0.2,
+    privateMiB: 100 + i * 2.5, // +17.5 MiB over 7 min (~150 MiB/hr)
+    workingSetMiB: 120 - i * 5, // Working set artificially shrinking must NOT hide private leak
+    readKBps: 1,
+    writeKBps: 2,
+    handles: 400 + i * 30, // +210 handles
+    threads: 28,
+    gpuPercent: 4,
+  }));
+
+  const alerts = mod.analyzePerformanceHealth(leaky);
+  assert.ok(alerts.some((a) => a.id === "memory-growth"), "Expected memory-growth alert");
+  assert.ok(alerts.some((a) => a.id === "handle-growth"), "Expected handle-growth alert");
+
+  const summary = mod.summarizeBenchmarkSession(leaky);
+  assert.equal(summary.sampleCount, 8);
+  assert.equal(summary.deltaPrivateMiB, 17.5);
+  assert.ok(summary.privateSlopeMiBPerHour > 100);
+  assert.equal(summary.handleDelta, 210);
+
+  // Idle CPU > 0.5% triggers high-cpu warning
+  const hotCpu = Array.from({ length: 6 }, (_, i) => ({
+    timestampMs: t0 + i * 5000,
+    cpuPercent: 1.4,
+    privateMiB: 90,
+    workingSetMiB: 95,
+    readKBps: 0,
+    writeKBps: 120,
+    handles: 300,
+    threads: 20,
+    gpuPercent: null,
+  }));
+  const hotAlerts = mod.analyzePerformanceHealth(hotCpu);
+  assert.ok(hotAlerts.some((a) => a.id === "high-cpu"), "Expected high-cpu alert");
+  assert.ok(hotAlerts.some((a) => a.id === "high-io"), "Expected high-io alert");
+
+  // Profiles normalize safely
+  assert.equal(mod.PERF_PROFILES.length, 4);
+  assert.equal(mod.normalizePerfProfile("eco"), "eco");
+  assert.equal(mod.normalizePerfProfile("adaptive"), "adaptive");
+  assert.equal(mod.normalizePerfProfile("unknown"), "balanced");
+});
+
+test("performance_inspector.rs: demand-driven, zero working-set trimming, and full tree metrics", () => {
+  const rs = read("src-tauri/src/performance_inspector.rs");
+  const codeOnly = rs
+    .split(/\r?\n/)
+    .filter((l) => !l.trim().startsWith("//"))
+    .join("\n");
+  assert.doesNotMatch(codeOnly, /EmptyWorkingSet/);
+  assert.doesNotMatch(codeOnly, /SetProcessWorkingSetSize/);
+  assert.doesNotMatch(codeOnly, /PROCESS_SET_QUOTA/);
+  assert.doesNotMatch(codeOnly, /std::thread::spawn/);
+  assert.match(codeOnly, /PrivateUsage/);
+  assert.match(codeOnly, /WorkingSetSize/);
+  assert.match(codeOnly, /GetProcessIoCounters/);
+  assert.match(codeOnly, /GetProcessHandleCount/);
+  assert.match(codeOnly, /GetProcessTimes/);
+});
+
+test("locales: all 8 locale files contain Performance Inspector keys", () => {
+  const required = [
+    "tabs.performance",
+    "perf.title",
+    "perf.profile.eco",
+    "perf.profile.balanced",
+    "perf.profile.smooth",
+    "perf.profile.adaptive",
+    "perf.limitationsTitle",
+  ];
+  for (const loc of ["en", "ar", "de", "es", "fr", "pl", "tr", "zh"]) {
+    const data = JSON.parse(read(`src/locales/${loc}.json`));
+    for (const k of required) {
+      assert.ok(typeof data[k] === "string" && data[k].length > 0, `Missing ${k} in ${loc}.json`);
+    }
+  }
+});
