@@ -16,6 +16,7 @@ import { appAttention } from "./attention";
 import { DOCK_SPRING, DOCK_ICON_SPRING as ICON_SPRING, PANEL_SPRING, PANEL_EXIT } from "./motion";
 import { DockClockAgenda } from "./components/DockClockAgenda";
 import { createFolderFromApps, parseDockFolders, renameDockFolder, saveDockFolders, type DockFolder } from "./dockFolders";
+import { HashedLruCache, capRecordEntries, nextPreviewOrder, pruneDockCaches } from "./utils/boundedCache";
 
 interface AppInfo {
   name: string;
@@ -139,7 +140,7 @@ function parseDrives(val: string | null): string[] {
   }
 }
 
-const solidIconCache = new Map<string, boolean>();
+const solidIconCache = new HashedLruCache<boolean>(256);
 
 function hasOpaqueCorners(img: HTMLImageElement): boolean {
   try {
@@ -165,8 +166,14 @@ function DockAppIcon({ src, alt, nectar }: { src: string | undefined; alt: strin
       draggable={false}
       onLoad={(e) => {
         if (nectar || !src) return;
-        if (!solidIconCache.has(src)) solidIconCache.set(src, hasOpaqueCorners(e.currentTarget));
-        setSolid(solidIconCache.get(src) ?? false);
+        const cached = solidIconCache.get(src);
+        if (cached !== undefined) {
+          setSolid(cached);
+        } else {
+          const isSolid = hasOpaqueCorners(e.currentTarget);
+          solidIconCache.set(src, isSolid);
+          setSolid(isSolid);
+        }
       }}
     />
   );
@@ -552,6 +559,8 @@ const Dock = memo(function Dock() {
   }, []);
 
   const [pinnedApps, setPinnedApps] = useState<AppInfo[]>([]);
+  const pinnedAppsRef = useRef<AppInfo[]>(pinnedApps);
+  pinnedAppsRef.current = pinnedApps;
   const [activeApps, setActiveApps] = useState<AppInfo[]>([]);
   const iconsRef = useRef<Record<string, string>>({});
   const [, setIconsTick] = useState(0); 
@@ -1004,6 +1013,14 @@ const Dock = memo(function Dock() {
       }
       // Drop out-of-order responses, an old poll must not bring back closed apps.
       if (seq !== pollSeq) return;
+      pruneDockCaches(
+        iconsRef.current,
+        previewOrderRef.current,
+        running,
+        pinnedAppsRef.current,
+        isBrowserHost,
+        256,
+      );
       setActiveApps(prev => {
         const same = prev.length === running.length && prev.every((p, i) => {
           const r = running[i];
@@ -1065,6 +1082,7 @@ const Dock = memo(function Dock() {
       if (icon) {
         iconsRef.current[cacheKey] = icon;
         if (!isHost) iconsRef.current[path] = icon;
+        capRecordEntries(iconsRef.current, 256);
         setIconsTick(t => t + 1);
       } else if (retryCount < 3 && !hwnd) {
         setTimeout(() => fetchIcon(path, name, undefined, retryCount + 1), 3000 * (retryCount + 1));
@@ -1799,7 +1817,7 @@ const Dock = memo(function Dock() {
               .map(({ hwnd, title, image }) => ({ hwnd, title, image }));
             const order = previewOrderRef.current;
             for (const c of [...captured].sort((a, b) => a.hwnd - b.hwnd)) {
-              if (!order.has(c.hwnd)) order.set(c.hwnd, order.size);
+              if (!order.has(c.hwnd)) order.set(c.hwnd, nextPreviewOrder(order));
             }
             captured.sort((a, b) => (order.get(a.hwnd) ?? 0) - (order.get(b.hwnd) ?? 0));
             const sized = await Promise.all(captured.map(async (c) => ({ ...c, ratio: await imageRatio(c.image) })));
