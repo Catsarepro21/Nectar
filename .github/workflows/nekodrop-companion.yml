@@ -28,15 +28,11 @@ jobs:
         shell: pwsh
         run: ./companions/nekodrop/Apply-Bridge.ps1 -Checkout ./upstream-nekodrop
       - name: Compile user-mode client only
-        run: dotnet build upstream-nekodrop/app/client/NekoDrop.csproj -c Release
+        run: dotnet build upstream-nekodrop/app/client/NekoDrop.csproj -c Release -o companion-artifact/app
       - name: Package side-by-side companion artifact and checksum
         shell: pwsh
         run: |
-          $outDir = Get-ChildItem -Path upstream-nekodrop/app/client/bin/Release -Directory | Select-Object -First 1
-          if (-not $outDir) { throw "Release build output directory not found" }
-          New-Item -ItemType Directory -Force -Path companion-artifact/app | Out-Null
-          Copy-Item -Path (Join-Path $outDir.FullName "*") -Destination companion-artifact/app -Recurse -Force
-          $exe = Get-ChildItem -Path companion-artifact/app -Filter "*.exe" | Select-Object -First 1
+          $exe = Get-ChildItem -Path companion-artifact/app -Filter "*.exe" -Recurse | Select-Object -First 1
           if (-not $exe) { throw "Compiled NekoDrop companion executable not found" }
           $hash = (Get-FileHash -Algorithm SHA256 -Path $exe.FullName).Hash
           "$hash  $($exe.Name)" | Set-Content -Encoding UTF8 companion-artifact/SHA256SUMS.txt
