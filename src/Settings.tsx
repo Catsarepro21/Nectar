@@ -27,6 +27,7 @@ import { initTheme } from "./theme";
 import { useT } from "./i18n";
 import { SettingsSearchBox, SearchResults, useSearchHits } from "./settings/SettingsSearch";
 import type { SearchEntry } from "./settings/searchIndex";
+import "./surfaces.css";
 import "./Settings.css";
 import "./studio.css";
 
