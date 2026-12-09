@@ -4,6 +4,7 @@ import { motion, MotionConfig, AnimatePresence } from "framer-motion";
 import { invoke } from "@tauri-apps/api/core";
 import { ChevronLeft, ChevronRight, X, LayoutGrid, Monitor } from "lucide-react";
 import { initTheme } from "./theme";
+import "./surfaces.css";
 import "./orbit.css";
 
 type Entry = { hwnd:number; name:string; title:string; path:string; icon:string|null; focused_at:number; current:boolean };
