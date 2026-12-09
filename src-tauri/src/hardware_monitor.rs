@@ -12,6 +12,16 @@
 
 use serde::Serialize;
 
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GpuSnapshot {
+    pub gpu_name: Option<String>,
+    pub gpu_percent: Option<u32>,
+    pub gpu_temp_c: Option<u32>,
+    pub gpu_power_w: Option<f32>,
+    pub vram_used_mb: Option<u64>,
+    pub vram_total_mb: Option<u64>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct HardwareTelemetry {
     pub cpu_percent: u32,
@@ -45,8 +55,10 @@ pub fn acpi_tenths_kelvin_to_c(raw_tenths_k: u32) -> Option<f32> {
 
 #[cfg(windows)]
 mod imp {
-    use super::{acpi_tenths_kelvin_to_c, HardwareTelemetry};
+    use super::{acpi_tenths_kelvin_to_c, GpuSnapshot, HardwareTelemetry};
     use std::ffi::{c_char, c_void};
+    #[cfg(test)]
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::OnceLock;
     use windows::core::{PCSTR, PCWSTR};
     use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
@@ -151,7 +163,13 @@ mod imp {
         (0.0, 0, 0)
     }
 
+    #[cfg(test)]
+    pub(super) static ACPI_WMI_CALLS: AtomicUsize = AtomicUsize::new(0);
+
     fn read_acpi_cpu_temp() -> Option<f32> {
+        #[cfg(test)]
+        ACPI_WMI_CALLS.fetch_add(1, Ordering::SeqCst);
+
         #[derive(serde::Deserialize)]
         #[serde(rename_all = "PascalCase")]
         struct ThermalZone {
@@ -179,19 +197,8 @@ mod imp {
         (cpu, gpu)
     }
 
-    pub fn sample() -> HardwareTelemetry {
-        let cpu_percent = crate::commands::get_cpu_usage().unwrap_or(0);
-        let (ram_percent, ram_used_mb, ram_total_mb) = read_ram_mb();
-        let disk_free_gb = crate::commands::get_disk_space().unwrap_or(0);
-        let (net_up_bps, net_down_bps) = crate::commands::get_network_speed().unwrap_or((0, 0));
-        let cpu_temp_c = read_acpi_cpu_temp();
-
-        let mut gpu_name = None;
-        let mut gpu_percent = None;
-        let mut gpu_temp_c = None;
-        let mut gpu_power_w = None;
-        let mut vram_used_mb = None;
-        let mut vram_total_mb = None;
+    pub fn gpu_snapshot() -> GpuSnapshot {
+        let mut snap = GpuSnapshot::default();
 
         if let Some(api) = nvml() {
             let dev = api.device as *mut c_void;
@@ -199,35 +206,48 @@ mod imp {
                 if let Some(get_name) = api.get_name {
                     let mut buf = [0u8; 96];
                     if get_name(dev, buf.as_mut_ptr() as *mut c_char, buf.len() as u32) == 0 {
-                        if let Ok(s) = std::str::from_utf8(&buf[..buf.iter().position(|&b| b == 0).unwrap_or(buf.len())]) {
+                        if let Ok(s) = std::str::from_utf8(
+                            &buf[..buf.iter().position(|&b| b == 0).unwrap_or(buf.len())],
+                        ) {
                             let clean = s.trim();
                             if !clean.is_empty() {
-                                gpu_name = Some(clean.to_string());
+                                snap.gpu_name = Some(clean.to_string());
                             }
                         }
                     }
                 }
                 let mut util = NvmlUtilization::default();
                 if (api.get_util)(dev, &mut util) == 0 {
-                    gpu_percent = Some(util.gpu.min(100));
+                    snap.gpu_percent = Some(util.gpu.min(100));
                 }
                 let mut temp: u32 = 0;
                 if (api.get_temp)(dev, 0, &mut temp) == 0 {
-                    gpu_temp_c = Some(temp);
+                    snap.gpu_temp_c = Some(temp);
                 }
                 let mut mem = NvmlMemory::default();
                 if (api.get_mem)(dev, &mut mem) == 0 && mem.total > 0 {
-                    vram_used_mb = Some(mem.used / (1024 * 1024));
-                    vram_total_mb = Some(mem.total / (1024 * 1024));
+                    snap.vram_used_mb = Some(mem.used / (1024 * 1024));
+                    snap.vram_total_mb = Some(mem.total / (1024 * 1024));
                 }
                 if let Some(get_power) = api.get_power {
                     let mut mw: u32 = 0;
                     if get_power(dev, &mut mw) == 0 {
-                        gpu_power_w = Some(((mw as f32 / 1000.0) * 10.0).round() / 10.0);
+                        snap.gpu_power_w = Some(((mw as f32 / 1000.0) * 10.0).round() / 10.0);
                     }
                 }
             }
         }
+
+        snap
+    }
+
+    pub fn sample() -> HardwareTelemetry {
+        let cpu_percent = crate::commands::get_cpu_usage().unwrap_or(0);
+        let (ram_percent, ram_used_mb, ram_total_mb) = read_ram_mb();
+        let disk_free_gb = crate::commands::get_disk_space().unwrap_or(0);
+        let (net_up_bps, net_down_bps) = crate::commands::get_network_speed().unwrap_or((0, 0));
+        let cpu_temp_c = read_acpi_cpu_temp();
+        let gpu = gpu_snapshot();
 
         HardwareTelemetry {
             cpu_percent,
@@ -235,12 +255,12 @@ mod imp {
             ram_percent,
             ram_used_mb,
             ram_total_mb,
-            gpu_name,
-            gpu_percent,
-            gpu_temp_c,
-            gpu_power_w,
-            vram_used_mb,
-            vram_total_mb,
+            gpu_name: gpu.gpu_name,
+            gpu_percent: gpu.gpu_percent,
+            gpu_temp_c: gpu.gpu_temp_c,
+            gpu_power_w: gpu.gpu_power_w,
+            vram_used_mb: gpu.vram_used_mb,
+            vram_total_mb: gpu.vram_total_mb,
             disk_free_gb,
             net_up_bps,
             net_down_bps,
@@ -250,7 +270,12 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
-    use super::HardwareTelemetry;
+    use super::{GpuSnapshot, HardwareTelemetry};
+
+    pub fn gpu_snapshot() -> GpuSnapshot {
+        GpuSnapshot::default()
+    }
+
     pub fn sample() -> HardwareTelemetry {
         HardwareTelemetry {
             cpu_percent: 0,
@@ -271,6 +296,10 @@ mod imp {
     }
 }
 
+pub fn gpu_snapshot() -> GpuSnapshot {
+    imp::gpu_snapshot()
+}
+
 pub fn adaptive_utilization() -> (Option<u32>, Option<u32>) {
     #[cfg(windows)]
     { imp::utilization() }
@@ -279,8 +308,10 @@ pub fn adaptive_utilization() -> (Option<u32>, Option<u32>) {
 }
 
 #[tauri::command]
-pub fn get_hardware_telemetry() -> HardwareTelemetry {
-    imp::sample()
+pub async fn get_hardware_telemetry() -> Result<HardwareTelemetry, String> {
+    tauri::async_runtime::spawn_blocking(imp::sample)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -297,5 +328,32 @@ mod tests {
     fn rejects_implausible_acpi_readings() {
         assert_eq!(acpi_tenths_kelvin_to_c(0), None);
         assert_eq!(acpi_tenths_kelvin_to_c(9999), None);
+    }
+
+    #[test]
+    fn gpu_snapshot_returns_gpu_fields_without_invoking_wmi() {
+        #[cfg(windows)]
+        let before_wmi = imp::ACPI_WMI_CALLS.load(std::sync::atomic::Ordering::SeqCst);
+
+        let snap = gpu_snapshot();
+
+        #[cfg(windows)]
+        {
+            let after_wmi = imp::ACPI_WMI_CALLS.load(std::sync::atomic::Ordering::SeqCst);
+            assert_eq!(
+                after_wmi, before_wmi,
+                "gpu_snapshot must not invoke ACPI/WMI queries"
+            );
+            if let Some(pct) = snap.gpu_percent {
+                assert!(pct <= 100);
+            }
+            if let (Some(used), Some(total)) = (snap.vram_used_mb, snap.vram_total_mb) {
+                assert!(total > 0);
+                assert!(used <= total.saturating_add(1024));
+            }
+        }
+
+        #[cfg(not(windows))]
+        assert_eq!(snap, GpuSnapshot::default());
     }
 }

@@ -8,6 +8,58 @@
 //! - Demand-driven fetch + native dismissal (`RemoveNotification`), plus safe window activation.
 
 use serde::Serialize;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+#[derive(Clone)]
+struct StopSignal {
+    inner: Arc<(Mutex<bool>, Condvar)>,
+}
+
+impl StopSignal {
+    fn new() -> Self {
+        Self {
+            inner: Arc::new((Mutex::new(false), Condvar::new())),
+        }
+    }
+
+    fn request_stop(&self) {
+        let (lock, cvar) = &*self.inner;
+        let mut stopped = lock.lock().unwrap_or_else(|e| e.into_inner());
+        *stopped = true;
+        cvar.notify_all();
+    }
+
+    fn is_stopped(&self) -> bool {
+        let (lock, _) = &*self.inner;
+        *lock.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Waits up to `duration` or until `request_stop()` is called.
+    /// Returns `true` if stop was requested, `false` if the timeout elapsed.
+    fn wait_timeout(&self, duration: Duration) -> bool {
+        let (lock, cvar) = &*self.inner;
+        let mut stopped = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let deadline = Instant::now() + duration;
+        while !*stopped {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return false;
+            }
+            let (guard, result) = cvar
+                .wait_timeout(stopped, remaining)
+                .unwrap_or_else(|e| e.into_inner());
+            stopped = guard;
+            if *stopped {
+                return true;
+            }
+            if result.timed_out() {
+                return false;
+            }
+        }
+        true
+    }
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct NativeNotification {
@@ -28,11 +80,11 @@ pub struct NotificationAccessState {
 
 #[cfg(windows)]
 mod imp {
-    use super::{NativeNotification, NotificationAccessState};
+    use super::{NativeNotification, NotificationAccessState, StopSignal};
     use std::ffi::c_void;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{Arc, Mutex};
+    use std::sync::Mutex;
     use std::thread::JoinHandle;
+    use std::time::Duration;
     use tauri::{AppHandle, Emitter};
     use windows::UI::Notifications::Management::{
         UserNotificationListener, UserNotificationListenerAccessStatus,
@@ -44,7 +96,7 @@ mod imp {
     };
 
     struct ListenerHandle {
-        stop: Arc<AtomicBool>,
+        stop: StopSignal,
         thread: JoinHandle<()>,
     }
 
@@ -197,17 +249,23 @@ mod imp {
     /// Starts or stops an opt-in, low-overhead event-aware sync loop that only runs
     /// when Windows notification permission is granted and the user explicitly enabled it.
     pub fn set_enabled(app: AppHandle, enabled: bool) -> Result<bool, String> {
-        let mut slot = LISTENER
-            .lock()
-            .map_err(|_| "Notification listener lock poisoned".to_string())?;
-
         if !enabled {
-            if let Some(handle) = slot.take() {
-                handle.stop.store(true, Ordering::SeqCst);
+            let handle = {
+                let mut slot = LISTENER
+                    .lock()
+                    .map_err(|_| "Notification listener lock poisoned".to_string())?;
+                slot.take()
+            };
+            if let Some(handle) = handle {
+                handle.stop.request_stop();
                 let _ = handle.thread.join();
             }
             return Ok(false);
         }
+
+        let mut slot = LISTENER
+            .lock()
+            .map_err(|_| "Notification listener lock poisoned".to_string())?;
 
         if slot.is_some() {
             return Ok(true);
@@ -219,14 +277,14 @@ mod imp {
             return Ok(false);
         }
 
-        let stop = Arc::new(AtomicBool::new(false));
-        let stop_flag = Arc::clone(&stop);
+        let stop = StopSignal::new();
+        let stop_signal = stop.clone();
 
         let thread = std::thread::Builder::new()
             .name("nectar-win-notif".to_string())
             .spawn(move || {
                 let mut seen_ids: std::collections::HashSet<u32> = std::collections::HashSet::new();
-                while !stop_flag.load(Ordering::SeqCst) {
+                while !stop_signal.is_stopped() {
                     if let Ok(items) = fetch_notifications() {
                         let current_ids: std::collections::HashSet<u32> =
                             items.iter().map(|n| n.native_id).collect();
@@ -236,11 +294,8 @@ mod imp {
                         }
                     }
                     // Interruptible 4-second cadence when enabled (zero work when disabled or fullscreen).
-                    for _ in 0..16 {
-                        if stop_flag.load(Ordering::SeqCst) {
-                            break;
-                        }
-                        std::thread::sleep(std::time::Duration::from_millis(250));
+                    if stop_signal.wait_timeout(Duration::from_secs(4)) {
+                        break;
                     }
                 }
             })
@@ -299,13 +354,17 @@ pub fn get_notification_access_status() -> NotificationAccessState {
 }
 
 #[tauri::command]
-pub fn request_notification_access() -> Result<NotificationAccessState, String> {
-    imp::request_access()
+pub async fn request_notification_access() -> Result<NotificationAccessState, String> {
+    tauri::async_runtime::spawn_blocking(imp::request_access)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn get_native_notifications() -> Result<Vec<NativeNotification>, String> {
-    imp::fetch_notifications()
+pub async fn get_native_notifications() -> Result<Vec<NativeNotification>, String> {
+    tauri::async_runtime::spawn_blocking(imp::fetch_notifications)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -314,11 +373,52 @@ pub fn dismiss_native_notification(native_id: u32) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn set_native_notifications_enabled(app: tauri::AppHandle, enabled: bool) -> Result<bool, String> {
-    imp::set_enabled(app, enabled)
+pub async fn set_native_notifications_enabled(
+    app: tauri::AppHandle,
+    enabled: bool,
+) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || imp::set_enabled(app, enabled))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
 pub fn activate_notification_source(hwnd: isize) -> Result<bool, String> {
     imp::activate(hwnd)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn condvar_stop_signal_wakes_mock_worker_under_50ms() {
+        let stop = StopSignal::new();
+        let worker_stop = stop.clone();
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+
+        let worker = std::thread::spawn(move || {
+            let _ = ready_tx.send(());
+            while !worker_stop.is_stopped() {
+                if worker_stop.wait_timeout(Duration::from_secs(4)) {
+                    break;
+                }
+            }
+        });
+
+        ready_rx.recv().expect("mock worker should start");
+        // Allow worker thread to enter wait_timeout before signaling.
+        std::thread::sleep(Duration::from_millis(10));
+
+        let start = Instant::now();
+        stop.request_stop();
+        worker.join().expect("mock worker should exit cleanly");
+        let elapsed = start.elapsed();
+
+        assert!(
+            elapsed < Duration::from_millis(50),
+            "expected Condvar stop signal to wake mock worker in < 50ms, took {:?}",
+            elapsed
+        );
+    }
 }
