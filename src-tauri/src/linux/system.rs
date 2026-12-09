@@ -283,18 +283,205 @@ pub fn wifi_scan() -> Vec<WifiNetwork> {
     list
 }
 
-pub fn wifi_connect(ssid: &str, password: Option<&str>) -> Result<(), String> {
-    let mut args = vec!["device", "wifi", "connect", ssid];
-    if let Some(p) = password.filter(|p| !p.is_empty()) {
-        args.push("password");
-        args.push(p);
+fn validate_ssid(ssid: &str) -> Result<(), String> {
+    if ssid.is_empty() {
+        return Err("Invalid Wi-Fi SSID: cannot be empty".into());
     }
-    let out = std::process::Command::new("nmcli").args(&args).output().map_err(|e| e.to_string())?;
+    if ssid.len() > 32 {
+        return Err("Invalid Wi-Fi SSID: exceeds 32-byte IEEE 802.11 limit".into());
+    }
+    if ssid.chars().any(|c| c == '\0' || c.is_control()) {
+        return Err("Invalid Wi-Fi SSID: contains control characters".into());
+    }
+    if ssid.starts_with('-') {
+        return Err("Invalid Wi-Fi SSID: cannot start with '-'".into());
+    }
+    Ok(())
+}
+
+fn validate_password(password: &str) -> Result<(), String> {
+    if password.chars().any(|c| matches!(c, '\0' | '\n' | '\r')) {
+        return Err("Invalid Wi-Fi passphrase: contains forbidden characters".into());
+    }
+    Ok(())
+}
+
+fn sanitize_error(msg: &str, secret: Option<&str>) -> String {
+    match secret.filter(|s| !s.is_empty()) {
+        Some(s) => msg.replace(s, "[REDACTED]"),
+        None => msg.to_string(),
+    }
+}
+
+struct SecretFile {
+    path: std::path::PathBuf,
+    len: usize,
+}
+
+impl SecretFile {
+    fn secret_dir() -> Result<std::path::PathBuf, String> {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+
+        let uid = unsafe { libc::getuid() };
+
+        if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()) {
+            let path = std::path::PathBuf::from(dir);
+            if let Ok(meta) = std::fs::symlink_metadata(&path) {
+                if meta.is_dir() && !meta.file_type().is_symlink() && meta.uid() == uid {
+                    return Ok(path);
+                }
+            }
+        }
+
+        let dir = std::env::temp_dir().join(format!("nectar-nmcli-{uid}"));
+        match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(format!("Failed to prepare secret directory: {e}")),
+        }
+        let meta = std::fs::symlink_metadata(&dir)
+            .map_err(|e| format!("Failed to inspect secret directory: {e}"))?;
+        if !meta.is_dir() || meta.file_type().is_symlink() || meta.uid() != uid {
+            return Err("Refusing to use untrusted secret directory".into());
+        }
+        if meta.permissions().mode() & 0o777 != 0o700 {
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
+                .map_err(|e| format!("Failed to secure secret directory: {e}"))?;
+        }
+        Ok(dir)
+    }
+
+    fn random_hex_suffix() -> String {
+        use std::io::Read;
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let mut bytes = [0u8; 16];
+        if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
+            if f.read_exact(&mut bytes).is_ok() {
+                return bytes.iter().map(|b| format!("{b:02x}")).collect();
+            }
+        }
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+        format!("{:x}-{:x}-{:x}", std::process::id(), nanos, seq)
+    }
+
+    fn create_psk(password: &str) -> Result<Self, String> {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+
+        let dir = Self::secret_dir()?;
+        let content = format!("802-11-wireless-security.psk:{password}\n");
+
+        for _ in 0..16 {
+            let path = dir.join(format!("nectar-wifi-{}.passwd", Self::random_hex_suffix()));
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&path)
+            {
+                Ok(mut file) => {
+                    let guard = Self { path, len: content.len() };
+                    file.write_all(content.as_bytes())
+                        .and_then(|()| file.flush())
+                        .map_err(|e| sanitize_error(&format!("Failed to write Wi-Fi secret file: {e}"), Some(password)))?;
+                    drop(file);
+                    return Ok(guard);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(format!("Failed to create Wi-Fi secret file: {e}")),
+            }
+        }
+        Err("Failed to allocate unique Wi-Fi secret file".into())
+    }
+
+    fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+}
+
+impl Drop for SecretFile {
+    fn drop(&mut self) {
+        use std::io::Write;
+
+        if self.len > 0 {
+            if let Ok(mut f) = std::fs::OpenOptions::new().write(true).open(&self.path) {
+                let zeros = vec![0u8; self.len];
+                let _ = f.write_all(&zeros);
+                let _ = f.flush();
+            }
+        }
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+fn run_nmcli(args: &[&str], secret: Option<&str>) -> Result<(), String> {
+    let out = std::process::Command::new("nmcli")
+        .args(args)
+        .output()
+        .map_err(|e| sanitize_error(&e.to_string(), secret))?;
     if out.status.success() {
         Ok(())
     } else {
-        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let msg = stderr.trim();
+        if msg.is_empty() {
+            Err("nmcli failed".into())
+        } else {
+            Err(sanitize_error(msg, secret))
+        }
     }
+}
+
+pub fn wifi_connect(ssid: &str, password: Option<&str>) -> Result<(), String> {
+    validate_ssid(ssid)?;
+
+    let Some(p) = password.filter(|p| !p.is_empty()) else {
+        return run_nmcli(&["--", "device", "wifi", "connect", ssid], None);
+    };
+
+    validate_password(p)?;
+    let secret_file = SecretFile::create_psk(p)?;
+    let secret_path = secret_file
+        .path()
+        .to_str()
+        .ok_or_else(|| "Wi-Fi secret file path is not valid UTF-8".to_string())?;
+
+    let profile_exists = run_ok("nmcli", &["--", "connection", "show", "id", ssid]);
+    if !profile_exists {
+        run_nmcli(
+            &[
+                "--",
+                "connection",
+                "add",
+                "type",
+                "wifi",
+                "ifname",
+                "*",
+                "con-name",
+                ssid,
+                "ssid",
+                ssid,
+                "wifi-sec.key-mgmt",
+                "wpa-psk",
+            ],
+            Some(p),
+        )?;
+    }
+
+    let up_result = run_nmcli(
+        &["--", "connection", "up", "id", ssid, "passwd-file", secret_path],
+        Some(p),
+    );
+    if up_result.is_err() && !profile_exists {
+        let _ = run_ok("nmcli", &["--", "connection", "delete", "id", ssid]);
+    }
+    up_result
 }
 
 fn wifi_device() -> Option<String> {
@@ -311,7 +498,8 @@ pub fn wifi_disconnect() -> Result<(), String> {
 }
 
 pub fn wifi_forget(ssid: &str) -> Result<(), String> {
-    if run_ok("nmcli", &["connection", "delete", "id", ssid]) { Ok(()) } else { Err("nmcli failed".into()) }
+    validate_ssid(ssid)?;
+    if run_ok("nmcli", &["--", "connection", "delete", "id", ssid]) { Ok(()) } else { Err("nmcli failed".into()) }
 }
 
 #[derive(Serialize)]
@@ -569,4 +757,367 @@ pub fn accent_color() -> Option<String> {
     .map(|(_, c)| *c)
     .unwrap_or(if theme.starts_with("mint") { "#35a854" } else { "#3584e4" });
     Some(color.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsString;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
+
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    struct EnvGuard {
+        saved: Vec<(&'static str, Option<OsString>)>,
+    }
+
+    impl EnvGuard {
+        fn set(vars: &[(&'static str, Option<&Path>)]) -> Self {
+            let mut saved = Vec::with_capacity(vars.len());
+            for &(k, v) in vars {
+                saved.push((k, std::env::var_os(k)));
+                match v {
+                    Some(val) => std::env::set_var(k, val),
+                    None => std::env::remove_var(k),
+                }
+            }
+            Self { saved }
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            for (k, v) in self.saved.drain(..).rev() {
+                match v {
+                    Some(val) => std::env::set_var(k, val),
+                    None => std::env::remove_var(k),
+                }
+            }
+        }
+    }
+
+    struct TempTestDir(PathBuf);
+
+    impl TempTestDir {
+        fn new(prefix: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!(
+                "{prefix}-{}-{}",
+                std::process::id(),
+                SecretFile::random_hex_suffix()
+            ));
+            std::fs::create_dir_all(&dir).expect("create temp test dir");
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
+                .expect("chmod temp test dir");
+            Self(dir)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempTestDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn write_stub_nmcli(bin_dir: &Path, script: &str) {
+        let nmcli = bin_dir.join("nmcli");
+        std::fs::write(&nmcli, script).expect("write stub nmcli");
+        std::fs::set_permissions(&nmcli, std::fs::Permissions::from_mode(0o755))
+            .expect("chmod stub nmcli");
+    }
+
+    #[test]
+    fn validate_ssid_accepts_valid_and_rejects_invalid() {
+        assert!(validate_ssid("TestOfficeWiFi").is_ok());
+        assert!(validate_ssid("Cafe: Café 5G").is_ok());
+        assert!(validate_ssid(&"a".repeat(32)).is_ok());
+        // Multi-byte UTF-8: 16 * 2 bytes = 32 bytes (allowed)
+        assert!(validate_ssid(&"é".repeat(16)).is_ok());
+
+        // Invalid cases
+        assert!(validate_ssid("").is_err());
+        assert!(validate_ssid(&"a".repeat(33)).is_err());
+        // Multi-byte UTF-8: 17 * 2 bytes = 34 bytes (exceeds 32-byte limit)
+        assert!(validate_ssid(&"é".repeat(17)).is_err());
+        assert!(validate_ssid("bad\0ssid").is_err());
+        assert!(validate_ssid("bad\nssid").is_err());
+        assert!(validate_ssid("bad\rssid").is_err());
+        assert!(validate_ssid("bad\x1bssid").is_err());
+        assert!(validate_ssid("bad\x7fssid").is_err());
+        assert!(validate_ssid("--help").is_err());
+        assert!(validate_ssid("-t").is_err());
+        assert!(validate_ssid("-").is_err());
+    }
+
+    #[test]
+    fn validate_password_and_sanitize_error() {
+        assert!(validate_password("CANARY_WIFI_PASSPHRASE_9F2A").is_ok());
+        assert!(validate_password("p@ss:word with spaces!").is_ok());
+        assert!(validate_password("bad\nline").is_err());
+        assert!(validate_password("bad\rline").is_err());
+        assert!(validate_password("bad\0nul").is_err());
+
+        let msg = sanitize_error(
+            "nmcli error with CANARY_WIFI_PASSPHRASE_9F2A leaked",
+            Some("CANARY_WIFI_PASSPHRASE_9F2A"),
+        );
+        assert!(!msg.contains("CANARY_WIFI_PASSPHRASE_9F2A"));
+        assert!(msg.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn secret_file_is_0600_and_cleaned_up_on_drop() {
+        let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let runtime_dir = TempTestDir::new("nectar-runtime");
+        let _env = EnvGuard::set(&[("XDG_RUNTIME_DIR", Some(runtime_dir.path()))]);
+
+        let leaked_path: PathBuf;
+        {
+            let secret = SecretFile::create_psk("CANARY_WIFI_PASSPHRASE_9F2A")
+                .expect("create secret file");
+            leaked_path = secret.path().to_path_buf();
+            assert!(leaked_path.starts_with(runtime_dir.path()));
+            let meta = std::fs::symlink_metadata(&leaked_path).expect("stat secret file");
+            assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+            let contents = std::fs::read_to_string(&leaked_path).expect("read secret file");
+            assert_eq!(
+                contents,
+                "802-11-wireless-security.psk:CANARY_WIFI_PASSPHRASE_9F2A\n"
+            );
+        }
+        assert!(
+            !leaked_path.exists(),
+            "secret file must be removed when dropped"
+        );
+    }
+
+    #[test]
+    fn secret_file_falls_back_to_private_temp_dir_when_xdg_runtime_dir_unset() {
+        let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _env = EnvGuard::set(&[("XDG_RUNTIME_DIR", None)]);
+
+        let leaked_path: PathBuf;
+        {
+            let secret = SecretFile::create_psk("CANARY_WIFI_PASSPHRASE_9F2A")
+                .expect("create secret file in fallback temp dir");
+            leaked_path = secret.path().to_path_buf();
+            let parent = leaked_path.parent().expect("secret file parent dir");
+            let parent_meta = std::fs::symlink_metadata(parent).expect("stat parent dir");
+            assert_eq!(parent_meta.permissions().mode() & 0o777, 0o700);
+            let meta = std::fs::symlink_metadata(&leaked_path).expect("stat secret file");
+            assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+        }
+        assert!(!leaked_path.exists(), "fallback secret file must be unlinked on drop");
+    }
+
+    #[test]
+    fn wifi_connect_existing_profile_does_not_readd_or_delete_on_failure() {
+        let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = TempTestDir::new("nectar-nmcli-existing");
+        let bin_dir = tmp.path().join("bin");
+        let runtime_dir = tmp.path().join("run");
+        let log_file = tmp.path().join("nmcli.log");
+        std::fs::create_dir_all(&bin_dir).unwrap();
+        std::fs::create_dir_all(&runtime_dir).unwrap();
+        std::fs::set_permissions(&runtime_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+        let stub = format!(
+            r#"#!/bin/sh
+printf '%s\n' "$*" >> "{log}"
+if [ "$1" = "--" ] && [ "$2" = "connection" ] && [ "$3" = "up" ]; then
+  echo "Activation failed" >&2
+  exit 4
+fi
+exit 0
+"#,
+            log = log_file.display()
+        );
+        write_stub_nmcli(&bin_dir, &stub);
+
+        let orig_path = std::env::var_os("PATH").unwrap_or_default();
+        let mut new_path = OsString::from(bin_dir.as_os_str());
+        new_path.push(":");
+        new_path.push(&orig_path);
+        let new_path_buf = PathBuf::from(new_path);
+
+        let _env = EnvGuard::set(&[
+            ("PATH", Some(&new_path_buf)),
+            ("XDG_RUNTIME_DIR", Some(&runtime_dir)),
+        ]);
+
+        let err = wifi_connect("KnownOfficeWiFi", Some("CANARY_WIFI_PASSPHRASE_9F2A")).unwrap_err();
+        assert_eq!(err, "Activation failed");
+
+        let log = std::fs::read_to_string(&log_file).expect("read log");
+        assert!(log.contains("-- connection show id KnownOfficeWiFi"));
+        assert!(!log.contains("-- connection add"));
+        assert!(log.contains("-- connection up id KnownOfficeWiFi passwd-file "));
+        assert!(!log.contains("-- connection delete"));
+    }
+
+    #[test]
+    fn wifi_connect_and_forget_proof_with_stub_nmcli() {
+        let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = TempTestDir::new("nectar-nmcli-proof");
+        let bin_dir = tmp.path().join("bin");
+        let runtime_dir = tmp.path().join("run");
+        let log_file = tmp.path().join("nmcli.log");
+        let secret_log = tmp.path().join("secret_inspect.log");
+        std::fs::create_dir_all(&bin_dir).unwrap();
+        std::fs::create_dir_all(&runtime_dir).unwrap();
+        std::fs::set_permissions(&runtime_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+        let stub = format!(
+            r#"#!/bin/sh
+LOG="{log}"
+SLOG="{slog}"
+CMDLINE=$(tr '\0' ' ' < "/proc/$$/cmdline")
+printf 'CMDLINE=%s\n' "$CMDLINE" >> "$LOG"
+printf 'ARGS=' >> "$LOG"
+for a in "$@"; do
+  printf '[%s]' "$a" >> "$LOG"
+done
+printf '\n' >> "$LOG"
+
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "passwd-file" ]; then
+    PERM=$(stat -c '%a' "$a")
+    CONTENT=$(cat "$a")
+    printf 'PATH=%s\nPERM=%s\nCONTENT=%s\n' "$a" "$PERM" "$CONTENT" >> "$SLOG"
+  fi
+  prev="$a"
+done
+
+# Simulate unknown profile on `connection show` so `connection add` + `connection up` both run
+if [ "$1" = "--" ] && [ "$2" = "connection" ] && [ "$3" = "show" ]; then
+  exit 10
+fi
+exit 0
+"#,
+            log = log_file.display(),
+            slog = secret_log.display()
+        );
+        write_stub_nmcli(&bin_dir, &stub);
+
+        let orig_path = std::env::var_os("PATH").unwrap_or_default();
+        let mut new_path = OsString::from(bin_dir.as_os_str());
+        new_path.push(":");
+        new_path.push(&orig_path);
+        let new_path_buf = PathBuf::from(new_path);
+
+        let _env = EnvGuard::set(&[
+            ("PATH", Some(&new_path_buf)),
+            ("XDG_RUNTIME_DIR", Some(&runtime_dir)),
+        ]);
+
+        let canary = "CANARY_WIFI_PASSPHRASE_9F2A";
+        assert!(wifi_connect("TestOfficeWiFi", Some(canary)).is_ok());
+        assert!(wifi_connect("--help", Some(canary)).is_err());
+        assert!(wifi_forget("--help").is_err());
+        assert!(wifi_connect("Cafe: Café 5G", None).is_ok());
+        assert!(wifi_forget("Cafe: Café 5G").is_ok());
+
+        let log = std::fs::read_to_string(&log_file).expect("read nmcli log");
+        assert!(
+            !log.contains(canary),
+            "passphrase must never appear in nmcli cmdline or args:\n{log}"
+        );
+        assert!(
+            !log.contains("--help"),
+            "--help SSID must be rejected before invoking nmcli:\n{log}"
+        );
+        assert!(log.contains("[--][connection][add][type][wifi][ifname][*][con-name][TestOfficeWiFi][ssid][TestOfficeWiFi][wifi-sec.key-mgmt][wpa-psk]"));
+        assert!(log.contains("[--][connection][up][id][TestOfficeWiFi][passwd-file]"));
+        assert!(log.contains("[--][device][wifi][connect][Cafe: Café 5G]"));
+        assert!(log.contains("[--][connection][delete][id][Cafe: Café 5G]"));
+
+        let slog = std::fs::read_to_string(&secret_log).expect("read secret inspect log");
+        assert!(slog.contains("PERM=600"), "passwd-file must be 0600:\n{slog}");
+        assert!(
+            slog.contains(&format!("CONTENT=802-11-wireless-security.psk:{canary}")),
+            "passwd-file must contain PSK entry:\n{slog}"
+        );
+        let recorded_path = slog
+            .lines()
+            .find_map(|l| l.strip_prefix("PATH="))
+            .expect("recorded passwd-file path");
+        assert!(
+            !Path::new(recorded_path).exists(),
+            "passwd-file must be unlinked after wifi_connect exits"
+        );
+    }
+
+    #[test]
+    fn wifi_connect_cleans_up_secret_file_and_redacts_error_on_failure() {
+        let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = TempTestDir::new("nectar-nmcli-fail");
+        let bin_dir = tmp.path().join("bin");
+        let runtime_dir = tmp.path().join("run");
+        let path_file = tmp.path().join("secret_path.txt");
+        let log_file = tmp.path().join("nmcli.log");
+        std::fs::create_dir_all(&bin_dir).unwrap();
+        std::fs::create_dir_all(&runtime_dir).unwrap();
+        std::fs::set_permissions(&runtime_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+        let canary = "CANARY_WIFI_PASSPHRASE_9F2A";
+        let stub = format!(
+            r#"#!/bin/sh
+printf '%s\n' "$*" >> "{log}"
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "passwd-file" ]; then
+    printf '%s' "$a" > "{pfile}"
+  fi
+  prev="$a"
+done
+if [ "$1" = "--" ] && [ "$2" = "connection" ] && [ "$3" = "show" ]; then
+  exit 10
+fi
+if [ "$1" = "--" ] && [ "$2" = "connection" ] && [ "$3" = "up" ]; then
+  echo "Secrets rejected for {canary}" >&2
+  exit 4
+fi
+exit 0
+"#,
+            log = log_file.display(),
+            pfile = path_file.display(),
+            canary = canary
+        );
+        write_stub_nmcli(&bin_dir, &stub);
+
+        let orig_path = std::env::var_os("PATH").unwrap_or_default();
+        let mut new_path = OsString::from(bin_dir.as_os_str());
+        new_path.push(":");
+        new_path.push(&orig_path);
+        let new_path_buf = PathBuf::from(new_path);
+
+        let _env = EnvGuard::set(&[
+            ("PATH", Some(&new_path_buf)),
+            ("XDG_RUNTIME_DIR", Some(&runtime_dir)),
+        ]);
+
+        let err = wifi_connect("TestOfficeWiFi", Some(canary)).unwrap_err();
+        assert!(
+            !err.contains(canary),
+            "error message must never leak passphrase: {err}"
+        );
+        assert!(err.contains("[REDACTED]"));
+
+        let recorded_path = std::fs::read_to_string(&path_file).expect("read recorded path");
+        assert!(
+            !Path::new(&recorded_path).exists(),
+            "passwd-file must be unlinked even when nmcli fails"
+        );
+
+        let log = std::fs::read_to_string(&log_file).expect("read log");
+        assert!(
+            log.contains("-- connection delete id TestOfficeWiFi"),
+            "newly created profile should be cleaned up on failed activation:\n{log}"
+        );
+    }
 }
