@@ -1,4 +1,10 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 export type SurfaceEdge = "top" | "bottom" | "left" | "right";
 
@@ -22,54 +28,98 @@ const INSET = 0.5;
 // layer (glass, texture, wallpaper) and the line drawn around it, so the flares can never differ
 // from the body. Coordinates are the surface's own box; (ox, oy) shifts them into the fill layer,
 // which reaches `flare` px past the box on the flare sides.
-function silhouette(edge: SurfaceEdge, w: number, h: number, f: number, r: number, er: number, i: number, ox: number, oy: number): { d: string; closed: boolean } {
-  const X = (x: number) => x + ox;
-  const Y = (y: number) => y + oy;
-  const P = (x: number, y: number) => `${X(x)} ${Y(y)}`;
-  const arc = (rad: number, sweep: number, x: number, y: number) => `A ${rad} ${rad} 0 0 ${sweep} ${P(x, y)}`;
+function silhouette(
+  edge: SurfaceEdge,
+  w: number,
+  h: number,
+  f: number,
+  r: number,
+  er: number,
+  i: number,
+  ox: number,
+  oy: number,
+): { d: string; closed: boolean } {
+  const shiftX = (x: number) => x + ox;
+  const shiftY = (y: number) => y + oy;
+  const point = (x: number, y: number) => `${shiftX(x)} ${shiftY(y)}`;
+  const arc = (rad: number, sweep: number, x: number, y: number) =>
+    `A ${rad} ${rad} 0 0 ${sweep} ${point(x, y)}`;
   const clamp = (v: number, max: number) => Math.max(0, Math.min(v, max));
 
   if (edge === "top") {
     const rr = clamp(r, Math.min(w / 2, h));
     const a = Math.max(0, rr - i);
     if (f > 0) {
-      return { closed: false, d: `M ${P(-f, 0)} ${arc(f, 1, i, f)} V ${Y(h - rr)} ${arc(a, 0, rr, h - i)} H ${X(w - rr)} ${arc(a, 0, w - i, h - rr)} V ${Y(f)} ${arc(f, 1, w + f, 0)}` };
+      return {
+        closed: false,
+        d: `M ${point(-f, 0)} ${arc(f, 1, i, f)} V ${shiftY(h - rr)} ${arc(a, 0, rr, h - i)} H ${shiftX(w - rr)} ${arc(a, 0, w - i, h - rr)} V ${shiftY(f)} ${arc(f, 1, w + f, 0)}`,
+      };
     }
     const te = clamp(er, Math.min(w / 2, h));
     const ta = Math.max(0, te - i);
-    return { closed: true, d: `M ${P(i, h - rr)} V ${Y(te)} ${arc(ta, 1, te, i)} H ${X(w - te)} ${arc(ta, 1, w - i, te)} V ${Y(h - rr)} ${arc(a, 1, w - rr, h - i)} H ${X(rr)} ${arc(a, 1, i, h - rr)} Z` };
+    return {
+      closed: true,
+      d: `M ${point(i, h - rr)} V ${shiftY(te)} ${arc(ta, 1, te, i)} H ${shiftX(w - te)} ${arc(ta, 1, w - i, te)} V ${shiftY(h - rr)} ${arc(a, 1, w - rr, h - i)} H ${shiftX(rr)} ${arc(a, 1, i, h - rr)} Z`,
+    };
   }
 
   if (edge === "bottom") {
     const rr = clamp(r, Math.min(w / 2, h));
     const a = Math.max(0, rr - i);
     if (f > 0) {
-      return { closed: false, d: `M ${P(-f, h)} ${arc(f, 0, i, h - f)} V ${Y(rr)} ${arc(a, 1, rr, i)} H ${X(w - rr)} ${arc(a, 1, w - i, rr)} V ${Y(h - f)} ${arc(f, 0, w + f, h)}` };
+      return {
+        closed: false,
+        d: `M ${point(-f, h)} ${arc(f, 0, i, h - f)} V ${shiftY(rr)} ${arc(a, 1, rr, i)} H ${shiftX(w - rr)} ${arc(a, 1, w - i, rr)} V ${shiftY(h - f)} ${arc(f, 0, w + f, h)}`,
+      };
     }
     const be = clamp(er, Math.min(w / 2, h));
     if (be > 0) {
       const ba = Math.max(0, be - i);
-      return { closed: true, d: `M ${P(i, h - be)} V ${Y(rr)} ${arc(a, 1, rr, i)} H ${X(w - rr)} ${arc(a, 1, w - i, rr)} V ${Y(h - be)} ${arc(ba, 1, w - be, h - i)} H ${X(be)} ${arc(ba, 1, i, h - be)} Z` };
+      return {
+        closed: true,
+        d: `M ${point(i, h - be)} V ${shiftY(rr)} ${arc(a, 1, rr, i)} H ${shiftX(w - rr)} ${arc(a, 1, w - i, rr)} V ${shiftY(h - be)} ${arc(ba, 1, w - be, h - i)} H ${shiftX(be)} ${arc(ba, 1, i, h - be)} Z`,
+      };
     }
-    return { closed: false, d: `M ${P(i, h)} V ${Y(rr)} ${arc(a, 1, rr, i)} H ${X(w - rr)} ${arc(a, 1, w - i, rr)} V ${Y(h)}` };
+    return {
+      closed: false,
+      d: `M ${point(i, h)} V ${shiftY(rr)} ${arc(a, 1, rr, i)} H ${shiftX(w - rr)} ${arc(a, 1, w - i, rr)} V ${shiftY(h)}`,
+    };
   }
 
   const rr = clamp(r, Math.min(w, h / 2));
   const a = Math.max(0, rr - i);
   if (edge === "left") {
-    return { closed: false, d: `M ${P(0, -f)} ${arc(f, 0, f, i)} H ${X(w - rr)} ${arc(a, 1, w - i, rr)} V ${Y(h - rr)} ${arc(a, 1, w - rr, h - i)} H ${X(f)} ${arc(f, 0, 0, h + f)}` };
+    return {
+      closed: false,
+      d: `M ${point(0, -f)} ${arc(f, 0, f, i)} H ${shiftX(w - rr)} ${arc(a, 1, w - i, rr)} V ${shiftY(h - rr)} ${arc(a, 1, w - rr, h - i)} H ${shiftX(f)} ${arc(f, 0, 0, h + f)}`,
+    };
   }
-  return { closed: false, d: `M ${P(w, -f)} ${arc(f, 1, w - f, i)} H ${X(rr)} ${arc(a, 0, i, rr)} V ${Y(h - rr)} ${arc(a, 0, rr, h - i)} H ${X(w - f)} ${arc(f, 1, w, h + f)}` };
+  return {
+    closed: false,
+    d: `M ${point(w, -f)} ${arc(f, 1, w - f, i)} H ${shiftX(rr)} ${arc(a, 0, i, rr)} V ${shiftY(h - rr)} ${arc(a, 0, rr, h - i)} H ${shiftX(w - f)} ${arc(f, 1, w, h + f)}`,
+  };
 }
 
-export function SurfaceShape({ edge, flare, radius, edgeRadius = 0, children, settling = false }: Props) {
+export function SurfaceShape({
+  edge,
+  flare,
+  radius,
+  edgeRadius = 0,
+  children,
+  settling = false,
+}: Props) {
   const ref = useRef<SVGSVGElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
 
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const measure = () => setSize((prev) => (prev.w === el.clientWidth && prev.h === el.clientHeight ? prev : { w: el.clientWidth, h: el.clientHeight }));
+    const measure = () =>
+      setSize((prev) =>
+        prev.w === el.clientWidth && prev.h === el.clientHeight
+          ? prev
+          : { w: el.clientWidth, h: el.clientHeight },
+      );
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
@@ -82,21 +132,33 @@ export function SurfaceShape({ edge, flare, radius, edgeRadius = 0, children, se
   const oy = horizontal ? 0 : flare;
   const ready = w > 0 && h > 0;
 
-  const fill = ready ? silhouette(edge, w, h, flare, radius, edgeRadius, 0, ox, oy) : null;
-  const line = ready ? silhouette(edge, w, h, flare, radius, edgeRadius, INSET, 0, 0) : null;
+  const fill = ready
+    ? silhouette(edge, w, h, flare, radius, edgeRadius, 0, ox, oy)
+    : null;
+  const line = ready
+    ? silhouette(edge, w, h, flare, radius, edgeRadius, INSET, 0, 0)
+    : null;
 
   const fillStyle: CSSProperties = {
     left: horizontal ? -flare : 0,
     right: horizontal ? -flare : 0,
     top: horizontal ? 0 : -flare,
     bottom: horizontal ? 0 : -flare,
-    clipPath: fill ? `path('${fill.d}${fill.closed ? "" : " Z"}')` : "inset(0 0 100% 0)",
+    clipPath: fill
+      ? `path('${fill.d}${fill.closed ? "" : " Z"}')`
+      : "inset(0 0 100% 0)",
   };
 
   return (
     <>
-      <div className="surface-fill" style={fillStyle} aria-hidden="true">{children}</div>
-      <svg ref={ref} className={`edge-outline${settling ? " settling" : ""}`} aria-hidden>
+      <div className="surface-fill" style={fillStyle} aria-hidden="true">
+        {children}
+      </div>
+      <svg
+        ref={ref}
+        className={`edge-outline${settling ? " settling" : ""}`}
+        aria-hidden
+      >
         {line && <path d={line.d} />}
       </svg>
     </>

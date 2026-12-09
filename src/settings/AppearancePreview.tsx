@@ -1,7 +1,15 @@
-import { useState, type CSSProperties } from "react";
-import { Music, Play, SkipForward, Wifi, Volume2, Sun, Moon } from "lucide-react";
-import { hexToHsl, hslToHex } from "../theme";
+import {
+  Moon,
+  Music,
+  Play,
+  SkipForward,
+  Sun,
+  Volume2,
+  Wifi,
+} from "lucide-react";
+import { type CSSProperties, useState } from "react";
 import { useT } from "../i18n";
+import { hexToHsl, hslToHex } from "../theme";
 
 interface AppearancePreviewProps {
   themeMode: string;
@@ -16,7 +24,13 @@ interface AppearancePreviewProps {
 
 function hexToRgbTuple(hex: string): [number, number, number] {
   const clean = hex.replace("#", "");
-  const full = clean.length === 3 ? clean.split("").map((c) => c + c).join("") : clean;
+  const full =
+    clean.length === 3
+      ? clean
+          .split("")
+          .map((c) => c + c)
+          .join("")
+      : clean;
   return [
     parseInt(full.substring(0, 2), 16) || 0,
     parseInt(full.substring(2, 4), 16) || 0,
@@ -47,16 +61,25 @@ export function AppearancePreview({
     surfaceHex = "#f5f5f8";
   } else if (themeMode === "custom") {
     const hsl = hexToHsl(themeColor);
-    surfaceHex = hslToHex(hsl.h, Math.round(themeSaturation * 100), Math.round(themeBrightness * 100));
+    surfaceHex = hslToHex(
+      hsl.h,
+      Math.round(themeSaturation * 100),
+      Math.round(themeBrightness * 100),
+    );
   } else if (themeMode === "adaptive") {
     surfaceHex = lightBackdrop ? "#eef2ff" : "#181426";
   }
 
   const [r, g, b] = hexToRgbTuple(surfaceHex);
-  const alpha = effectiveStyle === "material" ? 0.94 : Math.max(0.2, Math.min(1, themeOpacity));
+  const alpha =
+    effectiveStyle === "material"
+      ? 0.94
+      : Math.max(0.2, Math.min(1, themeOpacity));
   const bg = `rgba(${r}, ${g}, ${b}, ${alpha})`;
   const fg = isLightMode ? "#1c1c1e" : "#ffffff";
-  const muted = isLightMode ? "rgba(28, 28, 30, 0.65)" : "rgba(255, 255, 255, 0.68)";
+  const muted = isLightMode
+    ? "rgba(28, 28, 30, 0.65)"
+    : "rgba(255, 255, 255, 0.68)";
   const accent = themeAccentColor || "#a78bfa";
 
   const surfaceVars = {
@@ -79,7 +102,9 @@ export function AppearancePreview({
             className={`ap-chip${expanded ? " active" : ""}`}
             onClick={() => setExpanded((v) => !v)}
           >
-            {expanded ? t("appearance.preview.expanded") : t("appearance.preview.compact")}
+            {expanded
+              ? t("appearance.preview.expanded")
+              : t("appearance.preview.compact")}
           </button>
           <button
             type="button"
@@ -111,8 +136,12 @@ export function AppearancePreview({
                 <span className="ap-artist">Nectar Audio</span>
               </div>
               <div className="ap-actions">
-                <span className="ap-action-dot"><Play size={10} /></span>
-                <span className="ap-action-dot"><SkipForward size={10} /></span>
+                <span className="ap-action-dot">
+                  <Play size={10} />
+                </span>
+                <span className="ap-action-dot">
+                  <SkipForward size={10} />
+                </span>
               </div>
             </div>
           ) : (
@@ -133,7 +162,10 @@ export function AppearancePreview({
           <span className="ap-dock-icon ap-dock-icon--active" />
           <span className="ap-dock-sep" />
           <span className="ap-dock-icon ap-dock-folder">
-            <i /><i /><i /><i />
+            <i />
+            <i />
+            <i />
+            <i />
           </span>
         </div>
       </div>

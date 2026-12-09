@@ -1,4 +1,10 @@
-export type SearchCategory = "all" | "apps" | "files" | "settings" | "actions" | "web";
+export type SearchCategory =
+  | "all"
+  | "apps"
+  | "files"
+  | "settings"
+  | "actions"
+  | "web";
 
 export interface SearchableApp {
   name: string;
@@ -47,29 +53,152 @@ export interface StaticActionEntry {
 }
 
 export const BUILTIN_SETTINGS_ENTRIES: StaticSettingEntry[] = [
-  { id: "win-display", title: "Display Settings", subtitle: "Windows Settings", keywords: ["monitor", "resolution", "hdr", "scale", "refresh"], payload: { kind: "win-setting", uri: "ms-settings:display" } },
-  { id: "win-sound", title: "Sound & Audio", subtitle: "Windows Settings", keywords: ["volume", "microphone", "speakers", "headphones"], payload: { kind: "win-setting", uri: "ms-settings:sound" } },
-  { id: "win-bluetooth", title: "Bluetooth & Devices", subtitle: "Windows Settings", keywords: ["pair", "wireless", "mouse", "keyboard", "headset"], payload: { kind: "win-setting", uri: "ms-settings:bluetooth" } },
-  { id: "win-wifi", title: "Wi-Fi & Network", subtitle: "Windows Settings", keywords: ["internet", "wlan", "network", "connection"], payload: { kind: "win-setting", uri: "ms-settings:network-wifi" } },
-  { id: "win-update", title: "Windows Update", subtitle: "Windows Settings", keywords: ["updates", "patch", "security"], payload: { kind: "win-setting", uri: "ms-settings:windowsupdate" } },
-  { id: "win-apps", title: "Installed Apps", subtitle: "Windows Settings", keywords: ["uninstall", "programs", "applications"], payload: { kind: "win-setting", uri: "ms-settings:appsfeatures" } },
-  { id: "win-power", title: "Power & Battery", subtitle: "Windows Settings", keywords: ["sleep", "energy", "performance", "plan"], payload: { kind: "win-setting", uri: "ms-settings:powersleep" } },
-  { id: "win-wallpaper", title: "Background & Wallpaper", subtitle: "Windows Settings", keywords: ["theme", "personalization", "desktop"], payload: { kind: "win-setting", uri: "ms-settings:personalization-background" } },
-  { id: "win-notif", title: "Windows Notifications", subtitle: "Windows Settings", keywords: ["alerts", "banners", "focus", "dnd"], payload: { kind: "win-setting", uri: "ms-settings:notifications" } },
-  { id: "nectar-appearance", title: "Nectar Appearance & Liquid Glass", subtitle: "Nectar Settings", keywords: ["theme", "glass", "amethyst", "liquid", "frosted"], payload: { kind: "nectar-setting", tab: "appearance" } },
-  { id: "nectar-dock", title: "Nectar Dock & Taskbar", subtitle: "Nectar Settings", keywords: ["dock", "taskbar", "tray", "clock", "folders", "win key"], payload: { kind: "nectar-setting", tab: "dock" } },
-  { id: "nectar-notch", title: "Nectar Island & Widgets", subtitle: "Nectar Settings", keywords: ["island", "notch", "widgets", "control center"], payload: { kind: "nectar-setting", tab: "notch" } },
-  { id: "nectar-integrations", title: "Nectar Integrations", subtitle: "Nectar Settings", keywords: ["bluebubbles", "signalrgb", "fancontrol", "clipboard"], payload: { kind: "nectar-setting", tab: "integrations" } },
+  {
+    id: "win-display",
+    title: "Display Settings",
+    subtitle: "Windows Settings",
+    keywords: ["monitor", "resolution", "hdr", "scale", "refresh"],
+    payload: { kind: "win-setting", uri: "ms-settings:display" },
+  },
+  {
+    id: "win-sound",
+    title: "Sound & Audio",
+    subtitle: "Windows Settings",
+    keywords: ["volume", "microphone", "speakers", "headphones"],
+    payload: { kind: "win-setting", uri: "ms-settings:sound" },
+  },
+  {
+    id: "win-bluetooth",
+    title: "Bluetooth & Devices",
+    subtitle: "Windows Settings",
+    keywords: ["pair", "wireless", "mouse", "keyboard", "headset"],
+    payload: { kind: "win-setting", uri: "ms-settings:bluetooth" },
+  },
+  {
+    id: "win-wifi",
+    title: "Wi-Fi & Network",
+    subtitle: "Windows Settings",
+    keywords: ["internet", "wlan", "network", "connection"],
+    payload: { kind: "win-setting", uri: "ms-settings:network-wifi" },
+  },
+  {
+    id: "win-update",
+    title: "Windows Update",
+    subtitle: "Windows Settings",
+    keywords: ["updates", "patch", "security"],
+    payload: { kind: "win-setting", uri: "ms-settings:windowsupdate" },
+  },
+  {
+    id: "win-apps",
+    title: "Installed Apps",
+    subtitle: "Windows Settings",
+    keywords: ["uninstall", "programs", "applications"],
+    payload: { kind: "win-setting", uri: "ms-settings:appsfeatures" },
+  },
+  {
+    id: "win-power",
+    title: "Power & Battery",
+    subtitle: "Windows Settings",
+    keywords: ["sleep", "energy", "performance", "plan"],
+    payload: { kind: "win-setting", uri: "ms-settings:powersleep" },
+  },
+  {
+    id: "win-wallpaper",
+    title: "Background & Wallpaper",
+    subtitle: "Windows Settings",
+    keywords: ["theme", "personalization", "desktop"],
+    payload: {
+      kind: "win-setting",
+      uri: "ms-settings:personalization-background",
+    },
+  },
+  {
+    id: "win-notif",
+    title: "Windows Notifications",
+    subtitle: "Windows Settings",
+    keywords: ["alerts", "banners", "focus", "dnd"],
+    payload: { kind: "win-setting", uri: "ms-settings:notifications" },
+  },
+  {
+    id: "nectar-appearance",
+    title: "Nectar Appearance & Liquid Glass",
+    subtitle: "Nectar Settings",
+    keywords: ["theme", "glass", "amethyst", "liquid", "frosted"],
+    payload: { kind: "nectar-setting", tab: "appearance" },
+  },
+  {
+    id: "nectar-dock",
+    title: "Nectar Dock & Taskbar",
+    subtitle: "Nectar Settings",
+    keywords: ["dock", "taskbar", "tray", "clock", "folders", "win key"],
+    payload: { kind: "nectar-setting", tab: "dock" },
+  },
+  {
+    id: "nectar-notch",
+    title: "Nectar Island & Widgets",
+    subtitle: "Nectar Settings",
+    keywords: ["island", "notch", "widgets", "control center"],
+    payload: { kind: "nectar-setting", tab: "notch" },
+  },
+  {
+    id: "nectar-integrations",
+    title: "Nectar Integrations",
+    subtitle: "Nectar Settings",
+    keywords: ["bluebubbles", "signalrgb", "fancontrol", "clipboard"],
+    payload: { kind: "nectar-setting", tab: "integrations" },
+  },
 ];
 
 export const NECTAR_QUICK_ACTIONS: StaticActionEntry[] = [
-  { id: "act-calendar", title: "Open Calendar & Agenda", subtitle: "Nectar Quick Action", keywords: ["calendar", "agenda", "events", "schedule"], actionId: "open-calendar" },
-  { id: "act-notif", title: "Open Notification Center", subtitle: "Nectar Quick Action", keywords: ["notifications", "alerts", "inbox", "messages"], actionId: "open-notifications" },
-  { id: "act-hardware", title: "Open Hardware Monitor", subtitle: "Nectar Quick Action", keywords: ["cpu", "gpu", "ram", "vram", "temps", "telemetry"], actionId: "open-hardware" },
-  { id: "act-settings", title: "Open Nectar Settings", subtitle: "Nectar Quick Action", keywords: ["preferences", "config", "options"], actionId: "open-settings" },
-  { id: "act-dnd", title: "Toggle Do Not Disturb", subtitle: "Nectar Quick Action", keywords: ["dnd", "quiet", "focus", "mute notifications"], actionId: "toggle-dnd" },
-  { id: "act-desktop", title: "Show Desktop", subtitle: "Nectar Quick Action", keywords: ["minimize", "desktop", "clear"], actionId: "show-desktop" },
-  { id: "act-native-search", title: "Open Native Windows Search", subtitle: "Windows Fallback (Win+S)", keywords: ["windows search", "start", "fallback", "native"], actionId: "native-windows-search" },
+  {
+    id: "act-calendar",
+    title: "Open Calendar & Agenda",
+    subtitle: "Nectar Quick Action",
+    keywords: ["calendar", "agenda", "events", "schedule"],
+    actionId: "open-calendar",
+  },
+  {
+    id: "act-notif",
+    title: "Open Notification Center",
+    subtitle: "Nectar Quick Action",
+    keywords: ["notifications", "alerts", "inbox", "messages"],
+    actionId: "open-notifications",
+  },
+  {
+    id: "act-hardware",
+    title: "Open Hardware Monitor",
+    subtitle: "Nectar Quick Action",
+    keywords: ["cpu", "gpu", "ram", "vram", "temps", "telemetry"],
+    actionId: "open-hardware",
+  },
+  {
+    id: "act-settings",
+    title: "Open Nectar Settings",
+    subtitle: "Nectar Quick Action",
+    keywords: ["preferences", "config", "options"],
+    actionId: "open-settings",
+  },
+  {
+    id: "act-dnd",
+    title: "Toggle Do Not Disturb",
+    subtitle: "Nectar Quick Action",
+    keywords: ["dnd", "quiet", "focus", "mute notifications"],
+    actionId: "toggle-dnd",
+  },
+  {
+    id: "act-desktop",
+    title: "Show Desktop",
+    subtitle: "Nectar Quick Action",
+    keywords: ["minimize", "desktop", "clear"],
+    actionId: "show-desktop",
+  },
+  {
+    id: "act-native-search",
+    title: "Open Native Windows Search",
+    subtitle: "Windows Fallback (Win+S)",
+    keywords: ["windows search", "start", "fallback", "native"],
+    actionId: "native-windows-search",
+  },
 ];
 
 export function buildSearchUrl(raw: string): string | null {
@@ -91,7 +220,11 @@ export function buildSearchUrl(raw: string): string | null {
   return `https://www.google.com/search?q=${encodeURIComponent(trimmed)}`;
 }
 
-export function scoreMatch(query: string, target: string, keywords: string[] = []): number {
+export function scoreMatch(
+  query: string,
+  target: string,
+  keywords: string[] = [],
+): number {
   const q = query.trim().toLowerCase();
   if (!q) return 0;
   const t = target.toLowerCase();
@@ -150,7 +283,11 @@ export function rankDesktopResults(options: {
 
   if (category === "all" || category === "apps") {
     for (const app of apps) {
-      const s = scoreMatch(trimmed, app.name, app.executable ? [app.executable] : []);
+      const s = scoreMatch(
+        trimmed,
+        app.name,
+        app.executable ? [app.executable] : [],
+      );
       if (s > 0) {
         results.push({
           id: `app:${app.path}`,
@@ -216,7 +353,11 @@ export function rankDesktopResults(options: {
     const url = buildSearchUrl(trimmed);
     if (url) {
       const lower = trimmed.toLowerCase();
-      const isBang = lower.startsWith("gh:") || lower.startsWith("yt:") || lower.startsWith("mdn:") || lower.startsWith("w:");
+      const isBang =
+        lower.startsWith("gh:") ||
+        lower.startsWith("yt:") ||
+        lower.startsWith("mdn:") ||
+        lower.startsWith("w:");
       results.push({
         id: `web:${trimmed}`,
         category: "web",

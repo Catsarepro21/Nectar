@@ -1,23 +1,23 @@
-import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
-  MessageSquare,
-  Sparkles,
-  RefreshCw,
+  Bell,
+  Check,
+  Copy,
   ExternalLink,
+  Mail,
+  MessageSquare,
+  Power,
+  RefreshCw,
+  Shuffle,
   SkipBack,
   SkipForward,
-  Shuffle,
-  Power,
-  Bell,
+  Sparkles,
   X,
-  Mail,
-  Copy,
-  Check,
 } from "lucide-react";
-import { getEphemeralCode } from "../notifications/verificationCode";
-import { safeGmailUrl, type GmailMessageSummary } from "../hooks/useGmailInbox";
+import { useCallback, useEffect, useState } from "react";
+import { type GmailMessageSummary, safeGmailUrl } from "../hooks/useGmailInbox";
+import { useT } from "../i18n";
 import {
   buildSignalRgbEffectUrl,
   buildSignalRgbViewUrl,
@@ -25,7 +25,7 @@ import {
   SIGNALRGB_FAVORITES_KEY,
   SIGNALRGB_VIEWS,
 } from "../integrations/signalrgbUrls";
-import { useT } from "../i18n";
+import { getEphemeralCode } from "../notifications/verificationCode";
 import "./panels.css";
 
 export interface BlueBubblesNotification {
@@ -100,7 +100,9 @@ export function NotchIntegrations({
   const [srgbStatus, setSrgbStatus] = useState<SignalRgbStatus | null>(null);
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const favorites = parseSignalRgbFavorites(localStorage.getItem(SIGNALRGB_FAVORITES_KEY));
+  const favorites = parseSignalRgbFavorites(
+    localStorage.getItem(SIGNALRGB_FAVORITES_KEY),
+  );
 
   const refresh = useCallback(async () => {
     if (paused) return;
@@ -108,10 +110,13 @@ export function NotchIntegrations({
     try {
       if (bbEnabled && bbUrl.trim()) {
         try {
-          const list = await invoke<BlueBubblesChat[]>("bluebubbles_recent_chats", {
-            serverUrl: bbUrl,
-            limit: 4,
-          });
+          const list = await invoke<BlueBubblesChat[]>(
+            "bluebubbles_recent_chats",
+            {
+              serverUrl: bbUrl,
+              limit: 4,
+            },
+          );
           setChats(Array.isArray(list) ? list : []);
           setBbError(null);
         } catch (e) {
@@ -120,7 +125,9 @@ export function NotchIntegrations({
       }
       if (srgbEnabled) {
         try {
-          const st = await invoke<SignalRgbStatus>("signalrgb_status", { baseUrl: srgbUrl });
+          const st = await invoke<SignalRgbStatus>("signalrgb_status", {
+            baseUrl: srgbUrl,
+          });
           setSrgbStatus(st);
         } catch (e) {
           setSrgbStatus({ state: "offline", message: String(e) });
@@ -145,7 +152,9 @@ export function NotchIntegrations({
 
   const activateWinNotif = async (notif: NativeNotificationItem) => {
     try {
-      const focused = await invoke<boolean>("activate_notification_source", { hwnd: notif.hwnd });
+      const focused = await invoke<boolean>("activate_notification_source", {
+        hwnd: notif.hwnd,
+      });
       if (!focused) {
         await invoke("open_notification_center").catch(() => {});
       }
@@ -165,7 +174,10 @@ export function NotchIntegrations({
   const toggleSrgbCanvas = async () => {
     const next = !(srgbStatus?.enabled ?? true);
     try {
-      await invoke("signalrgb_set_enabled", { baseUrl: srgbUrl, enabled: next });
+      await invoke("signalrgb_set_enabled", {
+        baseUrl: srgbUrl,
+        enabled: next,
+      });
       setSrgbStatus((prev) => (prev ? { ...prev, enabled: next } : prev));
     } catch {}
   };
@@ -185,19 +197,30 @@ export function NotchIntegrations({
     try {
       await navigator.clipboard.writeText(code);
       setCopiedCodeId(id);
-      window.setTimeout(() => setCopiedCodeId((c) => (c === id ? null : c)), 1400);
+      window.setTimeout(
+        () => setCopiedCodeId((c) => (c === id ? null : c)),
+        1400,
+      );
     } catch {}
   };
 
   return (
-    <div className="ni-panel" onClick={(e) => e.stopPropagation()}>
+    <div
+      role="application"
+      onKeyDown={(e) => e.stopPropagation()}
+      className="ni-panel"
+      onClick={(e) => e.stopPropagation()}
+    >
       <div className="ni-head">
         <span className="ni-title">{t("tabs.integrations")}</span>
         <button
           type="button"
           className="clip-icon-btn"
           disabled={loading || paused}
-          onClick={() => { if (gmailEnabled) onRefreshGmail(); void refresh(); }}
+          onClick={() => {
+            if (gmailEnabled) onRefreshGmail();
+            void refresh();
+          }}
           title={t("integrations.refresh")}
           aria-label={t("integrations.refresh")}
         >
@@ -215,7 +238,9 @@ export function NotchIntegrations({
             <button
               type="button"
               className="clip-icon-btn"
-              onClick={() => void invoke("open_notification_center").catch(() => {})}
+              onClick={() =>
+                void invoke("open_notification_center").catch(() => {})
+              }
               title={t("integrations.openApp")}
             >
               <ExternalLink size={11} />
@@ -276,7 +301,9 @@ export function NotchIntegrations({
           {bbError && bbLiveMessages.length === 0 ? (
             <div className="ni-muted">{bbError}</div>
           ) : bbLiveMessages.length === 0 && chats.length === 0 ? (
-            <div className="ni-muted">{t("integrations.bluebubbles.empty")}</div>
+            <div className="ni-muted">
+              {t("integrations.bluebubbles.empty")}
+            </div>
           ) : (
             <div className="ni-chat-list">
               {bbLiveMessages.slice(0, 3).map((m) => (
@@ -317,7 +344,9 @@ export function NotchIntegrations({
             <span className="ni-card-title">
               <Sparkles size={12} />
               SignalRGB
-              <span className={`ni-dot ni-dot--${srgbStatus?.state ?? "offline"}`} />
+              <span
+                className={`ni-dot ni-dot--${srgbStatus?.state ?? "offline"}`}
+              />
             </span>
             <div className="ni-srgb-controls">
               {SIGNALRGB_VIEWS.slice(0, 3).map((view) => (
@@ -344,16 +373,36 @@ export function NotchIntegrations({
             </span>
             {srgbStatus?.state === "connected" && (
               <div className="ni-srgb-controls">
-                <button type="button" className="clip-icon-btn" onClick={() => void toggleSrgbCanvas()} title={t("integrations.signalrgb.toggle")}>
+                <button
+                  type="button"
+                  className="clip-icon-btn"
+                  onClick={() => void toggleSrgbCanvas()}
+                  title={t("integrations.signalrgb.toggle")}
+                >
                   <Power size={11} />
                 </button>
-                <button type="button" className="clip-icon-btn" onClick={() => void runSrgbAction("previous")} title={t("integrations.signalrgb.prev")}>
+                <button
+                  type="button"
+                  className="clip-icon-btn"
+                  onClick={() => void runSrgbAction("previous")}
+                  title={t("integrations.signalrgb.prev")}
+                >
                   <SkipBack size={11} />
                 </button>
-                <button type="button" className="clip-icon-btn" onClick={() => void runSrgbAction("next")} title={t("integrations.signalrgb.next")}>
+                <button
+                  type="button"
+                  className="clip-icon-btn"
+                  onClick={() => void runSrgbAction("next")}
+                  title={t("integrations.signalrgb.next")}
+                >
                   <SkipForward size={11} />
                 </button>
-                <button type="button" className="clip-icon-btn" onClick={() => void runSrgbAction("shuffle")} title={t("integrations.signalrgb.shuffle")}>
+                <button
+                  type="button"
+                  className="clip-icon-btn"
+                  onClick={() => void runSrgbAction("shuffle")}
+                  title={t("integrations.signalrgb.shuffle")}
+                >
                   <Shuffle size={11} />
                 </button>
               </div>
@@ -386,7 +435,11 @@ export function NotchIntegrations({
             <button
               type="button"
               className="clip-icon-btn"
-              onClick={() => void openUrl("https://mail.google.com/mail/u/0/#inbox").catch(() => {})}
+              onClick={() =>
+                void openUrl("https://mail.google.com/mail/u/0/#inbox").catch(
+                  () => {},
+                )
+              }
               title="Open Gmail"
             >
               <ExternalLink size={11} />
@@ -398,11 +451,36 @@ export function NotchIntegrations({
           ) : (
             <div className="ni-chat-list">
               {gmailMessages.slice(0, 4).map((m) => {
-                const code = getEphemeralCode({ id: m.id, source: "gmail", appName: "Gmail", title: m.subject, body: m.snippet, timestampMs: m.date_ms });
+                const code = getEphemeralCode({
+                  id: m.id,
+                  source: "gmail",
+                  appName: "Gmail",
+                  title: m.subject,
+                  body: m.snippet,
+                  timestampMs: m.date_ms,
+                });
                 return (
-                  <div key={m.id} className="ni-chat-row" onClick={() => void openUrl(safeGmailUrl(m.web_url)).catch(() => {})}>
-                    <span className="ni-chat-sender">{m.from.replace(/<.*>/, "").trim() || m.from}</span>
-                    <span className="ni-chat-msg">{m.subject || m.snippet}</span>
+                  <div
+                    role="menuitem"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        e.currentTarget.click();
+                      }
+                    }}
+                    key={m.id}
+                    className="ni-chat-row"
+                    onClick={() =>
+                      void openUrl(safeGmailUrl(m.web_url)).catch(() => {})
+                    }
+                  >
+                    <span className="ni-chat-sender">
+                      {m.from.replace(/<.*>/, "").trim() || m.from}
+                    </span>
+                    <span className="ni-chat-msg">
+                      {m.subject || m.snippet}
+                    </span>
                     {code && (
                       <button
                         type="button"
@@ -413,7 +491,11 @@ export function NotchIntegrations({
                         }}
                         title={`Copy code ${code}`}
                       >
-                        {copiedCodeId === m.id ? <Check size={10} /> : <Copy size={10} />}
+                        {copiedCodeId === m.id ? (
+                          <Check size={10} />
+                        ) : (
+                          <Copy size={10} />
+                        )}
                         <span>{code}</span>
                       </button>
                     )}

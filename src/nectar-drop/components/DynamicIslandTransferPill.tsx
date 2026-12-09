@@ -4,7 +4,13 @@ import { CONTROL_SPRING, PANEL_SPRING } from "../../motion";
 import type { DevicePlatform, DynamicIslandTransferState } from "../types";
 import { TransferProgressRing } from "./TransferProgressRing";
 
-function PlatformGlyph({ platform, size = 14 }: { platform: DevicePlatform; size?: number }) {
+function PlatformGlyph({
+  platform,
+  size = 14,
+}: {
+  platform: DevicePlatform;
+  size?: number;
+}) {
   switch (platform) {
     case "iphone":
     case "android":
@@ -83,7 +89,18 @@ export function DynamicIslandTransferExpanded({
       transition={PANEL_SPRING}
     >
       <div className="nd-island-expanded-row">
-        <div className="nd-island-avatar" onClick={onOpenPanel}>
+        <div
+          role="menuitem"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              e.currentTarget.click();
+            }
+          }}
+          className="nd-island-avatar"
+          onClick={onOpenPanel}
+        >
           <TransferProgressRing
             progress={transfer.progress}
             status={transfer.status}
@@ -93,7 +110,18 @@ export function DynamicIslandTransferExpanded({
           />
         </div>
 
-        <div className="nd-island-meta" onClick={onOpenPanel}>
+        <div
+          role="menuitem"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              e.currentTarget.click();
+            }
+          }}
+          className="nd-island-meta"
+          onClick={onOpenPanel}
+        >
           <div className="nd-island-title-row">
             <span className="nd-island-platform-chip">
               <PlatformGlyph platform={transfer.peerPlatform} size={12} />
@@ -118,7 +146,9 @@ export function DynamicIslandTransferExpanded({
         </div>
 
         <div className="nd-island-actions">
-          {transfer.status === "pending_confirmation" && onAccept && onDecline ? (
+          {transfer.status === "pending_confirmation" &&
+          onAccept &&
+          onDecline ? (
             <>
               <motion.button
                 type="button"

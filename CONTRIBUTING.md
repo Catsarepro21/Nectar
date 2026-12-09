@@ -20,11 +20,22 @@ bun install
 bun run tauri dev
 ```
 
-Useful checks before you push:
+Running `bun install` also installs the [Lefthook](lefthook.yml) pre-commit hooks, which automatically run Biome lint/format checks on staged files and TypeScript typechecking for changed packages on every commit.
+
+Run the full local verification checks before you push (see also [AGENTS.md](AGENTS.md)):
 
 ```bash
-npx tsc --noEmit
+bun run check
 cd src-tauri && cargo test --bin nectar
+```
+
+Individual frontend scripts available at the repo root (and inside `installer-app/`):
+
+```bash
+bun run lint          # Strict Biome linting
+bun run format        # Auto-format with Biome
+bun run format:check  # Check formatting without writing
+bun run typecheck     # Strict TypeScript check (tsc --noEmit)
 ```
 
 To try a release build, run `bun run tauri build --no-bundle`. The exe is `src-tauri/target/release/nectar.exe`.
@@ -36,7 +47,7 @@ To try a release build, run `bun run tauri build --no-bundle`. The exe is `src-t
 - Test on a real build. Many things, like the dock, the taskbar and the tray flyout, behave differently in a dev server than in the real app.
 - If you add or change a `nectar-*` setting, document it in [SETTINGS.md](SETTINGS.md) in the same pull request.
 - User-facing text goes in `src/locales/en.json`. Add the same keys to the other languages if you can; missing keys fall back to English.
-- Keep code comments to a minimum. Match the style of the code around your change.
+- Keep code comments to a minimum. Code formatting and lint rules are enforced automatically via `biome.json` (`bun run format` / `bun run check`).
 - Do not commit generated files, build output or your own settings.
 
 ## Translations

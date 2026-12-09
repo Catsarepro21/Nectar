@@ -1,6 +1,13 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { Check, ChevronDown } from "lucide-react";
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, Check } from "lucide-react";
 
 export interface DropdownOption {
   value: string;
@@ -21,7 +28,13 @@ const MAX_HEIGHT = 240;
 
 // The menu is drawn in <body> so no section, card or scroll area can clip it or paint over it, and
 // it opens upward when there is more room above the button.
-export function Dropdown({ value, options, onChange, placeholder, align = "right" }: DropdownProps) {
+export function Dropdown({
+  value,
+  options,
+  onChange,
+  placeholder,
+  align = "right",
+}: DropdownProps) {
   const [open, setOpen] = useState(false);
   const [style, setStyle] = useState<CSSProperties | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -32,7 +45,10 @@ export function Dropdown({ value, options, onChange, placeholder, align = "right
     if (!rect) return;
     const below = window.innerHeight - rect.bottom - GAP - EDGE;
     const above = rect.top - GAP - EDGE;
-    const wanted = Math.min(MAX_HEIGHT, menuRef.current?.scrollHeight ?? options.length * 30 + 8);
+    const wanted = Math.min(
+      MAX_HEIGHT,
+      menuRef.current?.scrollHeight ?? options.length * 30 + 8,
+    );
     const up = below < wanted && above > below;
     const room = up ? above : below;
     setStyle({
@@ -54,7 +70,11 @@ export function Dropdown({ value, options, onChange, placeholder, align = "right
     if (!open) return;
     const handleClick = (e: MouseEvent) => {
       const target = e.target as Node;
-      if (triggerRef.current?.contains(target) || menuRef.current?.contains(target)) return;
+      if (
+        triggerRef.current?.contains(target) ||
+        menuRef.current?.contains(target)
+      )
+        return;
       setOpen(false);
     };
     const handleKey = (e: KeyboardEvent) => {
@@ -86,12 +106,18 @@ export function Dropdown({ value, options, onChange, placeholder, align = "right
         className={`dropdown-trigger ${open ? "open" : ""}`}
         onClick={() => setOpen((o) => !o)}
       >
-        <span className="dropdown-trigger-label">{selected?.label ?? placeholder ?? value}</span>
+        <span className="dropdown-trigger-label">
+          {selected?.label ?? placeholder ?? value}
+        </span>
         <ChevronDown size={12} strokeWidth={2.5} className="dropdown-chevron" />
       </button>
       {open &&
         createPortal(
-          <div ref={menuRef} className="dropdown-menu dropdown-menu--portal" style={style ?? { visibility: "hidden" }}>
+          <div
+            ref={menuRef}
+            className="dropdown-menu dropdown-menu--portal"
+            style={style ?? { visibility: "hidden" }}
+          >
             {options.map((opt) => (
               <button
                 type="button"
@@ -107,7 +133,7 @@ export function Dropdown({ value, options, onChange, placeholder, align = "right
               </button>
             ))}
           </div>,
-          document.body
+          document.body,
         )}
     </div>
   );

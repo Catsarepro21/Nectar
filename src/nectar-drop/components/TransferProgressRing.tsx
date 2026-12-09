@@ -31,8 +31,10 @@ export function TransferProgressRing({
         ? circumference * 0.72
         : circumference * (1 - clamped);
 
-  const isSpinning = status === "connecting" || status === "pending_confirmation";
-  const isError = status === "failed" || status === "rejected" || status === "cancelled";
+  const isSpinning =
+    status === "connecting" || status === "pending_confirmation";
+  const isError =
+    status === "failed" || status === "rejected" || status === "cancelled";
   const iconSize = Math.max(12, Math.round(size * 0.4));
 
   return (
@@ -46,6 +48,7 @@ export function TransferProgressRing({
       aria-label={`Transfer ${status.replace("_", " ")} ${Math.round(clamped * 100)}%`}
     >
       <svg
+        aria-hidden="true"
         width={size}
         height={size}
         viewBox={`0 0 ${size} ${size}`}
@@ -69,7 +72,12 @@ export function TransferProgressRing({
           strokeDasharray={circumference}
           initial={false}
           animate={{ strokeDashoffset: dashOffset }}
-          transition={{ type: "spring", stiffness: 220, damping: 28, mass: 0.7 }}
+          transition={{
+            type: "spring",
+            stiffness: 220,
+            damping: 28,
+            mass: 0.7,
+          }}
           className="nd-ring-fill"
           transform={`rotate(-90 ${size / 2} ${size / 2})`}
         />

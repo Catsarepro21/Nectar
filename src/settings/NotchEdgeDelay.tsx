@@ -1,9 +1,9 @@
-import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Timer } from "lucide-react";
-import { SettingRow } from "./SettingRow";
-import { Dropdown } from "./Dropdown";
+import { useState } from "react";
 import { useT } from "../i18n";
+import { Dropdown } from "./Dropdown";
+import { SettingRow } from "./SettingRow";
 
 const DELAYS = ["0", "200", "400", "700", "1000", "2000"];
 
@@ -17,15 +17,28 @@ export function NotchEdgeDelay() {
   const change = (next: string) => {
     setValue(next);
     localStorage.setItem("nectar-notch-edge-delay", next);
-    invoke("save_setting", { key: "nectar-notch-edge-delay", value: next }).catch(() => { });
+    invoke("save_setting", {
+      key: "nectar-notch-edge-delay",
+      value: next,
+    }).catch(() => {});
   };
 
   return (
-    <SettingRow icon={Timer} label={t("notch.edgeDelay")} desc={t("notch.edgeDelay.desc")}>
+    <SettingRow
+      icon={Timer}
+      label={t("notch.edgeDelay")}
+      desc={t("notch.edgeDelay.desc")}
+    >
       <Dropdown
         value={value}
         onChange={change}
-        options={DELAYS.map((ms) => ({ value: ms, label: ms === "0" ? t("overlays.edgeDelay.instant") : `${Number(ms) / 1000} s` }))}
+        options={DELAYS.map((ms) => ({
+          value: ms,
+          label:
+            ms === "0"
+              ? t("overlays.edgeDelay.instant")
+              : `${Number(ms) / 1000} s`,
+        }))}
       />
     </SettingRow>
   );

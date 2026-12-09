@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { UnifiedNotification } from "../notifications/verificationCode";
 
 export interface GmailMessageSummary {
@@ -22,31 +22,45 @@ export function gmailPollIntervalMs(value: unknown): number {
 export function safeGmailUrl(value?: string): string {
   try {
     const url = new URL(value || "");
-    if (url.origin === "https://mail.google.com" && !url.username && !url.password) {
+    if (
+      url.origin === "https://mail.google.com" &&
+      !url.username &&
+      !url.password
+    ) {
       return url.href;
     }
   } catch {}
   return "https://mail.google.com/mail/u/0/#inbox";
 }
 
-export function gmailNotificationItems(messages: GmailMessageSummary[], dismissed: ReadonlySet<string>): UnifiedNotification[] {
+export function gmailNotificationItems(
+  messages: GmailMessageSummary[],
+  dismissed: ReadonlySet<string>,
+): UnifiedNotification[] {
   const seen = new Set<string>();
-  return messages.filter((m) => {
-    if (!m.id || !m.unread || dismissed.has(m.id) || seen.has(m.id)) return false;
-    seen.add(m.id);
-    return true;
-  }).map((m) => ({
-    id: "gmail-" + m.id,
-    source: "gmail",
-    appName: "Gmail",
-    title: m.subject || m.from || "Gmail",
-    body: [m.from, m.snippet].filter(Boolean).join(" · "),
-    timestampMs: m.date_ms,
-    webUrl: safeGmailUrl(m.web_url),
-  }));
+  return messages
+    .filter((m) => {
+      if (!m.id || !m.unread || dismissed.has(m.id) || seen.has(m.id))
+        return false;
+      seen.add(m.id);
+      return true;
+    })
+    .map((m) => ({
+      id: "gmail-" + m.id,
+      source: "gmail",
+      appName: "Gmail",
+      title: m.subject || m.from || "Gmail",
+      body: [m.from, m.snippet].filter(Boolean).join(" · "),
+      timestampMs: m.date_ms,
+      webUrl: safeGmailUrl(m.web_url),
+    }));
 }
 
-export function useGmailInbox(enabled: boolean, paused: boolean, intervalMs: number) {
+export function useGmailInbox(
+  enabled: boolean,
+  paused: boolean,
+  intervalMs: number,
+) {
   const [messages, setMessages] = useState<GmailMessageSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
@@ -76,6 +90,7 @@ export function useGmailInbox(enabled: boolean, paused: boolean, intervalMs: num
   }, [enabled, refresh]);
 
   useEffect(() => {
+    void revision;
     if (!enabled || paused) return;
     let active = true;
     let timer: number | undefined;
@@ -90,14 +105,20 @@ export function useGmailInbox(enabled: boolean, paused: boolean, intervalMs: num
       }
       inFlight.current = true;
       try {
-        const connected = await invoke<boolean>("integration_has_secret", { service: "gmail", account: "refresh-token" });
+        const connected = await invoke<boolean>("integration_has_secret", {
+          service: "gmail",
+          account: "refresh-token",
+        });
         if (!active) return;
         if (!connected) {
           setMessages([]);
           setError(null);
           return;
         }
-        const list = await invoke<GmailMessageSummary[]>("gmail_recent_messages", { limit: 8 });
+        const list = await invoke<GmailMessageSummary[]>(
+          "gmail_recent_messages",
+          { limit: 8 },
+        );
         if (active) {
           const next = Array.isArray(list) ? list : [];
           setMessages(next);

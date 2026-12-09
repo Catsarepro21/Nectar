@@ -1,38 +1,38 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Activity,
-  Cpu,
-  HardDrive,
-  Gauge,
-  Layers,
-  Play,
-  Pause,
-  RotateCcw,
-  Timer,
-  Copy,
-  Check,
   AlertTriangle,
-  ShieldCheck,
+  Check,
+  Copy,
+  Cpu,
+  Gauge,
+  HardDrive,
+  Layers,
+  Pause,
+  Play,
   Plug,
+  RotateCcw,
+  ShieldCheck,
   Terminal,
+  Timer,
 } from "lucide-react";
-import { useT } from "../i18n";
-import { setVisibleInterval } from "../hooks/visibleInterval";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PerformanceChart } from "../components/PerformanceChart";
+import { setVisibleInterval } from "../hooks/visibleInterval";
+import { useT } from "../i18n";
 import {
-  MAX_HISTORY_SAMPLES,
-  PERF_PROFILES,
   analyzePerformanceHealth,
   appendBoundedSample,
-  bytesToMiB,
-  normalizePerfProfile,
-  snapshotToSample,
-  summarizeBenchmarkSession,
   type BenchmarkSummary,
+  bytesToMiB,
+  MAX_HISTORY_SAMPLES,
+  normalizePerfProfile,
+  PERF_PROFILES,
   type PerfProfileId,
   type PerfSamplePoint,
   type ProcessTreeSnapshot,
+  snapshotToSample,
+  summarizeBenchmarkSession,
 } from "../performance/perfAnalytics";
 
 interface IntegrationWorkerState {
@@ -60,7 +60,9 @@ export function PerformanceTab() {
   const [snapshot, setSnapshot] = useState<ProcessTreeSnapshot | null>(null);
   const [history, setHistory] = useState<PerfSamplePoint[]>([]);
   const [workers, setWorkers] = useState<IntegrationWorkerState[]>([]);
-  const [benchCommands, setBenchCommands] = useState<BenchmarkCommands | null>(null);
+  const [benchCommands, setBenchCommands] = useState<BenchmarkCommands | null>(
+    null,
+  );
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showProcesses, setShowProcesses] = useState(true);
 
@@ -69,7 +71,9 @@ export function PerformanceTab() {
   const [benchRunning, setBenchRunning] = useState(false);
   const [benchStartedAt, setBenchStartedAt] = useState<number | null>(null);
   const [benchSamples, setBenchSamples] = useState<PerfSamplePoint[]>([]);
-  const [benchSummary, setBenchSummary] = useState<BenchmarkSummary | null>(null);
+  const [benchSummary, setBenchSummary] = useState<BenchmarkSummary | null>(
+    null,
+  );
   const benchRunningRef = useRef(false);
   const benchEndAtRef = useRef(0);
   const sampleInFlight = useRef(false);
@@ -93,7 +97,10 @@ export function PerformanceTab() {
     setProfile(next);
     localStorage.setItem("nectar-performance-profile", next);
     document.documentElement.setAttribute("data-perf-profile", next);
-    invoke("save_setting", { key: "nectar-performance-profile", value: next }).catch(() => {});
+    invoke("save_setting", {
+      key: "nectar-performance-profile",
+      value: next,
+    }).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -104,9 +111,12 @@ export function PerformanceTab() {
     if (sampleInFlight.current || document.hidden || !mounted.current) return;
     sampleInFlight.current = true;
     try {
-      const snap = await invoke<ProcessTreeSnapshot>("sample_nectar_performance", {
-        includeGpu: profile !== "eco",
-      });
+      const snap = await invoke<ProcessTreeSnapshot>(
+        "sample_nectar_performance",
+        {
+          includeGpu: profile !== "eco",
+        },
+      );
       if (!mounted.current) return;
       setSnapshot(snap);
       const pt = snapshotToSample(snap);
@@ -142,7 +152,9 @@ export function PerformanceTab() {
   useEffect(() => {
     refreshWorkers();
     invoke<BenchmarkCommands>("get_benchmark_commands")
-      .then((commands) => { if (mounted.current) setBenchCommands(commands); })
+      .then((commands) => {
+        if (mounted.current) setBenchCommands(commands);
+      })
       .catch(() => {});
 
     if (!liveEnabled && !benchRunning) return;
@@ -153,7 +165,13 @@ export function PerformanceTab() {
     return () => {
       window.clearInterval(id);
     };
-  }, [liveEnabled, benchRunning, activeProfileSpec.sampleIntervalMs, sampleOnce, refreshWorkers]);
+  }, [
+    liveEnabled,
+    benchRunning,
+    activeProfileSpec.sampleIntervalMs,
+    sampleOnce,
+    refreshWorkers,
+  ]);
 
   const startBenchmark = () => {
     const now = Date.now();
@@ -174,24 +192,43 @@ export function PerformanceTab() {
   };
 
   const copyText = (key: string, text: string) => {
-    navigator.clipboard.writeText(text).then(() => {
-      if (!mounted.current) return;
-      setCopiedKey(key);
-      if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
-      copyTimer.current = window.setTimeout(() => { setCopiedKey(null); copyTimer.current = null; }, 2000);
-    }).catch(() => {});
+    navigator.clipboard
+      .writeText(text)
+      .then(() => {
+        if (!mounted.current) return;
+        setCopiedKey(key);
+        if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+        copyTimer.current = window.setTimeout(() => {
+          setCopiedKey(null);
+          copyTimer.current = null;
+        }, 2000);
+      })
+      .catch(() => {});
   };
 
-  const healthAlerts = useMemo(() => analyzePerformanceHealth(history), [history]);
+  const healthAlerts = useMemo(
+    () => analyzePerformanceHealth(history),
+    [history],
+  );
   const benchProgress = useMemo(() => {
+    void benchSamples.length;
     if (!benchRunning || !benchStartedAt || benchDurationSec <= 0) return 0;
     const elapsed = (Date.now() - benchStartedAt) / 1000;
-    return Math.min(100, Math.max(0, Math.round((elapsed / benchDurationSec) * 100)));
+    return Math.min(
+      100,
+      Math.max(0, Math.round((elapsed / benchDurationSec) * 100)),
+    );
   }, [benchRunning, benchStartedAt, benchDurationSec, benchSamples.length]);
 
   const cpuSeries = useMemo(() => history.map((h) => h.cpuPercent), [history]);
-  const privateSeries = useMemo(() => history.map((h) => h.privateMiB), [history]);
-  const wsSeries = useMemo(() => history.map((h) => h.workingSetMiB), [history]);
+  const privateSeries = useMemo(
+    () => history.map((h) => h.privateMiB),
+    [history],
+  );
+  const wsSeries = useMemo(
+    () => history.map((h) => h.workingSetMiB),
+    [history],
+  );
   const writeSeries = useMemo(() => history.map((h) => h.writeKBps), [history]);
   const handleSeries = useMemo(() => history.map((h) => h.handles), [history]);
 
@@ -204,9 +241,7 @@ export function PerformanceTab() {
             <Gauge size={16} />
             <span>{t("perf.title")}</span>
           </div>
-          <div className="perf-header-sub">
-            {t("perf.subtitle")}
-          </div>
+          <div className="perf-header-sub">{t("perf.subtitle")}</div>
         </div>
         <div className="perf-header-actions">
           <button
@@ -250,7 +285,8 @@ export function PerformanceTab() {
               <div className="perf-profile-name">{t(spec.labelKey)}</div>
               <div className="perf-profile-desc">{t(spec.descKey)}</div>
               <div className="perf-profile-meta">
-                {(spec.sampleIntervalMs / 1000).toFixed(1)}s · {spec.animationMode}
+                {(spec.sampleIntervalMs / 1000).toFixed(1)}s ·{" "}
+                {spec.animationMode}
               </div>
             </button>
           );
@@ -286,23 +322,37 @@ export function PerformanceTab() {
       {/* KPI Cards */}
       <div className="perf-kpi-grid">
         <div className="perf-kpi-card liquid-glass-panel">
-          <div className="perf-kpi-label"><Cpu size={12} /> {t("perf.kpi.cpu")}</div>
-          <div className="perf-kpi-value">{snapshot ? `${snapshot.totalCpuPercent.toFixed(2)}%` : "—"}</div>
-          <div className="perf-kpi-sub">
-            {snapshot ? `${snapshot.totalProcesses} procs (${snapshot.webview2Processes} WebView2)` : t("perf.waiting")}
+          <div className="perf-kpi-label">
+            <Cpu size={12} /> {t("perf.kpi.cpu")}
           </div>
-        </div>
-        <div className="perf-kpi-card liquid-glass-panel">
-          <div className="perf-kpi-label"><Activity size={12} /> {t("perf.kpi.privateMem")}</div>
           <div className="perf-kpi-value">
-            {snapshot ? `${bytesToMiB(snapshot.totalPrivateBytes).toFixed(1)} MiB` : "—"}
+            {snapshot ? `${snapshot.totalCpuPercent.toFixed(2)}%` : "—"}
           </div>
           <div className="perf-kpi-sub">
-            {snapshot ? `WS: ${bytesToMiB(snapshot.totalWorkingSetBytes).toFixed(1)} MiB` : t("perf.noTrimNote")}
+            {snapshot
+              ? `${snapshot.totalProcesses} procs (${snapshot.webview2Processes} WebView2)`
+              : t("perf.waiting")}
           </div>
         </div>
         <div className="perf-kpi-card liquid-glass-panel">
-          <div className="perf-kpi-label"><Gauge size={12} /> {t("perf.kpi.gpu")}</div>
+          <div className="perf-kpi-label">
+            <Activity size={12} /> {t("perf.kpi.privateMem")}
+          </div>
+          <div className="perf-kpi-value">
+            {snapshot
+              ? `${bytesToMiB(snapshot.totalPrivateBytes).toFixed(1)} MiB`
+              : "—"}
+          </div>
+          <div className="perf-kpi-sub">
+            {snapshot
+              ? `WS: ${bytesToMiB(snapshot.totalWorkingSetBytes).toFixed(1)} MiB`
+              : t("perf.noTrimNote")}
+          </div>
+        </div>
+        <div className="perf-kpi-card liquid-glass-panel">
+          <div className="perf-kpi-label">
+            <Gauge size={12} /> {t("perf.kpi.gpu")}
+          </div>
           <div className="perf-kpi-value">
             {snapshot?.gpuPercent !== null && snapshot?.gpuPercent !== undefined
               ? `${snapshot.gpuPercent}%`
@@ -315,16 +365,24 @@ export function PerformanceTab() {
           </div>
         </div>
         <div className="perf-kpi-card liquid-glass-panel">
-          <div className="perf-kpi-label"><HardDrive size={12} /> {t("perf.kpi.io")}</div>
+          <div className="perf-kpi-label">
+            <HardDrive size={12} /> {t("perf.kpi.io")}
+          </div>
           <div className="perf-kpi-value">
-            {snapshot ? `${(snapshot.totalWriteBps / 1024).toFixed(1)} KB/s` : "—"}
+            {snapshot
+              ? `${(snapshot.totalWriteBps / 1024).toFixed(1)} KB/s`
+              : "—"}
           </div>
           <div className="perf-kpi-sub">
-            {snapshot ? `Read: ${(snapshot.totalReadBps / 1024).toFixed(1)} KB/s` : t("perf.waiting")}
+            {snapshot
+              ? `Read: ${(snapshot.totalReadBps / 1024).toFixed(1)} KB/s`
+              : t("perf.waiting")}
           </div>
         </div>
         <div className="perf-kpi-card liquid-glass-panel">
-          <div className="perf-kpi-label"><Layers size={12} /> {t("perf.kpi.handlesThreads")}</div>
+          <div className="perf-kpi-label">
+            <Layers size={12} /> {t("perf.kpi.handlesThreads")}
+          </div>
           <div className="perf-kpi-value">
             {snapshot ? `${snapshot.totalHandles}` : "—"}
           </div>
@@ -367,7 +425,9 @@ export function PerformanceTab() {
       </div>
 
       {/* Optional Benchmarking Session */}
-      <div className="setting-group-label setting-group-label--spaced">{t("perf.benchTitle")}</div>
+      <div className="setting-group-label setting-group-label--spaced">
+        {t("perf.benchTitle")}
+      </div>
       <div className="perf-bench-card liquid-glass-panel">
         <div className="perf-bench-controls">
           <div className="perf-bench-presets">
@@ -386,11 +446,19 @@ export function PerformanceTab() {
           </div>
           <div className="perf-bench-actions">
             {benchRunning ? (
-              <button type="button" className="perf-pill-btn perf-pill-btn--danger" onClick={stopBenchmark}>
+              <button
+                type="button"
+                className="perf-pill-btn perf-pill-btn--danger"
+                onClick={stopBenchmark}
+              >
                 <Pause size={12} /> {t("perf.benchStop")} ({benchProgress}%)
               </button>
             ) : (
-              <button type="button" className="perf-pill-btn perf-pill-btn--active" onClick={startBenchmark}>
+              <button
+                type="button"
+                className="perf-pill-btn perf-pill-btn--active"
+                onClick={startBenchmark}
+              >
                 <Play size={12} /> {t("perf.benchStart")}
               </button>
             )}
@@ -398,10 +466,20 @@ export function PerformanceTab() {
               <button
                 type="button"
                 className="perf-pill-btn"
-                onClick={() => copyText("summary", JSON.stringify(benchSummary, null, 2))}
+                onClick={() =>
+                  copyText("summary", JSON.stringify(benchSummary, null, 2))
+                }
               >
-                {copiedKey === "summary" ? <Check size={12} /> : <Copy size={12} />}
-                <span>{copiedKey === "summary" ? t("perf.copied") : t("perf.copyJson")}</span>
+                {copiedKey === "summary" ? (
+                  <Check size={12} />
+                ) : (
+                  <Copy size={12} />
+                )}
+                <span>
+                  {copiedKey === "summary"
+                    ? t("perf.copied")
+                    : t("perf.copyJson")}
+                </span>
               </button>
             )}
           </div>
@@ -409,16 +487,45 @@ export function PerformanceTab() {
 
         {benchRunning && (
           <div className="perf-progress-track">
-            <div className="perf-progress-fill" style={{ width: `${benchProgress}%` }} />
+            <div
+              className="perf-progress-fill"
+              style={{ width: `${benchProgress}%` }}
+            />
           </div>
         )}
 
         {benchSummary && (
           <div className="perf-bench-summary">
-            <div><span>Avg / P95 CPU</span><strong>{benchSummary.avgCpuPercent.toFixed(2)}% / {benchSummary.p95CpuPercent.toFixed(2)}%</strong></div>
-            <div><span>Private Delta</span><strong>{benchSummary.deltaPrivateMiB >= 0 ? "+" : ""}{benchSummary.deltaPrivateMiB.toFixed(2)} MiB ({benchSummary.privateSlopeMiBPerHour.toFixed(1)} MiB/hr)</strong></div>
-            <div><span>Peak Private / WS</span><strong>{benchSummary.peakPrivateMiB.toFixed(1)} / {benchSummary.peakWorkingSetMiB.toFixed(1)} MiB</strong></div>
-            <div><span>Handles / Threads</span><strong>{benchSummary.peakHandles} ({benchSummary.handleDelta >= 0 ? "+" : ""}{benchSummary.handleDelta}) · {benchSummary.peakThreads}</strong></div>
+            <div>
+              <span>Avg / P95 CPU</span>
+              <strong>
+                {benchSummary.avgCpuPercent.toFixed(2)}% /{" "}
+                {benchSummary.p95CpuPercent.toFixed(2)}%
+              </strong>
+            </div>
+            <div>
+              <span>Private Delta</span>
+              <strong>
+                {benchSummary.deltaPrivateMiB >= 0 ? "+" : ""}
+                {benchSummary.deltaPrivateMiB.toFixed(2)} MiB (
+                {benchSummary.privateSlopeMiBPerHour.toFixed(1)} MiB/hr)
+              </strong>
+            </div>
+            <div>
+              <span>Peak Private / WS</span>
+              <strong>
+                {benchSummary.peakPrivateMiB.toFixed(1)} /{" "}
+                {benchSummary.peakWorkingSetMiB.toFixed(1)} MiB
+              </strong>
+            </div>
+            <div>
+              <span>Handles / Threads</span>
+              <strong>
+                {benchSummary.peakHandles} (
+                {benchSummary.handleDelta >= 0 ? "+" : ""}
+                {benchSummary.handleDelta}) · {benchSummary.peakThreads}
+              </strong>
+            </div>
           </div>
         )}
 
@@ -433,9 +540,15 @@ export function PerformanceTab() {
               <button
                 type="button"
                 className="perf-pill-btn"
-                onClick={() => copyText("measure", benchCommands.measureNectarCmd)}
+                onClick={() =>
+                  copyText("measure", benchCommands.measureNectarCmd)
+                }
               >
-                {copiedKey === "measure" ? <Check size={11} /> : <Copy size={11} />}
+                {copiedKey === "measure" ? (
+                  <Check size={11} />
+                ) : (
+                  <Copy size={11} />
+                )}
               </button>
             </div>
             <div className="perf-script-row">
@@ -443,9 +556,15 @@ export function PerformanceTab() {
               <button
                 type="button"
                 className="perf-pill-btn"
-                onClick={() => copyText("bench", benchCommands.benchmarkWindowsCmd)}
+                onClick={() =>
+                  copyText("bench", benchCommands.benchmarkWindowsCmd)
+                }
               >
-                {copiedKey === "bench" ? <Check size={11} /> : <Copy size={11} />}
+                {copiedKey === "bench" ? (
+                  <Check size={11} />
+                ) : (
+                  <Copy size={11} />
+                )}
               </button>
             </div>
           </div>
@@ -453,13 +572,21 @@ export function PerformanceTab() {
       </div>
 
       {/* Integration Workers */}
-      <div className="setting-group-label setting-group-label--spaced">{t("perf.workersTitle")}</div>
+      <div className="setting-group-label setting-group-label--spaced">
+        {t("perf.workersTitle")}
+      </div>
       <div className="perf-workers-grid">
         {workers.map((w) => (
           <div key={w.id} className="perf-worker-card liquid-glass-panel">
             <div className="perf-worker-head">
-              <span className="perf-worker-name"><Plug size={12} /> {w.name}</span>
-              <span className={`perf-status-badge perf-status-badge--${w.status}`}>{w.status}</span>
+              <span className="perf-worker-name">
+                <Plug size={12} /> {w.name}
+              </span>
+              <span
+                className={`perf-status-badge perf-status-badge--${w.status}`}
+              >
+                {w.status}
+              </span>
             </div>
             <div className="perf-worker-detail">{w.detail}</div>
           </div>
@@ -468,7 +595,9 @@ export function PerformanceTab() {
 
       {/* Process Tree Breakdown (Nectar + WebView2) */}
       <div className="perf-table-header">
-        <span className="setting-group-label">{t("perf.processTreeTitle")}</span>
+        <span className="setting-group-label">
+          {t("perf.processTreeTitle")}
+        </span>
         <button
           type="button"
           className="perf-pill-btn"
@@ -497,7 +626,11 @@ export function PerformanceTab() {
                 <tr key={p.pid}>
                   <td className="perf-td-name">{p.name}</td>
                   <td>{p.pid}</td>
-                  <td><span className={`perf-role-tag perf-role-tag--${p.role}`}>{p.role}</span></td>
+                  <td>
+                    <span className={`perf-role-tag perf-role-tag--${p.role}`}>
+                      {p.role}
+                    </span>
+                  </td>
                   <td>{bytesToMiB(p.privateBytes).toFixed(1)} MiB</td>
                   <td>{bytesToMiB(p.workingSetBytes).toFixed(1)} MiB</td>
                   <td>{p.cpuPercent.toFixed(2)}%</td>

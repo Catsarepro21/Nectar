@@ -26,7 +26,10 @@ export type DashboardTarget =
   | "quick-actions"
   | "search";
 
-export const DASHBOARD_TARGETS: readonly { id: DashboardTarget; label: string }[] = [
+export const DASHBOARD_TARGETS: readonly {
+  id: DashboardTarget;
+  label: string;
+}[] = [
   { id: "status", label: "Compact Status" },
   { id: "hardware", label: "Hardware Monitor" },
   { id: "calendar", label: "Calendar & Agenda" },
@@ -72,11 +75,15 @@ export function clampCooldownSeconds(raw: number): number {
   return Math.max(15, Math.min(300, Math.round(raw)));
 }
 
-export function parseAdaptiveMappings(raw: string | null | undefined): ActivityMappingMap {
+export function parseAdaptiveMappings(
+  raw: string | null | undefined,
+): ActivityMappingMap {
   const out: ActivityMappingMap = { ...DEFAULT_ADAPTIVE_MAPPINGS };
   if (!raw) return out;
   try {
-    const parsed = JSON.parse(raw) as Partial<Record<ActivityName, Partial<ActivityMapping>>>;
+    const parsed = JSON.parse(raw) as Partial<
+      Record<ActivityName, Partial<ActivityMapping>>
+    >;
     const validTargets = new Set<string>(DASHBOARD_TARGETS.map((d) => d.id));
     for (const act of ALL_ACTIVITIES) {
       const entry = parsed?.[act];
@@ -86,7 +93,9 @@ export function parseAdaptiveMappings(raw: string | null | undefined): ActivityM
           ? (entry.dashboard as DashboardTarget)
           : DEFAULT_ADAPTIVE_MAPPINGS[act].dashboard;
       const effect =
-        typeof entry.signalRgbEffect === "string" ? entry.signalRgbEffect.trim().slice(0, 64) : "";
+        typeof entry.signalRgbEffect === "string"
+          ? entry.signalRgbEffect.trim().slice(0, 64)
+          : "";
       out[act] = { dashboard: dash, signalRgbEffect: effect };
     }
   } catch {
@@ -118,12 +127,18 @@ export function shouldSurfaceSuggestion(input: SuggestionGuardInput): boolean {
   if (input.isFullscreen) return false;
   if (input.manualOverride) return false;
   if (input.source === "abstain" || input.confidence < 0.8) return false;
-  if (input.targetDashboard === "status" || input.targetDashboard === input.currentDashboard) {
+  if (
+    input.targetDashboard === "status" ||
+    input.targetDashboard === input.currentDashboard
+  ) {
     return false;
   }
   if (input.lastSuggestedActivity === input.activity) return false;
   const elapsedMs = input.nowMs - input.lastSuggestionAtMs;
-  if (input.lastSuggestionAtMs > 0 && elapsedMs < clampCooldownSeconds(input.cooldownSeconds) * 1000) {
+  if (
+    input.lastSuggestionAtMs > 0 &&
+    elapsedMs < clampCooldownSeconds(input.cooldownSeconds) * 1000
+  ) {
     return false;
   }
   return true;
@@ -148,11 +163,17 @@ export function canTriggerSignalRgbEffect(input: EffectGuardInput): boolean {
   if (input.manualOverride) return false;
   const trimmed = input.effectName.trim();
   if (!trimmed) return false;
-  if (input.lastAppliedEffect && input.lastAppliedEffect.toLowerCase() === trimmed.toLowerCase()) {
+  if (
+    input.lastAppliedEffect &&
+    input.lastAppliedEffect.toLowerCase() === trimmed.toLowerCase()
+  ) {
     return false;
   }
   const elapsedMs = input.nowMs - input.lastEffectAtMs;
-  if (input.lastEffectAtMs > 0 && elapsedMs < clampCooldownSeconds(input.cooldownSeconds) * 1000) {
+  if (
+    input.lastEffectAtMs > 0 &&
+    elapsedMs < clampCooldownSeconds(input.cooldownSeconds) * 1000
+  ) {
     return false;
   }
   return true;

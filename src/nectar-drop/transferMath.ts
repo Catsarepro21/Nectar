@@ -16,13 +16,40 @@ export const DEFAULT_MAX_SESSION_TOTAL_BYTES = 10 * 1024 * 1024 * 1024;
 export const MAX_FILENAME_LENGTH = 200;
 
 const WINDOWS_RESERVED_NAMES = new Set([
-  "CON", "PRN", "AUX", "NUL",
-  "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-  "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+  "CON",
+  "PRN",
+  "AUX",
+  "NUL",
+  "COM1",
+  "COM2",
+  "COM3",
+  "COM4",
+  "COM5",
+  "COM6",
+  "COM7",
+  "COM8",
+  "COM9",
+  "LPT1",
+  "LPT2",
+  "LPT3",
+  "LPT4",
+  "LPT5",
+  "LPT6",
+  "LPT7",
+  "LPT8",
+  "LPT9",
 ]);
 
 const BIDI_CONTROL_REGEX = /[\u200E\u200F\u202A-\u202E\u2066-\u2069\u061C]/;
-const FORBIDDEN_FILENAME_CHAR_REGEX = /[<>:"/\\|?*\x00-\x1F\x7F]/;
+const FORBIDDEN_FILENAME_CHAR_REGEX = /[<>:"/\\|?*]/;
+
+function hasAsciiControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
 
 export interface FilenameValidationResult {
   valid: boolean;
@@ -34,23 +61,42 @@ export function validateFilenameClient(raw: string): FilenameValidationResult {
     return { valid: false, reason: "Filename is empty" };
   }
   if (raw.length > MAX_FILENAME_LENGTH) {
-    return { valid: false, reason: `Filename exceeds ${MAX_FILENAME_LENGTH} characters` };
+    return {
+      valid: false,
+      reason: `Filename exceeds ${MAX_FILENAME_LENGTH} characters`,
+    };
   }
-  if (raw === "." || raw === ".." || raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
+  if (
+    raw === "." ||
+    raw === ".." ||
+    raw.includes("..") ||
+    raw.includes("/") ||
+    raw.includes("\\")
+  ) {
     return { valid: false, reason: "Path traversal sequence rejected" };
   }
   if (BIDI_CONTROL_REGEX.test(raw)) {
     return { valid: false, reason: "Unicode BiDi control character rejected" };
   }
-  if (FORBIDDEN_FILENAME_CHAR_REGEX.test(raw)) {
-    return { valid: false, reason: "Filename contains forbidden or control characters" };
+  if (FORBIDDEN_FILENAME_CHAR_REGEX.test(raw) || hasAsciiControlChar(raw)) {
+    return {
+      valid: false,
+      reason: "Filename contains forbidden or control characters",
+    };
   }
   if (raw.trim() !== raw || raw.endsWith(".")) {
-    return { valid: false, reason: "Filename cannot have leading/trailing whitespace or trailing dot" };
+    return {
+      valid: false,
+      reason:
+        "Filename cannot have leading/trailing whitespace or trailing dot",
+    };
   }
   const stem = raw.split(".")[0].toUpperCase();
   if (WINDOWS_RESERVED_NAMES.has(stem)) {
-    return { valid: false, reason: `Reserved Windows device name "${stem}" rejected` };
+    return {
+      valid: false,
+      reason: `Reserved Windows device name "${stem}" rejected`,
+    };
   }
   return { valid: true };
 }
@@ -61,13 +107,16 @@ export function validateTransferBatch(
     maxFiles: DEFAULT_MAX_FILES_PER_SESSION,
     maxSingleBytes: DEFAULT_MAX_SINGLE_FILE_BYTES,
     maxTotalBytes: DEFAULT_MAX_SESSION_TOTAL_BYTES,
-  }
+  },
 ): { valid: boolean; error?: string } {
   if (files.length === 0) {
     return { valid: false, error: "Select at least one file to send." };
   }
   if (files.length > limits.maxFiles) {
-    return { valid: false, error: `Maximum ${limits.maxFiles} files per transfer.` };
+    return {
+      valid: false,
+      error: `Maximum ${limits.maxFiles} files per transfer.`,
+    };
   }
   let total = 0;
   for (const file of files) {
@@ -99,9 +148,10 @@ export function validateTransferBatch(
 export function updateEwmaSpeed(
   previousBps: number,
   instantBps: number,
-  alpha = 0.25
+  alpha = 0.25,
 ): number {
-  if (!Number.isFinite(instantBps) || instantBps < 0) return Math.max(0, previousBps);
+  if (!Number.isFinite(instantBps) || instantBps < 0)
+    return Math.max(0, previousBps);
   if (previousBps <= 0) return instantBps;
   return alpha * instantBps + (1 - alpha) * previousBps;
 }
@@ -109,7 +159,7 @@ export function updateEwmaSpeed(
 export function computeEtaSeconds(
   transferredBytes: number,
   totalBytes: number,
-  bytesPerSecond: number
+  bytesPerSecond: number,
 ): number | null {
   if (totalBytes <= 0 || transferredBytes >= totalBytes) return 0;
   if (!Number.isFinite(bytesPerSecond) || bytesPerSecond < 1) return null;
@@ -117,7 +167,10 @@ export function computeEtaSeconds(
   return Math.min(86_400, remaining / bytesPerSecond);
 }
 
-export function computeProgressFraction(transferredBytes: number, totalBytes: number): number {
+export function computeProgressFraction(
+  transferredBytes: number,
+  totalBytes: number,
+): number {
   if (totalBytes <= 0) return 0;
   return Math.max(0, Math.min(1, transferredBytes / totalBytes));
 }
@@ -157,13 +210,21 @@ export function formatEta(etaSeconds?: number | null): string {
 export function inferDevicePlatform(
   deviceModel?: string | null,
   deviceType?: DeviceType,
-  alias?: string
+  alias?: string,
 ): DevicePlatform {
   const haystack = `${deviceModel ?? ""} ${alias ?? ""}`.toLowerCase();
-  if (haystack.includes("iphone") || haystack.includes("ipad") || haystack.includes("ios")) {
+  if (
+    haystack.includes("iphone") ||
+    haystack.includes("ipad") ||
+    haystack.includes("ios")
+  ) {
     return "iphone";
   }
-  if (haystack.includes("mac") || haystack.includes("darwin") || haystack.includes("imac")) {
+  if (
+    haystack.includes("mac") ||
+    haystack.includes("darwin") ||
+    haystack.includes("imac")
+  ) {
     return "macos";
   }
   if (
@@ -176,10 +237,18 @@ export function inferDevicePlatform(
   ) {
     return "android";
   }
-  if (haystack.includes("windows") || haystack.includes("win11") || haystack.includes("pc")) {
+  if (
+    haystack.includes("windows") ||
+    haystack.includes("win11") ||
+    haystack.includes("pc")
+  ) {
     return "windows";
   }
-  if (haystack.includes("linux") || haystack.includes("ubuntu") || haystack.includes("fedora")) {
+  if (
+    haystack.includes("linux") ||
+    haystack.includes("ubuntu") ||
+    haystack.includes("fedora")
+  ) {
     return "linux";
   }
   if (deviceType === "mobile") return "android";
@@ -194,7 +263,9 @@ export function shortFingerprint(fingerprint: string): string {
   return `${clean.slice(0, 4)}·${clean.slice(-4)}`;
 }
 
-export function toDynamicIslandState(snapshot: TransferSnapshot): DynamicIslandTransferState {
+export function toDynamicIslandState(
+  snapshot: TransferSnapshot,
+): DynamicIslandTransferState {
   const progress =
     snapshot.status === "completed"
       ? 1
@@ -213,7 +284,7 @@ export function toDynamicIslandState(snapshot: TransferSnapshot): DynamicIslandT
     peerPlatform: inferDevicePlatform(
       snapshot.peerDeviceModel,
       snapshot.peerDeviceType,
-      snapshot.peerAlias
+      snapshot.peerAlias,
     ),
     status: snapshot.status,
     progress,
@@ -227,7 +298,7 @@ export function toDynamicIslandState(snapshot: TransferSnapshot): DynamicIslandT
         : snapshot.status === "cancelled"
           ? "Cancelled"
           : snapshot.status === "failed" || snapshot.status === "rejected"
-            ? snapshot.error ?? "Failed"
+            ? (snapshot.error ?? "Failed")
             : formatEta(snapshot.etaSeconds),
     bytesLabel: `${formatBytes(snapshot.transferredBytes)} / ${formatBytes(snapshot.totalBytes)}`,
     isActive,

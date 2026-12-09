@@ -41,7 +41,11 @@ export function buildMonthGrid(
 
   const cells: CalendarDayCell[] = [];
   for (let i = 0; i < 42; i++) {
-    const cur = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate() + i);
+    const cur = new Date(
+      startDate.getFullYear(),
+      startDate.getMonth(),
+      startDate.getDate() + i,
+    );
     const key = toDateKey(cur);
     cells.push({
       dateKey: key,
@@ -63,7 +67,10 @@ export function eventDateKey(ev: AgendaEventLike): string | null {
   return toDateKey(parsed);
 }
 
-export function filterEventsForDate<T extends AgendaEventLike>(events: T[], dateKey: string): T[] {
+export function filterEventsForDate<T extends AgendaEventLike>(
+  events: T[],
+  dateKey: string,
+): T[] {
   return events
     .filter((ev) => eventDateKey(ev) === dateKey)
     .sort((a, b) => String(a.start ?? "").localeCompare(String(b.start ?? "")));
@@ -75,7 +82,9 @@ export function formatCountdown(remainingSeconds: number): string {
   const mins = Math.floor((clamped % 3600) / 60);
   const secs = clamped % 60;
   const pad = (n: number) => String(n).padStart(2, "0");
-  return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+  return hrs > 0
+    ? `${hrs}:${pad(mins)}:${pad(secs)}`
+    : `${pad(mins)}:${pad(secs)}`;
 }
 
 export type WallpaperTone = "dark" | "mid" | "light";
@@ -84,7 +93,9 @@ export function classifyWallpaperContrast(luminance: number): {
   tone: WallpaperTone;
   scrimAlpha: number;
 } {
-  const clamped = Number.isFinite(luminance) ? Math.max(0, Math.min(1, luminance)) : 0.2;
+  const clamped = Number.isFinite(luminance)
+    ? Math.max(0, Math.min(1, luminance))
+    : 0.2;
   if (clamped > 0.62) {
     return { tone: "light", scrimAlpha: 0.72 };
   }

@@ -13,7 +13,10 @@ const DAY = 24 * 60 * MINUTE;
 
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
-function formatter(key: string, make: () => Intl.DateTimeFormat): Intl.DateTimeFormat {
+function formatter(
+  key: string,
+  make: () => Intl.DateTimeFormat,
+): Intl.DateTimeFormat {
   let f = formatters.get(key);
   if (!f) {
     f = make();
@@ -33,26 +36,53 @@ export function isValidZone(zone: string): boolean {
 
 // Wall-clock time in a zone, expressed as if it were UTC, so two zones can be subtracted.
 function wallClock(date: Date, zone?: string): number {
-  if (!zone) return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), date.getHours(), date.getMinutes());
-  const parts = formatter(`wall|${zone}`, () =>
-    new Intl.DateTimeFormat("en-US", {
-      timeZone: zone,
-      hourCycle: "h23",
-      year: "numeric",
-      month: "numeric",
-      day: "numeric",
-      hour: "numeric",
-      minute: "numeric",
-    }),
+  if (!zone)
+    return Date.UTC(
+      date.getFullYear(),
+      date.getMonth(),
+      date.getDate(),
+      date.getHours(),
+      date.getMinutes(),
+    );
+  const parts = formatter(
+    `wall|${zone}`,
+    () =>
+      new Intl.DateTimeFormat("en-US", {
+        timeZone: zone,
+        hourCycle: "h23",
+        year: "numeric",
+        month: "numeric",
+        day: "numeric",
+        hour: "numeric",
+        minute: "numeric",
+      }),
   ).formatToParts(date);
-  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
-  return Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"));
+  const get = (type: string) =>
+    Number(parts.find((p) => p.type === type)?.value);
+  return Date.UTC(
+    get("year"),
+    get("month") - 1,
+    get("day"),
+    get("hour"),
+    get("minute"),
+  );
 }
 
-export function formatZoneTime(date: Date, zone: string, hour12: boolean): string {
+export function formatZoneTime(
+  date: Date,
+  zone: string,
+  hour12: boolean,
+): string {
   try {
-    return formatter(`time|${zone}|${hour12}`, () =>
-      new Intl.DateTimeFormat([], { timeZone: zone, hour: "2-digit", minute: "2-digit", hour12 }),
+    return formatter(
+      `time|${zone}|${hour12}`,
+      () =>
+        new Intl.DateTimeFormat([], {
+          timeZone: zone,
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12,
+        }),
     ).format(date);
   } catch {
     return "";
@@ -62,7 +92,10 @@ export function formatZoneTime(date: Date, zone: string, hour12: boolean): strin
 // -1, 0 or 1: whether the zone is on yesterday, today or tomorrow compared with here.
 export function zoneDayShift(date: Date, zone: string): number {
   try {
-    return Math.floor(wallClock(date, zone) / DAY) - Math.floor(wallClock(date) / DAY);
+    return (
+      Math.floor(wallClock(date, zone) / DAY) -
+      Math.floor(wallClock(date) / DAY)
+    );
   } catch {
     return 0;
   }
@@ -111,7 +144,9 @@ function allZones(): string[] {
   if (!zoneList) {
     let zones: string[] = [];
     try {
-      zones = (Intl as unknown as { supportedValuesOf: (key: string) => string[] }).supportedValuesOf("timeZone");
+      zones = (
+        Intl as unknown as { supportedValuesOf: (key: string) => string[] }
+      ).supportedValuesOf("timeZone");
     } catch {
       zones = [];
     }
@@ -126,12 +161,21 @@ export function searchZones(query: string, limit = 6): ZoneOption[] {
   if (!q) return [];
   return allZones()
     .filter((zone) => zone.toLowerCase().replace(/_/g, " ").includes(q))
-    .sort((a, b) => Number(!zoneCityName(a).toLowerCase().startsWith(q)) - Number(!zoneCityName(b).toLowerCase().startsWith(q)))
+    .sort(
+      (a, b) =>
+        Number(!zoneCityName(a).toLowerCase().startsWith(q)) -
+        Number(!zoneCityName(b).toLowerCase().startsWith(q)),
+    )
     .slice(0, limit)
-    .map((zone) => ({ label: zoneCityName(zone), zone, detail: zone.includes("/") ? zone.split("/")[0] : "" }));
+    .map((zone) => ({
+      label: zoneCityName(zone),
+      zone,
+      detail: zone.includes("/") ? zone.split("/")[0] : "",
+    }));
 }
 
-const NOTCH_FONT = '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+const NOTCH_FONT =
+  '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
 // Keep in step with .time-flip-container, .time-secondary and .time-secondary-label in App.css.
 const CLOCK_MIN_WIDTH = 60;
 const SECONDARY_CHROME = 18;
@@ -141,7 +185,8 @@ const LABEL_MAX_WIDTH = 64;
 let measureCtx: CanvasRenderingContext2D | null | undefined;
 
 function textWidth(text: string, font: string, letterSpacing: number): number {
-  if (measureCtx === undefined) measureCtx = document.createElement("canvas").getContext("2d");
+  if (measureCtx === undefined)
+    measureCtx = document.createElement("canvas").getContext("2d");
   if (!measureCtx) return text.length * 7;
   measureCtx.font = font;
   return measureCtx.measureText(text).width + text.length * letterSpacing;
@@ -156,17 +201,33 @@ const DATE_CHROME = 18;
 
 /** Extra notch width the date beside the time takes. */
 export function measureNotchDate(text: string): number {
-  return Math.ceil(DATE_CHROME + textWidth(text, `500 12px ${NOTCH_FONT}`, 0.2));
+  return Math.ceil(
+    DATE_CHROME + textWidth(text, `500 12px ${NOTCH_FONT}`, 0.2),
+  );
 }
 
 // The notch width is animated explicitly, so it has to know how much room the second clock takes.
-export function measureDualClock(time: string, label: string, otherTime: string, shift: number) {
+export function measureDualClock(
+  time: string,
+  label: string,
+  otherTime: string,
+  shift: number,
+) {
   const main = Math.ceil(textWidth(time, `500 13px ${NOTCH_FONT}`, 0.3));
   let secondary =
     SECONDARY_CHROME +
-    Math.min(textWidth(label.toUpperCase(), `600 9px ${NOTCH_FONT}`, 0.4), LABEL_MAX_WIDTH) +
+    Math.min(
+      textWidth(label.toUpperCase(), `600 9px ${NOTCH_FONT}`, 0.4),
+      LABEL_MAX_WIDTH,
+    ) +
     SECONDARY_GAP +
     textWidth(otherTime, `500 13px ${NOTCH_FONT}`, 0.3);
-  if (shift) secondary += SECONDARY_GAP + textWidth(dayShiftLabel(shift), `600 9px ${NOTCH_FONT}`, 0);
-  return { main, extra: Math.max(0, Math.ceil(main + secondary - CLOCK_MIN_WIDTH)) };
+  if (shift)
+    secondary +=
+      SECONDARY_GAP +
+      textWidth(dayShiftLabel(shift), `600 9px ${NOTCH_FONT}`, 0);
+  return {
+    main,
+    extra: Math.max(0, Math.ceil(main + secondary - CLOCK_MIN_WIDTH)),
+  };
 }

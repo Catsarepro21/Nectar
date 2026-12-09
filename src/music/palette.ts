@@ -21,7 +21,7 @@ export type RGB = [number, number, number];
 function luminance([r, g, b]: RGB): number {
   const f = (c: number) => {
     const s = c / 255;
-    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
   };
   return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
 }
@@ -42,7 +42,11 @@ function yuvDist(a: RGB, b: RGB): number {
 }
 
 function mix(a: RGB, b: RGB, t: number): RGB {
-  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  return [
+    a[0] + (b[0] - a[0]) * t,
+    a[1] + (b[1] - a[1]) * t,
+    a[2] + (b[2] - a[2]) * t,
+  ];
 }
 
 const css = (c: RGB) => `rgb(${c.map(Math.round).join(" ")})`;
@@ -79,7 +83,10 @@ async function extract(src: string): Promise<Bucket[]> {
   ctx.drawImage(img, 0, 0, SIZE, SIZE);
   const d = ctx.getImageData(0, 0, SIZE, SIZE).data;
 
-  const tallies = new Map<number, { n: number; r: number; g: number; b: number }>();
+  const tallies = new Map<
+    number,
+    { n: number; r: number; g: number; b: number }
+  >();
   for (let i = 0; i < d.length; i += 4) {
     if (d[i + 3] < 128) continue;
     const key = ((d[i] >> 4) << 8) | ((d[i + 1] >> 4) << 4) | (d[i + 2] >> 4);
@@ -111,13 +118,21 @@ const BG_STRENGTH = 0.75;
 // until white or black text passes 4.5:1; first accent candidate that needs
 // the fewest nudges to pass wins (ties → the more colorful). Used by both the
 // extraction path and hand-authored colorways.
-function finish(bgSource: RGB, accentCandidates: (RGB | undefined)[]): ArtTheme {
+function finish(
+  bgSource: RGB,
+  accentCandidates: (RGB | undefined)[],
+): ArtTheme {
   // Card: nudged until one of white/black text passes 4.5:1 (an unreadable
   // mid-tone card slides toward whichever extreme text survives on).
   let bg = mix(NEUTRAL, bgSource, BG_STRENGTH);
-  const towardWhite = contrast(luminance(bg), WHITE_L) >= contrast(luminance(bg), BLACK_L);
+  const towardWhite =
+    contrast(luminance(bg), WHITE_L) >= contrast(luminance(bg), BLACK_L);
   const textColor = towardWhite ? WHITE : BLACK;
-  for (let i = 0; i < 40 && contrast(luminance(bg), towardWhite ? WHITE_L : BLACK_L) < 4.5; i++) {
+  for (
+    let i = 0;
+    i < 40 && contrast(luminance(bg), towardWhite ? WHITE_L : BLACK_L) < 4.5;
+    i++
+  ) {
     bg = mix(bg, towardWhite ? BLACK : WHITE, 0.05);
   }
   const bgL = luminance(bg);
@@ -135,7 +150,9 @@ function finish(bgSource: RGB, accentCandidates: (RGB | undefined)[]): ArtTheme 
     .filter((c) => c !== undefined)
     .map((c) => ({ base: c, ...nudge(c) }))
     .filter((s) => s.v !== undefined && s.v !== null)
-    .sort((a, b) => (a.i ?? 12) - (b.i ?? 12) || chroma(b.base) - chroma(a.base));
+    .sort(
+      (a, b) => (a.i ?? 12) - (b.i ?? 12) || chroma(b.base) - chroma(a.base),
+    );
   let accent = candidates[0]?.v;
   if (!accent) accent = textColor;
 

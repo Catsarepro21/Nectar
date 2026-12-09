@@ -1,14 +1,34 @@
-import { useState } from "react";
-import type { KeyboardEvent } from "react";
 import { X } from "lucide-react";
+import type { KeyboardEvent } from "react";
+import { useState } from "react";
 import { useT } from "../i18n";
 
 const NAMED: Record<string, string> = {
-  Space: "Space", Enter: "Enter", Tab: "Tab", Backspace: "Backspace", Delete: "Delete", Insert: "Insert",
-  Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown",
-  ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right",
-  Backquote: "`", Minus: "-", Equal: "=", Comma: ",", Period: ".", Slash: "/",
-  Semicolon: ";", Quote: "'", BracketLeft: "[", BracketRight: "]", Backslash: "\\",
+  Space: "Space",
+  Enter: "Enter",
+  Tab: "Tab",
+  Backspace: "Backspace",
+  Delete: "Delete",
+  Insert: "Insert",
+  Home: "Home",
+  End: "End",
+  PageUp: "PageUp",
+  PageDown: "PageDown",
+  ArrowUp: "Up",
+  ArrowDown: "Down",
+  ArrowLeft: "Left",
+  ArrowRight: "Right",
+  Backquote: "`",
+  Minus: "-",
+  Equal: "=",
+  Comma: ",",
+  Period: ".",
+  Slash: "/",
+  Semicolon: ";",
+  Quote: "'",
+  BracketLeft: "[",
+  BracketRight: "]",
+  Backslash: "\\",
 };
 
 function keyName(code: string): string | null {
@@ -18,13 +38,33 @@ function keyName(code: string): string | null {
   return NAMED[code] ?? null;
 }
 
-const MODIFIER_CODES = ["ControlLeft", "ControlRight", "AltLeft", "AltRight", "ShiftLeft", "ShiftRight", "MetaLeft", "MetaRight"];
+const MODIFIER_CODES = [
+  "ControlLeft",
+  "ControlRight",
+  "AltLeft",
+  "AltRight",
+  "ShiftLeft",
+  "ShiftRight",
+  "MetaLeft",
+  "MetaRight",
+];
 
 function modifiersOf(e: KeyboardEvent): string[] {
-  return [e.metaKey && "Win", e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift"].filter(Boolean) as string[];
+  return [
+    e.metaKey && "Win",
+    e.ctrlKey && "Ctrl",
+    e.altKey && "Alt",
+    e.shiftKey && "Shift",
+  ].filter(Boolean) as string[];
 }
 
-export function ShortcutRecorder({ value, onCommit }: { value: string; onCommit: (shortcut: string) => void }) {
+export function ShortcutRecorder({
+  value,
+  onCommit,
+}: {
+  value: string;
+  onCommit: (shortcut: string) => void;
+}) {
   const t = useT();
   const [recording, setRecording] = useState(false);
   const [held, setHeld] = useState<string[]>([]);
@@ -64,10 +104,19 @@ export function ShortcutRecorder({ value, onCommit }: { value: string; onCommit:
         onKeyUp={(e) => recording && setHeld(modifiersOf(e))}
         onBlur={stop}
       >
-        {recording ? (held.length ? `${held.join("+")}+…` : t("shortcut.recording")) : value || t("shortcut.none")}
+        {recording
+          ? held.length
+            ? `${held.join("+")}+…`
+            : t("shortcut.recording")
+          : value || t("shortcut.none")}
       </button>
       {value && !recording && (
-        <button type="button" className="shortcut-clear" onClick={() => onCommit("")} aria-label={t("shortcut.clear")}>
+        <button
+          type="button"
+          className="shortcut-clear"
+          onClick={() => onCommit("")}
+          aria-label={t("shortcut.clear")}
+        >
           <X size={12} />
         </button>
       )}

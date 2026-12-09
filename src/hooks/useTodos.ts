@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { useEffect, useState } from "react";
 
 export interface Todo {
   id: string;
@@ -17,7 +17,9 @@ export function useTodos(): Todo[] {
     invoke<Todo[]>("todo_list")
       .then((l) => alive && setTodos(l))
       .catch(() => {});
-    const unlisten = listen<Todo[]>("todos-updated", (e) => setTodos(e.payload));
+    const unlisten = listen<Todo[]>("todos-updated", (e) =>
+      setTodos(e.payload),
+    );
     return () => {
       alive = false;
       unlisten.then((fn) => fn());

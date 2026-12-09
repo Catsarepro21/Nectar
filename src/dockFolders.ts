@@ -17,7 +17,12 @@ export function parseDockFolders(raw: string | null | undefined): DockFolder[] {
     const seen = new Set<string>();
     const out: DockFolder[] = [];
     for (const item of parsed) {
-      if (!item || typeof item.id !== "string" || typeof item.name !== "string" || !Array.isArray(item.appPaths)) {
+      if (
+        !item ||
+        typeof item.id !== "string" ||
+        typeof item.name !== "string" ||
+        !Array.isArray(item.appPaths)
+      ) {
         continue;
       }
       const id = item.id.trim();
@@ -25,7 +30,12 @@ export function parseDockFolders(raw: string | null | undefined): DockFolder[] {
       if (!id || !name || seen.has(id)) continue;
       seen.add(id);
       const appPaths = Array.from(
-        new Set<string>((item.appPaths as unknown[]).filter((p: unknown): p is string => typeof p === "string" && p.trim().length > 0))
+        new Set<string>(
+          (item.appPaths as unknown[]).filter(
+            (p: unknown): p is string =>
+              typeof p === "string" && p.trim().length > 0,
+          ),
+        ),
       );
       out.push({ id, name, appPaths });
     }
@@ -50,14 +60,17 @@ export function createFolderFromApps(
   folders: DockFolder[],
   targetPath: string,
   draggedPath: string,
-  baseName = "Folder"
+  baseName = "Folder",
 ): { folders: DockFolder[]; created: DockFolder } | null {
   const t = targetPath.trim();
   const d = draggedPath.trim();
   if (!t || !d || t === d || t === "start" || d === "start") return null;
 
   const cleaned = folders
-    .map((f) => ({ ...f, appPaths: f.appPaths.filter((p) => p !== t && p !== d) }))
+    .map((f) => ({
+      ...f,
+      appPaths: f.appPaths.filter((p) => p !== t && p !== d),
+    }))
     .filter((f) => f.appPaths.length > 0);
 
   const nextIndex = cleaned.length + 1;
@@ -70,7 +83,11 @@ export function createFolderFromApps(
   return { folders: [...cleaned, created], created };
 }
 
-export function renameDockFolder(folders: DockFolder[], folderId: string, newName: string): DockFolder[] {
+export function renameDockFolder(
+  folders: DockFolder[],
+  folderId: string,
+  newName: string,
+): DockFolder[] {
   const trimmed = newName.trim();
   if (!trimmed) return folders;
   return folders.map((f) => (f.id === folderId ? { ...f, name: trimmed } : f));

@@ -38,7 +38,8 @@ export function PerformanceChart({
       const denom = Math.max(1, series.length - 1);
       return series.map((v, i) => {
         const x = padX + (i / denom) * (width - padX * 2);
-        const y = height - padY - (Math.max(0, v) / maxVal) * (height - padY * 2);
+        const y =
+          height - padY - (Math.max(0, v) / maxVal) * (height - padY * 2);
         return [Number(x.toFixed(1)), Number(y.toFixed(1))] as const;
       });
     };
@@ -61,7 +62,13 @@ export function PerformanceChart({
         ? secPts.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x},${y}`).join(" ")
         : "";
 
-    return { linePath: line, areaPath: area, secondaryPath: secLine, current: cur, peak: pk };
+    return {
+      linePath: line,
+      areaPath: area,
+      secondaryPath: secLine,
+      current: cur,
+      peak: pk,
+    };
   }, [values, secondaryValues, minCeiling]);
 
   return (
@@ -117,8 +124,12 @@ export function PerformanceChart({
         )}
       </svg>
       <div className="perf-chart-foot">
-        <span>Peak: {peak.toFixed(decimals)} {unit}</span>
-        {secondaryLabel && <span className="perf-chart-legend">{secondaryLabel}</span>}
+        <span>
+          Peak: {peak.toFixed(decimals)} {unit}
+        </span>
+        {secondaryLabel && (
+          <span className="perf-chart-legend">{secondaryLabel}</span>
+        )}
         <span>{values.length} samples</span>
       </div>
     </div>

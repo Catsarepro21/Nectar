@@ -23,12 +23,16 @@ body {
   flex-direction: column;
   background: rgba(12, 12, 14, 0.94);
   color: #ffffff;
-  font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+  font-family:
+    "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial,
+    sans-serif;
   font-size: 13px;
   user-select: none;
   border-radius: 10px;
   overflow: hidden;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.55), 0 0 0 0.5px rgba(255, 255, 255, 0.09);
+  box-shadow:
+    0 8px 32px rgba(0, 0, 0, 0.55),
+    0 0 0 0.5px rgba(255, 255, 255, 0.09);
 }
 
 .bg-blobs {
@@ -91,7 +95,9 @@ body {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background 0.12s ease, color 0.12s ease;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
 }
 
 .chrome-btn:hover {
@@ -152,7 +158,11 @@ body {
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(0, 122, 255, 0.28) 0%, rgba(0, 122, 255, 0) 70%);
+  background: radial-gradient(
+    circle,
+    rgba(0, 122, 255, 0.28) 0%,
+    rgba(0, 122, 255, 0) 70%
+  );
   margin-bottom: 4px;
 }
 
@@ -165,8 +175,13 @@ body {
 }
 
 @keyframes logo-float {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-5px); }
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
 }
 
 h1 {
@@ -174,7 +189,11 @@ h1 {
   font-weight: 650;
   letter-spacing: -0.2px;
   margin: 14px 0 4px;
-  background: linear-gradient(180deg, #ffffff 0%, rgba(255, 255, 255, 0.82) 100%);
+  background: linear-gradient(
+    180deg,
+    #ffffff 0%,
+    rgba(255, 255, 255, 0.82) 100%
+  );
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -222,7 +241,10 @@ p {
   font-weight: 600;
   cursor: pointer;
   font-family: inherit;
-  transition: background 0.12s ease, box-shadow 0.12s ease, opacity 0.12s ease;
+  transition:
+    background 0.12s ease,
+    box-shadow 0.12s ease,
+    opacity 0.12s ease;
 }
 
 .btn:disabled {
@@ -314,7 +336,9 @@ p {
   background: rgba(255, 255, 255, 0.04);
   cursor: pointer;
   text-align: left;
-  transition: border-color 0.12s ease, background 0.12s ease;
+  transition:
+    border-color 0.12s ease,
+    background 0.12s ease;
 }
 
 .radio-option.selected {
@@ -412,8 +436,12 @@ p {
 }
 
 @keyframes shimmer {
-  from { background-position: 200% 0; }
-  to { background-position: -200% 0; }
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
 }
 
 .progress-message {
@@ -456,7 +484,10 @@ p {
   font-weight: 550;
   cursor: pointer;
   font-family: inherit;
-  transition: background 0.12s ease, border-color 0.12s ease, transform 0.08s ease;
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease,
+    transform 0.08s ease;
 }
 
 .chip:hover {
@@ -523,13 +554,33 @@ p {
 }
 
 @media (max-height: 520px) {
-  .title-bar { height: 30px; }
-  .content { padding: 0 28px 18px; }
-  h1 { margin: 8px 0 2px; font-size: 17px; }
-  h2 { margin: 0 0 12px; }
-  .path-row { margin-bottom: 12px; }
-  .radio-group { gap: 6px; margin-bottom: 10px; }
-  .radio-option { padding: 8px 12px; }
-  .actions { padding-top: 10px; }
-  .welcome-screen { padding-top: 0; }
+  .title-bar {
+    height: 30px;
+  }
+  .content {
+    padding: 0 28px 18px;
+  }
+  h1 {
+    margin: 8px 0 2px;
+    font-size: 17px;
+  }
+  h2 {
+    margin: 0 0 12px;
+  }
+  .path-row {
+    margin-bottom: 12px;
+  }
+  .radio-group {
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .radio-option {
+    padding: 8px 12px;
+  }
+  .actions {
+    padding-top: 10px;
+  }
+  .welcome-screen {
+    padding-top: 0;
+  }
 }

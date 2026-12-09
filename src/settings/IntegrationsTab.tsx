@@ -1,23 +1,24 @@
-import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
-  MessageSquare,
-  Sparkles,
-  Search,
+  Bell,
+  Cpu,
+  ExternalLink,
+  Fan,
   Gamepad2,
   KeyRound,
   Link2,
-  ShieldCheck,
-  RefreshCw,
-  ExternalLink,
-  Trash2,
-  Bell,
-  Fan,
-  Cpu,
   Mail,
+  MessageSquare,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useT } from "../i18n";
 import {
   buildSignalRgbEffectUrl,
   buildSignalRgbViewUrl,
@@ -27,7 +28,6 @@ import {
 } from "../integrations/signalrgbUrls";
 import { SettingRow } from "./SettingRow";
 import { SettingSection } from "./SettingSection";
-import { useT } from "../i18n";
 
 interface SignalRgbStatus {
   state: "connected" | "pro_required" | "offline";
@@ -47,62 +47,87 @@ export function IntegrationsTab() {
   const t = useT();
 
   // All third-party integrations are strictly disabled by default.
-  const [bbEnabled, setBbEnabled] = useState(() => localStorage.getItem("nectar-int-bluebubbles-enabled") === "true");
-  const [bbUrl, setBbUrl] = useState(() => localStorage.getItem("nectar-int-bluebubbles-url") || "");
+  const [bbEnabled, setBbEnabled] = useState(
+    () => localStorage.getItem("nectar-int-bluebubbles-enabled") === "true",
+  );
+  const [bbUrl, setBbUrl] = useState(
+    () => localStorage.getItem("nectar-int-bluebubbles-url") || "",
+  );
   const [bbSecretInput, setBbSecretInput] = useState("");
   const [bbHasSecret, setBbHasSecret] = useState(false);
   const [bbStatus, setBbStatus] = useState<string | null>(null);
   const [bbTesting, setBbTesting] = useState(false);
 
-  const [srgbEnabled, setSrgbEnabled] = useState(() => localStorage.getItem("nectar-int-signalrgb-enabled") === "true");
-  const [srgbUrl, setSrgbUrl] = useState(() => localStorage.getItem("nectar-int-signalrgb-url") || "http://127.0.0.1:16038");
+  const [srgbEnabled, setSrgbEnabled] = useState(
+    () => localStorage.getItem("nectar-int-signalrgb-enabled") === "true",
+  );
+  const [srgbUrl, setSrgbUrl] = useState(
+    () =>
+      localStorage.getItem("nectar-int-signalrgb-url") ||
+      "http://127.0.0.1:16038",
+  );
   const [srgbStatus, setSrgbStatus] = useState<SignalRgbStatus | null>(null);
   const [srgbChecking, setSrgbChecking] = useState(false);
   const [srgbQuickEffect, setSrgbQuickEffect] = useState("");
   const [srgbFavorites, setSrgbFavorites] = useState<string[]>(() =>
-    parseSignalRgbFavorites(localStorage.getItem(SIGNALRGB_FAVORITES_KEY))
+    parseSignalRgbFavorites(localStorage.getItem(SIGNALRGB_FAVORITES_KEY)),
   );
   const [winNotifEnabled, setWinNotifEnabled] = useState(
-    () => localStorage.getItem("nectar-int-win-notif-enabled") === "true"
+    () => localStorage.getItem("nectar-int-win-notif-enabled") === "true",
   );
-  const [winNotifAccess, setWinNotifAccess] = useState<{ status: string; message?: string | null }>({
+  const [winNotifAccess, setWinNotifAccess] = useState<{
+    status: string;
+    message?: string | null;
+  }>({
     status: "unspecified",
   });
   const [fcEnabled, setFcEnabled] = useState(
-    () => localStorage.getItem("nectar-int-fancontrol-enabled") === "true"
+    () => localStorage.getItem("nectar-int-fancontrol-enabled") === "true",
   );
   const [fcExe, setFcExe] = useState(
-    () => localStorage.getItem("nectar-fc-exe-path") || ""
+    () => localStorage.getItem("nectar-fc-exe-path") || "",
   );
   const [fcStatus, setFcStatus] = useState<string | null>(null);
   const [hwEnabled, setHwEnabled] = useState(
-    () => localStorage.getItem("nectar-int-hardware-enabled") === "true"
+    () => localStorage.getItem("nectar-int-hardware-enabled") === "true",
   );
   const [gmailEnabled, setGmailEnabled] = useState(
-    () => localStorage.getItem("nectar-int-gmail-enabled") === "true"
+    () => localStorage.getItem("nectar-int-gmail-enabled") === "true",
   );
   const [gmailInterval, setGmailInterval] = useState(
-    () => localStorage.getItem("nectar-int-gmail-interval") || "60"
+    () => localStorage.getItem("nectar-int-gmail-interval") || "60",
   );
   const [gmailClientId, setGmailClientId] = useState("");
   const [gmailClientSecret, setGmailClientSecret] = useState("");
-  const [gmailStatus, setGmailStatus] = useState<{ connected: boolean; email?: string | null; message?: string | null }>({
+  const [gmailStatus, setGmailStatus] = useState<{
+    connected: boolean;
+    email?: string | null;
+    message?: string | null;
+  }>({
     connected: false,
   });
   const [gmailConnecting, setGmailConnecting] = useState(false);
 
   useEffect(() => {
-    invoke<{ status: string; message?: string | null }>("get_notification_access_status")
+    invoke<{ status: string; message?: string | null }>(
+      "get_notification_access_status",
+    )
       .then((st) => setWinNotifAccess(st))
       .catch(() => {});
-    invoke<{ connected: boolean; email?: string | null; message?: string | null }>("gmail_status")
+    invoke<{
+      connected: boolean;
+      email?: string | null;
+      message?: string | null;
+    }>("gmail_status")
       .then((st) => setGmailStatus(st))
       .catch(() => {});
   }, []);
 
   const requestWinNotifPermission = async () => {
     try {
-      const st = await invoke<{ status: string; message?: string | null }>("request_notification_access");
+      const st = await invoke<{ status: string; message?: string | null }>(
+        "request_notification_access",
+      );
       setWinNotifAccess(st);
     } catch (e) {
       setWinNotifAccess({ status: "denied", message: String(e) });
@@ -111,15 +136,25 @@ export function IntegrationsTab() {
 
   const checkFanControlProfiles = async () => {
     try {
-      const list = await invoke<string[]>("list_fancontrol_profiles", { exePath: fcExe });
-      setFcStatus(list.length > 0 ? `${list.length} profiles: ${list.slice(0, 3).join(", ")}` : t("integrations.fancontrol.noProfiles"));
+      const list = await invoke<string[]>("list_fancontrol_profiles", {
+        exePath: fcExe,
+      });
+      setFcStatus(
+        list.length > 0
+          ? `${list.length} profiles: ${list.slice(0, 3).join(", ")}`
+          : t("integrations.fancontrol.noProfiles"),
+      );
     } catch (e) {
       setFcStatus(String(e));
     }
   };
 
-  const [searchEnabled, setSearchEnabled] = useState(() => localStorage.getItem("nectar-int-search-enabled") === "true");
-  const [adaptiveGaming, setAdaptiveGaming] = useState(() => localStorage.getItem("nectar-adaptive-gaming-enabled") !== "false");
+  const [searchEnabled, setSearchEnabled] = useState(
+    () => localStorage.getItem("nectar-int-search-enabled") === "true",
+  );
+  const [adaptiveGaming, setAdaptiveGaming] = useState(
+    () => localStorage.getItem("nectar-adaptive-gaming-enabled") !== "false",
+  );
 
   useEffect(() => {
     invoke<boolean>("integration_has_secret", {
@@ -164,10 +199,17 @@ export function IntegrationsTab() {
     setBbTesting(true);
     setBbStatus(null);
     try {
-      const res = await invoke<{ ok: boolean; message: string }>("bluebubbles_ping", {
-        serverUrl: bbUrl,
-      });
-      setBbStatus(res.ok ? `${t("integrations.connected")}: ${res.message}` : `${t("integrations.error")}: ${res.message}`);
+      const res = await invoke<{ ok: boolean; message: string }>(
+        "bluebubbles_ping",
+        {
+          serverUrl: bbUrl,
+        },
+      );
+      setBbStatus(
+        res.ok
+          ? `${t("integrations.connected")}: ${res.message}`
+          : `${t("integrations.error")}: ${res.message}`,
+      );
     } catch (e) {
       setBbStatus(String(e));
     } finally {
@@ -178,7 +220,9 @@ export function IntegrationsTab() {
   const checkSignalRgb = async () => {
     setSrgbChecking(true);
     try {
-      const st = await invoke<SignalRgbStatus>("signalrgb_status", { baseUrl: srgbUrl });
+      const st = await invoke<SignalRgbStatus>("signalrgb_status", {
+        baseUrl: srgbUrl,
+      });
       setSrgbStatus(st);
     } catch (e) {
       setSrgbStatus({ state: "offline", message: String(e) });
@@ -201,7 +245,11 @@ export function IntegrationsTab() {
   const connectGmail = async () => {
     setGmailConnecting(true);
     try {
-      const st = await invoke<{ connected: boolean; email?: string | null; message?: string | null }>("gmail_connect", {
+      const st = await invoke<{
+        connected: boolean;
+        email?: string | null;
+        message?: string | null;
+      }>("gmail_connect", {
         clientId: gmailClientId.trim(),
         clientSecret: gmailClientSecret.trim() || null,
       });
@@ -219,10 +267,17 @@ export function IntegrationsTab() {
   const disconnectGmail = async () => {
     try {
       await invoke("gmail_disconnect");
-      setGmailStatus({ connected: false, email: null, message: "Disconnected" });
+      setGmailStatus({
+        connected: false,
+        email: null,
+        message: "Disconnected",
+      });
       void emit("gmail-connection-changed").catch(() => {});
     } catch {
-      setGmailStatus((prev) => ({ ...prev, message: "Disconnect failed. Please try again." }));
+      setGmailStatus((prev) => ({
+        ...prev,
+        message: "Disconnect failed. Please try again.",
+      }));
     }
   };
 
@@ -243,7 +298,11 @@ export function IntegrationsTab() {
 
   return (
     <>
-      <SettingSection id="int-bluebubbles" title={t("integrations.bluebubbles.title")} defaultOpen>
+      <SettingSection
+        id="int-bluebubbles"
+        title={t("integrations.bluebubbles.title")}
+        defaultOpen
+      >
         <SettingRow
           icon={MessageSquare}
           label={t("integrations.bluebubbles.enable")}
@@ -275,7 +334,12 @@ export function IntegrationsTab() {
                 className="dock-folder-input int-url-input"
                 value={bbUrl}
                 onChange={(e) => setBbUrl(e.target.value)}
-                onBlur={(e) => saveIntSetting("nectar-int-bluebubbles-url", e.target.value.trim())}
+                onBlur={(e) =>
+                  saveIntSetting(
+                    "nectar-int-bluebubbles-url",
+                    e.target.value.trim(),
+                  )
+                }
                 placeholder="https://your-server:1234"
               />
             </SettingRow>
@@ -283,7 +347,11 @@ export function IntegrationsTab() {
             <SettingRow
               icon={KeyRound}
               label={t("integrations.bluebubbles.password")}
-              desc={bbHasSecret ? t("integrations.keyringStored") : t("integrations.keyringHint")}
+              desc={
+                bbHasSecret
+                  ? t("integrations.keyringStored")
+                  : t("integrations.keyringHint")
+              }
             >
               <div className="int-inline-controls">
                 <input
@@ -291,10 +359,18 @@ export function IntegrationsTab() {
                   className="dock-folder-input"
                   value={bbSecretInput}
                   onChange={(e) => setBbSecretInput(e.target.value)}
-                  placeholder={bbHasSecret ? "••••••••" : t("integrations.passwordPlaceholder")}
+                  placeholder={
+                    bbHasSecret
+                      ? "••••••••"
+                      : t("integrations.passwordPlaceholder")
+                  }
                   autoComplete="off"
                 />
-                <button type="button" className="agent-sound-btn" onClick={() => void saveBbPassword()}>
+                <button
+                  type="button"
+                  className="agent-sound-btn"
+                  onClick={() => void saveBbPassword()}
+                >
                   {t("integrations.save")}
                 </button>
                 {bbHasSecret && (
@@ -330,7 +406,10 @@ export function IntegrationsTab() {
         )}
       </SettingSection>
 
-      <SettingSection id="int-signalrgb" title={t("integrations.signalrgb.title")}>
+      <SettingSection
+        id="int-signalrgb"
+        title={t("integrations.signalrgb.title")}
+      >
         <SettingRow
           icon={Sparkles}
           label={t("integrations.signalrgb.enable")}
@@ -362,7 +441,12 @@ export function IntegrationsTab() {
                 className="dock-folder-input int-url-input"
                 value={srgbUrl}
                 onChange={(e) => setSrgbUrl(e.target.value)}
-                onBlur={(e) => saveIntSetting("nectar-int-signalrgb-url", e.target.value.trim())}
+                onBlur={(e) =>
+                  saveIntSetting(
+                    "nectar-int-signalrgb-url",
+                    e.target.value.trim(),
+                  )
+                }
                 placeholder="http://127.0.0.1:16038"
               />
             </SettingRow>
@@ -410,13 +494,23 @@ export function IntegrationsTab() {
                   className="dock-folder-input"
                   value={srgbQuickEffect}
                   onChange={(e) => setSrgbQuickEffect(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter") applySignalRgbUrlEffect(); }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") applySignalRgbUrlEffect();
+                  }}
                   placeholder="Neon Shift"
                 />
-                <button type="button" className="agent-sound-btn" onClick={applySignalRgbUrlEffect}>
+                <button
+                  type="button"
+                  className="agent-sound-btn"
+                  onClick={applySignalRgbUrlEffect}
+                >
                   {t("integrations.apply")}
                 </button>
-                <button type="button" className="agent-sound-btn" onClick={addSignalRgbFavorite}>
+                <button
+                  type="button"
+                  className="agent-sound-btn"
+                  onClick={addSignalRgbFavorite}
+                >
                   +
                 </button>
               </div>
@@ -458,7 +552,10 @@ export function IntegrationsTab() {
         )}
       </SettingSection>
 
-      <SettingSection id="int-win-notif" title={t("integrations.winNotif.title")}>
+      <SettingSection
+        id="int-win-notif"
+        title={t("integrations.winNotif.title")}
+      >
         <SettingRow
           icon={Bell}
           label={t("integrations.winNotif.enable")}
@@ -482,7 +579,10 @@ export function IntegrationsTab() {
           <SettingRow
             icon={ShieldCheck}
             label={t("integrations.winNotif.permission")}
-            desc={winNotifAccess.message || `${t("integrations.status")}: ${winNotifAccess.status}`}
+            desc={
+              winNotifAccess.message ||
+              `${t("integrations.status")}: ${winNotifAccess.status}`
+            }
             divider={false}
           >
             <button
@@ -534,7 +634,11 @@ export function IntegrationsTab() {
                 }}
                 placeholder="C:\Program Files\FanControl\FanControl.exe"
               />
-              <button type="button" className="agent-sound-btn" onClick={() => void checkFanControlProfiles()}>
+              <button
+                type="button"
+                className="agent-sound-btn"
+                onClick={() => void checkFanControlProfiles()}
+              >
                 {t("integrations.check")}
               </button>
             </div>
@@ -614,7 +718,8 @@ export function IntegrationsTab() {
               desc={
                 gmailStatus.connected
                   ? `Connected as ${gmailStatus.email || "Gmail account"}`
-                  : gmailStatus.message || "Create a Desktop App OAuth2 client in Google Cloud Console with gmail.readonly scope."
+                  : gmailStatus.message ||
+                    "Create a Desktop App OAuth2 client in Google Cloud Console with gmail.readonly scope."
               }
             >
               <div className="int-inline-controls">

@@ -1,14 +1,29 @@
-import { useState, useEffect, useCallback } from "react";
-import { parseCcLayout, parsePanelOrder, type CcLayout, type PanelId } from "../panelOrder";
-import { invoke } from "@tauri-apps/api/core";
-import { listen, emit } from "@tauri-apps/api/event";
 import { getVersion } from "@tauri-apps/api/app";
-import type { UpdateCheckResult } from "../updater";
-import { useSettingsSync } from "../hooks/useSettingsSync";
-import { hexToHsl, DEFAULT_ACCENT_COLOR, STYLE_OPACITY, type ThemePreset } from "../theme";
+import { invoke } from "@tauri-apps/api/core";
+import { emit, listen } from "@tauri-apps/api/event";
+import { useCallback, useEffect, useState } from "react";
 import { DEFAULT_DUAL_CLOCK_ZONE } from "../dualClock";
-import { parseNotchDateFormat, parseNotchDatePosition, type NotchDateFormat, type NotchDatePosition } from "../notchDate";
-import type { WidgetConfig, MonitorInfo, MonitorMode } from "./types";
+import { useSettingsSync } from "../hooks/useSettingsSync";
+import {
+  type NotchDateFormat,
+  type NotchDatePosition,
+  parseNotchDateFormat,
+  parseNotchDatePosition,
+} from "../notchDate";
+import {
+  type CcLayout,
+  type PanelId,
+  parseCcLayout,
+  parsePanelOrder,
+} from "../panelOrder";
+import {
+  DEFAULT_ACCENT_COLOR,
+  hexToHsl,
+  STYLE_OPACITY,
+  type ThemePreset,
+} from "../theme";
+import type { UpdateCheckResult } from "../updater";
+import type { MonitorInfo, MonitorMode, WidgetConfig } from "./types";
 
 function saveSetting(key: string, value: string) {
   localStorage.setItem(key, value);
@@ -19,24 +34,39 @@ function readBool(val: string | null): boolean {
   return val === "true";
 }
 
-export const DOCK_MENU_IDS = ["calendar", "settings", "taskmgr", "restart", "clearicons", "quit"];
+export const DOCK_MENU_IDS = [
+  "calendar",
+  "settings",
+  "taskmgr",
+  "restart",
+  "clearicons",
+  "quit",
+];
 
 function parseMenuItems(val: unknown): string[] {
   try {
     const parsed = typeof val === "string" ? JSON.parse(val) : val;
-    return Array.isArray(parsed) ? parsed.filter((id): id is string => DOCK_MENU_IDS.includes(id)) : DOCK_MENU_IDS;
+    return Array.isArray(parsed)
+      ? parsed.filter((id): id is string => DOCK_MENU_IDS.includes(id))
+      : DOCK_MENU_IDS;
   } catch {
     return DOCK_MENU_IDS;
   }
 }
 
-export interface HiddenDockApp { id: string; name: string }
+export interface HiddenDockApp {
+  id: string;
+  name: string;
+}
 
 function parseHiddenApps(val: unknown): HiddenDockApp[] {
   try {
     const parsed = typeof val === "string" ? JSON.parse(val) : val;
     return Array.isArray(parsed)
-      ? parsed.filter((h): h is HiddenDockApp => !!h && typeof h.id === "string" && typeof h.name === "string")
+      ? parsed.filter(
+          (h): h is HiddenDockApp =>
+            !!h && typeof h.id === "string" && typeof h.name === "string",
+        )
       : [];
   } catch {
     return [];
@@ -46,7 +76,9 @@ function parseHiddenApps(val: unknown): HiddenDockApp[] {
 function parseDrives(val: string | null): string[] {
   try {
     const parsed = JSON.parse(val ?? "[]");
-    return Array.isArray(parsed) ? parsed.filter((d): d is string => typeof d === "string") : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((d): d is string => typeof d === "string")
+      : [];
   } catch {
     return [];
   }
@@ -59,80 +91,92 @@ export function useSettings() {
   const [timerEnabled, setTimerEnabled] = useState(true);
   const [timerSoundEnabled, setTimerSoundEnabled] = useState(true);
   const [notchTimerProgress, setNotchTimerProgress] = useState(
-    () => localStorage.getItem("nectar-notch-timer-progress") !== "false"
+    () => localStorage.getItem("nectar-notch-timer-progress") !== "false",
   );
   const [stopwatchEnabled, setStopwatchEnabled] = useState(true);
   const [dualClockEnabled, setDualClockEnabled] = useState(
-    () => localStorage.getItem("nectar-dual-clock-enabled") === "true"
+    () => localStorage.getItem("nectar-dual-clock-enabled") === "true",
   );
   const [dateEnabled, setDateEnabled] = useState(
-    () => localStorage.getItem("nectar-notch-date-enabled") === "true"
+    () => localStorage.getItem("nectar-notch-date-enabled") === "true",
   );
-  const [dateFormat, setDateFormat] = useState<NotchDateFormat>(
-    () => parseNotchDateFormat(localStorage.getItem("nectar-notch-date-format"))
+  const [dateFormat, setDateFormat] = useState<NotchDateFormat>(() =>
+    parseNotchDateFormat(localStorage.getItem("nectar-notch-date-format")),
   );
-  const [datePosition, setDatePosition] = useState<NotchDatePosition>(
-    () => parseNotchDatePosition(localStorage.getItem("nectar-notch-date-position"))
+  const [datePosition, setDatePosition] = useState<NotchDatePosition>(() =>
+    parseNotchDatePosition(localStorage.getItem("nectar-notch-date-position")),
   );
   const [dualClockZone, setDualClockZone] = useState(
-    () => localStorage.getItem("nectar-dual-clock-zone") || DEFAULT_DUAL_CLOCK_ZONE
+    () =>
+      localStorage.getItem("nectar-dual-clock-zone") || DEFAULT_DUAL_CLOCK_ZONE,
   );
   const [dualClockLabel, setDualClockLabel] = useState(
-    () => localStorage.getItem("nectar-dual-clock-label") || DEFAULT_DUAL_CLOCK_ZONE
+    () =>
+      localStorage.getItem("nectar-dual-clock-label") ||
+      DEFAULT_DUAL_CLOCK_ZONE,
   );
   const [musicModeEnabled, setMusicModeEnabled] = useState(true);
   const [musicCompactNotch, setMusicCompactNotch] = useState(true);
-  const [agentApi, setAgentApi] = useState(() => localStorage.getItem("nectar-agent-api") === "true");
+  const [agentApi, setAgentApi] = useState(
+    () => localStorage.getItem("nectar-agent-api") === "true",
+  );
   const [notchScrollVolume, setNotchScrollVolume] = useState(
-    () => localStorage.getItem("nectar-notch-scroll-volume") === "true"
+    () => localStorage.getItem("nectar-notch-scroll-volume") === "true",
   );
   const [rememberMode, setRememberMode] = useState(
-    () => localStorage.getItem("nectar-notch-remember-mode") === "true"
+    () => localStorage.getItem("nectar-notch-remember-mode") === "true",
   );
   const [shelfPersist, setShelfPersist] = useState(
-    () => localStorage.getItem("nectar-shelf-persist") === "true"
+    () => localStorage.getItem("nectar-shelf-persist") === "true",
   );
   const [volumeOverlayEnabled, setVolumeOverlayEnabled] = useState(true);
   const [volumeEdgeEnabled, setVolumeEdgeEnabled] = useState(
-    () => localStorage.getItem("nectar-volume-edge-enabled") !== "false"
+    () => localStorage.getItem("nectar-volume-edge-enabled") !== "false",
   );
   const [brightnessOverlayEnabled, setBrightnessOverlayEnabled] = useState(
-    () => localStorage.getItem("nectar-brightness-overlay-enabled") !== "false"
+    () => localStorage.getItem("nectar-brightness-overlay-enabled") !== "false",
   );
   const [brightnessEdgeEnabled, setBrightnessEdgeEnabled] = useState(
-    () => localStorage.getItem("nectar-brightness-edge-enabled") !== "false"
+    () => localStorage.getItem("nectar-brightness-edge-enabled") !== "false",
   );
   const [mediaAmbienceEnabled, setMediaAmbienceEnabled] = useState(true);
   const [mediaCompactGlowEnabled, setMediaCompactGlowEnabled] = useState(true);
   const [mediaArtworkThemeEnabled, setMediaArtworkThemeEnabled] = useState(
-    () => localStorage.getItem("nectar-media-artwork-theme") === "true"
+    () => localStorage.getItem("nectar-media-artwork-theme") === "true",
   );
   const [mediaLayout, setMediaLayout] = useState<"classic" | "compact">(
-    () => (localStorage.getItem("nectar-media-layout") as "classic" | "compact") || "classic"
+    () =>
+      (localStorage.getItem("nectar-media-layout") as "classic" | "compact") ||
+      "classic",
   );
   const [cornersEnabled, setCornersEnabled] = useState(
-    () => localStorage.getItem("nectar-corners-enabled") === "true"
+    () => localStorage.getItem("nectar-corners-enabled") === "true",
   );
   const [showUpdateIndicator, setShowUpdateIndicator] = useState(
-    () => localStorage.getItem("nectar-show-update-indicator") !== "false"
+    () => localStorage.getItem("nectar-show-update-indicator") !== "false",
   );
   const [timeFormat24h, setTimeFormat24h] = useState(
-    () => localStorage.getItem("nectar-time-format-24h") === "true"
+    () => localStorage.getItem("nectar-time-format-24h") === "true",
   );
   const [legacyMode, setLegacyMode] = useState(
-    () => localStorage.getItem("nectar-legacy-mode") === "true"
+    () => localStorage.getItem("nectar-legacy-mode") === "true",
   );
   const [ramSaver, setRamSaver] = useState(
-    () => localStorage.getItem("nectar-ram-saver") === "true"
+    () => localStorage.getItem("nectar-ram-saver") === "true",
   );
   const [ramUltra, setRamUltra] = useState(
-    () => localStorage.getItem("nectar-ram-ultra") === "true"
+    () => localStorage.getItem("nectar-ram-ultra") === "true",
   );
   const [tempUnitFahrenheit, setTempUnitFahrenheit] = useState(false);
   const [cityName, setCityName] = useState("");
   const [cityQuery, setCityQuery] = useState("");
   const [citySearchResults, setCitySearchResults] = useState<
-    Array<{ name: string; country: string; latitude: number; longitude: number }>
+    Array<{
+      name: string;
+      country: string;
+      latitude: number;
+      longitude: number;
+    }>
   >([]);
   const [showCityDropdown, setShowCityDropdown] = useState(false);
   const [statusWidgets, setStatusWidgets] = useState<WidgetConfig>({
@@ -142,79 +186,96 @@ export function useSettings() {
   const [dockEnabled, setDockEnabled] = useState(true);
   const [dockPreviewEnabled, setDockPreviewEnabled] = useState(true);
   const [dockAttentionEnabled, setDockAttentionEnabled] = useState(true);
-  const [dockConsoleWindows, setDockConsoleWindows] = useState(() => localStorage.getItem("nectar-dock-console-windows") === "true");
+  const [dockConsoleWindows, setDockConsoleWindows] = useState(
+    () => localStorage.getItem("nectar-dock-console-windows") === "true",
+  );
   const [dockSearchEnabled, setDockSearchEnabled] = useState(true);
   const [dockSearchProvider, setDockSearchProvider] = useState(
-    () => localStorage.getItem("nectar-dock-search-provider") || "windows"
+    () => localStorage.getItem("nectar-dock-search-provider") || "windows",
   );
   const [dockSearchShortcut, setDockSearchShortcut] = useState(
-    () => localStorage.getItem("nectar-dock-search-shortcut") || ""
+    () => localStorage.getItem("nectar-dock-search-shortcut") || "",
   );
   const [dockCalendarEnabled, setDockCalendarEnabled] = useState(true);
   const [dockTray, setDockTray] = useState(
-    () => localStorage.getItem("nectar-dock-tray-enabled") !== "false"
+    () => localStorage.getItem("nectar-dock-tray-enabled") !== "false",
   );
   const [dockShowDesktop, setDockShowDesktop] = useState(
-    () => localStorage.getItem("nectar-dock-show-desktop-corner") === "true"
+    () => localStorage.getItem("nectar-dock-show-desktop-corner") === "true",
   );
   const [panelControlCenter, setPanelControlCenter] = useState(
-    () => localStorage.getItem("nectar-panel-control-center-enabled") !== "false"
+    () =>
+      localStorage.getItem("nectar-panel-control-center-enabled") !== "false",
   );
-  const [panelOrder, setPanelOrder] = useState<PanelId[] | null>(
-    () => parsePanelOrder(localStorage.getItem("nectar-panel-order"))
+  const [panelOrder, setPanelOrder] = useState<PanelId[] | null>(() =>
+    parsePanelOrder(localStorage.getItem("nectar-panel-order")),
   );
-  const [ccLayout, setCcLayout] = useState<CcLayout>(
-    () => parseCcLayout(localStorage.getItem("nectar-cc-layout"))
+  const [ccLayout, setCcLayout] = useState<CcLayout>(() =>
+    parseCcLayout(localStorage.getItem("nectar-cc-layout")),
   );
   const [panelStatus, setPanelStatus] = useState(
-    () => localStorage.getItem("nectar-panel-status-enabled") !== "false"
+    () => localStorage.getItem("nectar-panel-status-enabled") !== "false",
   );
   const [panelShelf, setPanelShelf] = useState(
-    () => localStorage.getItem("nectar-panel-shelf-enabled") !== "false"
+    () => localStorage.getItem("nectar-panel-shelf-enabled") !== "false",
   );
   const [dockTaskView, setDockTaskView] = useState(
-    () => localStorage.getItem("nectar-dock-taskview-enabled") === "true"
+    () => localStorage.getItem("nectar-dock-taskview-enabled") === "true",
   );
   const [dockRecycle, setDockRecycle] = useState(
-    () => localStorage.getItem("nectar-dock-recycle-enabled") === "true"
+    () => localStorage.getItem("nectar-dock-recycle-enabled") === "true",
   );
-  const [dockMenuItems, setDockMenuItems] = useState<string[]>(() => parseMenuItems(localStorage.getItem("nectar-dock-menu-items")));
-  const [dockIndicator, setDockIndicator] = useState(() => localStorage.getItem("nectar-dock-indicator") ?? "bar");
-  const [panelScrollDirection, setPanelScrollDirection] = useState(() => localStorage.getItem("nectar-notch-scroll-direction") ?? "down");
-  const [weekStart, setWeekStart] = useState(() => localStorage.getItem("nectar-week-start") ?? "auto");
-  const [dockDrives, setDockDrives] = useState<string[]>(() => parseDrives(localStorage.getItem("nectar-dock-drives")));
-  const [hiddenDockApps, setHiddenDockApps] = useState<HiddenDockApp[]>(() => parseHiddenApps(localStorage.getItem("nectar-dock-hidden-apps")));
+  const [dockMenuItems, setDockMenuItems] = useState<string[]>(() =>
+    parseMenuItems(localStorage.getItem("nectar-dock-menu-items")),
+  );
+  const [dockIndicator, setDockIndicator] = useState(
+    () => localStorage.getItem("nectar-dock-indicator") ?? "bar",
+  );
+  const [panelScrollDirection, setPanelScrollDirection] = useState(
+    () => localStorage.getItem("nectar-notch-scroll-direction") ?? "down",
+  );
+  const [weekStart, setWeekStart] = useState(
+    () => localStorage.getItem("nectar-week-start") ?? "auto",
+  );
+  const [dockDrives, setDockDrives] = useState<string[]>(() =>
+    parseDrives(localStorage.getItem("nectar-dock-drives")),
+  );
+  const [hiddenDockApps, setHiddenDockApps] = useState<HiddenDockApp[]>(() =>
+    parseHiddenApps(localStorage.getItem("nectar-dock-hidden-apps")),
+  );
   const [dockIconOnly, setDockIconOnly] = useState(
-    () => localStorage.getItem("nectar-dock-icon-only") === "true"
+    () => localStorage.getItem("nectar-dock-icon-only") === "true",
   );
   const [startIcon, setStartIcon] = useState(
-    () => localStorage.getItem("nectar-start-icon") || "default"
+    () => localStorage.getItem("nectar-start-icon") || "default",
   );
   const [notchEnabled, setNotchEnabled] = useState(
-    () => localStorage.getItem("nectar-notch-enabled") !== "false"
+    () => localStorage.getItem("nectar-notch-enabled") !== "false",
   );
   const [dockAdaptive, setDockAdaptive] = useState(
-    () => localStorage.getItem("nectar-dock-adaptive") === "true"
+    () => localStorage.getItem("nectar-dock-adaptive") === "true",
   );
   const [dockFloatGap, setDockFloatGap] = useState(
-    () => localStorage.getItem("nectar-dock-float-gap") ?? "0"
+    () => localStorage.getItem("nectar-dock-float-gap") ?? "0",
   );
   const [dockIconSize, setDockIconSize] = useState<number>(() => {
     const n = Number(localStorage.getItem("nectar-dock-icon-size"));
     return Number.isFinite(n) && n >= 32 && n <= 64 ? Math.round(n) : 48;
   });
   const [dockMagnification, setDockMagnification] = useState(
-    () => localStorage.getItem("nectar-dock-magnification") !== "false"
+    () => localStorage.getItem("nectar-dock-magnification") !== "false",
   );
-  const [dockMagnificationScale, setDockMagnificationScale] = useState<number>(() => {
-    const n = Number(localStorage.getItem("nectar-dock-magnification-scale"));
-    return Number.isFinite(n) && n >= 1.1 && n <= 1.7 ? n : 1.35;
-  });
+  const [dockMagnificationScale, setDockMagnificationScale] = useState<number>(
+    () => {
+      const n = Number(localStorage.getItem("nectar-dock-magnification-scale"));
+      return Number.isFinite(n) && n >= 1.1 && n <= 1.7 ? n : 1.35;
+    },
+  );
   const [dockWinNumberEnabled, setDockWinNumberEnabled] = useState(
-    () => localStorage.getItem("nectar-dock-win-number-enabled") !== "false"
+    () => localStorage.getItem("nectar-dock-win-number-enabled") !== "false",
   );
   const [dockMixedReorder, setDockMixedReorder] = useState(
-    () => localStorage.getItem("nectar-dock-mixed-reorder") === "true"
+    () => localStorage.getItem("nectar-dock-mixed-reorder") === "true",
   );
   const [dockMode, setDockMode] = useState(() => {
     const raw = localStorage.getItem("nectar-dock-mode") || "smart";
@@ -222,41 +283,57 @@ export function useSettings() {
   });
   const [notchMode, setNotchMode] = useState("fixed");
   const [dockMonitorMode, setDockMonitorMode] = useState<MonitorMode>(
-    () => (localStorage.getItem("nectar-dock-monitor-mode") as MonitorMode) || "primary"
+    () =>
+      (localStorage.getItem("nectar-dock-monitor-mode") as MonitorMode) ||
+      "primary",
   );
   const [dockMonitorId, setDockMonitorId] = useState(
-    () => localStorage.getItem("nectar-dock-monitor-id") || ""
+    () => localStorage.getItem("nectar-dock-monitor-id") || "",
   );
   const [notchMonitorMode, setNotchMonitorMode] = useState<MonitorMode>(
-    () => (localStorage.getItem("nectar-notch-monitor-mode") as MonitorMode) || "primary"
+    () =>
+      (localStorage.getItem("nectar-notch-monitor-mode") as MonitorMode) ||
+      "primary",
   );
   const [notchMonitorId, setNotchMonitorId] = useState(
-    () => localStorage.getItem("nectar-notch-monitor-id") || ""
+    () => localStorage.getItem("nectar-notch-monitor-id") || "",
   );
-  const [dockModeByMonitor, setDockModeByMonitor] = useState<Record<string, string>>({});
-  const [notchModeByMonitor, setNotchModeByMonitor] = useState<Record<string, string>>({});
+  const [dockModeByMonitor, setDockModeByMonitor] = useState<
+    Record<string, string>
+  >({});
+  const [notchModeByMonitor, setNotchModeByMonitor] = useState<
+    Record<string, string>
+  >({});
   const [monitors, setMonitors] = useState<MonitorInfo[]>([]);
   const [lowBatteryThreshold, setLowBatteryThreshold] = useState(20);
-  const [hasBattery, setHasBattery] = useState(() => localStorage.getItem("nectar-has-battery") !== "false");
+  const [hasBattery, setHasBattery] = useState(
+    () => localStorage.getItem("nectar-has-battery") !== "false",
+  );
   const [updateStatus, setUpdateStatus] = useState<
-    "idle" | "checking" | "available" | "uptodate" | "error" | "downloading" | "installing"
+    | "idle"
+    | "checking"
+    | "available"
+    | "uptodate"
+    | "error"
+    | "downloading"
+    | "installing"
   >("idle");
   const [updateVersion, setUpdateVersion] = useState("");
   const [appVersion, setAppVersion] = useState("");
   const [autoUpdate, setAutoUpdate] = useState(
-    () => localStorage.getItem("nectar-auto-update") === "true"
+    () => localStorage.getItem("nectar-auto-update") === "true",
   );
   const [prereleaseChannel, setPrereleaseChannel] = useState(
-    () => localStorage.getItem("nectar-update-channel") === "prerelease"
+    () => localStorage.getItem("nectar-update-channel") === "prerelease",
   );
-  const [scale, setScale] = useState(
-    () => parseFloat(localStorage.getItem("nectar-scale") || "1.0")
+  const [scale, setScale] = useState(() =>
+    parseFloat(localStorage.getItem("nectar-scale") || "1.0"),
   );
   const [themeMode, setThemeMode] = useState(
-    () => localStorage.getItem("nectar-theme-mode") || "dark"
+    () => localStorage.getItem("nectar-theme-mode") || "dark",
   );
   const [themeColor, setThemeColor] = useState(
-    () => localStorage.getItem("nectar-theme-color") || "#007aff"
+    () => localStorage.getItem("nectar-theme-color") || "#007aff",
   );
   const [themeOpacity, setThemeOpacity] = useState(() => {
     const val = localStorage.getItem("nectar-theme-opacity");
@@ -270,15 +347,28 @@ export function useSettings() {
     const val = localStorage.getItem("nectar-theme-brightness");
     return val !== null ? parseFloat(val) : 0.15;
   });
-  const [themeStyle, setThemeStyle] = useState(() => localStorage.getItem("nectar-theme-style") || "solid");
-  const [themeAccent, setThemeAccent] = useState(() => localStorage.getItem("nectar-theme-accent") || "mono");
-  const [themeAccentColor, setThemeAccentColor] = useState(
-    () => localStorage.getItem("nectar-theme-accent-color") || DEFAULT_ACCENT_COLOR
+  const [themeStyle, setThemeStyle] = useState(
+    () => localStorage.getItem("nectar-theme-style") || "solid",
   );
-  const [exportStatus, setExportStatus] = useState<"idle" | "exporting" | "success" | "error">("idle");
-  const [importStatus, setImportStatus] = useState<"idle" | "importing" | "success" | "error">("idle");
-  const [resetStatus, setResetStatus] = useState<"idle" | "confirm" | "resetting">("idle");
-  const [uninstallStatus, setUninstallStatus] = useState<"idle" | "confirm" | "uninstalling" | "error">("idle");
+  const [themeAccent, setThemeAccent] = useState(
+    () => localStorage.getItem("nectar-theme-accent") || "mono",
+  );
+  const [themeAccentColor, setThemeAccentColor] = useState(
+    () =>
+      localStorage.getItem("nectar-theme-accent-color") || DEFAULT_ACCENT_COLOR,
+  );
+  const [exportStatus, setExportStatus] = useState<
+    "idle" | "exporting" | "success" | "error"
+  >("idle");
+  const [importStatus, setImportStatus] = useState<
+    "idle" | "importing" | "success" | "error"
+  >("idle");
+  const [resetStatus, setResetStatus] = useState<
+    "idle" | "confirm" | "resetting"
+  >("idle");
+  const [uninstallStatus, setUninstallStatus] = useState<
+    "idle" | "confirm" | "uninstalling" | "error"
+  >("idle");
   const [uninstallError, setUninstallError] = useState("");
 
   // ── Load all settings from backend + localStorage ──
@@ -291,102 +381,284 @@ export function useSettings() {
         return localStorage.getItem(key);
       };
 
-      const apply = <T>(val: string | null, setter: (v: T) => void, transform: (v: string) => T) => {
+      const apply = <T>(
+        val: string | null,
+        setter: (v: T) => void,
+        transform: (v: string) => T,
+      ) => {
         if (val !== null) setter(transform(val));
       };
 
       apply(getVal("nectar-weather-enabled"), setWeatherEnabled, readBool);
       apply(getVal("nectar-calendar-enabled"), setCalendarEnabled, readBool);
-      apply(getVal("nectar-timer-enabled") ?? getVal("nectar-calendar-enabled"), setTimerEnabled, readBool);
-      apply(getVal("nectar-timer-sound-enabled"), setTimerSoundEnabled, readBool);
-      apply(getVal("nectar-notch-timer-progress"), setNotchTimerProgress, readBool);
-      apply(getVal("nectar-stopwatch-enabled") ?? getVal("nectar-calendar-enabled"), setStopwatchEnabled, readBool);
+      apply(
+        getVal("nectar-timer-enabled") ?? getVal("nectar-calendar-enabled"),
+        setTimerEnabled,
+        readBool,
+      );
+      apply(
+        getVal("nectar-timer-sound-enabled"),
+        setTimerSoundEnabled,
+        readBool,
+      );
+      apply(
+        getVal("nectar-notch-timer-progress"),
+        setNotchTimerProgress,
+        readBool,
+      );
+      apply(
+        getVal("nectar-stopwatch-enabled") ?? getVal("nectar-calendar-enabled"),
+        setStopwatchEnabled,
+        readBool,
+      );
       apply(getVal("nectar-dual-clock-enabled"), setDualClockEnabled, readBool);
       apply(getVal("nectar-dual-clock-zone"), setDualClockZone, (v) => v);
       apply(getVal("nectar-dual-clock-label"), setDualClockLabel, (v) => v);
       apply(getVal("nectar-notch-date-enabled"), setDateEnabled, readBool);
-      apply(getVal("nectar-notch-date-format"), setDateFormat, parseNotchDateFormat);
-      apply(getVal("nectar-notch-date-position"), setDatePosition, parseNotchDatePosition);
+      apply(
+        getVal("nectar-notch-date-format"),
+        setDateFormat,
+        parseNotchDateFormat,
+      );
+      apply(
+        getVal("nectar-notch-date-position"),
+        setDatePosition,
+        parseNotchDatePosition,
+      );
       apply(getVal("nectar-music-mode-enabled"), setMusicModeEnabled, readBool);
-      apply(getVal("nectar-music-compact-notch"), setMusicCompactNotch, readBool);
-      apply(getVal("nectar-notch-scroll-volume"), setNotchScrollVolume, (v) => v === "true");
+      apply(
+        getVal("nectar-music-compact-notch"),
+        setMusicCompactNotch,
+        readBool,
+      );
+      apply(
+        getVal("nectar-notch-scroll-volume"),
+        setNotchScrollVolume,
+        (v) => v === "true",
+      );
       apply(getVal("nectar-agent-api"), setAgentApi, (v) => v === "true");
-      apply(getVal("nectar-shelf-persist"), setShelfPersist, (v) => v === "true");
-      apply(getVal("nectar-notch-remember-mode"), setRememberMode, (v) => v === "true");
-      apply(getVal("nectar-volume-overlay-enabled"), setVolumeOverlayEnabled, readBool);
-      apply(getVal("nectar-brightness-overlay-enabled"), setBrightnessOverlayEnabled, readBool);
-      apply(getVal("nectar-media-ambience-enabled"), setMediaAmbienceEnabled, readBool);
-      apply(getVal("nectar-media-compact-glow-enabled"), setMediaCompactGlowEnabled, readBool);
-      apply(getVal("nectar-media-artwork-theme"), setMediaArtworkThemeEnabled, (v) => v === "true");
+      apply(
+        getVal("nectar-shelf-persist"),
+        setShelfPersist,
+        (v) => v === "true",
+      );
+      apply(
+        getVal("nectar-notch-remember-mode"),
+        setRememberMode,
+        (v) => v === "true",
+      );
+      apply(
+        getVal("nectar-volume-overlay-enabled"),
+        setVolumeOverlayEnabled,
+        readBool,
+      );
+      apply(
+        getVal("nectar-brightness-overlay-enabled"),
+        setBrightnessOverlayEnabled,
+        readBool,
+      );
+      apply(
+        getVal("nectar-media-ambience-enabled"),
+        setMediaAmbienceEnabled,
+        readBool,
+      );
+      apply(
+        getVal("nectar-media-compact-glow-enabled"),
+        setMediaCompactGlowEnabled,
+        readBool,
+      );
+      apply(
+        getVal("nectar-media-artwork-theme"),
+        setMediaArtworkThemeEnabled,
+        (v) => v === "true",
+      );
       apply(getVal("nectar-corners-enabled"), setCornersEnabled, readBool);
       apply(getVal("nectar-time-format-24h"), setTimeFormat24h, readBool);
       apply(getVal("nectar-legacy-mode"), setLegacyMode, readBool);
-      apply(getVal("nectar-show-update-indicator"), setShowUpdateIndicator, readBool);
+      apply(
+        getVal("nectar-show-update-indicator"),
+        setShowUpdateIndicator,
+        readBool,
+      );
       apply(getVal("nectar-ram-saver"), setRamSaver, (v) => v === "true");
       apply(getVal("nectar-ram-ultra"), setRamUltra, readBool);
       apply(getVal("nectar-auto-update"), setAutoUpdate, readBool);
-      apply(getVal("nectar-update-channel"), setPrereleaseChannel, (v) => v === "prerelease");
-      apply(getVal("nectar-volume-edge-enabled"), setVolumeEdgeEnabled, readBool);
-      apply(getVal("nectar-brightness-edge-enabled"), setBrightnessEdgeEnabled, readBool);
+      apply(
+        getVal("nectar-update-channel"),
+        setPrereleaseChannel,
+        (v) => v === "prerelease",
+      );
+      apply(
+        getVal("nectar-volume-edge-enabled"),
+        setVolumeEdgeEnabled,
+        readBool,
+      );
+      apply(
+        getVal("nectar-brightness-edge-enabled"),
+        setBrightnessEdgeEnabled,
+        readBool,
+      );
       apply(getVal("nectar-dock-enabled"), setDockEnabled, readBool);
-      apply(getVal("nectar-dock-preview-enabled"), setDockPreviewEnabled, readBool);
-      apply(getVal("nectar-dock-attention-enabled"), setDockAttentionEnabled, (v) => v !== "false");
-      apply(getVal("nectar-dock-console-windows"), setDockConsoleWindows, readBool);
-      apply(getVal("nectar-dock-search-enabled"), setDockSearchEnabled, readBool);
-      apply(getVal("nectar-dock-search-provider"), setDockSearchProvider, (v) => v);
-      apply(getVal("nectar-dock-search-shortcut"), setDockSearchShortcut, (v) => v);
-      apply(getVal("nectar-dock-calendar-enabled"), setDockCalendarEnabled, readBool);
-      apply(getVal("nectar-dock-tray-enabled"), setDockTray, (v) => v !== "false");
+      apply(
+        getVal("nectar-dock-preview-enabled"),
+        setDockPreviewEnabled,
+        readBool,
+      );
+      apply(
+        getVal("nectar-dock-attention-enabled"),
+        setDockAttentionEnabled,
+        (v) => v !== "false",
+      );
+      apply(
+        getVal("nectar-dock-console-windows"),
+        setDockConsoleWindows,
+        readBool,
+      );
+      apply(
+        getVal("nectar-dock-search-enabled"),
+        setDockSearchEnabled,
+        readBool,
+      );
+      apply(
+        getVal("nectar-dock-search-provider"),
+        setDockSearchProvider,
+        (v) => v,
+      );
+      apply(
+        getVal("nectar-dock-search-shortcut"),
+        setDockSearchShortcut,
+        (v) => v,
+      );
+      apply(
+        getVal("nectar-dock-calendar-enabled"),
+        setDockCalendarEnabled,
+        readBool,
+      );
+      apply(
+        getVal("nectar-dock-tray-enabled"),
+        setDockTray,
+        (v) => v !== "false",
+      );
       apply(getVal("nectar-dock-taskview-enabled"), setDockTaskView, readBool);
-      apply(getVal("nectar-dock-show-desktop-corner"), setDockShowDesktop, readBool);
-      apply(getVal("nectar-panel-control-center-enabled"), setPanelControlCenter, (v) => v !== "false");
-      apply(getVal("nectar-panel-shelf-enabled"), setPanelShelf, (v) => v !== "false");
-      apply(getVal("nectar-panel-status-enabled"), setPanelStatus, (v) => v !== "false");
-      apply(getVal("nectar-panel-order"), setPanelOrder, (v) => parsePanelOrder(v));
+      apply(
+        getVal("nectar-dock-show-desktop-corner"),
+        setDockShowDesktop,
+        readBool,
+      );
+      apply(
+        getVal("nectar-panel-control-center-enabled"),
+        setPanelControlCenter,
+        (v) => v !== "false",
+      );
+      apply(
+        getVal("nectar-panel-shelf-enabled"),
+        setPanelShelf,
+        (v) => v !== "false",
+      );
+      apply(
+        getVal("nectar-panel-status-enabled"),
+        setPanelStatus,
+        (v) => v !== "false",
+      );
+      apply(getVal("nectar-panel-order"), setPanelOrder, (v) =>
+        parsePanelOrder(v),
+      );
       apply(getVal("nectar-cc-layout"), setCcLayout, (v) => parseCcLayout(v));
       apply(getVal("nectar-dock-recycle-enabled"), setDockRecycle, readBool);
       apply(getVal("nectar-week-start"), setWeekStart, (v) => v ?? "auto");
-      apply(getVal("nectar-notch-scroll-direction"), setPanelScrollDirection, (v) => v);
+      apply(
+        getVal("nectar-notch-scroll-direction"),
+        setPanelScrollDirection,
+        (v) => v,
+      );
       apply(getVal("nectar-dock-indicator"), setDockIndicator, (v) => v);
       apply(getVal("nectar-dock-menu-items"), setDockMenuItems, parseMenuItems);
       apply(getVal("nectar-dock-drives"), setDockDrives, parseDrives);
-      apply(getVal("nectar-dock-hidden-apps"), setHiddenDockApps, parseHiddenApps);
+      apply(
+        getVal("nectar-dock-hidden-apps"),
+        setHiddenDockApps,
+        parseHiddenApps,
+      );
       apply(getVal("nectar-dock-icon-only"), setDockIconOnly, readBool);
       apply(getVal("nectar-start-icon"), setStartIcon, (v) => v);
       apply(getVal("nectar-dock-adaptive"), setDockAdaptive, readBool);
-      apply(getVal("nectar-notch-enabled"), setNotchEnabled, (v) => String(v) !== "false");
-      apply(getVal("nectar-dock-float-gap"), setDockFloatGap, (v) => String(v ?? "0"));
+      apply(
+        getVal("nectar-notch-enabled"),
+        setNotchEnabled,
+        (v) => String(v) !== "false",
+      );
+      apply(getVal("nectar-dock-float-gap"), setDockFloatGap, (v) =>
+        String(v ?? "0"),
+      );
       apply(getVal("nectar-dock-icon-size"), setDockIconSize, (v) => {
         const n = Number(v);
-        return Number.isFinite(n) ? Math.max(32, Math.min(64, Math.round(n))) : 48;
+        return Number.isFinite(n)
+          ? Math.max(32, Math.min(64, Math.round(n)))
+          : 48;
       });
-      apply(getVal("nectar-dock-magnification"), setDockMagnification, (v) => v !== "false");
-      apply(getVal("nectar-dock-magnification-scale"), setDockMagnificationScale, (v) => {
-        const n = Number(v);
-        return Number.isFinite(n) ? Math.max(1.1, Math.min(1.7, n)) : 1.35;
-      });
-      apply(getVal("nectar-dock-win-number-enabled"), setDockWinNumberEnabled, readBool);
+      apply(
+        getVal("nectar-dock-magnification"),
+        setDockMagnification,
+        (v) => v !== "false",
+      );
+      apply(
+        getVal("nectar-dock-magnification-scale"),
+        setDockMagnificationScale,
+        (v) => {
+          const n = Number(v);
+          return Number.isFinite(n) ? Math.max(1.1, Math.min(1.7, n)) : 1.35;
+        },
+      );
+      apply(
+        getVal("nectar-dock-win-number-enabled"),
+        setDockWinNumberEnabled,
+        readBool,
+      );
       apply(getVal("nectar-dock-mixed-reorder"), setDockMixedReorder, readBool);
 
-      apply(getVal("nectar-temp-unit"), setTempUnitFahrenheit, (v) => v === "fahrenheit");
+      apply(
+        getVal("nectar-temp-unit"),
+        setTempUnitFahrenheit,
+        (v) => v === "fahrenheit",
+      );
       apply(getVal("nectar-scale"), setScale, parseFloat);
-      apply(getVal("nectar-low-battery-threshold"), setLowBatteryThreshold, parseInt);
+      apply(
+        getVal("nectar-low-battery-threshold"),
+        setLowBatteryThreshold,
+        parseInt,
+      );
 
-      apply(getVal("nectar-notch-mode"), setNotchMode, (v) => (v === "auto-hide" ? "smart" : v));
-      apply(getVal("nectar-dock-mode"), setDockMode, (v) => (v === "auto-hide" ? "smart" : v));
+      apply(getVal("nectar-notch-mode"), setNotchMode, (v) =>
+        v === "auto-hide" ? "smart" : v,
+      );
+      apply(getVal("nectar-dock-mode"), setDockMode, (v) =>
+        v === "auto-hide" ? "smart" : v,
+      );
 
-      apply(getVal("nectar-dock-monitor-mode"), setDockMonitorMode, (v) => v as MonitorMode);
+      apply(
+        getVal("nectar-dock-monitor-mode"),
+        setDockMonitorMode,
+        (v) => v as MonitorMode,
+      );
       apply(getVal("nectar-dock-monitor-id"), setDockMonitorId, (v) => v);
-      apply(getVal("nectar-notch-monitor-mode"), setNotchMonitorMode, (v) => v as MonitorMode);
+      apply(
+        getVal("nectar-notch-monitor-mode"),
+        setNotchMonitorMode,
+        (v) => v as MonitorMode,
+      );
       apply(getVal("nectar-notch-monitor-id"), setNotchMonitorId, (v) => v);
 
       const dockByMonVal = getVal("nectar-dock-mode-by-monitor");
       if (dockByMonVal) {
-        try { setDockModeByMonitor(JSON.parse(dockByMonVal)); } catch {}
+        try {
+          setDockModeByMonitor(JSON.parse(dockByMonVal));
+        } catch {}
       }
       const notchByMonVal = getVal("nectar-notch-mode-by-monitor");
       if (notchByMonVal) {
-        try { setNotchModeByMonitor(JSON.parse(notchByMonVal)); } catch {}
+        try {
+          setNotchModeByMonitor(JSON.parse(notchByMonVal));
+        } catch {}
       }
 
       const savedCity = getVal("nectar-weather-city");
@@ -408,13 +680,40 @@ export function useSettings() {
       if (widgetsVal) {
         try {
           const parsed = JSON.parse(widgetsVal);
-          if (parsed && Array.isArray(parsed.left) && Array.isArray(parsed.right)) {
-            setStatusWidgets({ ...parsed, left: parsed.left.slice(0, 2), right: parsed.right.slice(0, 2) });
+          if (
+            parsed &&
+            Array.isArray(parsed.left) &&
+            Array.isArray(parsed.right)
+          ) {
+            setStatusWidgets({
+              ...parsed,
+              left: parsed.left.slice(0, 2),
+              right: parsed.right.slice(0, 2),
+            });
           }
         } catch {}
       }
     } catch (e) {
       console.error("Failed to load settings:", e);
+    }
+  }, []);
+
+  // ── Update checker ──
+  const checkForUpdates = useCallback(async (manual = true) => {
+    setUpdateStatus("checking");
+    try {
+      const result = await invoke<UpdateCheckResult>("check_for_updates", {
+        force: manual,
+      });
+      if (result.available) {
+        setUpdateStatus("available");
+        setUpdateVersion(result.version ?? "");
+      } else {
+        setUpdateStatus("uptodate");
+      }
+    } catch (e) {
+      console.error("Updater error:", e);
+      setUpdateStatus("error");
     }
   }, []);
 
@@ -430,17 +729,21 @@ export function useSettings() {
       .then((ver) => setAppVersion(ver))
       .catch(() => setAppVersion(""));
 
-    invoke<boolean>("has_battery").then((present) => {
-      setHasBattery(present);
-      localStorage.setItem("nectar-has-battery", String(present));
-    }).catch(() => {});
+    invoke<boolean>("has_battery")
+      .then((present) => {
+        setHasBattery(present);
+        localStorage.setItem("nectar-has-battery", String(present));
+      })
+      .catch(() => {});
 
     checkForUpdates(false);
-  }, []);
+  }, [loadAllSettings, checkForUpdates]);
 
   useEffect(() => {
     const refreshMonitors = () => {
-      invoke<MonitorInfo[]>("get_monitors").then(setMonitors).catch(() => {});
+      invoke<MonitorInfo[]>("get_monitors")
+        .then(setMonitors)
+        .catch(() => {});
     };
     refreshMonitors();
     const unlisten = listen("monitors-changed", refreshMonitors);
@@ -457,17 +760,31 @@ export function useSettings() {
     "nectar-dock-monitor-id": setDockMonitorId,
     "nectar-notch-monitor-mode": (v) => setNotchMonitorMode(v as MonitorMode),
     "nectar-notch-monitor-id": setNotchMonitorId,
-    "nectar-dock-mode-by-monitor": (v) => { try { setDockModeByMonitor(JSON.parse(v)); } catch {} },
-    "nectar-notch-mode-by-monitor": (v) => { try { setNotchModeByMonitor(JSON.parse(v)); } catch {} },
+    "nectar-dock-mode-by-monitor": (v) => {
+      try {
+        setDockModeByMonitor(JSON.parse(v));
+      } catch {}
+    },
+    "nectar-notch-mode-by-monitor": (v) => {
+      try {
+        setNotchModeByMonitor(JSON.parse(v));
+      } catch {}
+    },
     "nectar-dock-enabled": setDockEnabled,
-    "nectar-dock-tray-enabled": (v) => setDockTray(v !== false && v !== "false"),
+    "nectar-dock-tray-enabled": (v) =>
+      setDockTray(v !== false && v !== "false"),
     "nectar-dock-taskview-enabled": setDockTaskView,
     "nectar-dock-show-desktop-corner": setDockShowDesktop,
-    "nectar-panel-control-center-enabled": (v) => setPanelControlCenter(v !== false && v !== "false"),
-    "nectar-panel-shelf-enabled": (v) => setPanelShelf(v !== false && v !== "false"),
-    "nectar-panel-status-enabled": (v) => setPanelStatus(v !== false && v !== "false"),
-    "nectar-panel-order": (v) => setPanelOrder(parsePanelOrder(v === null ? null : String(v))),
-    "nectar-cc-layout": (v) => setCcLayout(parseCcLayout(v === null ? null : String(v))),
+    "nectar-panel-control-center-enabled": (v) =>
+      setPanelControlCenter(v !== false && v !== "false"),
+    "nectar-panel-shelf-enabled": (v) =>
+      setPanelShelf(v !== false && v !== "false"),
+    "nectar-panel-status-enabled": (v) =>
+      setPanelStatus(v !== false && v !== "false"),
+    "nectar-panel-order": (v) =>
+      setPanelOrder(parsePanelOrder(v === null ? null : String(v))),
+    "nectar-cc-layout": (v) =>
+      setCcLayout(parseCcLayout(v === null ? null : String(v))),
     "nectar-dock-recycle-enabled": setDockRecycle,
     "nectar-week-start": (v) => setWeekStart(String(v)),
     "nectar-notch-scroll-direction": (v) => setPanelScrollDirection(String(v)),
@@ -482,16 +799,22 @@ export function useSettings() {
     "nectar-dock-float-gap": (v) => setDockFloatGap(String(v)),
     "nectar-dock-icon-size": (v) => {
       const n = Number(v);
-      setDockIconSize(Number.isFinite(n) ? Math.max(32, Math.min(64, Math.round(n))) : 48);
+      setDockIconSize(
+        Number.isFinite(n) ? Math.max(32, Math.min(64, Math.round(n))) : 48,
+      );
     },
-    "nectar-dock-magnification": (v) => setDockMagnification(v !== false && v !== "false"),
+    "nectar-dock-magnification": (v) =>
+      setDockMagnification(v !== false && v !== "false"),
     "nectar-dock-magnification-scale": (v) => {
       const n = Number(v);
-      setDockMagnificationScale(Number.isFinite(n) ? Math.max(1.1, Math.min(1.7, n)) : 1.35);
+      setDockMagnificationScale(
+        Number.isFinite(n) ? Math.max(1.1, Math.min(1.7, n)) : 1.35,
+      );
     },
     "nectar-dock-win-number-enabled": setDockWinNumberEnabled,
     "nectar-dock-preview-enabled": setDockPreviewEnabled,
-    "nectar-dock-attention-enabled": (v) => setDockAttentionEnabled(v !== false && v !== "false"),
+    "nectar-dock-attention-enabled": (v) =>
+      setDockAttentionEnabled(v !== false && v !== "false"),
     "nectar-dock-console-windows": setDockConsoleWindows,
     "nectar-dock-search-enabled": setDockSearchEnabled,
     "nectar-dock-search-provider": (v) => setDockSearchProvider(String(v)),
@@ -507,9 +830,11 @@ export function useSettings() {
     "nectar-dual-clock-enabled": setDualClockEnabled,
     "nectar-dual-clock-zone": (v) => setDualClockZone(String(v)),
     "nectar-dual-clock-label": (v) => setDualClockLabel(String(v)),
-    "nectar-notch-date-enabled": (v) => setDateEnabled(v === true || v === "true"),
+    "nectar-notch-date-enabled": (v) =>
+      setDateEnabled(v === true || v === "true"),
     "nectar-notch-date-format": (v) => setDateFormat(parseNotchDateFormat(v)),
-    "nectar-notch-date-position": (v) => setDatePosition(parseNotchDatePosition(v)),
+    "nectar-notch-date-position": (v) =>
+      setDatePosition(parseNotchDatePosition(v)),
     "nectar-music-mode-enabled": setMusicModeEnabled,
     "nectar-music-compact-notch": setMusicCompactNotch,
     "nectar-notch-scroll-volume": setNotchScrollVolume,
@@ -579,7 +904,7 @@ export function useSettings() {
     const timeout = setTimeout(async () => {
       try {
         const res = await fetch(
-          `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityQuery)}&count=5&language=en&format=json`
+          `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityQuery)}&count=5&language=en&format=json`,
         );
         const data = await res.json();
         if (data.results && data.results.length > 0) {
@@ -589,7 +914,7 @@ export function useSettings() {
               country: r.country || "",
               latitude: r.latitude,
               longitude: r.longitude,
-            }))
+            })),
           );
           setShowCityDropdown(true);
         } else {
@@ -602,23 +927,6 @@ export function useSettings() {
 
     return () => clearTimeout(timeout);
   }, [cityQuery, cityName]);
-
-  // ── Update checker ──
-  const checkForUpdates = async (manual = true) => {
-    setUpdateStatus("checking");
-    try {
-      const result = await invoke<UpdateCheckResult>("check_for_updates", { force: manual });
-      if (result.available) {
-        setUpdateStatus("available");
-        setUpdateVersion(result.version ?? "");
-      } else {
-        setUpdateStatus("uptodate");
-      }
-    } catch (e) {
-      console.error("Updater error:", e);
-      setUpdateStatus("error");
-    }
-  };
 
   const installUpdate = async () => {
     try {
@@ -633,19 +941,24 @@ export function useSettings() {
 
   // Reflect install progress triggered from any window (including auto-update).
   useEffect(() => {
-    const unlisten = listen<{ status: string; progress?: number }>("auto-update-status", (event) => {
-      switch (event.payload.status) {
-        case "downloading":
-          setUpdateStatus("downloading");
-          break;
-        case "installing":
-          setUpdateStatus("installing");
-          break;
-        case "done":
-          setUpdateStatus((prev) => (prev === "downloading" || prev === "installing" ? "idle" : prev));
-          break;
-      }
-    });
+    const unlisten = listen<{ status: string; progress?: number }>(
+      "auto-update-status",
+      (event) => {
+        switch (event.payload.status) {
+          case "downloading":
+            setUpdateStatus("downloading");
+            break;
+          case "installing":
+            setUpdateStatus("installing");
+            break;
+          case "done":
+            setUpdateStatus((prev) =>
+              prev === "downloading" || prev === "installing" ? "idle" : prev,
+            );
+            break;
+        }
+      },
+    );
     return () => {
       unlisten.then((fn) => fn());
     };
@@ -719,7 +1032,13 @@ export function useSettings() {
     saveSetting("nectar-notch-date-position", position);
   };
 
-  const selectDualClockZone = ({ label, zone }: { label: string; zone: string }) => {
+  const selectDualClockZone = ({
+    label,
+    zone,
+  }: {
+    label: string;
+    zone: string;
+  }) => {
     setDualClockZone(zone);
     setDualClockLabel(label);
     saveSetting("nectar-dual-clock-zone", zone);
@@ -922,13 +1241,17 @@ export function useSettings() {
   const resetCcLayout = () => {
     setCcLayout({});
     localStorage.removeItem("nectar-cc-layout");
-    invoke("save_setting", { key: "nectar-cc-layout", value: null }).catch(() => {});
+    invoke("save_setting", { key: "nectar-cc-layout", value: null }).catch(
+      () => {},
+    );
   };
 
   const resetPanelOrder = () => {
     setPanelOrder(null);
     localStorage.removeItem("nectar-panel-order");
-    invoke("save_setting", { key: "nectar-panel-order", value: null }).catch(() => {});
+    invoke("save_setting", { key: "nectar-panel-order", value: null }).catch(
+      () => {},
+    );
   };
 
   const togglePanelStatus = () => {
@@ -956,13 +1279,17 @@ export function useSettings() {
   };
 
   const toggleDockDrive = (letter: string) => {
-    const next = dockDrives.includes(letter) ? dockDrives.filter((d) => d !== letter) : [...dockDrives, letter].sort();
+    const next = dockDrives.includes(letter)
+      ? dockDrives.filter((d) => d !== letter)
+      : [...dockDrives, letter].sort();
     setDockDrives(next);
     saveSetting("nectar-dock-drives", JSON.stringify(next));
   };
 
   const toggleDockMenuItem = (id: string) => {
-    const next = dockMenuItems.includes(id) ? dockMenuItems.filter((x) => x !== id) : DOCK_MENU_IDS.filter((x) => x === id || dockMenuItems.includes(x));
+    const next = dockMenuItems.includes(id)
+      ? dockMenuItems.filter((x) => x !== id)
+      : DOCK_MENU_IDS.filter((x) => x === id || dockMenuItems.includes(x));
     setDockMenuItems(next);
     saveSetting("nectar-dock-menu-items", JSON.stringify(next));
   };
@@ -1063,7 +1390,9 @@ export function useSettings() {
     const value = next ? "prerelease" : "stable";
     setPrereleaseChannel(next);
     localStorage.setItem("nectar-update-channel", value);
-    await invoke("save_setting", { key: "nectar-update-channel", value }).catch(console.error);
+    await invoke("save_setting", { key: "nectar-update-channel", value }).catch(
+      console.error,
+    );
     checkForUpdates();
   };
 
@@ -1101,7 +1430,8 @@ export function useSettings() {
   const setDockModeForMonitor = (monitorId: string, mode: string | null) => {
     setDockModeByMonitor((prev) => {
       const next = { ...prev };
-      if (mode === null) delete next[monitorId]; else next[monitorId] = mode;
+      if (mode === null) delete next[monitorId];
+      else next[monitorId] = mode;
       saveSetting("nectar-dock-mode-by-monitor", JSON.stringify(next));
       return next;
     });
@@ -1120,7 +1450,8 @@ export function useSettings() {
   const setNotchModeForMonitor = (monitorId: string, mode: string | null) => {
     setNotchModeByMonitor((prev) => {
       const next = { ...prev };
-      if (mode === null) delete next[monitorId]; else next[monitorId] = mode;
+      if (mode === null) delete next[monitorId];
+      else next[monitorId] = mode;
       saveSetting("nectar-notch-mode-by-monitor", JSON.stringify(next));
       return next;
     });
@@ -1252,10 +1583,23 @@ export function useSettings() {
     localStorage.setItem("nectar-weather-city", city.name);
     localStorage.setItem("nectar-weather-lat", city.latitude.toString());
     localStorage.setItem("nectar-weather-lon", city.longitude.toString());
-    await invoke("save_setting", { key: "nectar-weather-lat", value: city.latitude.toString() }).catch(() => {});
-    await invoke("save_setting", { key: "nectar-weather-lon", value: city.longitude.toString() }).catch(() => {});
-    await invoke("save_setting", { key: "nectar-weather-city", value: city.name }).catch(() => {});
-    emit("weather-refresh", { lat: city.latitude, lon: city.longitude, city: city.name });
+    await invoke("save_setting", {
+      key: "nectar-weather-lat",
+      value: city.latitude.toString(),
+    }).catch(() => {});
+    await invoke("save_setting", {
+      key: "nectar-weather-lon",
+      value: city.longitude.toString(),
+    }).catch(() => {});
+    await invoke("save_setting", {
+      key: "nectar-weather-city",
+      value: city.name,
+    }).catch(() => {});
+    emit("weather-refresh", {
+      lat: city.latitude,
+      lon: city.longitude,
+      city: city.name,
+    });
   };
 
   const handleCityClear = async () => {
@@ -1266,9 +1610,18 @@ export function useSettings() {
     localStorage.removeItem("nectar-weather-city");
     localStorage.removeItem("nectar-weather-lat");
     localStorage.removeItem("nectar-weather-lon");
-    await invoke("save_setting", { key: "nectar-weather-lat", value: null }).catch(() => {});
-    await invoke("save_setting", { key: "nectar-weather-lon", value: null }).catch(() => {});
-    await invoke("save_setting", { key: "nectar-weather-city", value: null }).catch(() => {});
+    await invoke("save_setting", {
+      key: "nectar-weather-lat",
+      value: null,
+    }).catch(() => {});
+    await invoke("save_setting", {
+      key: "nectar-weather-lon",
+      value: null,
+    }).catch(() => {});
+    await invoke("save_setting", {
+      key: "nectar-weather-city",
+      value: null,
+    }).catch(() => {});
     emit("weather-refresh", true);
   };
 
@@ -1311,7 +1664,10 @@ export function useSettings() {
   const handleResetSettings = async () => {
     if (resetStatus === "idle") {
       setResetStatus("confirm");
-      setTimeout(() => setResetStatus((s) => (s === "confirm" ? "idle" : s)), 4000);
+      setTimeout(
+        () => setResetStatus((s) => (s === "confirm" ? "idle" : s)),
+        4000,
+      );
       return;
     }
     if (resetStatus !== "confirm") return;
@@ -1330,7 +1686,10 @@ export function useSettings() {
   const handleUninstallNectar = async () => {
     if (uninstallStatus === "idle" || uninstallStatus === "error") {
       setUninstallStatus("confirm");
-      setTimeout(() => setUninstallStatus((s) => (s === "confirm" ? "idle" : s)), 4000);
+      setTimeout(
+        () => setUninstallStatus((s) => (s === "confirm" ? "idle" : s)),
+        4000,
+      );
       return;
     }
     if (uninstallStatus !== "confirm") return;
@@ -1340,9 +1699,14 @@ export function useSettings() {
       await invoke("uninstall_nectar");
     } catch (e) {
       console.error("Uninstall failed:", e);
-      setUninstallError(typeof e === "string" ? e : String((e as Error)?.message ?? e));
+      setUninstallError(
+        typeof e === "string" ? e : String((e as Error)?.message ?? e),
+      );
       setUninstallStatus("error");
-      setTimeout(() => setUninstallStatus((s) => (s === "error" ? "idle" : s)), 12000);
+      setTimeout(
+        () => setUninstallStatus((s) => (s === "error" ? "idle" : s)),
+        12000,
+      );
     }
   };
 

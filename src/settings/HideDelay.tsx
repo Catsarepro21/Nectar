@@ -1,9 +1,9 @@
-import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Timer } from "lucide-react";
-import { SettingRow } from "./SettingRow";
-import { Dropdown } from "./Dropdown";
+import { useState } from "react";
 import { useT } from "../i18n";
+import { Dropdown } from "./Dropdown";
+import { SettingRow } from "./SettingRow";
 
 const DELAYS = [
   { value: "800", label: "0.8 s" },
@@ -27,11 +27,18 @@ export function HideDelay() {
   const change = (next: string) => {
     setValue(next);
     localStorage.setItem("nectar-dock-hide-delay", next);
-    invoke("save_setting", { key: "nectar-dock-hide-delay", value: next }).catch(() => { });
+    invoke("save_setting", {
+      key: "nectar-dock-hide-delay",
+      value: next,
+    }).catch(() => {});
   };
 
   return (
-    <SettingRow icon={Timer} label={t("dock.hideDelay")} desc={t("dock.hideDelay.desc")}>
+    <SettingRow
+      icon={Timer}
+      label={t("dock.hideDelay")}
+      desc={t("dock.hideDelay.desc")}
+    >
       <Dropdown value={value} onChange={change} options={DELAYS} />
     </SettingRow>
   );

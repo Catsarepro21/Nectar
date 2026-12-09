@@ -29,7 +29,9 @@ export function buildSignalRgbEffectUrl(effectName: string): string | null {
   return `signalrgb://effect/apply/${encodeURIComponent(trimmed)}`;
 }
 
-export function parseSignalRgbFavorites(raw: string | null | undefined): string[] {
+export function parseSignalRgbFavorites(
+  raw: string | null | undefined,
+): string[] {
   if (!raw) return [...DEFAULT_SIGNALRGB_FAVORITES];
   try {
     const parsed = JSON.parse(raw);
@@ -39,8 +41,8 @@ export function parseSignalRgbFavorites(raw: string | null | undefined): string[
         parsed
           .filter((s): s is string => typeof s === "string")
           .map((s) => s.trim())
-          .filter((s) => s.length > 0 && s.length <= 100)
-      )
+          .filter((s) => s.length > 0 && s.length <= 100),
+      ),
     ).slice(0, 12);
     return clean.length > 0 ? clean : [...DEFAULT_SIGNALRGB_FAVORITES];
   } catch {

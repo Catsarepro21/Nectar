@@ -10,11 +10,15 @@ export interface MediaSession {
 
 export function MediaSourceButton({ sessions }: { sessions: MediaSession[] }) {
   if (sessions.length < 2) return null;
-  const index = Math.max(0, sessions.findIndex((s) => s.active));
+  const index = Math.max(
+    0,
+    sessions.findIndex((s) => s.active),
+  );
   const current = sessions[index];
   const next = sessions[(index + 1) % sessions.length];
   return (
     <button
+      type="button"
       className="media-source-btn"
       title={`${current.name} (${index + 1}/${sessions.length}) → ${next.name}`}
       aria-label={`Switch audio source to ${next.name}`}

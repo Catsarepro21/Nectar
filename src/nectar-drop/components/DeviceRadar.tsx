@@ -1,6 +1,6 @@
-import { useState, type DragEvent } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Laptop, Monitor, Radio, ShieldCheck, Smartphone } from "lucide-react";
+import { type DragEvent, useState } from "react";
 import { CONTROL_SPRING, PANEL_SPRING } from "../../motion";
 import {
   computeProgressFraction,
@@ -76,7 +76,10 @@ export function DeviceRadar({
 }: DeviceRadarProps) {
   const [hoveredPeerFp, setHoveredPeerFp] = useState<string | null>(null);
 
-  const handlePeerDrop = (peer: DiscoveredPeer, e: DragEvent<HTMLDivElement>) => {
+  const handlePeerDrop = (
+    peer: DiscoveredPeer,
+    e: DragEvent<HTMLDivElement>,
+  ) => {
     e.preventDefault();
     e.stopPropagation();
     setHoveredPeerFp(null);
@@ -114,21 +117,33 @@ export function DeviceRadar({
           {!enabled
             ? "Sharing Off"
             : discovering
-              ? activeProtocolSummary ?? "Discoverable nearby"
+              ? (activeProtocolSummary ?? "Discoverable nearby")
               : "Discovery Paused"}
         </span>
       </div>
 
-      <div className="nd-peers-grid" role="list" aria-label="Nearby devices">
+      <ul
+        className="nd-peers-grid"
+        aria-label="Nearby devices"
+        style={{ listStyle: "none", margin: 0, padding: 0 }}
+      >
         <AnimatePresence mode="popLayout">
           {peers.map((peer) => {
-            const platform = inferDevicePlatform(peer.deviceModel, peer.deviceType, peer.alias);
+            const platform = inferDevicePlatform(
+              peer.deviceModel,
+              peer.deviceType,
+              peer.alias,
+            );
             const peerTransfer =
-              activeTransfer && activeTransfer.peerFingerprint === peer.fingerprint
+              activeTransfer &&
+              activeTransfer.peerFingerprint === peer.fingerprint
                 ? activeTransfer
                 : null;
             const progress = peerTransfer
-              ? computeProgressFraction(peerTransfer.transferredBytes, peerTransfer.totalBytes)
+              ? computeProgressFraction(
+                  peerTransfer.transferredBytes,
+                  peerTransfer.totalBytes,
+                )
               : 0;
             const isDropTarget = hoveredPeerFp === peer.fingerprint;
 
@@ -149,7 +164,11 @@ export function DeviceRadar({
                   e.preventDefault();
                   setHoveredPeerFp(peer.fingerprint);
                 }}
-                onDragLeave={() => setHoveredPeerFp((cur) => (cur === peer.fingerprint ? null : cur))}
+                onDragLeave={() =>
+                  setHoveredPeerFp((cur) =>
+                    cur === peer.fingerprint ? null : cur,
+                  )
+                }
                 onDrop={(e) => handlePeerDrop(peer, e)}
                 title={
                   stagedFileCount > 0
@@ -183,7 +202,9 @@ export function DeviceRadar({
                 <div className="nd-peer-meta">
                   <span>{protocolBadgeLabel(peer.shareProtocol)}</span>
                   <span className="nd-dot">•</span>
-                  <span className="nd-peer-fp">{shortFingerprint(peer.fingerprint)}</span>
+                  <span className="nd-peer-fp">
+                    {shortFingerprint(peer.fingerprint)}
+                  </span>
                 </div>
 
                 <motion.button
@@ -202,7 +223,7 @@ export function DeviceRadar({
             );
           })}
         </AnimatePresence>
-      </div>
+      </ul>
 
       {enabled && peers.length === 0 && (
         <div className="nd-radar-empty">

@@ -1,4 +1,3 @@
-import { useState, type DragEvent } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -12,15 +11,16 @@ import {
   Wifi,
   X,
 } from "lucide-react";
+import { type DragEvent, useState } from "react";
 import { CONTROL_SPRING, PANEL_SPRING } from "../motion";
-import { isTauriRuntime } from "./dropBridge";
-import { formatBytes, toDynamicIslandState } from "./transferMath";
-import { useNectarDrop } from "./useNectarDrop";
 import { DeviceRadar } from "./components/DeviceRadar";
 import { DynamicIslandTransferExpanded } from "./components/DynamicIslandTransferPill";
 import { IncomingTransferSheet } from "./components/IncomingTransferSheet";
 import { TrustedDevicesDrawer } from "./components/TrustedDevicesDrawer";
+import { isTauriRuntime } from "./dropBridge";
+import { formatBytes, toDynamicIslandState } from "./transferMath";
 import type { DiscoveredPeer, StagedFile } from "./types";
+import { useNectarDrop } from "./useNectarDrop";
 import "./nectarDrop.css";
 
 function extractBaseName(path: string): string {
@@ -83,14 +83,14 @@ export function NectarDropPanel({ onClose }: NectarDropPanelProps) {
         paths.map((p) => ({
           path: p,
           name: extractBaseName(p),
-        }))
+        })),
       );
     } catch {
       // dialog cancelled
     }
   };
 
-  const handleDropZone = (e: DragEvent<HTMLDivElement>) => {
+  const handleDropZone = (e: DragEvent<HTMLButtonElement>) => {
     e.preventDefault();
     setDragOverZone(false);
     const files: StagedFile[] = Array.from(e.dataTransfer.files).map((file) => {
@@ -140,7 +140,9 @@ export function NectarDropPanel({ onClose }: NectarDropPanelProps) {
       {/* Liquid Glass Top Header */}
       <header className="nd-header">
         <div className="nd-brand">
-          <div className={`nd-brand-orb ${status.enabled ? "nd-brand-orb--on" : ""}`}>
+          <div
+            className={`nd-brand-orb ${status.enabled ? "nd-brand-orb--on" : ""}`}
+          >
             <Sparkles size={16} />
           </div>
           <div>
@@ -157,7 +159,11 @@ export function NectarDropPanel({ onClose }: NectarDropPanelProps) {
               whileTap={{ scale: 0.96 }}
               transition={CONTROL_SPRING}
               onClick={() => void toggleDiscovery(!status.discovering)}
-              title={status.discovering ? "Pause device discovery" : "Scan for nearby devices"}
+              title={
+                status.discovering
+                  ? "Pause device discovery"
+                  : "Scan for nearby devices"
+              }
             >
               <Radar size={13} />
               <span>{status.discovering ? "Scanning" : "Scan"}</span>
@@ -214,7 +220,11 @@ export function NectarDropPanel({ onClose }: NectarDropPanelProps) {
             transition={PANEL_SPRING}
           >
             <span>{errorMessage}</span>
-            <button type="button" onClick={dismissError} aria-label="Dismiss error">
+            <button
+              type="button"
+              onClick={dismissError}
+              aria-label="Dismiss error"
+            >
               <X size={13} />
             </button>
           </motion.div>
@@ -233,9 +243,11 @@ export function NectarDropPanel({ onClose }: NectarDropPanelProps) {
           }}
         >
           <span>
-            Connected to NekoDrop radio service ({status.nekodrop.serviceState || "online"}). This
-            NekoDrop build exposes radio control on the named pipe but not external transfer IPC
-            yet — use NekoDrop directly for AirDrop or enable LocalSend fallback.
+            Connected to NekoDrop radio service (
+            {status.nekodrop.serviceState || "online"}). This NekoDrop build
+            exposes radio control on the named pipe but not external transfer
+            IPC yet — use NekoDrop directly for AirDrop or enable LocalSend
+            fallback.
           </span>
         </div>
       )}
@@ -255,7 +267,9 @@ export function NectarDropPanel({ onClose }: NectarDropPanelProps) {
         {showTrusted && (
           <TrustedDevicesDrawer
             devices={trustedDevices}
-            onToggleAutoAccept={(dev, autoAccept) => void setDeviceTrust(dev, autoAccept)}
+            onToggleAutoAccept={(dev, autoAccept) =>
+              void setDeviceTrust(dev, autoAccept)
+            }
             onRemove={(fp) => void revokeDeviceTrust(fp)}
             onClose={() => setShowTrusted(false)}
           />
@@ -271,11 +285,19 @@ export function NectarDropPanel({ onClose }: NectarDropPanelProps) {
           <h3>Nectar Drop is Off</h3>
           <p>
             All nearby-sharing services are disabled by default. Enable{" "}
-            <strong>NekoDrop</strong> for native Apple AirDrop and Android sharing (requires
-            external NekoDrop installed separately from official GitHub releases), or turn on{" "}
+            <strong>NekoDrop</strong> for native Apple AirDrop and Android
+            sharing (requires external NekoDrop installed separately from
+            official GitHub releases), or turn on{" "}
             <strong>LocalSend v2.2</strong> as a LAN fallback.
           </p>
-          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", justifyContent: "center" }}>
+          <div
+            style={{
+              display: "flex",
+              gap: "8px",
+              flexWrap: "wrap",
+              justifyContent: "center",
+            }}
+          >
             <motion.button
               type="button"
               className="nd-btn nd-btn--primary"
@@ -286,7 +308,9 @@ export function NectarDropPanel({ onClose }: NectarDropPanelProps) {
               onClick={() => void toggleNekoDrop(true)}
             >
               <Radio size={14} />{" "}
-              {nekoDropAvailable ? "Enable AirDrop (NekoDrop)" : "Connect NekoDrop"}
+              {nekoDropAvailable
+                ? "Enable AirDrop (NekoDrop)"
+                : "Connect NekoDrop"}
             </motion.button>
 
             <motion.button
@@ -324,7 +348,8 @@ export function NectarDropPanel({ onClose }: NectarDropPanelProps) {
               >
                 <Radio size={12} />
                 <span>
-                  AirDrop / NekoDrop{status.nekodrop.connected ? " · Connected" : ""}
+                  AirDrop / NekoDrop
+                  {status.nekodrop.connected ? " · Connected" : ""}
                 </span>
               </button>
 
@@ -334,7 +359,9 @@ export function NectarDropPanel({ onClose }: NectarDropPanelProps) {
                 className={`nd-chip-btn ${
                   status.localsendEnabled ? "nd-chip-btn--active" : ""
                 }`}
-                onClick={() => void toggleLocalSendFallback(!status.localsendEnabled)}
+                onClick={() =>
+                  void toggleLocalSendFallback(!status.localsendEnabled)
+                }
                 title="Optional LAN fallback using LocalSend v2.2 HTTPS"
               >
                 <Wifi size={12} />
@@ -356,7 +383,8 @@ export function NectarDropPanel({ onClose }: NectarDropPanelProps) {
           />
 
           {/* Drag-and-Drop File Staging Zone */}
-          <div
+          <button
+            type="button"
             className={`nd-dropzone ${dragOverZone ? "nd-dropzone--active" : ""}`}
             onDragOver={(e) => {
               e.preventDefault();
@@ -365,14 +393,6 @@ export function NectarDropPanel({ onClose }: NectarDropPanelProps) {
             onDragLeave={() => setDragOverZone(false)}
             onDrop={handleDropZone}
             onClick={() => void handlePickFiles()}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                void handlePickFiles();
-              }
-            }}
           >
             <Upload size={15} />
             <span>
@@ -380,7 +400,7 @@ export function NectarDropPanel({ onClose }: NectarDropPanelProps) {
                 ? "Drop files here or click to choose — then click a device above"
                 : `${stagedFiles.length} file${stagedFiles.length === 1 ? "" : "s"} ready — click a device to send`}
             </span>
-          </div>
+          </button>
 
           {stagedFiles.length > 0 && (
             <div className="nd-staged-list">
@@ -389,7 +409,9 @@ export function NectarDropPanel({ onClose }: NectarDropPanelProps) {
                   <FileUp size={12} />
                   <span className="nd-staged-name">{file.name}</span>
                   {file.size != null && (
-                    <span className="nd-staged-size">{formatBytes(file.size)}</span>
+                    <span className="nd-staged-size">
+                      {formatBytes(file.size)}
+                    </span>
                   )}
                   <button
                     type="button"
@@ -400,7 +422,11 @@ export function NectarDropPanel({ onClose }: NectarDropPanelProps) {
                   </button>
                 </span>
               ))}
-              <button type="button" className="nd-link-btn" onClick={clearStagedFiles}>
+              <button
+                type="button"
+                className="nd-link-btn"
+                onClick={clearStagedFiles}
+              >
                 Clear
               </button>
             </div>

@@ -1,4 +1,4 @@
-import PlaySvg from './sf/play.fill.svg?react';
+import PlaySvg from "./sf/play.fill.svg?react";
 
 interface PlayIconProps {
   size?: number;
@@ -6,5 +6,12 @@ interface PlayIconProps {
 }
 
 export function PlayIcon({ size = 14, className }: PlayIconProps) {
-  return <PlaySvg width={size} height={size} className={className} style={{ marginLeft: '1px' }} />;
+  return (
+    <PlaySvg
+      width={size}
+      height={size}
+      className={className}
+      style={{ marginLeft: "1px" }}
+    />
+  );
 }

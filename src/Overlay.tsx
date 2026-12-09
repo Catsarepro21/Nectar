@@ -1,21 +1,28 @@
-import './platform';
-import { StrictMode, useState, useEffect, useRef, useCallback, useLayoutEffect } from "react";
-import { createRoot } from "react-dom/client";
-import { motion, AnimatePresence, MotionConfig } from "framer-motion";
-import { listen, emit } from "@tauri-apps/api/event";
+import "./platform";
+import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
+import { emit, listen } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { AnimatePresence, MotionConfig, motion } from "framer-motion";
+import { Check, ChevronRight } from "lucide-react";
+import {
+  StrictMode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { createRoot } from "react-dom/client";
 import { useSettingsSync } from "./hooks/useSettingsSync";
 import { useTrailingThrottle } from "./hooks/useTrailingThrottle";
-import { getVersion } from "@tauri-apps/api/app";
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { Check, ChevronRight } from "lucide-react";
-import { AudioOutputIcon, MixerIcon, SpeakerIcon } from "./icons";
 import { useT } from "./i18n";
+import { AudioOutputIcon, MixerIcon, SpeakerIcon } from "./icons";
 import "./Overlay.css";
 import "./surfaces.css";
 import { SurfaceShape } from "./components/SurfaceShape";
-import { initTheme } from "./theme";
 import { setVisibleInterval } from "./hooks/visibleInterval";
+import { initTheme } from "./theme";
 
 // ─── App Volume Mixer ───────────────────────────────────────────────────────
 
@@ -37,7 +44,7 @@ function MixerTile({
   session,
   onVolumeChange,
   onMuteToggle,
-  draggingRef
+  draggingRef,
 }: {
   session: AudioSession;
   onVolumeChange: (pid: number, volume: number) => void;
@@ -57,7 +64,7 @@ function MixerTile({
     invoke<string | null>("get_app_icon", {
       path: session.process_path,
       name: session.name,
-      hwnd: null
+      hwnd: null,
     })
       .then((data) => {
         if (alive) setIcon(data);
@@ -76,10 +83,15 @@ function MixerTile({
     lastPercentageRef.current = percentage;
     if (previous === null || previous === percentage) return;
     setShowPercentage(true);
-    if (percentageTimeoutRef.current) clearTimeout(percentageTimeoutRef.current);
-    percentageTimeoutRef.current = setTimeout(() => setShowPercentage(false), 1200);
+    if (percentageTimeoutRef.current)
+      clearTimeout(percentageTimeoutRef.current);
+    percentageTimeoutRef.current = setTimeout(
+      () => setShowPercentage(false),
+      1200,
+    );
     return () => {
-      if (percentageTimeoutRef.current) clearTimeout(percentageTimeoutRef.current);
+      if (percentageTimeoutRef.current)
+        clearTimeout(percentageTimeoutRef.current);
     };
   }, [percentage]);
 
@@ -87,7 +99,10 @@ function MixerTile({
     if (!barRef.current) return;
     const rect = barRef.current.getBoundingClientRect();
     const relativeY = rect.bottom - clientY;
-    onVolumeChange(session.pid, Math.max(0, Math.min(1, relativeY / rect.height)));
+    onVolumeChange(
+      session.pid,
+      Math.max(0, Math.min(1, relativeY / rect.height)),
+    );
   };
 
   const handleMouseDown = (e: React.MouseEvent) => {
@@ -106,15 +121,20 @@ function MixerTile({
   return (
     <div className="volume-mixer-tile">
       <div
+        role="application"
         ref={barRef}
         className="volume-mixer-bar"
         onMouseDown={handleMouseDown}
         onTouchStart={(e) => volumeFromY(e.touches[0].clientY)}
         onWheel={(e) => {
-          if (localStorage.getItem("nectar-notch-scroll-volume") !== "true") return;
+          if (localStorage.getItem("nectar-notch-scroll-volume") !== "true")
+            return;
           e.stopPropagation();
           const change = e.deltaY < 0 ? 0.02 : -0.02;
-          const newVol = Math.max(0, Math.min(1, Math.round((session.volume + change) * 100) / 100));
+          const newVol = Math.max(
+            0,
+            Math.min(1, Math.round((session.volume + change) * 100) / 100),
+          );
           onVolumeChange(session.pid, newVol);
         }}
         title={`${session.name} — ${percentage}%`}
@@ -128,6 +148,7 @@ function MixerTile({
         />
       </div>
       <button
+        type="button"
         className={`volume-mixer-action ${session.is_muted ? "muted" : ""} ${
           showPercentage ? "showing-percent" : ""
         }`}
@@ -169,7 +190,8 @@ let lastKnownSessions: AudioSession[] = [];
 let lastKnownDevices: OutputDevice[] = [];
 
 type Side = "left" | "right";
-const asSide = (value: string | null, fallback: Side): Side => (value === "left" || value === "right" ? value : fallback);
+const asSide = (value: string | null, fallback: Side): Side =>
+  value === "left" || value === "right" ? value : fallback;
 
 function VolumeNotch({
   volume,
@@ -177,7 +199,7 @@ function VolumeNotch({
   onVolumeChange,
   mixerExpanded,
   onMixerExpandedChange,
-  side
+  side,
 }: {
   volume: number;
   isMuted: boolean;
@@ -207,7 +229,9 @@ function VolumeNotch({
 
   // Panel width follows the app count (empty state keeps room for the message).
   const mixerColumns =
-    sessions.length === 0 ? MIXER_EMPTY_COLUMNS : Math.min(sessions.length, MIXER_MAX_COLUMNS);
+    sessions.length === 0
+      ? MIXER_EMPTY_COLUMNS
+      : Math.min(sessions.length, MIXER_MAX_COLUMNS);
   const mixerPanelWidth =
     MIXER_PANEL_PADDING * 2 +
     mixerColumns * MIXER_COLUMN_WIDTH +
@@ -227,11 +251,17 @@ function VolumeNotch({
 
   // Show the percentage instead of the icon when the volume changes.
   useEffect(() => {
+    void volume;
     setShowPercentage(true);
-    if (percentageTimeoutRef.current) clearTimeout(percentageTimeoutRef.current);
-    percentageTimeoutRef.current = setTimeout(() => setShowPercentage(false), 1200);
+    if (percentageTimeoutRef.current)
+      clearTimeout(percentageTimeoutRef.current);
+    percentageTimeoutRef.current = setTimeout(
+      () => setShowPercentage(false),
+      1200,
+    );
     return () => {
-      if (percentageTimeoutRef.current) clearTimeout(percentageTimeoutRef.current);
+      if (percentageTimeoutRef.current)
+        clearTimeout(percentageTimeoutRef.current);
     };
   }, [volume]);
 
@@ -258,7 +288,11 @@ function VolumeNotch({
             if (draggingRef.current === session.pid) {
               const local = prevByPid.get(session.pid);
               if (local) {
-                return { ...session, volume: local.volume, is_muted: local.is_muted };
+                return {
+                  ...session,
+                  volume: local.volume,
+                  is_muted: local.is_muted,
+                };
               }
             }
             return session;
@@ -296,6 +330,7 @@ function VolumeNotch({
 
   // The header shows the current output in both views, so load the list whenever the panel opens.
   useEffect(() => {
+    void view;
     if (!mixerExpanded) return;
     refreshDevices();
   }, [mixerExpanded, view, refreshDevices]);
@@ -304,7 +339,9 @@ function VolumeNotch({
     (device: OutputDevice) => {
       if (device.is_default || switchingId) return;
       setSwitchingId(device.id);
-      setDevices((prev) => prev.map((d) => ({ ...d, is_default: d.id === device.id })));
+      setDevices((prev) =>
+        prev.map((d) => ({ ...d, is_default: d.id === device.id })),
+      );
       // The volume worker picks up the new endpoint on its own and emits volume-change.
       invoke("set_default_audio_device", { id: device.id })
         .catch(() => {})
@@ -313,7 +350,7 @@ function VolumeNotch({
           refreshDevices();
         });
     },
-    [switchingId, refreshDevices]
+    [switchingId, refreshDevices],
   );
 
   // Report the card bounds (notch + panel) so the mouse hook keeps it clickable and closes it when the cursor leaves.
@@ -331,7 +368,7 @@ function VolumeNotch({
       x: rect.x,
       y: rect.y,
       width: rect.width,
-      height: rect.height
+      height: rect.height,
     }).catch(() => {});
   }, []);
 
@@ -364,15 +401,21 @@ function VolumeNotch({
     (pid: number, newVol: number) => {
       setSessions((prev) =>
         prev.map((s) =>
-          s.pid === pid ? { ...s, volume: newVol, is_muted: newVol === 0 ? s.is_muted : false } : s
-        )
+          s.pid === pid
+            ? {
+                ...s,
+                volume: newVol,
+                is_muted: newVol === 0 ? s.is_muted : false,
+              }
+            : s,
+        ),
       );
       pendingAppVolumes.current.set(pid, newVol);
       if (appVolumeFlushRef.current === null) {
         appVolumeFlushRef.current = setTimeout(flushAppVolumes, 60);
       }
     },
-    [flushAppVolumes]
+    [flushAppVolumes],
   );
 
   // Send anything still queued when the panel goes away.
@@ -383,17 +426,19 @@ function VolumeNotch({
         flushAppVolumes();
       }
     },
-    [flushAppVolumes]
+    [flushAppVolumes],
   );
 
   const handleAppMuteToggle = useCallback(
     (pid: number) => {
       const session = sessions.find((s) => s.pid === pid);
       const muted = !(session?.is_muted ?? false);
-      setSessions((prev) => prev.map((s) => (s.pid === pid ? { ...s, is_muted: muted } : s)));
+      setSessions((prev) =>
+        prev.map((s) => (s.pid === pid ? { ...s, is_muted: muted } : s)),
+      );
       invoke("set_app_mute", { pid, muted }).catch(() => {});
     },
-    [sessions]
+    [sessions],
   );
 
   const handleBarInteraction = (e: React.MouseEvent | React.TouchEvent) => {
@@ -435,14 +480,14 @@ function VolumeNotch({
               x: -64 * dir,
               opacity: 0,
               y: "-50%",
-              transition: { duration: 0.22, ease: [0.32, 0.72, 0, 1] }
+              transition: { duration: 0.22, ease: [0.32, 0.72, 0, 1] },
             }
           : {
               scaleX: 0,
               scaleY: 0.8,
               opacity: 0,
               y: "-50%",
-              transition: { duration: 0.2, ease: [0.32, 0.72, 0, 1] }
+              transition: { duration: 0.2, ease: [0.32, 0.72, 0, 1] },
             }
       }
       transition={{ type: "spring", stiffness: 450, damping: 30, mass: 0.7 }}
@@ -459,8 +504,18 @@ function VolumeNotch({
         <motion.div
           className="volume-notch-content-group"
           onWheel={(e) => {
-            if (localStorage.getItem("nectar-notch-scroll-volume") !== "true") return;
-            onVolumeChange(Math.min(1, Math.max(0, Math.round((volume + (e.deltaY < 0 ? 0.02 : -0.02)) * 100) / 100)));
+            if (localStorage.getItem("nectar-notch-scroll-volume") !== "true")
+              return;
+            onVolumeChange(
+              Math.min(
+                1,
+                Math.max(
+                  0,
+                  Math.round((volume + (e.deltaY < 0 ? 0.02 : -0.02)) * 100) /
+                    100,
+                ),
+              ),
+            );
           }}
           initial={{ opacity: 0, x: -10 * dir }}
           animate={{ opacity: 1, x: 0 }}
@@ -468,16 +523,22 @@ function VolumeNotch({
           transition={{ delay: 0.05, duration: 0.2, ease: "easeOut" }}
         >
           <button
+            type="button"
             className={`volume-notch-device ${mixerExpanded && view === "devices" ? "active" : ""}`}
             onClick={(e) => {
               e.stopPropagation();
               togglePanel("devices");
             }}
-            title={currentDevice ? `${t("overlay.output")}: ${currentDevice.name}` : t("overlay.output")}
+            title={
+              currentDevice
+                ? `${t("overlay.output")}: ${currentDevice.name}`
+                : t("overlay.output")
+            }
           >
             <AudioOutputIcon size={14} />
           </button>
           <div
+            role="application"
             ref={barRef}
             className="volume-notch-bar"
             onMouseDown={handleMouseDown}
@@ -492,6 +553,7 @@ function VolumeNotch({
             />
           </div>
           <button
+            type="button"
             className={`volume-notch-action ${mixerExpanded && view === "mixer" ? "active" : ""} ${
               showPercentage ? "showing-percent" : ""
             }`}
@@ -507,7 +569,9 @@ function VolumeNotch({
             <span className="volume-notch-action-mixer">
               <MixerIcon size={16} />
             </span>
-            <span className="volume-notch-action-percent">{isMuted ? "0%" : `${percentage}%`}</span>
+            <span className="volume-notch-action-percent">
+              {isMuted ? "0%" : `${percentage}%`}
+            </span>
           </button>
         </motion.div>
 
@@ -523,13 +587,14 @@ function VolumeNotch({
                 x: -18 * dir,
                 transition: {
                   x: { duration: 0.28, ease: [0.32, 0.72, 0, 1] },
-                  opacity: { duration: 0.18, delay: 0.1 }
-                }
+                  opacity: { duration: 0.18, delay: 0.1 },
+                },
               }}
             >
               {/* Sits level with the output button so the sliders below stay aligned with the main bar. */}
               {view === "mixer" ? (
                 <button
+                  type="button"
                   className="volume-panel-header clickable"
                   onClick={() => setView("devices")}
                   title={t("overlay.output")}
@@ -541,7 +606,9 @@ function VolumeNotch({
                 </button>
               ) : (
                 <div className="volume-panel-header">
-                  <span className="volume-panel-header-text">{t("overlay.output")}</span>
+                  <span className="volume-panel-header-text">
+                    {t("overlay.output")}
+                  </span>
                 </div>
               )}
               {view === "devices" ? (
@@ -557,6 +624,7 @@ function VolumeNotch({
                   ) : (
                     devices.map((device) => (
                       <button
+                        type="button"
                         key={device.id}
                         className={`volume-device-row ${device.is_default ? "selected" : ""} ${
                           switchingId === device.id ? "busy" : ""
@@ -564,7 +632,9 @@ function VolumeNotch({
                         onClick={() => handleSelectDevice(device)}
                         title={device.name}
                       >
-                        <span className="volume-device-name">{device.name}</span>
+                        <span className="volume-device-name">
+                          {device.name}
+                        </span>
                         {device.is_default && <Check size={12} />}
                       </button>
                     ))
@@ -573,7 +643,9 @@ function VolumeNotch({
               ) : (
                 <div
                   className="volume-mixer-list"
-                  style={{ gridTemplateColumns: `repeat(${mixerColumns}, 1fr)` }}
+                  style={{
+                    gridTemplateColumns: `repeat(${mixerColumns}, 1fr)`,
+                  }}
                 >
                   {sessions.length === 0 ? (
                     <div className="volume-mixer-empty">
@@ -612,9 +684,21 @@ const SunIcon = ({ brightness }: { brightness: number }) => (
     animate={{ rotate: (brightness / 100) * 180 }}
     transition={{ type: "spring", stiffness: 200, damping: 25 }}
   >
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <svg
+      aria-hidden="true"
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+    >
       <circle cx="12" cy="12" r="5" stroke="currentColor" strokeWidth="2.5" />
-      <path d="M12 2V4M12 20V22M4.93 4.93L6.34 6.34M17.66 17.66L19.07 19.07M2 12H4M20 12H22M4.93 19.07L6.34 17.66M17.66 6.34L19.07 4.93" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+      <path
+        d="M12 2V4M12 20V22M4.93 4.93L6.34 6.34M17.66 17.66L19.07 19.07M2 12H4M20 12H22M4.93 19.07L6.34 17.66M17.66 6.34L19.07 4.93"
+        stroke="currentColor"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+      />
     </svg>
   </motion.div>
 );
@@ -633,9 +717,12 @@ function BrightnessNotch({
   const handleBarInteraction = (e: React.MouseEvent | React.TouchEvent) => {
     if (!barRef.current) return;
     const rect = barRef.current.getBoundingClientRect();
-    const clientY = 'touches' in e ? e.touches[0].clientY : e.clientY;
+    const clientY = "touches" in e ? e.touches[0].clientY : e.clientY;
     const relativeY = rect.bottom - clientY;
-    const newBrightness = Math.max(0, Math.min(100, (relativeY / rect.height) * 100));
+    const newBrightness = Math.max(
+      0,
+      Math.min(100, (relativeY / rect.height) * 100),
+    );
     onBrightnessChange(newBrightness);
   };
 
@@ -645,15 +732,18 @@ function BrightnessNotch({
       if (!barRef.current) return;
       const rect = barRef.current.getBoundingClientRect();
       const relativeY = rect.bottom - moveE.clientY;
-      const newBrightness = Math.max(0, Math.min(100, (relativeY / rect.height) * 100));
+      const newBrightness = Math.max(
+        0,
+        Math.min(100, (relativeY / rect.height) * 100),
+      );
       onBrightnessChange(newBrightness);
     };
     const handleMouseUp = () => {
-      document.removeEventListener('mousemove', handleMouseMove);
-      document.removeEventListener('mouseup', handleMouseUp);
+      document.removeEventListener("mousemove", handleMouseMove);
+      document.removeEventListener("mouseup", handleMouseUp);
     };
-    document.addEventListener('mousemove', handleMouseMove);
-    document.addEventListener('mouseup', handleMouseUp);
+    document.addEventListener("mousemove", handleMouseMove);
+    document.addEventListener("mouseup", handleMouseUp);
   };
 
   return (
@@ -662,7 +752,13 @@ function BrightnessNotch({
       style={{ transformOrigin: `${side} center` }}
       initial={{ scaleX: 0, scaleY: 0.5, opacity: 0, y: "-50%" }}
       animate={{ scaleX: 1, scaleY: 1, opacity: 1, y: "-50%" }}
-      exit={{ scaleX: 0, scaleY: 0.8, opacity: 0, y: "-50%", transition: { duration: 0.2, ease: [0.32, 0.72, 0, 1] } }}
+      exit={{
+        scaleX: 0,
+        scaleY: 0.8,
+        opacity: 0,
+        y: "-50%",
+        transition: { duration: 0.2, ease: [0.32, 0.72, 0, 1] },
+      }}
       transition={{ type: "spring", stiffness: 450, damping: 30, mass: 0.7 }}
     >
       <SurfaceShape edge={side} flare={13} radius={18} />
@@ -670,15 +766,32 @@ function BrightnessNotch({
         <motion.div
           className="brightness-notch-content-group"
           onWheel={(e) => {
-            if (localStorage.getItem("nectar-notch-scroll-volume") !== "true") return;
-            onBrightnessChange(Math.min(100, Math.max(0, Math.round(brightness + (e.deltaY < 0 ? 2 : -2)))));
+            if (localStorage.getItem("nectar-notch-scroll-volume") !== "true")
+              return;
+            onBrightnessChange(
+              Math.min(
+                100,
+                Math.max(0, Math.round(brightness + (e.deltaY < 0 ? 2 : -2))),
+              ),
+            );
           }}
           initial={{ opacity: 0, x: side === "right" ? 10 : -10 }}
           animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: side === "right" ? 5 : -5, transition: { duration: 0.15 } }}
+          exit={{
+            opacity: 0,
+            x: side === "right" ? 5 : -5,
+            transition: { duration: 0.15 },
+          }}
           transition={{ delay: 0.05, duration: 0.2, ease: "easeOut" }}
         >
-          <div ref={barRef} className="brightness-notch-bar" onMouseDown={handleMouseDown} onTouchStart={handleBarInteraction} style={{ cursor: 'pointer' }}>
+          <div
+            role="application"
+            ref={barRef}
+            className="brightness-notch-bar"
+            onMouseDown={handleMouseDown}
+            onTouchStart={handleBarInteraction}
+            style={{ cursor: "pointer" }}
+          >
             <motion.div
               className="brightness-notch-fill"
               initial={false}
@@ -703,27 +816,41 @@ function OverlayApp() {
     return initTheme();
   }, []);
 
-  type Mode = 'idle' | 'volume' | 'brightness' | 'splash' | 'updating';
-  const [mode, setMode] = useState<Mode>('idle');
-  const [updateStatus, setUpdateStatus] = useState<string>('checking');
+  type Mode = "idle" | "volume" | "brightness" | "splash" | "updating";
+  const [mode, setMode] = useState<Mode>("idle");
+  const [updateStatus, setUpdateStatus] = useState<string>("checking");
   const [updateProgress, setUpdateProgress] = useState(0);
 
   // Volume state
   const [volume, setVolume] = useState(0.5);
   const [isMuted, setIsMuted] = useState(false);
   const [mixerExpanded, setMixerExpanded] = useState(false);
-  const [volumeOverlayEnabled, setVolumeOverlayEnabled] = useState(() => localStorage.getItem("nectar-volume-overlay-enabled") !== "false");
-  const [volumeEdgeEnabled, setVolumeEdgeEnabled] = useState(() => localStorage.getItem("nectar-volume-edge-enabled") !== "false");
+  const [volumeOverlayEnabled, setVolumeOverlayEnabled] = useState(
+    () => localStorage.getItem("nectar-volume-overlay-enabled") !== "false",
+  );
+  const [volumeEdgeEnabled, setVolumeEdgeEnabled] = useState(
+    () => localStorage.getItem("nectar-volume-edge-enabled") !== "false",
+  );
 
   // Brightness state
   const [brightness, setBrightness] = useState(50);
-  const [volumeSide, setVolumeSide] = useState<Side>(() => asSide(localStorage.getItem("nectar-volume-side"), "left"));
-  const [brightnessSide, setBrightnessSide] = useState<Side>(() => asSide(localStorage.getItem("nectar-brightness-side"), "right"));
-  const [brightnessOverlayEnabled, setBrightnessOverlayEnabled] = useState(() => localStorage.getItem("nectar-brightness-overlay-enabled") !== "false");
-  const [brightnessEdgeEnabled, setBrightnessEdgeEnabled] = useState(() => localStorage.getItem("nectar-brightness-edge-enabled") !== "false");
+  const [volumeSide, setVolumeSide] = useState<Side>(() =>
+    asSide(localStorage.getItem("nectar-volume-side"), "left"),
+  );
+  const [brightnessSide, setBrightnessSide] = useState<Side>(() =>
+    asSide(localStorage.getItem("nectar-brightness-side"), "right"),
+  );
+  const [brightnessOverlayEnabled, setBrightnessOverlayEnabled] = useState(
+    () => localStorage.getItem("nectar-brightness-overlay-enabled") !== "false",
+  );
+  const [brightnessEdgeEnabled, setBrightnessEdgeEnabled] = useState(
+    () => localStorage.getItem("nectar-brightness-edge-enabled") !== "false",
+  );
 
   // Shared state
-  const [scale, setScale] = useState(() => parseFloat(localStorage.getItem("nectar-scale") || "1.0"));
+  const [scale, setScale] = useState(() =>
+    parseFloat(localStorage.getItem("nectar-scale") || "1.0"),
+  );
   const timeoutRef = useRef<any>(null);
   const hideWindowTimeoutRef = useRef<any>(null);
   const splashActiveRef = useRef(false);
@@ -731,8 +858,12 @@ function OverlayApp() {
   const splashDoneRef = useRef(false);
   const splashPlayingRef = useRef(false);
   const updatingRef = useRef(false);
-  const pendingUpdateRef = useRef<{ status: string; progress?: number } | null>(null);
-  const applyUpdateStatusRef = useRef<(p: { status: string; progress?: number }) => void>(() => {});
+  const pendingUpdateRef = useRef<{ status: string; progress?: number } | null>(
+    null,
+  );
+  const applyUpdateStatusRef = useRef<
+    (p: { status: string; progress?: number }) => void
+  >(() => {});
   const onSplashCompleteRef = useRef<() => void>(() => {});
 
   const resetHideTimeout = useCallback(() => {
@@ -740,32 +871,53 @@ function OverlayApp() {
     if (mixerExpandedRef.current) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
     timeoutRef.current = setTimeout(() => {
-      if (!splashActiveRef.current) setMode('idle');
+      if (!splashActiveRef.current) setMode("idle");
     }, 2000);
   }, []);
 
   // Load scale from settings
   useEffect(() => {
-    invoke("load_settings").then((settings: any) => {
-      if (settings && settings["nectar-notch-scroll-volume"] !== undefined) {
-        localStorage.setItem("nectar-notch-scroll-volume", String(settings["nectar-notch-scroll-volume"]));
-      }
-      if (settings && settings["nectar-scale"] !== undefined) {
-        setScale(parseFloat(settings["nectar-scale"]));
-      }
-      if (settings && settings["nectar-brightness-overlay-enabled"] !== undefined) {
-        setBrightnessOverlayEnabled(settings["nectar-brightness-overlay-enabled"] === "true");
-      }
-      if (settings && settings["nectar-volume-side"] !== undefined) setVolumeSide(asSide(String(settings["nectar-volume-side"]), "left"));
-      if (settings && settings["nectar-brightness-side"] !== undefined) setBrightnessSide(asSide(String(settings["nectar-brightness-side"]), "right"));
-      if (settings && settings["nectar-volume-overlay-enabled"] !== undefined) {
-        setVolumeOverlayEnabled(settings["nectar-volume-overlay-enabled"] === "true");
-      }
-    }).catch(console.error);
+    invoke("load_settings")
+      .then((settings: any) => {
+        if (settings && settings["nectar-notch-scroll-volume"] !== undefined) {
+          localStorage.setItem(
+            "nectar-notch-scroll-volume",
+            String(settings["nectar-notch-scroll-volume"]),
+          );
+        }
+        if (settings && settings["nectar-scale"] !== undefined) {
+          setScale(parseFloat(settings["nectar-scale"]));
+        }
+        if (
+          settings &&
+          settings["nectar-brightness-overlay-enabled"] !== undefined
+        ) {
+          setBrightnessOverlayEnabled(
+            settings["nectar-brightness-overlay-enabled"] === "true",
+          );
+        }
+        if (settings && settings["nectar-volume-side"] !== undefined)
+          setVolumeSide(asSide(String(settings["nectar-volume-side"]), "left"));
+        if (settings && settings["nectar-brightness-side"] !== undefined)
+          setBrightnessSide(
+            asSide(String(settings["nectar-brightness-side"]), "right"),
+          );
+        if (
+          settings &&
+          settings["nectar-volume-overlay-enabled"] !== undefined
+        ) {
+          setVolumeOverlayEnabled(
+            settings["nectar-volume-overlay-enabled"] === "true",
+          );
+        }
+      })
+      .catch(console.error);
   }, []);
 
   useEffect(() => {
-    invoke<number>("get_brightness").then((value) => setBrightness(value)).catch(() => {});
+    invoke<number>("get_brightness")
+      .then((value) => setBrightness(value))
+      .catch(() => {});
   }, []);
 
   // Seed the HUD with the live volume, the worker's first event fires before we can listen.
@@ -783,17 +935,23 @@ function OverlayApp() {
     const showSplash = async () => {
       splashActiveRef.current = true;
       splashPlayingRef.current = true;
-      try { await invoke('set_splash_fullscreen', { fullscreen: true }); } catch { /* keep going */ }
-      for (let i = 0; i < 30 && document.visibilityState !== 'visible'; i++) {
+      try {
+        await invoke("set_splash_fullscreen", { fullscreen: true });
+      } catch {
+        /* keep going */
+      }
+      for (let i = 0; i < 30 && document.visibilityState !== "visible"; i++) {
         await new Promise((r) => setTimeout(r, 50));
       }
       await new Promise((r) => setTimeout(r, 200));
-      setMode('splash');
+      setMode("splash");
     };
     setTimeout(() => onSplashCompleteRef.current(), 5500);
 
     showSplash();
-    getVersion().then((v) => localStorage.setItem("nectar-app-version", v)).catch(() => {});
+    getVersion()
+      .then((v) => localStorage.setItem("nectar-app-version", v))
+      .catch(() => {});
   }, []);
 
   const onSplashComplete = useCallback(() => {
@@ -803,21 +961,24 @@ function OverlayApp() {
     setTimeout(() => {
       splashActiveRef.current = false;
       splashPlayingRef.current = false;
-      setMode('idle');
-      invoke('set_splash_fullscreen', { fullscreen: false });
+      setMode("idle");
+      invoke("set_splash_fullscreen", { fullscreen: false });
       const pending = pendingUpdateRef.current;
       pendingUpdateRef.current = null;
-      if (pending && pending.status !== 'done') applyUpdateStatusRef.current(pending);
+      if (pending && pending.status !== "done")
+        applyUpdateStatusRef.current(pending);
     }, 300);
-    emit('splash-done');
-    [800, 2000, 4000].forEach((ms) => setTimeout(() => emit('splash-done'), ms));
+    emit("splash-done");
+    for (const ms of [800, 2000, 4000]) {
+      setTimeout(() => emit("splash-done"), ms);
+    }
   }, []);
   onSplashCompleteRef.current = onSplashComplete;
 
   // ── Event Listeners ──
   useEffect(() => {
     const preventContext = (e: MouseEvent) => e.preventDefault();
-    document.addEventListener('contextmenu', preventContext);
+    document.addEventListener("contextmenu", preventContext);
 
     const volPromise = listen("volume-change", (event: any) => {
       if (splashActiveRef.current || !volumeOverlayEnabled) return;
@@ -825,18 +986,26 @@ function OverlayApp() {
       const { volume: newVolume, is_muted } = event.payload;
       setVolume(newVolume);
       setIsMuted(is_muted);
-      setMode('volume');
+      setMode("volume");
       resetHideTimeout();
     });
 
     const volEdgePromise = listen<boolean>("volume-edge-hover", (event) => {
-      if (splashActiveRef.current || !volumeOverlayEnabled || !volumeEdgeEnabled) return;
+      if (
+        splashActiveRef.current ||
+        !volumeOverlayEnabled ||
+        !volumeEdgeEnabled
+      )
+        return;
       if (event.payload) {
-        setMode('volume');
+        setMode("volume");
         if (timeoutRef.current) clearTimeout(timeoutRef.current);
       } else {
         if (timeoutRef.current) clearTimeout(timeoutRef.current);
-        timeoutRef.current = setTimeout(() => setMode('idle'), mixerExpandedRef.current ? 700 : 1500);
+        timeoutRef.current = setTimeout(
+          () => setMode("idle"),
+          mixerExpandedRef.current ? 700 : 1500,
+        );
       }
     });
 
@@ -845,49 +1014,72 @@ function OverlayApp() {
       invoke("hide_native_osd");
       const { brightness: newBrightness } = event.payload;
       setBrightness(newBrightness);
-      setMode('brightness');
+      setMode("brightness");
       resetHideTimeout();
     });
 
-    const brightEdgePromise = listen<boolean>("brightness-edge-hover", (event) => {
-      if (splashActiveRef.current || !brightnessOverlayEnabled || !brightnessEdgeEnabled) return;
-      if (event.payload) {
-        invoke<number>("get_brightness").then((value) => setBrightness(value)).catch(() => {});
-        setMode('brightness');
-        if (timeoutRef.current) clearTimeout(timeoutRef.current);
-      } else {
-        if (timeoutRef.current) clearTimeout(timeoutRef.current);
-        timeoutRef.current = setTimeout(() => setMode('idle'), 1500);
-      }
-    });
+    const brightEdgePromise = listen<boolean>(
+      "brightness-edge-hover",
+      (event) => {
+        if (
+          splashActiveRef.current ||
+          !brightnessOverlayEnabled ||
+          !brightnessEdgeEnabled
+        )
+          return;
+        if (event.payload) {
+          invoke<number>("get_brightness")
+            .then((value) => setBrightness(value))
+            .catch(() => {});
+          setMode("brightness");
+          if (timeoutRef.current) clearTimeout(timeoutRef.current);
+        } else {
+          if (timeoutRef.current) clearTimeout(timeoutRef.current);
+          timeoutRef.current = setTimeout(() => setMode("idle"), 1500);
+        }
+      },
+    );
 
-    const applyUpdateStatus = ({ status, progress }: { status: string; progress?: number }) => {
+    const applyUpdateStatus = ({
+      status,
+      progress,
+    }: {
+      status: string;
+      progress?: number;
+    }) => {
       setUpdateStatus(status);
       if (progress !== undefined) setUpdateProgress(progress);
 
-      if (status === 'checking' || status === 'downloading' || status === 'installing') {
+      if (
+        status === "checking" ||
+        status === "downloading" ||
+        status === "installing"
+      ) {
         if (!updatingRef.current) {
           updatingRef.current = true;
           splashActiveRef.current = true;
-          setMode('updating');
-          invoke('set_splash_fullscreen', { fullscreen: true });
+          setMode("updating");
+          invoke("set_splash_fullscreen", { fullscreen: true });
         }
-      } else if (status === 'done') {
+      } else if (status === "done") {
         updatingRef.current = false;
         splashActiveRef.current = false;
-        setMode('idle');
-        invoke('set_splash_fullscreen', { fullscreen: false });
+        setMode("idle");
+        invoke("set_splash_fullscreen", { fullscreen: false });
       }
     };
     applyUpdateStatusRef.current = applyUpdateStatus;
 
-    const autoUpdatePromise = listen<{ status: string; progress?: number }>("auto-update-status", (event) => {
-      if (splashPlayingRef.current) {
-        pendingUpdateRef.current = event.payload;
-        return;
-      }
-      applyUpdateStatus(event.payload);
-    });
+    const autoUpdatePromise = listen<{ status: string; progress?: number }>(
+      "auto-update-status",
+      (event) => {
+        if (splashPlayingRef.current) {
+          pendingUpdateRef.current = event.payload;
+          return;
+        }
+        applyUpdateStatus(event.payload);
+      },
+    );
 
     const settingsResetPromise = listen("settings-reset", () => {
       localStorage.clear();
@@ -895,37 +1087,42 @@ function OverlayApp() {
     });
 
     return () => {
-      volPromise.then(fn => fn());
-      volEdgePromise.then(fn => fn());
-      brightPromise.then(fn => fn());
-      brightEdgePromise.then(fn => fn());
-      autoUpdatePromise.then(fn => fn());
-      settingsResetPromise.then(fn => fn());
-      document.removeEventListener('contextmenu', preventContext);
+      volPromise.then((fn) => fn());
+      volEdgePromise.then((fn) => fn());
+      brightPromise.then((fn) => fn());
+      brightEdgePromise.then((fn) => fn());
+      autoUpdatePromise.then((fn) => fn());
+      settingsResetPromise.then((fn) => fn());
+      document.removeEventListener("contextmenu", preventContext);
     };
-  }, [volumeOverlayEnabled, volumeEdgeEnabled, brightnessOverlayEnabled, brightnessEdgeEnabled, resetHideTimeout]);
+  }, [
+    volumeOverlayEnabled,
+    volumeEdgeEnabled,
+    brightnessOverlayEnabled,
+    brightnessEdgeEnabled,
+    resetHideTimeout,
+  ]);
 
-  useSettingsSync(
-    {
-      "nectar-volume-overlay-enabled": setVolumeOverlayEnabled,
-      "nectar-volume-edge-enabled": setVolumeEdgeEnabled,
-      "nectar-brightness-overlay-enabled": setBrightnessOverlayEnabled,
-      "nectar-brightness-edge-enabled": setBrightnessEdgeEnabled,
-      "nectar-volume-side": (v: string) => setVolumeSide(asSide(v, "left")),
-      "nectar-brightness-side": (v: string) => setBrightnessSide(asSide(v, "right")),
-      "nectar-scale": setScale,
-    }
-  );
+  useSettingsSync({
+    "nectar-volume-overlay-enabled": setVolumeOverlayEnabled,
+    "nectar-volume-edge-enabled": setVolumeEdgeEnabled,
+    "nectar-brightness-overlay-enabled": setBrightnessOverlayEnabled,
+    "nectar-brightness-edge-enabled": setBrightnessEdgeEnabled,
+    "nectar-volume-side": (v: string) => setVolumeSide(asSide(v, "left")),
+    "nectar-brightness-side": (v: string) =>
+      setBrightnessSide(asSide(v, "right")),
+    "nectar-scale": setScale,
+  });
 
   // Side effects: reset overlay mode to idle when overlay is disabled
   useEffect(() => {
     if (splashActiveRef.current) return;
-    if (!volumeOverlayEnabled && mode === 'volume') setMode('idle');
+    if (!volumeOverlayEnabled && mode === "volume") setMode("idle");
   }, [volumeOverlayEnabled, mode]);
 
   useEffect(() => {
     if (splashActiveRef.current) return;
-    if (!brightnessOverlayEnabled && mode === 'brightness') setMode('idle');
+    if (!brightnessOverlayEnabled && mode === "brightness") setMode("idle");
   }, [brightnessOverlayEnabled, mode]);
 
   // ── Window Visibility Management ──
@@ -938,14 +1135,14 @@ function OverlayApp() {
           hideWindowTimeoutRef.current = null;
         }
 
-        if (mode === 'idle') {
+        if (mode === "idle") {
           // Wait for exit animation to finish before hiding
           hideWindowTimeoutRef.current = setTimeout(async () => {
             await appWindow.hide();
           }, 400);
         } else {
           // Position the window first, then show
-          await invoke('sync_overlay_position');
+          await invoke("sync_overlay_position");
           await appWindow.show();
         }
       } catch (e) {
@@ -954,12 +1151,13 @@ function OverlayApp() {
     };
 
     // Don't manage window visibility during splash — Rust handles it
-    if (mode !== 'splash' && !splashActiveRef.current) {
+    if (mode !== "splash" && !splashActiveRef.current) {
       syncWindow();
     }
 
     return () => {
-      if (hideWindowTimeoutRef.current) clearTimeout(hideWindowTimeoutRef.current);
+      if (hideWindowTimeoutRef.current)
+        clearTimeout(hideWindowTimeoutRef.current);
     };
   }, [mode]);
 
@@ -967,27 +1165,33 @@ function OverlayApp() {
   const sendVolume = useTrailingThrottle((newVol: number) => {
     invoke("set_volume", { volume: newVol }).catch(() => {});
   }, 50);
-  const handleVolumeChange = useCallback((newVol: number) => {
-    setVolume(newVol);
-    setIsMuted(newVol === 0);
-    setMode('volume');
-    resetHideTimeout();
-    sendVolume(newVol);
-  }, [resetHideTimeout, sendVolume]);
-
-  const handleMixerExpandedChange = useCallback((expanded: boolean) => {
-    mixerExpandedRef.current = expanded;
-    setMixerExpanded(expanded);
-    if (expanded) {
-      // Cancel a pending hide so opening the mixer can't close it mid-click.
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
-        timeoutRef.current = null;
-      }
-    } else {
+  const handleVolumeChange = useCallback(
+    (newVol: number) => {
+      setVolume(newVol);
+      setIsMuted(newVol === 0);
+      setMode("volume");
       resetHideTimeout();
-    }
-  }, [resetHideTimeout]);
+      sendVolume(newVol);
+    },
+    [resetHideTimeout, sendVolume],
+  );
+
+  const handleMixerExpandedChange = useCallback(
+    (expanded: boolean) => {
+      mixerExpandedRef.current = expanded;
+      setMixerExpanded(expanded);
+      if (expanded) {
+        // Cancel a pending hide so opening the mixer can't close it mid-click.
+        if (timeoutRef.current) {
+          clearTimeout(timeoutRef.current);
+          timeoutRef.current = null;
+        }
+      } else {
+        resetHideTimeout();
+      }
+    },
+    [resetHideTimeout],
+  );
 
   // Collapse after the notch's exit animation (onExitComplete) so the panel retracts as one piece.
   // Splash/update unmount without an exit, so reset there.
@@ -997,29 +1201,34 @@ function OverlayApp() {
   }, []);
 
   useEffect(() => {
-    if ((mode === 'splash' || mode === 'updating') && mixerExpanded) {
+    if ((mode === "splash" || mode === "updating") && mixerExpanded) {
       collapseMixer();
     }
   }, [mode, mixerExpanded, collapseMixer]);
 
   // ── Brightness Controls ──
   const sendBrightness = useTrailingThrottle((newBrightness: number) => {
-    invoke("set_brightness", { brightness: Math.round(newBrightness) }).catch(() => {});
+    invoke("set_brightness", { brightness: Math.round(newBrightness) }).catch(
+      () => {},
+    );
   }, 50);
-  const handleBrightnessChange = useCallback((newBrightness: number) => {
-    setBrightness(newBrightness);
-    setMode('brightness');
-    resetHideTimeout();
-    sendBrightness(newBrightness);
-  }, [resetHideTimeout, sendBrightness]);
+  const handleBrightnessChange = useCallback(
+    (newBrightness: number) => {
+      setBrightness(newBrightness);
+      setMode("brightness");
+      resetHideTimeout();
+      sendBrightness(newBrightness);
+    },
+    [resetHideTimeout, sendBrightness],
+  );
 
-  const isLeft = mode === 'volume';
+  const isLeft = mode === "volume";
 
   return (
     <div className="overlay-container">
       {/* Splash Screen */}
       <AnimatePresence>
-        {mode === 'splash' && (
+        {mode === "splash" && (
           <motion.div
             className="splash-screen"
             initial={{ opacity: 1 }}
@@ -1029,8 +1238,15 @@ function OverlayApp() {
             <motion.div
               className="splash-glow"
               initial={{ scale: 0.6, opacity: 0 }}
-              animate={{ scale: [0.6, 1, 1.15, 1.5], opacity: [0, 0.6, 0.4, 0] }}
-              transition={{ duration: 2.6, times: [0, 0.3, 0.7, 1], ease: "easeInOut" }}
+              animate={{
+                scale: [0.6, 1, 1.15, 1.5],
+                opacity: [0, 0.6, 0.4, 0],
+              }}
+              transition={{
+                duration: 2.6,
+                times: [0, 0.3, 0.7, 1],
+                ease: "easeInOut",
+              }}
             />
             <motion.img
               src="/nectar.png"
@@ -1041,7 +1257,13 @@ function OverlayApp() {
                 scale: [0.82, 1.04, 1, 1, 1.12],
                 opacity: [0, 1, 1, 1, 0],
                 y: [10, 0, 0, 0, -6],
-                filter: ["blur(14px)", "blur(0px)", "blur(0px)", "blur(0px)", "blur(8px)"],
+                filter: [
+                  "blur(14px)",
+                  "blur(0px)",
+                  "blur(0px)",
+                  "blur(0px)",
+                  "blur(8px)",
+                ],
               }}
               transition={{
                 duration: 2.6,
@@ -1056,7 +1278,7 @@ function OverlayApp() {
 
       {/* Auto-Update Splash */}
       <AnimatePresence>
-        {mode === 'updating' && (
+        {mode === "updating" && (
           <motion.div
             className="update-splash"
             initial={{ opacity: 0 }}
@@ -1065,13 +1287,19 @@ function OverlayApp() {
             transition={{ duration: 0.3 }}
           >
             <div className="update-splash-card">
-              <img src="/nectar.png" className="update-splash-logo" alt="Nectar" />
+              <img
+                src="/nectar.png"
+                className="update-splash-logo"
+                alt="Nectar"
+              />
               <p className="update-splash-text">
-                {updateStatus === 'checking' && t("overlay.update.checking")}
-                {updateStatus === 'downloading' && t("overlay.update.downloading", { percent: updateProgress })}
-                {updateStatus === 'installing' && t("overlay.update.installing")}
+                {updateStatus === "checking" && t("overlay.update.checking")}
+                {updateStatus === "downloading" &&
+                  t("overlay.update.downloading", { percent: updateProgress })}
+                {updateStatus === "installing" &&
+                  t("overlay.update.installing")}
               </p>
-              {updateStatus === 'downloading' && (
+              {updateStatus === "downloading" && (
                 <div className="update-progress-bar">
                   <div
                     className="update-progress-fill"
@@ -1085,15 +1313,24 @@ function OverlayApp() {
       </AnimatePresence>
 
       {/* Volume / Brightness Overlay */}
-      {mode !== 'splash' && mode !== 'updating' && (
-        <div style={{ zoom: scale, height: '100%', display: 'flex', alignItems: 'center', justifyContent: isLeft ? 'flex-start' : 'flex-end', width: '100%' }}>
+      {mode !== "splash" && mode !== "updating" && (
+        <div
+          style={{
+            zoom: scale,
+            height: "100%",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: isLeft ? "flex-start" : "flex-end",
+            width: "100%",
+          }}
+        >
           <AnimatePresence
             mode="wait"
             onExitComplete={() => {
               if (mixerExpandedRef.current) collapseMixer();
             }}
           >
-            {mode === 'volume' && (
+            {mode === "volume" && (
               <VolumeNotch
                 volume={volume}
                 isMuted={isMuted}
@@ -1104,7 +1341,7 @@ function OverlayApp() {
                 key="volume-island"
               />
             )}
-            {mode === 'brightness' && (
+            {mode === "brightness" && (
               <BrightnessNotch
                 brightness={brightness}
                 onBrightnessChange={handleBrightnessChange}
@@ -1124,5 +1361,5 @@ createRoot(document.getElementById("root")!).render(
     <MotionConfig reducedMotion="user">
       <OverlayApp />
     </MotionConfig>
-  </StrictMode>
+  </StrictMode>,
 );

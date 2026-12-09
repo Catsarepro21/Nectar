@@ -14,7 +14,9 @@
   border-radius: 50%;
   cursor: pointer;
   -webkit-app-region: no-drag;
-  transition: background-color 0.15s ease, filter 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    filter 0.15s ease;
 }
 
 .wc-btn::before {

@@ -14,13 +14,18 @@ export function unreadCount(title: string, names: string[]): number {
   const lead = title.match(/^\s*\((\d{1,5})\+?\)\s/);
   if (lead) return parseInt(lead[1], 10);
   const tail = title.match(/^\s*(.+?)\s+\((\d{1,5})\+?\)\s*$/);
-  if (tail && names.some((n) => n && n.toLowerCase() === tail[1].toLowerCase())) return parseInt(tail[2], 10);
+  if (tail && names.some((n) => n && n.toLowerCase() === tail[1].toLowerCase()))
+    return parseInt(tail[2], 10);
   return 0;
 }
 
 export function appAttention(app: AttentionApp, flashing: Set<number>) {
-  const windows: [number, string][] = app.all_hwnds ?? (app.hwnd ? [[app.hwnd, ""]] : []);
-  const names = [app.name.trim(), (app.executable || "").replace(/\.exe$/i, "")];
+  const windows: [number, string][] =
+    app.all_hwnds ?? (app.hwnd ? [[app.hwnd, ""]] : []);
+  const names = [
+    app.name.trim(),
+    (app.executable || "").replace(/\.exe$/i, ""),
+  ];
   let count = 0;
   let flash = false;
   for (const [hwnd, title] of windows) {

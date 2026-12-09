@@ -1,6 +1,6 @@
-import { useState } from "react";
 import { motion } from "framer-motion";
 import { Check, FileIcon, ShieldCheck, X } from "lucide-react";
+import { useState } from "react";
 import { CONTROL_SPRING, PANEL_SPRING } from "../../motion";
 import { formatBytes, shortFingerprint } from "../transferMath";
 import type { IncomingTransferPrompt } from "../types";
@@ -14,7 +14,10 @@ export interface IncomingTransferSheetProps {
   }) => void;
 }
 
-export function IncomingTransferSheet({ prompt, onRespond }: IncomingTransferSheetProps) {
+export function IncomingTransferSheet({
+  prompt,
+  onRespond,
+}: IncomingTransferSheetProps) {
   const [trustDevice, setTrustDevice] = useState(prompt.isTrusted);
 
   return (
@@ -40,8 +43,8 @@ export function IncomingTransferSheet({ prompt, onRespond }: IncomingTransferShe
             )}
           </div>
           <div className="nd-incoming-sub">
-            {prompt.senderDeviceModel ?? prompt.senderDeviceType} · {prompt.senderIp} · ID{" "}
-            {shortFingerprint(prompt.senderFingerprint)}
+            {prompt.senderDeviceModel ?? prompt.senderDeviceType} ·{" "}
+            {prompt.senderIp} · ID {shortFingerprint(prompt.senderFingerprint)}
             {!prompt.peerAuthenticated ? " · Confirmation required" : ""}
           </div>
         </div>
@@ -53,11 +56,15 @@ export function IncomingTransferSheet({ prompt, onRespond }: IncomingTransferShe
           <li key={file.id} className="nd-incoming-file-row">
             <FileIcon size={13} className="nd-file-icon" />
             <span className="nd-incoming-file-name">{file.fileName}</span>
-            <span className="nd-incoming-file-size">{formatBytes(file.size)}</span>
+            <span className="nd-incoming-file-size">
+              {formatBytes(file.size)}
+            </span>
           </li>
         ))}
         {prompt.files.length > 5 && (
-          <li className="nd-incoming-more">+{prompt.files.length - 5} additional files</li>
+          <li className="nd-incoming-more">
+            +{prompt.files.length - 5} additional files
+          </li>
         )}
       </ul>
 
@@ -80,7 +87,11 @@ export function IncomingTransferSheet({ prompt, onRespond }: IncomingTransferShe
           whileTap={{ scale: 0.97 }}
           transition={CONTROL_SPRING}
           onClick={() =>
-            onRespond({ accepted: false, trustDevice: false, autoAcceptFuture: false })
+            onRespond({
+              accepted: false,
+              trustDevice: false,
+              autoAcceptFuture: false,
+            })
           }
         >
           <X size={14} /> Decline
@@ -95,7 +106,8 @@ export function IncomingTransferSheet({ prompt, onRespond }: IncomingTransferShe
             onRespond({ accepted: true, trustDevice, autoAcceptFuture: false })
           }
         >
-          <Check size={14} /> Accept {prompt.files.length === 1 ? "File" : `${prompt.files.length} Files`}
+          <Check size={14} /> Accept{" "}
+          {prompt.files.length === 1 ? "File" : `${prompt.files.length} Files`}
         </motion.button>
       </div>
     </motion.div>

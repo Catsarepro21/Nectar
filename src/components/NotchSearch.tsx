@@ -1,32 +1,39 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
 import {
-  Search,
-  ArrowRight,
-  X,
   AppWindow,
-  FileText,
-  SlidersHorizontal,
-  Zap,
-  Globe,
+  ArrowRight,
   ExternalLink,
+  FileText,
+  Globe,
+  Search,
+  SlidersHorizontal,
+  X,
+  Zap,
 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../i18n";
 import "./panels.css";
 import {
   buildSearchUrl,
-  rankDesktopResults,
   type DesktopSearchResult,
-  type SearchCategory,
+  rankDesktopResults,
   type SearchableApp,
   type SearchableFile,
+  type SearchCategory,
 } from "../search/desktopSearch";
 
 export { buildSearchUrl };
 
-const CATEGORIES: SearchCategory[] = ["all", "apps", "files", "settings", "actions", "web"];
+const CATEGORIES: SearchCategory[] = [
+  "all",
+  "apps",
+  "files",
+  "settings",
+  "actions",
+  "web",
+];
 const APP_CACHE_TTL_MS = 60_000;
 const APP_CACHE_MAX = 250;
 
@@ -47,7 +54,8 @@ export function NotchSearch({ onClose }: NotchSearchProps) {
   const [selectedIdx, setSelectedIdx] = useState<number>(0);
 
   useEffect(() => {
-    const setFocus = (enabled: boolean) => invoke("set_window_keyboard_focus", { enabled }).catch(() => {});
+    const setFocus = (enabled: boolean) =>
+      invoke("set_window_keyboard_focus", { enabled }).catch(() => {});
     void setFocus(true).finally(() => inputRef.current?.focus());
     const now = Date.now();
     if (cachedApps.length > 0 && now - cachedAppsAt < APP_CACHE_TTL_MS) {
@@ -81,7 +89,10 @@ export function NotchSearch({ onClose }: NotchSearchProps) {
     }
     let cancelled = false;
     const handle = window.setTimeout(() => {
-      invoke<SearchableFile[]>("search_local_files", { query: trimmed, limit: 8 })
+      invoke<SearchableFile[]>("search_local_files", {
+        query: trimmed,
+        limit: 8,
+      })
         .then((res) => {
           if (!cancelled && Array.isArray(res)) setFiles(res);
         })
@@ -101,6 +112,8 @@ export function NotchSearch({ onClose }: NotchSearchProps) {
   );
 
   useEffect(() => {
+    void query;
+    void category;
     setSelectedIdx(0);
   }, [query, category]);
 
@@ -120,7 +133,9 @@ export function NotchSearch({ onClose }: NotchSearchProps) {
           void openPath(p.path).catch(() => {});
           break;
         case "win-setting":
-          void invoke("open_windows_settings_uri", { uri: p.uri }).catch(() => {});
+          void invoke("open_windows_settings_uri", { uri: p.uri }).catch(
+            () => {},
+          );
           break;
         case "nectar-setting":
           void invoke("open_settings_window", { tab: p.tab }).catch(() => {
@@ -172,7 +187,12 @@ export function NotchSearch({ onClose }: NotchSearchProps) {
   };
 
   return (
-    <div className="ns-panel ns-panel--desktop" onClick={(e) => e.stopPropagation()}>
+    <div
+      role="application"
+      onKeyDown={(e) => e.stopPropagation()}
+      className="ns-panel ns-panel--desktop"
+      onClick={(e) => e.stopPropagation()}
+    >
       <form
         className="ns-form"
         onSubmit={(e) => {
@@ -196,8 +216,16 @@ export function NotchSearch({ onClose }: NotchSearchProps) {
           type="text"
           className="ns-input"
           value={query}
-          onMouseDown={() => void invoke("set_window_keyboard_focus", { enabled: true }).catch(() => {}).finally(() => inputRef.current?.focus())}
-          onBlur={() => void invoke("set_window_keyboard_focus", { enabled: false }).catch(() => {})}
+          onMouseDown={() =>
+            void invoke("set_window_keyboard_focus", { enabled: true })
+              .catch(() => {})
+              .finally(() => inputRef.current?.focus())
+          }
+          onBlur={() =>
+            void invoke("set_window_keyboard_focus", { enabled: false }).catch(
+              () => {},
+            )
+          }
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
             if (e.altKey && e.key === "Enter") {
@@ -215,7 +243,10 @@ export function NotchSearch({ onClose }: NotchSearchProps) {
               e.preventDefault();
               setCategory((cur) => {
                 const idx = CATEGORIES.indexOf(cur);
-                return CATEGORIES[(idx + (e.shiftKey ? CATEGORIES.length - 1 : 1)) % CATEGORIES.length];
+                return CATEGORIES[
+                  (idx + (e.shiftKey ? CATEGORIES.length - 1 : 1)) %
+                    CATEGORIES.length
+                ];
               });
             } else if (e.key === "Escape") {
               if (query) {
@@ -268,7 +299,11 @@ export function NotchSearch({ onClose }: NotchSearchProps) {
       </div>
 
       {results.length > 0 && (
-        <div className="ns-results" role="listbox" aria-label={t("panel.search")}>
+        <div
+          className="ns-results"
+          role="listbox"
+          aria-label={t("panel.search")}
+        >
           {results.map((item, idx) => (
             <button
               key={item.id}
@@ -284,7 +319,9 @@ export function NotchSearch({ onClose }: NotchSearchProps) {
                 <span className="ns-result-title">{item.title}</span>
                 <span className="ns-result-sub">{item.subtitle}</span>
               </span>
-              <span className="ns-result-badge">{t(`search.cat.${item.category}`)}</span>
+              <span className="ns-result-badge">
+                {t(`search.cat.${item.category}`)}
+              </span>
             </button>
           ))}
         </div>

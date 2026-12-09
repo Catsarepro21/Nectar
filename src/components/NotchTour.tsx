@@ -28,9 +28,19 @@ interface Props {
   onAction: (id: ActionId) => void;
 }
 
-const ACTIONS: Record<string, ActionId> = { controlCenter: "control-center", customize: "settings" };
+const ACTIONS: Record<string, ActionId> = {
+  controlCenter: "control-center",
+  customize: "settings",
+};
 
-export function NotchTour({ step, done, dockEnabled, onStep, onClose, onAction }: Props) {
+export function NotchTour({
+  step,
+  done,
+  dockEnabled,
+  onStep,
+  onClose,
+  onAction,
+}: Props) {
   const t = useT();
   const current = TOUR_STEPS[step];
   const last = step === TOUR_STEPS.length - 1;
@@ -38,28 +48,48 @@ export function NotchTour({ step, done, dockEnabled, onStep, onClose, onAction }
   const tryIt = !!current.signal && (current.key !== "dock" || dockEnabled);
 
   return (
-    <div className="tour-bar" onClick={(e) => e.stopPropagation()}>
+    <div
+      className="tour-bar"
+      role="toolbar"
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
       <div className="tour-head">
-        <span className="tour-count">{step + 1}/{TOUR_STEPS.length}</span>
+        <span className="tour-count">
+          {step + 1}/{TOUR_STEPS.length}
+        </span>
         <span className="tour-title">{t(`tour.${current.key}.title`)}</span>
-        <button className="tour-skip" onClick={onClose}>{t("tour.skip")}</button>
+        <button type="button" className="tour-skip" onClick={onClose}>
+          {t("tour.skip")}
+        </button>
       </div>
       <p className="tour-text">{t(`tour.${current.key}.text`)}</p>
       <div className="tour-foot">
         <span className="tour-dots">
-          {TOUR_STEPS.map((_, i) => (
-            <i key={i} className={i === step ? "on" : ""} />
+          {TOUR_STEPS.map((tourStep, i) => (
+            <i key={tourStep.key} className={i === step ? "on" : ""} />
           ))}
         </span>
         {action && (
-          <button className="tour-btn ghost" onClick={() => onAction(action)}>
+          <button
+            type="button"
+            className="tour-btn ghost"
+            onClick={() => onAction(action)}
+          >
             {t(`tour.${current.key}.action`)}
           </button>
         )}
         {step > 0 && (
-          <button className="tour-btn ghost" onClick={() => onStep(step - 1)}>{t("common.back")}</button>
+          <button
+            type="button"
+            className="tour-btn ghost"
+            onClick={() => onStep(step - 1)}
+          >
+            {t("common.back")}
+          </button>
         )}
         <button
+          type="button"
           className={`tour-btn${tryIt ? (done ? " ready" : " waiting") : ""}`}
           disabled={tryIt && !done}
           onClick={() => (last ? onClose() : onStep(step + 1))}

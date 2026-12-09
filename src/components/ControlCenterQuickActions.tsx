@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Fan, Zap, Sparkles } from "lucide-react";
-import { buildSignalRgbViewUrl } from "../integrations/signalrgbUrls";
+import { Fan, Sparkles, Zap } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useT } from "../i18n";
+import { buildSignalRgbViewUrl } from "../integrations/signalrgbUrls";
 
 interface PowerPlan {
   guid: string;
@@ -31,20 +31,29 @@ export function ControlCenterQuickActions({
   useEffect(() => {
     let mounted = true;
     invoke<PowerPlan[]>("list_power_plans")
-      .then((res) => { if (mounted && Array.isArray(res)) setPlans(res); })
+      .then((res) => {
+        if (mounted && Array.isArray(res)) setPlans(res);
+      })
       .catch(() => {});
 
     if (fanControlEnabled && fanControlExe.trim()) {
       invoke<string[]>("list_fancontrol_profiles", { exePath: fanControlExe })
-        .then((res) => { if (mounted && Array.isArray(res)) setProfiles(res); })
+        .then((res) => {
+          if (mounted && Array.isArray(res)) setProfiles(res);
+        })
         .catch(() => {});
     }
-    return () => { mounted = false; };
+    return () => {
+      mounted = false;
+    };
   }, [fanControlEnabled, fanControlExe]);
 
   const applyFanProfile = async (profile: string) => {
     try {
-      await invoke("switch_fancontrol_profile", { exePath: fanControlExe, profileName: profile });
+      await invoke("switch_fancontrol_profile", {
+        exePath: fanControlExe,
+        profileName: profile,
+      });
       setActiveProfile(profile);
       setFeedback(profile.replace(/\.json$/i, ""));
     } catch (e) {
@@ -62,10 +71,17 @@ export function ControlCenterQuickActions({
   };
 
   return (
-    <div className="qa-strip" onClick={(e) => e.stopPropagation()}>
+    <div
+      role="application"
+      onKeyDown={(e) => e.stopPropagation()}
+      className="qa-strip"
+      onClick={(e) => e.stopPropagation()}
+    >
       {fanControlEnabled && profiles.length > 0 && (
         <div className="qa-group">
-          <span className="qa-label"><Fan size={11} /> FanControl</span>
+          <span className="qa-label">
+            <Fan size={11} /> FanControl
+          </span>
           <div className="qa-chips">
             {profiles.slice(0, 4).map((prof) => {
               const label = prof.replace(/\.json$/i, "");
@@ -87,7 +103,9 @@ export function ControlCenterQuickActions({
 
       {plans.length > 0 && (
         <div className="qa-group">
-          <span className="qa-label"><Zap size={11} /> {t("qa.powerPlans")}</span>
+          <span className="qa-label">
+            <Zap size={11} /> {t("qa.powerPlans")}
+          </span>
           <div className="qa-chips">
             {plans.slice(0, 3).map((plan) => (
               <button
@@ -106,19 +124,25 @@ export function ControlCenterQuickActions({
 
       {srgbEnabled && (
         <div className="qa-group">
-          <span className="qa-label"><Sparkles size={11} /> SignalRGB</span>
+          <span className="qa-label">
+            <Sparkles size={11} /> SignalRGB
+          </span>
           <div className="qa-chips">
             <button
               type="button"
               className="ns-chip"
-              onClick={() => void openUrl(buildSignalRgbViewUrl("dashboard")).catch(() => {})}
+              onClick={() =>
+                void openUrl(buildSignalRgbViewUrl("dashboard")).catch(() => {})
+              }
             >
               Dashboard
             </button>
             <button
               type="button"
               className="ns-chip"
-              onClick={() => void openUrl(buildSignalRgbViewUrl("devices")).catch(() => {})}
+              onClick={() =>
+                void openUrl(buildSignalRgbViewUrl("devices")).catch(() => {})
+              }
             >
               Devices
             </button>

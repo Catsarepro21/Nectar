@@ -1,4 +1,4 @@
-import MusicNoteSvg from './sf/music.note.svg?react';
+import MusicNoteSvg from "./sf/music.note.svg?react";
 
 interface MusicNoteIconProps {
   size?: number;
