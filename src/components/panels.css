@@ -1,3 +1,6 @@
+@layer base, surface, studio;
+
+@layer base {
 /* Unified Panel Layout, Overflow Containment & Surface Contrast Tokens
    Imported by Notch panel components so every panel shares cohesive spacing,
    typography, radii, and light/dark mode contrast without bleeding. */
@@ -488,4 +491,5 @@
   min-width: 0;
   max-width: 100%;
   color: var(--panel-text);
+}
 }

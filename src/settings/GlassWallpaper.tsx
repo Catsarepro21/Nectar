@@ -6,7 +6,7 @@ import { useT } from "../i18n";
 
 export function GlassWallpaper() {
   const t = useT();
-  const [on, setOn] = useState(() => localStorage.getItem("nectar-glass-wallpaper") === "true");
+  const [on, setOn] = useState(() => localStorage.getItem("nectar-glass-wallpaper") !== "false");
 
   const toggle = () => {
     const next = !on;
