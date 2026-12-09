@@ -1,13 +1,19 @@
 name: NekoDrop companion build
 
 on:
+  pull_request:
+    paths: ['companions/nekodrop/**', '.github/workflows/nekodrop-companion.yml']
   push:
-    branches: [nekodrop-companion, antigravity-visual-overhaul, nectar-release-candidate]
+    branches: [main, nekodrop-companion, antigravity-visual-overhaul, nectar-release-candidate]
     paths: ['companions/nekodrop/**', '.github/workflows/nekodrop-companion.yml']
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: nekodrop-companion-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   compile:
@@ -47,7 +53,7 @@ jobs:
           "@ | Set-Content -Encoding UTF8 companion-artifact/INSTALL-COMPANION.txt
       - uses: actions/upload-artifact@v7
         with:
-          name: NekoDrop-Companion-${{ github.ref_name }}
+          name: NekoDrop-Companion-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref_name }}
           path: companion-artifact
           if-no-files-found: error
           retention-days: 14

@@ -33,7 +33,6 @@ jobs:
       - name: Run frontend feature tests
         run: node --test scripts/test-features.mjs
       - name: Run Nectar Drop frontend tests
-        if: github.ref_name == 'verification' || github.ref_name == 'ui-polish' || github.ref_name == 'fork-updater' || github.ref_name == 'nekodrop-companion' || github.ref_name == 'layout-repair' || github.ref_name == 'antigravity-visual-overhaul' || github.ref_name == 'nectar-studio-ui' || github.ref_name == 'nectar-security-audit' || github.ref_name == 'nectar-orbit' || github.ref_name == 'nectar-release-candidate' || github.ref_name == 'nectar-bundled-companion'
         run: node --test src/nectar-drop/__tests__/nectarDrop.test.mjs
       - name: Resolve experimental test dependencies
         if: github.ref_name == 'verification' || github.ref_name == 'ui-polish' || github.ref_name == 'fork-updater' || github.ref_name == 'nekodrop-companion' || github.ref_name == 'layout-repair' || github.ref_name == 'antigravity-visual-overhaul' || github.ref_name == 'nectar-studio-ui' || github.ref_name == 'nectar-security-audit' || github.ref_name == 'nectar-orbit' || github.ref_name == 'nectar-release-candidate' || github.ref_name == 'nectar-bundled-companion'
@@ -115,7 +114,6 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Run experimental network tests separately after packaging desktop
-        if: github.ref_name == 'ui-polish' || github.ref_name == 'fork-updater' || github.ref_name == 'nekodrop-companion' || github.ref_name == 'layout-repair' || github.ref_name == 'antigravity-visual-overhaul' || github.ref_name == 'nectar-studio-ui' || github.ref_name == 'verification' || github.ref_name == 'nectar-security-audit' || github.ref_name == 'nectar-orbit' || github.ref_name == 'nectar-release-candidate' || github.ref_name == 'nectar-bundled-companion'
         timeout-minutes: 5
         working-directory: src-tauri
         run: 'cargo test --locked --bin nectar nectar_drop:: -- --test-threads=1'
