@@ -253,8 +253,8 @@ pub fn setup_taskbar_hook() {
     }
 }
 
-static WINDOW_CHANGE_APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
-static LAST_WINDOW_CHANGE_MS: AtomicI64 = AtomicI64::new(0);
+static WINDOW_CHANGE_SIGNAL: OnceLock<std::sync::Arc<crate::win_event_coalescer::WindowChangeSignal>> = OnceLock::new();
+static THUMBNAIL_CAPTURE_SLOT: OnceLock<std::sync::Arc<crate::win_event_coalescer::LatestThumbnailSlot>> = OnceLock::new();
 pub static SELECTED_MEDIA_SOURCE: Mutex<Option<String>> = Mutex::new(None);
 static ACTIVE_MEDIA_SOURCE: Mutex<String> = Mutex::new(String::new());
 pub static LAST_MEDIA: Mutex<Option<crate::types::MediaInfo>> = Mutex::new(None);
@@ -290,36 +290,62 @@ fn media_control_session(
 }
 
 pub fn setup_window_change_hook(app_handle: AppHandle) {
-    unsafe {
-        let _ = WINDOW_CHANGE_APP_HANDLE.set(app_handle);
+    let mut spawned = false;
+    let signal = WINDOW_CHANGE_SIGNAL
+        .get_or_init(|| {
+            spawned = true;
+            std::sync::Arc::new(crate::win_event_coalescer::WindowChangeSignal::new())
+        })
+        .clone();
 
+    if spawned {
+        tauri::async_runtime::spawn(async move {
+            crate::win_event_coalescer::run_window_change_worker(
+                signal,
+                crate::win_event_coalescer::WINDOW_CHANGE_QUIET_DEBOUNCE,
+                crate::win_event_coalescer::WINDOW_CHANGE_MAX_WAIT,
+                crate::win_event_coalescer::WORKER_SHUTDOWN_POLL,
+                || crate::state::SHUTTING_DOWN.load(Ordering::Relaxed),
+                move || {
+                    if !crate::state::SHUTTING_DOWN.load(Ordering::Relaxed) {
+                        let _ = app_handle.emit("windows-changed", ());
+                    }
+                },
+            )
+            .await;
+        });
+    }
+
+    unsafe {
         use windows::Win32::UI::Accessibility::SetWinEventHook;
         use windows::Win32::UI::WindowsAndMessaging::{
-            WINEVENT_OUTOFCONTEXT, EVENT_OBJECT_CREATE, EVENT_OBJECT_DESTROY,
-            EVENT_OBJECT_SHOW, EVENT_OBJECT_HIDE,
+            EVENT_OBJECT_CREATE, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_SHOW,
+            WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
         };
 
+        let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+
         // Hook create and destroy events for top-level windows
-        let _create_hook = SetWinEventHook(
+        let create_hook = SetWinEventHook(
             EVENT_OBJECT_CREATE, EVENT_OBJECT_CREATE,
-            None, Some(window_change_event_proc), 0, 0, WINEVENT_OUTOFCONTEXT,
+            None, Some(window_change_event_proc), 0, 0, flags,
         );
-        let _destroy_hook = SetWinEventHook(
+        let destroy_hook = SetWinEventHook(
             EVENT_OBJECT_DESTROY, EVENT_OBJECT_DESTROY,
-            None, Some(window_change_event_proc), 0, 0, WINEVENT_OUTOFCONTEXT,
+            None, Some(window_change_event_proc), 0, 0, flags,
         );
         // Hook show/hide events (fires when windows become visible/invisible)
-        let _show_hook = SetWinEventHook(
+        let show_hook = SetWinEventHook(
             EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW,
-            None, Some(window_change_event_proc), 0, 0, WINEVENT_OUTOFCONTEXT,
+            None, Some(window_change_event_proc), 0, 0, flags,
         );
-        let _hide_hook = SetWinEventHook(
+        let hide_hook = SetWinEventHook(
             EVENT_OBJECT_HIDE, EVENT_OBJECT_HIDE,
-            None, Some(window_change_event_proc), 0, 0, WINEVENT_OUTOFCONTEXT,
+            None, Some(window_change_event_proc), 0, 0, flags,
         );
 
-        // Store hooks to prevent them from being dropped
-        Box::leak(Box::new(_create_hook));
+        // Keep hook handles alive for the lifetime of the process
+        Box::leak(Box::new((create_hook, destroy_hook, show_hook, hide_hook)));
     }
 }
 
@@ -332,55 +358,81 @@ unsafe extern "system" fn window_change_event_proc(
     _event_thread: u32,
     _ms_event_time: u32,
 ) {
-    if hwnd.0.is_null() { return; }
+    if crate::state::SHUTTING_DOWN.load(Ordering::Relaxed) {
+        return;
+    }
+    if hwnd.0.is_null() || !crate::win_event_coalescer::is_top_level_window_event(id_object, id_child) {
+        return;
+    }
 
     // A top-level window appeared/disappeared (or focus moved): capture UI
     // state may have changed. Cheap flag; the worker thread does the scan.
-    {
-        use windows::Win32::UI::WindowsAndMessaging::{EVENT_OBJECT_SHOW, EVENT_OBJECT_HIDE, EVENT_OBJECT_DESTROY};
-        if id_object == 0 && id_child == 0
-            && (event == EVENT_OBJECT_SHOW || event == EVENT_OBJECT_HIDE || event == EVENT_OBJECT_DESTROY)
-        {
-            CAPTURE_RECHECK.store(true, Ordering::Relaxed);
-        }
+    if crate::win_event_coalescer::should_trigger_capture_recheck(event, id_object, id_child) {
+        CAPTURE_RECHECK.store(true, Ordering::Relaxed);
     }
 
     use windows::Win32::UI::WindowsAndMessaging::{
-        IsWindow, GetWindowLongW, GWL_EXSTYLE, WS_EX_TOOLWINDOW,
-        GetWindowThreadProcessId,
+        GetWindowLongW, GetWindowThreadProcessId, IsWindow, GWL_EXSTYLE, WS_EX_TOOLWINDOW,
     };
 
-    if !IsWindow(Some(hwnd)).as_bool() { return; }
-
-    // Skip tool windows (docks, trays, etc.)
-    let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
-    if (ex_style & WS_EX_TOOLWINDOW.0) != 0 { return; }
-
-    // Skip our own process
-    let my_pid = std::process::id();
-    let mut pid = 0u32;
-    GetWindowThreadProcessId(hwnd, Some(&mut pid));
-    if pid == my_pid { return; }
-
-    // Debounce: closing a window (UWP especially) fires several events within ms.
-    // Only the newest scheduled emit runs, so the final state is always what gets sent.
-    let now = crate::utils::get_now_ms();
-    LAST_WINDOW_CHANGE_MS.store(now, Ordering::Relaxed);
-
-    if let Some(app_handle) = WINDOW_CHANGE_APP_HANDLE.get().cloned() {
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
-            if LAST_WINDOW_CHANGE_MS.load(Ordering::Relaxed) == now {
-                let _ = app_handle.emit("windows-changed", ());
+    let disposition = crate::win_event_coalescer::classify_window_change_event(
+        true,
+        event,
+        id_object,
+        id_child,
+        || unsafe { IsWindow(Some(hwnd)).as_bool() },
+        || unsafe {
+            let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            crate::win_event_coalescer::WindowMetadata {
+                is_tool_window: (ex_style & WS_EX_TOOLWINDOW.0) != 0,
+                is_own_process: pid == std::process::id(),
             }
-        });
+        },
+    );
+
+    if disposition == crate::win_event_coalescer::WindowChangeDisposition::ScheduleFlush {
+        if let Some(signal) = WINDOW_CHANGE_SIGNAL.get() {
+            signal.trigger();
+        }
     }
 }
 
 pub fn setup_thumbnail_capture(_app_handle: AppHandle) {
+    let mut spawned = false;
+    let slot = THUMBNAIL_CAPTURE_SLOT
+        .get_or_init(|| {
+            spawned = true;
+            std::sync::Arc::new(crate::win_event_coalescer::LatestThumbnailSlot::new())
+        })
+        .clone();
+
+    if spawned {
+        let worker_slot = slot.clone();
+        if let Ok(handle) = std::thread::Builder::new()
+            .name("nectar-thumbnail-worker".into())
+            .spawn(move || {
+                crate::win_event_coalescer::run_thumbnail_worker(
+                    worker_slot,
+                    crate::win_event_coalescer::WORKER_SHUTDOWN_POLL,
+                    || crate::state::SHUTTING_DOWN.load(Ordering::Relaxed),
+                    handle_thumbnail_capture_request,
+                );
+            })
+        {
+            slot.attach_worker(handle.thread().clone());
+        }
+    }
+
     unsafe {
         use windows::Win32::UI::Accessibility::SetWinEventHook;
-        use windows::Win32::UI::WindowsAndMessaging::{WINEVENT_OUTOFCONTEXT, EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_FOREGROUND};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
+            WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+        };
+
+        let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
 
         let hook = SetWinEventHook(
             EVENT_SYSTEM_MINIMIZESTART,
@@ -389,7 +441,7 @@ pub fn setup_thumbnail_capture(_app_handle: AppHandle) {
             Some(thumbnail_capture_proc),
             0,
             0,
-            WINEVENT_OUTOFCONTEXT,
+            flags,
         );
         Box::leak(Box::new(hook));
 
@@ -400,9 +452,54 @@ pub fn setup_thumbnail_capture(_app_handle: AppHandle) {
             Some(focus_event_proc),
             0,
             0,
-            WINEVENT_OUTOFCONTEXT,
+            flags,
         );
         Box::leak(Box::new(focus_hook));
+    }
+}
+
+fn handle_thumbnail_capture_request(req: crate::win_event_coalescer::ThumbnailCaptureRequest) {
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowTextW, IsIconic, IsWindow};
+
+    if crate::state::SHUTTING_DOWN.load(Ordering::Relaxed) {
+        return;
+    }
+
+    let hwnd = HWND(req.hwnd as *mut _);
+    unsafe {
+        if !IsWindow(Some(hwnd)).as_bool() || IsIconic(hwnd).as_bool() {
+            return;
+        }
+    }
+
+    if req.kind == crate::win_event_coalescer::ThumbnailCaptureKind::Focus {
+        // Skip fullscreen windows (games, video players): capturing them can hitch.
+        if crate::utils::is_window_fullscreen(hwnd) {
+            return;
+        }
+
+        let mut text = [0u16; 2];
+        unsafe {
+            if GetWindowTextW(hwnd, &mut text) == 0 {
+                return;
+            }
+        }
+    }
+
+    let now_ms = crate::utils::get_now_ms();
+    let last_cached_ms = crate::state::THUMBNAIL_CACHE
+        .get()
+        .and_then(|cache| cache.lock().ok())
+        .and_then(|guard| guard.get(&req.hwnd).map(|(_, ts)| *ts));
+
+    if crate::win_event_coalescer::should_skip_thumbnail_capture(last_cached_ms, now_ms, req.kind) {
+        return;
+    }
+
+    if let Some(img) = crate::utils::capture_hwnd_to_base64(hwnd, 480, 300) {
+        if !crate::state::SHUTTING_DOWN.load(Ordering::Relaxed) {
+            crate::state::cache_thumbnail(req.hwnd, img, crate::utils::get_now_ms());
+        }
     }
 }
 
@@ -415,7 +512,9 @@ unsafe extern "system" fn focus_event_proc(
     _event_thread: u32,
     _ms_event_time: u32,
 ) {
-    if hwnd.0.is_null() { return; }
+    if hwnd.0.is_null() || crate::state::SHUTTING_DOWN.load(Ordering::Relaxed) {
+        return;
+    }
     // Wake the visibility loop now so Start/Search reveals the dock without waiting for the next tick.
     if let Some(t) = VISIBILITY_THREAD.get() { t.unpark(); }
     // Foreground moved — e.g. Snipping Tool opened/closed or got minimised.
@@ -433,54 +532,17 @@ unsafe extern "system" fn focus_event_proc(
 
     let hwnd_raw = hwnd.0 as isize;
     if let Some(map) = crate::state::FOCUS_TIMESTAMPS.get() {
-        if let Ok(mut guard) = map.lock() {
+        if let Ok(mut guard) = map.try_lock() {
             guard.insert(hwnd_raw, crate::utils::get_now_ms());
         }
     }
 
-    // Keep the focused window's thumbnail warm so a later minimized one has a cached image.
-    std::thread::spawn(move || {
-        use windows::Win32::UI::WindowsAndMessaging::{GetWindowTextW, IsIconic, IsWindow};
-
-        std::thread::sleep(std::time::Duration::from_millis(200));
-        let hwnd = HWND(hwnd_raw as *mut _);
-        unsafe {
-            if !IsWindow(Some(hwnd)).as_bool() || IsIconic(hwnd).as_bool() { return; }
-        }
-
-        // Skip fullscreen windows (games, video players): capturing them can hitch.
-        if crate::utils::is_window_fullscreen(hwnd) { return; }
-
-        let mut text = [0u16; 2];
-        unsafe {
-            if GetWindowTextW(hwnd, &mut text) == 0 { return; }
-        }
-
-        // Refresh at most once per window every two seconds
-        if let Some(cache) = crate::state::THUMBNAIL_CACHE.get() {
-            if let Ok(guard) = cache.lock() {
-                if let Some((_, ts)) = guard.get(&hwnd_raw) {
-                    if crate::utils::get_now_ms() - ts < 2000 { return; }
-                }
-            }
-        }
-
-        if THUMB_CAPTURE_IN_FLIGHT.swap(true, Ordering::Relaxed) { return; }
-        let _guard = ThumbnailCaptureGuard;
-
-        if let Some(img) = crate::utils::capture_hwnd_to_base64(hwnd, 480, 300) {
-            crate::state::cache_thumbnail(hwnd_raw, img, crate::utils::get_now_ms());
-        }
-    });
-}
-
-static THUMB_CAPTURE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
-
-struct ThumbnailCaptureGuard;
-
-impl Drop for ThumbnailCaptureGuard {
-    fn drop(&mut self) {
-        THUMB_CAPTURE_IN_FLIGHT.store(false, Ordering::Relaxed);
+    // Keep the focused window's thumbnail warm via the single coalesced worker.
+    if let Some(slot) = THUMBNAIL_CAPTURE_SLOT.get() {
+        slot.submit(crate::win_event_coalescer::ThumbnailCaptureRequest {
+            hwnd: hwnd_raw,
+            kind: crate::win_event_coalescer::ThumbnailCaptureKind::Focus,
+        });
     }
 }
 
@@ -493,7 +555,9 @@ unsafe extern "system" fn thumbnail_capture_proc(
     _event_thread: u32,
     _ms_event_time: u32,
 ) {
-    if hwnd.0.is_null() { return; }
+    if hwnd.0.is_null() || crate::state::SHUTTING_DOWN.load(Ordering::Relaxed) {
+        return;
+    }
 
     // Only restore matters. On minimize start the window is mid-animation and
     // PrintWindow can grab a black frame over a good thumbnail.
@@ -516,25 +580,12 @@ unsafe extern "system" fn thumbnail_capture_proc(
 
     let hwnd_raw = hwnd.0 as isize;
 
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(150));
-
-        // Skip if another capture refreshed this window very recently
-        if let Some(cache) = crate::state::THUMBNAIL_CACHE.get() {
-            if let Ok(guard) = cache.lock() {
-                if let Some((_, ts)) = guard.get(&hwnd_raw) {
-                    if crate::utils::get_now_ms() - ts < 300 {
-                        return;
-                    }
-                }
-            }
-        }
-
-        let hwnd = HWND(hwnd_raw as *mut _);
-        if let Some(img) = crate::utils::capture_hwnd_to_base64(hwnd, 480, 300) {
-            crate::state::cache_thumbnail(hwnd_raw, img, crate::utils::get_now_ms());
-        }
-    });
+    if let Some(slot) = THUMBNAIL_CAPTURE_SLOT.get() {
+        slot.submit(crate::win_event_coalescer::ThumbnailCaptureRequest {
+            hwnd: hwnd_raw,
+            kind: crate::win_event_coalescer::ThumbnailCaptureKind::Restore,
+        });
+    }
 }
 
 unsafe extern "system" fn taskbar_event_proc(
