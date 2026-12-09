@@ -12,7 +12,7 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { useT } from "../i18n";
-import { setVisibleInterval } from "../hooks/visibleInterval";
+import { scheduleMinuteAligned, setGuardedInterval } from "../hooks/visibleInterval";
 import { PANEL_SPRING, PANEL_EXIT } from "../motion";
 import {
   buildMonthGrid,
@@ -92,7 +92,6 @@ export function DockClockAgenda({
 
   // Low-overhead clock tick: 1s only when seconds or timer active; otherwise 15s visible check.
   useEffect(() => {
-    const period = showSeconds || timerRunning ? 1000 : 15_000;
     const tick = () => {
       setNow(new Date());
       const deadline = deadlineRef.current;
@@ -106,13 +105,10 @@ export function DockClockAgenda({
         }
       }
     };
-    const id = setVisibleInterval(tick, period);
-    document.addEventListener("visibilitychange", tick);
-    tick();
-    return () => {
-      window.clearInterval(id);
-      document.removeEventListener("visibilitychange", tick);
-    };
+    // An active countdown keeps its deadline even when the dock is hidden.
+    if (timerRunning) return setGuardedInterval(tick, 1000, { immediate: true, pauseWhenHidden: false, pauseWhenSurfacePaused: false });
+    if (showSeconds) return setGuardedInterval(tick, 1000, { immediate: true });
+    return scheduleMinuteAligned(tick);
   }, [showSeconds, timerRunning]);
 
   // On-demand agenda fetch from Nectar's existing calendar cache when opened (zero idle polling).
@@ -137,10 +133,12 @@ export function DockClockAgenda({
     };
   }, [open]);
 
-  const monthCells = useMemo(
-    () => buildMonthGrid(viewDate.getFullYear(), viewDate.getMonth(), 0, now),
-    [viewDate, now],
-  );
+  const todayKey = toDateKey(now);
+  const monthCells = useMemo(() => {
+    if (!open) return [];
+    const [y, m, d] = todayKey.split("-").map(Number);
+    return buildMonthGrid(viewDate.getFullYear(), viewDate.getMonth(), 0, new Date(y, m - 1, d));
+  }, [open, viewDate, todayKey]);
 
   const eventDateSet = useMemo(() => {
     const set = new Set<string>();
