@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useT } from "../i18n";
 import { setVisibleInterval } from "../hooks/visibleInterval";
+import { useWindowKeyboardFocus } from "../hooks/useWindowKeyboardFocus";
 import { PANEL_SPRING, PANEL_EXIT } from "../motion";
 import {
   buildMonthGrid,
@@ -55,6 +56,8 @@ export function DockClockAgenda({
   const [customMinutes, setCustomMinutes] = useState<string>("20");
   const rootRef = useRef<HTMLDivElement>(null);
   const deadlineRef = useRef<number | null>(null);
+
+  useWindowKeyboardFocus(open);
 
   const setOpenState = useCallback(
     (next: boolean) => {

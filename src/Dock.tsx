@@ -16,6 +16,13 @@ import { appAttention } from "./attention";
 import { DOCK_SPRING, DOCK_ICON_SPRING as ICON_SPRING, PANEL_SPRING, PANEL_EXIT } from "./motion";
 import { DockClockAgenda } from "./components/DockClockAgenda";
 import { createFolderFromApps, parseDockFolders, renameDockFolder, saveDockFolders, type DockFolder } from "./dockFolders";
+import { useWindowKeyboardFocus } from "./hooks/useWindowKeyboardFocus";
+import {
+  AccessibleMenu,
+  AccessibleMenuDivider,
+  AccessibleMenuItem,
+  AccessibleSubmenuItem,
+} from "./components/a11y/AccessibleMenu";
 
 interface AppInfo {
   name: string;
@@ -1161,6 +1168,7 @@ const Dock = memo(function Dock() {
   };
 
   const togglePin = async (app: AppInfo) => {
+    if (app.path === 'start') return;
     let newPinned;
     if (app.is_pinned) {
       newPinned = pinnedApps.filter(a => itemKey(a) !== itemKey(app));
@@ -1177,24 +1185,58 @@ const Dock = memo(function Dock() {
 
   const menuRef = useRef<HTMLDivElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
+  const folderTitleInputRef = useRef<HTMLInputElement>(null);
 
-
-
-  const handleContextMenu = (e: React.MouseEvent, app: AppInfo | null) => {
-    e.stopPropagation();
-    e.preventDefault();
+  const openContextMenuFromElement = (el: HTMLElement, app: AppInfo | null) => {
     tourDockAction();
     setHoveredApp(null);
     setPreviewData(null);
     setContextMenuHeight(0);
     setContextMenuWidth(0);
     const dockRect = dockRef.current?.getBoundingClientRect();
-    const target = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const target = el.getBoundingClientRect();
     setContextMenu({
-      x: app ? target.left + target.width / 2 : (dockRect ? dockRect.left + dockRect.width / 2 : e.clientX),
-      y: dockRect ? dockRect.top : e.clientY,
+      x: app ? target.left + target.width / 2 : (dockRect ? dockRect.left + dockRect.width / 2 : target.left + target.width / 2),
+      y: dockRect ? dockRect.top : target.top,
       app,
     });
+  };
+
+  const handleContextMenu = (e: React.MouseEvent, app: AppInfo | null) => {
+    e.stopPropagation();
+    e.preventDefault();
+    openContextMenuFromElement(e.currentTarget as HTMLElement, app);
+  };
+
+  const handleDockItemKeyDown = (e: React.KeyboardEvent<HTMLElement>, app?: AppInfo) => {
+    if (app && (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"))) {
+      e.preventDefault();
+      e.stopPropagation();
+      openContextMenuFromElement(e.currentTarget, app);
+    }
+  };
+
+  const handleDockKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const container = reorderContainerRef.current;
+    if (!container) return;
+    const items = Array.from(container.querySelectorAll<HTMLElement>('[data-dock-nav-item="true"]:not([disabled])'));
+    if (items.length === 0) return;
+    const currentIdx = items.indexOf(document.activeElement as HTMLElement);
+    if (currentIdx === -1) return;
+
+    let nextIdx: number | null = null;
+    if (e.key === "ArrowRight") nextIdx = (currentIdx + 1) % items.length;
+    else if (e.key === "ArrowLeft") nextIdx = (currentIdx - 1 + items.length) % items.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = items.length - 1;
+    if (nextIdx === null) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+    items.forEach((el, idx) => {
+      el.tabIndex = idx === nextIdx ? 0 : -1;
+    });
+    items[nextIdx].focus();
   };
 
   const closeMenu = () => {
@@ -1457,6 +1499,9 @@ const Dock = memo(function Dock() {
     };
   }, [draggingAppPath]);
 
+  useWindowKeyboardFocus(Boolean(openFolderId), { focusRef: folderTitleInputRef });
+  useWindowKeyboardFocus(Boolean(contextMenu));
+
   useEffect(() => {
     if (!openFolderId) return;
     const onKey = (e: KeyboardEvent) => {
@@ -1474,23 +1519,44 @@ const Dock = memo(function Dock() {
     const hasTop = ["calendar", "settings", "taskmgr", "restart", "clearicons"].some(on);
     if (!hasTop && !on("quit")) return null;
     return (
-      <div
-        className="menu-item has-submenu"
-        onMouseEnter={() => setActiveSubmenu('nectar')}
-        onMouseLeave={() => setActiveSubmenu(null)}
+      <AccessibleSubmenuItem
+        label={t("dockmenu.options")}
+        open={activeSubmenu === 'nectar'}
+        onOpenChange={(isOpen) => setActiveSubmenu(isOpen ? 'nectar' : null)}
+        submenuAriaLabel={t("dockmenu.options")}
       >
-        {t("dockmenu.options")}
-        <span className="submenu-arrow">▶</span>
-        <div className="submenu">
-          {on("calendar") && <div className="menu-item" onClick={() => { invoke('open_calendar_window'); closeMenu(); }}>{t("dockmenu.openCalendar")}</div>}
-          {on("settings") && <div className="menu-item" onClick={() => { invoke('open_settings_window'); closeMenu(); }}>{t("dockmenu.openSettings")}</div>}
-          {on("taskmgr") && <div className="menu-item" onClick={() => { invoke('open_app', { appName: 'taskmgr' }); closeMenu(); }}>{t("dockmenu.taskManager")}</div>}
-          {on("restart") && <div className="menu-item" onClick={() => invoke('restart_nectar')}>{t("general.restart")}</div>}
-          {on("clearicons") && <div className="menu-item" onClick={() => { handleClearIconCache(); closeMenu(); }}>{t("dockmenu.clearIconCache")}</div>}
-          {hasTop && on("quit") && <div className="menu-divider" />}
-          {on("quit") && <div className="menu-item quit" onClick={() => invoke('quit_nectar')}>{t("general.quit")}</div>}
-        </div>
-      </div>
+        {on("calendar") && (
+          <AccessibleMenuItem onSelect={() => { invoke('open_calendar_window'); closeMenu(); }}>
+            {t("dockmenu.openCalendar")}
+          </AccessibleMenuItem>
+        )}
+        {on("settings") && (
+          <AccessibleMenuItem onSelect={() => { invoke('open_settings_window'); closeMenu(); }}>
+            {t("dockmenu.openSettings")}
+          </AccessibleMenuItem>
+        )}
+        {on("taskmgr") && (
+          <AccessibleMenuItem onSelect={() => { invoke('open_app', { appName: 'taskmgr' }); closeMenu(); }}>
+            {t("dockmenu.taskManager")}
+          </AccessibleMenuItem>
+        )}
+        {on("restart") && (
+          <AccessibleMenuItem onSelect={() => { invoke('restart_nectar'); }}>
+            {t("general.restart")}
+          </AccessibleMenuItem>
+        )}
+        {on("clearicons") && (
+          <AccessibleMenuItem onSelect={() => { handleClearIconCache(); closeMenu(); }}>
+            {t("dockmenu.clearIconCache")}
+          </AccessibleMenuItem>
+        )}
+        {hasTop && on("quit") && <AccessibleMenuDivider />}
+        {on("quit") && (
+          <AccessibleMenuItem danger onSelect={() => { invoke('quit_nectar'); }}>
+            {t("general.quit")}
+          </AccessibleMenuItem>
+        )}
+      </AccessibleSubmenuItem>
     );
   };
 
@@ -1893,7 +1959,11 @@ const Dock = memo(function Dock() {
       onMouseLeave={() => { setHoveredApp(null); setPressedApp(null); }}
     >
       {(!dockPreviewEnabled || hoveredApp === id) && <div className="tooltip">{label}</div>}
-      <motion.div
+      <motion.button
+        type="button"
+        data-dock-nav-item="true"
+        tabIndex={-1}
+        aria-label={label}
         className="dock-icon"
         variants={ICON_VARIANTS}
         animate={pressedApp === id ? "tap" : (hoveredApp === id ? "hover" : "idle")}
@@ -1903,7 +1973,7 @@ const Dock = memo(function Dock() {
         onClick={(e) => { e.stopPropagation(); onClick(e.currentTarget.getBoundingClientRect(), e); }}
       >
         {icon}
-      </motion.div>
+      </motion.button>
     </motion.div>
   );
 
@@ -1977,6 +2047,7 @@ const Dock = memo(function Dock() {
               className="dock-reorder-container"
               onMouseMove={handleDockMouseMove}
               onMouseLeave={clearMagnification}
+              onKeyDown={handleDockKeyDown}
             >
               {startItem && (
                 <motion.div
@@ -1991,20 +2062,25 @@ const Dock = memo(function Dock() {
                   {(!dockPreviewEnabled || (dockPreviewEnabled && hoveredApp === itemKey(startItem))) && (
                     <div className="tooltip">{t("dockmenu.start")}</div>
                   )}
-                  <motion.div 
+                  <motion.button
+                    type="button"
+                    data-dock-nav-item="true"
+                    tabIndex={0}
+                    aria-label={t("dockmenu.start")}
                     className="dock-icon"
                     variants={ICON_VARIANTS}
                     animate={pressedApp === itemKey(startItem) ? "tap" : (hoveredApp === itemKey(startItem) ? "hover" : "idle")}
                     onPointerDown={() => setPressedApp(itemKey(startItem))}
                     onPointerUp={() => setPressedApp(null)}
                     onPointerCancel={() => setPressedApp(null)}
+                    onKeyDown={(e) => handleDockItemKeyDown(e, startItem)}
                     onClick={(e) => {
                       e.stopPropagation();
                       handleAppClick(startItem);
                     }}
                   >
-                    <img src={resolveStartIcon(startIcon)} alt="Start" className={startIcon === "default" ? "nectar-icon-img" : "nectar-icon-img start-img"} style={startIcon.startsWith("custom:") ? { borderRadius: "8px" } : undefined} draggable={false} />
-                  </motion.div>
+                    <img src={resolveStartIcon(startIcon)} alt="" className={startIcon === "default" ? "nectar-icon-img" : "nectar-icon-img start-img"} style={startIcon.startsWith("custom:") ? { borderRadius: "8px" } : undefined} draggable={false} />
+                  </motion.button>
                 </motion.div>
               )}
               
@@ -2022,7 +2098,11 @@ const Dock = memo(function Dock() {
                   ) : (!dockPreviewEnabled || (dockPreviewEnabled && hoveredApp === 'search')) && (
                     <div className="tooltip">{t("dockmenu.search")}</div>
                   )}
-                  <motion.div
+                  <motion.button
+                    type="button"
+                    data-dock-nav-item="true"
+                    tabIndex={-1}
+                    aria-label={t("dockmenu.search")}
                     className="dock-icon"
                     variants={ICON_VARIANTS}
                     animate={pressedApp === 'search' ? "tap" : (hoveredApp === 'search' ? "hover" : "idle")}
@@ -2035,7 +2115,7 @@ const Dock = memo(function Dock() {
                     }}
                   >
                     <SearchIcon />
-                  </motion.div>
+                  </motion.button>
                 </motion.div>
               )}
 
@@ -2051,7 +2131,11 @@ const Dock = memo(function Dock() {
                   {(!dockPreviewEnabled || (dockPreviewEnabled && hoveredApp === 'calendar')) && (
                     <div className="tooltip">{t("dockmenu.calendar")}</div>
                   )}
-                  <motion.div
+                  <motion.button
+                    type="button"
+                    data-dock-nav-item="true"
+                    tabIndex={-1}
+                    aria-label={t("dockmenu.calendar")}
                     className="dock-icon"
                     variants={ICON_VARIANTS}
                     animate={pressedApp === 'calendar' ? "tap" : (hoveredApp === 'calendar' ? "hover" : "idle")}
@@ -2064,7 +2148,7 @@ const Dock = memo(function Dock() {
                     }}
                   >
                     <CalendarIcon />
-                  </motion.div>
+                  </motion.button>
                 </motion.div>
               )}
 
@@ -2115,10 +2199,6 @@ const Dock = memo(function Dock() {
                     onContextMenu={(e) => handleContextMenu(e, app)}
                     onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
                     onAuxClick={(e) => handleMiddleClick(e, app)}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (!isDragging) handleAppClick(app);
-                    }}
                   >
                     <motion.div
                       className={`dock-icon-wrapper${dropTargetAppPath === app.path ? " folder-drop-target" : ""}`}
@@ -2149,7 +2229,11 @@ const Dock = memo(function Dock() {
                 {(!dockPreviewEnabled || (dockPreviewEnabled && hoveredApp === itemKey(app) && !previewData)) && (
                   <div className="tooltip">{displayName(app)}</div>
                 )}
-                <motion.div 
+                <motion.button
+                  type="button"
+                  data-dock-nav-item="true"
+                  tabIndex={-1}
+                  aria-label={displayName(app)}
                   className="dock-icon"
                   variants={ICON_VARIANTS}
                   animate={pressedApp === itemKey(app) ? "tap" : (isDragging && !app.is_pinned ? "idle" : (hoveredApp === itemKey(app) && !isDragging ? "hover" : "idle"))}
@@ -2157,6 +2241,11 @@ const Dock = memo(function Dock() {
                   onPointerDown={() => setPressedApp(itemKey(app))}
                   onPointerUp={() => setPressedApp(null)}
                   onPointerCancel={() => setPressedApp(null)}
+                  onKeyDown={(e) => handleDockItemKeyDown(e, app)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (!isDragging) handleAppClick(app);
+                  }}
                 >
                   {(() => {
                     const isHost = isBrowserHost(app.path);
@@ -2174,7 +2263,7 @@ const Dock = memo(function Dock() {
                     );
                   })()}
                   {attentionBadge(app)}
-                </motion.div>
+                </motion.button>
                   {app.is_running && <WindowDots count={app.all_hwnds?.length ?? 1} mode={windowIndicator} />}
                     </motion.div>
                   </Reorder.Item>
@@ -2203,10 +2292,6 @@ const Dock = memo(function Dock() {
                     onContextMenu={(e) => handleContextMenu(e, app)}
                     onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
                     onAuxClick={(e) => handleMiddleClick(e, app)}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (!isDragging) handleAppClick(app);
-                    }}
                   >
                     <motion.div
                       className="dock-icon-wrapper"
@@ -2234,7 +2319,11 @@ const Dock = memo(function Dock() {
                       {(!dockPreviewEnabled || (dockPreviewEnabled && hoveredApp === itemKey(app) && !previewData)) && (
                         <div className="tooltip">{displayName(app)}</div>
                       )}
-                      <motion.div
+                      <motion.button
+                        type="button"
+                        data-dock-nav-item="true"
+                        tabIndex={-1}
+                        aria-label={displayName(app)}
                         className="dock-icon"
                         variants={ICON_VARIANTS}
                         animate={pressedApp === itemKey(app) ? "tap" : (isDragging && app.is_pinned ? "idle" : (hoveredApp === itemKey(app) && !isDragging ? "hover" : "idle"))}
@@ -2242,6 +2331,11 @@ const Dock = memo(function Dock() {
                         onPointerDown={() => setPressedApp(itemKey(app))}
                         onPointerUp={() => setPressedApp(null)}
                         onPointerCancel={() => setPressedApp(null)}
+                        onKeyDown={(e) => handleDockItemKeyDown(e, app)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (!isDragging) handleAppClick(app);
+                        }}
                       >
                         {(() => {
                           const isHost = isBrowserHost(app.path);
@@ -2257,7 +2351,7 @@ const Dock = memo(function Dock() {
                           );
                         })()}
                         {attentionBadge(app)}
-                      </motion.div>
+                      </motion.button>
                       {app.is_running && <WindowDots count={app.all_hwnds?.length ?? 1} mode={windowIndicator} />}
                     </motion.div>
                   </Reorder.Item>
@@ -2283,10 +2377,6 @@ const Dock = memo(function Dock() {
                     onContextMenu={(e) => handleContextMenu(e, app)}
                     onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
                     onAuxClick={(e) => handleMiddleClick(e, app)}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (!isDragging) handleAppClick(app);
-                    }}
                   >
                     <motion.div
                       className="dock-icon-wrapper"
@@ -2315,7 +2405,11 @@ const Dock = memo(function Dock() {
                       {(!dockPreviewEnabled || (dockPreviewEnabled && hoveredApp === itemKey(app) && !previewData)) && (
                         <div className="tooltip">{displayName(app)}</div>
                       )}
-                      <motion.div
+                      <motion.button
+                        type="button"
+                        data-dock-nav-item="true"
+                        tabIndex={-1}
+                        aria-label={displayName(app)}
                         className="dock-icon"
                         variants={ICON_VARIANTS}
                         animate={pressedApp === itemKey(app) ? "tap" : (hoveredApp === itemKey(app) && !isDragging ? "hover" : "idle")}
@@ -2323,6 +2417,11 @@ const Dock = memo(function Dock() {
                         onPointerDown={() => setPressedApp(itemKey(app))}
                         onPointerUp={() => setPressedApp(null)}
                         onPointerCancel={() => setPressedApp(null)}
+                        onKeyDown={(e) => handleDockItemKeyDown(e, app)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (!isDragging) handleAppClick(app);
+                        }}
                       >
                         {(() => {
                           const isHost = isBrowserHost(app.path);
@@ -2338,7 +2437,7 @@ const Dock = memo(function Dock() {
                           );
                         })()}
                         {attentionBadge(app)}
-                      </motion.div>
+                      </motion.button>
                       {app.is_running && <WindowDots count={app.all_hwnds?.length ?? 1} mode={windowIndicator} />}
                     </motion.div>
                   </Reorder.Item>
@@ -2363,6 +2462,8 @@ const Dock = memo(function Dock() {
                       >
                         <motion.button
                           type="button"
+                          data-dock-nav-item="true"
+                          tabIndex={-1}
                           data-folder-id={folder.id}
                           className={`dock-icon dock-folder-tile${isOpen ? " active" : ""}${dropTargetFolderId === folder.id ? " drop-target" : ""}`}
                           title={folder.name}
@@ -2435,9 +2536,13 @@ const Dock = memo(function Dock() {
               )}
 
               {dockShowDesktop && (
-                <div
+                <button
+                  type="button"
+                  data-dock-nav-item="true"
+                  tabIndex={-1}
                   className="dock-show-desktop"
                   title={t('dockmenu.showDesktop')}
+                  aria-label={t('dockmenu.showDesktop')}
                   onClick={(e) => { e.stopPropagation(); invoke('show_desktop').catch(() => { }); }}
                 />
               )}
@@ -2459,9 +2564,11 @@ const Dock = memo(function Dock() {
             zIndex: 9999,
           }}
         >
-        <div
-          ref={menuRef}
+        <AccessibleMenu
+          menuRef={menuRef}
           className="context-menu"
+          ariaLabel={contextMenu.app ? displayName(contextMenu.app) : t("dockmenu.options")}
+          onClose={closeMenu}
           style={{
             position: 'static',
             zoom: scale
@@ -2472,24 +2579,26 @@ const Dock = memo(function Dock() {
             <>
               {contextMenu.app.is_running && contextMenu.app.path !== 'start' && (
                 <>
-                  <div className="menu-item" onClick={() => { handleNewInstance(contextMenu.app!); closeMenu(); }}>
+                  <AccessibleMenuItem onSelect={() => { handleNewInstance(contextMenu.app!); closeMenu(); }}>
                     {t("dockmenu.newInstance")}
-                  </div>
-                  <div className="menu-divider" />
+                  </AccessibleMenuItem>
+                  <AccessibleMenuDivider />
                 </>
               )}
-              <div className="menu-item" onClick={() => togglePin(contextMenu.app!)}>
-                {contextMenu.app.is_pinned ? t("dockmenu.unpin") : t("dockmenu.pin")}
-              </div>
+              {contextMenu.app.path !== 'start' && (
+                <AccessibleMenuItem onSelect={() => { void togglePin(contextMenu.app!); }}>
+                  {contextMenu.app.is_pinned ? t("dockmenu.unpin") : t("dockmenu.pin")}
+                </AccessibleMenuItem>
+              )}
               {(contextMenu.app.is_pinned || contextMenu.app.is_running) && contextMenu.app.path !== 'start' && (
-                <div className="menu-item" onClick={() => hideFromDock(contextMenu.app!)}>
+                <AccessibleMenuItem onSelect={() => hideFromDock(contextMenu.app!)}>
                   {t("dockmenu.hide")}
-                </div>
+                </AccessibleMenuItem>
               )}
               {contextMenu.app.is_pinned && contextMenu.app.path !== 'start' && (
                 <>
-                  <div className="menu-divider" />
-                  <div className="menu-item" onClick={() => {
+                  <AccessibleMenuDivider />
+                  <AccessibleMenuItem onSelect={() => {
                     const isHost = isBrowserHost(contextMenu.app!.path);
                     const ck = isHost ? `${contextMenu.app!.path}:${contextMenu.app!.name.toLowerCase()}` : contextMenu.app!.path;
                     iconPickerTargetRef.current = ck;
@@ -2499,35 +2608,35 @@ const Dock = memo(function Dock() {
                     }, 50);
                   }}>
                     {t("dockmenu.changeIcon")}
-                  </div>
+                  </AccessibleMenuItem>
                   {(() => {
                     const isHost = isBrowserHost(contextMenu.app!.path);
                     const ck = isHost ? `${contextMenu.app!.path}:${contextMenu.app!.name.toLowerCase()}` : contextMenu.app!.path;
                     return customIcons[ck] ? (
-                      <div className="menu-item" onClick={() => {
+                      <AccessibleMenuItem onSelect={() => {
                         handleRemoveCustomIcon(contextMenu.app!);
                         closeMenu();
                       }}>
                         {t("dockmenu.resetIcon")}
-                      </div>
+                      </AccessibleMenuItem>
                     ) : null;
                   })()}
                 </>
               )}
               {contextMenu.app.is_pinned && contextMenu.app.path !== 'start' && (
-                <div className="menu-item" onClick={() => { setRenameApp(contextMenu.app!); closeMenu(); }}>
+                <AccessibleMenuItem onSelect={() => { setRenameApp(contextMenu.app!); closeMenu(); }}>
                   {t("dockmenu.rename")}
-                </div>
+                </AccessibleMenuItem>
               )}
-              <div className="menu-divider" />
-              <div className="menu-item" onClick={() => { setShowAddPopup(true); closeMenu(); }}>
+              {contextMenu.app.path !== 'start' && <AccessibleMenuDivider />}
+              <AccessibleMenuItem onSelect={() => { setShowAddPopup(true); closeMenu(); }}>
                 {t("dockmenu.addApp")}
-              </div>
+              </AccessibleMenuItem>
               {nectarOptionsMenu()}
               {contextMenu.app.is_running && (
                 <>
-                  <div className="menu-divider" />
-                  <div className="menu-item quit" onClick={async () => {
+                  <AccessibleMenuDivider />
+                  <AccessibleMenuItem danger onSelect={async () => {
                     if (contextMenu.app?.hwnd) {
                       await invoke('end_task', {
                         hwnd: contextMenu.app.hwnd,
@@ -2537,19 +2646,19 @@ const Dock = memo(function Dock() {
                     }
                   }}>
                     {t("dockmenu.quitApp", { name: contextMenu.app.name })}
-                  </div>
+                  </AccessibleMenuItem>
                 </>
               )}
             </>
           ) : (
             <>
-              <div className="menu-item" onClick={() => { setShowAddPopup(true); closeMenu(); }}>
+              <AccessibleMenuItem onSelect={() => { setShowAddPopup(true); closeMenu(); }}>
                 {t("dockmenu.addApp")}
-              </div>
+              </AccessibleMenuItem>
               {nectarOptionsMenu()}
             </>
           )}
-        </div>
+        </AccessibleMenu>
         </div>
       )}
 
@@ -2586,6 +2695,7 @@ const Dock = memo(function Dock() {
           >
             <div className="dock-folder-popup-head">
               <input
+                ref={folderTitleInputRef}
                 type="text"
                 className="dock-folder-popup-title-input"
                 value={activeFolder.name}
@@ -2686,14 +2796,7 @@ function RenamePopup({ app, current, containerRef, scale, bottom, onSave, onClos
   const [value, setValue] = useState(current || app.name);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    invoke('set_window_keyboard_focus', { enabled: true })
-      .catch(() => {})
-      .finally(() => { inputRef.current?.focus(); inputRef.current?.select(); });
-    return () => {
-      invoke('set_window_keyboard_focus', { enabled: false }).catch(() => {});
-    };
-  }, []);
+  useWindowKeyboardFocus(true, { focusRef: inputRef, selectOnFocus: true });
 
   return (
     <div className="add-popup-anchor" style={{ zoom: scale, bottom }}>
@@ -2776,14 +2879,7 @@ function AddAppPopup({
     return () => clearTimeout(timer);
   }, [search]);
 
-  useEffect(() => {
-    invoke('set_window_keyboard_focus', { enabled: true })
-      .catch(() => {})
-      .finally(() => inputRef.current?.focus());
-    return () => {
-      invoke('set_window_keyboard_focus', { enabled: false }).catch(() => {});
-    };
-  }, []);
+  useWindowKeyboardFocus(true, { focusRef: inputRef });
 
   // Reset selection when search changes
   useEffect(() => {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import type { Stopwatch } from "../hooks/useStopwatch";
+import { setWindowKeyboardFocus, useWindowKeyboardFocus } from "../hooks/useWindowKeyboardFocus";
 import { formatStopwatch, parseDuration } from "../clockFormat";
 import { useT } from "../i18n";
 import { setVisibleInterval } from "../hooks/visibleInterval";
@@ -69,10 +69,10 @@ export function NotchClock({
   const [savedTab, setSavedTab] = useState<Tab>(readTab);
   const [custom, setCustom] = useState("");
   const [invalid, setInvalid] = useState(false);
+  const [customFocused, setCustomFocused] = useState(false);
   const customRef = useRef<HTMLInputElement>(null);
 
-  const setKeyboardFocus = (enabled: boolean) => invoke("set_window_keyboard_focus", { enabled }).catch(() => {});
-  useEffect(() => () => void setKeyboardFocus(false), []);
+  useWindowKeyboardFocus(customFocused, { focusRef: customRef, restoreFocus: false });
 
   const tab: Tab = savedTab === "stopwatch" && stopwatchEnabled ? "stopwatch" : timerEnabled ? "timer" : "stopwatch";
 
@@ -144,8 +144,12 @@ export function NotchClock({
             <form className={`timer-custom${invalid ? " invalid" : ""}`} onSubmit={submitCustom}>
               <input
                 ref={customRef}
-                onMouseDown={() => setKeyboardFocus(true).finally(() => customRef.current?.focus())}
-                onBlur={() => setKeyboardFocus(false)}
+                onMouseDown={() => {
+                  setCustomFocused(true);
+                  void setWindowKeyboardFocus(true).finally(() => customRef.current?.focus());
+                }}
+                onFocus={() => setCustomFocused(true)}
+                onBlur={() => setCustomFocused(false)}
                 value={custom}
                 onChange={(e) => {
                   setCustom(e.target.value.replace(/[^\d:]/g, ""));

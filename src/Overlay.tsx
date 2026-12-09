@@ -16,6 +16,7 @@ import "./surfaces.css";
 import { SurfaceShape } from "./components/SurfaceShape";
 import { initTheme } from "./theme";
 import { setVisibleInterval } from "./hooks/visibleInterval";
+import { AccessibleSlider } from "./components/a11y/AccessibleSlider";
 
 // ─── App Volume Mixer ───────────────────────────────────────────────────────
 
@@ -105,9 +106,17 @@ function MixerTile({
 
   return (
     <div className="volume-mixer-tile">
-      <div
-        ref={barRef}
+      <AccessibleSlider
+        sliderRef={barRef}
         className="volume-mixer-bar"
+        min={0}
+        max={100}
+        step={2}
+        pageStep={10}
+        value={percentage}
+        ariaLabel={session.name}
+        ariaValueText={session.is_muted ? `${percentage}% (${t("overlay.mute")})` : `${percentage}%`}
+        onChange={(pct) => onVolumeChange(session.pid, pct / 100)}
         onMouseDown={handleMouseDown}
         onTouchStart={(e) => volumeFromY(e.touches[0].clientY)}
         onWheel={(e) => {
@@ -126,7 +135,7 @@ function MixerTile({
           animate={{ height: `${percentage}%` }}
           transition={{ type: "spring", stiffness: 300, damping: 35 }}
         />
-      </div>
+      </AccessibleSlider>
       <button
         className={`volume-mixer-action ${session.is_muted ? "muted" : ""} ${
           showPercentage ? "showing-percent" : ""
@@ -477,9 +486,17 @@ function VolumeNotch({
           >
             <AudioOutputIcon size={14} />
           </button>
-          <div
-            ref={barRef}
+          <AccessibleSlider
+            sliderRef={barRef}
             className="volume-notch-bar"
+            min={0}
+            max={100}
+            step={2}
+            pageStep={10}
+            value={isMuted ? 0 : percentage}
+            ariaLabel={t("cc.volume")}
+            ariaValueText={isMuted ? "0%" : `${percentage}%`}
+            onChange={(pct) => onVolumeChange(pct / 100)}
             onMouseDown={handleMouseDown}
             onTouchStart={handleBarInteraction}
             style={{ cursor: "pointer" }}
@@ -490,7 +507,7 @@ function VolumeNotch({
               animate={{ height: isMuted ? "0%" : `${percentage}%` }}
               transition={{ type: "spring", stiffness: 300, damping: 35 }}
             />
-          </div>
+          </AccessibleSlider>
           <button
             className={`volume-notch-action ${mixerExpanded && view === "mixer" ? "active" : ""} ${
               showPercentage ? "showing-percent" : ""
@@ -628,6 +645,7 @@ function BrightnessNotch({
   onBrightnessChange: (val: number) => void;
   side: Side;
 }) {
+  const t = useT();
   const barRef = useRef<HTMLDivElement>(null);
 
   const handleBarInteraction = (e: React.MouseEvent | React.TouchEvent) => {
@@ -678,14 +696,28 @@ function BrightnessNotch({
           exit={{ opacity: 0, x: side === "right" ? 5 : -5, transition: { duration: 0.15 } }}
           transition={{ delay: 0.05, duration: 0.2, ease: "easeOut" }}
         >
-          <div ref={barRef} className="brightness-notch-bar" onMouseDown={handleMouseDown} onTouchStart={handleBarInteraction} style={{ cursor: 'pointer' }}>
+          <AccessibleSlider
+            sliderRef={barRef}
+            className="brightness-notch-bar"
+            min={0}
+            max={100}
+            step={2}
+            pageStep={10}
+            value={Math.round(brightness)}
+            ariaLabel={t("cc.brightness")}
+            ariaValueText={`${Math.round(brightness)}%`}
+            onChange={(pct) => onBrightnessChange(pct)}
+            onMouseDown={handleMouseDown}
+            onTouchStart={handleBarInteraction}
+            style={{ cursor: 'pointer' }}
+          >
             <motion.div
               className="brightness-notch-fill"
               initial={false}
               animate={{ height: `${brightness}%` }}
               transition={{ type: "spring", stiffness: 300, damping: 35 }}
             />
-          </div>
+          </AccessibleSlider>
           <div className="brightness-notch-icon">
             <SunIcon brightness={brightness} />
           </div>

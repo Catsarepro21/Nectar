@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import type React from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { CaldavState, CalEvent } from "../hooks/useCaldav";
 import { dateLocale, useT, weekdayNames } from "../i18n";
@@ -189,42 +190,106 @@ function MonthGrid({ anchor, today, events, connected, onPick }: MonthProps) {
   const month = anchor.getMonth();
   const totalDays = new Date(year, month + 1, 0).getDate();
   const startDay = daysSinceWeekStart(new Date(year, month, 1), weekStart);
+  const gridRef = useRef<HTMLDivElement>(null);
 
   const byDay = useMemo(() => {
     if (!connected) return [];
     return Array.from({ length: totalDays }, (_, i) => eventsOn(events, new Date(year, month, i + 1)));
   }, [connected, events, year, month, totalDays]);
 
+  const moveFocusToDate = (next: Date) => {
+    onPick(next);
+    const targetDay = next.getDate();
+    const targetMonth = next.getMonth();
+    const targetYear = next.getFullYear();
+    requestAnimationFrame(() => {
+      const btn = gridRef.current?.querySelector<HTMLButtonElement>(
+        `button[data-day="${targetYear}-${targetMonth}-${targetDay}"]`,
+      );
+      btn?.focus();
+    });
+  };
+
+  const handleDayKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, day: Date) => {
+    let deltaDays: number | null = null;
+    switch (e.key) {
+      case "ArrowLeft":
+        deltaDays = -1;
+        break;
+      case "ArrowRight":
+        deltaDays = 1;
+        break;
+      case "ArrowUp":
+        deltaDays = -7;
+        break;
+      case "ArrowDown":
+        deltaDays = 7;
+        break;
+      case "Home":
+        deltaDays = -daysSinceWeekStart(day, weekStart);
+        break;
+      case "End":
+        deltaDays = 6 - daysSinceWeekStart(day, weekStart);
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    const next = new Date(day.getFullYear(), day.getMonth(), day.getDate() + deltaDays);
+    moveFocusToDate(next);
+  };
+
   const cells = [];
   for (let i = 0; i < startDay; i++) {
-    cells.push(<div key={`empty-${i}`} className="calendar-day empty" />);
+    cells.push(<div key={`empty-${i}`} className="calendar-day empty" aria-hidden="true" />);
   }
   for (let i = 1; i <= totalDays; i++) {
     const day = new Date(year, month, i);
     const list = byDay[i - 1] ?? [];
+    const isToday = sameDay(day, today);
+    const isSelected = sameDay(day, anchor);
     const classes = ["calendar-day"];
-    if (sameDay(day, today)) classes.push("today");
+    if (isToday) classes.push("today");
     if (list.length) classes.push("has-events", list.length >= 4 ? "lvl-3" : list.length >= 2 ? "lvl-2" : "lvl-1");
-    if (sameDay(day, anchor)) classes.push("selected");
+    if (isSelected) classes.push("selected");
     const colors = Array.from(new Set(list.map((e) => e.color ?? "currentColor"))).slice(0, 3);
+    const label = day.toLocaleDateString(dateLocale(), {
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+      year: "numeric",
+    });
     cells.push(
-      <div key={i} className={classes.join(" ")} onClick={() => onPick(day)}>
+      <button
+        key={i}
+        type="button"
+        role="gridcell"
+        data-day={`${year}-${month}-${i}`}
+        tabIndex={isSelected ? 0 : -1}
+        aria-selected={isSelected}
+        aria-current={isToday ? "date" : undefined}
+        aria-label={label}
+        className={classes.join(" ")}
+        onClick={() => onPick(day)}
+        onKeyDown={(e) => handleDayKeyDown(e, day)}
+      >
         {i}
         {colors.length > 0 && (
-          <span className="event-dots">
+          <span className="event-dots" aria-hidden="true">
             {colors.map((c) => (
               <span key={c} className="event-dot" style={{ background: c }} />
             ))}
           </span>
         )}
-      </div>
+      </button>
     );
   }
 
   return (
-    <div className="calendar-grid">
+    <div ref={gridRef} className="calendar-grid" role="grid">
       {weekdayNames("narrow", weekStart).map((d, i) => (
-        <div key={`${d}-${i}`} className="day-name">
+        <div key={`${d}-${i}`} className="day-name" role="columnheader">
           {d}
         </div>
       ))}

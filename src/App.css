@@ -245,8 +245,12 @@ img {
     align-items: baseline;
     gap: 4px;
     margin-left: 8px;
-    padding-left: 9px;
+    padding: 0 0 0 9px;
+    background: transparent;
+    border: none;
     border-left: 1px solid var(--nectar-border, rgba(255, 255, 255, 0.12));
+    font: inherit;
+    color: inherit;
     line-height: 1;
     white-space: nowrap;
     cursor: pointer;
@@ -285,6 +289,10 @@ img {
 
 /* Date beside the time. Widths here feed measureNotchDate in dualClock.ts. */
 .time-date {
+    padding: 0;
+    background: transparent;
+    border: none;
+    font-family: inherit;
     font-size: 12px;
     font-weight: 500;
     letter-spacing: 0.2px;
@@ -316,6 +324,11 @@ img {
 .time-flip-container {
     min-width: 60px;
     height: 24px;
+    padding: 0;
+    background: transparent;
+    border: none;
+    font: inherit;
+    color: inherit;
     display: flex;
     justify-content: center;
     align-items: center;
@@ -759,9 +772,19 @@ img {
     display: flex;
     align-items: center;
     justify-content: center;
+    padding: 0;
+    background: transparent;
+    border: none;
+    color: inherit;
+    font-family: inherit;
     font-size: 10px;
     border-radius: 4px;
+    cursor: pointer;
     transition: background 0.2s ease;
+}
+
+.calendar-day.empty {
+    cursor: default;
 }
 
 .calendar-day.today {
@@ -1622,15 +1645,35 @@ img {
     display: flex;
     align-items: center;
     gap: 8px;
+    width: 100%;
     padding: 6px 10px;
     border-radius: 11px;
     background: var(--nectar-group-bg, rgba(255, 255, 255, 0.04));
     border: 1px solid var(--nectar-border, rgba(255, 255, 255, 0.02));
+    color: inherit;
+    font-family: inherit;
+    text-align: left;
     cursor: pointer;
     transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
     user-select: none;
     height: 42px;
     box-sizing: border-box;
+}
+
+.cc-pill-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0;
+    background: transparent;
+    border: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    border-radius: 8px;
 }
 
 .cc-pill-tile:hover {
@@ -1769,8 +1812,13 @@ img {
     align-items: center;
     gap: 6px;
     width: 88px;
+    padding: 0;
+    background: transparent;
+    border: none;
+    font-family: inherit;
     font-size: 11px;
     font-weight: 600;
+    text-align: left;
     color: var(--nectar-text-muted, rgba(255, 255, 255, 0.65));
 }
 
@@ -2345,7 +2393,8 @@ img {
 .cv-action.danger { color: #ff6b6b; }
 .cv-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; scrollbar-width: none; }
 .cv-list::-webkit-scrollbar { display: none; }
-.cv-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 8px; background: var(--nectar-group-bg, rgba(255, 255, 255, 0.04)); cursor: pointer; flex-shrink: 0; font-size: 12px; color: var(--nectar-text, rgba(255, 255, 255, 0.9)); }
+.cv-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 8px; border: none; border-radius: 8px; background: var(--nectar-group-bg, rgba(255, 255, 255, 0.04)); cursor: pointer; flex-shrink: 0; font-family: inherit; font-size: 12px; text-align: left; color: var(--nectar-text, rgba(255, 255, 255, 0.9)); box-sizing: border-box; }
+.cv-row-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0; border: none; border-radius: 6px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .cv-row:hover { background: var(--nectar-border, rgba(255, 255, 255, 0.09)); }
 .cv-row.connected { outline: 1px solid var(--nectar-border, rgba(255, 255, 255, 0.25)); }
 .cv-row.busy { opacity: 0.6; }
@@ -2366,7 +2415,7 @@ img {
 .cv-password input { flex: 1; min-width: 0; height: 24px; border-radius: 7px; border: 1px solid var(--nectar-border, rgba(255, 255, 255, 0.15)); background: rgba(0, 0, 0, 0.25); color: inherit; padding: 0 8px; font-size: 11px; outline: none; }
 .cv-password button { height: 24px; border: 0; border-radius: 7px; padding: 0 10px; font-size: 11px; cursor: pointer; background: var(--nectar-text, rgba(255, 255, 255, 0.9)); color: var(--nectar-bg-expanded, #000); }
 .cv-password button:disabled { opacity: 0.4; cursor: default; }
-.cc-pill-more { margin-left: auto; display: flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; font-size: 14px; line-height: 1; opacity: 0.55; flex-shrink: 0; }
+.cc-pill-more { margin-left: auto; display: flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: none; background: transparent; border-radius: 50%; font-family: inherit; font-size: 14px; line-height: 1; opacity: 0.55; flex-shrink: 0; cursor: pointer; }
 .cc-pill-more:hover { opacity: 1; background: rgba(128, 128, 128, 0.25); }
 .cc-pill-more { color: var(--nectar-text, rgba(255, 255, 255, 0.9)); }
 .cc-pill-tile.active .cc-pill-more { color: var(--nectar-on-highlight, var(--nectar-bg-expanded, rgba(0, 0, 0, 0.9))); opacity: 0.7; }
@@ -2893,6 +2942,8 @@ img {
 }
 
 .nectar button:focus-visible,
+.nectar [role="slider"]:focus-visible,
+.nectar [role="menuitem"]:focus-visible,
 .nectar [tabindex]:focus-visible {
   outline: 2px solid var(--nectar-highlight, var(--nectar-accent, #a78bfa));
   outline-offset: 2px;

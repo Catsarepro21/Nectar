@@ -489,6 +489,7 @@ body {
   position: relative;
   width: var(--dock-icon-size, 48px);
   height: var(--dock-icon-size, 48px);
+  padding: 0;
   display: flex;
   justify-content: center;
   align-items: center;
@@ -496,6 +497,8 @@ body {
   background: rgba(255, 255, 255, 0.1);
   border: 1px solid rgba(255, 255, 255, 0.1);
   color: var(--nectar-text, white);
+  font: inherit;
+  cursor: pointer;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.14);
   transition: opacity 0.2s ease, background-color 0.18s ease, border-color 0.18s ease;
 }
@@ -696,9 +699,14 @@ body {
 }
 
 .menu-item {
+  width: 100%;
   padding: 8px 12px;
+  background: transparent;
+  border: none;
   color: var(--nectar-text, white);
+  font-family: inherit;
   font-size: 13px;
+  text-align: left;
   border-radius: 6px;
   cursor: pointer;
   font-weight: 500;
@@ -719,6 +727,11 @@ body {
   margin: 4px 8px;
 }
 
+.has-submenu {
+  position: relative;
+}
+
+.menu-item.has-submenu-trigger,
 .menu-item.has-submenu {
   display: flex;
   justify-content: space-between;
@@ -759,19 +772,26 @@ body {
   z-index: -1;
 }
 
+.has-submenu:hover > .menu-item,
+.has-submenu.submenu-open > .menu-item,
 .menu-item.has-submenu:hover {
   background: var(--nectar-border, rgba(255, 255, 255, 0.12));
 }
 
-.menu-item.has-submenu:hover .submenu {
+.has-submenu:hover > .submenu,
+.has-submenu.submenu-open > .submenu,
+.has-submenu:focus-within > .submenu,
+.menu-item.has-submenu:hover .submenu,
+.menu-item.has-submenu.submenu-open .submenu,
+.menu-item.has-submenu:focus-within .submenu {
   display: flex;
 }
 
-.menu-item.has-submenu .submenu .menu-item:hover {
+.has-submenu .submenu .menu-item:hover {
   background: var(--nectar-border, rgba(255, 255, 255, 0.12));
 }
 
-.menu-item.has-submenu .submenu .menu-item.quit:hover {
+.has-submenu .submenu .menu-item.quit:hover {
   background: #ef4444;
 }
 
@@ -1120,6 +1140,8 @@ body {
   align-self: stretch;
   flex-shrink: 0;
   width: 7px;
+  padding: 0;
+  border: none;
   margin: 6px 2px 6px 8px;
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.16);
@@ -1200,8 +1222,10 @@ body {
   border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 36%, rgba(255, 255, 255, 0.24));
 }
 
-.dock button:focus-visible,
-.dock [tabindex]:focus-visible {
+button:focus-visible,
+[role="menuitem"]:focus-visible,
+[role="slider"]:focus-visible,
+[tabindex]:focus-visible {
   outline: 2px solid var(--nectar-highlight, var(--nectar-accent, #a78bfa));
   outline-offset: 2px;
 }
