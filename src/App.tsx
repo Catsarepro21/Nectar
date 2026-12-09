@@ -2198,8 +2198,6 @@ function App() {
     }, wait);
   };
   const [dropStagedPaths, setDropStagedPaths] = useState<string[]>([]);
-  const nectarModeRef = useRef(nectarMode);
-  nectarModeRef.current = nectarMode;
     const shelf = useShelf(windowLabel, isNotchWindow && !settingsLegacyMode && panelShelf, settingsShelfPersist, {
     onDragEnter: () => {
       setIsHovered(true);
