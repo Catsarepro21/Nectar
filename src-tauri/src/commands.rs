@@ -3024,18 +3024,13 @@ pub fn set_notch_mode_for_window(window: tauri::WebviewWindow, app: AppHandle, m
 
 #[tauri::command]
 pub fn load_settings(app: AppHandle) -> Result<HashMap<String, serde_json::Value>, String> {
-    let path = match app.path().app_config_dir() {
-        Ok(p) => p.join("settings.json"),
-        Err(_) => return Ok(HashMap::new()),
-    };
-    if let Ok(content) = std::fs::read_to_string(path) {
-        if let Ok(settings) = serde_json::from_str::<HashMap<String, serde_json::Value>>(&content) {
-            let ram_saver = settings.get("nectar-ram-saver").and_then(|v| v.as_str().map(|s| s == "true").or_else(|| v.as_bool())).unwrap_or(false);
-            crate::memory_saver::set_ram_saver_enabled(ram_saver);
-            return Ok(settings);
-        }
-    }
-    Ok(HashMap::new())
+    let settings = crate::utils::get_cached_settings(&app);
+    let ram_saver = settings
+        .get("nectar-ram-saver")
+        .and_then(|v| v.as_str().map(|s| s == "true").or_else(|| v.as_bool()))
+        .unwrap_or(false);
+    crate::memory_saver::set_ram_saver_enabled(ram_saver);
+    Ok(settings)
 }
 
 #[tauri::command]

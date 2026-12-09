@@ -13,11 +13,9 @@
 
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Mutex, OnceLock};
-use std::thread::JoinHandle;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 
 const MAX_TAP_MS: u64 = 450;
 const FILE_SEARCH_BUDGET_MS: u64 = 80;
@@ -101,35 +99,17 @@ pub struct LocalFileResult {
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static HOOK_ACTIVE: AtomicBool = AtomicBool::new(false);
-static HOOK_THREAD_ID: AtomicU32 = AtomicU32::new(0);
-
-struct HookRuntime {
-    thread: Option<JoinHandle<()>>,
-}
-
-static RUNTIME: OnceLock<Mutex<HookRuntime>> = OnceLock::new();
-
-fn runtime() -> &'static Mutex<HookRuntime> {
-    RUNTIME.get_or_init(|| Mutex::new(HookRuntime { thread: None }))
-}
 
 #[cfg(windows)]
 mod imp {
     use super::*;
-    use std::sync::Mutex;
-    use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
-    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use std::sync::{Mutex, OnceLock};
+    use tauri::Emitter;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
         KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, GetMessageW, PeekMessageW, PostThreadMessageW, SetWindowsHookExW,
-        UnhookWindowsHookEx, HHOOK, KBDLLHOOKSTRUCT, MSG, PM_NOREMOVE, WH_KEYBOARD_LL,
-        WM_KEYDOWN, WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_USER,
-    };
 
-    const LLKHF_INJECTED: u32 = 0x0000_0010;
     const VK_MASK_SENTINEL: u16 = 0xFF;
 
     static APP_HANDLE: OnceLock<Mutex<Option<AppHandle>>> = OnceLock::new();
@@ -180,53 +160,45 @@ mod imp {
         }
     }
 
-    unsafe extern "system" fn keyboard_hook_proc(
-        code: i32,
-        wparam: WPARAM,
-        lparam: LPARAM,
-    ) -> LRESULT {
-        if code >= 0 && ENABLED.load(Ordering::Relaxed) {
-            let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
-            // Ignore synthetic/injected events (including our own sentinel and launcher shortcuts).
-            if (kb.flags.0 & LLKHF_INJECTED) == 0 {
-                let msg = wparam.0 as u32;
-                let now = Instant::now();
-                match msg {
-                    WM_KEYDOWN | WM_SYSKEYDOWN => {
-                        if let Ok(mut det) = detector().lock() {
-                            det.on_key_down(kb.vkCode, now, other_modifiers_held());
-                        }
-                    }
-                    WM_KEYUP | WM_SYSKEYUP => {
-                        let triggered = detector()
-                            .lock()
-                            .map(|mut det| det.on_key_up(kb.vkCode, now))
-                            .unwrap_or(false);
-                        if triggered {
-                            suppress_start_menu_with_sentinel();
-                            if let Ok(guard) = app_slot().lock() {
-                                if let Some(app) = guard.as_ref() {
-                                    let _ = app.emit("win-key-search-toggle", ());
-                                }
-                            }
-                        }
-                    }
-                    _ => {}
+    /// Lightweight callback invoked from services::keyboard_hook_proc for physical (non-injected) keys.
+    /// Returns true if win_search claimed a solo Win key tap.
+    pub fn handle_keyboard_event(vk_code: u32, is_down: bool, is_up: bool) -> bool {
+        if !ENABLED.load(Ordering::Relaxed) {
+            return false;
+        }
+        let now = Instant::now();
+        if is_down {
+            if let Ok(mut det) = detector().lock() {
+                det.on_key_down(vk_code, now, other_modifiers_held());
+            }
+            return false;
+        }
+        if is_up {
+            let triggered = detector()
+                .lock()
+                .map(|mut det| det.on_key_up(vk_code, now))
+                .unwrap_or(false);
+            if triggered {
+                suppress_start_menu_with_sentinel();
+                if let Some(app) = app_slot().lock().ok().and_then(|g| g.clone()) {
+                    tauri::async_runtime::spawn(async move {
+                        let _ = app.emit("win-key-search-toggle", ());
+                    });
                 }
+                return true;
             }
         }
-        CallNextHookEx(Some(HHOOK::default()), code, wparam, lparam)
+        false
     }
 
     pub fn start_hook(app: AppHandle) -> Result<(), String> {
-        let mut rt = runtime().lock().map_err(|e| e.to_string())?;
-        if let Some(thread) = rt.thread.as_ref() {
-            if !thread.is_finished() && HOOK_ACTIVE.load(Ordering::SeqCst) {
-                return Ok(());
+        if !crate::services::is_keyboard_hook_installed() {
+            ENABLED.store(false, Ordering::SeqCst);
+            HOOK_ACTIVE.store(false, Ordering::SeqCst);
+            if let Ok(mut slot) = app_slot().lock() {
+                *slot = None;
             }
-        }
-        if let Some(thread) = rt.thread.take() {
-            let _ = thread.join();
+            return Err("Windows-key search hook could not start".into());
         }
         if let Ok(mut slot) = app_slot().lock() {
             *slot = Some(app);
@@ -234,65 +206,24 @@ mod imp {
         if let Ok(mut det) = detector().lock() {
             det.reset();
         }
-        let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel::<bool>(1);
-
-        let handle = std::thread::Builder::new()
-            .name("nectar-win-search-hook".to_string())
-            .spawn(move || unsafe {
-                let mut msg = MSG::default();
-                let _ = PeekMessageW(&mut msg, None, WM_USER, WM_USER, PM_NOREMOVE);
-                HOOK_THREAD_ID.store(GetCurrentThreadId(), Ordering::SeqCst);
-
-                let Ok(hook) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook_proc), None, 0)
-                else {
-                    HOOK_ACTIVE.store(false, Ordering::SeqCst);
-                    HOOK_THREAD_ID.store(0, Ordering::SeqCst);
-                    let _ = ready_tx.send(false);
-                    return;
-                };
-                HOOK_ACTIVE.store(true, Ordering::SeqCst);
-                ENABLED.store(true, Ordering::SeqCst);
-                let _ = ready_tx.send(true);
-
-                while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
-                    // Message loop keeps WH_KEYBOARD_LL responsive with zero polling.
-                }
-
-                let _ = UnhookWindowsHookEx(hook);
-                ENABLED.store(false, Ordering::SeqCst);
-                HOOK_ACTIVE.store(false, Ordering::SeqCst);
-                HOOK_THREAD_ID.store(0, Ordering::SeqCst);
-            })
-            .map_err(|e| e.to_string())?;
-
-        if ready_rx.recv() != Ok(true) {
-            let _ = handle.join();
-            ENABLED.store(false, Ordering::SeqCst);
-            if let Ok(mut slot) = app_slot().lock() { *slot = None; }
-            return Err("Windows-key search hook could not start".into());
-        }
-        rt.thread = Some(handle);
+        ENABLED.store(true, Ordering::SeqCst);
+        HOOK_ACTIVE.store(true, Ordering::SeqCst);
         Ok(())
     }
 
     pub fn stop_hook() {
-        let Ok(mut rt) = runtime().lock() else { return; };
         ENABLED.store(false, Ordering::SeqCst);
-        let thread = rt.thread.take();
-        let tid = HOOK_THREAD_ID.load(Ordering::SeqCst);
-        if tid != 0 {
-            unsafe {
-                let _ = PostThreadMessageW(tid, WM_QUIT, WPARAM(0), LPARAM(0));
-            }
-        }
-        if let Some(handle) = thread {
-            let _ = handle.join();
-        }
+        HOOK_ACTIVE.store(false, Ordering::SeqCst);
         if let Ok(mut det) = detector().lock() {
             det.reset();
         }
-        HOOK_ACTIVE.store(false, Ordering::SeqCst);
-        if let Ok(mut slot) = app_slot().lock() { *slot = None; }
+        if let Ok(mut slot) = app_slot().lock() {
+            *slot = None;
+        }
+    }
+
+    pub fn is_hook_active() -> bool {
+        HOOK_ACTIVE.load(Ordering::SeqCst) && crate::services::is_keyboard_hook_installed()
     }
 
     pub fn open_settings_uri(uri: &str) -> Result<(), String> {
@@ -322,17 +253,28 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
     use super::*;
+    pub fn handle_keyboard_event(_vk_code: u32, _is_down: bool, _is_up: bool) -> bool {
+        false
+    }
     pub fn start_hook(_app: AppHandle) -> Result<(), String> {
         ENABLED.store(false, Ordering::SeqCst);
+        HOOK_ACTIVE.store(false, Ordering::SeqCst);
         Ok(())
     }
     pub fn stop_hook() {
         ENABLED.store(false, Ordering::SeqCst);
         HOOK_ACTIVE.store(false, Ordering::SeqCst);
     }
+    pub fn is_hook_active() -> bool {
+        false
+    }
     pub fn open_settings_uri(_uri: &str) -> Result<(), String> {
         Err("Windows Settings URIs are only available on Windows".to_string())
     }
+}
+
+pub fn handle_keyboard_event(vk_code: u32, is_down: bool, is_up: bool) -> bool {
+    imp::handle_keyboard_event(vk_code, is_down, is_up)
 }
 
 pub fn stop() {
@@ -348,7 +290,7 @@ pub fn set_win_key_search_enabled(app: AppHandle, enabled: bool) -> Result<WinKe
     }
     Ok(WinKeySearchStatus {
         enabled: ENABLED.load(Ordering::SeqCst),
-        hook_active: HOOK_ACTIVE.load(Ordering::SeqCst),
+        hook_active: imp::is_hook_active(),
     })
 }
 
@@ -356,7 +298,7 @@ pub fn set_win_key_search_enabled(app: AppHandle, enabled: bool) -> Result<WinKe
 pub fn get_win_key_search_status() -> WinKeySearchStatus {
     WinKeySearchStatus {
         enabled: ENABLED.load(Ordering::SeqCst),
-        hook_active: HOOK_ACTIVE.load(Ordering::SeqCst),
+        hook_active: imp::is_hook_active(),
     }
 }
 
@@ -534,5 +476,30 @@ mod tests {
         let t0 = Instant::now();
         det.on_key_down(0x5B, t0, true);
         assert!(!det.on_key_up(0x5B, t0 + Duration::from_millis(90)));
+    }
+
+    #[test]
+    fn win_plus_number_does_not_trigger_and_next_solo_tap_succeeds() {
+        let mut det = WinTapDetector::new();
+        let t0 = Instant::now();
+        det.on_key_down(0x5B, t0, false);
+        det.on_key_down(0x31, t0 + Duration::from_millis(20), false); // '1'
+        det.on_key_up(0x31, t0 + Duration::from_millis(50));
+        assert!(!det.on_key_up(0x5B, t0 + Duration::from_millis(80)));
+
+        // Subsequent clean solo Win tap still triggers after reset.
+        let t1 = t0 + Duration::from_millis(200);
+        assert!(det.on_key_down(0x5C, t1, false)); // VK_RWIN
+        assert!(det.on_key_up(0x5C, t1 + Duration::from_millis(100)));
+    }
+
+    #[test]
+    fn disabled_win_search_ignores_keyboard_events_and_reports_inactive() {
+        stop();
+        let status = get_win_key_search_status();
+        assert!(!status.enabled);
+        assert!(!status.hook_active);
+        assert!(!handle_keyboard_event(0x5B, true, false));
+        assert!(!handle_keyboard_event(0x5B, false, true));
     }
 }

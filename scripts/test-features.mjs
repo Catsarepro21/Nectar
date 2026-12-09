@@ -271,7 +271,8 @@ test("dockClockUtils: month grid, agenda filtering, countdown formatting, and wa
 
 test("win_search.rs & wallpaper.rs: safety, hook cleanup, allowlist, and bounded search invariants", () => {
   const ws = read("src-tauri/src/win_search.rs");
-  assert.match(ws, /UnhookWindowsHookEx/);
+  assert.doesNotMatch(ws, /SetWindowsHookEx/);
+  assert.match(ws, /pub fn stop_hook\(/);
   assert.match(ws, /ALLOWED_MS_SETTINGS_URIS/);
   assert.match(ws, /FILE_SEARCH_BUDGET_MS/);
   assert.match(ws, /FILE_SEARCH_MAX_RESULTS/);
@@ -662,4 +663,81 @@ test("Orbit is bundled and uses opt-in alternate hotkey with bounded on-demand l
   assert.match(hotkeys, /nectar-orbit-hotkey-enabled/);
   assert.match(hotkeys, /MOD_CONTROL \| MOD_ALT \| MOD_NOREPEAT, VK_SPACE/);
   assert.match(read("src/orbit-main.tsx"), /PAGE_SIZE = 8/);
+});
+
+test("Consolidated hooks, cached settings IPC, battery cleanup, and dock drag stability", () => {
+  const services = read("src-tauri/src/services.rs");
+  const winSearch = read("src-tauri/src/win_search.rs");
+  const commands = read("src-tauri/src/commands.rs");
+  const utils = read("src-tauri/src/utils.rs");
+
+  // 1 WH_KEYBOARD_LL hook across services.rs + win_search.rs
+  const kbHooks = (services.match(/SetWindowsHookEx[AW]\([^)]*WH_KEYBOARD_LL/g) || []).length
+    + (winSearch.match(/SetWindowsHookEx[AW]\([^)]*WH_KEYBOARD_LL/g) || []).length;
+  assert.equal(kbHooks, 1);
+  assert.match(services, /KEYBOARD_HOOK_INSTALLED/);
+  assert.match(services, /win_search::handle_keyboard_event/);
+  assert.match(winSearch, /tauri::async_runtime::spawn/);
+
+  // 1 EVENT_OBJECT_SHOW hook across services.rs, suppressing taskbar before WS_EX_TOOLWINDOW
+  const showHooks = (services.match(/SetWinEventHook\(\s*EVENT_OBJECT_SHOW\s*,/g) || []).length;
+  assert.equal(showHooks, 1);
+  const wcepStart = services.indexOf("unsafe extern \"system\" fn window_change_event_proc(");
+  const wcepEnd = services.indexOf("pub fn setup_thumbnail_capture(", wcepStart);
+  const wcep = services.slice(wcepStart, wcepEnd);
+  assert.ok(wcep.indexOf("suppress_taskbar_if_hidden(hwnd)") > 0);
+  assert.ok(wcep.indexOf("suppress_taskbar_if_hidden(hwnd)") < wcep.indexOf("ex_style & WS_EX_TOOLWINDOW"));
+
+  // load_settings served from SETTINGS_CACHE
+  const loadStart = commands.indexOf("pub fn load_settings(");
+  const loadEnd = commands.indexOf("pub fn reset_settings(", loadStart);
+  const loadBody = commands.slice(loadStart, loadEnd);
+  assert.match(loadBody, /get_cached_settings/);
+  assert.match(loadBody, /set_ram_saver_enabled/);
+  assert.doesNotMatch(loadBody, /read_to_string/);
+  assert.match(utils, /pub fn get_cached_settings\(/);
+
+  // Frontend settings bus & cached loadSettings deduplication
+  const sync = read("src/hooks/useSettingsSync.ts");
+  assert.equal((sync.match(/listen<[^>]*>\(\s*"settings-changed"/g) || []).length, 1);
+  assert.equal((sync.match(/listen<[^>]*>\(\s*"settings-external-changed"/g) || []).length, 1);
+  assert.match(sync, /export function loadSettings\(/);
+  assert.match(sync, /export function subscribeSettingsChanges\(/);
+
+  for (const file of [
+    "src/theme.ts",
+    "src/hooks/useWeather.ts",
+    "src/App.tsx",
+    "src/Dock.tsx",
+    "src/Overlay.tsx",
+    "src/weekStart.ts",
+  ]) {
+    const src = read(file);
+    assert.doesNotMatch(src, /invoke(?:<[^>]*>)?\(\s*["']load_settings["']\s*\)/, `${file} should use cached loadSettings()`);
+    assert.doesNotMatch(src, /listen(?:<[^>]*>)?\(\s*["']settings-(?:external-)?changed["']/, `${file} should use shared settings bus`);
+  }
+
+  // useWeather tempUnit effect guarded against initial mount fetch
+  const weather = read("src/hooks/useWeather.ts");
+  assert.match(weather, /prevTempUnitRef/);
+
+  // App.tsx battery effect returns synchronous cleanup and guards async resolution with cancelled
+  const app = read("src/App.tsx");
+  const batStart = app.indexOf("// Battery API");
+  const batEnd = app.indexOf("// Listen for Volume Changes", batStart);
+  const batBody = app.slice(batStart, batEnd);
+  assert.match(batBody, /let cancelled = false/);
+  assert.match(batBody, /if \(cancelled\) return/);
+  assert.match(batBody, /cancelled = true/);
+  assert.match(batBody, /removeEventListener\("levelchange", updateBattery\)/);
+  assert.match(batBody, /removeEventListener\("dischargingtimechange", updateBattery\)/);
+
+  // Dock.tsx listener effect does not depend on isDragging
+  const dock = read("src/Dock.tsx");
+  const dockListenerStart = dock.indexOf("const isDraggingRef = useRef(isDragging);");
+  const dockListenerEnd = dock.indexOf("const fetchIcon = async", dockListenerStart);
+  const dockListenerBody = dock.slice(dockListenerStart, dockListenerEnd);
+  assert.match(dockListenerBody, /if \(isDraggingRef\.current\)/);
+  assert.match(dockListenerBody, /skippedDragPollRef\.current = true/);
+  assert.match(dockListenerBody, /unlistenIconCache\.then\(f => f\(\)\);\s*\};\s*\}, \[\]\);/);
 });

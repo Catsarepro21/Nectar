@@ -519,18 +519,48 @@ fn settings_cache() -> &'static std::sync::Mutex<std::collections::HashMap<Strin
     crate::state::SETTINGS_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
-/// Load settings.json into the in-memory cache. Call once at startup.
-pub fn init_settings_cache(app: &tauri::AppHandle) {
+fn read_settings_from_disk(app: &tauri::AppHandle) -> std::collections::HashMap<String, serde_json::Value> {
     use tauri::Manager;
-    if let Some(path) = app.path().app_config_dir().ok().map(|p| p.join("settings.json")) {
-        if let Ok(content) = std::fs::read_to_string(path) {
-            if let Ok(settings) = serde_json::from_str::<std::collections::HashMap<String, serde_json::Value>>(&content) {
-                if let Ok(mut cache) = settings_cache().lock() {
-                    *cache = settings;
-                }
-            }
+    app.path()
+        .app_config_dir()
+        .ok()
+        .map(|p| p.join("settings.json"))
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|content| serde_json::from_str::<std::collections::HashMap<String, serde_json::Value>>(&content).ok())
+        .unwrap_or_default()
+}
+
+fn load_settings_cached_with<F>(
+    cache_cell: &std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, serde_json::Value>>>,
+    fallback_read: F,
+) -> std::collections::HashMap<String, serde_json::Value>
+where
+    F: FnOnce() -> std::collections::HashMap<String, serde_json::Value>,
+{
+    if let Some(cache) = cache_cell.get() {
+        if let Ok(guard) = cache.lock() {
+            return guard.clone();
         }
     }
+    let loaded = fallback_read();
+    let cache = cache_cell.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    if let Ok(mut guard) = cache.lock() {
+        *guard = loaded.clone();
+    }
+    loaded
+}
+
+/// Load settings.json into the in-memory cache. Call once at startup.
+pub fn init_settings_cache(app: &tauri::AppHandle) {
+    let settings = read_settings_from_disk(app);
+    if let Ok(mut cache) = settings_cache().lock() {
+        *cache = settings;
+    }
+}
+
+/// Clone the full settings map from SETTINGS_CACHE, falling back to disk once if uninitialized.
+pub fn get_cached_settings(app: &tauri::AppHandle) -> std::collections::HashMap<String, serde_json::Value> {
+    load_settings_cached_with(&crate::state::SETTINGS_CACHE, || read_settings_from_disk(app))
 }
 
 /// Replace the entire settings cache (used by the file watcher on external changes).
@@ -1062,5 +1092,43 @@ mod tests {
         assert_eq!(resolve_executable_path("C:\\Windows\\notepad.exe"), None);
         assert_eq!(resolve_executable_path("nectar-definitely-not-installed"), None);
         assert_eq!(resolve_executable_path(""), None);
+    }
+
+    #[test]
+    fn cached_settings_falls_back_once_and_serves_subsequent_reads_from_memory() {
+        use std::collections::HashMap;
+        use std::sync::{atomic::{AtomicUsize, Ordering}, Mutex, OnceLock};
+
+        let cell: OnceLock<Mutex<HashMap<String, serde_json::Value>>> = OnceLock::new();
+        let disk_reads = AtomicUsize::new(0);
+
+        let first = super::load_settings_cached_with(&cell, || {
+            disk_reads.fetch_add(1, Ordering::SeqCst);
+            let mut m = HashMap::new();
+            m.insert("nectar-theme-mode".to_string(), serde_json::json!("dark"));
+            m.insert("nectar-ram-saver".to_string(), serde_json::json!("true"));
+            m
+        });
+        assert_eq!(disk_reads.load(Ordering::SeqCst), 1);
+        assert_eq!(first.get("nectar-theme-mode"), Some(&serde_json::json!("dark")));
+
+        let second = super::load_settings_cached_with(&cell, || {
+            disk_reads.fetch_add(1, Ordering::SeqCst);
+            HashMap::new()
+        });
+        assert_eq!(disk_reads.load(Ordering::SeqCst), 1);
+        assert_eq!(second, first);
+
+        // Replacing the cache updates subsequent reads without touching disk.
+        if let Some(cache) = cell.get() {
+            let mut guard = cache.lock().unwrap();
+            guard.insert("nectar-theme-mode".to_string(), serde_json::json!("light"));
+        }
+        let third = super::load_settings_cached_with(&cell, || {
+            disk_reads.fetch_add(1, Ordering::SeqCst);
+            HashMap::new()
+        });
+        assert_eq!(disk_reads.load(Ordering::SeqCst), 1);
+        assert_eq!(third.get("nectar-theme-mode"), Some(&serde_json::json!("light")));
     }
 }
