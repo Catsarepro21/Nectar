@@ -64,50 +64,42 @@ fn non_empty(path: String) -> Option<PathBuf> {
 
 // Windows can show a different picture on each monitor, so ask for the one at (left, top).
 fn monitor_wallpaper(left: i32, top: i32) -> Option<Wallpaper> {
+    let _com = crate::com_guard::ComGuard::init_mta();
     use windows::core::PCWSTR;
-    use windows::Win32::System::Com::{
-        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
-    };
+    use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL};
     use windows::Win32::UI::Shell::{
         DesktopWallpaper, IDesktopWallpaper, DWPOS_CENTER, DWPOS_FIT, DWPOS_SPAN, DWPOS_STRETCH, DWPOS_TILE,
     };
     unsafe {
-        let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
-        let found = (|| {
-            let desktop: IDesktopWallpaper = CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL).ok()?;
-            let mut path = None;
-            for i in 0..desktop.GetMonitorDevicePathCount().ok()? {
-                let Ok(id) = desktop.GetMonitorDevicePathAt(i) else { continue };
-                let here = desktop.GetMonitorRECT(PCWSTR(id.0)).is_ok_and(|r| r.left == left && r.top == top);
-                if here {
-                    if let Ok(p) = desktop.GetWallpaper(PCWSTR(id.0)) {
-                        path = Some(p.to_string().ok().and_then(non_empty));
-                        CoTaskMemFree(Some(p.0 as *const _));
-                    }
-                }
-                CoTaskMemFree(Some(id.0 as *const _));
-                if path.is_some() {
-                    break;
+        let desktop: IDesktopWallpaper = CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL).ok()?;
+        let mut path = None;
+        for i in 0..desktop.GetMonitorDevicePathCount().ok()? {
+            let Ok(id) = desktop.GetMonitorDevicePathAt(i) else { continue };
+            let here = desktop.GetMonitorRECT(PCWSTR(id.0)).is_ok_and(|r| r.left == left && r.top == top);
+            if here {
+                if let Ok(p) = desktop.GetWallpaper(PCWSTR(id.0)) {
+                    path = Some(p.to_string().ok().and_then(non_empty));
+                    CoTaskMemFree(Some(p.0 as *const _));
                 }
             }
-            let fit = match desktop.GetPosition().ok()? {
-                DWPOS_CENTER => "center",
-                DWPOS_TILE => "tile",
-                DWPOS_STRETCH => "stretch",
-                DWPOS_FIT => "fit",
-                DWPOS_SPAN => "span",
-                _ => "fill",
-            };
-            Some(Wallpaper {
-                path: path?,
-                fit: fit.to_string(),
-                color: colorref_rgb(desktop.GetBackgroundColor().ok()?.0),
-            })
-        })();
-        if com {
-            CoUninitialize();
+            CoTaskMemFree(Some(id.0 as *const _));
+            if path.is_some() {
+                break;
+            }
         }
-        found
+        let fit = match desktop.GetPosition().ok()? {
+            DWPOS_CENTER => "center",
+            DWPOS_TILE => "tile",
+            DWPOS_STRETCH => "stretch",
+            DWPOS_FIT => "fit",
+            DWPOS_SPAN => "span",
+            _ => "fill",
+        };
+        Some(Wallpaper {
+            path: path?,
+            fit: fit.to_string(),
+            color: colorref_rgb(desktop.GetBackgroundColor().ok()?.0),
+        })
     }
 }
 

@@ -5,8 +5,8 @@ use windows::Win32::Media::Audio::{
     eCommunications, eConsole, eMultimedia, eRender, ERole, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator,
     DEVICE_STATE_ACTIVE,
 };
-use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToStringAlloc};
-use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ};
+use crate::com_guard::{prop_variant_to_string, CoTaskMemGuard, ComGuard};
+use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL, STGM_READ};
 
 const CPOLICY_CONFIG_CLIENT: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
 const IID_POLICY_CONFIG: GUID = GUID::from_u128(0xf8679f50_850a_41cf_9c72_430f290290c8);
@@ -24,25 +24,19 @@ pub struct AudioDevice {
 
 unsafe fn device_id(device: &IMMDevice) -> Option<String> {
     let raw = device.GetId().ok()?;
-    let id = String::from_utf16_lossy(raw.as_wide());
-    CoTaskMemFree(Some(raw.0 as *const _));
-    Some(id)
+    let _guard = CoTaskMemGuard::from_pwstr(raw);
+    Some(String::from_utf16_lossy(raw.as_wide()))
 }
 
 unsafe fn device_name(device: &IMMDevice) -> String {
     let Ok(store) = device.OpenPropertyStore(STGM_READ) else { return "Audio device".into() };
-    let Ok(mut value) = store.GetValue(&PKEY_DEVICE_FRIENDLY_NAME) else { return "Audio device".into() };
-    let name = PropVariantToStringAlloc(&value)
-        .ok()
-        .map(|s| String::from_utf16_lossy(s.as_wide()))
-        .unwrap_or_else(|| "Audio device".into());
-    let _ = PropVariantClear(&mut value);
-    name
+    let Ok(value) = store.GetValue(&PKEY_DEVICE_FRIENDLY_NAME) else { return "Audio device".into() };
+    prop_variant_to_string(value).unwrap_or_else(|| "Audio device".into())
 }
 
 fn list_devices() -> Result<Vec<AudioDevice>, String> {
+    let _com = ComGuard::init_mta();
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
         let default = enumerator
             .GetDefaultAudioEndpoint(eRender, eConsole)
@@ -60,10 +54,10 @@ fn list_devices() -> Result<Vec<AudioDevice>, String> {
 }
 
 fn set_default(id: &str) -> Result<(), String> {
+    let _com = ComGuard::init_mta();
     type SetDefaultEndpoint = unsafe extern "system" fn(*mut std::ffi::c_void, PCWSTR, ERole) -> HRESULT;
     type Release = unsafe extern "system" fn(*mut std::ffi::c_void) -> u32;
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let unknown: IUnknown = CoCreateInstance(&CPOLICY_CONFIG_CLIENT, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
         let mut raw: *mut std::ffi::c_void = std::ptr::null_mut();
         unknown.query(&IID_POLICY_CONFIG, &mut raw).ok().map_err(|e| e.to_string())?;

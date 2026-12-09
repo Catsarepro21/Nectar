@@ -809,9 +809,8 @@ fn launch_path(path: &str, args: Option<&str>) {
 #[tauri::command]
 pub async fn get_active_windows() -> Vec<AppInfo> {
     tauri::async_runtime::spawn_blocking(move || {
-        use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
         // COM is needed here, each window's AppUserModelID comes from the shell property store.
-        let com_initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() };
+        let _com = crate::com_guard::ComGuard::init_mta();
 
         let mut apps: Vec<AppInfo> = Vec::new();
         unsafe {
@@ -872,10 +871,6 @@ pub async fn get_active_windows() -> Vec<AppInfo> {
                     ts_b.cmp(&ts_a)
                 });
             }
-        }
-
-        if com_initialized {
-            unsafe { CoUninitialize(); }
         }
 
         result_apps
@@ -1683,13 +1678,11 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
     if aumid_opt.is_some() || packaged_exe {
         let path_owned = path.clone();
         let result = tauri::async_runtime::spawn_blocking(move || {
-            let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
-            let icon = match aumid_opt {
+            let _com = crate::com_guard::ComGuard::init_mta();
+            match aumid_opt {
                 Some(aumid) => icon_from_aumid(&aumid),
                 None => packaged_exe_icon(&path_owned),
-            };
-            unsafe { windows::Win32::System::Com::CoUninitialize(); }
-            icon
+            }
         }).await.unwrap_or(None);
 
         if let Some(base64) = result {
@@ -1703,16 +1696,13 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
     if let Some(h) = hwnd {
         let path_owned = path.clone();
         let result = tauri::async_runtime::spawn_blocking(move || unsafe {
-            use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED, CoUninitialize};
+            let _com = crate::com_guard::ComGuard::init_mta();
             use windows::Win32::UI::WindowsAndMessaging::{GetClassLongPtrW, GCLP_HICON, WM_GETICON, ICON_BIG, SendMessageTimeoutW, SMTO_ABORTIFHUNG};
-            
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
 
             // Browser-hosted PWAs only show the browser icon on the window, so go by the
             // window's AUMID (command line as fallback).
             if is_browser_host_process(&path_owned) {
                 if let Some(icon) = pwa_icon_for_window(HWND(h as *mut _), &path_owned) {
-                    CoUninitialize();
                     return Some(icon);
                 }
             }
@@ -1730,10 +1720,7 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
                 if res != 0 { h_icon = windows::Win32::UI::WindowsAndMessaging::HICON(res as *mut _); }
             }
             
-            let res = if !h_icon.is_invalid() { icon_to_base64(h_icon) } else { None };
-            
-            CoUninitialize();
-            res
+            if !h_icon.is_invalid() { icon_to_base64(h_icon) } else { None }
         }).await.unwrap_or(None);
 
         if let Some(base64) = result {
@@ -1749,11 +1736,10 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
     let path_clone = path.clone();
     let ck_clone = cache_key.clone();
     let file_icon = tauri::async_runtime::spawn_blocking(move || unsafe {
-        use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED, CoUninitialize};
+        let _com = crate::com_guard::ComGuard::init_mta();
         use windows::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON};
         use windows::Win32::UI::WindowsAndMessaging::DestroyIcon;
         
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let result = {
             let (mut actual_path, args) = if path_clone.to_lowercase().ends_with(".lnk") {
                 resolve_shortcut(&path_clone).unwrap_or((path_clone.clone(), String::new()))
@@ -1784,7 +1770,6 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
 
             if let Some(icon) = icon_data {
                 if let Ok(mut lock) = ICON_CACHE.get().unwrap().lock() { lock.insert(ck_clone, icon.clone()); }
-                CoUninitialize();
                 return Some(icon);
             }
 
@@ -1821,7 +1806,6 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
             if actual_path.to_lowercase().starts_with("shell:") {
                 if let Some(icon) = crate::utils::icon_from_parsing_name(&actual_path) {
                     if let Ok(mut lock) = ICON_CACHE.get().unwrap().lock() { lock.insert(ck_clone, icon.clone()); }
-                    CoUninitialize();
                     return Some(icon);
                 }
             }
@@ -1843,7 +1827,6 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
                 Some(base64_icon)
             } else { None }
         };
-        CoUninitialize();
         result.flatten()
     }).await.map_err(|e| e.to_string())?;
 
@@ -3099,12 +3082,8 @@ pub async fn capture_window_thumbnail(hwnd: isize, max_width: u32, max_height: u
 // Replaces PowerShell -ExecutionPolicy Bypass scripts for WiFi/Bluetooth state.
 
 fn get_radio_state_sync(kind: windows::Devices::Radios::RadioKind) -> Result<bool, String> {
+    let _com = crate::com_guard::ComGuard::init_mta();
     use windows::Devices::Radios::{Radio, RadioState};
-    unsafe {
-        let _ = windows::Win32::System::Com::CoInitializeEx(
-            None, windows::Win32::System::Com::COINIT_MULTITHREADED,
-        );
-    }
     let radios = Radio::GetRadiosAsync()
         .and_then(|op| op.get())
         .map_err(|e| e.to_string())?;
@@ -3119,12 +3098,8 @@ fn get_radio_state_sync(kind: windows::Devices::Radios::RadioKind) -> Result<boo
 }
 
 fn set_radio_state_sync(kind: windows::Devices::Radios::RadioKind, enabled: bool) -> Result<(), String> {
+    let _com = crate::com_guard::ComGuard::init_mta();
     use windows::Devices::Radios::{Radio, RadioState};
-    unsafe {
-        let _ = windows::Win32::System::Com::CoInitializeEx(
-            None, windows::Win32::System::Com::COINIT_MULTITHREADED,
-        );
-    }
     let radios = Radio::GetRadiosAsync()
         .and_then(|op| op.get())
         .map_err(|e| e.to_string())?;
@@ -3316,11 +3291,7 @@ pub fn set_brightness(app: AppHandle, brightness: u32) {
 pub async fn get_battery_saver_state() -> Result<bool, String> {
     // Uses Windows Runtime PowerManager — no PowerShell required.
     tauri::async_runtime::spawn_blocking(|| {
-        unsafe {
-            let _ = windows::Win32::System::Com::CoInitializeEx(
-                None, windows::Win32::System::Com::COINIT_MULTITHREADED,
-            );
-        }
+        let _com = crate::com_guard::ComGuard::init_mta();
         use windows::System::Power::{EnergySaverStatus, PowerManager};
         match PowerManager::EnergySaverStatus() {
             Ok(status) => Ok(status == EnergySaverStatus::On),
@@ -3332,11 +3303,7 @@ pub async fn get_battery_saver_state() -> Result<bool, String> {
 #[tauri::command]
 pub async fn has_battery() -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(|| {
-        unsafe {
-            let _ = windows::Win32::System::Com::CoInitializeEx(
-                None, windows::Win32::System::Com::COINIT_MULTITHREADED,
-            );
-        }
+        let _com = crate::com_guard::ComGuard::init_mta();
         use windows::System::Power::{BatteryStatus, PowerManager};
         use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
         let mut power = SYSTEM_POWER_STATUS::default();
@@ -4109,11 +4076,11 @@ pub async fn shelf_thumbnail(path: String) -> Option<String> {
 }
 
 fn shelf_shell_thumbnail(path: &str) -> Option<String> {
+    let _com = crate::com_guard::ComGuard::init_mta();
     use windows::Win32::Foundation::SIZE;
     use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF, SIIGBF_BIGGERSIZEOK, SIIGBF_THUMBNAILONLY};
 
     unsafe {
-        let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
         let factory: IShellItemImageFactory = SHCreateItemFromParsingName(&windows::core::HSTRING::from(path), None).ok()?;
         let hbitmap = factory
             .GetImage(SIZE { cx: 256, cy: 256 }, SIIGBF(SIIGBF_THUMBNAILONLY.0 | SIIGBF_BIGGERSIZEOK.0))

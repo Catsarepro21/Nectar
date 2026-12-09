@@ -944,7 +944,6 @@ fn known_install_location(file: &str) -> Option<String> {
 pub fn get_window_app_user_model_id(hwnd: HWND) -> Option<String> {
     unsafe {
         use windows::Win32::Foundation::PROPERTYKEY;
-        use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToStringAlloc};
         use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
 
         const PKEY_APP_USER_MODEL_ID: PROPERTYKEY = PROPERTYKEY {
@@ -958,12 +957,10 @@ pub fn get_window_app_user_model_id(hwnd: HWND) -> Option<String> {
         };
 
         let store: IPropertyStore = SHGetPropertyStoreForWindow(hwnd).ok()?;
-        let mut prop = store.GetValue(&PKEY_APP_USER_MODEL_ID).ok()?;
-        let result = PropVariantToStringAlloc(&prop)
-            .ok()
-            .map(|pwstr| String::from_utf16_lossy(pwstr.as_wide()).trim().to_string());
-        let _ = PropVariantClear(&mut prop);
-        result.filter(|s| !s.is_empty())
+        let prop = store.GetValue(&PKEY_APP_USER_MODEL_ID).ok()?;
+        crate::com_guard::prop_variant_to_string(prop)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
     }
 }
 
