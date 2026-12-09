@@ -191,8 +191,16 @@ impl IDropTarget_Impl for ShelfDropTarget_Impl {
         pt: &POINTL,
         effect: *mut DROPEFFECT,
     ) -> windows::core::Result<()> {
-        if self.dock && unsafe { *self.enter_valid.get() } {
-            self.emit_dock_over(pt);
+        if unsafe { *self.enter_valid.get() } {
+            if self.dock {
+                self.emit_dock_over(pt);
+            } else {
+                let point = unsafe { self.client_point(pt) };
+                let _ = self.app.emit(
+                    "shelf-drag-over",
+                    serde_json::json!({ "label": self.label, "position": { "x": point.x, "y": point.y } }),
+                );
+            }
         }
         unsafe { *effect = *self.cursor_effect.get() };
         Ok(())
@@ -217,7 +225,7 @@ impl IDropTarget_Impl for ShelfDropTarget_Impl {
         &self,
         pdata: Ref<'_, IDataObject>,
         _keys: MODIFIERKEYS_FLAGS,
-        _pt: &POINTL,
+        pt: &POINTL,
         effect: *mut DROPEFFECT,
     ) -> windows::core::Result<()> {
         if self.dock {
@@ -230,20 +238,31 @@ impl IDropTarget_Impl for ShelfDropTarget_Impl {
         }
         if unsafe { *self.enter_valid.get() } {
             unsafe { *self.enter_valid.get() = false };
+            let point = unsafe { self.client_point(pt) };
             let payload = pdata
                 .as_ref()
                 .and_then(|data| unsafe { ShelfDropTarget::extract(data) });
             match payload {
                 Some(DragPayload::Files(paths, hdrop)) => {
-                    let _ = self
-                        .app
-                        .emit("shelf-drag-drop", serde_json::json!({ "label": self.label, "paths": paths }));
+                    let _ = self.app.emit(
+                        "shelf-drag-drop",
+                        serde_json::json!({
+                            "label": self.label,
+                            "paths": paths,
+                            "position": { "x": point.x, "y": point.y }
+                        }),
+                    );
                     unsafe { DragFinish(hdrop) };
                 }
                 Some(DragPayload::Text(text)) => {
-                    let _ = self
-                        .app
-                        .emit("shelf-drag-drop", serde_json::json!({ "label": self.label, "text": text }));
+                    let _ = self.app.emit(
+                        "shelf-drag-drop",
+                        serde_json::json!({
+                            "label": self.label,
+                            "text": text,
+                            "position": { "x": point.x, "y": point.y }
+                        }),
+                    );
                 }
                 None => {}
             }

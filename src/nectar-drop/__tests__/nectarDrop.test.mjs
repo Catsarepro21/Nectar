@@ -7,185 +7,92 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import * as helpers from "../companionHelpers.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const dropRoot = path.resolve(__dirname, "..");
 const repoRoot = path.resolve(dropRoot, "..", "..");
 
-function loadTransferMath() {
-  const tsPath = path.join(dropRoot, "transferMath.ts");
-  let src = fs.readFileSync(tsPath, "utf8");
-  src = src.replace(/import type \{[\s\S]*?\} from "\.\/types";/g, "");
-  src = src.replace(/export interface \w+ \{[\s\S]*?\}/g, "");
-
-  const exportedNames = [];
-  src = src.replace(/export (const|function) (\w+)/g, (_, kind, name) => {
-    exportedNames.push(name);
-    return `${kind} ${name}`;
-  });
-
-  src = src
-    .replace(/:\s*ReadonlyArray<\{[^}]+\}>/g, "")
-    .replace(/\):\s*\{[^}]+\}\s*\{/g, ") {")
-    .replace(/\):\s*[A-Za-z0-9_|\s]+\{/g, ") {")
-    .replace(
-      /(\w+)\??:\s*(string|number|boolean|DeviceType|DevicePlatform|TransferSnapshot)(\s*\|\s*null)?/g,
-      "$1"
-    );
-
-  const wrapped = `${src}\nmodule.exports = { ${exportedNames.join(", ")} };`;
-  const sandbox = { module: { exports: {} }, exports: {} };
-  vm.runInNewContext(wrapped, sandbox, { filename: "transferMath.ts" });
-  return sandbox.module.exports;
-}
-
-const math = loadTransferMath();
-
-test("validateFilenameClient rejects path traversal, reserved Windows names, and BiDi RLO attacks", () => {
-  const malicious = [
-    "",
-    ".",
-    "..",
-    "../secret.txt",
-    "..\\Windows\\System32\\cmd.exe",
-    "sub/dir/file.txt",
-    "sub\\dir\\file.txt",
-    "CON",
-    "PRN.txt",
-    "AUX",
-    "NUL.tar.gz",
-    "COM1",
-    "LPT9.exe",
-    "stream:ads.txt",
-    "invoice\u202Egpj.exe",
-    "null\x00byte.png",
-    "trailing.",
-    " leading-space.txt",
-    "a".repeat(201) + ".txt",
+test("mapCompanionError maps every structured code to plain language without leaking raw errors", () => {
+  const codes = [
+    "missing_helper",
+    "starting",
+    "offline",
+    "busy",
+    "timeout",
+    "protocol_mismatch",
+    "invalid_paths",
+    "invalid_peer",
+    "device_unavailable",
+    "shutting_down",
+    "launch_failed",
+    "io_error",
   ];
-  for (const name of malicious) {
-    assert.equal(math.validateFilenameClient(name).valid, false);
-  }
-  for (const name of ["IMG_2048.HEIC", "Quarterly Report (Final).pdf", "archive.tar.gz"]) {
-    assert.equal(math.validateFilenameClient(name).valid, true);
-  }
-});
 
-test("validateTransferBatch enforces file count, single-file size, and total session size caps", () => {
-  assert.equal(math.validateTransferBatch([]).valid, false);
-  const tooMany = Array.from({ length: 501 }, (_, i) => ({ name: `f${i}.txt`, size: 10 }));
-  assert.equal(math.validateTransferBatch(tooMany).valid, false);
-  assert.equal(
-    math.validateTransferBatch([
-      { name: "huge.iso", size: math.DEFAULT_MAX_SINGLE_FILE_BYTES + 1 },
-    ]).valid,
-    false
-  );
-  assert.equal(
-    math.validateTransferBatch([{ name: "photo.heic", size: 2_400_000 }]).valid,
-    true
-  );
-});
-
-test("EWMA speed, ETA, platform inference, and Dynamic Island projection work accurately", () => {
-  assert.equal(math.updateEwmaSpeed(0, 10_000_000), 10_000_000);
-  assert.equal(math.updateEwmaSpeed(10_000_000, 20_000_000, 0.25), 12_500_000);
-  assert.equal(math.computeEtaSeconds(2_000_000, 10_000_000, 2_000_000), 4);
-  assert.equal(math.inferDevicePlatform("iPhone 16 Pro", "mobile", "Rehan's iPhone"), "iphone");
-  assert.equal(math.inferDevicePlatform("MacBook Air", "desktop", "MacBook"), "macos");
-  assert.equal(math.inferDevicePlatform("Pixel 9 Pro", "mobile", "Pixel"), "android");
-  assert.equal(math.inferDevicePlatform("Windows 11", "desktop", "Workstation"), "windows");
-});
-
-test("NekoDrop primary integration invariants: local-only pipe, anti-impersonation, disabled by default, zero driver install", () => {
-  const rustDir = path.join(repoRoot, "src-tauri/src/nectar_drop");
-  const modRs = fs.readFileSync(path.join(rustDir, "mod.rs"), "utf8");
-  const nekoRs = fs.readFileSync(path.join(rustDir, "nekodrop.rs"), "utf8");
-  const protoRs = fs.readFileSync(path.join(rustDir, "protocol.rs"), "utf8");
-  const nekoTestsRs = fs.readFileSync(path.join(rustDir, "nekodrop_tests.rs"), "utf8");
-  const panelTsx = fs.readFileSync(path.join(dropRoot, "NectarDropPanel.tsx"), "utf8");
-  const radarTsx = fs.readFileSync(path.join(dropRoot, "components/DeviceRadar.tsx"), "utf8");
-  const integrationDoc = fs.readFileSync(
-    path.join(repoRoot, "docs/nectar-drop/NEKODROP_INTEGRATION.md"),
-    "utf8"
-  );
-
-  // 1. All providers strictly disabled by default
-  assert.match(modRs, /localsend_enabled:\s*false/);
-  assert.match(modRs, /nekodrop_client:\s*None/);
-  assert.match(modRs, /discovery_worker:\s*None/);
-  assert.match(modRs, /http_server:\s*None/);
-
-  // 2. Local-only named-pipe validation & anti-impersonation flags
-  assert.match(nekoRs, /pub const NEKODROP_PIPE_PATH:\s*&str\s*=\s*r"\\\\\.\\pipe\\nekodrop"/);
-  assert.match(nekoRs, /pub fn validate_local_pipe_path/);
-  assert.match(nekoRs, /SECURITY_SQOS_PRESENT/);
-  assert.match(nekoRs, /SECURITY_IDENTIFICATION/);
-  assert.match(nekoRs, /MAX_PIPE_LINE_BYTES/);
-
-  // 3. Zero automatic driver installation, elevation, or system networking mutations
-  const combinedRust = `${modRs}\n${nekoRs}`;
-  for (const forbidden of [
-    "pnputil",
-    "sc.exe",
-    "netsh",
-    "runas",
-    "ShellExecuteW",
-    "winawdl_regproxy.inf",
-  ]) {
-    assert.ok(
-      !combinedRust.toLowerCase().includes(forbidden.toLowerCase()),
-      `Rust backend must NEVER invoke or bundle system/driver command: ${forbidden}`
+  for (const code of codes) {
+    const mapped = helpers.mapCompanionError({ code });
+    assert.equal(mapped.code, code);
+    assert.ok(mapped.message.length > 0, `Empty message for ${code}`);
+    assert.doesNotMatch(
+      mapped.message,
+      /nekodrop|pipe|ipc|rust|protocol|radio|win32/i,
+      `Message for ${code} must not expose internal jargon: ${mapped.message}`
     );
   }
 
-  // 4. Native AirDrop primary + Android protocols + LocalSend fallback
-  for (const variant of [
-    "AirDrop",
-    "QuickShare",
-    "AndroidMta",
-    "XiaomiShare",
-    "HuaweiShare",
-    "LocalSend",
-  ]) {
-    assert.ok(protoRs.includes(variant), `Missing ShareProtocol variant: ${variant}`);
-  }
-  assert.match(radarTsx, /AirDrop/);
-  assert.match(radarTsx, /Quick Share/);
-  assert.match(radarTsx, /Android MTA/);
-  assert.match(radarTsx, /LocalSend/);
+  assert.equal(helpers.mapCompanionError({ code: "missing_helper" }).action, "reinstall");
+  assert.equal(helpers.mapCompanionError({ code: "missing_helper" }).actionLabel, "Reinstall Nectar");
+  assert.equal(helpers.mapCompanionError({ code: "starting" }).action, "retry");
+  assert.equal(helpers.mapCompanionError({ code: "timeout" }).action, "retry");
+  assert.equal(helpers.mapCompanionError({ code: "invalid_paths" }).action, "clear");
 
-  // 5. Reuses Liquid Glass radar and Dynamic Island transfer components
-  assert.match(panelTsx, /DeviceRadar/);
-  assert.match(panelTsx, /DynamicIslandTransferExpanded/);
-  assert.match(panelTsx, /IncomingTransferSheet/);
-
-  // 6. Intel AX210 and GPL-2.0 isolation documented
-  assert.match(integrationDoc, /8086:2725/);
-  assert.match(integrationDoc, /Platinum/);
-  assert.match(integrationDoc, /GPL-2\.0/);
-
-  // 7. All 7 Rust NekoDrop integration tests present
-  for (const fnName of [
-    "nekodrop_pipe_path_validation_rejects_remote_and_traversal",
-    "nekodrop_live_supervisor_state_and_ax210_cards_parsing",
-    "nekodrop_device_discovery_maps_airdrop_and_android_protocols",
-    "nekodrop_send_progress_and_finished_emits_dynamic_island_snapshots",
-    "nekodrop_incoming_request_rejects_malicious_filenames_and_prompts_for_safe_ones",
-    "nekodrop_discards_oversized_pipe_line_and_recovers",
-    "all_providers_start_disabled_with_zero_background_services",
-  ]) {
-    assert.ok(nekoTestsRs.includes(`fn ${fnName}()`), `Missing Rust NekoDrop test: ${fnName}`);
-  }
+  // Unknown raw Rust/IPC error strings must never pass through verbatim.
+  const rawLeak = "Win32 named pipe \\\\.\\pipe\\nekodrop-nectar-v1 error 2";
+  const fallback = helpers.mapCompanionError(rawLeak);
+  assert.equal(fallback.code, "io_error");
+  assert.ok(!fallback.message.includes("pipe"));
+  assert.ok(!fallback.message.includes("nekodrop"));
 });
 
-test("CompanionPanel enforces explicit confirmation, clean disconnect, and secure file handoff", () => {
+test("extractDroppedPaths and mergeStagedPaths handle native file paths, file URIs, and deduplication", () => {
+  const fromFiles = helpers.extractDroppedPaths({
+    files: [
+      { path: "C:\\Users\\alex\\Quarterly-Report.pdf" },
+      { path: "c:\\users\\alex\\quarterly-report.pdf" },
+      { path: "D:\\Clips\\Demo-Clip.mp4" },
+    ],
+    getData: () => "",
+  });
+  assert.deepEqual(fromFiles, [
+    "C:\\Users\\alex\\Quarterly-Report.pdf",
+    "D:\\Clips\\Demo-Clip.mp4",
+  ]);
+
+  const fromUri = helpers.extractDroppedPaths({
+    files: [],
+    getData: (type) =>
+      type === "text/uri-list"
+        ? "file:///C:/Users/alex/My%20Doc.pdf\r\nfile://remote-host/share/secret.txt\r\n"
+        : "",
+  });
+  assert.deepEqual(fromUri, ["C:\\Users\\alex\\My Doc.pdf"]);
+
+  assert.equal(helpers.getFileName("C:\\Users\\alex\\Quarterly-Report.pdf"), "Quarterly-Report.pdf");
+  assert.equal(helpers.getFileName("/tmp/demo.png"), "demo.png");
+
+  const merged = helpers.mergeStagedPaths(
+    ["C:\\Users\\alex\\a.txt"],
+    ["c:\\users\\alex\\A.txt", "C:\\Users\\alex\\b.txt"]
+  );
+  assert.deepEqual(merged, ["C:\\Users\\alex\\a.txt", "C:\\Users\\alex\\b.txt"]);
+});
+
+test("CompanionPanel enforces direct drop handoff, staged chips, plain copy, and explicit confirmation", () => {
   const companionTsx = fs.readFileSync(path.join(dropRoot, "CompanionPanel.tsx"), "utf8");
   const companionRs = fs.readFileSync(path.join(repoRoot, "src-tauri/src/nekodrop_companion.rs"), "utf8");
   const bridgeCs = fs.readFileSync(path.join(repoRoot, "companions/nekodrop/App.NectarBridge.cs"), "utf8");
-  
+
   assert.match(companionTsx, /companion_snapshot/);
   assert.match(companionTsx, /companion_open_send/);
   assert.match(companionTsx, /companion_open_receive/);
@@ -195,6 +102,22 @@ test("CompanionPanel enforces explicit confirmation, clean disconnect, and secur
   assert.match(companionTsx, /handleDisconnect/);
   assert.match(companionTsx, /Review &amp; Accept \/ Decline/);
   assert.doesNotMatch(companionTsx, /autoAccept|auto_accept/i);
+  assert.match(companionTsx, /paused = false/);
+
+  // Direct drop handoff: dropzone stages paths and peer card calls runSendFiles directly.
+  assert.match(companionTsx, /extractDroppedPaths/);
+  assert.match(companionTsx, /stagePaths\(droppedPaths\)/);
+  assert.match(companionTsx, /void runSendFiles\(peer, pathsToSend\)/);
+  assert.doesNotMatch(companionTsx, /runAction\("companion_open_send",\s*undefined,\s*true\)/);
+
+  // Zero internal NekoDrop/radio jargon in user-facing CompanionPanel copy.
+  assert.doesNotMatch(companionTsx, /NekoDrop|Companion is Offline|radio setup|Companion bridge/i);
+
+  // Structured error codes and security invariants in Rust companion.
+  assert.match(companionRs, /enum CompanionErrorCode/);
+  assert.match(companionRs, /MissingHelper/);
+  assert.match(companionRs, /ProtocolMismatch/);
+  assert.match(companionRs, /InvalidPaths/);
   assert.match(companionRs, /SECURITY_SQOS_PRESENT|0x0011_0000/);
   assert.match(companionRs, /IPC_LOCK/);
   assert.match(companionRs, /validate_handoff_paths/);
@@ -202,10 +125,36 @@ test("CompanionPanel enforces explicit confirmation, clean disconnect, and secur
   assert.match(bridgeCs, /NectarSendFiles/);
   assert.match(bridgeCs, /ReparsePoint/);
   assert.match(bridgeCs, /MessageBox\.Show/);
-    assert.match(companionTsx, /paused = false/);
-
 });
 
+test("Shared notch drag-drop hook decouples Nectar Drop from Shelf and guards Linux", () => {
+  const appTsx = fs.readFileSync(path.join(repoRoot, "src/App.tsx"), "utf8");
+  const shelfTsx = fs.readFileSync(path.join(repoRoot, "src/components/NotchShelf.tsx"), "utf8");
+  const dragHookTs = fs.readFileSync(path.join(repoRoot, "src/hooks/useNotchDragDrop.ts"), "utf8");
+
+  // Native shelf-drag-drop listener extracted out of NotchShelf into useNotchDragDrop.
+  assert.doesNotMatch(shelfTsx, /shelf-drag-drop/);
+  assert.match(dragHookTs, /shelf-drag-drop/);
+  assert.match(dragHookTs, /setup_shelf_drop/);
+
+  // App.tsx enables drag-drop even when panelShelf is disabled, and guards drop behind isLinux.
+  assert.match(appTsx, /useNotchDragDrop\(/);
+  assert.match(appTsx, /panelShelf \|\| !isLinux/);
+  assert.match(appTsx, /if \(m === 'drop' && \(isLinux \|\| !isNotchWindow \|\| settingsLegacyMode\)\) return false;/);
+  assert.match(appTsx, /!isLinux && nectarMode === 'drop' && isHovered/);
+});
+
+test("Legacy orphaned Nectar Drop panel and test-only Rust module are pruned", () => {
+  const mainRs = fs.readFileSync(path.join(repoRoot, "src-tauri/src/main.rs"), "utf8");
+
+  assert.equal(fs.existsSync(path.join(repoRoot, "src-tauri/src/nectar_drop")), false);
+  assert.doesNotMatch(mainRs, /mod nectar_drop;/);
+  assert.equal(fs.existsSync(path.join(dropRoot, "NectarDropPanel.tsx")), false);
+  assert.equal(fs.existsSync(path.join(dropRoot, "dropBridge.ts")), false);
+  assert.equal(fs.existsSync(path.join(dropRoot, "useNectarDrop.ts")), false);
+  assert.equal(fs.existsSync(path.join(dropRoot, "components/TransferProgressRing.tsx")), true);
+  assert.equal(fs.existsSync(path.join(dropRoot, "nectarDrop.css")), true);
+});
 
 test("Bundled companion is launched only on demand from the application directory", () => {
   const native = fs.readFileSync(path.join(repoRoot, "src-tauri/src/nekodrop_companion.rs"), "utf8");

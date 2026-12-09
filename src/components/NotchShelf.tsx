@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import { startDrag } from "@crabnebula/tauri-plugin-drag";
 import { AnimatePresence, Reorder } from "framer-motion";
 import { Trash2 } from "lucide-react";
@@ -31,18 +30,8 @@ function readSaved(): ShelfItem[] {
   }
 }
 
-type ShelfCallbacks = {
-  onDragEnter: () => void;
-  onDragLeave: () => void;
-  onDrop: () => void;
-  onDropIntercept?: (paths?: string[]) => boolean;
-};
-
-export function useShelf(windowLabel: string, enabled: boolean, persist: boolean, cb: ShelfCallbacks) {
+export function useShelf(persist: boolean) {
   const [items, setItems] = useState<ShelfItem[]>(() => (persist ? readSaved() : []));
-  const [dropActive, setDropActive] = useState(false);
-  const cbRef = useRef(cb);
-  cbRef.current = cb;
 
   useEffect(() => {
     if (!persist) {
@@ -101,41 +90,10 @@ export function useShelf(windowLabel: string, enabled: boolean, persist: boolean
     fresh.forEach((i) => { if (i.path) loadThumb(i.id, i.path); });
   }, [loadThumb]);
 
-  useEffect(() => {
-    if (!enabled || !windowLabel) return;
-    const isNotch = windowLabel === "main" || windowLabel.startsWith("main-");
-    if (!isNotch) return;
-    invoke("setup_shelf_drop").catch(() => { });
-
-    const unlistens: Promise<() => void>[] = [
-      listen<{ label: string }>("shelf-drag-enter", (e) => {
-        if (e.payload.label === windowLabel) {
-          setDropActive(true);
-          cbRef.current.onDragEnter();
-        }
-      }),
-      listen<{ label: string }>("shelf-drag-leave", (e) => {
-        if (e.payload.label === windowLabel) {
-          setDropActive(false);
-          cbRef.current.onDragLeave();
-        }
-      }),
-      listen<{ label: string; paths?: string[]; text?: string }>("shelf-drag-drop", (e) => {
-       setDropActive(false);
-       if (e.payload.label === windowLabel && cbRef.current.onDropIntercept?.(e.payload.paths)) {
-         return;
-       }
-        add(e.payload.paths, e.payload.text);
-        if (e.payload.label === windowLabel) cbRef.current.onDrop();
-      }),
-    ];
-    return () => { unlistens.forEach((u) => u.then((fn) => fn())); };
-  }, [enabled, windowLabel, add]);
-
   const remove = useCallback((id: string) => setItems((prev) => prev.filter((i) => i.id !== id)), []);
   const clear = useCallback(() => setItems([]), []);
 
-  return { items, dropActive, reorder: setItems, remove, clear };
+  return { items, add, reorder: setItems, remove, clear };
 }
 
 type Props = {
