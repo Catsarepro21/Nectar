@@ -11,7 +11,7 @@ import { initTheme } from './theme';
 import { useSettingsSync } from './hooks/useSettingsSync';
 import { useT } from './i18n';
 import { PlayIcon, PauseIcon, SkipBackIcon, SkipForwardIcon } from './icons';
-import { setVisibleInterval } from "./hooks/visibleInterval";
+import { setGuardedInterval, setSurfacePaused, setVisibleInterval } from "./hooks/visibleInterval";
 import { appAttention } from "./attention";
 import { DOCK_SPRING, DOCK_ICON_SPRING as ICON_SPRING, PANEL_SPRING, PANEL_EXIT } from "./motion";
 import { DockClockAgenda } from "./components/DockClockAgenda";
@@ -647,6 +647,8 @@ const Dock = memo(function Dock() {
   const [activeSubmenu, setActiveSubmenu] = useState<string | null>(null);
   const [activeOrder, setActiveOrder] = useState<string[]>([]);
   const [isDragging, setIsDragging] = useState(false);
+  const isDraggingRef = useRef(isDragging);
+  isDraggingRef.current = isDragging;
   const [hoveredApp, setHoveredApp] = useState<string | null>(null);
   const [pressedApp, setPressedApp] = useState<string | null>(null);
   const [isReady, setIsReady] = useState(false);
@@ -707,6 +709,14 @@ const Dock = memo(function Dock() {
       (dockMode === 'smart' && isOverlapped && interactionState === 'none') ||
       (dockMode === 'peek' && interactionState === 'none')
     )));
+
+  const dockGamingPaused = isFullscreen && adaptiveGaming;
+
+  // Sync hidden and fullscreen gaming states to the shared guarded polling gate.
+  useEffect(() => {
+    setSurfacePaused(isHidden || dockGamingPaused);
+    return () => setSurfacePaused(false);
+  }, [isHidden, dockGamingPaused]);
 
   // Adaptive mode (fixed dock): stretch to a full-width taskbar while a window is maximized.
   const isAdaptive = dockAdaptive && dockMode === 'fixed' && isMaximized && isExpanded && !isHidden;
@@ -787,6 +797,8 @@ const Dock = memo(function Dock() {
     };
 
     updateRect();
+    if (isHidden) return;
+
     window.addEventListener('resize', updateRect);
     const observer = new ResizeObserver(updateRect);
     if (dockRef.current) observer.observe(dockRef.current);
@@ -969,9 +981,14 @@ const Dock = memo(function Dock() {
     let pollSeq = 0;
 
     const poll = async () => {
-      if (isDragging) return;
+      if (isDraggingRef.current) return;
       const seq = ++pollSeq;
-      const running = await invoke<AppInfo[]>('get_active_windows');
+      let running: AppInfo[];
+      try {
+        running = await invoke<AppInfo[]>('get_active_windows');
+      } catch {
+        return;
+      }
       // Drop out-of-order responses, an old poll must not bring back closed apps.
       if (seq !== pollSeq) return;
       setActiveApps(prev => {
@@ -992,10 +1009,10 @@ const Dock = memo(function Dock() {
       running.forEach(app => fetchIcon(app.path, app.name, app.hwnd));
     };
 
-    poll();
+    void poll();
 
     const unlistenWindowChange = listen("windows-changed", () => {
-      poll();
+      void poll();
     });
 
     const unlistenSettingsReset = listen("settings-reset", () => {
@@ -1008,7 +1025,7 @@ const Dock = memo(function Dock() {
     });
 
     // Safety net: even if a window event is missed, converge on the real state
-    const interval = setVisibleInterval(poll, 10000);
+    const stopPoll = setGuardedInterval(poll, 10000);
 
     // Windows that flashed for attention; the backend drops them once they're activated or closed
     invoke<number[]>('get_attention_windows').then(list => setAttentionWindows(new Set(list))).catch(() => {});
@@ -1017,13 +1034,13 @@ const Dock = memo(function Dock() {
     });
 
     return () => {
-      clearInterval(interval);
+      stopPoll();
       unlistenAttention.then(f => f());
       unlistenWindowChange.then(f => f());
       unlistenSettingsReset.then(f => f());
       unlistenIconCache.then(f => f());
     };
-  }, [isDragging]);
+  }, []);
 
   const fetchIcon = async (path: string, name?: string, hwnd?: number, retryCount = 0) => {
     const isHost = isBrowserHost(path);
@@ -1364,8 +1381,6 @@ const Dock = memo(function Dock() {
     () => resolvedFolders.find((f) => f.id === openFolderId) ?? null,
     [resolvedFolders, openFolderId]
   );
-
-  const dockGamingPaused = isFullscreen && adaptiveGaming;
 
   useEffect(() => {
     document.documentElement.classList.toggle("gaming-mode", dockGamingPaused);
@@ -1847,9 +1862,7 @@ const Dock = memo(function Dock() {
       return;
     }
     const refresh = () => invoke<AppMediaSession[]>('get_app_media_sessions').then(setMediaSessions).catch(() => {});
-    refresh();
-    const timer = setVisibleInterval(refresh, 2000);
-    return () => clearInterval(timer);
+    return setGuardedInterval(refresh, 2000, { immediate: true });
   }, [previewAppId]);
 
   const controlMedia = (e: React.MouseEvent, session: AppMediaSession, action: 'previous' | 'play_pause' | 'next') => {
