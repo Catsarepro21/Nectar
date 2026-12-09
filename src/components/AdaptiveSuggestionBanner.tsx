@@ -5,7 +5,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { Sparkles, X, Lock } from "lucide-react";
 import { useT } from "../i18n";
 import "./panels.css";
-import { setVisibleInterval } from "../hooks/visibleInterval";
+import { isSurfaceVisible, setSurfaceInterval } from "../hooks/visibleInterval";
 import { buildSignalRgbEffectUrl } from "../integrations/signalrgbUrls";
 import {
   DASHBOARD_TARGETS,
@@ -98,14 +98,14 @@ export function AdaptiveSuggestionBanner({
       setSuggestion(null);
       return;
     }
-    if (inFlight.current || document.hidden) return;
+    if (!visible || inFlight.current || !isSurfaceVisible()) return;
     inFlight.current = true;
     try {
       const snap = await invoke<AdaptiveSnapshot>("evaluate_adaptive_context", {
         mediaPlaying,
         isFullscreen,
       });
-      if (!isCurrent() || document.hidden) return;
+      if (!isCurrent() || !isSurfaceVisible()) return;
       if (snap.source === "abstain" || snap.manualOverride || !Number.isFinite(snap.confidence) || snap.confidence < 0.8) {
         setSuggestion(null);
         return;
@@ -167,22 +167,29 @@ export function AdaptiveSuggestionBanner({
     } finally {
       inFlight.current = false;
     }
-  }, [enabled, isFullscreen, mediaPlaying, mappings, currentMode, cooldownSec, mode]);
+  }, [visible, enabled, isFullscreen, mediaPlaying, mappings, currentMode, cooldownSec, mode]);
 
-  // Low-overhead evaluation: runs only when opted in, on state changes or every 30s while visible.
+  // Low-overhead evaluation: runs only when opted in, visible, and not fullscreen, on state changes or every 30s.
   useEffect(() => {
-    if (!enabled) {
+    if (!enabled || isFullscreen) {
       setSuggestion(null);
       return;
     }
+    if (!visible) return;
     let active = true;
     const isCurrent = () => active;
-    void evaluate(isCurrent);
-    const id = setVisibleInterval(() => {
-      void evaluate(isCurrent);
-    }, 30_000);
-    return () => { active = false; window.clearInterval(id); };
-  }, [enabled, evaluate]);
+    const stop = setSurfaceInterval(
+      () => {
+        void evaluate(isCurrent);
+      },
+      30_000,
+      { immediate: true, immediateOnResume: true },
+    );
+    return () => {
+      active = false;
+      stop();
+    };
+  }, [visible, enabled, isFullscreen, evaluate]);
 
   if (!visible || !enabled || !suggestion || isFullscreen) return null;
 

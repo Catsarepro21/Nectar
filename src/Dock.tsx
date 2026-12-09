@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useMemo, useRef, memo } from 'react';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, memo } from 'react';
 import { motion, AnimatePresence, MotionConfig, Reorder, useIsPresent } from 'framer-motion';
 import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
@@ -11,7 +11,8 @@ import { initTheme } from './theme';
 import { useSettingsSync } from './hooks/useSettingsSync';
 import { useT } from './i18n';
 import { PlayIcon, PauseIcon, SkipBackIcon, SkipForwardIcon } from './icons';
-import { setVisibleInterval } from "./hooks/visibleInterval";
+import { isSurfaceVisible, setSurfaceInterval, setSurfaceVisible } from "./hooks/visibleInterval";
+import { reconcileActiveOrder } from "./dockOrderUtils";
 import { appAttention } from "./attention";
 import { DOCK_SPRING, DOCK_ICON_SPRING as ICON_SPRING, PANEL_SPRING, PANEL_EXIT } from "./motion";
 import { DockClockAgenda } from "./components/DockClockAgenda";
@@ -752,53 +753,51 @@ const Dock = memo(function Dock() {
     return () => { clearInterval(interval); cleared = true; };
   }, []);
 
-  useEffect(() => {
-    let lastSent = "";
-    const updateRect = () => {
-      if (dockRef.current) {
-        if (isHidden) {
-          const key = "hidden";
-          if (key === lastSent) return;
-          lastSent = key;
-          invoke('update_dock_rect', {
-            rect: { x: 0, y: 9999, width: 0, height: 0 },
-            expanded: false,
-          }).catch(() => { lastSent = ""; });
-          return;
-        }
-        const rect = dockRef.current.getBoundingClientRect();
-        const hasPreview = !!previewData;
-        const tip = hasPreview ? document.querySelector('.preview-tooltip')?.getBoundingClientRect() : undefined;
-        const left = Math.min(rect.x - (hasPreview ? 500 : 0), tip?.left ?? rect.x);
-        const right = Math.max(rect.right + (hasPreview ? 500 : 0), tip?.right ?? rect.right);
-        const next = {
-          x: Math.round(left),
-          y: Math.round(rect.y) - (hasPreview ? 320 : 0),
-          width: Math.round(right - left),
-          height: Math.round(rect.height) + (hasPreview ? 320 : 0)
-        };
-        // Only the shown, expanded dock defines the overlap footprint.
-        const expanded = isExpanded && !isHidden && !hasPreview;
-        const key = `${next.x},${next.y},${next.width},${next.height},${expanded}`;
-        if (key === lastSent) return;
-        lastSent = key;
-        invoke('update_dock_rect', { rect: next, expanded }).catch(() => { lastSent = ""; });
+  const lastDockRectRef = useRef("");
+  const updateDockRect = useCallback(() => {
+    if (dockRef.current) {
+      if (isHidden) {
+        const key = "hidden";
+        if (key === lastDockRectRef.current) return;
+        lastDockRectRef.current = key;
+        invoke('update_dock_rect', {
+          rect: { x: 0, y: 9999, width: 0, height: 0 },
+          expanded: false,
+        }).catch(() => { lastDockRectRef.current = ""; });
+        return;
       }
-    };
+      const rect = dockRef.current.getBoundingClientRect();
+      const hasPreview = !!previewData;
+      const tip = hasPreview ? document.querySelector('.preview-tooltip')?.getBoundingClientRect() : undefined;
+      const left = Math.min(rect.x - (hasPreview ? 500 : 0), tip?.left ?? rect.x);
+      const right = Math.max(rect.right + (hasPreview ? 500 : 0), tip?.right ?? rect.right);
+      const next = {
+        x: Math.round(left),
+        y: Math.round(rect.y) - (hasPreview ? 320 : 0),
+        width: Math.round(right - left),
+        height: Math.round(rect.height) + (hasPreview ? 320 : 0)
+      };
+      // Only the shown, expanded dock defines the overlap footprint.
+      const expanded = isExpanded && !isHidden && !hasPreview;
+      const key = `${next.x},${next.y},${next.width},${next.height},${expanded}`;
+      if (key === lastDockRectRef.current) return;
+      lastDockRectRef.current = key;
+      invoke('update_dock_rect', { rect: next, expanded }).catch(() => { lastDockRectRef.current = ""; });
+    }
+  }, [isHidden, isExpanded, previewData]);
 
-    updateRect();
-    window.addEventListener('resize', updateRect);
-    const observer = new ResizeObserver(updateRect);
+  useEffect(() => {
+    lastDockRectRef.current = "";
+    updateDockRect();
+    window.addEventListener('resize', updateDockRect);
+    const observer = new ResizeObserver(updateDockRect);
     if (dockRef.current) observer.observe(dockRef.current);
 
-    const poll = setVisibleInterval(updateRect, 500);
-
     return () => {
-      window.removeEventListener('resize', updateRect);
+      window.removeEventListener('resize', updateDockRect);
       observer.disconnect();
-      clearInterval(poll);
     };
-  }, [isHidden, isExpanded, previewData, scale, dockIconSize]);
+  }, [isHidden, isExpanded, previewData, scale, dockIconSize, updateDockRect]);
 
   const refreshDockMode = () => {
     invoke<string>('get_dock_mode_for_window').then(setDockMode).catch(() => {});
@@ -984,18 +983,15 @@ const Dock = memo(function Dock() {
 
       setActiveOrder(prev => {
         const newPaths = running.map(r => appIdentity(r.path, r.executable, r.name));
-        const existingPaths = prev.filter(p => newPaths.includes(p));
-        const addedPaths = newPaths.filter(p => !prev.includes(p));
-        return [...existingPaths, ...addedPaths];
+        return reconcileActiveOrder(prev, newPaths);
       });
 
       running.forEach(app => fetchIcon(app.path, app.name, app.hwnd));
     };
 
-    poll();
-
     const unlistenWindowChange = listen("windows-changed", () => {
-      poll();
+      if (!isSurfaceVisible()) return;
+      void poll();
     });
 
     const unlistenSettingsReset = listen("settings-reset", () => {
@@ -1007,8 +1003,10 @@ const Dock = memo(function Dock() {
       window.location.reload();
     });
 
-    // Safety net: even if a window event is missed, converge on the real state
-    const interval = setVisibleInterval(poll, 10000);
+    // Safety net: even if a window event is missed, converge on the real state while visible
+    const stopPoll = setSurfaceInterval(() => {
+      void poll();
+    }, 10000, { immediate: true, immediateOnResume: true });
 
     // Windows that flashed for attention; the backend drops them once they're activated or closed
     invoke<number[]>('get_attention_windows').then(list => setAttentionWindows(new Set(list))).catch(() => {});
@@ -1017,7 +1015,7 @@ const Dock = memo(function Dock() {
     });
 
     return () => {
-      clearInterval(interval);
+      stopPoll();
       unlistenAttention.then(f => f());
       unlistenWindowChange.then(f => f());
       unlistenSettingsReset.then(f => f());
@@ -1366,6 +1364,11 @@ const Dock = memo(function Dock() {
   );
 
   const dockGamingPaused = isFullscreen && adaptiveGaming;
+  const dockSurfaceVisible = isReady && !isHidden && !dockGamingPaused;
+
+  useEffect(() => {
+    setSurfaceVisible(dockSurfaceVisible);
+  }, [dockSurfaceVisible]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("gaming-mode", dockGamingPaused);
@@ -1847,9 +1850,7 @@ const Dock = memo(function Dock() {
       return;
     }
     const refresh = () => invoke<AppMediaSession[]>('get_app_media_sessions').then(setMediaSessions).catch(() => {});
-    refresh();
-    const timer = setVisibleInterval(refresh, 2000);
-    return () => clearInterval(timer);
+    return setSurfaceInterval(refresh, 2000, { immediate: true, immediateOnResume: true });
   }, [previewAppId]);
 
   const controlMedia = (e: React.MouseEvent, session: AppMediaSession, action: 'previous' | 'play_pause' | 'next') => {
@@ -1956,6 +1957,8 @@ const Dock = memo(function Dock() {
           '--dock-tile-radius': `${Math.round(dockIconSize * 0.26)}px`,
           '--dock-icon-img-size': `${Math.round(dockIconSize * 0.88)}px`,
         } as React.CSSProperties}
+        onAnimationComplete={updateDockRect}
+        onLayoutAnimationComplete={updateDockRect}
         onContextMenu={(e) => handleContextMenu(e, null)}
       >
         <SurfaceShape
@@ -2426,6 +2429,7 @@ const Dock = memo(function Dock() {
                       )}
                     </button>
                     <DockClockAgenda
+                      visible={dockSurfaceVisible}
                       isFullscreen={isFullscreen}
                       popoverRef={agendaPopoverRef}
                       onOpenChange={setClockPopoverOpen}

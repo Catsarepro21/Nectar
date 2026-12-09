@@ -12,7 +12,7 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { useT } from "../i18n";
-import { setVisibleInterval } from "../hooks/visibleInterval";
+import { scheduleSurfaceMinuteAligned, setSurfaceInterval } from "../hooks/visibleInterval";
 import { PANEL_SPRING, PANEL_EXIT } from "../motion";
 import {
   buildMonthGrid,
@@ -24,6 +24,7 @@ import {
 } from "../dockClockUtils";
 
 interface DockClockAgendaProps {
+  visible?: boolean;
   isFullscreen: boolean;
   popupBottom?: number;
   popoverRef?: React.RefObject<HTMLDivElement | null>;
@@ -33,6 +34,7 @@ interface DockClockAgendaProps {
 const TIMER_PRESETS_MIN = [5, 10, 15, 25];
 
 export function DockClockAgenda({
+  visible = true,
   isFullscreen,
   popoverRef,
   onOpenChange,
@@ -90,9 +92,9 @@ export function DockClockAgenda({
     };
   }, [open, setOpenState]);
 
-  // Low-overhead clock tick: 1s only when seconds or timer active; otherwise 15s visible check.
+  // Low-overhead clock tick: 1s only when seconds or timer active; otherwise minute-aligned while visible.
   useEffect(() => {
-    const period = showSeconds || timerRunning ? 1000 : 15_000;
+    if (!visible) return;
     const tick = () => {
       setNow(new Date());
       const deadline = deadlineRef.current;
@@ -106,14 +108,11 @@ export function DockClockAgenda({
         }
       }
     };
-    const id = setVisibleInterval(tick, period);
-    document.addEventListener("visibilitychange", tick);
-    tick();
-    return () => {
-      window.clearInterval(id);
-      document.removeEventListener("visibilitychange", tick);
-    };
-  }, [showSeconds, timerRunning]);
+    if (showSeconds || timerRunning) {
+      return setSurfaceInterval(tick, 1000, { immediate: true, immediateOnResume: true });
+    }
+    return scheduleSurfaceMinuteAligned(tick, { immediate: true, immediateOnResume: true });
+  }, [visible, showSeconds, timerRunning]);
 
   // On-demand agenda fetch from Nectar's existing calendar cache when opened (zero idle polling).
   useEffect(() => {
@@ -137,10 +136,15 @@ export function DockClockAgenda({
     };
   }, [open]);
 
-  const monthCells = useMemo(
-    () => buildMonthGrid(viewDate.getFullYear(), viewDate.getMonth(), 0, now),
-    [viewDate, now],
-  );
+  const todayKey = toDateKey(now);
+  const viewYear = viewDate.getFullYear();
+  const viewMonth = viewDate.getMonth();
+
+  const monthCells = useMemo(() => {
+    if (!open) return [];
+    const [y, m, d] = todayKey.split("-").map(Number);
+    return buildMonthGrid(viewYear, viewMonth, 0, new Date(y, m - 1, d));
+  }, [open, viewYear, viewMonth, todayKey]);
 
   const eventDateSet = useMemo(() => {
     const set = new Set<string>();
@@ -166,12 +170,13 @@ export function DockClockAgenda({
   }, [now, use24h, showSeconds]);
 
   const dateStr = useMemo(() => {
-    return now.toLocaleDateString([], {
+    const [y, m, d] = todayKey.split("-").map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString([], {
       weekday: "short",
       month: "short",
       day: "numeric",
     });
-  }, [now]);
+  }, [todayKey]);
 
   const monthLabel = useMemo(() => {
     return viewDate.toLocaleDateString([], { month: "long", year: "numeric" });

@@ -89,7 +89,11 @@ import {
   SlidersHorizontal,
   Clock3,
 } from "lucide-react";
-import { setVisibleInterval } from "./hooks/visibleInterval";
+import {
+  scheduleSurfaceMinuteAligned,
+  setSurfaceInterval,
+  setSurfaceVisible,
+} from "./hooks/visibleInterval";
 import {
   SHELL_SPRING,
   SHELL_Y_SPRING,
@@ -409,13 +413,9 @@ function TimeDisplay({ hour12 }: { hour12: boolean }) {
   const [text, setText] = useState(format);
 
   useEffect(() => {
-    let timer: number;
-    const tick = () => {
+    return scheduleSurfaceMinuteAligned(() => {
       setText(format());
-      timer = window.setTimeout(tick, 1000 - (Date.now() % 1000));
-    };
-    timer = window.setTimeout(tick, 1000 - (Date.now() % 1000));
-    return () => clearTimeout(timer);
+    }, { immediate: true, immediateOnResume: true });
   }, [hour12]);
 
   return <>{text}</>;
@@ -642,41 +642,39 @@ function App() {
     }
   }, [isVisible, isHidden, isNotchWindow]);
 
-  useEffect(() => {
-    let lastSent = "";
-    const updateRect = () => {
-      if (nectarRef.current && isNotchWindow) {
-        const rect = nectarRef.current.getBoundingClientRect();
-        const card = tourActive ? document.querySelector('.tour-bar')?.getBoundingClientRect() : undefined;
-        const left = card ? Math.min(rect.left, card.left) : rect.left;
-        const right = card ? Math.max(rect.right, card.right) : rect.right;
-        const bottom = card ? Math.max(rect.bottom, card.bottom) : rect.bottom;
-        const next = {
-          x: Math.round(left),
-          y: Math.round(rect.y),
-          width: Math.round(right - left),
-          height: Math.round(bottom - rect.y)
-        };
-        const key = `${next.x},${next.y},${next.width},${next.height}`;
-        if (key === lastSent) return;
-        lastSent = key;
-        invoke('update_notch_rect', { rect: next }).catch(() => { lastSent = ""; });
-      }
-    };
+  const lastNotchRectRef = useRef("");
+  const updateNotchRect = useCallback(() => {
+    if (nectarRef.current && isNotchWindow) {
+      const rect = nectarRef.current.getBoundingClientRect();
+      const card = tourActive ? document.querySelector('.tour-bar')?.getBoundingClientRect() : undefined;
+      const left = card ? Math.min(rect.left, card.left) : rect.left;
+      const right = card ? Math.max(rect.right, card.right) : rect.right;
+      const bottom = card ? Math.max(rect.bottom, card.bottom) : rect.bottom;
+      const next = {
+        x: Math.round(left),
+        y: Math.round(rect.y),
+        width: Math.round(right - left),
+        height: Math.round(bottom - rect.y)
+      };
+      const key = `${next.x},${next.y},${next.width},${next.height}`;
+      if (key === lastNotchRectRef.current) return;
+      lastNotchRectRef.current = key;
+      invoke('update_notch_rect', { rect: next }).catch(() => { lastNotchRectRef.current = ""; });
+    }
+  }, [isNotchWindow, tourActive]);
 
-    updateRect();
-    window.addEventListener('resize', updateRect);
-    const observer = new ResizeObserver(updateRect);
+  useEffect(() => {
+    lastNotchRectRef.current = "";
+    updateNotchRect();
+    window.addEventListener('resize', updateNotchRect);
+    const observer = new ResizeObserver(updateNotchRect);
     if (nectarRef.current) observer.observe(nectarRef.current);
 
-    const poll = setVisibleInterval(updateRect, 500);
-
     return () => {
-      window.removeEventListener('resize', updateRect);
+      window.removeEventListener('resize', updateNotchRect);
       observer.disconnect();
-      clearInterval(poll);
     };
-  }, [isExpanded, isHidden, windowLabel, scale, tourActive]);
+  }, [isExpanded, isHidden, windowLabel, scale, tourActive, updateNotchRect]);
 
   useEffect(() => {
     if (!windowLabel) return;
@@ -1520,50 +1518,41 @@ function App() {
     }
   }, [settingsMusicModeEnabled, settingsMusicCompactNotch, mediaInfo.has_media, isPlaying, nectarMode, isHovered]);
 
-  // Date beside the time. Re-read every 30s so it rolls over at midnight.
+  // Date beside the time. Re-read every 30s while visible so it rolls over at midnight.
   useEffect(() => {
     if (!settingsDateEnabled) { setDateText(""); return; }
     const update = () => setDateText(formatNotchDate(new Date(), dateFormat));
-    update();
-    const interval = setVisibleInterval(update, 30000);
-    return () => clearInterval(interval);
+    return setSurfaceInterval(update, 30000, { immediate: true, immediateOnResume: true });
   }, [settingsDateEnabled, dateFormat]);
 
-  // Update time
+  // Update dual clock on minute boundaries only when enabled and visible.
   useEffect(() => {
+    if (!settingsDualClockEnabled) return;
     const updateTime = () => {
       const now = new Date();
-      if (settingsDualClockEnabled) {
-        setTime(
-          now.toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-            hour12: !timeFormat24h,
-          })
-        );
-        setDualTime(formatZoneTime(now, dualClockZone, !timeFormat24h));
-        setDualDayShift(zoneDayShift(now, dualClockZone));
-      }
+      setTime(
+        now.toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: !timeFormat24h,
+        })
+      );
+      setDualTime(formatZoneTime(now, dualClockZone, !timeFormat24h));
+      setDualDayShift(zoneDayShift(now, dualClockZone));
     };
 
-    updateTime();
-    const interval = setVisibleInterval(updateTime, 1000);
+    return scheduleSurfaceMinuteAligned(updateTime, { immediate: true, immediateOnResume: true });
+  }, [timeFormat24h, settingsDualClockEnabled, dualClockZone]);
 
-    // Toggle compact timer view every 5 seconds if running
-    let timerToggleInterval: any;
+  // Toggle compact timer view every 5 seconds while running and visible.
+  useEffect(() => {
     if ((isTimerRunning || stopwatch.running) && nectarMode !== 'calendar') {
-      timerToggleInterval = setVisibleInterval(() => {
+      return setSurfaceInterval(() => {
         setIsCompactTimerVisible(prev => !prev);
-      }, 5000);
-    } else {
-      setIsCompactTimerVisible(false);
+      }, 5000, { immediateOnResume: false });
     }
-
-    return () => {
-      clearInterval(interval);
-      if (timerToggleInterval) clearInterval(timerToggleInterval);
-    };
-  }, [isTimerRunning, stopwatch.running, nectarMode, timeFormat24h, settingsDualClockEnabled, dualClockZone]);
+    setIsCompactTimerVisible(false);
+  }, [isTimerRunning, stopwatch.running, nectarMode]);
 
   // Battery API
   useEffect(() => {
@@ -1654,9 +1643,7 @@ function App() {
   // Keep Wi-Fi fresh while the command center is open (keyboard toggle, Windows quick settings).
   useEffect(() => {
     if (nectarMode !== 'command-center') return;
-    void refreshWifiStatus();
-    const interval = setVisibleInterval(() => void refreshWifiStatus(), 5000);
-    return () => clearInterval(interval);
+    return setSurfaceInterval(() => void refreshWifiStatus(), 5000, { immediate: true, immediateOnResume: true });
   }, [nectarMode, refreshWifiStatus]);
 
   // Load bluetooth/volume/brightness state on mount
@@ -1673,14 +1660,18 @@ function App() {
       .catch(() => { });
     invoke<number>("get_brightness").then(setCurrentBrightness).catch(() => { });
 
-    const interval = setVisibleInterval(() => {
+    return setSurfaceInterval(() => {
       invoke<boolean>("get_battery_saver_state").then(setBatterySaverEnabled).catch(() => { });
-    }, 15000);
-    return () => clearInterval(interval);
+    }, 15000, { immediateOnResume: true });
   }, []);
 
   const gamingPaused = isFullscreen && adaptiveGaming;
-  const gmail = useGmailInbox(isNotchWindow && intGmail, gamingPaused, gmailInterval);
+  const notchSurfaceVisible = isVisible && !isHidden && !gamingPaused;
+  useEffect(() => {
+    setSurfaceVisible(notchSurfaceVisible);
+  }, [notchSurfaceVisible]);
+
+  const gmail = useGmailInbox(isNotchWindow && intGmail, !notchSurfaceVisible, gmailInterval);
   const gmailItems = intGmail ? gmailNotificationItems(gmail.messages, gmail.dismissed) : [];
 
   // Toggle .gaming-mode class on <html> during fullscreen gaming to cut compositor overhead.
@@ -1791,18 +1782,14 @@ function App() {
         setNetDownSpeed(m.net_down);
       }).catch((e) => console.warn("metrics:", e));
     };
-    fetchMetrics();
-    const interval = setVisibleInterval(fetchMetrics, metricsIntervalMs);
-    return () => clearInterval(interval);
+    return setSurfaceInterval(fetchMetrics, metricsIntervalMs, { immediate: true, immediateOnResume: true });
   }, [metricsActive, metricsIntervalMs]);
 
   const pingActive = !gamingPaused && (statusWidgets.left.includes("ping") || statusWidgets.right.includes("ping"));
   useEffect(() => {
     if (!pingActive) return;
     const measure = () => invoke<number | null>("get_ping_ms").then(setPingMs).catch(() => setPingMs(null));
-    measure();
-    const interval = setVisibleInterval(measure, 5000);
-    return () => clearInterval(interval);
+    return setSurfaceInterval(measure, 5000, { immediate: true, immediateOnResume: true });
   }, [pingActive]);
 
   // Listen for brightness changes
@@ -2465,6 +2452,7 @@ function App() {
         onClick={(e) => {
           e.stopPropagation();
         }}
+        onAnimationComplete={updateNotchRect}
         onHoverStart={() => {
           clearTimeout(shelfCollapseTimer.current);
           setIsHovered(true);
@@ -3186,7 +3174,7 @@ function App() {
               </AnimatePresence>
 
               <AdaptiveSuggestionBanner
-                visible={tabsVisible && nectarMode === 'status'}
+                visible={notchSurfaceVisible && tabsVisible && nectarMode === 'status'}
                 currentMode={nectarMode}
                 isFullscreen={isFullscreen}
                 mediaPlaying={Boolean(mediaInfo?.is_playing)}

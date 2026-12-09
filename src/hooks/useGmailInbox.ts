@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { UnifiedNotification } from "../notifications/verificationCode";
+import { isSurfaceVisible, subscribeSurfaceVisibility } from "./visibleInterval";
 
 export interface GmailMessageSummary {
   id: string;
@@ -79,11 +80,23 @@ export function useGmailInbox(enabled: boolean, paused: boolean, intervalMs: num
     if (!enabled || paused) return;
     let active = true;
     let timer: number | undefined;
+    const clearTimer = () => {
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        timer = undefined;
+      }
+    };
     const schedule = (ms: number) => {
-      if (active) timer = window.setTimeout(() => void poll(), ms);
+      clearTimer();
+      if (active && isSurfaceVisible()) {
+        timer = window.setTimeout(() => {
+          timer = undefined;
+          void poll();
+        }, ms);
+      }
     };
     const poll = async () => {
-      if (!active) return;
+      if (!active || !isSurfaceVisible()) return;
       if (inFlight.current) {
         schedule(1000);
         return;
@@ -124,17 +137,29 @@ export function useGmailInbox(enabled: boolean, paused: boolean, intervalMs: num
       }
     };
     const onOnline = () => {
-      if (active && !inFlight.current) {
-        if (timer !== undefined) window.clearTimeout(timer);
+      if (active && isSurfaceVisible() && !inFlight.current) {
+        clearTimer();
         void poll();
       }
     };
+    const unsubscribeVisibility = subscribeSurfaceVisibility(() => {
+      if (!active) return;
+      if (!isSurfaceVisible()) {
+        clearTimer();
+      } else if (!inFlight.current) {
+        clearTimer();
+        void poll();
+      }
+    });
     window.addEventListener("online", onOnline);
-    void poll();
+    if (isSurfaceVisible()) {
+      void poll();
+    }
     return () => {
       active = false;
+      unsubscribeVisibility();
       window.removeEventListener("online", onOnline);
-      if (timer !== undefined) window.clearTimeout(timer);
+      clearTimer();
     };
   }, [enabled, paused, intervalMs, revision]);
 
