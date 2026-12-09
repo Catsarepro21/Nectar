@@ -194,7 +194,7 @@ fn present(win: &WebviewWindow) {
     }
 }
 
-fn set_memory_level(win: &WebviewWindow, low: bool) {
+pub(crate) fn set_memory_level(win: &WebviewWindow, low: bool) {
     let _ = win.with_webview(move |webview| unsafe {
         use webview2_com::Microsoft::Web::WebView2::Win32::{
             ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
@@ -217,7 +217,7 @@ fn set_memory_level(win: &WebviewWindow, low: bool) {
     });
 }
 
-fn set_suspended(win: &WebviewWindow, suspend: bool) {
+pub(crate) fn set_suspended(win: &WebviewWindow, suspend: bool) {
     let _ = win.with_webview(move |webview| unsafe {
         use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
         use windows_core::Interface;

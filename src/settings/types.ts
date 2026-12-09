@@ -22,7 +22,7 @@ export type SettingsTab = "general" | "appearance" | "notch" | "dock" | "overlay
 export interface SettingRowProps {
   icon: ComponentType<SVGProps<SVGSVGElement> & { size?: number; strokeWidth?: number }>;
   label: string;
-  desc?: string;
+  desc?: React.ReactNode;
   action?: boolean;
   danger?: boolean;
   divider?: boolean;

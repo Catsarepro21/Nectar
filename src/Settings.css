@@ -912,6 +912,13 @@ input:checked + .slider:before {
 .shortcut-input.invalid {
   border-color: #ff453a;
 }
+.orbit-hotkey-warning {
+  color: #ff6b63;
+  font-weight: 500;
+}
+.light-mode .orbit-hotkey-warning {
+  color: #c62828;
+}
 
 /* About tab container and header */
 .about-tab-container {
