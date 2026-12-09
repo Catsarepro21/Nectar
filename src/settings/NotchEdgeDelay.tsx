@@ -21,7 +21,7 @@ export function NotchEdgeDelay() {
   };
 
   return (
-    <SettingRow icon={Timer} label={t("notch.edgeDelay")} desc={t("notch.edgeDelay.desc")}>
+    <SettingRow settingId="notch.edgeDelay" icon={Timer} label={t("notch.edgeDelay")} desc={t("notch.edgeDelay.desc")}>
       <Dropdown
         value={value}
         onChange={change}

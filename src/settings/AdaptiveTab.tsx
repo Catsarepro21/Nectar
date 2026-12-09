@@ -13,7 +13,10 @@ import {
   Check,
   Database,
   Sliders,
+  Gamepad2,
 } from "lucide-react";
+import { SettingRow } from "./SettingRow";
+import { SettingSection } from "./SettingSection";
 import { useT } from "../i18n";
 import {
   ALL_ACTIVITIES,
@@ -55,6 +58,9 @@ export function AdaptiveTab() {
   const [enabled, setEnabled] = useState(
     () => localStorage.getItem("nectar-adaptive-enabled") === "true",
   );
+  const [adaptiveGaming, setAdaptiveGaming] = useState(
+    () => localStorage.getItem("nectar-adaptive-gaming-enabled") !== "false",
+  );
   const [mode, setMode] = useState<"suggestion-only" | "assisted-lighting">(() =>
     localStorage.getItem("nectar-adaptive-mode") === "assisted-lighting"
       ? "assisted-lighting"
@@ -91,6 +97,15 @@ export function AdaptiveTab() {
   useEffect(() => {
     void loadState(enabled);
   }, [enabled, loadState]);
+
+  const toggleAdaptiveGaming = () => {
+    const next = !adaptiveGaming;
+    setAdaptiveGaming(next);
+    const value = String(next);
+    localStorage.setItem("nectar-adaptive-gaming-enabled", value);
+    invoke("save_setting", { key: "nectar-adaptive-gaming-enabled", value }).catch(() => {});
+    emit("settings-changed", { key: "nectar-adaptive-gaming-enabled", value }).catch(() => {});
+  };
 
   const toggleEnabled = () => {
     const next = !enabled;
@@ -193,7 +208,7 @@ export function AdaptiveTab() {
   return (
     <div className="perf-tab adaptive-tab">
       {/* Header & Opt-In Master Control */}
-      <div className="perf-header-bar liquid-glass-panel">
+      <div className="perf-header-bar liquid-glass-panel" data-setting-id="adaptive.title">
         <div className="perf-header-info">
           <div className="perf-header-title">
             <Sparkles size={16} />
@@ -208,7 +223,7 @@ export function AdaptiveTab() {
       </div>
 
       {/* Mode Selection + Thermal Safety Lock */}
-      <div className="adaptive-mode-grid">
+      <div className="adaptive-mode-grid" data-setting-id="adaptive.mode.suggestionOnly">
         <button
           type="button"
           className={`perf-profile-card liquid-glass-panel${mode === "suggestion-only" ? " perf-profile-card--active" : ""}`}
@@ -320,7 +335,7 @@ export function AdaptiveTab() {
 
       {/* Custom Activity-to-Dashboard & SignalRGB Mappings */}
       <div className="setting-group-label setting-group-label--spaced">{t("adaptive.mappingsTitle")}</div>
-      <div className="perf-table-wrap liquid-glass-panel">
+      <div className="perf-table-wrap liquid-glass-panel" data-setting-id="adaptive.mappingsTitle">
         <div className="adaptive-cooldown-row">
           <span className="adaptive-cooldown-label">
             <Sliders size={12} />
@@ -384,7 +399,7 @@ export function AdaptiveTab() {
 
       {/* Bounded Local Model Persistence & Privacy */}
       <div className="setting-group-label setting-group-label--spaced">{t("adaptive.modelTitle")}</div>
-      <div className="perf-bench-card liquid-glass-panel">
+      <div className="perf-bench-card liquid-glass-panel" data-setting-id="adaptive.persistLabel">
         <div className="perf-bench-controls">
           <div className="perf-header-info">
             <div className="perf-worker-name">
@@ -421,6 +436,21 @@ export function AdaptiveTab() {
           <span>{t("adaptive.privacyPledge")}</span>
         </div>
       </div>
+
+      <SettingSection id="int-gaming" title={t("integrations.gaming.title")} defaultOpen>
+        <SettingRow
+          settingId="integrations.gaming.enable"
+          icon={Gamepad2}
+          label={t("integrations.gaming.enable")}
+          desc={t("integrations.gaming.desc")}
+          divider={false}
+        >
+          <label className="toggle-switch">
+            <input type="checkbox" checked={adaptiveGaming} onChange={toggleAdaptiveGaming} />
+            <span className="slider"></span>
+          </label>
+        </SettingRow>
+      </SettingSection>
     </div>
   );
 }

@@ -16,7 +16,7 @@ export function GlassWallpaper() {
   };
 
   return (
-    <SettingRow icon={Image} label={t("appearance.glassWallpaper")} desc={t("appearance.glassWallpaper.desc")}>
+    <SettingRow settingId="appearance.glassWallpaper" icon={Image} label={t("appearance.glassWallpaper")} desc={t("appearance.glassWallpaper.desc")}>
       <label className="toggle-switch">
         <input type="checkbox" checked={on} onChange={toggle} />
         <span className="slider"></span>

@@ -87,7 +87,7 @@ body {
 .settings-sidebar {
   width: 170px;
   background: rgba(255, 255, 255, 0.015);
-  border-right: 1px solid var(--nectar-border, rgba(255, 255, 255, 0.08));
+  border-inline-end: 1px solid var(--nectar-border, rgba(255, 255, 255, 0.08));
   display: flex;
   flex-direction: column;
   padding: 12px 8px;
@@ -102,7 +102,18 @@ body {
 
 .light-mode .settings-sidebar {
   background: rgba(0, 0, 0, 0.01);
-  border-right: 1px solid var(--nectar-border, rgba(0, 0, 0, 0.08));
+  border-inline-end: 1px solid var(--nectar-border, rgba(0, 0, 0, 0.08));
+}
+
+.sidebar-divider {
+  height: 1px;
+  margin: 6px 10px;
+  background: var(--nectar-border, rgba(255, 255, 255, 0.08));
+  flex-shrink: 0;
+}
+
+.light-mode .sidebar-divider {
+  background: rgba(0, 0, 0, 0.08);
 }
 
 .sidebar-tab {
@@ -117,7 +128,7 @@ body {
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  text-align: left;
+  text-align: start;
   transition: all 0.15s ease;
   width: 100%;
   box-sizing: border-box;
@@ -1954,8 +1965,49 @@ input:checked + .slider:before {
   color: var(--nectar-text-muted, rgba(255, 255, 255, 0.55));
 }
 
-.setting-item.setting-flash {
+.setting-item.setting-flash,
+[data-setting-id].setting-flash {
   animation: setting-flash 1.8s ease-out;
+}
+
+.system-profile-body {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.system-memory-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--nectar-border, rgba(255, 255, 255, 0.08));
+  font-size: 11.5px;
+  color: var(--nectar-text-muted, rgba(255, 255, 255, 0.65));
+  font-variant-numeric: tabular-nums;
+}
+
+.light-mode .system-memory-pill {
+  background: rgba(0, 0, 0, 0.03);
+  border-color: rgba(0, 0, 0, 0.08);
+}
+
+.system-memory-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--nectar-accent, #a078ff);
+  flex-shrink: 0;
+}
+
+.system-telemetry-body {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 @keyframes setting-flash {

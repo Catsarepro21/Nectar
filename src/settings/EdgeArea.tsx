@@ -16,7 +16,7 @@ export function EdgeArea({ settingKey }: { settingKey: "nectar-notch-edge-area" 
   };
 
   return (
-    <SettingRow icon={MousePointer2} label={t("edgeArea.label")} desc={t(settingKey === "nectar-notch-edge-area" ? "edgeArea.notch.desc" : "edgeArea.dock.desc")}>
+    <SettingRow settingId={settingKey === "nectar-notch-edge-area" ? "notch.edgeArea" : "dock.edgeArea"} icon={MousePointer2} label={t("edgeArea.label")} desc={t(settingKey === "nectar-notch-edge-area" ? "edgeArea.notch.desc" : "edgeArea.dock.desc")}>
       <Dropdown
         value={value}
         onChange={change}

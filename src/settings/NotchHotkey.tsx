@@ -16,7 +16,7 @@ export function NotchHotkey() {
   };
 
   return (
-    <SettingRow icon={Keyboard} label={t("notch.hotkey")} desc={t("notch.hotkey.desc")}>
+    <SettingRow settingId="notch.hotkey" icon={Keyboard} label={t("notch.hotkey")} desc={t("notch.hotkey.desc")}>
       <ShortcutRecorder value={value} onCommit={commit} />
     </SettingRow>
   );

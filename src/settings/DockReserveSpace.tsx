@@ -16,7 +16,7 @@ export function DockReserveSpace() {
   };
 
   return (
-    <SettingRow icon={PanelBottom} label={t("dock.reserveSpace")} desc={t("dock.reserveSpace.desc")}>
+    <SettingRow settingId="dock.reserveSpace" icon={PanelBottom} label={t("dock.reserveSpace")} desc={t("dock.reserveSpace.desc")}>
       <label className="toggle-switch">
         <input type="checkbox" checked={on} onChange={toggle} />
         <span className="slider"></span>

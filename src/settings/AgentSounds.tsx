@@ -40,14 +40,14 @@ export function AgentSounds() {
 
   return (
     <>
-      <SettingRow icon={Volume2} label={t("notch.agentSounds")} desc={t("notch.agentSounds.desc")}>
+      <SettingRow settingId="notch.agentSounds" icon={Volume2} label={t("notch.agentSounds")} desc={t("notch.agentSounds.desc")}>
         <label className="toggle-switch">
           <input type="checkbox" checked={enabled} onChange={toggle} />
           <span className="slider"></span>
         </label>
       </SettingRow>
       {enabled && ROWS.map(({ state, icon }, i) => (
-        <SettingRow key={state} icon={icon} label={t(`agent.${state}`)} desc={custom.includes(state) ? t("notch.agentSound.custom") : t("notch.agentSound.default")} divider={i < ROWS.length - 1}>
+        <SettingRow key={state} settingId={`agent.${state}`} icon={icon} label={t(`agent.${state}`)} desc={custom.includes(state) ? t("notch.agentSound.custom") : t("notch.agentSound.default")} divider={i < ROWS.length - 1}>
           <div className="agent-sound-actions">
             <label className="toggle-switch">
               <input type="checkbox" checked={stateOn[state]} onChange={() => toggleState(state)} />

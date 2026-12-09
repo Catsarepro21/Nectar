@@ -37,7 +37,7 @@ export function WindowsAccentSync({ color }: { color: string }) {
   };
 
   return (
-    <SettingRow icon={SwatchBook} label={t("appearance.syncWindowsAccent")} desc={error || t("appearance.syncWindowsAccent.desc")}>
+    <SettingRow settingId="appearance.syncWindowsAccent" icon={SwatchBook} label={t("appearance.syncWindowsAccent")} desc={error || t("appearance.syncWindowsAccent.desc")}>
       <label className="toggle-switch">
         <input type="checkbox" checked={on} onChange={toggle} />
         <span className="slider"></span>

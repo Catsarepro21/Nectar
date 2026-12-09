@@ -49,10 +49,10 @@ export function EdgeSides() {
 
   return (
     <>
-      <SettingRow icon={ArrowLeftRight} label={t("overlays.volumeSide")} desc={t("overlays.side.desc")}>
+      <SettingRow settingId="overlays.volumeSide" icon={ArrowLeftRight} label={t("overlays.volumeSide")} desc={t("overlays.side.desc")}>
         <Dropdown value={volume} onChange={changeVolume} options={options} />
       </SettingRow>
-      <SettingRow icon={ArrowLeftRight} label={t("overlays.brightnessSide")} desc={t("overlays.side.desc")}>
+      <SettingRow settingId="overlays.brightnessSide" icon={ArrowLeftRight} label={t("overlays.brightnessSide")} desc={t("overlays.side.desc")}>
         <Dropdown value={brightness} onChange={changeBrightness} options={options} />
       </SettingRow>
     </>
