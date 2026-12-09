@@ -35,6 +35,7 @@ type ShelfCallbacks = {
   onDragEnter: () => void;
   onDragLeave: () => void;
   onDrop: () => void;
+  onDropIntercept?: (paths?: string[]) => boolean;
 };
 
 export function useShelf(windowLabel: string, enabled: boolean, persist: boolean, cb: ShelfCallbacks) {
@@ -120,8 +121,11 @@ export function useShelf(windowLabel: string, enabled: boolean, persist: boolean
         }
       }),
       listen<{ label: string; paths?: string[]; text?: string }>("shelf-drag-drop", (e) => {
+       setDropActive(false);
+       if (e.payload.label === windowLabel && cbRef.current.onDropIntercept?.(e.payload.paths)) {
+         return;
+       }
         add(e.payload.paths, e.payload.text);
-        setDropActive(false);
         if (e.payload.label === windowLabel) cbRef.current.onDrop();
       }),
     ];
