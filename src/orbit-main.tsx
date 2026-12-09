@@ -20,6 +20,7 @@ function Orbit() {
   const busy = useRef(false);
   const closing = useRef(false);
   const openAt = useRef(0);
+  const listItemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const selection = items[selected];
   const page = Math.floor(selected / PAGE_SIZE);
   const visible = items.slice(page * PAGE_SIZE,(page+1)*PAGE_SIZE);
@@ -89,6 +90,10 @@ function Orbit() {
     window.addEventListener("blur",blur);
     return ()=>{window.removeEventListener("keydown",key);window.removeEventListener("blur",blur);};
   },[activate,close,items.length,selection,ready]);
+  useEffect(()=>{
+    if(!list || items.length===0) return;
+    listItemRefs.current[selected]?.scrollIntoView({block:"nearest"});
+  },[list,selected,items.length]);
   const iconFor=(entry:Entry,size=30)=>{
     const src=entry.icon||icons[entry.hwnd];
     return src ? <img src={src} width={size} height={size} alt="" draggable={false}/> : <Monitor size={size*0.7} aria-hidden="true"/>;
@@ -98,7 +103,7 @@ function Orbit() {
       onWheel={e=>{if(Math.abs(e.deltaY)>0)setSelected(i=>wrap(i+(e.deltaY>0?1:-1),items.length));}}>
       <header className="orbit-header"><span>Nectar <strong>Orbit</strong></span><div><button title="Change layout" aria-label="Change layout" aria-pressed={list} onClick={()=>setList(v=>!v)}><LayoutGrid size={17}/></button><button title="Close" aria-label="Close" onClick={close}><X size={18}/></button></div></header>
       {!items.length ? <div className="orbit-empty"><Monitor size={38}/><strong>{error||"No open windows"}</strong><button onClick={close}>Close</button></div> :
-      list ? <div className="orbit-list" role="listbox" aria-label="Open windows">{items.map((item,i)=><button key={item.hwnd} role="option" aria-selected={i===selected} onMouseEnter={()=>setSelected(i)} onClick={()=>void activate(item)}>{iconFor(item,28)}<span><strong>{item.name}</strong><small>{item.title}</small></span></button>)}</div> :
+      list ? <div className="orbit-list" role="listbox" aria-label="Open windows">{items.map((item,i)=><button key={item.hwnd} ref={el=>{listItemRefs.current[i]=el;}} role="option" aria-selected={i===selected} onMouseEnter={()=>setSelected(i)} onClick={()=>void activate(item)}>{iconFor(item,28)}<span><strong>{item.name}</strong><small>{item.title}</small></span></button>)}</div> :
       <div className="orbit-wheel" role="group" aria-label="Open windows">
         <div className="orbit-rim"/>
         {visible.map((item,i)=>{

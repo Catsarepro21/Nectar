@@ -572,6 +572,7 @@
   "calendar.agenda.empty": "لا شيء في الأيام الـ {days} القادمة",
   "calendar.tomorrow": "غدًا",
   "calendar.openFull": "فتح التقويم الكامل",
+  "calendar.readOnly": "للقراءة فقط",
   "overlay.unmute": "إلغاء الكتم",
   "overlay.mute": "كتم",
   "overlay.mixer": "خالط صوت التطبيقات",

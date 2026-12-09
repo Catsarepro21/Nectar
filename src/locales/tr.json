@@ -515,6 +515,7 @@
   "calendar.agenda.empty": "Önümüzdeki {days} günde hiçbir şey yok",
   "calendar.tomorrow": "Yarın",
   "calendar.openFull": "Tam takvimi aç",
+  "calendar.readOnly": "Salt okunur",
   "overlay.unmute": "Sesi Aç",
   "overlay.mute": "Sesi Kapat",
   "overlay.mixer": "Uygulama ses karıştırıcısı",

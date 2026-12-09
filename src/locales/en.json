@@ -572,6 +572,7 @@
   "calendar.agenda.empty": "Nothing in the next {days} days",
   "calendar.tomorrow": "Tomorrow",
   "calendar.openFull": "Open full calendar",
+  "calendar.readOnly": "Read-only",
   "overlay.unmute": "Unmute",
   "overlay.mute": "Mute",
   "overlay.mixer": "App volume mixer",

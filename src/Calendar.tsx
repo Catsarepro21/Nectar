@@ -6,17 +6,18 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Effect, EffectState } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
-import { Check, ChevronLeft, ChevronRight, Plus, RefreshCw, Settings as SettingsIcon } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Clock, MapPin, Plus, RefreshCw, Settings as SettingsIcon } from "lucide-react";
 import { WindowControls } from "./components/WindowControls";
 import { initTheme } from "./theme";
 import { useCaldav, type CalEvent } from "./hooks/useCaldav";
+import { useSettingsSync } from "./hooks/useSettingsSync";
 import { dateLocale, timeAgo, useT, weekdayNames } from "./i18n";
 import { daysSinceWeekStart, useWeekStart } from "./weekStart";
 import { EventEditor, draftFromEvent, newDraft, type EventDraft } from "./EventEditor";
 import { TasksPanel } from "./TasksPanel";
 import "./Calendar.css";
 
-const EditEvent = createContext<(e: CalEvent) => void>(() => {});
+const OpenEvent = createContext<(e: CalEvent, rect?: DOMRect) => void>(() => {});
 const isLocal = (e: CalEvent) => e.uid.startsWith("local:");
 
 type View = "day" | "week" | "month" | "agenda";
@@ -87,10 +88,33 @@ function CalendarWindow() {
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [editing, setEditing] = useState<EventDraft | null>(null);
+  const [detail, setDetail] = useState<{ event: CalEvent; rect: { left: number; top: number; right: number; bottom: number } | null } | null>(null);
   const hasRemote = !!state.account || state.links.length > 0;
-  const hour12 = localStorage.getItem("nectar-time-format-24h") !== "true";
+  const [hour12, setHour12] = useState(() => localStorage.getItem("nectar-time-format-24h") !== "true");
 
   useEffect(() => initTheme(), []);
+
+  useEffect(() => {
+    invoke<Record<string, unknown>>("load_settings")
+      .then((s) => {
+        const raw = s?.["nectar-time-format-24h"];
+        if (raw != null) setHour12(String(raw) !== "true");
+      })
+      .catch(() => {});
+  }, []);
+
+  useSettingsSync({
+    "nectar-time-format-24h": (v) => setHour12(!(v === true || v === "true")),
+  });
+
+  useEffect(() => {
+    if (!detail) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDetail(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [detail]);
 
   useEffect(() => {
     appWindow.setEffects({ effects: [Effect.Acrylic], state: EffectState.Active, color: [10, 10, 15, 20] }).catch(() => {})
@@ -105,8 +129,22 @@ function CalendarWindow() {
   const time = (ms: number) => new Date(ms).toLocaleTimeString(dateLocale(), { hour: "numeric", minute: "2-digit", hour12 });
 
   const setView = (next: View) => {
+    setDetail(null);
     setViewState(next);
     remember(VIEW_KEY, next);
+  };
+
+  const openEvent = (event: CalEvent, rect?: DOMRect) => {
+    if (isLocal(event)) {
+      setDetail(null);
+      setEditing(draftFromEvent(event));
+    } else {
+      setEditing(null);
+      setDetail({
+        event,
+        rect: rect ? { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom } : null,
+      });
+    }
   };
 
   const toggleCalendar = (name: string) => {
@@ -139,6 +177,7 @@ function CalendarWindow() {
   };
 
   const shift = (dir: number) => {
+    setDetail(null);
     if (view === "month") {
       const next = new Date(anchor.getFullYear(), anchor.getMonth() + dir, 1);
       setAnchor(next.getFullYear() === today.getFullYear() && next.getMonth() === today.getMonth() ? today : next);
@@ -197,7 +236,24 @@ function CalendarWindow() {
                 </li>
               );
             })}
-            {state.calendars.length === 0 && <li className="cw-muted">{t("calendar.noCalendars")}</li>}
+            {state.loading && state.calendars.length === 0 ? (
+              <>
+                <li className="cw-skeleton-row" aria-hidden="true">
+                  <span className="cw-skeleton-dot" />
+                  <span className="cw-skeleton-bar" style={{ width: "62%" }} />
+                </li>
+                <li className="cw-skeleton-row" aria-hidden="true">
+                  <span className="cw-skeleton-dot" />
+                  <span className="cw-skeleton-bar" style={{ width: "48%" }} />
+                </li>
+                <li className="cw-skeleton-row" aria-hidden="true">
+                  <span className="cw-skeleton-dot" />
+                  <span className="cw-skeleton-bar" style={{ width: "74%" }} />
+                </li>
+              </>
+            ) : (
+              state.calendars.length === 0 && <li className="cw-muted">{t("calendar.noCalendars")}</li>
+            )}
           </ul>
 
           <TasksPanel />
@@ -218,7 +274,7 @@ function CalendarWindow() {
 
         <main className="cw-main">
           {(
-            <EditEvent.Provider value={(e) => setEditing(draftFromEvent(e))}>
+            <OpenEvent.Provider value={openEvent}>
               <div className="cw-toolbar">
                 <div className="cw-heading">{title}</div>
                 <div className="cw-controls">
@@ -235,7 +291,7 @@ function CalendarWindow() {
                       </button>
                     ))}
                   </div>
-                  <button className="cw-primary small" onClick={() => setEditing(newDraft(view === "agenda" ? today : anchor))}>
+                  <button className="cw-primary small" onClick={() => { setDetail(null); setEditing(newDraft(view === "agenda" ? today : anchor)); }}>
                     <Plus size={12} /> {t("events.new")}
                   </button>
                   {view !== "agenda" && (
@@ -269,16 +325,100 @@ function CalendarWindow() {
               )}
 
               <div className="cw-content">
-                {view === "month" && <MonthView anchor={anchor} today={today} events={events} time={time} onSelect={setAnchor} onOpen={openDay} />}
+                {view === "month" && <MonthView anchor={anchor} today={today} events={events} time={time} onSelect={setAnchor} onOpen={openDay} suppressHover={!!detail || !!editing} />}
                 {view === "week" && <WeekView anchor={anchor} today={today} events={events} time={time} onOpen={openDay} />}
                 {view === "day" && <DayView day={anchor} events={events} time={time} />}
                 {view === "agenda" && <AgendaView today={today} events={events} time={time} onOpen={openDay} />}
               </div>
-            </EditEvent.Provider>
+            </OpenEvent.Provider>
           )}
         </main>
       </div>
       {editing && <EventEditor draft={editing} onClose={() => setEditing(null)} />}
+      {detail && <EventDetailPopover event={detail.event} rect={detail.rect} time={time} onClose={() => setDetail(null)} />}
+    </div>
+  );
+}
+
+function EventDetailPopover({
+  event,
+  rect,
+  time,
+  onClose,
+}: {
+  event: CalEvent;
+  rect: { left: number; top: number; right: number; bottom: number } | null;
+  time: (ms: number) => string;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const POPOVER_W = 310;
+  const POPOVER_H = 196;
+  const margin = 12;
+  const vw = typeof window !== "undefined" ? window.innerWidth : 900;
+  const vh = typeof window !== "undefined" ? window.innerHeight : 640;
+
+  let left = Math.max(margin, Math.round((vw - POPOVER_W) / 2));
+  let top = Math.max(44, Math.round((vh - POPOVER_H) / 2));
+  if (rect) {
+    const rightSpace = vw - rect.right - margin;
+    const preferredLeft = rightSpace >= POPOVER_W + 10 ? rect.right + 10 : rect.left - POPOVER_W - 10;
+    left = Math.min(Math.max(preferredLeft, margin), Math.max(margin, vw - POPOVER_W - margin));
+    top = Math.min(Math.max(rect.top - 12, 44), Math.max(44, vh - POPOVER_H - margin));
+  }
+
+  const startDate = new Date(event.start);
+  const dateLabel = startDate.toLocaleDateString(dateLocale(), {
+    weekday: "long",
+    month: "short",
+    day: "numeric",
+  });
+  const timeLabel = event.allDay ? t("calendar.allDay") : `${time(event.start)} – ${time(event.end)}`;
+
+  return (
+    <div className="cw-detail-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div
+        className="cw-detail-popover"
+        role="dialog"
+        aria-labelledby="cw-detail-title"
+        style={{ ...colorStyle(event), left, top, width: POPOVER_W }}
+      >
+        <div className="cw-detail-head">
+          <div className="cw-detail-title-wrap">
+            <h3 id="cw-detail-title" className="cw-detail-title">
+              {event.title}
+            </h3>
+          </div>
+          <span className="cw-detail-badge">{t("calendar.readOnly")}</span>
+        </div>
+
+        <div className="cw-detail-rows">
+          <div className="cw-detail-row">
+            <Clock size={14} className="cw-detail-icon" aria-hidden="true" />
+            <span className="cw-detail-time">
+              {dateLabel} · {timeLabel}
+            </span>
+          </div>
+          {event.location && (
+            <div className="cw-detail-row">
+              <MapPin size={14} className="cw-detail-icon" aria-hidden="true" />
+              <span>{event.location}</span>
+            </div>
+          )}
+          {event.calendar && (
+            <div className="cw-detail-row">
+              <span className="cw-detail-dot" aria-hidden="true" />
+              <span>{event.calendar}</span>
+            </div>
+          )}
+        </div>
+
+        <div className="cw-detail-foot">
+          <button type="button" className="cw-detail-close" onClick={onClose}>
+            {t("window.close")}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -289,13 +429,16 @@ function DayNumber({ day, today, muted }: { day: Date; today: Date; muted?: bool
 
 function Chip({ event, time, stacked }: { event: CalEvent; time?: (ms: number) => string; stacked?: boolean }) {
   const t = useT();
-  const edit = useContext(EditEvent);
+  const openEvent = useContext(OpenEvent);
   const local = isLocal(event);
   return (
     <div
-      className={`cw-chip${stacked ? " stacked" : ""}${local ? " editable" : ""}`}
+      className={`cw-chip${stacked ? " stacked" : ""} clickable${local ? " editable" : ""}`}
       style={colorStyle(event)}
-      onClick={local ? (ev) => { ev.stopPropagation(); edit(event); } : undefined}
+      onClick={(ev) => {
+        ev.stopPropagation();
+        openEvent(event, ev.currentTarget.getBoundingClientRect());
+      }}
     >
       {time && <i>{event.allDay ? t("calendar.allDay") : time(event.start)}</i>}
       <span>{event.title}</span>
@@ -310,6 +453,7 @@ interface MonthProps {
   time: (ms: number) => string;
   onSelect: (d: Date) => void;
   onOpen: (d: Date) => void;
+  suppressHover?: boolean;
 }
 
 interface HoverCard {
@@ -320,7 +464,7 @@ interface HoverCard {
 
 const CARD_WIDTH = 236;
 
-function MonthView({ anchor, today, events, time, onSelect, onOpen }: MonthProps) {
+function MonthView({ anchor, today, events, time, onSelect, onOpen, suppressHover }: MonthProps) {
   const t = useT();
   const weekStart = useWeekStart();
   const first = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
@@ -406,7 +550,7 @@ function MonthView({ anchor, today, events, time, onSelect, onOpen }: MonthProps
                 {shown.map((e, i) => (
                   <Chip key={`${e.uid}-${e.start}-${i}`} event={e} />
                 ))}
-                {extra > 0 && <span className="cw-more">+{extra} more</span>}
+                {extra > 0 && <span className="cw-more">{t("calendar.more", { count: extra })}</span>}
                 {compact && (
                   <span className="cw-compact">
                     {colors.map((color) => (
@@ -421,7 +565,7 @@ function MonthView({ anchor, today, events, time, onSelect, onOpen }: MonthProps
         })}
       </div>
 
-      {hover && (
+      {hover && !suppressHover && (
         <div className="cw-hover" style={{ left: hover.left, top: hover.top, width: CARD_WIDTH }}>
           <div className="cw-hover-title">
             {hover.day.toLocaleDateString(dateLocale(), { weekday: "long", month: "short", day: "numeric" })}
@@ -474,14 +618,22 @@ function DayView({ day, events, time }: { day: Date; events: CalEvent[]; time: (
   const t = useT();
   const list = eventsOn(events, day);
   const [nowMs] = useState(() => Date.now());
-  const edit = useContext(EditEvent);
+  const openEvent = useContext(OpenEvent);
   if (list.length === 0) return <div className="cw-empty-day">{t("calendar.nothingPlanned")}</div>;
   return (
     <div className="cw-list">
       {list.map((e, i) => {
         const live = !e.allDay && e.start <= nowMs && e.end > nowMs;
         return (
-          <div key={`${e.uid}-${e.start}-${i}`} className={`cw-day-event${isLocal(e) ? " editable" : ""}`} style={colorStyle(e)} onClick={isLocal(e) ? () => edit(e) : undefined}>
+          <div
+            key={`${e.uid}-${e.start}-${i}`}
+            className={`cw-day-event clickable${isLocal(e) ? " editable" : ""}`}
+            style={colorStyle(e)}
+            onClick={(ev) => {
+              ev.stopPropagation();
+              openEvent(e, ev.currentTarget.getBoundingClientRect());
+            }}
+          >
             <span className="cw-day-time">
               {e.allDay ? (
                 <b>{t("calendar.allDay")}</b>

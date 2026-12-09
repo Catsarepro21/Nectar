@@ -36,19 +36,22 @@ export interface CaldavState {
   links: LinkView[];
   calendars: { name: string; color: string | null }[];
   events: CalEvent[];
+  loading: boolean;
 }
 
-const EMPTY: CaldavState = { connected: false, syncedAt: null, account: null, links: [], calendars: [], events: [] };
+type CaldavPayload = Omit<CaldavState, "loading">;
+
+const EMPTY: CaldavState = { connected: false, syncedAt: null, account: null, links: [], calendars: [], events: [], loading: true };
 
 export function useCaldav(): CaldavState {
   const [state, setState] = useState<CaldavState>(EMPTY);
 
   useEffect(() => {
     let alive = true;
-    invoke<CaldavState>("caldav_get_cache")
-      .then((s) => alive && setState(s))
-      .catch(() => {});
-    const unlisten = listen<CaldavState>("caldav-updated", (e) => setState(e.payload));
+    invoke<CaldavPayload>("caldav_get_cache")
+      .then((s) => alive && setState({ ...s, loading: false }))
+      .catch(() => alive && setState((prev) => ({ ...prev, loading: false })));
+    const unlisten = listen<CaldavPayload>("caldav-updated", (e) => setState({ ...e.payload, loading: false }));
     return () => {
       alive = false;
       unlisten.then((fn) => fn());

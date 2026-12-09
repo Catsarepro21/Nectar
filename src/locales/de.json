@@ -572,6 +572,7 @@
   "calendar.agenda.empty": "Nichts in den nächsten {days} Tagen",
   "calendar.tomorrow": "Morgen",
   "calendar.openFull": "Ganzen Kalender öffnen",
+  "calendar.readOnly": "Schreibgeschützt",
   "overlay.unmute": "Ton an",
   "overlay.mute": "Stumm",
   "overlay.mixer": "App-Lautstärkemixer",
