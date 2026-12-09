@@ -388,24 +388,8 @@ mod imp {
                 .then_with(|| b.private_bytes.cmp(&a.private_bytes))
         });
 
-        let (gpu_percent, gpu_name, gpu_vram_used_mb, gpu_vram_total_mb, gpu_scope) = if include_gpu
-        {
-            let hw = crate::hardware_monitor::get_hardware_telemetry();
-            let scope = if hw.gpu_percent.is_some() {
-                "system-nvml"
-            } else {
-                "unavailable"
-            };
-            (
-                hw.gpu_percent,
-                hw.gpu_name,
-                hw.vram_used_mb,
-                hw.vram_total_mb,
-                scope.to_string(),
-            )
-        } else {
-            (None, None, None, None, "unavailable".to_string())
-        };
+        let (gpu_percent, gpu_name, gpu_vram_used_mb, gpu_vram_total_mb, gpu_scope) =
+            resolve_gpu_fields(include_gpu, crate::hardware_monitor::gpu_snapshot);
 
         ProcessTreeSnapshot {
             timestamp_ms: now_ms(),
@@ -434,7 +418,9 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
     use super::*;
-    pub fn sample_tree(_include_gpu: bool) -> ProcessTreeSnapshot {
+    pub fn sample_tree(include_gpu: bool) -> ProcessTreeSnapshot {
+        let (gpu_percent, gpu_name, gpu_vram_used_mb, gpu_vram_total_mb, gpu_scope) =
+            resolve_gpu_fields(include_gpu, crate::hardware_monitor::gpu_snapshot);
         ProcessTreeSnapshot {
             timestamp_ms: now_ms(),
             root_pid: std::process::id(),
@@ -451,13 +437,39 @@ mod imp {
             total_write_bps: 0.0,
             total_handles: 0,
             total_threads: 0,
-            gpu_percent: None,
-            gpu_name: None,
-            gpu_vram_used_mb: None,
-            gpu_vram_total_mb: None,
-            gpu_scope: "unavailable".to_string(),
+            gpu_percent,
+            gpu_name,
+            gpu_vram_used_mb,
+            gpu_vram_total_mb,
+            gpu_scope,
             processes: Vec::new(),
         }
+    }
+}
+
+fn resolve_gpu_fields<F>(
+    include_gpu: bool,
+    fetch_gpu: F,
+) -> (Option<u32>, Option<String>, Option<u64>, Option<u64>, String)
+where
+    F: FnOnce() -> crate::hardware_monitor::GpuSnapshot,
+{
+    if include_gpu {
+        let gpu = fetch_gpu();
+        let scope = if gpu.gpu_percent.is_some() {
+            "system-nvml"
+        } else {
+            "unavailable"
+        };
+        (
+            gpu.gpu_percent,
+            gpu.gpu_name,
+            gpu.vram_used_mb,
+            gpu.vram_total_mb,
+            scope.to_string(),
+        )
+    } else {
+        (None, None, None, None, "unavailable".to_string())
     }
 }
 
@@ -616,5 +628,52 @@ mod tests {
             "webview2"
         );
         assert_eq!(classify_process_role(300, 100, "conhost.exe"), "child");
+    }
+
+    #[test]
+    fn sample_tree_uses_gpu_snapshot_and_preserves_gpu_scope_semantics() {
+        let snap_with_gpu = imp::sample_tree(true);
+        let expected_gpu = crate::hardware_monitor::gpu_snapshot();
+        assert_eq!(snap_with_gpu.gpu_name, expected_gpu.gpu_name);
+        assert_eq!(snap_with_gpu.gpu_vram_total_mb, expected_gpu.vram_total_mb);
+        if snap_with_gpu.gpu_percent.is_some() {
+            assert_eq!(snap_with_gpu.gpu_scope, "system-nvml");
+        } else {
+            assert_eq!(snap_with_gpu.gpu_scope, "unavailable");
+        }
+
+        let snap_eco = imp::sample_tree(false);
+        assert_eq!(snap_eco.gpu_percent, None);
+        assert_eq!(snap_eco.gpu_name, None);
+        assert_eq!(snap_eco.gpu_vram_used_mb, None);
+        assert_eq!(snap_eco.gpu_vram_total_mb, None);
+        assert_eq!(snap_eco.gpu_scope, "unavailable");
+
+        // Verify resolve_gpu_fields maps populated NVML snapshots to "system-nvml"
+        let (pct, name, used, total, scope) = resolve_gpu_fields(true, || {
+            crate::hardware_monitor::GpuSnapshot {
+                gpu_name: Some("NVIDIA GeForce RTX 4090".to_string()),
+                gpu_percent: Some(37),
+                gpu_temp_c: Some(58),
+                gpu_power_w: Some(142.5),
+                vram_used_mb: Some(2048),
+                vram_total_mb: Some(24576),
+            }
+        });
+        assert_eq!(pct, Some(37));
+        assert_eq!(name.as_deref(), Some("NVIDIA GeForce RTX 4090"));
+        assert_eq!(used, Some(2048));
+        assert_eq!(total, Some(24576));
+        assert_eq!(scope, "system-nvml");
+
+        // Verify include_gpu == false skips fetching GPU snapshot altogether
+        let mut called = false;
+        let (pct_eco, _, _, _, scope_eco) = resolve_gpu_fields(false, || {
+            called = true;
+            crate::hardware_monitor::GpuSnapshot::default()
+        });
+        assert!(!called);
+        assert_eq!(pct_eco, None);
+        assert_eq!(scope_eco, "unavailable");
     }
 }

@@ -3490,8 +3490,7 @@ const PROTECTED_PROCESS_NAMES: &[&str] = &[
     "nectar.exe",
 ];
 
-#[tauri::command]
-pub fn get_running_processes() -> Result<Vec<ProcessInfo>, String> {
+fn get_running_processes_blocking() -> Result<Vec<ProcessInfo>, String> {
     unsafe {
         use windows::Win32::Foundation::CloseHandle;
         use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -3541,6 +3540,13 @@ pub fn get_running_processes() -> Result<Vec<ProcessInfo>, String> {
         results.sort_by(|a, b| b.memory_kb.cmp(&a.memory_kb));
         Ok(results)
     }
+}
+
+#[tauri::command]
+pub async fn get_running_processes() -> Result<Vec<ProcessInfo>, String> {
+    tauri::async_runtime::spawn_blocking(get_running_processes_blocking)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

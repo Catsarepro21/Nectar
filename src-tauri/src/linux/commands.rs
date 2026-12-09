@@ -1262,8 +1262,10 @@ pub async fn get_ping_ms(app: AppHandle) -> Option<u32> {
 }
 
 #[tauri::command]
-pub fn get_running_processes() -> Result<Vec<crate::system::ProcessInfo>, String> {
-    Ok(crate::system::processes())
+pub async fn get_running_processes() -> Result<Vec<crate::system::ProcessInfo>, String> {
+    tauri::async_runtime::spawn_blocking(crate::system::processes)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
