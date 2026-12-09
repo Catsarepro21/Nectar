@@ -175,7 +175,7 @@ img {
 
 .marquee-content.should-animate {
     /* Use a nice easing for the hold at ends */
-    animation: marquee-scroll 8s cubic-bezier(0.4, 0, 0.6, 1) infinite alternate;
+    animation: marquee-scroll 8s cubic-bezier(0.4, 0, 0.6, 1) 2 alternate;
 }
 
 @keyframes marquee-scroll {
@@ -1376,7 +1376,7 @@ img {
 }
 
 .premium-title.marquee {
-    animation: premium-marquee-scroll var(--scroll-duration, 8s) cubic-bezier(0.25, 0.1, 0.25, 1) infinite;
+    animation: premium-marquee-scroll var(--scroll-duration, 8s) cubic-bezier(0.25, 0.1, 0.25, 1) 2;
 }
 
 @keyframes premium-marquee-scroll {
@@ -1557,8 +1557,7 @@ img {
     width: 360px;
     height: 220px;
     object-fit: cover;
-    filter: blur(52px) saturate(2.6) contrast(1.05) brightness(0.9);
-    transform: scale(1.8);
+    /* Album artwork is preblurred in a bounded canvas cache. */
     opacity: 0.72;
 }
 
@@ -1984,7 +1983,7 @@ img {
 }
 
 .cmp-marquee {
-    animation: cmp-marquee-scroll var(--scroll-duration, 8s) cubic-bezier(0.25, 0.1, 0.25, 1) infinite;
+    animation: cmp-marquee-scroll var(--scroll-duration, 8s) cubic-bezier(0.25, 0.1, 0.25, 1) 2;
 }
 
 @keyframes cmp-marquee-scroll {
