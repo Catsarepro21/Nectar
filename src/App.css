@@ -1374,10 +1374,10 @@ img {
 }
 
 .premium-title.marquee {
-    animation: marquee-scroll var(--scroll-duration, 8s) cubic-bezier(0.25, 0.1, 0.25, 1) infinite;
+    animation: premium-marquee-scroll var(--scroll-duration, 8s) cubic-bezier(0.25, 0.1, 0.25, 1) infinite;
 }
 
-@keyframes marquee-scroll {
+@keyframes premium-marquee-scroll {
     0%, 12% { transform: translateX(0); }
     42%, 55% { transform: translateX(var(--scroll-distance, -100%)); }
     80%, 100% { transform: translateX(0); }
@@ -1455,7 +1455,7 @@ img {
     border-radius: 2.5px;
     display: flex;
     align-items: center;
-    overflow: hidden;
+    overflow: visible;
     transition: background 0.2s ease, height 0.2s ease;
 }
 
@@ -1487,21 +1487,41 @@ img {
     margin: 0;
 }
 
-/* Remove Grabber/Thumb */
+/* Reveal circular thumb on interaction */
 .premium-slider::-webkit-slider-thumb {
     -webkit-appearance: none;
     appearance: none;
-    width: 0;
-    height: 0;
-    background: transparent;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--nectar-text, #ffffff);
     border: none;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.slider-track-premium:hover .premium-slider::-webkit-slider-thumb,
+.premium-slider:is(:hover, :focus-visible, :active)::-webkit-slider-thumb {
+    opacity: 1;
 }
 
 .premium-slider::-moz-range-thumb {
-    width: 0;
-    height: 0;
-    background: transparent;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--nectar-text, #ffffff);
     border: none;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.slider-track-premium:hover .premium-slider::-moz-range-thumb,
+.premium-slider:is(:hover, :focus-visible, :active)::-moz-range-thumb {
+    opacity: 1;
 }
 
 .glow-cursor {
@@ -2126,7 +2146,7 @@ img {
     height: 4px;
     background: rgba(255, 255, 255, 0.15);
     border-radius: 2px;
-    overflow: hidden;
+    overflow: visible;
 }
 
 .cmp-volume-track:hover {
@@ -2161,8 +2181,37 @@ img {
 .cmp-volume-slider::-webkit-slider-thumb {
     -webkit-appearance: none;
     appearance: none;
-    width: 0;
-    height: 0;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--nectar-text, #ffffff);
+    border: none;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.cmp-volume-track:hover .cmp-volume-slider::-webkit-slider-thumb,
+.cmp-volume-slider:is(:hover, :focus-visible, :active)::-webkit-slider-thumb {
+    opacity: 1;
+}
+
+.cmp-volume-slider::-moz-range-thumb {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--nectar-text, #ffffff);
+    border: none;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.cmp-volume-track:hover .cmp-volume-slider::-moz-range-thumb,
+.cmp-volume-slider:is(:hover, :focus-visible, :active)::-moz-range-thumb {
+    opacity: 1;
 }
 
 .cmp-output-list {

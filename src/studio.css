@@ -336,10 +336,11 @@
 :root .nectar-tab-bar .nectar-tab:active { background:var(--studio-hover); }
 
 /* Music uses an artwork-first layout and an optically centered transport row.
- * Fit the existing 132px compact / 120px classic shell content allocation.
+ * Fit the 142px compact / 120px classic shell content allocation.
  */
 :root .nectar-tabbed .expanded-music-container { min-height:0; min-width:0; padding:2px 8px 4px; }
 :root .nectar .cmp { padding:2px 4px; min-width:0; }
+:root .nectar-tabbed .cmp { max-width:340px; width:100%; margin-inline:auto; }
 :root .nectar .cmp-row-info { gap:11px; padding-bottom:4px; }
 :root .nectar :is(.cmp-art,.premium-album-art) {
   display:grid; place-items:center; padding:0; border:1px solid var(--studio-line);
