@@ -2254,8 +2254,16 @@ fn notch_anchor(app: &AppHandle) -> Option<(i32, i32)> {
 
 #[tauri::command]
 pub fn hide_overlay(app: AppHandle) {
-    if let Some(win) = app.get_webview_window("overlay") { let _ = win.hide(); }
+    if let Some(win) = app.get_webview_window("overlay") {
+        let _ = win.hide();
+        crate::webview_lifecycle::set_memory_level(&win, true);
+    }
     crate::memory_saver::trim_soon();
+}
+
+#[tauri::command]
+pub fn is_splash_finished() -> bool {
+    crate::state::SPLASH_FINISHED.load(Ordering::Relaxed)
 }
 
 #[tauri::command]
@@ -2804,7 +2812,7 @@ pub async fn restart_nectar(handle: AppHandle) {
     #[cfg(debug_assertions)]
     {
         // Dev just reloads the pages. Leave SHUTTING_DOWN alone here or the hooks stay off.
-        crate::state::SPLASH_FINISHED.store(false, Ordering::Relaxed);
+        crate::state::SPLASH_FINISHED.store(true, Ordering::Relaxed);
         for (label, w) in handle.webview_windows() {
             let extra = label != "main" && label != "dock";
             if crate::state::is_dock_label(&label) || crate::state::is_notch_label(&label) {
@@ -3363,7 +3371,7 @@ pub fn set_brightness(app: AppHandle, brightness: u32) {
     if let Ok(dir) = app.path().app_config_dir() {
         let _ = std::fs::write(dir.join("last_brightness.txt"), val.to_string());
     }
-    let _ = app.emit("brightness-change", BrightnessChangeEvent { brightness: val });
+    crate::webview_lifecycle::publish(&app, "brightness-change", BrightnessChangeEvent { brightness: val }, crate::utils::get_setting_str(&app, "nectar-brightness-overlay-enabled").as_deref() != Some("false"));
     if let Some(tx) = crate::state::BRIGHTNESS_SENDER.get() {
         let _ = tx.send(val);
     }
