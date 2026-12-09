@@ -1516,3 +1516,12 @@ pub async fn install_update() -> Result<(), String> {
 pub fn get_update_state() -> UpdateCheckResult {
     UpdateCheckResult::default()
 }
+
+#[tauri::command]
+pub fn is_splash_finished() -> bool { SPLASH_FINISHED.load(Ordering::Relaxed) }
+
+#[tauri::command]
+pub fn overlay_ready() {}
+
+#[tauri::command]
+pub fn overlay_loading() {}
