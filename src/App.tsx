@@ -221,7 +221,7 @@ function BatteryIcon({ charging, level, threshold = 20 }: { charging: boolean; l
           x="3.8" y="2.5"
           width={Math.max(0.5, (percentage / 100) * 10.4)}
           height="5" rx="1"
-          fill={charging ? "#32D74B" : (percentage <= threshold ? "#FF453A" : "white")}
+          fill={charging ? "#32D74B" : (percentage <= threshold ? "#FF453A" : "currentColor")}
         />
       </svg>
       {/* Charging Bolt - Centered on the battery body */}

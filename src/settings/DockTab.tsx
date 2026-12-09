@@ -27,15 +27,15 @@ const startIconTileStyle = (active: boolean): CSSProperties => ({
   width: "48px",
   height: "48px",
   borderRadius: "12px",
-  border: active ? "2px solid var(--nectar-accent, #007aff)" : "2px solid rgba(255,255,255,0.1)",
-  background: active ? "color-mix(in srgb, var(--nectar-accent, #007aff) 16%, transparent)" : "rgba(255,255,255,0.05)",
+  border: active ? "2px solid var(--nectar-accent, #007aff)" : "2px solid var(--nectar-border-subtle, rgba(255, 255, 255, 0.1))",
+  background: active ? "color-mix(in srgb, var(--nectar-accent, #007aff) 16%, transparent)" : "var(--nectar-subtle-bg, rgba(255, 255, 255, 0.05))",
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
   cursor: "pointer",
   transition: "all 0.15s ease",
   padding: "6px",
-  color: "rgba(255,255,255,0.5)",
+  color: "var(--nectar-text-muted, rgba(255, 255, 255, 0.5))",
 });
 
 interface DriveInfo {

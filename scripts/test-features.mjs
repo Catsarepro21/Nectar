@@ -663,3 +663,112 @@ test("Orbit is bundled and uses opt-in alternate hotkey with bounded on-demand l
   assert.match(hotkeys, /MOD_CONTROL \| MOD_ALT \| MOD_NOREPEAT, VK_SPACE/);
   assert.match(read("src/orbit-main.tsx"), /PAGE_SIZE = 8/);
 });
+
+test("Semantic theme tokens, contrastText, and dynamic Acrylic sync cover light and dark modes", () => {
+  const contrastText = loadTsFunction(
+    "src/theme.ts",
+    "export function contrastText",
+    "export function resolveAcrylicColor",
+    "contrastText"
+  );
+  const resolveAcrylicColor = loadTsFunction(
+    "src/theme.ts",
+    "export function resolveAcrylicColor",
+    "export function getSemanticTokens",
+    "resolveAcrylicColor"
+  );
+  const getSemanticTokens = loadTsFunction(
+    "src/theme.ts",
+    "export function getSemanticTokens",
+    "function applySemanticTokens",
+    "getSemanticTokens"
+  );
+
+  // Contrast-safe foreground selection for dark and bright accents
+  assert.equal(contrastText("#007aff"), "#ffffff");
+  assert.equal(contrastText("#2563eb"), "#ffffff");
+  assert.equal(contrastText("#1c1c1e"), "#ffffff");
+  assert.equal(contrastText("#b8d5f2"), "#000000");
+  assert.equal(contrastText("#4ade80"), "#000000");
+  assert.equal(contrastText("#ffffff"), "#000000");
+
+  // Dynamic Acrylic tint tuples for light vs dark
+  assert.deepEqual(resolveAcrylicColor(true), [245, 245, 248, 28]);
+  assert.deepEqual(resolveAcrylicColor(false), [10, 10, 15, 20]);
+
+  // Semantic tokens emitted for both light and dark modes with distinct palettes
+  const light = getSemanticTokens(true);
+  const dark = getSemanticTokens(false);
+  const requiredTokens = [
+    "--nectar-popover-bg",
+    "--nectar-popover-border",
+    "--nectar-popover-shadow",
+    "--nectar-toast-bg",
+    "--nectar-toast-border",
+    "--nectar-toast-text",
+    "--nectar-toast-shadow",
+    "--nectar-subtle-bg",
+    "--nectar-subtle-bg-hover",
+    "--nectar-subtle-bg-active",
+    "--nectar-border-subtle",
+    "--nectar-border-strong",
+    "--nectar-status-active-bg",
+    "--nectar-status-active-fg",
+    "--nectar-status-idle-bg",
+    "--nectar-status-idle-fg",
+    "--nectar-status-stopped-bg",
+    "--nectar-status-stopped-fg",
+    "--nectar-status-warn-bg",
+    "--nectar-status-warn-fg",
+    "--nectar-status-danger-bg",
+    "--nectar-status-danger-border",
+    "--nectar-status-danger-fg",
+    "--nectar-otp-bg",
+    "--nectar-otp-border",
+    "--nectar-otp-fg",
+    "--nectar-chart-secondary",
+  ];
+  for (const token of requiredTokens) {
+    assert.ok(light[token], `Missing light semantic token ${token}`);
+    assert.ok(dark[token], `Missing dark semantic token ${token}`);
+    assert.notEqual(light[token], dark[token], `Token ${token} should adapt between light and dark modes`);
+  }
+
+  // Wiring invariants across Settings, Calendar, Dynamic Island, Dock, and Orbit
+  const settingsTsx = read("src/Settings.tsx");
+  const calendarTsx = read("src/Calendar.tsx");
+  assert.match(settingsTsx, /initTheme\(\{\s*acrylic:\s*true\s*\}\)/);
+  assert.match(calendarTsx, /initTheme\(\{\s*acrylic:\s*true\s*\}\)/);
+  assert.doesNotMatch(settingsTsx, /\[10,\s*10,\s*15,\s*20\]/);
+  assert.doesNotMatch(calendarTsx, /\[10,\s*10,\s*15,\s*20\]/);
+
+  const appTsx = read("src/App.tsx");
+  assert.match(appTsx, /percentage <= threshold \? "#FF453A" : "currentColor"/);
+
+  const appCss = read("src/App.css");
+  assert.match(appCss, /\.nc-perm-btn[\s\S]*?color:\s*var\(--nectar-on-accent/);
+  assert.match(appCss, /\.nc-otp-btn[\s\S]*?color:\s*var\(--nectar-otp-fg/);
+
+  const dockCss = read("src/Dock.css");
+  assert.match(dockCss, /\.preview-tooltip[\s\S]*?background:\s*var\(--nectar-popover-bg/);
+  assert.match(dockCss, /\.dock-toast[\s\S]*?background:\s*var\(--nectar-toast-bg/);
+  assert.match(dockCss, /\.dock-notif-pill[\s\S]*?color:\s*var\(--nectar-on-accent/);
+
+  const settingsCss = read("src/Settings.css");
+  assert.match(settingsCss, /\.settings-body[\s\S]*?background:\s*transparent/);
+  assert.match(settingsCss, /\.perf-status-badge--active[\s\S]*?color:\s*var\(--nectar-status-active-fg/);
+  assert.match(settingsCss, /\.perf-status-badge--permission-required[\s\S]*?color:\s*var\(--nectar-status-warn-fg/);
+
+  const perfChart = read("src/components/PerformanceChart.tsx");
+  assert.match(perfChart, /stroke="var\(--nectar-chart-secondary/);
+
+  const dockTab = read("src/settings/DockTab.tsx");
+  assert.match(dockTab, /var\(--nectar-border-subtle/);
+  assert.match(dockTab, /var\(--nectar-subtle-bg/);
+  assert.match(dockTab, /var\(--nectar-text-muted/);
+
+  const orbitCss = read("src/orbit.css");
+  assert.match(orbitCss, /\.orbit-error\{[^}]*background:var\(--nectar-status-danger-bg/);
+  assert.match(orbitCss, /\.light-mode \.orbit-rim\{[^}]*radial-gradient\(circle,transparent 0 48%/);
+});
+
