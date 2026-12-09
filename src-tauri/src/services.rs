@@ -30,6 +30,11 @@ unsafe fn is_windows_shell_launcher_window(hwnd: HWND) -> bool {
 }
 
 static KEYBOARD_HOOK_APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
+static KEYBOARD_HOOK_INSTALLED: AtomicBool = AtomicBool::new(false);
+
+pub fn is_keyboard_hook_installed() -> bool {
+    KEYBOARD_HOOK_INSTALLED.load(Ordering::SeqCst)
+}
 
 /// Whether a HUD overlay is enabled. When it's off, its keys and the native flyout stay with Windows.
 fn overlay_enabled(app: &AppHandle, key: &str) -> bool {
@@ -57,8 +62,12 @@ pub fn setup_keyboard_hook(app: AppHandle) -> Option<windows::Win32::UI::Windows
     let _ = KEYBOARD_HOOK_APP_HANDLE.set(app);
     unsafe {
         match windows::Win32::UI::WindowsAndMessaging::SetWindowsHookExA(windows::Win32::UI::WindowsAndMessaging::WH_KEYBOARD_LL, Some(keyboard_hook_proc), None, 0) {
-            Ok(h) => Some(h),
+            Ok(h) => {
+                KEYBOARD_HOOK_INSTALLED.store(true, Ordering::SeqCst);
+                Some(h)
+            }
             Err(e) => {
+                KEYBOARD_HOOK_INSTALLED.store(false, Ordering::SeqCst);
                 crate::diagnostics::log(&format!("keyboard hook install failed: {e}"));
                 None
             }
@@ -134,6 +143,7 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: windows::Win32::
 
         // Only physical keys count, our own injected taps must not loop back in.
         if (kb.flags.0 & LLKHF_INJECTED.0) == 0 {
+            let win_search_claimed = crate::win_search::handle_keyboard_event(kb.vkCode, is_down, is_up);
             if vk_code == VK_LWIN || vk_code == VK_RWIN {
                 if is_down {
                     // Auto-repeat re-sends keydown while held, only the first press starts a combo.
@@ -145,8 +155,10 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: windows::Win32::
                     WIN_B_HELD.store(false, Ordering::Relaxed);
                 } else if is_up {
                     let was_down = WIN_KEY_DOWN.swap(false, Ordering::Relaxed);
-                    // A lone tap opens Start, unless Start is already up (then it closes it).
-                    if was_down && !WIN_COMBO_USED.load(Ordering::Relaxed)
+                    // A lone tap opens Start, unless Start is already up (then it closes it)
+                    // or win_search claimed the solo tap.
+                    if was_down && !win_search_claimed
+                        && !WIN_COMBO_USED.load(Ordering::Relaxed)
                         && !CURRENT_FOREGROUND_SHELL_ON_DOCK.load(Ordering::Relaxed)
                     {
                         START_TAP_MS.store(now_ms(), Ordering::Relaxed);
@@ -254,10 +266,9 @@ fn is_top_level_window_event(hwnd: HWND, id_object: i32, id_child: i32) -> bool 
 pub fn setup_taskbar_hook() {
     unsafe {
         use windows::Win32::UI::Accessibility::SetWinEventHook;
-        use windows::Win32::UI::WindowsAndMessaging::{EVENT_OBJECT_SHOW, EVENT_OBJECT_LOCATIONCHANGE};
+        use windows::Win32::UI::WindowsAndMessaging::EVENT_OBJECT_LOCATIONCHANGE;
 
-        // Hook both "Show" and "Location Change" (happen when maximizing/switching apps)
-        let _show_hook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, Some(taskbar_event_proc), 0, 0, WINEVENT_HOOK_FLAGS);
+        // Show events are already covered by the main top-level window hook.
         let _loc_hook = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, None, Some(taskbar_event_proc), 0, 0, WINEVENT_HOOK_FLAGS);
     }
 }
@@ -630,6 +641,9 @@ unsafe extern "system" fn window_change_event_proc(
     _ms_event_time: u32,
 ) {
     if !is_top_level_window_event(hwnd, id_object, id_child) { return; }
+    if event == windows::Win32::UI::WindowsAndMessaging::EVENT_OBJECT_SHOW {
+        suppress_taskbar_if_hidden(hwnd);
+    }
 
     // A top-level window appeared/disappeared (or focus moved): capture UI
     // state may have changed. Cheap flag; the worker thread does the scan.
@@ -979,26 +993,30 @@ unsafe extern "system" fn thumbnail_capture_proc(
     }
 }
 
-unsafe extern "system" fn taskbar_event_proc(
-    _h_win_event_hook: windows::Win32::UI::Accessibility::HWINEVENTHOOK,
-    _event: u32,
-    hwnd: HWND,
-    id_object: i32,
-    id_child: i32,
-    _dw_event_thread: u32,
-    _dwms_event_time: u32,
-) {
-    if !is_top_level_window_event(hwnd, id_object, id_child) { return; }
-
+unsafe fn suppress_taskbar_if_hidden(hwnd: HWND) {
     if NATIVE_TASKBAR_HIDDEN.load(Ordering::Relaxed) {
         let mut class_name = [0u8; 256];
         let len = windows::Win32::UI::WindowsAndMessaging::GetClassNameA(hwnd, &mut class_name);
-        let class_str = std::str::from_utf8(&class_name[..len as usize]).unwrap_or("");
-        
+        let class_str = std::str::from_utf8(&class_name[..len.max(0) as usize]).unwrap_or("");
+
         if class_str == "Shell_TrayWnd" || class_str == "Shell_SecondaryTrayWnd" {
             // Taskbar is trying to show or move: slap it back down.
             set_taskbar_visibility(false, false);
         }
+    }
+}
+
+unsafe extern "system" fn taskbar_event_proc(
+    _h_win_event_hook: windows::Win32::UI::Accessibility::HWINEVENTHOOK,
+    _event: u32,
+    hwnd: HWND,
+    _id_object: i32,
+    _id_child: i32,
+    _dw_event_thread: u32,
+    _dwms_event_time: u32,
+) {
+    if is_top_level_window_event(hwnd, _id_object, _id_child) {
+        suppress_taskbar_if_hidden(hwnd);
     }
 }
 
