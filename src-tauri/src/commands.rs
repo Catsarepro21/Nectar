@@ -2933,6 +2933,14 @@ const MONITOR_TARGETING_KEYS: [&str; 5] = [
 
 #[tauri::command]
 pub fn save_setting(app: AppHandle, key: String, value: serde_json::Value) -> Result<(), String> {
+    if let Some(cache) = crate::state::SETTINGS_CACHE.get() {
+        if let Ok(guard) = cache.lock() {
+            if guard.get(&key) == Some(&value) {
+                return Ok(());
+            }
+        }
+    }
+
     let path = app.path().app_config_dir().map_err(|e| e.to_string())?.join("settings.json");
     if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
     let mut settings = HashMap::new();
@@ -2940,9 +2948,11 @@ pub fn save_setting(app: AppHandle, key: String, value: serde_json::Value) -> Re
     if settings.get(&key) == Some(&value) { return Ok(()); }
     settings.insert(key.clone(), value);
     let content = serde_json::to_string(&settings).map_err(|e| e.to_string())?;
+    crate::state::LAST_SELF_SETTINGS_WRITE_MS.store(crate::utils::get_now_ms(), Ordering::Relaxed);
     std::fs::write(path, content).map_err(|e| e.to_string())?;
 
     crate::utils::replace_settings_cache(settings.clone());
+    crate::state::LAST_SELF_SETTINGS_WRITE_MS.store(crate::utils::get_now_ms(), Ordering::Relaxed);
 
     let _ = app.emit("settings-changed", serde_json::json!({ "key": &key, "value": &settings[&key] }));
 
@@ -3041,8 +3051,10 @@ pub fn load_settings(app: AppHandle) -> Result<HashMap<String, serde_json::Value
 #[tauri::command]
 pub fn reset_settings(app: AppHandle) -> Result<(), String> {
     let path = app.path().app_config_dir().map_err(|e| e.to_string())?.join("settings.json");
+    crate::state::LAST_SELF_SETTINGS_WRITE_MS.store(crate::utils::get_now_ms(), Ordering::Relaxed);
     std::fs::write(&path, "{}").map_err(|e| e.to_string())?;
     crate::utils::replace_settings_cache(HashMap::new());
+    crate::state::LAST_SELF_SETTINGS_WRITE_MS.store(crate::utils::get_now_ms(), Ordering::Relaxed);
     Ok(())
 }
 
@@ -3298,14 +3310,46 @@ pub fn open_airplane_mode_settings() {
     }
 }
 
+static LAST_BRIGHTNESS_SAVE_REQUEST: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+static PENDING_BRIGHTNESS_SAVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn schedule_brightness_save(app: AppHandle) {
+    let now = crate::utils::get_now_ms();
+    LAST_BRIGHTNESS_SAVE_REQUEST.store(now, Ordering::Relaxed);
+    PENDING_BRIGHTNESS_SAVE.store(true, Ordering::Relaxed);
+
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
+        let last = LAST_BRIGHTNESS_SAVE_REQUEST.load(Ordering::Relaxed);
+        if (now == last || crate::utils::get_now_ms() - last >= 450)
+            && PENDING_BRIGHTNESS_SAVE.swap(false, Ordering::AcqRel)
+        {
+            let val = crate::state::CURRENT_BRIGHTNESS.load(Ordering::Relaxed);
+            if let Ok(dir) = app.path().app_config_dir() {
+                let path = dir.join("last_brightness.txt");
+                let _ = tauri::async_runtime::spawn_blocking(move || {
+                    let _ = std::fs::write(&path, val.to_string());
+                }).await;
+            }
+        }
+    });
+}
+
+pub fn flush_pending_brightness_save(app: &AppHandle) {
+    if PENDING_BRIGHTNESS_SAVE.swap(false, Ordering::AcqRel) {
+        let val = crate::state::CURRENT_BRIGHTNESS.load(Ordering::Relaxed);
+        if let Ok(dir) = app.path().app_config_dir() {
+            let _ = std::fs::write(dir.join("last_brightness.txt"), val.to_string());
+        }
+    }
+}
+
 #[tauri::command]
 pub fn set_brightness(app: AppHandle, brightness: u32) {
     let val = brightness.min(100);
     crate::state::CURRENT_BRIGHTNESS.store(val, Ordering::Relaxed);
     crate::state::LAST_BRIGHTNESS_CHANGE.store(crate::utils::get_now_ms(), Ordering::Relaxed);
-    if let Ok(dir) = app.path().app_config_dir() {
-        let _ = std::fs::write(dir.join("last_brightness.txt"), val.to_string());
-    }
+    schedule_brightness_save(app.clone());
     let _ = app.emit("brightness-change", BrightnessChangeEvent { brightness: val });
     if let Some(tx) = crate::state::BRIGHTNESS_SENDER.get() {
         let _ = tx.send(val);
@@ -3821,9 +3865,11 @@ pub fn import_settings(app: AppHandle, settings: String) -> Result<(), String> {
     }
 
     let content = serde_json::to_string_pretty(&imported).map_err(|e| e.to_string())?;
+    crate::state::LAST_SELF_SETTINGS_WRITE_MS.store(crate::utils::get_now_ms(), Ordering::Relaxed);
     std::fs::write(&path, content).map_err(|e| e.to_string())?;
 
     crate::utils::replace_settings_cache(imported.clone());
+    crate::state::LAST_SELF_SETTINGS_WRITE_MS.store(crate::utils::get_now_ms(), Ordering::Relaxed);
 
     // Broadcast changes for every imported key so all windows re-sync
     for (key, value) in &imported {
@@ -3845,6 +3891,55 @@ pub fn import_settings(app: AppHandle, settings: String) -> Result<(), String> {
     Ok(())
 }
 
+const SELF_WRITE_SUPPRESSION_MS: i64 = 500;
+
+/// Parses a Win32 `FILE_NOTIFY_INFORMATION` linked list from `ReadDirectoryChangesW`
+/// and returns true if any entry refers to `settings.json` (case-insensitive).
+fn notify_buffer_mentions_settings(buffer: &[u8], bytes_returned: usize) -> bool {
+    let limit = bytes_returned.min(buffer.len());
+    let mut offset = 0usize;
+
+    while offset + 12 <= limit {
+        let next_offset = u32::from_le_bytes([
+            buffer[offset],
+            buffer[offset + 1],
+            buffer[offset + 2],
+            buffer[offset + 3],
+        ]) as usize;
+        let name_len = u32::from_le_bytes([
+            buffer[offset + 8],
+            buffer[offset + 9],
+            buffer[offset + 10],
+            buffer[offset + 11],
+        ]) as usize;
+
+        let name_start = offset + 12;
+        let name_end = name_start.saturating_add(name_len).min(limit);
+        let u16_units: Vec<u16> = buffer[name_start..name_end]
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        let file_name = String::from_utf16_lossy(&u16_units);
+        let base_name = file_name.rsplit(['\\', '/']).next().unwrap_or(&file_name);
+        if base_name.eq_ignore_ascii_case("settings.json") {
+            return true;
+        }
+
+        if next_offset == 0 {
+            break;
+        }
+        let Some(next) = offset.checked_add(next_offset) else {
+            break;
+        };
+        if next >= limit {
+            break;
+        }
+        offset = next;
+    }
+
+    false
+}
+
 pub fn setup_settings_watcher(app: AppHandle) {
     use tauri::Manager;
 
@@ -3857,11 +3952,11 @@ pub fn setup_settings_watcher(app: AppHandle) {
     std::thread::spawn(move || {
         use windows::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
         use windows::Win32::Storage::FileSystem::{
-            CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_LIST_DIRECTORY,
+            CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY,
             FILE_NOTIFY_CHANGE_LAST_WRITE,
             OPEN_EXISTING, ReadDirectoryChangesW,
         };
-        use windows::Win32::System::IO::OVERLAPPED;
+        use windows::Win32::System::IO::{GetOverlappedResult, OVERLAPPED};
         use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject, INFINITE};
 
         unsafe {
@@ -3878,7 +3973,7 @@ pub fn setup_settings_watcher(app: AppHandle) {
                     | windows::Win32::Storage::FileSystem::FILE_SHARE_DELETE,
                 None,
                 OPEN_EXISTING,
-                FILE_FLAG_BACKUP_SEMANTICS,
+                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED,
                 None,
             ) {
                 Ok(h) if h != INVALID_HANDLE_VALUE => h,
@@ -3893,19 +3988,21 @@ pub fn setup_settings_watcher(app: AppHandle) {
                 }
             };
 
-            let mut notify_buffer = [0u8; 4096];
-            let mut bytes_returned = 0u32;
-            let mut overlapped = OVERLAPPED::default();
-            overlapped.hEvent = h_event;
+            let mut notify_buffer = [0u32; 1024];
 
             loop {
+                let mut overlapped = OVERLAPPED {
+                    hEvent: h_event,
+                    ..Default::default()
+                };
+
                 let success = ReadDirectoryChangesW(
                     dir_handle,
                     notify_buffer.as_mut_ptr() as *mut _,
-                    notify_buffer.len() as u32,
+                    std::mem::size_of_val(&notify_buffer) as u32,
                     false,
                     FILE_NOTIFY_CHANGE_LAST_WRITE,
-                    Some(&mut bytes_returned),
+                    None,
                     Some(&mut overlapped),
                     None,
                 );
@@ -3915,6 +4012,30 @@ pub fn setup_settings_watcher(app: AppHandle) {
                 }
 
                 WaitForSingleObject(h_event, INFINITE);
+
+                let mut bytes_returned = 0u32;
+                if GetOverlappedResult(dir_handle, &overlapped, &mut bytes_returned, false).is_err() {
+                    break;
+                }
+                if bytes_returned == 0 {
+                    continue;
+                }
+
+                let raw_bytes = std::slice::from_raw_parts(
+                    notify_buffer.as_ptr() as *const u8,
+                    std::mem::size_of_val(&notify_buffer),
+                );
+                if !notify_buffer_mentions_settings(raw_bytes, bytes_returned as usize) {
+                    continue;
+                }
+
+                let last_self_write = crate::state::LAST_SELF_SETTINGS_WRITE_MS.load(Ordering::Relaxed);
+                if last_self_write > 0
+                    && crate::state::SETTINGS_CACHE.get().is_some()
+                    && crate::utils::get_now_ms().saturating_sub(last_self_write) < SELF_WRITE_SUPPRESSION_MS
+                {
+                    continue;
+                }
 
                 std::thread::sleep(std::time::Duration::from_millis(200));
 
@@ -3963,6 +4084,75 @@ pub fn setup_settings_watcher(app: AppHandle) {
             let _ = CloseHandle(dir_handle);
         }
     });
+}
+
+#[cfg(test)]
+mod settings_watcher_tests {
+    use super::notify_buffer_mentions_settings;
+
+    fn build_notify_buffer(names: &[&str]) -> Vec<u8> {
+        let mut buf = Vec::new();
+        for (idx, name) in names.iter().enumerate() {
+            let start = buf.len();
+            let utf16: Vec<u16> = name.encode_utf16().collect();
+            let name_bytes_len = (utf16.len() * 2) as u32;
+            let raw_entry_len = 12 + name_bytes_len as usize;
+            let padded_len = (raw_entry_len + 3) & !3;
+            let next_offset = if idx + 1 < names.len() { padded_len as u32 } else { 0u32 };
+
+            buf.extend_from_slice(&next_offset.to_le_bytes());
+            buf.extend_from_slice(&3u32.to_le_bytes()); // FILE_ACTION_MODIFIED
+            buf.extend_from_slice(&name_bytes_len.to_le_bytes());
+            for unit in utf16 {
+                buf.extend_from_slice(&unit.to_le_bytes());
+            }
+            buf.resize(start + padded_len, 0);
+        }
+        buf
+    }
+
+    #[test]
+    fn matches_settings_json_any_case() {
+        for name in ["settings.json", "SETTINGS.JSON", "Settings.Json"] {
+            let buf = build_notify_buffer(&[name]);
+            assert!(
+                notify_buffer_mentions_settings(&buf, buf.len()),
+                "expected match for {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn ignores_non_settings_files() {
+        for name in ["last_brightness.txt", "icons_cache.json", "calendar_cache.json"] {
+            let buf = build_notify_buffer(&[name]);
+            assert!(
+                !notify_buffer_mentions_settings(&buf, buf.len()),
+                "expected ignore for {name}"
+            );
+        }
+
+        let multi_ignored = build_notify_buffer(&[
+            "last_brightness.txt",
+            "icons_cache.json",
+            "calendar_cache.json",
+        ]);
+        assert!(!notify_buffer_mentions_settings(&multi_ignored, multi_ignored.len()));
+    }
+
+    #[test]
+    fn walks_linked_list_to_find_settings_json() {
+        let buf = build_notify_buffer(&["last_brightness.txt", "Settings.JSON", "icons_cache.json"]);
+        assert!(notify_buffer_mentions_settings(&buf, buf.len()));
+    }
+
+    #[test]
+    fn handles_empty_and_truncated_buffers_safely() {
+        assert!(!notify_buffer_mentions_settings(&[], 0));
+        assert!(!notify_buffer_mentions_settings(&[0u8; 8], 8));
+        let buf = build_notify_buffer(&["settings.json"]);
+        assert!(!notify_buffer_mentions_settings(&buf, 0));
+    }
 }
 
 #[cfg(test)]

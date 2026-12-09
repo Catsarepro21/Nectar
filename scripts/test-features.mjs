@@ -663,3 +663,44 @@ test("Orbit is bundled and uses opt-in alternate hotkey with bounded on-demand l
   assert.match(hotkeys, /MOD_CONTROL \| MOD_ALT \| MOD_NOREPEAT, VK_SPACE/);
   assert.match(read("src/orbit-main.tsx"), /PAGE_SIZE = 8/);
 });
+
+test("Settings watcher uses overlapped I/O, filename filtering, self-write suppression, and write guards", () => {
+  const commands = read("src-tauri/src/commands.rs");
+  const state = read("src-tauri/src/state.rs");
+  const mainWin = read("src-tauri/src/main_windows.rs");
+  const calSync = read("src-tauri/src/calendar_sync.rs");
+
+  assert.match(state, /pub static LAST_SELF_SETTINGS_WRITE_MS: AtomicI64/);
+  assert.match(commands, /FILE_FLAG_BACKUP_SEMANTICS \| FILE_FLAG_OVERLAPPED/);
+  assert.match(commands, /GetOverlappedResult\(dir_handle, &overlapped, &mut bytes_returned, false\)/);
+  assert.match(commands, /fn notify_buffer_mentions_settings\(buffer: &\[u8\], bytes_returned: usize\) -> bool/);
+  assert.match(commands, /LAST_SELF_SETTINGS_WRITE_MS/);
+  assert.match(commands, /static LAST_BRIGHTNESS_SAVE_REQUEST/);
+  assert.match(commands, /pub fn schedule_brightness_save\(app: AppHandle\)/);
+  assert.match(commands, /pub fn flush_pending_brightness_save\(app: &AppHandle\)/);
+  assert.match(mainWin, /flush_pending_brightness_save\(app_handle\)/);
+
+  assert.match(calSync, /static LAST_SYNCED_MS: AtomicI64/);
+  assert.match(calSync, /fn check_background_sync_due\(/);
+  const loopBody = calSync.slice(calSync.indexOf("loop {"));
+  assert.doesNotMatch(loopBody, /read_store\(/, "Idle calendar sync loop must not call read_store");
+
+  const weather = read("src/hooks/useWeather.ts");
+  assert.match(weather, /prevTempUnitRef/);
+  assert.match(weather, /lastPersistedTemp/);
+  assert.match(weather, /lastPersistedCondition/);
+
+  const dockFolders = read("src/dockFolders.ts");
+  assert.doesNotMatch(dockFolders, /emit\("settings-changed"/, "saveDockFolders must not emit duplicate settings-changed");
+
+  const dock = read("src/Dock.tsx");
+  assert.match(dock, /scheduleFolderRenameSave/);
+  assert.match(dock, /flushPendingFolderRename/);
+  assert.match(dock, /onBlur=\{\(\) => \{\s*flushPendingFolderRename\(\);/s);
+  assert.match(dock, /e\.key === "Enter"/);
+
+  const shelf = read("src/components/NotchShelf.tsx");
+  assert.match(shelf, /lastSavedJsonRef/);
+  assert.match(shelf, /if \(serialized === lastSavedJsonRef\.current\) return;/);
+});
+
