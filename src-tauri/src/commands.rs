@@ -66,23 +66,29 @@ pub async fn set_dock_dragging(dragging: bool) {
     crate::state::DOCK_IS_DRAGGING.store(dragging, Ordering::Relaxed);
 }
 
+fn panel_rect_changed(previous: Option<IntRect>, next: IntRect) -> bool {
+    previous.is_none_or(|p| p.x != next.x || p.y != next.y || p.width != next.width || p.height != next.height)
+}
+
 #[tauri::command]
 pub async fn update_dock_rect(window: Window, rect: IntRect, expanded: Option<bool>) {
+    let mut changed = false;
     if expanded == Some(true) {
         if let Ok(mut m) = crate::state::dock_overlap_rects().lock() {
-            m.insert(window.label().to_string(), rect);
+            changed |= panel_rect_changed(m.insert(window.label().to_string(), rect), rect);
         }
     }
     if let Ok(mut m) = crate::state::dock_rects().lock() {
-        m.insert(window.label().to_string(), rect);
+        changed |= panel_rect_changed(m.insert(window.label().to_string(), rect), rect);
     }
+    if changed { crate::services::wake_visibility_worker(false); }
 }
 
 #[tauri::command]
 pub async fn update_notch_rect(window: Window, rect: IntRect) {
-    if let Ok(mut m) = crate::state::notch_rects().lock() {
-        m.insert(window.label().to_string(), rect);
-    }
+    let changed = crate::state::notch_rects().lock().ok()
+        .is_some_and(|mut m| panel_rect_changed(m.insert(window.label().to_string(), rect), rect));
+    if changed { crate::services::wake_visibility_worker(false); }
 }
 
 #[tauri::command]
@@ -190,6 +196,7 @@ pub async fn init_dock_window(app: &AppHandle, dock_win: tauri::WebviewWindow, m
                         if let Ok(hwnd) = dock_clone.hwnd() { re_assert_topmost(hwnd); }
                         // Ensure visible after positioning
                         let _ = dock_clone.show();
+                        crate::services::request_visibility_resync();
                         break;
                     }
                 }
@@ -212,6 +219,12 @@ pub async fn init_dock_window(app: &AppHandle, dock_win: tauri::WebviewWindow, m
     if label == "dock" {
         let _ = app.emit_to(label.as_str(), "dock-maximized", CURRENT_FOREGROUND_MAXIMIZED.load(Ordering::Relaxed));
     }
+    crate::services::request_visibility_resync();
+}
+
+#[tauri::command]
+pub fn sync_visibility_state() {
+    crate::services::request_visibility_resync();
 }
 
 #[tauri::command]
@@ -351,6 +364,7 @@ async fn change_dock_mode_for_window(app: &AppHandle, dock_win: tauri::WebviewWi
     if label == "dock" {
         let _ = app.emit_to(label.as_str(), "dock-maximized", CURRENT_FOREGROUND_MAXIMIZED.load(Ordering::Relaxed));
     }
+    crate::services::request_visibility_resync();
 
     // Double sync after a short delay to catch any layout changes
     let dock_clone = dock_win.clone();
@@ -375,6 +389,7 @@ pub async fn change_notch_mode(app: AppHandle, mode: String) {
             init_notch_window(&app, main_win, &mode).await;
         }
     }
+    crate::services::request_visibility_resync();
 }
 
 pub async fn init_notch_window(app: &AppHandle, main_win: tauri::WebviewWindow, mode: &str) {
