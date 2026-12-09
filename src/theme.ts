@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { applyBackdrop, enableBackdrop, stopBackdropWatch, usesBackdrop } from "./backdrop";
+import { loadSettings, subscribeSettingsChanges } from "./hooks/useSettingsSync";
 
 // Convert a hex color string to rgba with a specified alpha
 function hexToRgba(hex: string, alpha: number): string {
@@ -375,7 +376,7 @@ export function initTheme(options: { backdrop?: boolean } = {}) {
   applyTheme(syncMode, syncColor, syncOpacity, syncSaturation, syncBrightness);
 
   // Sync settings.json in background to avoid flickers
-  invoke<Record<string, any>>('load_settings').then((settings) => {
+  loadSettings().then((settings) => {
     const mode = settings['nectar-theme-mode'] ? String(settings['nectar-theme-mode']) : syncMode;
     const color = settings['nectar-theme-color'] ? String(settings['nectar-theme-color']) : syncColor;
     const opacityVal = settings['nectar-theme-opacity'] ? parseFloat(String(settings['nectar-theme-opacity'])) : syncOpacity;
@@ -432,10 +433,7 @@ export function initTheme(options: { backdrop?: boolean } = {}) {
     'nectar-scale',
   ];
 
-  // Listen to setting changes broadcasted from settings window
-  // (localStorage sync is handled by saveAndLocal in Settings.tsx; we just apply the theme)
-  const settingsPromise = listen<{ key: string; value: any }>('settings-changed', (event) => {
-    const { key } = event.payload;
+  const unsubscribeSettings = subscribeSettingsChanges(({ key }) => {
     if (nectarThemeKeys.includes(key)) {
       applyThemeFromStorage();
     }
@@ -466,20 +464,10 @@ export function initTheme(options: { backdrop?: boolean } = {}) {
   };
   darkScheme?.addEventListener('change', onSchemeChange);
 
-  // Listen to external edits (e.g. settings.json edited outside the app)
-  // localStorage sync is handled by useSettingsSync hook; we just apply the theme
-  const externalPromise = listen<{ key: string; value: any }>('settings-external-changed', (event) => {
-    const { key } = event.payload;
-    if (nectarThemeKeys.includes(key)) {
-      applyThemeFromStorage();
-    }
-  });
-
   return () => {
     stopBackdropWatch();
-    settingsPromise.then(f => f());
+    unsubscribeSettings();
     accentPromise.then(f => f());
-    externalPromise.then(f => f());
     monitorsPromise.then(f => f());
     darkScheme?.removeEventListener('change', onSchemeChange);
   };
