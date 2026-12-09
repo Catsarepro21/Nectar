@@ -4,8 +4,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   Bell,
-  Mail,
-  MessageSquare,
   ChevronDown,
   ChevronRight,
   Copy,
@@ -15,6 +13,7 @@ import {
   ExternalLink,
   Trash2,
 } from "lucide-react";
+import { NectarIcon, getNotificationAppIcon } from "../icons";
 import { PANEL_SPRING, PANEL_EXIT } from "../motion";
 import {
   getEphemeralCode,
@@ -24,6 +23,7 @@ import {
 import { useT, dateLocale } from "../i18n";
 import { safeGmailUrl } from "../hooks/useGmailInbox";
 import "./panels.css";
+import "./NotificationCenter.css";
 
 type FilterMode = "all" | "windows" | "bluebubbles" | "gmail" | "codes";
 
@@ -140,14 +140,13 @@ export function NotificationCenter({
   };
 
   const renderAppIcon = (appName: string, source: "windows" | "bluebubbles" | "gmail") => {
-    if (source === "bluebubbles") return <MessageSquare size={12} />;
-    if (source === "gmail" || appName.toLowerCase().includes("outlook")) return <Mail size={12} />;
-    return <Bell size={12} />;
+    const AppIcon = getNotificationAppIcon(appName, source);
+    return <NectarIcon icon={AppIcon} size="xs" />;
   };
 
   return (
     <div className="nc-panel" onClick={(e) => e.stopPropagation()}>
-      <div className="studio-nc-heading"><Bell size={14} aria-hidden="true" /><span>{t("nc.title")}</span><span className="studio-nc-total">{items.length}</span></div>
+      <div className="studio-nc-heading"><NectarIcon icon={Bell} size="sm" /><span>{t("nc.title")}</span><span className="studio-nc-total">{items.length}</span></div>
       <div className="nc-header">
         <div className="nc-filters" role="group" aria-label={t("nc.title")}>
           {(["all", "windows", "bluebubbles", "gmail", "codes"] as const).map((f) => (
@@ -171,7 +170,7 @@ export function NotificationCenter({
             title={t("nc.clearAll")}
             aria-label={t("nc.clearAll")}
           >
-            <Trash2 size={11} />
+            <NectarIcon icon={Trash2} size={11} />
           </button>
         )}
       </div>
@@ -179,7 +178,7 @@ export function NotificationCenter({
       {winAccessStatus !== "allowed" && winAccessStatus !== "unsupported" && (
         <div className="nc-perm-banner">
           <span className="nc-perm-text">
-            <ShieldAlert size={12} />
+            <NectarIcon icon={ShieldAlert} size="xs" />
             {t("nc.permissionNeeded")}
           </span>
           <button type="button" className="nc-perm-btn" onClick={onRequestWinAccess}>
@@ -189,7 +188,7 @@ export function NotificationCenter({
       )}
 
       {groups.length === 0 ? (
-        <div className="nc-empty studio-nc-empty"><span className="studio-nc-empty-icon"><Bell size={22} strokeWidth={1.5} aria-hidden="true" /></span><span>{t("nc.empty")}</span></div>
+        <div className="nc-empty studio-nc-empty"><span className="studio-nc-empty-icon"><NectarIcon icon={Bell} size={22} /></span><span>{t("nc.empty")}</span></div>
       ) : (
         <div className="nc-groups">
           {groups.map((group) => {
@@ -204,7 +203,7 @@ export function NotificationCenter({
                     onClick={() => setCollapsed((prev) => ({ ...prev, [groupKey]: !prev[groupKey] }))}
                     aria-expanded={!isCollapsed}
                   >
-                    {isCollapsed ? <ChevronRight size={11} /> : <ChevronDown size={11} />}
+                    <NectarIcon icon={isCollapsed ? ChevronRight : ChevronDown} size={11} />
                     <span className="nc-app-badge">{renderAppIcon(group.appName, group.source)}</span>
                     <span className="nc-app-name">{group.appName}</span>
                     <span className="nc-count">{group.items.length}</span>
@@ -216,7 +215,7 @@ export function NotificationCenter({
                     title={t("nc.dismissGroup")}
                     aria-label={t("nc.dismissGroup")}
                   >
-                    <X size={10} />
+                    <NectarIcon icon={X} size={10} />
                   </button>
                 </div>
 
@@ -251,7 +250,7 @@ export function NotificationCenter({
                                   title={t("nc.copyCode")}
                                   aria-label={t("nc.copyCode")}
                                 >
-                                  {copiedId === item.id ? <Check size={10} /> : <Copy size={10} />}
+                                  <NectarIcon icon={copiedId === item.id ? Check : Copy} size={10} />
                                   <span>{copiedId === item.id ? t("nc.copied") : code}</span>
                                 </button>
                               )}
@@ -262,7 +261,7 @@ export function NotificationCenter({
                                 title={t("nc.openApp")}
                                 aria-label={t("nc.openApp")}
                               >
-                                <ExternalLink size={10} />
+                                <NectarIcon icon={ExternalLink} size={10} />
                               </button>
                               <button
                                 type="button"
@@ -271,7 +270,7 @@ export function NotificationCenter({
                                 title={t("nc.dismiss")}
                                 aria-label={t("nc.dismiss")}
                               >
-                                <X size={10} />
+                                <NectarIcon icon={X} size={10} />
                               </button>
                             </div>
                           </motion.div>

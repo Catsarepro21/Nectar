@@ -1,12 +1,17 @@
-html,
-body {
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  background: transparent;
-  user-select: none;
-  -webkit-user-select: none;
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+    font-family: var(--nectar-font-sans);
+  }
 }
+
+@layer components {
 
 .dock-container {
   width: 100vw;
@@ -18,7 +23,7 @@ body {
   position: relative;
   pointer-events: auto;
   /* Handled by backend ignore_cursor_events */
-  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--nectar-font-sans);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -36,7 +41,7 @@ body {
   padding: 4px 10px;
   border-radius: 6px;
   font-size: 12px;
-  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--nectar-font-sans);
   -webkit-font-smoothing: antialiased;
   pointer-events: none;
   opacity: 0;
@@ -76,7 +81,7 @@ body {
   border-radius: 6px;
   font-size: 11px;
   font-weight: 500;
-  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--nectar-font-sans);
   -webkit-font-smoothing: antialiased;
   white-space: nowrap;
   pointer-events: none;
@@ -248,7 +253,7 @@ body {
 
 .preview-close-btn:hover {
   background: rgba(255, 255, 255, 0.14);
-  color: #ff8a8a;
+  color: var(--nectar-danger-blush);
 }
 
 .preview-close-btn:active {
@@ -608,7 +613,7 @@ body {
   height: 10px;
   box-sizing: border-box;
   border-radius: 999px;
-  background: #ff453a;
+  background: var(--nectar-danger);
   box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.35), 0 1px 3px rgba(0, 0, 0, 0.3);
   pointer-events: none;
   animation: attention-pop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -621,7 +626,7 @@ body {
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
-  color: #fff;
+  color: var(--nectar-ink-light);
   font-size: 10px;
   font-weight: 700;
   line-height: 16px;
@@ -656,19 +661,19 @@ body {
 }
 
 .grid-dot.blue {
-  background: #0078d4;
+  background: var(--nectar-info-ms);
 }
 
 .grid-dot.yellow {
-  background: #ffb900;
+  background: var(--nectar-warning-gold);
 }
 
 .grid-dot.green {
-  background: #107c10;
+  background: var(--nectar-success-forest);
 }
 
 .grid-dot.orange {
-  background: #d83b01;
+  background: var(--nectar-danger-orange);
 }
 
 .fallback-icon {
@@ -692,7 +697,7 @@ body {
   pointer-events: auto;
   display: flex;
   flex-direction: column;
-  font-family: inherit;
+  font-family: var(--nectar-font-sans);
 }
 
 .menu-item {
@@ -710,7 +715,7 @@ body {
 }
 
 .menu-item.quit:hover {
-  background: #ef4444;
+  background: var(--nectar-danger-red);
 }
 
 .menu-divider {
@@ -772,7 +777,7 @@ body {
 }
 
 .menu-item.has-submenu .submenu .menu-item.quit:hover {
-  background: #ef4444;
+  background: var(--nectar-danger-red);
 }
 
 /* Add App Popup — card fused into the top of the dock.
@@ -804,7 +809,7 @@ body {
   box-shadow:
     0 -12px 40px rgba(0, 0, 0, 0.4),
     0 0 0 0.5px rgba(255, 255, 255, 0.05) inset;
-  font-family: inherit;
+  font-family: var(--nectar-font-sans);
 }
 
 .popup-search-row {
@@ -830,7 +835,7 @@ body {
   color: var(--nectar-text, white);
   font-size: 14px;
   font-weight: 400;
-  font-family: inherit;
+  font-family: var(--nectar-font-sans);
   letter-spacing: -0.01em;
   user-select: text;
   -webkit-user-select: text;
@@ -913,9 +918,9 @@ body {
    option never blends into the list. Fallback first for older engines. */
 .popup-app-row.selected {
   background: rgba(255, 255, 255, 0.13);
-  background: color-mix(in srgb, var(--nectar-accent, #007aff) 28%, transparent);
+  background: color-mix(in srgb, var(--nectar-accent) 28%, transparent);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nectar-accent, #007aff) 55%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nectar-accent) 55%, transparent);
 }
 
 .popup-app-row.selected .popup-app-pin {
@@ -980,7 +985,7 @@ body {
 /* Already on the dock: always show the check, row is inert. */
 .popup-app-row.is-pinned .popup-app-pin {
   opacity: 1;
-  color: var(--nectar-accent, #007aff);
+  color: var(--nectar-accent);
 }
 
 .popup-app-row:hover .popup-app-pin:hover {
@@ -999,7 +1004,7 @@ body {
 }
 
 .popup-browse-row:hover {
-  color: var(--nectar-text, #fff);
+  color: var(--nectar-text);
   background: rgba(255, 255, 255, 0.06);
 }
 
@@ -1104,12 +1109,12 @@ body {
   background: rgba(40, 40, 40, 0.95);
   backdrop-filter: blur(20px);
   border: 1px solid rgba(255, 255, 255, 0.1);
-  color: #f87171;
+  color: var(--nectar-danger-light);
   padding: 8px 16px;
   border-radius: 8px;
   font-size: 12px;
   font-weight: 500;
-  font-family: inherit;
+  font-family: var(--nectar-font-sans);
   z-index: 10001;
   pointer-events: none;
   white-space: nowrap;
@@ -1170,8 +1175,8 @@ body {
 }
 
 .rename-btn.primary {
-  background: var(--nectar-text, #fff);
-  color: var(--nectar-bg-expanded, #000);
+  background: var(--nectar-text);
+  color: var(--nectar-bg-expanded, var(--nectar-text-inverse));
 }
 
 .dock.dock-floating::before,
@@ -1197,12 +1202,12 @@ body {
 }
 
 :root:is(.style-frosted, .style-liquid) .preview-item:hover {
-  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 36%, rgba(255, 255, 255, 0.24));
+  border-color: color-mix(in srgb, var(--nectar-accent) 36%, rgba(255, 255, 255, 0.24));
 }
 
 .dock button:focus-visible,
 .dock [tabindex]:focus-visible {
-  outline: 2px solid var(--nectar-highlight, var(--nectar-accent, #a78bfa));
+  outline: 2px solid var(--nectar-highlight, var(--nectar-accent));
   outline-offset: 2px;
 }
 
@@ -1223,7 +1228,7 @@ body {
 }
 
 .dock-folder-tile.active {
-  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 55%, rgba(255, 255, 255, 0.35));
+  border-color: color-mix(in srgb, var(--nectar-accent) 55%, rgba(255, 255, 255, 0.35));
 }
 
 .dock-folder-grid {
@@ -1244,7 +1249,7 @@ body {
   overflow: hidden;
   font-size: 8px;
   font-weight: 700;
-  color: var(--nectar-text, #fff);
+  color: var(--nectar-text);
 }
 
 .light-mode .dock-folder-cell {
@@ -1265,10 +1270,10 @@ body {
   padding: 10px 12px 12px;
   border-radius: 16px;
   background: var(--nectar-bg-expanded, rgba(18, 16, 28, 0.9));
-  border: 1px solid var(--nectar-border, color-mix(in srgb, var(--nectar-accent, #a78bfa) 28%, rgba(255, 255, 255, 0.2)));
+  border: 1px solid var(--nectar-border, color-mix(in srgb, var(--nectar-accent) 28%, rgba(255, 255, 255, 0.2)));
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.22);
   backdrop-filter: blur(18px) saturate(1.3);
-  color: var(--nectar-text, #fff);
+  color: var(--nectar-text);
 }
 
 .light-mode .dock-folder-popup {
@@ -1326,7 +1331,7 @@ body {
 
 .dock-folder-app:hover {
   background: rgba(255, 255, 255, 0.1);
-  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 38%, transparent);
+  border-color: color-mix(in srgb, var(--nectar-accent) 38%, transparent);
   transform: translateY(-1px);
 }
 
@@ -1345,7 +1350,7 @@ body {
   height: 4px;
   margin-left: 4px;
   border-radius: 50%;
-  background: var(--nectar-accent, #a78bfa);
+  background: var(--nectar-accent);
   vertical-align: middle;
 }
 
@@ -1383,8 +1388,8 @@ body {
 
 /* ── Dock folder drag-and-drop & inline ungroup + gaming mode ── */
 .dock-folder-tile.drop-target {
-  border-color: var(--nectar-accent, #a78bfa) !important;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--nectar-accent, #a78bfa) 55%, transparent);
+  border-color: var(--nectar-accent) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--nectar-accent) 55%, transparent);
   transform: scale(1.12);
 }
 
@@ -1405,7 +1410,7 @@ body {
   border-radius: 50%;
   border: none;
   background: rgba(0, 0, 0, 0.55);
-  color: #fff;
+  color: var(--nectar-ink-light);
   font-size: 11px;
   line-height: 1;
   display: flex;
@@ -1422,7 +1427,7 @@ body {
 }
 
 .dock-folder-app-remove:hover {
-  background: #ef4444;
+  background: var(--nectar-danger-red);
 }
 
 :root.gaming-mode .dock *,
@@ -1433,8 +1438,8 @@ body {
 }
 
 .dock-icon-wrapper.folder-drop-target .dock-icon {
-  border-color: var(--nectar-accent, #a78bfa) !important;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--nectar-accent, #a78bfa) 55%, transparent);
+  border-color: var(--nectar-accent) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--nectar-accent) 55%, transparent);
   transform: scale(1.1);
 }
 
@@ -1452,7 +1457,7 @@ body {
 }
 
 .dock-folder-popup-title-input:focus {
-  border-color: var(--nectar-accent, #a78bfa);
+  border-color: var(--nectar-accent);
   background: rgba(255, 255, 255, 0.06);
 }
 
@@ -1475,7 +1480,7 @@ body {
   border-radius: var(--dock-tile-radius, 12px);
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: rgba(255, 255, 255, 0.08);
-  color: var(--nectar-text, #f5f5f7);
+  color: var(--nectar-text);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.14);
   cursor: pointer;
   transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background 0.16s ease, border-color 0.16s ease;
@@ -1487,21 +1492,21 @@ body {
 }
 
 .dock-notif-btn:hover {
-  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 22%, rgba(255, 255, 255, 0.12));
-  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 42%, rgba(255, 255, 255, 0.2));
+  background: color-mix(in srgb, var(--nectar-accent) 22%, rgba(255, 255, 255, 0.12));
+  border-color: color-mix(in srgb, var(--nectar-accent) 42%, rgba(255, 255, 255, 0.2));
   transform: translateY(-1px);
 }
 
 .light-mode .dock-notif-btn:hover {
-  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 16%, rgba(0, 0, 0, 0.08));
-  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 38%, rgba(0, 0, 0, 0.14));
+  background: color-mix(in srgb, var(--nectar-accent) 16%, rgba(0, 0, 0, 0.08));
+  border-color: color-mix(in srgb, var(--nectar-accent) 38%, rgba(0, 0, 0, 0.14));
 }
 
 .dock-notif-btn:focus-visible,
 .dock-clock-pill:focus-visible,
 .dock-agenda-day:focus-visible,
 .dock-timer-chip:focus-visible {
-  outline: 2px solid var(--nectar-accent, #a78bfa);
+  outline: 2px solid var(--nectar-accent);
   outline-offset: 2px;
 }
 
@@ -1513,8 +1518,8 @@ body {
   height: 15px;
   padding: 0 4px;
   border-radius: 999px;
-  background: var(--nectar-accent, #a78bfa);
-  color: #0b0814;
+  background: var(--nectar-accent);
+  color: var(--nectar-surface-deep);
   font-size: 9px;
   font-weight: 700;
   line-height: 15px;
@@ -1540,7 +1545,7 @@ body {
   border-radius: var(--dock-tile-radius, 12px);
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: rgba(255, 255, 255, 0.08);
-  color: var(--nectar-text, #f5f5f7);
+  color: var(--nectar-text);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.14);
   cursor: pointer;
   font-variant-numeric: tabular-nums;
@@ -1552,22 +1557,28 @@ body {
   border-color: rgba(0, 0, 0, 0.08);
 }
 
-.dock-clock-pill:hover,
-.dock-clock-pill--open {
-  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 20%, rgba(255, 255, 255, 0.12));
-  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 44%, rgba(255, 255, 255, 0.24));
 }
 
-.light-mode .dock-clock-pill:hover,
-.light-mode .dock-clock-pill--open {
-  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 16%, rgba(0, 0, 0, 0.08));
-  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 38%, rgba(0, 0, 0, 0.14));
+@layer overrides {
+  .dock-clock-pill:hover,
+  .dock-clock-pill--open {
+    background: color-mix(in srgb, var(--nectar-accent) 20%, rgba(255, 255, 255, 0.12));
+    border-color: color-mix(in srgb, var(--nectar-accent) 44%, rgba(255, 255, 255, 0.24));
+  }
+
+  .light-mode .dock-clock-pill:hover,
+  .light-mode .dock-clock-pill--open {
+    background: color-mix(in srgb, var(--nectar-accent) 16%, rgba(0, 0, 0, 0.08));
+    border-color: color-mix(in srgb, var(--nectar-accent) 38%, rgba(0, 0, 0, 0.14));
+  }
+
+  .dock-clock-pill--done {
+    border-color: var(--nectar-warning);
+    background: rgba(251, 191, 36, 0.22);
+  }
 }
 
-.dock-clock-pill--done {
-  border-color: #fbbf24;
-  background: rgba(251, 191, 36, 0.22);
-}
+@layer components {
 
 .dock-clock-time {
   font-size: 11.5px;
@@ -1589,7 +1600,7 @@ body {
   margin-top: 2px;
   padding: 1px 5px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 28%, transparent);
+  background: color-mix(in srgb, var(--nectar-accent) 28%, transparent);
   font-size: 9px;
   font-weight: 600;
 }
@@ -1604,7 +1615,7 @@ body {
   overflow-y: auto;
   padding: 12px;
   border-radius: 16px;
-  color: var(--nectar-text, #f5f5f7);
+  color: var(--nectar-text);
   z-index: 9500;
   display: flex;
   flex-direction: column;
@@ -1651,7 +1662,7 @@ body {
 
 .dock-agenda-icon-btn:hover,
 .dock-agenda-mini-btn:hover {
-  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 24%, rgba(255, 255, 255, 0.1));
+  background: color-mix(in srgb, var(--nectar-accent) 24%, rgba(255, 255, 255, 0.1));
 }
 
 .light-mode .dock-agenda-icon-btn,
@@ -1662,7 +1673,7 @@ body {
 
 .light-mode .dock-agenda-icon-btn:hover,
 .light-mode .dock-agenda-mini-btn:hover {
-  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 18%, rgba(0, 0, 0, 0.08));
+  background: color-mix(in srgb, var(--nectar-accent) 18%, rgba(0, 0, 0, 0.08));
 }
 
 .dock-agenda-weekdays,
@@ -1710,20 +1721,20 @@ body {
 }
 
 .dock-agenda-day--today {
-  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 65%, white);
+  border-color: color-mix(in srgb, var(--nectar-accent) 65%, white);
   font-weight: 700;
 }
 
 .dock-agenda-day--selected {
-  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 34%, transparent);
-  border-color: var(--nectar-accent, #a78bfa);
+  background: color-mix(in srgb, var(--nectar-accent) 34%, transparent);
+  border-color: var(--nectar-accent);
 }
 
 .dock-agenda-dot {
   width: 4px;
   height: 4px;
   border-radius: 999px;
-  background: var(--nectar-accent, #a78bfa);
+  background: var(--nectar-accent);
   position: absolute;
   bottom: 2px;
 }
@@ -1753,7 +1764,7 @@ body {
   margin-left: auto;
   font-variant-numeric: tabular-nums;
   font-weight: 700;
-  color: var(--nectar-accent, #a78bfa);
+  color: var(--nectar-accent);
 }
 
 .dock-agenda-empty {
@@ -1820,7 +1831,7 @@ body {
 .dock-timer-bar-fill {
   height: 100%;
   border-radius: 999px;
-  background: var(--nectar-accent, #a78bfa);
+  background: var(--nectar-accent);
   transition: width 0.3s linear;
 }
 
@@ -1843,7 +1854,7 @@ body {
 }
 
 .dock-timer-chip:hover {
-  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 24%, rgba(255, 255, 255, 0.1));
+  background: color-mix(in srgb, var(--nectar-accent) 24%, rgba(255, 255, 255, 0.1));
 }
 
 .light-mode .dock-timer-chip {
@@ -1852,7 +1863,7 @@ body {
 }
 
 .light-mode .dock-timer-chip:hover {
-  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 18%, rgba(0, 0, 0, 0.08));
+  background: color-mix(in srgb, var(--nectar-accent) 18%, rgba(0, 0, 0, 0.08));
 }
 
 .dock-timer-custom {
@@ -1892,4 +1903,5 @@ body {
   .dock-timer-bar-fill {
     transition: none !important;
   }
+}
 }

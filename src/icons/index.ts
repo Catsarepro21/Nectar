@@ -10,3 +10,17 @@ export { SpeakerIcon } from './SpeakerIcon';
 export { HeadphonesIcon } from './HeadphonesIcon';
 export { AudioOutputIcon } from './AudioOutputIcon';
 export { MixerIcon } from './MixerIcon';
+export {
+  NectarIcon,
+  ICON_STROKE_WIDTH,
+  ICON_SIZES,
+  resolveIconSize,
+  type IconSize,
+  type NectarIconProps,
+} from './NectarIcon';
+export {
+  resolveNotificationAppCategory,
+  type NotificationAppCategory,
+  type NotificationSource,
+} from './appIcons';
+export { getNotificationAppIcon } from './notificationIcons';

@@ -2,31 +2,35 @@
    Imported by Notch panel components so every panel shares cohesive spacing,
    typography, radii, and light/dark mode contrast without bleeding. */
 
-:root {
-  --panel-card-bg: rgba(255, 255, 255, 0.075);
-  --panel-card-hover: rgba(255, 255, 255, 0.13);
-  --panel-card-border: rgba(255, 255, 255, 0.14);
-  --panel-pill-bg: rgba(255, 255, 255, 0.08);
-  --panel-pill-text: rgba(255, 255, 255, 0.84);
-  --panel-input-bg: rgba(255, 255, 255, 0.08);
-  --panel-text: var(--nectar-text, #f5f5f7);
-  --panel-muted: var(--nectar-text-muted, rgba(255, 255, 255, 0.68));
-  --panel-accent-bg: color-mix(in srgb, var(--nectar-accent, #a78bfa) 24%, var(--panel-card-bg));
-  --panel-accent-border: color-mix(in srgb, var(--nectar-accent, #a78bfa) 50%, var(--panel-card-border));
+@layer tokens {
+  :root {
+    --panel-card-bg: var(--nectar-surface-card-strong);
+    --panel-card-hover: var(--nectar-surface-card-hover);
+    --panel-card-border: var(--nectar-border-strong);
+    --panel-pill-bg: var(--nectar-surface-pill);
+    --panel-pill-text: var(--nectar-text-pill);
+    --panel-input-bg: var(--nectar-surface-input);
+    --panel-text: var(--nectar-text);
+    --panel-muted: var(--nectar-text-muted);
+    --panel-accent-bg: var(--nectar-accent-surface);
+    --panel-accent-border: var(--nectar-accent-border);
+  }
+
+  :root.light-mode {
+    --panel-card-bg: var(--nectar-surface-card-strong);
+    --panel-card-hover: var(--nectar-surface-card-hover);
+    --panel-card-border: var(--nectar-border-strong);
+    --panel-pill-bg: var(--nectar-surface-pill);
+    --panel-pill-text: var(--nectar-text-pill);
+    --panel-input-bg: var(--nectar-surface-input);
+    --panel-text: var(--nectar-text);
+    --panel-muted: var(--nectar-text-muted);
+    --panel-accent-bg: var(--nectar-accent-surface);
+    --panel-accent-border: var(--nectar-accent-border);
+  }
 }
 
-:root.light-mode {
-  --panel-card-bg: rgba(255, 255, 255, 0.72);
-  --panel-card-hover: rgba(255, 255, 255, 0.92);
-  --panel-card-border: rgba(15, 23, 42, 0.14);
-  --panel-pill-bg: rgba(15, 23, 42, 0.07);
-  --panel-pill-text: rgba(15, 23, 42, 0.82);
-  --panel-input-bg: rgba(255, 255, 255, 0.85);
-  --panel-text: var(--nectar-text, #0f172a);
-  --panel-muted: var(--nectar-text-muted, rgba(15, 23, 42, 0.64));
-  --panel-accent-bg: color-mix(in srgb, var(--nectar-accent, #7c3aed) 18%, rgba(255, 255, 255, 0.86));
-  --panel-accent-border: color-mix(in srgb, var(--nectar-accent, #7c3aed) 46%, rgba(15, 23, 42, 0.16));
-}
+@layer components {
 
 /* ── Universal Desktop Search ── */
 .ns-panel--desktop {
@@ -164,149 +168,7 @@
   border-color: var(--panel-accent-border);
 }
 
-/* ── Notification Center ── */
-.nc-panel {
-  height: 100%;
-  min-height: 0;
-  width: 100%;
-  max-width: 100%;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding: 8px 12px 10px;
-  box-sizing: border-box;
-  color: var(--panel-text);
-}
-
-.nc-header {
-  flex-shrink: 0;
-  min-width: 0;
-}
-
-.nc-filter-chip {
-  border: 1px solid var(--panel-card-border);
-  background: var(--panel-pill-bg);
-  color: var(--panel-pill-text);
-}
-
-.nc-filter-chip.active {
-  border-color: var(--panel-accent-border);
-  background: var(--panel-accent-bg);
-  color: var(--panel-text);
-}
-
-.nc-count {
-  background: var(--panel-pill-bg);
-  color: var(--panel-text);
-}
-
-.nc-perm-banner {
-  flex-shrink: 0;
-  background: var(--panel-accent-bg);
-  border-color: var(--panel-accent-border);
-  color: var(--panel-text);
-}
-
-.nc-groups {
-  flex: 1 1 auto;
-  min-height: 0;
-  max-height: none;
-  overflow-y: auto;
-  overflow-x: hidden;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-right: 2px;
-}
-
-.nc-group {
-  flex-shrink: 0;
-  min-width: 0;
-  max-width: 100%;
-  border-radius: 11px;
-  background: var(--panel-card-bg);
-  border: 1px solid var(--panel-card-border);
-  overflow: hidden;
-}
-
-.nc-group-head {
-  min-width: 0;
-  max-width: 100%;
-  gap: 6px;
-}
-
-.nc-group-toggle {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.nc-app-badge {
-  flex-shrink: 0;
-  background: var(--panel-accent-bg);
-  color: var(--panel-text);
-}
-
-.nc-app-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.nc-group-list {
-  overflow: hidden;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.nc-card {
-  min-width: 0;
-  max-width: 100%;
-  width: 100%;
-  box-sizing: border-box;
-  background: var(--panel-pill-bg);
-  border: 1px solid var(--panel-card-border);
-  border-radius: 8px;
-}
-
-.nc-card-main {
-  flex: 1 1 auto;
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-}
-
-.nc-card-title {
-  width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.nc-card-body {
-  width: 100%;
-  color: var(--panel-muted);
-  white-space: normal;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-}
-
-.nc-otp-btn {
-  border-color: var(--panel-accent-border);
-  background: var(--panel-accent-bg);
-  color: var(--panel-text);
-}
-
-.nc-empty {
-  color: var(--panel-muted);
-}
+/* Notification Center styles now live in src/components/NotificationCenter.css */
 
 /* ── Clipboard History ── */
 .clip-panel {
@@ -488,4 +350,5 @@
   min-width: 0;
   max-width: 100%;
   color: var(--panel-text);
+}
 }

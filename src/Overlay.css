@@ -1,5 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap");
-
+@layer base {
 /* Never start native image drags from the notch/player UI */
 img {
     -webkit-user-drag: none;
@@ -20,7 +19,11 @@ body,
     height: 100%;
     overflow: hidden;
     background: transparent;
+    font-family: var(--nectar-font-sans);
 }
+}
+
+@layer components {
 
 /* ─── Container ─────────────────────────────────────────────────────────── */
 
@@ -94,7 +97,7 @@ body,
 
 .update-splash-text {
     color: var(--nectar-text, rgba(255, 255, 255, 0.9));
-    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-family: var(--nectar-font-sans);
     font-size: 14px;
     font-weight: 500;
     margin-bottom: 16px;
@@ -296,12 +299,7 @@ body,
 .volume-notch-action-percent {
   font-size: 10px;
   font-weight: 700;
-  font-family:
-    "Inter",
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
+  font-family: var(--nectar-font-sans);
   letter-spacing: -0.02em;
 }
 
@@ -379,12 +377,7 @@ body,
   color: var(--nectar-text-muted, rgba(255, 255, 255, 0.6));
   font-size: 10px;
   font-weight: 600;
-  font-family:
-    "Inter",
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
+  font-family: var(--nectar-font-sans);
   text-align: left;
   min-width: 0;
 }
@@ -440,12 +433,7 @@ body,
   color: var(--nectar-text, white);
   font-size: 11px;
   font-weight: 500;
-  font-family:
-    "Inter",
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
+  font-family: var(--nectar-font-sans);
   text-align: left;
   cursor: pointer;
   transition: background 0.16s ease;
@@ -481,12 +469,7 @@ body,
   color: var(--nectar-text-muted, rgba(255, 255, 255, 0.6));
   font-size: 11px;
   font-weight: 500;
-  font-family:
-    "Inter",
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
+  font-family: var(--nectar-font-sans);
   text-align: center;
   grid-column: 1 / -1;
   display: flex;
@@ -561,12 +544,7 @@ body,
   color: var(--nectar-text, white);
   font-size: 9px;
   font-weight: 700;
-  font-family:
-    "Inter",
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
+  font-family: var(--nectar-font-sans);
   transition: opacity 0.16s ease;
 }
 
@@ -588,12 +566,7 @@ body,
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
-  font-family:
-    "Inter",
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
+  font-family: var(--nectar-font-sans);
   opacity: 0;
   transition: opacity 0.16s ease;
 }
@@ -812,7 +785,7 @@ body,
 }
 
 button:focus-visible {
-  outline: 2px solid var(--nectar-highlight, var(--nectar-accent, #a78bfa));
+  outline: 2px solid var(--nectar-highlight, var(--nectar-accent));
   outline-offset: 2px;
 }
 
@@ -824,4 +797,5 @@ button:focus-visible {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
 }

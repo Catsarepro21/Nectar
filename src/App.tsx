@@ -7,7 +7,7 @@ import type { UpdateCheckResult } from "./updater";
 import "./App.css";
 import "./surfaces.css";
 import { initTheme } from "./theme";
-import { PlayIcon, PauseIcon, SkipBackIcon, SkipForwardIcon, VolumeLowIcon, VolumeHighIcon, VolumeLevelIcon, MusicNoteIcon } from "./icons";
+import { PlayIcon, PauseIcon, SkipBackIcon, SkipForwardIcon, VolumeLowIcon, VolumeHighIcon, VolumeLevelIcon, MusicNoteIcon, NectarIcon } from "./icons";
 import { CompactMediaPlayer } from "./CompactMediaPlayer";
 import { artTheme, FALLBACK_THEME, type ArtTheme } from "./music/palette";
 import { useWeather } from "./hooks/useWeather";
@@ -79,6 +79,11 @@ import {
   Bell,
   RotateCw,
   BatteryCharging,
+  BatteryFull,
+  BatteryMedium,
+  BatteryLow,
+  BatteryWarning,
+  Download,
   CalendarDays,
   Music2,
   Search,
@@ -167,9 +172,9 @@ const playTimerChime = () => {
   });
 };
 
-// Simple SVG icons
+// Standardized UI icons via NectarIcon (1.75 stroke weight)
 function WifiIcon({ enabled, connected }: { enabled: boolean; connected: boolean }) {
-  return <Wifi size={16} strokeWidth={2} opacity={!enabled ? 0.4 : connected ? 1 : 0.7} />;
+  return <NectarIcon icon={Wifi} size="md" opacity={!enabled ? 0.4 : connected ? 1 : 0.7} />;
 }
 
 function formatDuration(seconds: number): string {
@@ -187,59 +192,34 @@ function batteryTooltip(charging: boolean, level: number, secondsLeft: number | 
 }
 
 function EthernetIcon() {
-  return <EthernetPort size={16} strokeWidth={2} />;
+  return <NectarIcon icon={EthernetPort} size="md" />;
 }
 
 function TrayIcon() {
-  return <LayoutGrid size={16} strokeWidth={2} />;
+  return <NectarIcon icon={LayoutGrid} size="md" />;
 }
 
 function BatteryIcon({ charging, level, threshold = 20 }: { charging: boolean; level: number; threshold?: number }) {
   const percentage = Math.min(Math.max(level, 0), 100);
+  const icon = charging
+    ? BatteryCharging
+    : percentage <= threshold
+      ? BatteryWarning
+      : percentage <= 35
+        ? BatteryLow
+        : percentage <= 75
+          ? BatteryMedium
+          : BatteryFull;
+  const color = charging
+    ? "var(--nectar-success-bright)"
+    : percentage <= threshold
+      ? "var(--nectar-danger)"
+      : "currentColor";
 
   return (
-    <div style={{
-      display: 'flex',
-      alignItems: 'center',
-      position: 'relative',
-      height: '14px',
-      justifyContent: 'center'
-    }}>
-      <svg width="20" height="10" viewBox="0 0 20 10" fill="none">
-        {/* Battery Shell - Centered at 9px within 20px width, ignoring the tip's offset */}
-        <rect
-          x="2" y="0.75" width="14" height="8.5" rx="2.4"
-          stroke="currentColor" strokeOpacity={0.35} strokeWidth="1.1"
-        />
-        {/* Battery Tip */}
-        <path
-          d="M17.5 3.5V6.5"
-          stroke="currentColor" strokeOpacity={0.35} strokeWidth="1.2" strokeLinecap="round"
-        />
-        {/* Fill */}
-        <rect
-          x="3.8" y="2.5"
-          width={Math.max(0.5, (percentage / 100) * 10.4)}
-          height="5" rx="1"
-          fill={charging ? "#32D74B" : (percentage <= threshold ? "#FF453A" : "white")}
-        />
-      </svg>
-      {/* Charging Bolt - Centered on the battery body */}
-      {charging && (
-        <div style={{
-          position: 'absolute',
-          top: '50%',
-          left: '9px',
-          transform: 'translate(-50%, -50%)',
-          color: 'white',
-          filter: 'drop-shadow(0px 0px 1.5px rgba(0,0,0,0.8))'
-        }}>
-          <svg width="7" height="10" viewBox="0 0 8 12" fill="currentColor">
-            <path d="M4.5 0L0 7H3.5L2.5 12L8 5H4.5L5.5 0H4.5Z" />
-          </svg>
-        </div>
-      )}
-    </div>
+    <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', height: '14px' }}>
+      <NectarIcon icon={icon} size="lg" color={color} />
+    </span>
   );
 }
 
@@ -258,11 +238,7 @@ function GreenDownArrowIcon() {
       flexShrink: 0,
       verticalAlign: 'middle'
     }}>
-      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#32D74B" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-        <line x1="12" y1="4" x2="12" y2="16"></line>
-        <polyline points="18 10 12 16 6 10"></polyline>
-        <line x1="6" y1="20" x2="18" y2="20"></line>
-      </svg>
+      <NectarIcon icon={Download} size={11} color="var(--nectar-success-bright)" />
     </div>
   );
 }
@@ -2535,12 +2511,12 @@ function App() {
                           setNectarMode(mode);
                           tourSignal('panel');
                         }}>
-                        <TabIcon className="studio-tab-icon" aria-hidden="true" />
+                        <NectarIcon icon={TabIcon} size="xs" className="studio-tab-icon" />
                         <span className="studio-tab-label">{t(`panel.${mode}`)}</span>{!available && <span className="nectar-tab-disabled-dot" aria-hidden="true" />}
                       </button>
                     );
                   })}
-                  <button className="nectar-tab nectar-tab-settings" type="button" aria-label={t("settings.title")} title={t("settings.title")} onClick={() => void openSettingsWindow()}><SettingsLucide className="studio-tab-icon" aria-hidden="true" /><span className="studio-tab-label">{t("settings.title")}</span></button>
+                  <button className="nectar-tab nectar-tab-settings" type="button" aria-label={t("settings.title")} title={t("settings.title")} onClick={() => void openSettingsWindow()}><NectarIcon icon={SettingsLucide} size="xs" className="studio-tab-icon" /><span className="studio-tab-label">{t("settings.title")}</span></button>
                 </nav>
               )}
               <div className="nectar-tab-content" style={{ flex: 1, minHeight: 0, width: '100%', position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>

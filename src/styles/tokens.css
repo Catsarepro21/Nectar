@@ -1,0 +1,183 @@
+/* Canonical Nectar Design Tokens & Native CSS Cascade Layers
+ * Imported first in every Vite entry point so layer order and --nectar-* tokens
+ * are authoritative across Notch, Dock, Settings, Calendar, Overlay, Orbit, and Nectar Drop.
+ */
+
+@layer tokens, base, components, surfaces, overrides;
+
+@layer tokens {
+  :root {
+    /* Typography */
+    --nectar-font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    --nectar-font-mono: ui-monospace, "Cascadia Mono", SFMono-Regular, Consolas, monospace;
+
+    /* Accent & Highlight (matches DEFAULT_ACCENT_COLOR in src/theme.ts) */
+    --nectar-accent: #0a84ff;
+    --nectar-accent-secondary: #38bdf8;
+    --nectar-accent-indigo: #6366f1;
+    --nectar-accent-periwinkle: #818cf8;
+    --nectar-accent-soft: color-mix(in srgb, var(--nectar-accent) 20%, transparent);
+    --nectar-accent-surface: color-mix(in srgb, var(--nectar-accent) 24%, var(--nectar-surface-card-strong));
+    --nectar-accent-border: color-mix(in srgb, var(--nectar-accent) 44%, var(--nectar-border-strong));
+    --nectar-accent-text: #e0f2fe;
+    --nectar-on-accent: #ffffff;
+    --nectar-highlight-default: #34c759;
+    --nectar-on-highlight: #000000;
+
+    /* Glass Opacity & Core Surfaces */
+    --nectar-opacity: 0.8;
+    --nectar-opacity-expanded: 0.92;
+    --nectar-bg: rgba(0, 0, 0, 0.8);
+    --nectar-bg-expanded: rgba(0, 0, 0, 0.92);
+    --nectar-bg-panel: rgba(0, 0, 0, 0.88);
+    --nectar-group-bg: rgba(255, 255, 255, 0.04);
+
+    /* Window & Component Surfaces */
+    --nectar-surface-window: rgba(10, 10, 15, 0.75);
+    --nectar-surface-calendar: rgba(10, 10, 15, 0.75);
+    --nectar-surface-bar: rgba(255, 255, 255, 0.02);
+    --nectar-surface-bar-line: rgba(255, 255, 255, 0.05);
+    --nectar-surface-card: rgba(255, 255, 255, 0.065);
+    --nectar-surface-card-strong: rgba(255, 255, 255, 0.075);
+    --nectar-surface-hover: rgba(255, 255, 255, 0.12);
+    --nectar-surface-card-hover: rgba(255, 255, 255, 0.13);
+    --nectar-surface-selected: rgba(255, 255, 255, 0.16);
+    --nectar-surface-pill: rgba(255, 255, 255, 0.08);
+    --nectar-surface-input: rgba(255, 255, 255, 0.08);
+    --nectar-surface-elevated: #151820;
+    --nectar-surface-solid: #14141a;
+    --nectar-surface-dark: #14161b;
+    --nectar-surface-subtle: #26262c;
+    --nectar-surface-deep: #0b0814;
+    --nectar-surface-night: #0d0b1a;
+    --nectar-surface-navy: #0e172a;
+    --nectar-surface-plum: #191233;
+    --nectar-surface-indigo-deep: #1e1b4b;
+    --nectar-surface-orbit-node: #262b3a;
+    --nectar-surface-orbit-light-top: #eef0f6;
+    --nectar-surface-orbit-light-bottom: #cfd4df;
+    --nectar-surface-light: #f7f7f9;
+    --nectar-sheen: rgba(255, 255, 255, 0.13);
+    --nectar-shadow: rgba(0, 0, 0, 0.26);
+
+    /* Borders */
+    --nectar-border: rgba(255, 255, 255, 0.12);
+    --nectar-border-subtle: rgba(255, 255, 255, 0.08);
+    --nectar-border-strong: rgba(255, 255, 255, 0.14);
+
+    /* Text & Contrast */
+    --nectar-text: #ffffff;
+    --nectar-text-soft: #f5f5f7;
+    --nectar-text-bright: #f6f7fb;
+    --nectar-text-orbit: #f4f5fa;
+    --nectar-text-muted: rgba(255, 255, 255, 0.65);
+    --nectar-text-subtle: #999999;
+    --nectar-text-slate: #9ca3af;
+    --nectar-text-cool: #b9c0d0;
+    --nectar-text-title: rgba(255, 255, 255, 0.7);
+    --nectar-text-pill: rgba(255, 255, 255, 0.84);
+    --nectar-text-inverse: #000000;
+    --nectar-ink-dark: #09101d;
+    --nectar-ink-charcoal: #1d1d1f;
+    --nectar-ink-slate: #0f172a;
+    --nectar-ink-navy: #172033;
+    --nectar-ink-light: #ffffff;
+    --nectar-scrollbar-thumb: rgba(255, 255, 255, 0.15);
+
+    /* Semantic States */
+    --nectar-success: #4ade80;
+    --nectar-success-strong: #34c759;
+    --nectar-success-bright: #32d74b;
+    --nectar-success-alt: #30d158;
+    --nectar-success-mint: #6ee7b7;
+    --nectar-success-emerald: #4cc38a;
+    --nectar-success-forest: #107c10;
+    --nectar-success-ink: #052e16;
+    --nectar-success-ink-deep: #052e12;
+    --nectar-success-dark: #15803d;
+
+    --nectar-warning: #fbbf24;
+    --nectar-warning-warm: #ff9f43;
+    --nectar-warning-gold: #ffb900;
+    --nectar-warning-amber: #e08f5a;
+    --nectar-warning-soft: #fde68a;
+
+    --nectar-danger: #ff453a;
+    --nectar-danger-bright: #ff3b30;
+    --nectar-danger-soft: #ff6b6b;
+    --nectar-danger-coral: #ff5a5f;
+    --nectar-danger-red: #ef4444;
+    --nectar-danger-light: #f87171;
+    --nectar-danger-rose: #fb7185;
+    --nectar-danger-salmon: #ff777b;
+    --nectar-danger-blush: #ff8a8a;
+    --nectar-danger-crimson: #ff5f5f;
+    --nectar-danger-orange: #d83b01;
+    --nectar-danger-text: #fecdd3;
+    --nectar-danger-pink: #fce7f3;
+    --nectar-danger-dark: #991b1b;
+    --nectar-danger-deep: #9f1239;
+    --nectar-danger-berry: #be123c;
+    --nectar-danger-bg: #493034;
+    --nectar-danger-border: #a86a70;
+
+    --nectar-info: #60a5fa;
+    --nectar-info-soft: #7dd3fc;
+    --nectar-info-blue: #3f86d6;
+    --nectar-info-ms: #0078d4;
+    --nectar-info-tint: #ddd6fe;
+
+    /* Window Traffic Light Controls */
+    --nectar-wc-close: #ff5f57;
+    --nectar-wc-minimize: #febc2e;
+    --nectar-wc-zoom: #28c840;
+
+    /* Motion & Iconography */
+    --nectar-ease: cubic-bezier(0.22, 0.8, 0.22, 1);
+    --nectar-icon-stroke: 1.75;
+  }
+
+  :root.light-mode {
+    --nectar-bg: rgba(250, 250, 252, 0.8);
+    --nectar-bg-expanded: rgba(245, 245, 248, 0.92);
+    --nectar-bg-panel: rgba(245, 245, 247, 0.88);
+    --nectar-group-bg: rgba(0, 0, 0, 0.05);
+
+    --nectar-surface-window: rgba(240, 240, 244, 0.94);
+    --nectar-surface-calendar: rgba(246, 246, 248, 0.72);
+    --nectar-surface-bar: rgba(0, 0, 0, 0.02);
+    --nectar-surface-bar-line: rgba(0, 0, 0, 0.06);
+    --nectar-surface-card: rgba(255, 255, 255, 0.65);
+    --nectar-surface-card-strong: rgba(255, 255, 255, 0.72);
+    --nectar-surface-hover: rgba(18, 30, 52, 0.075);
+    --nectar-surface-card-hover: rgba(255, 255, 255, 0.92);
+    --nectar-surface-selected: rgba(255, 255, 255, 0.9);
+    --nectar-surface-pill: rgba(15, 23, 42, 0.07);
+    --nectar-surface-input: rgba(255, 255, 255, 0.85);
+    --nectar-sheen: rgba(255, 255, 255, 0.8);
+    --nectar-shadow: rgba(18, 30, 52, 0.12);
+
+    --nectar-border: rgba(20, 31, 50, 0.13);
+    --nectar-border-subtle: rgba(0, 0, 0, 0.1);
+    --nectar-border-strong: rgba(15, 23, 42, 0.14);
+
+    --nectar-text: #1c1c1e;
+    --nectar-text-soft: #172033;
+    --nectar-text-bright: #172033;
+    --nectar-text-muted: rgba(28, 28, 30, 0.65);
+    --nectar-text-title: rgba(0, 0, 0, 0.65);
+    --nectar-text-pill: rgba(15, 23, 42, 0.82);
+    --nectar-text-inverse: #ffffff;
+    --nectar-scrollbar-thumb: rgba(0, 0, 0, 0.15);
+
+    --nectar-accent-surface: color-mix(in srgb, var(--nectar-accent) 18%, rgba(255, 255, 255, 0.86));
+    --nectar-accent-border: color-mix(in srgb, var(--nectar-accent) 46%, rgba(15, 23, 42, 0.16));
+  }
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--nectar-font-sans);
+  }
+}

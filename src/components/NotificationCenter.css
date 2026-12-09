@@ -1,0 +1,363 @@
+/* Scoped Notification Center Stylesheet
+ * Consolidates all .nc-* and .studio-nc-* rules previously split across
+ * src/App.css, src/components/panels.css, and src/studio.css into one
+ * deterministic cascade-layered stylesheet backed by --nectar-* tokens.
+ */
+
+@layer components {
+  .nc-panel {
+    height: 100%;
+    min-height: 0;
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 8px 12px 10px;
+    box-sizing: border-box;
+    color: var(--nectar-text);
+  }
+
+  .studio-nc-heading {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    flex-shrink: 0;
+    padding: 0 1px 3px;
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--nectar-text);
+  }
+
+  .studio-nc-total {
+    margin-inline-start: auto;
+    color: var(--nectar-text-muted);
+    font-size: 11px;
+    font-weight: 550;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nc-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-shrink: 0;
+    min-width: 0;
+  }
+
+  .nc-filters {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+
+  .nc-filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 23px;
+    padding: 0 9px;
+    border-radius: 999px;
+    border: 1px solid var(--nectar-border);
+    background: var(--nectar-surface-pill);
+    color: var(--nectar-text-muted);
+    font-size: 10.5px;
+    font-weight: 550;
+    cursor: pointer;
+    transition: background-color 0.16s var(--nectar-ease), border-color 0.16s var(--nectar-ease), color 0.16s var(--nectar-ease);
+  }
+
+  .nc-filter-chip:hover {
+    background: var(--nectar-surface-hover);
+    color: var(--nectar-text);
+  }
+
+  .nc-filter-chip.active {
+    border-color: var(--nectar-accent-border);
+    background: var(--nectar-accent-surface);
+    color: var(--nectar-text);
+  }
+
+  .nc-count {
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--nectar-surface-pill);
+    color: var(--nectar-text);
+    font-size: 9px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nc-perm-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-shrink: 0;
+    padding: 6px 9px;
+    border-radius: 9px;
+    background: var(--nectar-accent-surface);
+    border: 1px solid var(--nectar-accent-border);
+    color: var(--nectar-text);
+    font-size: 10.5px;
+  }
+
+  .nc-perm-text {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+  }
+
+  .nc-perm-btn {
+    padding: 3px 8px;
+    border-radius: 7px;
+    border: none;
+    background: var(--nectar-accent);
+    color: var(--nectar-on-accent);
+    font-size: 10px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .nc-groups {
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+    max-width: 100%;
+    max-height: none;
+    overflow-y: auto;
+    overflow-x: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-right: 2px;
+    box-sizing: border-box;
+    scrollbar-width: thin;
+    scrollbar-color: var(--nectar-scrollbar-thumb) transparent;
+  }
+
+  .nc-group {
+    flex-shrink: 0;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    border-radius: 12px;
+    background: var(--nectar-surface-card);
+    border: 1px solid var(--nectar-border);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nectar-sheen) 45%, transparent);
+    overflow: hidden;
+  }
+
+  .nc-group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-width: 0;
+    max-width: 100%;
+    gap: 6px;
+    padding: 6px 8px;
+    box-sizing: border-box;
+  }
+
+  .nc-group-toggle {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: none;
+    border: none;
+    color: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 0;
+    box-sizing: border-box;
+  }
+
+  .nc-app-badge {
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    border-radius: 7px;
+    background: var(--nectar-accent-surface);
+    border: 1px solid var(--nectar-accent-border);
+    color: var(--nectar-text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .nc-app-name {
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nc-group-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 0 5px 5px;
+    overflow: hidden;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .nc-card {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 7px;
+    min-width: 0;
+    max-width: 100%;
+    width: 100%;
+    box-sizing: border-box;
+    border-radius: 8px;
+    background: transparent;
+    border: 1px solid transparent;
+    transition: background-color 0.15s var(--nectar-ease), border-color 0.15s var(--nectar-ease);
+  }
+
+  .nc-card:hover {
+    background: var(--nectar-surface-hover);
+  }
+
+  .nc-card-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    background: none;
+    border: none;
+    padding: 0;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    box-sizing: border-box;
+  }
+
+  .studio-nc-title-row {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .nc-card-title {
+    flex: 1;
+    min-width: 0;
+    max-width: 100%;
+    font-size: 12px;
+    font-weight: 650;
+    letter-spacing: -0.012em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .studio-nc-time {
+    color: var(--nectar-text-muted);
+    font-size: 10px;
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nc-card-body {
+    width: 100%;
+    max-width: 100%;
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--nectar-text-muted);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
+
+  .nc-card-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex-shrink: 0;
+  }
+
+  .nc-card-actions > button {
+    min-height: 23px;
+  }
+
+  .nc-otp-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: 8px;
+    border: 1px solid var(--nectar-accent-border);
+    background: var(--nectar-accent-surface);
+    color: var(--nectar-text);
+    font-size: 10px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+  }
+
+  .nc-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 72px;
+    font-size: 11px;
+    color: var(--nectar-text-muted);
+  }
+
+  .studio-nc-empty {
+    flex: 1;
+    min-height: 72px;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 12px;
+    text-align: center;
+    white-space: normal;
+  }
+
+  .studio-nc-empty-icon {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 14px;
+    background: var(--nectar-surface-card);
+    border: 1px solid var(--nectar-border);
+    color: var(--nectar-text-muted);
+  }
+}
+
+@layer surfaces {
+  :root.style-liquid .nc-group-card,
+  :root.style-liquid .nc-group {
+    border-color: color-mix(in srgb, var(--nectar-accent) 24%, rgba(255, 255, 255, 0.18));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 4px 14px rgba(0, 0, 0, 0.22);
+  }
+}

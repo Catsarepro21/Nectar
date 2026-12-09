@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from "react";
 import { Music, Play, SkipForward, Wifi, Volume2, Sun, Moon } from "lucide-react";
-import { hexToHsl, hslToHex } from "../theme";
+import { DEFAULT_ACCENT_COLOR, hexToHsl, hslToHex } from "../theme";
 import { useT } from "../i18n";
 
 interface AppearancePreviewProps {
@@ -57,7 +57,7 @@ export function AppearancePreview({
   const bg = `rgba(${r}, ${g}, ${b}, ${alpha})`;
   const fg = isLightMode ? "#1c1c1e" : "#ffffff";
   const muted = isLightMode ? "rgba(28, 28, 30, 0.65)" : "rgba(255, 255, 255, 0.68)";
-  const accent = themeAccentColor || "#a78bfa";
+  const accent = themeAccentColor || DEFAULT_ACCENT_COLOR;
 
   const surfaceVars = {
     "--ap-bg": bg,

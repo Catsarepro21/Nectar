@@ -256,7 +256,7 @@ export function useSettings() {
     () => localStorage.getItem("nectar-theme-mode") || "dark"
   );
   const [themeColor, setThemeColor] = useState(
-    () => localStorage.getItem("nectar-theme-color") || "#007aff"
+    () => localStorage.getItem("nectar-theme-color") || "#0a84ff"
   );
   const [themeOpacity, setThemeOpacity] = useState(() => {
     const val = localStorage.getItem("nectar-theme-opacity");
