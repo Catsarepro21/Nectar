@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Original adapter for the separate NekoDrop WPF client, not linked into Nectar.
+using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Text;
@@ -18,12 +19,39 @@ public sealed partial class App
     private const int NectarResponseLimit = 65536;
     private bool _nectarPickerOpen;
 
+    private bool NectarManaged => _startArgs.Contains("--nectar-managed-parent");
+
+    private void WatchNectarParent(CancellationToken stop)
+    {
+        if (!NectarManaged) return;
+        int index = Array.IndexOf(_startArgs, "--nectar-managed-parent");
+        if (index + 1 >= _startArgs.Length || !int.TryParse(_startArgs[index + 1], out int pid) || pid <= 0)
+        {
+            Dispatcher.BeginInvoke(new Action(Quit));
+            return;
+        }
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var parent = Process.GetProcessById(pid);
+                await parent.WaitForExitAsync(stop);
+            }
+            catch (OperationCanceledException) { return; }
+            catch (ArgumentException) { }
+            catch (InvalidOperationException) { }
+            if (!stop.IsCancellationRequested)
+                _ = Dispatcher.BeginInvoke(new Action(Quit));
+        });
+    }
+
     private void StartNectarBridge()
     {
         if (!_startArgs.Contains("--nectar-bridge") || _nectarBridgeTask is not null) return;
         _nectarBridgeLifetime = new CancellationTokenSource();
         var token = _nectarBridgeLifetime.Token;
         _nectarBridgeTask = Task.Run(() => NectarBridgeLoop(token), token);
+        WatchNectarParent(token);
     }
 
     private async Task StopNectarBridgeAsync()
