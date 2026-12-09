@@ -1606,10 +1606,11 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
 
             let emit_volume = |vol: f32, is_muted: bool, last_vol: &mut f32, last_mut: &mut bool| {
                 if (vol - *last_vol).abs() > 0.001 || is_muted != *last_mut {
+                    let initial_seed = *last_vol < 0.0;
                     *last_vol = vol;
                     *last_mut = is_muted;
                     crate::state::CURRENT_VOLUME.store((vol * 100.0) as u32, Ordering::Relaxed);
-                    let _ = handle_system.emit("volume-change", VolumeChangeEvent { volume: vol, is_muted });
+                    crate::webview_lifecycle::publish(&handle_system, "volume-change", VolumeChangeEvent { volume: vol, is_muted }, !initial_seed && overlay_enabled(&handle_system, "nectar-volume-overlay-enabled"));
                     hide_osd("nectar-volume-overlay-enabled");
                 }
             };
@@ -2015,7 +2016,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                             let new_val = (CURRENT_BRIGHTNESS.load(Ordering::Relaxed) + 10).min(100);
                             CURRENT_BRIGHTNESS.store(new_val, Ordering::Relaxed);
                             LAST_BRIGHTNESS_CHANGE.store(get_now_ms(), Ordering::Relaxed);
-                            let _ = handle_system.emit("brightness-change", BrightnessChangeEvent { brightness: new_val });
+                            crate::webview_lifecycle::publish(&handle_system, "brightness-change", BrightnessChangeEvent { brightness: new_val }, overlay_enabled(&handle_system, "nectar-brightness-overlay-enabled"));
                             if let Some(tx) = BRIGHTNESS_SENDER.get() { let _ = tx.send(new_val); }
                             hide_osd("nectar-brightness-overlay-enabled");
                         }
@@ -2024,7 +2025,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                             let new_val = current.saturating_sub(10);
                             CURRENT_BRIGHTNESS.store(new_val, Ordering::Relaxed);
                             LAST_BRIGHTNESS_CHANGE.store(get_now_ms(), Ordering::Relaxed);
-                            let _ = handle_system.emit("brightness-change", BrightnessChangeEvent { brightness: new_val });
+                            crate::webview_lifecycle::publish(&handle_system, "brightness-change", BrightnessChangeEvent { brightness: new_val }, overlay_enabled(&handle_system, "nectar-brightness-overlay-enabled"));
                             if let Some(tx) = BRIGHTNESS_SENDER.get() { let _ = tx.send(new_val); }
                             hide_osd("nectar-brightness-overlay-enabled");
                         }
@@ -2154,7 +2155,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                             if brightness != last_brightness {
                                 last_brightness = brightness;
                                 CURRENT_BRIGHTNESS.store(brightness, Ordering::Relaxed);
-                                let _ = handle_brightness.emit("brightness-change", BrightnessChangeEvent { brightness });
+                                crate::webview_lifecycle::publish(&handle_brightness, "brightness-change", BrightnessChangeEvent { brightness }, overlay_enabled(&handle_brightness, "nectar-brightness-overlay-enabled"));
                             }
                         }
                     }
@@ -3359,7 +3360,7 @@ fn setup_volume_mixer_watchdog(app_handle: AppHandle) {
                             });
                         if !at_left_edge && MH_LAST_LEFT_EDGE_HOVER.swap(0, Ordering::Relaxed) != 0 {
                             MH_LEFT_EXPIRY_MS.store(0, Ordering::Relaxed);
-                            let _ = app_handle.emit("volume-edge-hover", false);
+                            crate::webview_lifecycle::publish(&app_handle, "volume-edge-hover", false, false);
                         }
                     }
                 }
@@ -3802,7 +3803,7 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                 let prev = MH_LAST_LEFT_EDGE_HOVER.load(Ordering::Relaxed);
                 let new_val = if final_volume_hover { 1 } else { 0 };
                 if prev != new_val {
-                    let _ = app_handle.emit("volume-edge-hover", final_volume_hover);
+                    crate::webview_lifecycle::publish(&app_handle, "volume-edge-hover", final_volume_hover, final_volume_hover && overlay_enabled(&app_handle, "nectar-volume-overlay-enabled") && overlay_enabled(&app_handle, "nectar-volume-edge-enabled"));
                     MH_LAST_LEFT_EDGE_HOVER.store(new_val, Ordering::Relaxed);
                     notify_volume_mixer_watchdog();
                 }
@@ -3816,15 +3817,15 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                 let prev = MH_LAST_RIGHT_EDGE_HOVER.load(Ordering::Relaxed);
                 let new_val = if final_brightness_hover { 1 } else { 0 };
                 if prev != new_val {
-                    let _ = app_handle.emit("brightness-edge-hover", final_brightness_hover);
+                    crate::webview_lifecycle::publish(&app_handle, "brightness-edge-hover", final_brightness_hover, final_brightness_hover && overlay_enabled(&app_handle, "nectar-brightness-overlay-enabled") && overlay_enabled(&app_handle, "nectar-brightness-edge-enabled"));
                     MH_LAST_RIGHT_EDGE_HOVER.store(new_val, Ordering::Relaxed);
                 }
             } else {
                 if MH_LAST_LEFT_EDGE_HOVER.swap(0, Ordering::Relaxed) != 0 {
-                    let _ = app_handle.emit("volume-edge-hover", false);
+                    crate::webview_lifecycle::publish(&app_handle, "volume-edge-hover", false, false);
                 }
                 if MH_LAST_RIGHT_EDGE_HOVER.swap(0, Ordering::Relaxed) != 0 {
-                    let _ = app_handle.emit("brightness-edge-hover", false);
+                    crate::webview_lifecycle::publish(&app_handle, "brightness-edge-hover", false, false);
                 }
             }
 
