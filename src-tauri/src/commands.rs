@@ -190,6 +190,7 @@ pub async fn init_dock_window(app: &AppHandle, dock_win: tauri::WebviewWindow, m
                         if let Ok(hwnd) = dock_clone.hwnd() { re_assert_topmost(hwnd); }
                         // Ensure visible after positioning
                         let _ = dock_clone.show();
+                        crate::services::request_visibility_resync();
                         break;
                     }
                 }
@@ -212,6 +213,12 @@ pub async fn init_dock_window(app: &AppHandle, dock_win: tauri::WebviewWindow, m
     if label == "dock" {
         let _ = app.emit_to(label.as_str(), "dock-maximized", CURRENT_FOREGROUND_MAXIMIZED.load(Ordering::Relaxed));
     }
+    crate::services::request_visibility_resync();
+}
+
+#[tauri::command]
+pub fn sync_visibility_state() {
+    crate::services::request_visibility_resync();
 }
 
 #[tauri::command]
@@ -351,6 +358,7 @@ async fn change_dock_mode_for_window(app: &AppHandle, dock_win: tauri::WebviewWi
     if label == "dock" {
         let _ = app.emit_to(label.as_str(), "dock-maximized", CURRENT_FOREGROUND_MAXIMIZED.load(Ordering::Relaxed));
     }
+    crate::services::request_visibility_resync();
 
     // Double sync after a short delay to catch any layout changes
     let dock_clone = dock_win.clone();
