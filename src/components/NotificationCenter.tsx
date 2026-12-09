@@ -224,9 +224,9 @@ export function NotificationCenter({
                   {!isCollapsed && (
                     <motion.div
                       className="nc-group-list"
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: "auto" }}
-                      exit={{ opacity: 0, height: 0, transition: PANEL_EXIT }}
+                      initial={{ opacity: 0, y: -6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -6, transition: PANEL_EXIT }}
                       transition={PANEL_SPRING}
                     >
                       {group.items.slice().sort((a, b) => b.timestampMs - a.timestampMs).map((item) => {
