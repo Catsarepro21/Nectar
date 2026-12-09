@@ -4,6 +4,7 @@
 
 // Shared between platforms
 mod types;
+mod bounded_cache;
 mod caldav;
 mod calendar_sync;
 mod local_calendar;
