@@ -970,5 +970,17 @@
   "fork.update.unknown-build": "This executable has no build ID. An approved release is available to review.",
   "fork.update.download": "View release and download",
   "fork.update.error": "Could not check releases. Try again later.",
-  "panel.drop": "Drop"
+  "panel.drop": "Drop",
+  "dockmenu.openRecycleBin": "Papierkorb öffnen",
+  "dockmenu.emptyRecycleBin": "Papierkorb leeren",
+  "dockmenu.forceQuitApp": "{name} sofort beenden",
+  "dockmenu.addFolderStack": "Ordnerstapel anheften...",
+  "dock.stack.grid": "Raster",
+  "dock.stack.list": "Liste",
+  "dock.stack.openInExplorer": "Im Explorer öffnen",
+  "dock.stack.empty": "Ordner ist leer",
+  "dock.stack.loading": "Dateien werden geladen...",
+  "dock.stack.pinFolder": "Ordner anheften...",
+  "dock.stack.remove": "Vom Dock entfernen",
+  "dock.drop.failed": "Aktion fehlgeschlagen: {reason}"
 }

@@ -15,7 +15,46 @@ import { setVisibleInterval } from "./hooks/visibleInterval";
 import { appAttention } from "./attention";
 import { DOCK_SPRING, DOCK_ICON_SPRING as ICON_SPRING, PANEL_SPRING, PANEL_EXIT } from "./motion";
 import { DockClockAgenda } from "./components/DockClockAgenda";
-import { createFolderFromApps, parseDockFolders, renameDockFolder, saveDockFolders, type DockFolder } from "./dockFolders";
+import {
+  createDirectoryStack,
+  createFolderFromApps,
+  isDirectoryStack,
+  parseDockFolders,
+  removeDockFolder,
+  renameDockFolder,
+  saveDockFolders,
+  setDockFolderViewMode,
+  type DockFolder,
+} from "./dockFolders";
+
+interface RecycleBinStatus {
+  is_full: boolean;
+  item_count: number;
+  size_bytes: number;
+}
+
+interface DirectoryStackEntry {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  extension: string;
+  size_bytes: number;
+  modified_ms: number;
+}
+
+interface DirectoryStackListing {
+  path: string;
+  total_count: number;
+  truncated: boolean;
+  entries: DirectoryStackEntry[];
+}
+
+interface DroppedPathInfo {
+  path: string;
+  name: string;
+  is_dir: boolean;
+  is_app_target: boolean;
+}
 
 interface AppInfo {
   name: string;
@@ -232,16 +271,147 @@ function TaskViewIcon() {
   );
 }
 
-function RecycleIcon() {
+function RecycleIcon({ full = false }: { full?: boolean }) {
   return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 7h16" />
+      <path d="M9 7V4.5h6V7" />
+      {full ? (
+        <>
+          <path d="M6 7l1 13h10l1-13Z" fill="currentColor" fillOpacity="0.28" />
+          <path d="M8.5 7l1-2h5l1 2" fill="currentColor" fillOpacity="0.22" />
+          <line x1="10" y1="11" x2="10" y2="16.5" />
+          <line x1="14" y1="11" x2="14" y2="16.5" />
+        </>
+      ) : (
+        <>
+          <path d="M6 7l1 13h10l1-13" />
+          <line x1="10" y1="11" x2="10" y2="16" />
+          <line x1="14" y1="11" x2="14" y2="16" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+function DirectoryStackIcon({ isDownloads = false }: { isDownloads?: boolean }) {
+  if (isDownloads) {
+    return (
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M12 4v11" />
+        <polyline points="7 11 12 16 17 11" />
+        <path d="M5 19h14" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" fill="currentColor" fillOpacity="0.16" />
+    </svg>
+  );
+}
+
+function FolderOpenSmallIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H3Z" />
+      <path d="M3 10h18l-1.6 8.2A2 2 0 0 1 17.4 20H6.6a2 2 0 0 1-2-1.8Z" />
+    </svg>
+  );
+}
+
+function TrashEmptySmallIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M4 7h16" />
       <path d="M9 7V4.5h6V7" />
       <path d="M6 7l1 13h10l1-13" />
-      <line x1="10" y1="11" x2="10" y2="16" />
-      <line x1="14" y1="11" x2="14" y2="16" />
+      <line x1="10" y1="11.5" x2="14" y2="15.5" />
+      <line x1="14" y1="11.5" x2="10" y2="15.5" />
     </svg>
   );
+}
+
+function ExternalOpenSmallIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M14 4h6v6" />
+      <path d="M10 14 20 4" />
+      <path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+    </svg>
+  );
+}
+
+function fileEntryKind(entry: DirectoryStackEntry): "folder" | "pdf" | "image" | "exec" | "archive" | "doc" | "media" | "file" {
+  if (entry.is_dir) return "folder";
+  const ext = entry.extension.toLowerCase();
+  if (ext === "pdf") return "pdf";
+  if (["png", "jpg", "jpeg", "webp", "gif", "bmp", "svg", "ico"].includes(ext)) return "image";
+  if (["exe", "msi", "bat", "cmd", "lnk", "ps1", "appimage"].includes(ext)) return "exec";
+  if (["zip", "rar", "7z", "tar", "gz", "xz"].includes(ext)) return "archive";
+  if (["md", "txt", "doc", "docx", "rtf", "csv", "json", "ts", "tsx", "rs", "py", "js"].includes(ext)) return "doc";
+  if (["mp3", "wav", "flac", "mp4", "mkv", "mov", "webm"].includes(ext)) return "media";
+  return "file";
+}
+
+function FileEntryBadgeIcon({ entry }: { entry: DirectoryStackEntry }) {
+  const kind = fileEntryKind(entry);
+  if (kind === "folder") {
+    return (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+      </svg>
+    );
+  }
+  if (kind === "pdf") {
+    return (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" />
+        <polyline points="14 3 14 8 19 8" />
+        <text x="12" y="16.2" textAnchor="middle" fontSize="6" fontWeight="700" fill="currentColor" stroke="none">PDF</text>
+      </svg>
+    );
+  }
+  if (kind === "image") {
+    return (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="16" rx="2" />
+        <circle cx="8.5" cy="9.5" r="1.5" />
+        <path d="m21 16-5-5-6 6-2.5-2.5L3 19" />
+      </svg>
+    );
+  }
+  if (kind === "exec") {
+    return (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="m12 3 8 4.5v9L12 21l-8-4.5v-9Z" />
+        <path d="M12 12 20 7.5M12 12v9M12 12 4 7.5" />
+      </svg>
+    );
+  }
+  if (kind === "archive") {
+    return (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+        <path d="M12 11v6M10 13h4" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" />
+      <polyline points="14 3 14 8 19 8" />
+      <line x1="9" y1="13" x2="15" y2="13" />
+      <line x1="9" y1="16.5" x2="13" y2="16.5" />
+    </svg>
+  );
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
 
 function DriveIcon({ letter }: { letter: string }) {
@@ -581,13 +751,30 @@ const Dock = memo(function Dock() {
   const [hiddenApps, setHiddenApps] = useState<HiddenApp[]>(() => parseHiddenApps(localStorage.getItem("nectar-dock-hidden-apps")));
   const [dockFolders, setDockFolders] = useState<DockFolder[]>(() => parseDockFolders(localStorage.getItem("nectar-dock-folders")));
   const [openFolderId, setOpenFolderId] = useState<string | null>(null);
-  const [draggingAppPath, setDraggingAppPath] = useState<string | null>(null);
+  const [draggingApp, setDraggingApp] = useState<{ app: AppInfo; isPinned: boolean } | null>(null);
+  const [dragPinAction, setDragPinAction] = useState<"pin" | "unpin" | null>(null);
   const [dropTargetFolderId, setDropTargetFolderId] = useState<string | null>(null);
   const [dropTargetAppPath, setDropTargetAppPath] = useState<string | null>(null);
+  const [fileDropTarget, setFileDropTarget] = useState<string | null>(null);
+  const [recycleStatus, setRecycleStatus] = useState<RecycleBinStatus>({ is_full: false, item_count: 0, size_bytes: 0 });
+  const recycleLastRefreshRef = useRef<number>(0);
+  const [stackListing, setStackListing] = useState<DirectoryStackListing | null>(null);
+  const [stackLoading, setStackLoading] = useState(false);
+  const [stackError, setStackError] = useState<string | null>(null);
+  const [stackCounts, setStackCounts] = useState<Record<string, number>>({});
   const dockFoldersRef = useRef<DockFolder[]>(dockFolders);
+  const openFolderIdRef = useRef<string | null>(openFolderId);
+  const pinnedAppsRef = useRef<AppInfo[]>(pinnedApps);
+  const skipNextDragSaveRef = useRef(false);
   useEffect(() => {
     dockFoldersRef.current = dockFolders;
   }, [dockFolders]);
+  useEffect(() => {
+    openFolderIdRef.current = openFolderId;
+  }, [openFolderId]);
+  useEffect(() => {
+    pinnedAppsRef.current = pinnedApps;
+  }, [pinnedApps]);
   const [adaptiveGaming, setAdaptiveGaming] = useState(() => localStorage.getItem("nectar-adaptive-gaming-enabled") !== "false");
   const [menuItems, setMenuItems] = useState<string[]>(() => parseMenuItems(localStorage.getItem("nectar-dock-menu-items")));
   const [dockIconOnly, setDockIconOnly] = useState(() => localStorage.getItem("nectar-dock-icon-only") === "true");
@@ -641,7 +828,13 @@ const Dock = memo(function Dock() {
     setRenameApp(null);
     invoke('set_menu_open', { open: false, rect: null }).catch(() => {});
   };
-  const [contextMenu, setContextMenu] = useState<{ x: number, y: number, app: AppInfo | null } | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    app: AppInfo | null;
+    kind?: "app" | "dock" | "recycle" | "folder";
+    folderId?: string;
+  } | null>(null);
   const [contextMenuHeight, setContextMenuHeight] = useState(0);
   const [contextMenuWidth, setContextMenuWidth] = useState(0);
   const [activeSubmenu, setActiveSubmenu] = useState<string | null>(null);
@@ -1180,7 +1373,48 @@ const Dock = memo(function Dock() {
 
 
 
-  const handleContextMenu = (e: React.MouseEvent, app: AppInfo | null) => {
+  const showToastMessage = (msg: string) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast(msg);
+    toastTimerRef.current = setTimeout(() => setToast(null), 4000);
+  };
+
+  const refreshRecycleBin = (force = false) => {
+    const now = Date.now();
+    if (!force && now - recycleLastRefreshRef.current < 1500) return;
+    recycleLastRefreshRef.current = now;
+    invoke<RecycleBinStatus>("query_recycle_bin")
+      .then((status) => {
+        if (status && typeof status.is_full === "boolean") {
+          setRecycleStatus(status);
+        }
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    if (dockRecycle && !legacyMode) {
+      refreshRecycleBin(true);
+    }
+  }, [dockRecycle, legacyMode]);
+
+  const pinDirectoryStackFromDialog = async () => {
+    const picked = await invoke<[string, string] | null>("pick_directory").catch(() => null);
+    if (!picked) return;
+    const [name, dirPath] = picked;
+    const res = createDirectoryStack(dockFoldersRef.current, dirPath, name);
+    if (res) {
+      setDockFolders(res.folders);
+      saveDockFolders(res.folders);
+    }
+  };
+
+  const handleContextMenu = (
+    e: React.MouseEvent,
+    app: AppInfo | null,
+    kind?: "app" | "dock" | "recycle" | "folder",
+    folderId?: string
+  ) => {
     e.stopPropagation();
     e.preventDefault();
     tourDockAction();
@@ -1190,10 +1424,18 @@ const Dock = memo(function Dock() {
     setContextMenuWidth(0);
     const dockRect = dockRef.current?.getBoundingClientRect();
     const target = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const resolvedKind = kind ?? (app ? "app" : "dock");
+    if (resolvedKind === "recycle") {
+      refreshRecycleBin(true);
+    }
     setContextMenu({
-      x: app ? target.left + target.width / 2 : (dockRect ? dockRect.left + dockRect.width / 2 : e.clientX),
+      x: app || resolvedKind === "recycle" || resolvedKind === "folder"
+        ? target.left + target.width / 2
+        : (dockRect ? dockRect.left + dockRect.width / 2 : e.clientX),
       y: dockRect ? dockRect.top : e.clientY,
       app,
+      kind: resolvedKind,
+      folderId,
     });
   };
 
@@ -1348,6 +1590,9 @@ const Dock = memo(function Dock() {
     const pinnedByPath = new Map(pinnedApps.map((p) => [p.path, p]));
     return dockFolders
       .map((folder) => {
+        if (isDirectoryStack(folder)) {
+          return { ...folder, apps: [] as AppInfo[] };
+        }
         const apps = folder.appPaths
           .map((path) => pinnedByPath.get(path))
           .filter((a): a is AppInfo => !!a)
@@ -1357,13 +1602,45 @@ const Dock = memo(function Dock() {
           });
         return { ...folder, apps };
       })
-      .filter((f) => f.apps.length > 0);
+      .filter((f) => isDirectoryStack(f) || f.apps.length > 0);
   }, [dockFolders, pinnedApps, activeApps]);
 
   const activeFolder = useMemo(
     () => resolvedFolders.find((f) => f.id === openFolderId) ?? null,
     [resolvedFolders, openFolderId]
   );
+
+  const loadDirectoryStack = (folder: DockFolder) => {
+    if (!isDirectoryStack(folder) || !folder.dirPath) return;
+    setStackLoading(true);
+    setStackError(null);
+    invoke<DirectoryStackListing>("list_directory_stack", {
+      path: folder.dirPath,
+      sortBy: folder.sortBy ?? "modified",
+      limit: 36,
+    })
+      .then((listing) => {
+        setStackListing(listing);
+        setStackCounts((prev) => ({ ...prev, [folder.id]: listing.total_count }));
+      })
+      .catch((err) => {
+        setStackListing(null);
+        setStackError(typeof err === "string" ? err : String(err));
+      })
+      .finally(() => {
+        setStackLoading(false);
+      });
+  };
+
+  useEffect(() => {
+    if (!activeFolder || !isDirectoryStack(activeFolder)) {
+      setStackListing(null);
+      setStackError(null);
+      setStackLoading(false);
+      return;
+    }
+    loadDirectoryStack(activeFolder);
+  }, [activeFolder?.id, activeFolder?.dirPath, activeFolder?.sortBy]);
 
   const dockGamingPaused = isFullscreen && adaptiveGaming;
 
@@ -1405,49 +1682,103 @@ const Dock = memo(function Dock() {
     }
   };
 
-  // Hit-test pointer against folder tiles AND other pinned app tiles while dragging a pinned app.
-  // Uses dockFoldersRef so pointer listeners attach once per drag (zero duplicate listeners).
+  // Hit-test pointer against folder tiles, pinned app tiles, and the pinned/unpinned divider
+  // while dragging a dock app to support folder grouping and drag-to-pin / drag-to-unpin.
   useEffect(() => {
-    if (!draggingAppPath) {
+    if (!draggingApp) {
       setDropTargetFolderId(null);
       setDropTargetAppPath(null);
+      setDragPinAction(null);
       return;
     }
-    const findTargetAt = (x: number, y: number): { folderId: string | null; appPath: string | null } => {
-      const folderNodes = document.querySelectorAll<HTMLElement>("[data-folder-id]");
-      for (const el of folderNodes) {
-        const r = el.getBoundingClientRect();
-        if (x >= r.left - 4 && x <= r.right + 4 && y >= r.top - 4 && y <= r.bottom + 4) {
-          return { folderId: el.dataset.folderId ?? null, appPath: null };
+    const { app: dragged, isPinned } = draggingApp;
+    const findTargetAt = (
+      x: number,
+      y: number
+    ): { folderId: string | null; appPath: string | null; pinAction: "pin" | "unpin" | null } => {
+      if (isPinned) {
+        const folderNodes = document.querySelectorAll<HTMLElement>("[data-folder-id]");
+        for (const el of folderNodes) {
+          if (el.dataset.folderKind === "directory") continue;
+          const r = el.getBoundingClientRect();
+          if (x >= r.left - 4 && x <= r.right + 4 && y >= r.top - 4 && y <= r.bottom + 4) {
+            return { folderId: el.dataset.folderId ?? null, appPath: null, pinAction: null };
+          }
         }
-      }
-      const appNodes = document.querySelectorAll<HTMLElement>("[data-pinned-path]");
-      for (const el of appNodes) {
-        const path = el.dataset.pinnedPath;
-        if (!path || path === "start" || path === draggingAppPath) continue;
-        const r = el.getBoundingClientRect();
-        const padX = r.width * 0.18;
-        if (x >= r.left + padX && x <= r.right - padX && y >= r.top && y <= r.bottom) {
-          return { folderId: null, appPath: path };
+        const appNodes = document.querySelectorAll<HTMLElement>("[data-pinned-path]");
+        for (const el of appNodes) {
+          const path = el.dataset.pinnedPath;
+          if (!path || path === "start" || path === dragged.path) continue;
+          const r = el.getBoundingClientRect();
+          const padX = r.width * 0.18;
+          if (x >= r.left + padX && x <= r.right - padX && y >= r.top && y <= r.bottom) {
+            return { folderId: null, appPath: path, pinAction: null };
+          }
         }
+        if (dragged.path !== "start") {
+          const divider = document.querySelector<HTMLElement>("[data-dock-divider]");
+          const unpinnedGroup = document.querySelector<HTMLElement>('[data-dock-group="unpinned"]');
+          if (divider) {
+            const dr = divider.getBoundingClientRect();
+            if (x > dr.right + 6) {
+              return { folderId: null, appPath: null, pinAction: "unpin" };
+            }
+          } else if (unpinnedGroup) {
+            const ur = unpinnedGroup.getBoundingClientRect();
+            if (x >= ur.left && x <= ur.right + 16 && y >= ur.top - 24 && y <= ur.bottom + 24) {
+              return { folderId: null, appPath: null, pinAction: "unpin" };
+            }
+          }
+        }
+        return { folderId: null, appPath: null, pinAction: null };
+      } else {
+        const pinnedGroup = document.querySelector<HTMLElement>('[data-dock-group="pinned"]');
+        const divider = document.querySelector<HTMLElement>("[data-dock-divider]");
+        if (divider) {
+          const dr = divider.getBoundingClientRect();
+          if (x < dr.left - 4) {
+            return { folderId: null, appPath: null, pinAction: "pin" };
+          }
+        } else if (pinnedGroup) {
+          const pr = pinnedGroup.getBoundingClientRect();
+          if (x >= pr.left - 12 && x <= pr.right + 8 && y >= pr.top - 24 && y <= pr.bottom + 24) {
+            return { folderId: null, appPath: null, pinAction: "pin" };
+          }
+        }
+        return { folderId: null, appPath: null, pinAction: null };
       }
-      return { folderId: null, appPath: null };
     };
     const onMove = (e: PointerEvent) => {
       const hit = findTargetAt(e.clientX, e.clientY);
       setDropTargetFolderId(hit.folderId);
       setDropTargetAppPath(hit.appPath);
+      setDragPinAction(hit.pinAction);
     };
     const onUp = (e: PointerEvent) => {
       const hit = findTargetAt(e.clientX, e.clientY);
       if (hit.folderId) {
-        addAppToFolder(hit.folderId, draggingAppPath);
+        addAppToFolder(hit.folderId, dragged.path);
       } else if (hit.appPath) {
-        groupPinnedAppsIntoFolder(hit.appPath, draggingAppPath);
+        groupPinnedAppsIntoFolder(hit.appPath, dragged.path);
+      } else if (hit.pinAction === "pin" && !isPinned) {
+        const current = pinnedAppsRef.current;
+        if (!current.some((a) => isSameApp(a, dragged))) {
+          const nextPinned = [...current, { ...dragged, is_pinned: true, is_running: false, hwnd: undefined }];
+          skipNextDragSaveRef.current = true;
+          setPinnedApps(nextPinned);
+          fetchIcon(dragged.path, dragged.name);
+          invoke("save_pinned_apps", { apps: nextPinned }).catch(console.error);
+        }
+      } else if (hit.pinAction === "unpin" && isPinned && dragged.path !== "start") {
+        const nextPinned = pinnedAppsRef.current.filter((a) => itemKey(a) !== itemKey(dragged));
+        skipNextDragSaveRef.current = true;
+        setPinnedApps(nextPinned);
+        invoke("save_pinned_apps", { apps: nextPinned }).catch(console.error);
       }
       setDropTargetFolderId(null);
       setDropTargetAppPath(null);
-      setDraggingAppPath(null);
+      setDragPinAction(null);
+      setDraggingApp(null);
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp, { once: true });
@@ -1455,7 +1786,7 @@ const Dock = memo(function Dock() {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
     };
-  }, [draggingAppPath]);
+  }, [draggingApp]);
 
   useEffect(() => {
     if (!openFolderId) return;
@@ -1602,7 +1933,11 @@ const Dock = memo(function Dock() {
     tourDockAction();
     setIsDragging(false);
     setPressedApp(null);
-    invoke('save_pinned_apps', { apps: pinnedApps }).catch(console.error);
+    if (skipNextDragSaveRef.current) {
+      skipNextDragSaveRef.current = false;
+      return;
+    }
+    invoke('save_pinned_apps', { apps: pinnedAppsRef.current }).catch(console.error);
   };
 
   const handleUnpinnedReorder = (newPaths: string[]) => {
@@ -1808,15 +2143,35 @@ const Dock = memo(function Dock() {
       key = null;
       if (timer) clearTimeout(timer);
       timer = undefined;
+      setFileDropTarget(null);
+    };
+    const hitTest = (x: number, y: number): { kind: "recycle" | "drive" | "folder" | "app" | "dock"; id: string } | null => {
+      const ratio = window.devicePixelRatio || 1;
+      const node = document.elementFromPoint(x / ratio, y / ratio);
+      if (!node) return null;
+      if (node.closest("[data-recycle-bin]")) return { kind: "recycle", id: "recycle" };
+      const driveEl = node.closest("[data-drive-letter]");
+      const driveLetter = driveEl?.getAttribute("data-drive-letter");
+      if (driveLetter) return { kind: "drive", id: driveLetter };
+      const folderEl = node.closest("[data-folder-id]");
+      const folderId = folderEl?.getAttribute("data-folder-id");
+      if (folderId) return { kind: "folder", id: folderId };
+      const appEl = node.closest("[data-app-key]");
+      const appKey = appEl?.getAttribute("data-app-key");
+      if (appKey) return { kind: "app", id: appKey };
+      if (node.closest(".dock")) return { kind: "dock", id: "dock" };
+      return null;
     };
     const over = (x: number, y: number) => {
-      const ratio = window.devicePixelRatio || 1;
-      const el = document.elementFromPoint(x / ratio, y / ratio)?.closest('[data-app-key]');
-      const next = el?.getAttribute('data-app-key') ?? null;
+      const hit = hitTest(x, y);
+      const targetToken = hit ? `${hit.kind}:${hit.id}` : null;
+      setFileDropTarget(targetToken);
+      const next = hit?.kind === "app" ? hit.id : null;
       if (next === key) return;
-      clear();
-      if (!next) return;
+      if (timer) clearTimeout(timer);
+      timer = undefined;
       key = next;
+      if (!next) return;
       tourDockAction();
       timer = setTimeout(() => {
         const app = dockItemsRef.current.find((a) => itemKey(a) === next);
@@ -1824,18 +2179,109 @@ const Dock = memo(function Dock() {
         if (app?.is_running && hwnd) invoke('bring_window_forward', { hwnd }).catch(() => {});
       }, 650);
     };
+    const handleFileDrop = async (x: number, y: number, paths: string[]) => {
+      const hit = hitTest(x, y);
+      clear();
+      if (!paths || paths.length === 0 || !hit) return;
+      tourDockAction();
+      try {
+        if (hit.kind === "recycle") {
+          await invoke("delete_files_to_recycle_bin", { paths });
+          refreshRecycleBin(true);
+          return;
+        }
+        if (hit.kind === "drive") {
+          await invoke("transfer_files_to_directory", {
+            paths,
+            targetDir: `${hit.id}:\\`,
+            copy: false,
+          });
+          return;
+        }
+        if (hit.kind === "folder") {
+          const folder = dockFoldersRef.current.find((f) => f.id === hit.id);
+          if (folder && isDirectoryStack(folder) && folder.dirPath) {
+            await invoke("transfer_files_to_directory", {
+              paths,
+              targetDir: folder.dirPath,
+              copy: false,
+            });
+            if (openFolderIdRef.current === folder.id) {
+              loadDirectoryStack(folder);
+            }
+          }
+          return;
+        }
+        if (hit.kind === "app") {
+          const app = dockItemsRef.current.find((a) => itemKey(a) === hit.id);
+          if (app && app.path !== "start") {
+            await invoke("open_app_with_files", {
+              appPath: app.path,
+              files: paths,
+              args: app.args ?? null,
+            });
+          }
+          return;
+        }
+        if (hit.kind === "dock") {
+          const inspected = await invoke<DroppedPathInfo[]>("inspect_dropped_paths", { paths });
+          let nextFolders = dockFoldersRef.current;
+          let foldersChanged = false;
+          let nextPinned = pinnedAppsRef.current;
+          let pinnedChanged = false;
+          for (const entry of inspected) {
+            if (entry.is_dir) {
+              const res = createDirectoryStack(nextFolders, entry.path, entry.name);
+              if (res && res.folders !== nextFolders) {
+                nextFolders = res.folders;
+                foldersChanged = true;
+              }
+            } else if (entry.is_app_target) {
+              const candidate: AppInfo = {
+                name: entry.name,
+                path: entry.path,
+                icon: null,
+                is_running: false,
+                is_pinned: true,
+              };
+              if (!nextPinned.some((a) => isSameApp(a, candidate))) {
+                nextPinned = [...nextPinned, candidate];
+                pinnedChanged = true;
+                fetchIcon(candidate.path, candidate.name);
+              }
+            }
+          }
+          if (foldersChanged) {
+            setDockFolders(nextFolders);
+            saveDockFolders(nextFolders);
+          }
+          if (pinnedChanged) {
+            setPinnedApps(nextPinned);
+            await invoke("save_pinned_apps", { apps: nextPinned });
+          }
+        }
+      } catch (err) {
+        const reason = typeof err === "string" ? err : String(err);
+        showToastMessage(t("dock.drop.failed", { reason }));
+      }
+    };
     const unlistenDrop = getCurrentWebviewWindow().onDragDropEvent((event) => {
       const payload = event.payload;
       if (payload.type === 'over') over(payload.position.x, payload.position.y);
+      else if (payload.type === 'drop') void handleFileDrop(payload.position.x, payload.position.y, payload.paths);
       else clear();
     });
     const unlistenOver = listen<{ x: number; y: number }>('dock-file-drag', (event) => over(event.payload.x, event.payload.y));
+    const unlistenNativeDrop = listen<{ x: number; y: number; paths: string[] }>('dock-file-drop', (event) => {
+      void handleFileDrop(event.payload.x, event.payload.y, event.payload.paths);
+    });
     const unlistenEnd = listen('dock-file-drag-end', clear);
     invoke('setup_shelf_drop').catch(() => {});
     return () => {
       clear();
       unlistenDrop.then((f) => f());
       unlistenOver.then((f) => f());
+      unlistenNativeDrop.then((f) => f());
       unlistenEnd.then((f) => f());
     };
   }, []);
@@ -1882,15 +2328,29 @@ const Dock = memo(function Dock() {
     );
   };
 
-  const renderShortcut = (id: string, label: string, delay: number, onClick: (rect: DOMRect, e: React.MouseEvent) => void, icon: React.ReactNode) => (
+  const renderShortcut = (
+    id: string,
+    label: string,
+    delay: number,
+    onClick: (rect: DOMRect, e: React.MouseEvent) => void,
+    icon: React.ReactNode,
+    options?: {
+      onContextMenu?: (e: React.MouseEvent) => void;
+      dataAttrs?: Record<string, string>;
+      dropHighlight?: boolean;
+      extraClass?: string;
+    }
+  ) => (
     <motion.div
       key={id}
       initial={{ opacity: 0, scale: 0 }}
       animate={{ opacity: 1, scale: 1 }}
       transition={{ opacity: { duration: 0.15, delay }, scale: { type: "spring", stiffness: 400, damping: 25, delay } }}
-      className="dock-icon-wrapper"
+      className={`dock-icon-wrapper${options?.dropHighlight ? " file-drop-target" : ""}${options?.extraClass ? ` ${options.extraClass}` : ""}`}
+      {...(options?.dataAttrs ?? {})}
       onMouseEnter={() => setHoveredApp(id)}
       onMouseLeave={() => { setHoveredApp(null); setPressedApp(null); }}
+      onContextMenu={options?.onContextMenu}
     >
       {(!dockPreviewEnabled || hoveredApp === id) && <div className="tooltip">{label}</div>}
       <motion.div
@@ -1918,8 +2378,13 @@ const Dock = memo(function Dock() {
         <motion.div
           ref={dockRef}
           layout={!startupAnimating}
-          className={`dock ${isExpanded && !isHidden ? 'dock-expanded' : ''} ${isImpacted && !isExpanded && !isHidden ? 'dock-impacted' : ''} ${dockIconOnly ? 'dock-icon-only' : ''} ${dockMagnification ? 'dock-magnify' : ''} ${isAdaptive ? 'dock-adaptive' : ''} ${floating ? 'dock-floating' : ''}`}
-          onMouseEnter={() => { if (!isHidden) setIsDockHovered(true); }}
+          className={`dock ${isExpanded && !isHidden ? 'dock-expanded' : ''} ${isImpacted && !isExpanded && !isHidden ? 'dock-impacted' : ''} ${dockIconOnly ? 'dock-icon-only' : ''} ${dockMagnification ? 'dock-magnify' : ''} ${isAdaptive ? 'dock-adaptive' : ''} ${floating ? 'dock-floating' : ''} ${fileDropTarget === 'dock:dock' ? 'dock-file-drop-active' : ''}`}
+          onMouseEnter={() => {
+            if (!isHidden) {
+              setIsDockHovered(true);
+              if (dockRecycle && !legacyMode) refreshRecycleBin(false);
+            }
+          }}
           onMouseLeave={() => { setIsDockHovered(false); setHoveredApp(null); setPressedApp(null); clearMagnification(); }}
         initial={{ y: -800, opacity: 1, width: 34, height: 34, borderTopLeftRadius: 17, borderTopRightRadius: 17, borderBottomLeftRadius: 17, borderBottomRightRadius: 17 }}
         animate={{
@@ -2086,13 +2551,23 @@ const Dock = memo(function Dock() {
               {!legacyMode && dockDrives.map((letter, i) => renderShortcut(
                 `drive-${letter}`, t('dock.drive', { letter }), 0.24 + i * 0.02,
                 () => invoke('open_dock_extra', { target: letter }).catch((err) => console.error('Failed to open drive:', err)),
-                <DriveIcon letter={letter} />
+                <DriveIcon letter={letter} />,
+                {
+                  dataAttrs: { "data-drive-letter": letter },
+                  dropHighlight: fileDropTarget === `drive:${letter}`,
+                }
               ))}
 
               {!legacyMode && dockRecycle && renderShortcut(
                 'recycle', t('dockmenu.recycleBin'), 0.26 + dockDrives.length * 0.02,
                 () => invoke('open_dock_extra', { target: 'recycle' }).catch((err) => console.error('Failed to open Recycle Bin:', err)),
-                <RecycleIcon />
+                <RecycleIcon full={recycleStatus.is_full} />,
+                {
+                  onContextMenu: (e) => handleContextMenu(e, null, "recycle"),
+                  dataAttrs: { "data-recycle-bin": "true" },
+                  dropHighlight: fileDropTarget === "recycle:recycle",
+                  extraClass: recycleStatus.is_full ? "recycle-full" : undefined,
+                }
               )}
 
               {!dockMixedReorder ? (
@@ -2102,7 +2577,8 @@ const Dock = memo(function Dock() {
                 axis="x"
                 values={pinnedItems.map(itemKey)}
                 onReorder={handleReorder}
-                className="dock-reorder-group"
+                className={`dock-reorder-group${dragPinAction === "pin" ? " pin-drop-zone-active" : ""}`}
+                data-dock-group="pinned"
               >
                 {pinnedItems.map((app) => (
                   <Reorder.Item
@@ -2110,8 +2586,8 @@ const Dock = memo(function Dock() {
                     key={itemKey(app)}
                     value={itemKey(app)}
                     style={{ position: 'relative' }}
-                    onDragStart={() => { setIsDragging(true); setDraggingAppPath(app.path); setHoveredApp(null); setPressedApp(null); }}
-                    onDragEnd={() => { setDraggingAppPath(null); handleDragEnd(); }}
+                    onDragStart={() => { setIsDragging(true); setDraggingApp({ app, isPinned: true }); setHoveredApp(null); setPressedApp(null); }}
+                    onDragEnd={() => { setDraggingApp(null); handleDragEnd(); }}
                     onContextMenu={(e) => handleContextMenu(e, app)}
                     onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
                     onAuxClick={(e) => handleMiddleClick(e, app)}
@@ -2121,7 +2597,7 @@ const Dock = memo(function Dock() {
                     }}
                   >
                     <motion.div
-                      className={`dock-icon-wrapper${dropTargetAppPath === app.path ? " folder-drop-target" : ""}`}
+                      className={`dock-icon-wrapper${dropTargetAppPath === app.path ? " folder-drop-target" : ""}${fileDropTarget === `app:${itemKey(app)}` ? " file-drop-target" : ""}`}
                       data-app-key={itemKey(app)}
                       data-pinned-path={app.path}
                       initial={ITEM_INITIAL}
@@ -2182,7 +2658,10 @@ const Dock = memo(function Dock() {
               </Reorder.Group>
 
               {pinnedItems.length > 0 && unpinnedItems.length > 0 && (
-                <div className="dock-group-divider" />
+                <div
+                  className={`dock-group-divider${dragPinAction ? ` dock-divider-${dragPinAction}` : ""}`}
+                  data-dock-divider="true"
+                />
               )}
 
               <Reorder.Group
@@ -2190,7 +2669,8 @@ const Dock = memo(function Dock() {
                 axis="x"
                 values={unpinnedItems.map(itemKey)}
                 onReorder={handleUnpinnedReorder}
-                className="dock-reorder-group"
+                className={`dock-reorder-group${dragPinAction === "unpin" ? " unpin-drop-zone-active" : ""}`}
+                data-dock-group="unpinned"
               >
                 {unpinnedItems.map((app) => (
                   <Reorder.Item
@@ -2198,8 +2678,8 @@ const Dock = memo(function Dock() {
                     key={itemKey(app)}
                     value={itemKey(app)}
                     style={{ position: 'relative' }}
-                    onDragStart={() => { setIsDragging(true); setHoveredApp(null); setPressedApp(null); }}
-                    onDragEnd={handleUnpinnedDragEnd}
+                    onDragStart={() => { setIsDragging(true); setDraggingApp({ app, isPinned: false }); setHoveredApp(null); setPressedApp(null); }}
+                    onDragEnd={() => { setDraggingApp(null); handleUnpinnedDragEnd(); }}
                     onContextMenu={(e) => handleContextMenu(e, app)}
                     onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
                     onAuxClick={(e) => handleMiddleClick(e, app)}
@@ -2209,7 +2689,7 @@ const Dock = memo(function Dock() {
                     }}
                   >
                     <motion.div
-                      className="dock-icon-wrapper"
+                      className={`dock-icon-wrapper${fileDropTarget === `app:${itemKey(app)}` ? " file-drop-target" : ""}`}
                       data-app-key={itemKey(app)}
                       initial={{ opacity: 0, scale: 0 }}
                       animate={{ opacity: 1, scale: 1 }}
@@ -2350,21 +2830,26 @@ const Dock = memo(function Dock() {
                 <>
                   <div className="dock-separator" />
                   {resolvedFolders.map((folder) => {
-                    const anyRunning = folder.apps.some((a) => a.is_running);
+                    const isDir = isDirectoryStack(folder);
+                    const anyRunning = !isDir && folder.apps.some((a) => a.is_running);
                     const isOpen = openFolderId === folder.id;
+                    const stackCount = isDir ? stackCounts[folder.id] : undefined;
+                    const isDownloads = isDir && folder.name.toLowerCase().includes("download");
                     return (
                       <motion.div
                         key={`folder-${folder.id}`}
-                        className="dock-icon-wrapper"
+                        className={`dock-icon-wrapper${fileDropTarget === `folder:${folder.id}` ? " file-drop-target" : ""}`}
                         initial={ITEM_INITIAL}
                         animate={ITEM_ANIMATE}
                         exit={ITEM_EXIT}
                         transition={ITEM_ENTRY_TRANSITION}
+                        onContextMenu={(e) => handleContextMenu(e, null, "folder", folder.id)}
                       >
                         <motion.button
                           type="button"
                           data-folder-id={folder.id}
-                          className={`dock-icon dock-folder-tile${isOpen ? " active" : ""}${dropTargetFolderId === folder.id ? " drop-target" : ""}`}
+                          data-folder-kind={isDir ? "directory" : "app-group"}
+                          className={`dock-icon dock-folder-tile${isDir ? " dock-stack-tile" : ""}${isOpen ? " active" : ""}${dropTargetFolderId === folder.id ? " drop-target" : ""}`}
                           title={folder.name}
                           aria-label={folder.name}
                           aria-expanded={isOpen}
@@ -2381,20 +2866,29 @@ const Dock = memo(function Dock() {
                             }
                           }}
                         >
-                          <span className="dock-folder-grid">
-                            {folder.apps.slice(0, 4).map((app) => {
-                              const iconSrc = iconsRef.current[app.path] || app.icon;
-                              return (
-                                <span key={app.path} className="dock-folder-cell">
-                                  {iconSrc ? (
-                                    <img src={iconSrc} alt="" draggable={false} />
-                                  ) : (
-                                    <span>{app.name.slice(0, 1).toUpperCase()}</span>
-                                  )}
-                                </span>
-                              );
-                            })}
-                          </span>
+                          {isDir ? (
+                            <span className="dock-stack-tile-inner">
+                              <DirectoryStackIcon isDownloads={isDownloads} />
+                              {typeof stackCount === "number" && stackCount > 0 && (
+                                <span className="dock-stack-tile-badge">{stackCount > 99 ? "99+" : stackCount}</span>
+                              )}
+                            </span>
+                          ) : (
+                            <span className="dock-folder-grid">
+                              {folder.apps.slice(0, 4).map((app) => {
+                                const iconSrc = iconsRef.current[app.path] || app.icon;
+                                return (
+                                  <span key={app.path} className="dock-folder-cell">
+                                    {iconSrc ? (
+                                      <img src={iconSrc} alt="" draggable={false} />
+                                    ) : (
+                                      <span>{app.name.slice(0, 1).toUpperCase()}</span>
+                                    )}
+                                  </span>
+                                );
+                              })}
+                            </span>
+                          )}
                         </motion.button>
                         {anyRunning && <WindowDots count={1} mode={windowIndicator} />}
                       </motion.div>
@@ -2468,7 +2962,72 @@ const Dock = memo(function Dock() {
           }}
           onClick={(e) => e.stopPropagation()}
         >
-          {contextMenu.app ? (
+          {contextMenu.kind === "recycle" ? (
+            <>
+              <div
+                className="menu-item menu-item-with-icon"
+                onClick={() => {
+                  invoke("open_dock_extra", { target: "recycle" }).catch((err) =>
+                    showToastMessage(t("dock.drop.failed", { reason: String(err) }))
+                  );
+                  closeMenu();
+                }}
+              >
+                <FolderOpenSmallIcon />
+                <span>{t("dockmenu.openRecycleBin")}</span>
+              </div>
+              <div
+                className={`menu-item menu-item-with-icon recycle-empty${!recycleStatus.is_full ? " muted" : ""}`}
+                onClick={async () => {
+                  closeMenu();
+                  try {
+                    await invoke("empty_recycle_bin");
+                    refreshRecycleBin(true);
+                  } catch (err) {
+                    showToastMessage(t("dock.drop.failed", { reason: String(err) }));
+                  }
+                }}
+              >
+                <TrashEmptySmallIcon />
+                <span>{t("dockmenu.emptyRecycleBin")}</span>
+              </div>
+            </>
+          ) : contextMenu.kind === "folder" && contextMenu.folderId ? (
+            (() => {
+              const targetFolder = dockFoldersRef.current.find((f) => f.id === contextMenu.folderId);
+              if (!targetFolder) return null;
+              return (
+                <>
+                  {isDirectoryStack(targetFolder) && targetFolder.dirPath && (
+                    <div
+                      className="menu-item menu-item-with-icon"
+                      onClick={() => {
+                        invoke("open_file_in_shell", { path: targetFolder.dirPath }).catch((err) =>
+                          showToastMessage(t("dock.drop.failed", { reason: String(err) }))
+                        );
+                        closeMenu();
+                      }}
+                    >
+                      <FolderOpenSmallIcon />
+                      <span>{t("dock.stack.openInExplorer")}</span>
+                    </div>
+                  )}
+                  <div
+                    className="menu-item quit"
+                    onClick={() => {
+                      const next = removeDockFolder(dockFoldersRef.current, targetFolder.id);
+                      setDockFolders(next);
+                      saveDockFolders(next);
+                      if (openFolderId === targetFolder.id) setOpenFolderId(null);
+                      closeMenu();
+                    }}
+                  >
+                    {t("dock.stack.remove")}
+                  </div>
+                </>
+              );
+            })()
+          ) : contextMenu.app ? (
             <>
               {contextMenu.app.is_running && contextMenu.app.path !== 'start' && (
                 <>
@@ -2527,6 +3086,17 @@ const Dock = memo(function Dock() {
               {contextMenu.app.is_running && (
                 <>
                   <div className="menu-divider" />
+                  <div className="menu-item" onClick={async () => {
+                    if (contextMenu.app?.hwnd) {
+                      await invoke('close_app_windows', {
+                        hwnd: contextMenu.app.hwnd,
+                        allHwnds: contextMenu.app.all_hwnds?.map(([h]) => h) ?? null,
+                      });
+                      closeMenu();
+                    }
+                  }}>
+                    {t("dockmenu.quitApp", { name: contextMenu.app.name })}
+                  </div>
                   <div className="menu-item quit" onClick={async () => {
                     if (contextMenu.app?.hwnd) {
                       await invoke('end_task', {
@@ -2536,7 +3106,7 @@ const Dock = memo(function Dock() {
                       closeMenu();
                     }
                   }}>
-                    {t("dockmenu.quitApp", { name: contextMenu.app.name })}
+                    {t("dockmenu.forceQuitApp", { name: contextMenu.app.name })}
                   </div>
                 </>
               )}
@@ -2545,6 +3115,9 @@ const Dock = memo(function Dock() {
             <>
               <div className="menu-item" onClick={() => { setShowAddPopup(true); closeMenu(); }}>
                 {t("dockmenu.addApp")}
+              </div>
+              <div className="menu-item" onClick={() => { closeMenu(); void pinDirectoryStackFromDialog(); }}>
+                {t("dockmenu.addFolderStack")}
               </div>
               {nectarOptionsMenu()}
             </>
@@ -2577,7 +3150,7 @@ const Dock = memo(function Dock() {
           <div className="add-popup-anchor" style={{ zoom: scale, bottom: popupBottom + 20 }}>
           <motion.div
             ref={popupRef}
-            className="dock-folder-popup liquid-glass-panel"
+            className={`dock-folder-popup liquid-glass-panel${isDirectoryStack(activeFolder) ? " dock-stack-popup" : ""}`}
             initial={{ opacity: 0, y: 10, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.96, transition: PANEL_EXIT }}
@@ -2585,59 +3158,181 @@ const Dock = memo(function Dock() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="dock-folder-popup-head">
-              <input
-                type="text"
-                className="dock-folder-popup-title-input"
-                value={activeFolder.name}
-                onChange={(e) => {
-                  const next = renameDockFolder(dockFoldersRef.current, activeFolder.id, e.target.value);
-                  setDockFolders(next);
-                  saveDockFolders(next);
-                }}
-                aria-label={activeFolder.name}
-              />
-              <span className="dock-folder-popup-count">{activeFolder.apps.length}</span>
+              <div className="dock-folder-popup-head-left">
+                <input
+                  type="text"
+                  className="dock-folder-popup-title-input"
+                  value={activeFolder.name}
+                  onChange={(e) => {
+                    const next = renameDockFolder(dockFoldersRef.current, activeFolder.id, e.target.value);
+                    setDockFolders(next);
+                    saveDockFolders(next);
+                  }}
+                  aria-label={activeFolder.name}
+                />
+                <span className="dock-folder-popup-count">
+                  {isDirectoryStack(activeFolder)
+                    ? (stackListing?.total_count ?? stackCounts[activeFolder.id] ?? 0)
+                    : activeFolder.apps.length}
+                </span>
+              </div>
+              {isDirectoryStack(activeFolder) && (
+                <div className="dock-stack-view-toggle" role="tablist" aria-label="View mode">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={(activeFolder.viewMode ?? "grid") === "grid"}
+                    className={`dock-stack-toggle-btn${(activeFolder.viewMode ?? "grid") === "grid" ? " active" : ""}`}
+                    onClick={() => {
+                      const next = setDockFolderViewMode(dockFoldersRef.current, activeFolder.id, "grid");
+                      setDockFolders(next);
+                      saveDockFolders(next);
+                    }}
+                  >
+                    {t("dock.stack.grid")}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeFolder.viewMode === "list"}
+                    className={`dock-stack-toggle-btn${activeFolder.viewMode === "list" ? " active" : ""}`}
+                    onClick={() => {
+                      const next = setDockFolderViewMode(dockFoldersRef.current, activeFolder.id, "list");
+                      setDockFolders(next);
+                      saveDockFolders(next);
+                    }}
+                  >
+                    {t("dock.stack.list")}
+                  </button>
+                </div>
+              )}
             </div>
-            <div className="dock-folder-popup-grid">
-              {activeFolder.apps.map((app) => {
-                const iconSrc = iconsRef.current[app.path] || app.icon;
-                return (
-                  <div key={app.path} className="dock-folder-app-slot">
+
+            {isDirectoryStack(activeFolder) ? (
+              <>
+                {stackLoading && !stackListing ? (
+                  <div className="dock-stack-state">{t("dock.stack.loading")}</div>
+                ) : stackError ? (
+                  <div className="dock-stack-state dock-stack-error">{stackError}</div>
+                ) : !stackListing || stackListing.entries.length === 0 ? (
+                  <div className="dock-stack-state">{t("dock.stack.empty")}</div>
+                ) : (activeFolder.viewMode ?? "grid") === "list" ? (
+                  <div className="dock-stack-list">
+                    {stackListing.entries.map((entry) => {
+                      const kind = fileEntryKind(entry);
+                      return (
+                        <button
+                          key={entry.path}
+                          type="button"
+                          className="dock-stack-list-row"
+                          title={entry.name}
+                          onClick={() => {
+                            setOpenFolderId(null);
+                            invoke("set_menu_open", { open: false, rect: null }).catch(() => {});
+                            invoke("open_file_in_shell", { path: entry.path }).catch((err) =>
+                              showToastMessage(t("dock.drop.failed", { reason: String(err) }))
+                            );
+                          }}
+                        >
+                          <span className={`dock-stack-file-icon kind-${kind}`}>
+                            <FileEntryBadgeIcon entry={entry} />
+                          </span>
+                          <span className="dock-stack-list-name">{entry.name}</span>
+                          {!entry.is_dir && (
+                            <span className="dock-stack-list-meta">{formatFileSize(entry.size_bytes)}</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="dock-stack-grid">
+                    {stackListing.entries.map((entry) => {
+                      const kind = fileEntryKind(entry);
+                      return (
+                        <button
+                          key={entry.path}
+                          type="button"
+                          className="dock-stack-grid-item"
+                          title={entry.name}
+                          onClick={() => {
+                            setOpenFolderId(null);
+                            invoke("set_menu_open", { open: false, rect: null }).catch(() => {});
+                            invoke("open_file_in_shell", { path: entry.path }).catch((err) =>
+                              showToastMessage(t("dock.drop.failed", { reason: String(err) }))
+                            );
+                          }}
+                        >
+                          <span className={`dock-stack-file-icon kind-${kind}`}>
+                            <FileEntryBadgeIcon entry={entry} />
+                          </span>
+                          <span className="dock-stack-grid-name">{entry.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                {activeFolder.dirPath && (
+                  <div className="dock-stack-footer">
                     <button
                       type="button"
-                      className={`dock-folder-app${app.is_running ? " running" : ""}`}
+                      className="dock-stack-footer-btn"
                       onClick={() => {
                         setOpenFolderId(null);
                         invoke("set_menu_open", { open: false, rect: null }).catch(() => {});
-                        void handleAppClick(app);
+                        invoke("open_file_in_shell", { path: activeFolder.dirPath }).catch((err) =>
+                          showToastMessage(t("dock.drop.failed", { reason: String(err) }))
+                        );
                       }}
-                      title={displayName(app)}
                     >
-                      <span className="dock-folder-app-icon">
-                        {iconSrc ? (
-                          <img src={iconSrc} alt="" draggable={false} />
-                        ) : (
-                          <span>{app.name.slice(0, 1).toUpperCase()}</span>
-                        )}
-                      </span>
-                      <span className="dock-folder-app-name">{displayName(app)}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="dock-folder-app-remove"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        removeAppFromFolder(activeFolder.id, app.path);
-                      }}
-                      title={t("dock.folders.delete")}
-                      aria-label={t("dock.folders.delete")}
-                    >
-                      ×
+                      <span>{t("dock.stack.openInExplorer")}</span>
+                      <ExternalOpenSmallIcon />
                     </button>
                   </div>
-                );
-              })}
-            </div>
+                )}
+              </>
+            ) : (
+              <div className="dock-folder-popup-grid">
+                {activeFolder.apps.map((app) => {
+                  const iconSrc = iconsRef.current[app.path] || app.icon;
+                  return (
+                    <div key={app.path} className="dock-folder-app-slot">
+                      <button
+                        type="button"
+                        className={`dock-folder-app${app.is_running ? " running" : ""}`}
+                        onClick={() => {
+                          setOpenFolderId(null);
+                          invoke("set_menu_open", { open: false, rect: null }).catch(() => {});
+                          void handleAppClick(app);
+                        }}
+                        title={displayName(app)}
+                      >
+                        <span className="dock-folder-app-icon">
+                          {iconSrc ? (
+                            <img src={iconSrc} alt="" draggable={false} />
+                          ) : (
+                            <span>{app.name.slice(0, 1).toUpperCase()}</span>
+                          )}
+                        </span>
+                        <span className="dock-folder-app-name">{displayName(app)}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="dock-folder-app-remove"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removeAppFromFolder(activeFolder.id, app.path);
+                        }}
+                        title={t("dock.folders.delete")}
+                        aria-label={t("dock.folders.delete")}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </motion.div>
           </div>
         )}
