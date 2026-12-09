@@ -780,6 +780,16 @@ function OverlayApp() {
 
   // ── Splash Detection ──
   useEffect(() => {
+    getVersion().then((v) => localStorage.setItem("nectar-app-version", v)).catch(() => {});
+
+    const skipSplash = new URLSearchParams(window.location.search).get("nosplash") === "1";
+    if (skipSplash) {
+      splashDoneRef.current = true;
+      splashActiveRef.current = false;
+      splashPlayingRef.current = false;
+      return;
+    }
+
     const showSplash = async () => {
       splashActiveRef.current = true;
       splashPlayingRef.current = true;
@@ -790,10 +800,10 @@ function OverlayApp() {
       await new Promise((r) => setTimeout(r, 200));
       setMode('splash');
     };
-    setTimeout(() => onSplashCompleteRef.current(), 5500);
+    const fallback = setTimeout(() => onSplashCompleteRef.current(), 5500);
 
     showSplash();
-    getVersion().then((v) => localStorage.setItem("nectar-app-version", v)).catch(() => {});
+    return () => clearTimeout(fallback);
   }, []);
 
   const onSplashComplete = useCallback(() => {
@@ -894,6 +904,16 @@ function OverlayApp() {
       window.location.reload();
     });
 
+    Promise.all([
+      volPromise,
+      volEdgePromise,
+      brightPromise,
+      brightEdgePromise,
+      autoUpdatePromise,
+    ]).then(() => {
+      invoke("overlay_ready").catch(() => {});
+    });
+
     return () => {
       volPromise.then(fn => fn());
       volEdgePromise.then(fn => fn());
@@ -941,7 +961,7 @@ function OverlayApp() {
         if (mode === 'idle') {
           // Wait for exit animation to finish before hiding
           hideWindowTimeoutRef.current = setTimeout(async () => {
-            await appWindow.hide();
+            await invoke('hide_overlay');
           }, 400);
         } else {
           // Position the window first, then show

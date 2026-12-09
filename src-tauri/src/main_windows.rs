@@ -102,6 +102,8 @@ fn main() {
             resize_settings_window,
             hide_overlay,
             set_splash_fullscreen,
+            is_splash_finished,
+            webview_lifecycle::overlay_ready,
             sync_overlay_position,
             select_media_session,
             media_play_pause,
@@ -344,10 +346,18 @@ fn main() {
             crate::services::wire_window_events(app.handle(), &window, crate::types::WindowKind::Notch, false);
             crate::services::wire_window_events(app.handle(), &dock_win, crate::types::WindowKind::Dock, false);
 
-            for label in ["main", "dock", "overlay"] {
+            for label in ["main", "dock"] {
                 if let Some(w) = app.get_webview_window(label) {
                     let _ = w.set_ignore_cursor_events(true);
                 }
+            }
+
+            // Overlay is created lazily on first splash, HUD, or auto-updater trigger.
+            // Startup skips splash by default, so mark SPLASH_FINISHED immediately.
+            crate::state::SPLASH_FINISHED.store(true, Ordering::Relaxed);
+
+            if get_setting_str(app.handle(), "nectar-dock-enabled").as_deref() == Some("false") {
+                crate::webview_lifecycle::suspend_window(&dock_win);
             }
 
             sync_overlays(app.handle());
@@ -356,21 +366,6 @@ fn main() {
                 let ah = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
                     crate::monitors::sync_monitor_windows(&ah);
-                });
-            }
-
-            // Initialize the overlay window — on Windows, set_position doesn't
-            // take effect on a window that has never been shown. Show it once
-            // to register it with the compositor, then hide immediately.
-            if let Some(ov_win) = app.get_webview_window("overlay") {
-                let _ = ov_win.show();
-                let _ = ov_win.hide();
-                let overlay_handle = app.handle().clone();
-                ov_win.on_window_event(move |e| {
-                    if let tauri::WindowEvent::CloseRequested { api, .. } = e {
-                        api.prevent_close();
-                        restore_taskbar_and_exit(&overlay_handle);
-                    }
                 });
             }
 

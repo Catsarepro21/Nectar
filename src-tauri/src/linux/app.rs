@@ -119,6 +119,8 @@ pub fn run() {
             resize_settings_window,
             hide_overlay,
             set_splash_fullscreen,
+            is_splash_finished,
+            overlay_ready,
             sync_overlay_position,
             select_media_session,
             media_play_pause,
@@ -306,6 +308,9 @@ pub fn run() {
                     make_panel_window(&w);
                     crate::services::wire_window_events(&handle, &w);
                 }
+            }
+            if app.get_webview_window("overlay").is_none() {
+                crate::state::SPLASH_FINISHED.store(true, Ordering::Relaxed);
             }
             crate::services::position_notch(&handle);
             crate::services::sync_overlay(&handle);

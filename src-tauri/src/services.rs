@@ -974,7 +974,12 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                                 let new_val = (CURRENT_BRIGHTNESS.load(Ordering::Relaxed) + 10).min(100);
                                 CURRENT_BRIGHTNESS.store(new_val, Ordering::Relaxed);
                                 LAST_BRIGHTNESS_CHANGE.store(get_now_ms(), Ordering::Relaxed);
-                                let _ = handle_system.emit("brightness-change", BrightnessChangeEvent { brightness: new_val });
+                                let event = BrightnessChangeEvent { brightness: new_val };
+                                if overlay_enabled(&handle_system, "nectar-brightness-overlay-enabled") {
+                                    crate::webview_lifecycle::ensure_overlay_awake(&handle_system);
+                                    crate::webview_lifecycle::queue_overlay_event_if_initializing(&handle_system, "brightness-change", &event);
+                                }
+                                let _ = handle_system.emit("brightness-change", event);
                                 if let Some(tx) = BRIGHTNESS_SENDER.get() { let _ = tx.send(new_val); }
                                 hide_osd("nectar-brightness-overlay-enabled");
                             }
@@ -983,7 +988,12 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                                 let new_val = current.saturating_sub(10);
                                 CURRENT_BRIGHTNESS.store(new_val, Ordering::Relaxed);
                                 LAST_BRIGHTNESS_CHANGE.store(get_now_ms(), Ordering::Relaxed);
-                                let _ = handle_system.emit("brightness-change", BrightnessChangeEvent { brightness: new_val });
+                                let event = BrightnessChangeEvent { brightness: new_val };
+                                if overlay_enabled(&handle_system, "nectar-brightness-overlay-enabled") {
+                                    crate::webview_lifecycle::ensure_overlay_awake(&handle_system);
+                                    crate::webview_lifecycle::queue_overlay_event_if_initializing(&handle_system, "brightness-change", &event);
+                                }
+                                let _ = handle_system.emit("brightness-change", event);
                                 if let Some(tx) = BRIGHTNESS_SENDER.get() { let _ = tx.send(new_val); }
                                 hide_osd("nectar-brightness-overlay-enabled");
                             }
@@ -993,10 +1003,16 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 if let Some(ref aev) = audio_endpoint_volume {
                     if let (Ok(vol), Ok(muted)) = (aev.GetMasterVolumeLevelScalar(), aev.GetMute()) {
                         let is_muted: bool = muted.into();
+                        let is_initial_seed = last_volume < 0.0;
                         if (vol - last_volume).abs() > 0.001 || is_muted != last_muted {
                             last_volume = vol; last_muted = is_muted;
                             crate::state::CURRENT_VOLUME.store((vol * 100.0) as u32, Ordering::Relaxed);
-                            let _ = handle_system.emit("volume-change", VolumeChangeEvent { volume: vol, is_muted });
+                            let event = VolumeChangeEvent { volume: vol, is_muted };
+                            if !is_initial_seed && overlay_enabled(&handle_system, "nectar-volume-overlay-enabled") {
+                                crate::webview_lifecycle::ensure_overlay_awake(&handle_system);
+                                crate::webview_lifecycle::queue_overlay_event_if_initializing(&handle_system, "volume-change", &event);
+                            }
+                            let _ = handle_system.emit("volume-change", event);
                             hide_osd("nectar-volume-overlay-enabled");
                         }
                     }
@@ -1164,7 +1180,16 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
             if let Ok(results) = wmi_con.query::<WmiMonitorBrightness>() {
                 if let Some(b) = results.first() {
                     let brightness = b.current_brightness as u32;
-                    if brightness != last_brightness { last_brightness = brightness; CURRENT_BRIGHTNESS.store(brightness, Ordering::Relaxed); let _ = handle_brightness.emit("brightness-change", BrightnessChangeEvent { brightness }); }
+                    if brightness != last_brightness {
+                        last_brightness = brightness;
+                        CURRENT_BRIGHTNESS.store(brightness, Ordering::Relaxed);
+                        let event = BrightnessChangeEvent { brightness };
+                        if overlay_enabled(&handle_brightness, "nectar-brightness-overlay-enabled") {
+                            crate::webview_lifecycle::ensure_overlay_awake(&handle_brightness);
+                            crate::webview_lifecycle::queue_overlay_event_if_initializing(&handle_brightness, "brightness-change", &event);
+                        }
+                        let _ = handle_brightness.emit("brightness-change", event);
+                    }
                 }
             }
             std::thread::sleep(std::time::Duration::from_millis(poll));
@@ -2604,6 +2629,13 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                 let prev = MH_LAST_LEFT_EDGE_HOVER.load(Ordering::Relaxed);
                 let new_val = if final_volume_hover { 1 } else { 0 };
                 if prev != new_val {
+                    if final_volume_hover
+                        && overlay_enabled(app_handle, "nectar-volume-overlay-enabled")
+                        && overlay_enabled(app_handle, "nectar-volume-edge-enabled")
+                    {
+                        crate::webview_lifecycle::ensure_overlay_awake(app_handle);
+                        crate::webview_lifecycle::queue_overlay_event_if_initializing(app_handle, "volume-edge-hover", &final_volume_hover);
+                    }
                     let _ = app_handle.emit("volume-edge-hover", final_volume_hover);
                     MH_LAST_LEFT_EDGE_HOVER.store(new_val, Ordering::Relaxed);
                 }
@@ -2617,6 +2649,13 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                 let prev = MH_LAST_RIGHT_EDGE_HOVER.load(Ordering::Relaxed);
                 let new_val = if final_brightness_hover { 1 } else { 0 };
                 if prev != new_val {
+                    if final_brightness_hover
+                        && overlay_enabled(app_handle, "nectar-brightness-overlay-enabled")
+                        && overlay_enabled(app_handle, "nectar-brightness-edge-enabled")
+                    {
+                        crate::webview_lifecycle::ensure_overlay_awake(app_handle);
+                        crate::webview_lifecycle::queue_overlay_event_if_initializing(app_handle, "brightness-edge-hover", &final_brightness_hover);
+                    }
                     let _ = app_handle.emit("brightness-edge-hover", final_brightness_hover);
                     MH_LAST_RIGHT_EDGE_HOVER.store(new_val, Ordering::Relaxed);
                 }
