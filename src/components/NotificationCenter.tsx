@@ -21,7 +21,7 @@ import {
   groupNotificationsByApp,
   type UnifiedNotification,
 } from "../notifications/verificationCode";
-import { useT } from "../i18n";
+import { useT, dateLocale } from "../i18n";
 import { safeGmailUrl } from "../hooks/useGmailInbox";
 import "./panels.css";
 
@@ -78,6 +78,17 @@ export function NotificationCenter({
   );
 
   const codeCount = useMemo(() => enriched.filter((e) => e.code !== null).length, [enriched]);
+  const counts = useMemo(() => ({
+    all: items.length,
+    windows: items.filter((item) => item.source === "windows").length,
+    bluebubbles: items.filter((item) => item.source === "bluebubbles").length,
+    gmail: items.filter((item) => item.source === "gmail").length,
+    codes: codeCount,
+  }), [items, codeCount]);
+  const locale = dateLocale();
+  const timeFormatter = useMemo(() => new Intl.DateTimeFormat(locale, {
+    hour: "numeric", minute: "2-digit",
+  }), [locale]);
 
   const filteredItems = useMemo(() => {
     if (filter === "windows") return enriched.filter((e) => e.item.source === "windows");
@@ -136,19 +147,19 @@ export function NotificationCenter({
 
   return (
     <div className="nc-panel" onClick={(e) => e.stopPropagation()}>
+      <div className="studio-nc-heading"><Bell size={14} aria-hidden="true" /><span>{t("nc.title")}</span><span className="studio-nc-total">{items.length}</span></div>
       <div className="nc-header">
-        <div className="nc-filters" role="tablist" aria-label={t("nc.title")}>
+        <div className="nc-filters" role="group" aria-label={t("nc.title")}>
           {(["all", "windows", "bluebubbles", "gmail", "codes"] as const).map((f) => (
             <button
               key={f}
               type="button"
-              role="tab"
-              aria-selected={filter === f}
+              aria-pressed={filter === f}
               className={`nc-filter-chip${filter === f ? " active" : ""}`}
               onClick={() => setFilter(f)}
             >
               {t(`nc.filter.${f}`)}
-              {f === "codes" && codeCount > 0 && <span className="nc-count">{codeCount}</span>}
+              {counts[f] > 0 && <span className="nc-count">{counts[f]}</span>}
             </button>
           ))}
         </div>
@@ -178,7 +189,7 @@ export function NotificationCenter({
       )}
 
       {groups.length === 0 ? (
-        <div className="nc-empty">{t("nc.empty")}</div>
+        <div className="nc-empty studio-nc-empty"><span className="studio-nc-empty-icon"><Bell size={22} strokeWidth={1.5} aria-hidden="true" /></span><span>{t("nc.empty")}</span></div>
       ) : (
         <div className="nc-groups">
           {groups.map((group) => {
@@ -218,17 +229,17 @@ export function NotificationCenter({
                       exit={{ opacity: 0, height: 0, transition: PANEL_EXIT }}
                       transition={PANEL_SPRING}
                     >
-                      {group.items.map((item) => {
+                      {group.items.slice().sort((a, b) => b.timestampMs - a.timestampMs).map((item) => {
                         const code = codeMap.get(item.id);
                         return (
-                          <div key={item.id} className="nc-card">
+                          <motion.div key={item.id} className="nc-card" initial={{opacity: 0, y: 3}} animate={{opacity: 1, y: 0}} transition={{duration: 0.16}}>
                             <button
                               type="button"
                               className="nc-card-main"
                               onClick={() => openNotificationApp(item)}
                               title={t("nc.openApp")}
                             >
-                              <span className="nc-card-title">{item.title}</span>
+                              <span className="studio-nc-title-row"><span className="nc-card-title">{item.title}</span>{Number.isFinite(item.timestampMs) && item.timestampMs > 0 && item.timestampMs <= 8640000000000000 && <time className="studio-nc-time" dateTime={new Date(item.timestampMs).toISOString()}>{timeFormatter.format(item.timestampMs)}</time>}</span>
                               {item.body && <span className="nc-card-body">{item.body}</span>}
                             </button>
                             <div className="nc-card-actions">
@@ -238,6 +249,7 @@ export function NotificationCenter({
                                   className="nc-otp-btn"
                                   onClick={() => void copyCode(item.id, code)}
                                   title={t("nc.copyCode")}
+                                  aria-label={t("nc.copyCode")}
                                 >
                                   {copiedId === item.id ? <Check size={10} /> : <Copy size={10} />}
                                   <span>{copiedId === item.id ? t("nc.copied") : code}</span>
@@ -262,7 +274,7 @@ export function NotificationCenter({
                                 <X size={10} />
                               </button>
                             </div>
-                          </div>
+                          </motion.div>
                         );
                       })}
                     </motion.div>
