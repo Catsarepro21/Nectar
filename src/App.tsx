@@ -18,7 +18,7 @@ import { NotchCalendar } from "./components/NotchCalendar";
 import { NotchClock, StopwatchReadout } from "./components/NotchClock";
 import { MediaSourceButton, type MediaSession } from "./components/MediaSourceButton";
 import { ConnectionsView } from "./components/ConnectionsView";
-import { NotchTour, TOUR_STEPS } from "./components/NotchTour";
+import { NotchTour, NotchWelcomeStrip, TOUR_STEPS, stepMatchesSignal } from "./components/NotchTour";
 import { useStopwatch } from "./hooks/useStopwatch";
 import { t as translate, useT } from "./i18n";
 import { NotchShelf, useShelf } from "./components/NotchShelf";
@@ -611,6 +611,9 @@ function App() {
 
   const [nectarMode, setNectarMode] = useState<'music' | 'calendar' | 'command-center' | 'status' | 'shelf' | 'clipboard' | 'search' | 'notifications' | 'hardware' | 'integrations' | 'drop' | 'agent'>('status');
   const [tourActive, setTourActive] = useState(false);
+  const [tourSeen, setTourSeen] = useState(() => localStorage.getItem("nectar-tour-seen") === "1");
+  const [tourStep, setTourStep] = useState(0);
+  const [tourCardHeight, setTourCardHeight] = useState(0);
 
   const isAnyInteraction = isHovered || isNotchHovered || isEdgeHovered;
   const isHidden = hotkeyHidden || ((notchMode === 'smart' || notchMode === 'peek') && isFullscreen) ||
@@ -618,6 +621,7 @@ function App() {
       (notchMode === 'smart' && isOverlapped && interactionState === 'none') ||
       (notchMode === 'peek' && interactionState === 'none' && !eventPeek)
     ));
+  const showWelcomeStrip = windowLabel === 'main' && !settingsLegacyMode && !tourSeen && !tourActive && isHovered && isExpanded && !isHidden && nectarMode !== 'agent';
 
   useEffect(() => {
     if (isAnyInteraction) {
@@ -647,7 +651,7 @@ function App() {
     const updateRect = () => {
       if (nectarRef.current && isNotchWindow) {
         const rect = nectarRef.current.getBoundingClientRect();
-        const card = tourActive ? document.querySelector('.tour-bar')?.getBoundingClientRect() : undefined;
+        const card = (tourActive || showWelcomeStrip) ? document.querySelector('.tour-bar')?.getBoundingClientRect() : undefined;
         const left = card ? Math.min(rect.left, card.left) : rect.left;
         const right = card ? Math.max(rect.right, card.right) : rect.right;
         const bottom = card ? Math.max(rect.bottom, card.bottom) : rect.bottom;
@@ -676,7 +680,7 @@ function App() {
       observer.disconnect();
       clearInterval(poll);
     };
-  }, [isExpanded, isHidden, windowLabel, scale, tourActive]);
+  }, [isExpanded, isHidden, windowLabel, scale, tourActive, showWelcomeStrip, tourStep]);
 
   useEffect(() => {
     if (!windowLabel) return;
@@ -899,6 +903,10 @@ function App() {
       setSettingsCornersEnabled(getVal("nectar-corners-enabled", "false") === "true");
       setTimeFormat24h(getVal("nectar-time-format-24h") === "true");
       setSettingsLegacyMode(getVal("nectar-legacy-mode") === "true");
+      if (getVal("nectar-tour-seen") === "1") {
+        localStorage.setItem("nectar-tour-seen", "1");
+        setTourSeen(true);
+      }
       setReversePanelScroll(getVal("nectar-notch-scroll-direction") === "up");
       const scrollVolume = getVal("nectar-notch-scroll-volume") === "true";
       localStorage.setItem("nectar-notch-scroll-volume", String(scrollVolume));
@@ -1169,9 +1177,6 @@ function App() {
     invoke("change_notch_mode", { mode: notchMode });
   }, [notchMode, windowLabel]);
 
-  const [tourStep, setTourStep] = useState(0);
-  const tourAutoStartedRef = useRef(false);
-
   const nectarModeRef = useRef(nectarMode);
   nectarModeRef.current = nectarMode;
   const tourLiveRef = useRef({ volume: 0.5, brightness: 50, wifi: false, bluetooth: true, notchMode: 'smart', dockMode: 'smart' });
@@ -1187,14 +1192,20 @@ function App() {
   const tourSignal = useCallback((kind: string) => {
     if (!tourActiveRef.current) return;
     const def = TOUR_STEPS[tourStepRef.current];
-    if (!def || def.signal !== kind) return;
-    tourCountsRef.current[kind] = (tourCountsRef.current[kind] ?? 0) + 1;
-    if (tourCountsRef.current[kind] >= (def.need ?? 1)) {
+    if (!def || !stepMatchesSignal(def, kind)) return;
+    tourCountsRef.current[def.key] = (tourCountsRef.current[def.key] ?? 0) + 1;
+    if (tourCountsRef.current[def.key] >= (def.need ?? 1)) {
       setTourDone((prev) => (prev.has(def.key) ? prev : new Set(prev).add(def.key)));
     }
   }, []);
   const tourSignalRef = useRef(tourSignal);
   tourSignalRef.current = tourSignal;
+
+  const dismissTourPrompt = useCallback(() => {
+    setTourSeen(true);
+    localStorage.setItem("nectar-tour-seen", "1");
+    invoke("save_setting", { key: "nectar-tour-seen", value: "1" }).catch(console.error);
+  }, []);
 
   const startTour = useCallback(() => {
     const current = nectarModeRef.current;
@@ -1245,42 +1256,44 @@ function App() {
     setNectarMode(snap?.mode ?? 'status');
     setCcView('main');
     setTourActive(false);
+    setTourSeen(true);
     localStorage.setItem("nectar-tour-seen", "1");
     invoke("save_setting", { key: "nectar-tour-seen", value: "1" }).catch(console.error);
   }, []);
-
-  useEffect(() => {
-    if (windowLabel !== 'main' || settingsLegacyMode || !isReady || !isExpanded || tourAutoStartedRef.current) return;
-    tourAutoStartedRef.current = true;
-    if (localStorage.getItem("nectar-tour-seen") === "1") return;
-    const timer = setTimeout(startTour, 1500);
-    return () => clearTimeout(timer);
-  }, [windowLabel, settingsLegacyMode, isReady, isExpanded, startTour]);
 
   useEffect(() => {
     if (ccView !== 'main') tourSignalRef.current('cc');
   }, [ccView]);
 
   useEffect(() => {
-    if (tourActive && windowLabel === 'main' && TOUR_STEPS[tourStep].key === 'controlCenter') setNectarMode('command-center');
+    if (tourActive && windowLabel === 'main' && TOUR_STEPS[tourStep]?.key === 'controlCenter') setNectarMode('command-center');
   }, [tourActive, tourStep, windowLabel]);
 
   useEffect(() => {
-    if (!tourActive || windowLabel !== 'main') return;
-    const win = getCurrentWebviewWindow();
-    let original: number | null = null;
-    let cancelled = false;
-    (async () => {
-      const [size, factor] = await Promise.all([win.innerSize(), win.scaleFactor()]);
-      if (cancelled) return;
-      original = size.height / factor;
-      await invoke("set_window_height", { height: Math.max(original, 720) });
-    })().catch(() => {});
-    return () => {
-      cancelled = true;
-      if (original !== null) invoke("set_window_height", { height: original }).catch(() => {});
+    if ((!tourActive && !showWelcomeStrip) || windowLabel !== 'main') {
+      setTourCardHeight(0);
+      return;
+    }
+    let observer: ResizeObserver | null = null;
+    const measure = () => {
+      const el = document.querySelector('.tour-bar') as HTMLElement | null;
+      if (!el) return false;
+      setTourCardHeight(Math.ceil(el.offsetHeight));
+      observer = new ResizeObserver(() => {
+        setTourCardHeight(Math.ceil(el.offsetHeight));
+      });
+      observer.observe(el);
+      return true;
     };
-  }, [tourActive, windowLabel]);
+    let rafId = 0;
+    if (!measure()) {
+      rafId = requestAnimationFrame(() => { measure(); });
+    }
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      observer?.disconnect();
+    };
+  }, [tourActive, showWelcomeStrip, tourStep, windowLabel]);
 
   useEffect(() => {
     if (windowLabel !== 'main') return;
@@ -1338,7 +1351,7 @@ function App() {
 
   const handleWheel = (e: React.WheelEvent) => {
     // Visible tabs are the primary navigation; retain wheel cycling only in legacy mode.
-    if (isNotchWindow && !settingsLegacyMode && !tourActive) return;
+    if (isNotchWindow && !settingsLegacyMode) return;
     const target = e.target as HTMLElement;
     const scroller = target.closest('.cal-scroll, .cv-list, .clip-list, .ni-chat-list, .nc-groups') as HTMLElement | null;
     if (scroller && scroller.scrollHeight > scroller.clientHeight + 1) return;
@@ -2283,7 +2296,7 @@ function App() {
   const agentNeedsYou = !!agentActivity && isNotchWindow && (agentActivity.state === 'needs_input' || agentActivity.state === 'error');
   const agentWings = !!agentActivity && isNotchWindow && !isHovered && (nectarMode === 'status' || isMusicMode);
 
-  const tabsVisible = isHovered && isExpanded && !isHidden && isNotchWindow && !settingsLegacyMode && !tourActive && nectarMode !== 'agent';
+  const tabsVisible = isHovered && isExpanded && !isHidden && isNotchWindow && !settingsLegacyMode && nectarMode !== 'agent';
   const tabHeaderHeight = 64;
   const tabOrder = panelOrder ?? (['status', 'command-center', 'notifications', 'music', 'calendar', 'hardware', 'search', 'clipboard', 'shelf', 'integrations', 'drop'] as const);
   const availableTabs = availableNotchModes();
@@ -2377,16 +2390,21 @@ function App() {
   const lastWindowHeightRef = useRef<number>(420);
 
   useEffect(() => {
-    if (!isNotchWindow || tourActive) return;
+    if (!isNotchWindow) return;
+    const extraTourHeight = tourActive
+      ? (tourCardHeight > 0 ? tourCardHeight : 148) + 12
+      : showWelcomeStrip
+        ? (tourCardHeight > 0 ? tourCardHeight : 64) + 12
+        : 0;
     const screenCap = window.screen?.availHeight ? Math.max(420, window.screen.availHeight - 24) : 900;
     const needed = isExpanded && !isHidden
-      ? Math.min(screenCap, Math.max(420, Math.ceil((desiredNotchHeight + 16) * scale)))
+      ? Math.min(screenCap, Math.max(420, Math.ceil((desiredNotchHeight + extraTourHeight + 16) * scale)))
       : 420;
     if (needed !== lastWindowHeightRef.current) {
       lastWindowHeightRef.current = needed;
       invoke("set_window_height", { height: needed }).catch(() => {});
     }
-  }, [isNotchWindow, tourActive, isExpanded, isHidden, desiredNotchHeight, scale]);
+  }, [isNotchWindow, tourActive, showWelcomeStrip, tourCardHeight, isExpanded, isHidden, desiredNotchHeight, scale]);
 
   // Album tints the whole notch, collapsed pill included. The expanded state
   // reads --nectar-bg-expanded and the muted/border vars live on :root, so all
@@ -3392,31 +3410,6 @@ function App() {
               {nectarMode === 'drop' && isHovered && <div className="nectar-panel-frame nectar-panel-drop"><CompanionPanel stagedPaths={dropStagedPaths} onClearStagedPaths={() => setDropStagedPaths([])} paused={gamingPaused} /></div>}
 
               <AnimatePresence>
-                {tourActive && (
-                  <motion.div
-                    key="tour"
-                    initial={{ opacity: 0, y: 6, scale: 0.985 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
-                    transition={PANEL_SPRING}
-                  >
-                    <NotchTour
-                      step={tourStep}
-                      done={tourDone.has(TOUR_STEPS[tourStep].key)}
-                      dockEnabled={dockEnabled}
-                      onStep={setTourStep}
-                      onClose={closeTour}
-                      onAction={(id) => {
-                        closeTour();
-                        if (id === 'control-center') setNectarMode('command-center');
-                        else openSettingsWindow();
-                      }}
-                    />
-                  </motion.div>
-                )}
-              </AnimatePresence>
-
-              <AnimatePresence>
                 {nectarMode === 'agent' && agentActivity && (
                   <motion.div
                     key="agent-panel"
@@ -3520,6 +3513,49 @@ function App() {
             title={`${formatTimerTime(timerSeconds)} (${Math.round(timerProgressRatio * 100)}%)`}
           />
         )}
+
+        <AnimatePresence>
+          {tourActive && (
+            <motion.div
+              key="tour"
+              className="tour-bar-anchor"
+              style={{ x: "-50%" }}
+              initial={{ opacity: 0, y: 6, scale: 0.985 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
+              transition={PANEL_SPRING}
+            >
+              <NotchTour
+                step={tourStep}
+                done={tourDone.has(TOUR_STEPS[tourStep]?.key ?? "")}
+                legacyMode={settingsLegacyMode}
+                onStep={setTourStep}
+                onClose={closeTour}
+                onAction={(id) => {
+                  if (id === 'control-center') {
+                    setNectarMode('command-center');
+                  } else {
+                    closeTour();
+                    openSettingsWindow();
+                  }
+                }}
+              />
+            </motion.div>
+          )}
+          {showWelcomeStrip && (
+            <motion.div
+              key="tour-welcome-strip"
+              className="tour-bar-anchor"
+              style={{ x: "-50%" }}
+              initial={{ opacity: 0, y: 6, scale: 0.985 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
+              transition={PANEL_SPRING}
+            >
+              <NotchWelcomeStrip onStart={startTour} onDismiss={dismissTourPrompt} />
+            </motion.div>
+          )}
+        </AnimatePresence>
 
       </motion.div>
     </div>

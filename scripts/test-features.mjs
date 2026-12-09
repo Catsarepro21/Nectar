@@ -663,3 +663,84 @@ test("Orbit is bundled and uses opt-in alternate hotkey with bounded on-demand l
   assert.match(hotkeys, /MOD_CONTROL \| MOD_ALT \| MOD_NOREPEAT, VK_SPACE/);
   assert.match(read("src/orbit-main.tsx"), /PAGE_SIZE = 8/);
 });
+
+test("Onboarding tour is opt-in, aligned to tabs, 4 steps, never disabled, and dynamically sized", () => {
+  const app = read("src/App.tsx");
+  const tour = read("src/components/NotchTour.tsx");
+
+  // No 1500ms auto-start or forced 720px window resize
+  assert.doesNotMatch(app, /setTimeout\(startTour,\s*1500\)/);
+  assert.doesNotMatch(app, /Math\.max\(original,\s*720\)/);
+
+  // Welcome strip shown on first hover in default mode when tourSeen is false
+  assert.match(app, /const showWelcomeStrip = windowLabel === 'main' && !settingsLegacyMode && !tourSeen && !tourActive/);
+  assert.match(app, /<NotchWelcomeStrip onStart=\{startTour\} onDismiss=\{dismissTourPrompt\} \/>/);
+
+  // 12-tab bar stays visible during the tour in default mode
+  assert.match(app, /const tabsVisible = isHovered && isExpanded && !isHidden && isNotchWindow && !settingsLegacyMode && nectarMode !== 'agent';/);
+
+  // Mouse-wheel panel cycling stays disabled in default mode during and after the tour
+  assert.match(app, /if \(isNotchWindow && !settingsLegacyMode\) return;/);
+
+  // Hit-testing includes .tour-bar for both tourActive and showWelcomeStrip
+  assert.match(app, /\(tourActive \|\| showWelcomeStrip\) \? document\.querySelector\('\.tour-bar'\)\?\.getBoundingClientRect\(\) : undefined/);
+
+  // Replay trigger in Settings > About stays wired
+  assert.match(app, /listen\("start-tour", startTour\)/);
+  assert.match(read("src/settings/AboutTab.tsx"), /emit\("start-tour"\)/);
+
+  // 4 focused steps and Next button is never disabled
+  const steps = loadTsFunction(
+    "src/components/NotchTour.tsx",
+    "export const TOUR_STEPS",
+    "export function stepMatchesSignal",
+    "TOUR_STEPS"
+  );
+  assert.equal(steps.length, 4);
+  assert.deepEqual(steps.map((s) => s.key), ["panels", "controlCenter", "shelfDock", "customize"]);
+  assert.doesNotMatch(tour, /\bdisabled=/);
+  assert.match(tour, /current\.key === "panels" && legacyMode \? "panels\.legacy" : current\.key/);
+});
+
+test("All 8 locales include opt-in welcome strip and tab-aligned tour copy", () => {
+  const required = [
+    "tour.welcome.title",
+    "tour.welcome.subtitle",
+    "tour.welcome.dismiss",
+    "tour.welcome.start",
+    "tour.panels.title",
+    "tour.panels.text",
+    "tour.panels.legacy.title",
+    "tour.panels.legacy.text",
+    "tour.controlCenter.title",
+    "tour.controlCenter.text",
+    "tour.controlCenter.action",
+    "tour.shelfDock.title",
+    "tour.shelfDock.text",
+    "tour.customize.title",
+    "tour.customize.text",
+    "tour.customize.action",
+    "tour.tried",
+    "tour.skip",
+    "tour.done",
+    "tour.next",
+  ];
+  for (const code of ["en", "ar", "de", "es", "fr", "pl", "tr", "zh"]) {
+    const data = JSON.parse(read(`src/locales/${code}.json`));
+    for (const k of required) {
+      assert.equal(typeof data[k], "string", `Missing ${k} in ${code}.json`);
+      assert.ok(data[k].length > 0, `Empty ${k} in ${code}.json`);
+    }
+    assert.notEqual(
+      data["tour.panels.title"],
+      data["tour.panels.legacy.title"],
+      `Default and legacy panel titles should differ in ${code}.json`
+    );
+    assert.notEqual(
+      data["tour.panels.text"],
+      data["tour.panels.legacy.text"],
+      `Default and legacy panel texts should differ in ${code}.json`
+    );
+  }
+});
+
