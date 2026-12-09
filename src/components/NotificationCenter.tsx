@@ -124,7 +124,7 @@ export function NotificationCenter({
     } catch {}
   };
 
-  const openNotificationApp = (item: UnifiedNotification) => {
+  const openNotificationApp = async (item: UnifiedNotification) => {
     if (item.source === "gmail") {
       void openUrl(safeGmailUrl(item.webUrl)).catch(() => {});
       return;
@@ -136,7 +136,17 @@ export function NotificationCenter({
       void openUrl(target).catch(() => {});
       return;
     }
-    void invoke("open_notification_center").catch(() => {});
+    try {
+      const focused = await invoke<boolean>("activate_notification_source", {
+        appId: item.appId ?? null,
+        appName: item.appName || null,
+      });
+      if (!focused) {
+        await invoke("open_notification_center").catch(() => {});
+      }
+    } catch {
+      await invoke("open_notification_center").catch(() => {});
+    }
   };
 
   const renderAppIcon = (appName: string, source: "windows" | "bluebubbles" | "gmail") => {
@@ -236,7 +246,7 @@ export function NotificationCenter({
                             <button
                               type="button"
                               className="nc-card-main"
-                              onClick={() => openNotificationApp(item)}
+                              onClick={() => void openNotificationApp(item)}
                               title={t("nc.openApp")}
                             >
                               <span className="studio-nc-title-row"><span className="nc-card-title">{item.title}</span>{Number.isFinite(item.timestampMs) && item.timestampMs > 0 && item.timestampMs <= 8640000000000000 && <time className="studio-nc-time" dateTime={new Date(item.timestampMs).toISOString()}>{timeFormatter.format(item.timestampMs)}</time>}</span>
@@ -258,7 +268,7 @@ export function NotificationCenter({
                               <button
                                 type="button"
                                 className="clip-icon-btn"
-                                onClick={() => openNotificationApp(item)}
+                                onClick={() => void openNotificationApp(item)}
                                 title={t("nc.openApp")}
                                 aria-label={t("nc.openApp")}
                               >

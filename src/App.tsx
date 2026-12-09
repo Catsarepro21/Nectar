@@ -1738,9 +1738,11 @@ function App() {
         setWinNotifications(
           ev.payload.slice(0, 20).map((n) => ({
             id: n.id,
+            native_id: n.native_id,
             app_name: n.app_name,
-            title: n.body ? `${n.title}: ${n.body}` : n.title,
-            hwnd: n.native_id,
+            app_id: n.app_id,
+            title: n.title,
+            body: n.body,
             timestamp_ms: n.timestamp_ms,
           }))
         );
@@ -3294,10 +3296,11 @@ function App() {
                         ...winNotifications.map<UnifiedNotification>((n) => ({
                           id: n.id,
                           source: "windows",
-                          nativeId: n.hwnd,
+                          nativeId: n.native_id,
                           appName: n.app_name,
+                          appId: n.app_id,
                           title: n.title,
-                          body: "",
+                          body: n.body,
                           timestampMs: n.timestamp_ms,
                         })),
                       ]}
@@ -3326,12 +3329,25 @@ function App() {
                         } else if (source === "bluebubbles") {
                           setBbLiveMessages((prev) => prev.filter((m) => (m.sender || "BlueBubbles") !== appName));
                         } else {
-                          setWinNotifications((prev) => prev.filter((n) => n.app_name !== appName));
+                          const targetKey = appName.toLowerCase();
+                          const nativeIds = winNotifications
+                            .filter((n) => n.app_name.toLowerCase() === targetKey && n.native_id > 0)
+                            .map((n) => n.native_id);
+                          if (nativeIds.length > 0) {
+                            invoke("dismiss_native_notifications", { nativeIds }).catch(() => {});
+                          }
+                          setWinNotifications((prev) => prev.filter((n) => n.app_name.toLowerCase() !== targetKey));
                         }
                       }}
                       onClearAll={() => {
                         gmail.dismiss(gmailItems.map((item) => item.id.slice("gmail-".length)));
                         setBbLiveMessages([]);
+                        const nativeIds = winNotifications
+                          .map((n) => n.native_id)
+                          .filter((id) => id > 0);
+                        if (nativeIds.length > 0) {
+                          invoke("dismiss_native_notifications", { nativeIds }).catch(() => {});
+                        }
                         setWinNotifications([]);
                       }}
                     />
@@ -3378,7 +3394,13 @@ function App() {
                       srgbUrl={intSignalRgbUrl}
                       winNotifEnabled={intWinNotif}
                       winNotifications={winNotifications}
-                      onDismissWinNotif={(id) => setWinNotifications((prev) => prev.filter((n) => n.id !== id))}
+                      onDismissWinNotif={(id) => {
+                        const target = winNotifications.find((n) => n.id === id);
+                        if (target && target.native_id > 0) {
+                          invoke("dismiss_native_notification", { nativeId: target.native_id }).catch(() => {});
+                        }
+                        setWinNotifications((prev) => prev.filter((n) => n.id !== id));
+                      }}
                       paused={gamingPaused}
                       gmailEnabled={intGmail}
                       gmailMessages={gmail.messages}

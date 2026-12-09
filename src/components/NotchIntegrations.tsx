@@ -38,9 +38,11 @@ export interface BlueBubblesNotification {
 
 export interface NativeNotificationItem {
   id: string;
+  native_id: number;
   app_name: string;
+  app_id: string;
   title: string;
-  hwnd: number;
+  body: string;
   timestamp_ms: number;
 }
 
@@ -145,7 +147,10 @@ export function NotchIntegrations({
 
   const activateWinNotif = async (notif: NativeNotificationItem) => {
     try {
-      const focused = await invoke<boolean>("activate_notification_source", { hwnd: notif.hwnd });
+      const focused = await invoke<boolean>("activate_notification_source", {
+        appId: notif.app_id || null,
+        appName: notif.app_name || null,
+      });
       if (!focused) {
         await invoke("open_notification_center").catch(() => {});
       }
@@ -225,27 +230,30 @@ export function NotchIntegrations({
             <div className="ni-muted">{t("integrations.winNotif.empty")}</div>
           ) : (
             <div className="ni-chat-list">
-              {winNotifications.slice(0, 4).map((n) => (
-                <div key={n.id} className="ni-notif-item">
-                  <button
-                    type="button"
-                    className="ni-chat-row"
-                    onClick={() => void activateWinNotif(n)}
-                    title={n.title}
-                  >
-                    <span className="ni-chat-name">{n.app_name}</span>
-                    <span className="ni-chat-msg">{n.title}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="clip-icon-btn"
-                    onClick={() => onDismissWinNotif(n.id)}
-                    aria-label={t("clipboard.delete")}
-                  >
-                    <X size={10} />
-                  </button>
-                </div>
-              ))}
+              {winNotifications.slice(0, 4).map((n) => {
+                const summary = n.body ? `${n.title}: ${n.body}` : n.title;
+                return (
+                  <div key={n.id} className="ni-notif-item">
+                    <button
+                      type="button"
+                      className="ni-chat-row"
+                      onClick={() => void activateWinNotif(n)}
+                      title={summary}
+                    >
+                      <span className="ni-chat-name">{n.app_name}</span>
+                      <span className="ni-chat-msg">{summary}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="clip-icon-btn"
+                      onClick={() => onDismissWinNotif(n.id)}
+                      aria-label={t("clipboard.delete")}
+                    >
+                      <X size={10} />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
