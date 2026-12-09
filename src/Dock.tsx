@@ -5,6 +5,7 @@ import { emit, listen } from '@tauri-apps/api/event';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import './Dock.css';
 import './surfaces.css';
+import './studio.css';
 import { SurfaceShape } from "./components/SurfaceShape";
 import { initTheme } from './theme';
 import { useSettingsSync } from './hooks/useSettingsSync';
