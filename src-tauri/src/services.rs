@@ -150,7 +150,7 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: windows::Win32::
                         && !CURRENT_FOREGROUND_SHELL_ON_DOCK.load(Ordering::Relaxed)
                     {
                         START_TAP_MS.store(now_ms(), Ordering::Relaxed);
-                        if let Some(t) = VISIBILITY_THREAD.get() { t.unpark(); }
+                        wake_visibility_worker(true);
                     }
                     WIN_NUMBER_HELD.store(0, Ordering::Relaxed);
                     WIN_B_HELD.store(false, Ordering::Relaxed);
@@ -296,7 +296,8 @@ pub fn setup_window_change_hook(app_handle: AppHandle) {
         use windows::Win32::UI::Accessibility::SetWinEventHook;
         use windows::Win32::UI::WindowsAndMessaging::{
             WINEVENT_OUTOFCONTEXT, EVENT_OBJECT_CREATE, EVENT_OBJECT_DESTROY,
-            EVENT_OBJECT_SHOW, EVENT_OBJECT_HIDE,
+            EVENT_OBJECT_SHOW, EVENT_OBJECT_HIDE, EVENT_SYSTEM_MOVESIZEEND,
+            EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED,
         };
 
         // Hook create and destroy events for top-level windows
@@ -304,23 +305,60 @@ pub fn setup_window_change_hook(app_handle: AppHandle) {
             EVENT_OBJECT_CREATE, EVENT_OBJECT_CREATE,
             None, Some(window_change_event_proc), 0, 0, WINEVENT_OUTOFCONTEXT,
         );
-        let _destroy_hook = SetWinEventHook(
+        let destroy_hook = SetWinEventHook(
             EVENT_OBJECT_DESTROY, EVENT_OBJECT_DESTROY,
             None, Some(window_change_event_proc), 0, 0, WINEVENT_OUTOFCONTEXT,
         );
         // Hook show/hide events (fires when windows become visible/invisible)
-        let _show_hook = SetWinEventHook(
+        let show_hook = SetWinEventHook(
             EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW,
             None, Some(window_change_event_proc), 0, 0, WINEVENT_OUTOFCONTEXT,
         );
-        let _hide_hook = SetWinEventHook(
+        let hide_hook = SetWinEventHook(
             EVENT_OBJECT_HIDE, EVENT_OBJECT_HIDE,
             None, Some(window_change_event_proc), 0, 0, WINEVENT_OUTOFCONTEXT,
         );
+        // Visibility state-machine hooks: window drag/resize completion, geometry changes, and cloaking.
+        let movesize_hook = SetWinEventHook(
+            EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND,
+            None, Some(visibility_event_proc), 0, 0, WINEVENT_OUTOFCONTEXT,
+        );
+        let location_hook = SetWinEventHook(
+            EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE,
+            None, Some(visibility_event_proc), 0, 0, WINEVENT_OUTOFCONTEXT,
+        );
+        let cloak_hook = SetWinEventHook(
+            EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED,
+            None, Some(visibility_event_proc), 0, 0, WINEVENT_OUTOFCONTEXT,
+        );
+
+        if destroy_hook.is_invalid()
+            || show_hook.is_invalid()
+            || hide_hook.is_invalid()
+            || movesize_hook.is_invalid()
+            || location_hook.is_invalid()
+            || cloak_hook.is_invalid()
+        {
+            VISIBILITY_SAFETY_FALLBACK_ACTIVE.store(true, Ordering::Relaxed);
+        }
 
         // Store hooks to prevent them from being dropped
-        Box::leak(Box::new(_create_hook));
+        Box::leak(Box::new((_create_hook, destroy_hook, show_hook, hide_hook, movesize_hook, location_hook, cloak_hook)));
     }
+}
+
+unsafe extern "system" fn visibility_event_proc(
+    _hook: windows::Win32::UI::Accessibility::HWINEVENTHOOK,
+    event: u32,
+    hwnd: HWND,
+    id_object: i32,
+    id_child: i32,
+    _event_thread: u32,
+    _ms_event_time: u32,
+) {
+    if hwnd.0.is_null() || id_object != 0 || id_child != 0 { return; }
+    let immediate = event == windows::Win32::UI::WindowsAndMessaging::EVENT_SYSTEM_FOREGROUND;
+    wake_visibility_worker(immediate);
 }
 
 unsafe extern "system" fn window_change_event_proc(
@@ -342,6 +380,7 @@ unsafe extern "system" fn window_change_event_proc(
             && (event == EVENT_OBJECT_SHOW || event == EVENT_OBJECT_HIDE || event == EVENT_OBJECT_DESTROY)
         {
             CAPTURE_RECHECK.store(true, Ordering::Relaxed);
+            wake_visibility_worker(false);
         }
     }
 
@@ -391,6 +430,9 @@ pub fn setup_thumbnail_capture(_app_handle: AppHandle) {
             0,
             WINEVENT_OUTOFCONTEXT,
         );
+        if hook.is_invalid() {
+            VISIBILITY_SAFETY_FALLBACK_ACTIVE.store(true, Ordering::Relaxed);
+        }
         Box::leak(Box::new(hook));
 
         let focus_hook = SetWinEventHook(
@@ -402,6 +444,9 @@ pub fn setup_thumbnail_capture(_app_handle: AppHandle) {
             0,
             WINEVENT_OUTOFCONTEXT,
         );
+        if focus_hook.is_invalid() {
+            VISIBILITY_SAFETY_FALLBACK_ACTIVE.store(true, Ordering::Relaxed);
+        }
         Box::leak(Box::new(focus_hook));
     }
 }
@@ -416,8 +461,8 @@ unsafe extern "system" fn focus_event_proc(
     _ms_event_time: u32,
 ) {
     if hwnd.0.is_null() { return; }
-    // Wake the visibility loop now so Start/Search reveals the dock without waiting for the next tick.
-    if let Some(t) = VISIBILITY_THREAD.get() { t.unpark(); }
+    // Wake the visibility loop now so Start/Search reveals the dock without waiting for debounce.
+    wake_visibility_worker(true);
     // Foreground moved — e.g. Snipping Tool opened/closed or got minimised.
     CAPTURE_RECHECK.store(true, Ordering::Relaxed);
     use windows::Win32::UI::WindowsAndMessaging::{IsWindow, GetWindowLongW, GWL_EXSTYLE, WS_EX_TOOLWINDOW};
@@ -488,12 +533,17 @@ unsafe extern "system" fn thumbnail_capture_proc(
     _hook: windows::Win32::UI::Accessibility::HWINEVENTHOOK,
     event: u32,
     hwnd: HWND,
-    _id_object: i32,
-    _id_child: i32,
+    id_object: i32,
+    id_child: i32,
     _event_thread: u32,
     _ms_event_time: u32,
 ) {
     if hwnd.0.is_null() { return; }
+
+    // Both minimize start and restore change window visibility/overlap state.
+    if id_object == 0 && id_child == 0 {
+        wake_visibility_worker(false);
+    }
 
     // Only restore matters. On minimize start the window is mid-animation and
     // PrintWindow can grab a black frame over a good thumbnail.
@@ -1179,32 +1229,82 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
         use windows::Win32::Foundation::{RECT, POINT};
         let _ = VISIBILITY_THREAD.set(std::thread::current());
         let mut last_visible = true;
-        let mut last_dock_overlap: Option<bool> = None;
-        let mut last_dock_fullscreen: Option<bool> = None;
-        let mut last_notch_fullscreen: Option<bool> = None;
-        let mut last_secondary_dock_fullscreen = std::collections::HashMap::<String, (bool, Instant)>::new();
-        let mut last_dock_shell_surface: Option<bool> = None;
-        let mut last_secondary_dock_shell_surface = std::collections::HashMap::<String, (bool, Instant)>::new();
-        let mut last_notch_overlap: Option<bool> = None;
-        let mut last_dock_maximized: Option<bool> = None;
+        let mut ipc_tracker = VisibilityIpcTracker::default();
         let mut last_fg_maximized = false;
         let mut last_hwnd = HWND(std::ptr::null_mut());
-        let mut last_emit = Instant::now();
         let mut is_known_shell = false;
         let mut is_desktop_focused = false;
         let mut is_shell_launcher_focused = false;
+        let mut had_active_start_tap = false;
+        let mut last_eval_ms = 0i64;
         let my_process_id = std::process::id();
         let mut last_monitor_update = Instant::now() - Duration::from_secs(5);
         let mut cached_scale = 1.0f64;
-        
+
         loop {
             if SHUTTING_DOWN.load(Ordering::Relaxed) {
-                std::thread::sleep(std::time::Duration::from_millis(150));
-                continue;
+                break;
             }
+
+            let loop_now_ms = now_ms();
+            let start_tap_ms = START_TAP_MS.load(Ordering::Relaxed);
+            let start_tap_remaining_ms = if had_active_start_tap && start_tap_ms > 0 {
+                let elapsed = loop_now_ms.saturating_sub(start_tap_ms);
+                if elapsed < START_TAP_GRACE_MS {
+                    Some((START_TAP_GRACE_MS - elapsed).max(1))
+                } else {
+                    Some(0)
+                }
+            } else {
+                None
+            };
+            let capture_recheck_remaining_ms = if CAPTURE_RECHECK.load(Ordering::Relaxed) {
+                let elapsed = loop_now_ms.saturating_sub(CAPTURE_LAST_SCAN_MS.load(Ordering::Relaxed));
+                if elapsed < CAPTURE_RECHECK_THROTTLE_MS {
+                    Some((CAPTURE_RECHECK_THROTTLE_MS - elapsed).max(1))
+                } else {
+                    Some(0)
+                }
+            } else {
+                None
+            };
+
+            let safety_fallback_active = VISIBILITY_SAFETY_FALLBACK_ACTIVE.load(Ordering::Relaxed);
+            let wait_action = next_visibility_wait(&VisibilityWaitInput {
+                dirty: VISIBILITY_DIRTY.load(Ordering::Acquire),
+                immediate: VISIBILITY_IMMEDIATE.load(Ordering::Acquire),
+                resync: VISIBILITY_RESYNC.load(Ordering::Acquire),
+                now_ms: loop_now_ms,
+                first_dirty_ms: VISIBILITY_FIRST_DIRTY_MS.load(Ordering::Relaxed),
+                last_event_ms: VISIBILITY_LAST_EVENT_MS.load(Ordering::Relaxed),
+                last_eval_ms,
+                start_tap_remaining_ms,
+                capture_recheck_remaining_ms,
+                safety_fallback_active,
+            });
+
+            match wait_action {
+                VisibilityWaitAction::ParkIndefinitely => {
+                    std::thread::park();
+                    continue;
+                }
+                VisibilityWaitAction::ParkTimeout(timeout) => {
+                    std::thread::park_timeout(timeout);
+                    continue;
+                }
+                VisibilityWaitAction::EvaluateNow => {}
+            }
+
+            // Clear dirty/immediate/resync flags before scanning so events arriving mid-scan are never lost.
+            VISIBILITY_DIRTY.store(false, Ordering::Release);
+            VISIBILITY_IMMEDIATE.store(false, Ordering::Release);
+            VISIBILITY_FIRST_DIRTY_MS.store(0, Ordering::Relaxed);
+            let force_resync = VISIBILITY_RESYNC.swap(false, Ordering::AcqRel);
+            last_eval_ms = now_ms();
+
             unsafe {
                 let now = Instant::now();
-                if now.duration_since(last_monitor_update) > Duration::from_millis(1000) {
+                if force_resync || now.duration_since(last_monitor_update) > Duration::from_millis(1000) {
                     if let Some(m) = handle_visibility.primary_monitor().ok().flatten() {
                         cached_scale = m.scale_factor();
                         last_monitor_update = now;
@@ -1248,11 +1348,10 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 let mut fg_info: Option<(RECT, RECT, bool)> = None;
                 let mut current_is_fs = false;
 
-                // Checked every tick, the foreground hwnd doesn't change on maximize so the adaptive dock
-                // would wait for the 3s refresh.
+                // Checked on every visibility wake because maximize doesn't change the foreground hwnd.
                 let fg_is_maximized = !hwnd.is_invalid() && IsZoomed(hwnd).as_bool();
 
-                if !hwnd.is_invalid() && (hwnd != last_hwnd || fg_is_maximized != last_fg_maximized || last_emit.elapsed() >= Duration::from_secs(3)) {
+                if !hwnd.is_invalid() && (hwnd != last_hwnd || fg_is_maximized != last_fg_maximized || force_resync) {
                     last_hwnd = hwnd;
                     last_fg_maximized = fg_is_maximized;
                     let mut class_name = [0u8; 256];
@@ -1394,6 +1493,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 } else {
                     None
                 };
+                had_active_start_tap = start_tap_monitor.is_some();
                 let shell_on = |label: &str| {
                     let detected = is_shell_launcher_focused && match (monitor_rect_for_hwnd(hwnd), monitor_of(label)) {
                         (Some((sx, sy, _, _)), Some((mx, my, _, _))) => sx == mx && sy == my,
@@ -1412,7 +1512,24 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 } else {
                     monitor_rect_for_hwnd(hwnd).map(|(x, y, _, _)| (x, y))
                 };
-                let covers = scan_monitor_covers(my_process_id);
+                let webview_windows = handle_visibility.webview_windows();
+                let mut panel_monitors = Vec::new();
+                for (label, win) in &webview_windows {
+                    if !(is_dock_label(label) || is_notch_label(label)) {
+                        continue;
+                    }
+                    if let Some((mx, my, _, _)) = win.hwnd().ok().and_then(monitor_rect_for_hwnd) {
+                        if !panel_monitors.contains(&(mx, my)) {
+                            panel_monitors.push((mx, my));
+                        }
+                    }
+                }
+                let unfocused_monitors = unfocused_panel_monitors(&panel_monitors, focused_monitor);
+                let covers = if should_skip_cover_scan(&unfocused_monitors, fg_info.is_some(), focused_monitor) {
+                    Vec::new()
+                } else {
+                    scan_monitor_covers(my_process_id, &unfocused_monitors)
+                };
                 let fullscreen_monitors: Vec<(i32, i32)> = covers.iter().filter(|c| c.fullscreen).map(|c| c.origin).collect();
                 // Smart-mode overlap for a panel whose monitor lacks focus (None when it has it).
                 let unfocused_panel_overlap = |label: &str, is_dock: bool| -> Option<bool> {
@@ -1458,9 +1575,8 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 crate::state::set_overlap(crate::state::notch_overlap(), "main", if should_notch_overlap { 1 } else { 0 });
                 let shell_on_dock = shell_on("dock");
                 CURRENT_FOREGROUND_SHELL_ON_DOCK.store(shell_on_dock, Ordering::Relaxed);
-                if Some(shell_on_dock) != last_dock_shell_surface || last_emit.elapsed() >= Duration::from_secs(3) {
+                if ipc_tracker.should_emit("dock", "dock-shell-surface", shell_on_dock, force_resync) {
                     let _ = handle_visibility.emit_to("dock", "dock-shell-surface", shell_on_dock);
-                    last_dock_shell_surface = Some(shell_on_dock);
                 }
                 CURRENT_FOREGROUND_FULLSCREEN.store(current_is_fs, Ordering::Relaxed);
                 let fullscreen_on = |label: &str| match monitor_of(label) {
@@ -1469,32 +1585,27 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 };
                 let fullscreen_on_dock = fullscreen_on("dock");
                 CURRENT_FOREGROUND_FULLSCREEN_ON_DOCK.store(fullscreen_on_dock, Ordering::Relaxed);
-                if Some(fullscreen_on_dock) != last_dock_fullscreen || last_emit.elapsed() >= Duration::from_secs(3) {
+                if ipc_tracker.should_emit("dock", "dock-fullscreen", fullscreen_on_dock, force_resync) {
                     let _ = handle_visibility.emit_to("dock", "dock-fullscreen", fullscreen_on_dock);
-                    last_dock_fullscreen = Some(fullscreen_on_dock);
                 }
                 let fullscreen_on_notch = fullscreen_on("main");
                 crate::state::set_flag(crate::state::notch_fullscreen(), "main", fullscreen_on_notch);
-                if Some(fullscreen_on_notch) != last_notch_fullscreen || last_emit.elapsed() >= Duration::from_secs(3) {
+                if ipc_tracker.should_emit("main", "notch-fullscreen", fullscreen_on_notch, force_resync) {
                     let _ = handle_visibility.emit_to("main", "notch-fullscreen", fullscreen_on_notch);
-                    last_notch_fullscreen = Some(fullscreen_on_notch);
                 }
 
-                if Some(effective_dock_overlap) != last_dock_overlap || last_emit.elapsed() >= Duration::from_secs(3) {
+                if ipc_tracker.should_emit("dock", "dock-overlap", effective_dock_overlap, force_resync) {
                     let _ = handle_visibility.emit_to("dock", "dock-overlap", effective_dock_overlap);
-                    last_dock_overlap = Some(effective_dock_overlap);
-                    last_emit = Instant::now();
                 }
 
-                if Some(should_notch_overlap) != last_notch_overlap || last_emit.elapsed() >= Duration::from_secs(3) {
+                if ipc_tracker.should_emit("main", "notch-overlap", should_notch_overlap, force_resync) {
                     let _ = handle_visibility.emit_to("main", "notch-overlap", should_notch_overlap);
-                    last_notch_overlap = Some(should_notch_overlap);
                 }
 
                 // Docks and notches on other monitors get their own overlap state.
-                for (label, win) in handle_visibility.webview_windows() {
-                    let is_dock = is_dock_label(&label);
-                    if !(is_dock || is_notch_label(&label)) || crate::state::monitor_suffix(&label).is_none() {
+                for (label, win) in &webview_windows {
+                    let is_dock = is_dock_label(label);
+                    if !(is_dock || is_notch_label(label)) || crate::state::monitor_suffix(label).is_none() {
                         continue;
                     }
                     let Ok(w_hwnd) = win.hwnd() else { continue };
@@ -1502,23 +1613,17 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                     {
                         let fullscreen_here = monitor_fullscreen((mx, my), focused_monitor, current_is_fs, &fullscreen_monitors);
                         if !is_dock {
-                            crate::state::set_flag(crate::state::notch_fullscreen(), &label, fullscreen_here);
+                            crate::state::set_flag(crate::state::notch_fullscreen(), label, fullscreen_here);
                         }
-                        let needs_update = last_secondary_dock_fullscreen.get(&label)
-                            .is_none_or(|(previous, sent_at)| *previous != fullscreen_here || sent_at.elapsed() >= Duration::from_secs(3));
-                        if needs_update {
-                            let event = if is_dock { "dock-fullscreen" } else { "notch-fullscreen" };
+                        let event = if is_dock { "dock-fullscreen" } else { "notch-fullscreen" };
+                        if ipc_tracker.should_emit(label, event, fullscreen_here, force_resync) {
                             let _ = handle_visibility.emit_to(label.as_str(), event, fullscreen_here);
-                            last_secondary_dock_fullscreen.insert(label.clone(), (fullscreen_here, now));
                         }
                     }
                     if is_dock {
                         let shell_here = shell_on(label.as_str());
-                        let shell_needs_update = last_secondary_dock_shell_surface.get(&label)
-                            .is_none_or(|(previous, sent_at)| *previous != shell_here || sent_at.elapsed() >= Duration::from_secs(3));
-                        if shell_needs_update {
+                        if ipc_tracker.should_emit(label, "dock-shell-surface", shell_here, force_resync) {
                             let _ = handle_visibility.emit_to(label.as_str(), "dock-shell-surface", shell_here);
-                            last_secondary_dock_shell_surface.insert(label.clone(), (shell_here, now));
                         }
                     }
                     let overlap = match fg_info {
@@ -1526,7 +1631,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                             if covers {
                                 true
                             } else if is_dock {
-                                crate::state::dock_overlap_rect(&label).is_some_and(|dr| {
+                                crate::state::dock_overlap_rect(label).is_some_and(|dr| {
                                     let win_scale = win.scale_factor().unwrap_or(cached_scale);
                                     let d_left = mx + (dr.x as f64 * win_scale) as i32;
                                     let d_right = d_left + (dr.width as f64 * win_scale) as i32;
@@ -1535,7 +1640,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                                     rect.left < d_right - 4 && rect.right > d_left + 4 && rect.bottom > trigger_y + 4
                                 })
                             } else {
-                                crate::state::notch_rects().lock().ok().and_then(|m| m.get(&label).copied()).is_some_and(|nr| {
+                                crate::state::notch_rects().lock().ok().and_then(|m| m.get(label).copied()).is_some_and(|nr| {
                                     let n_left = mx + (nr.x as f64 * cached_scale) as i32;
                                     let n_right = n_left + (nr.width as f64 * cached_scale) as i32;
                                     let trigger_y = screen.top + (36.0 * cached_scale) as i32;
@@ -1550,18 +1655,18 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                     let overlap = overlap && (!is_dock || win.is_visible().unwrap_or(false));
                     let map = if is_dock { crate::state::dock_overlap() } else { crate::state::notch_overlap() };
                     let new_val = if overlap { 1 } else { 0 };
-                    if crate::state::get_overlap(map, &label) != new_val {
-                        crate::state::set_overlap(map, &label, new_val);
-                        let event = if is_dock { "dock-overlap" } else { "notch-overlap" };
+                    crate::state::set_overlap(map, label, new_val);
+                    let event = if is_dock { "dock-overlap" } else { "notch-overlap" };
+                    if ipc_tracker.should_emit(label, event, overlap, force_resync) {
                         let _ = handle_visibility.emit_to(label.as_str(), event, overlap);
                     }
                 }
+                ipc_tracker.retain_labels(|label| label == "dock" || label == "main" || webview_windows.contains_key(label));
 
                 // Maximized signal for the adaptive dock. Not tied to dock visibility so init_dock can send the current value.
                 CURRENT_FOREGROUND_MAXIMIZED.store(should_maximized, Ordering::Relaxed);
-                if Some(should_maximized) != last_dock_maximized || last_emit.elapsed() >= Duration::from_secs(3) {
+                if ipc_tracker.should_emit("dock", "dock-maximized", should_maximized, force_resync) {
                     let _ = handle_visibility.emit_to("dock", "dock-maximized", should_maximized);
-                    last_dock_maximized = Some(should_maximized);
                 }
 
                 // Update full-screen visibility (hides TopBar/Corners)
@@ -1572,24 +1677,6 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                     let _ = tx_clone.send(SystemCommand::ToggleVisibility(true));
                     last_visible = true;
                 }
-
-                // Enforce native taskbar hiding (periodic check)
-                if NATIVE_TASKBAR_HIDDEN.load(Ordering::Relaxed) {
-                    use windows::Win32::UI::WindowsAndMessaging::{FindWindowA, IsWindowVisible};
-                    let tray_class = windows::core::PCSTR(c"Shell_TrayWnd".as_ptr() as *const u8);
-
-                    let mut should_rehide = false;
-                    if let Ok(tray_hwnd) = FindWindowA(tray_class, windows::core::PCSTR::null()) {
-                        if IsWindowVisible(tray_hwnd).as_bool() { should_rehide = true; }
-                    }
-                    if !should_rehide {
-                        should_rehide = crate::utils::secondary_taskbars().iter().any(|&hwnd| IsWindowVisible(hwnd).as_bool());
-                    }
-
-                    if should_rehide {
-                        set_taskbar_visibility(false, false);
-                    }
-                }
             }
 
             // Capture UI state is event-driven: WinEvent callbacks set the
@@ -1598,7 +1685,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
             // (throttled to coalesce bursts of window events).
             let scan_now = now_ms();
             if CAPTURE_RECHECK.load(Ordering::Relaxed)
-                && scan_now - CAPTURE_LAST_SCAN_MS.load(Ordering::Relaxed) >= 400
+                && scan_now - CAPTURE_LAST_SCAN_MS.load(Ordering::Relaxed) >= CAPTURE_RECHECK_THROTTLE_MS
             {
                 CAPTURE_RECHECK.store(false, Ordering::Relaxed);
                 CAPTURE_LAST_SCAN_MS.store(scan_now, Ordering::Relaxed);
@@ -1608,8 +1695,6 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                     apply_capture_ui_state(&handle_visibility, active);
                 }
             }
-            // Ticks every 150 ms, or sooner when focus_event_proc unparks it.
-            std::thread::park_timeout(std::time::Duration::from_millis(150));
         }
     });
 
@@ -1902,9 +1987,140 @@ static MH_CACHED_NOTCH_MON_POS: Mutex<Option<(i32, i32)>> = Mutex::new(None);
 static MH_CACHED_NOTCH_MON_SIZE: Mutex<Option<(u32, u32)>> = Mutex::new(None);
 static CAPTURE_UI_ACTIVE: AtomicBool = AtomicBool::new(false);
 static CAPTURE_RECHECK: AtomicBool = AtomicBool::new(true);
-/// Visibility/overlap loop thread, unparked on foreground changes.
+/// Visibility/overlap loop thread, unparked on window and foreground events.
 static VISIBILITY_THREAD: OnceLock<std::thread::Thread> = OnceLock::new();
 static CAPTURE_LAST_SCAN_MS: AtomicI64 = AtomicI64::new(0);
+
+const VISIBILITY_DEBOUNCE_MS: i64 = 50;
+const VISIBILITY_SAFETY_FALLBACK_MS: i64 = 30_000;
+const CAPTURE_RECHECK_THROTTLE_MS: i64 = 400;
+
+static VISIBILITY_DIRTY: AtomicBool = AtomicBool::new(true);
+static VISIBILITY_IMMEDIATE: AtomicBool = AtomicBool::new(true);
+static VISIBILITY_RESYNC: AtomicBool = AtomicBool::new(false);
+static VISIBILITY_FIRST_DIRTY_MS: AtomicI64 = AtomicI64::new(0);
+static VISIBILITY_LAST_EVENT_MS: AtomicI64 = AtomicI64::new(0);
+static VISIBILITY_SAFETY_FALLBACK_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// Lock-free wake helper called from WinEvent callbacks, keyboard hook, and Tauri commands.
+pub fn wake_visibility_worker(immediate: bool) {
+    let ts = now_ms();
+    VISIBILITY_LAST_EVENT_MS.store(ts, Ordering::Relaxed);
+    let _ = VISIBILITY_FIRST_DIRTY_MS.compare_exchange(0, ts, Ordering::Relaxed, Ordering::Relaxed);
+    if immediate {
+        VISIBILITY_IMMEDIATE.store(true, Ordering::Release);
+    }
+    VISIBILITY_DIRTY.store(true, Ordering::Release);
+    if let Some(t) = VISIBILITY_THREAD.get() {
+        t.unpark();
+    }
+}
+
+/// Triggers an immediate one-shot visibility resync so newly mounted or shown panels receive current state.
+pub fn request_visibility_resync() {
+    VISIBILITY_RESYNC.store(true, Ordering::Release);
+    wake_visibility_worker(true);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum VisibilityWaitAction {
+    EvaluateNow,
+    ParkTimeout(Duration),
+    ParkIndefinitely,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct VisibilityWaitInput {
+    dirty: bool,
+    immediate: bool,
+    resync: bool,
+    now_ms: i64,
+    first_dirty_ms: i64,
+    last_event_ms: i64,
+    last_eval_ms: i64,
+    start_tap_remaining_ms: Option<i64>,
+    capture_recheck_remaining_ms: Option<i64>,
+    safety_fallback_active: bool,
+}
+
+fn next_visibility_wait(input: &VisibilityWaitInput) -> VisibilityWaitAction {
+    if input.immediate || input.resync {
+        return VisibilityWaitAction::EvaluateNow;
+    }
+
+    let mut min_timeout_ms: Option<i64> = None;
+    let mut consider_timeout = |ms: i64| {
+        let clamped = ms.max(1);
+        min_timeout_ms = Some(match min_timeout_ms {
+            Some(cur) => cur.min(clamped),
+            None => clamped,
+        });
+    };
+
+    if input.dirty {
+        let since_last = input.now_ms.saturating_sub(input.last_event_ms);
+        let since_first = if input.first_dirty_ms > 0 {
+            input.now_ms.saturating_sub(input.first_dirty_ms)
+        } else {
+            since_last
+        };
+        if since_last >= VISIBILITY_DEBOUNCE_MS || since_first >= VISIBILITY_DEBOUNCE_MS {
+            return VisibilityWaitAction::EvaluateNow;
+        }
+        let until_last = VISIBILITY_DEBOUNCE_MS - since_last;
+        let until_first = VISIBILITY_DEBOUNCE_MS - since_first;
+        consider_timeout(until_last.min(until_first));
+    }
+
+    if let Some(rem) = input.start_tap_remaining_ms {
+        if rem <= 0 {
+            return VisibilityWaitAction::EvaluateNow;
+        }
+        consider_timeout(rem);
+    }
+
+    if let Some(rem) = input.capture_recheck_remaining_ms {
+        if rem <= 0 {
+            return VisibilityWaitAction::EvaluateNow;
+        }
+        consider_timeout(rem);
+    }
+
+    if input.safety_fallback_active {
+        let since_eval = input.now_ms.saturating_sub(input.last_eval_ms);
+        if input.last_eval_ms == 0 || since_eval >= VISIBILITY_SAFETY_FALLBACK_MS {
+            return VisibilityWaitAction::EvaluateNow;
+        }
+        consider_timeout(VISIBILITY_SAFETY_FALLBACK_MS - since_eval);
+    }
+
+    match min_timeout_ms {
+        Some(ms) => VisibilityWaitAction::ParkTimeout(Duration::from_millis(ms as u64)),
+        None => VisibilityWaitAction::ParkIndefinitely,
+    }
+}
+
+#[derive(Default)]
+struct VisibilityIpcTracker {
+    last_emitted: std::collections::HashMap<(String, &'static str), bool>,
+}
+
+impl VisibilityIpcTracker {
+    fn should_emit(&mut self, label: &str, event: &'static str, value: bool, force_resync: bool) -> bool {
+        let key = (label.to_string(), event);
+        let changed = self.last_emitted.get(&key).copied() != Some(value);
+        if changed || force_resync {
+            self.last_emitted.insert(key, value);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn retain_labels<F: Fn(&str) -> bool>(&mut self, keep: F) {
+        self.last_emitted.retain(|(label, _), _| keep(label));
+    }
+}
 
 pub fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64
@@ -2733,14 +2949,42 @@ struct MonitorCover {
 
 struct CoverScan {
     own_pid: u32,
+    target_monitors: Vec<(i32, i32)>,
     monitors: Vec<MonitorCover>,
+}
+
+impl CoverScan {
+    fn all_targets_covered(&self) -> bool {
+        !self.target_monitors.is_empty()
+            && self.target_monitors.iter().all(|target| {
+                self.monitors.iter().any(|m| m.origin == *target && m.covered)
+            })
+    }
+}
+
+fn unfocused_panel_monitors(panel_monitors: &[(i32, i32)], focused_monitor: Option<(i32, i32)>) -> Vec<(i32, i32)> {
+    let mut unfocused = Vec::new();
+    for &origin in panel_monitors {
+        if focused_monitor != Some(origin) && !unfocused.contains(&origin) {
+            unfocused.push(origin);
+        }
+    }
+    unfocused
+}
+
+fn should_skip_cover_scan(unfocused_monitors: &[(i32, i32)], has_fg_info: bool, focused_monitor: Option<(i32, i32)>) -> bool {
+    unfocused_monitors.is_empty() && (has_fg_info || focused_monitor.is_some())
+}
+
+fn is_ignored_cover_scan_class(class: &[u8]) -> bool {
+    matches!(class, b"Progman" | b"WorkerW" | b"Shell_TrayWnd" | b"Shell_SecondaryTrayWnd")
 }
 
 unsafe extern "system" fn cover_scan_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     use windows::Win32::Foundation::RECT;
     use windows::Win32::Graphics::Dwm::DWMWA_CLOAKED;
     use windows::Win32::Graphics::Gdi::{GetMonitorInfoA, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
-    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetWindowRect, IsIconic, IsZoomed};
+    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameA, GetWindowRect, IsIconic, IsZoomed};
     let scan = &mut *(lparam.0 as *mut CoverScan);
     if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
         return true.into();
@@ -2754,9 +2998,9 @@ unsafe extern "system" fn cover_scan_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     if DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut _, 4).is_ok() && cloaked != 0 {
         return true.into();
     }
-    let mut class = [0u16; 64];
-    let len = GetClassNameW(hwnd, &mut class).max(0) as usize;
-    if matches!(String::from_utf16_lossy(&class[..len]).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
+    let mut class = [0u8; 64];
+    let len = GetClassNameA(hwnd, &mut class).max(0) as usize;
+    if is_ignored_cover_scan_class(&class[..len]) {
         return true.into();
     }
     let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
@@ -2766,6 +3010,9 @@ unsafe extern "system" fn cover_scan_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     }
     let screen = mi.rcMonitor;
     let origin = (screen.left, screen.top);
+    if !scan.target_monitors.is_empty() && !scan.target_monitors.contains(&origin) {
+        return true.into();
+    }
     let index = match scan.monitors.iter().position(|m| m.origin == origin) {
         Some(i) => i,
         None => {
@@ -2789,14 +3036,24 @@ unsafe extern "system" fn cover_scan_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     if covers || IsZoomed(hwnd).as_bool() {
         entry.covered = true;
         entry.fullscreen = crate::utils::is_window_fullscreen(hwnd);
+        if scan.all_targets_covered() {
+            return false.into();
+        }
     }
     true.into()
 }
 
 /// Per monitor, the windows not hidden behind a maximized or monitor-sized one.
-fn scan_monitor_covers(own_pid: u32) -> Vec<MonitorCover> {
+fn scan_monitor_covers(own_pid: u32, unfocused_monitors: &[(i32, i32)]) -> Vec<MonitorCover> {
+    if unfocused_monitors.is_empty() {
+        return Vec::new();
+    }
     use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
-    let mut scan = CoverScan { own_pid, monitors: Vec::new() };
+    let mut scan = CoverScan {
+        own_pid,
+        target_monitors: unfocused_monitors.to_vec(),
+        monitors: Vec::new(),
+    };
     unsafe {
         let _ = EnumWindows(Some(cover_scan_proc), LPARAM(&mut scan as *mut CoverScan as isize));
     }
@@ -3844,6 +4101,7 @@ fn reposition_all_windows(app_handle: &AppHandle) {
             if let Ok(hwnd) = win.hwnd() { re_assert_topmost(hwnd); }
         }
     }
+    request_visibility_resync();
 }
 
 fn reposition_autohide_dock(app_handle: &AppHandle, dock_win: tauri::WebviewWindow) {
@@ -4138,7 +4396,14 @@ fn recover_from_webview_failure(handle: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::{dock_edge_hover_allowed, monitor_fullscreen, rect_hits_dock, rect_hits_notch, is_helper_name, is_launchable_entry, is_windows_shell_launcher_process, win_number_index};
+    use std::time::Duration;
+    use super::{
+        dock_edge_hover_allowed, is_helper_name, is_ignored_cover_scan_class, is_launchable_entry,
+        is_windows_shell_launcher_process, monitor_fullscreen, next_visibility_wait, rect_hits_dock,
+        rect_hits_notch, should_skip_cover_scan, unfocused_panel_monitors, win_number_index,
+        CoverScan, MonitorCover, VisibilityIpcTracker, VisibilityWaitAction, VisibilityWaitInput,
+        VISIBILITY_DEBOUNCE_MS, VISIBILITY_SAFETY_FALLBACK_MS,
+    };
 
     #[test]
     fn fullscreen_monitor_stays_hidden_when_focus_moves_to_another_monitor() {
@@ -4224,5 +4489,233 @@ mod tests {
         assert!(!is_helper_name("Brave"));
         assert!(!is_launchable_entry("Docs", "https://example.com"));
         assert!(is_launchable_entry("Brave", r"C:\Program Files\Brave\brave.exe"));
+    }
+
+    #[test]
+    fn visibility_state_machine_parks_indefinitely_when_idle() {
+        let action = next_visibility_wait(&VisibilityWaitInput {
+            dirty: false,
+            immediate: false,
+            resync: false,
+            now_ms: 10_000,
+            first_dirty_ms: 0,
+            last_event_ms: 0,
+            last_eval_ms: 9_000,
+            start_tap_remaining_ms: None,
+            capture_recheck_remaining_ms: None,
+            safety_fallback_active: false,
+        });
+        assert_eq!(action, VisibilityWaitAction::ParkIndefinitely);
+    }
+
+    #[test]
+    fn visibility_state_machine_wakes_immediately_on_foreground_or_resync() {
+        let fg_action = next_visibility_wait(&VisibilityWaitInput {
+            dirty: true,
+            immediate: true,
+            resync: false,
+            now_ms: 10_000,
+            first_dirty_ms: 10_000,
+            last_event_ms: 10_000,
+            last_eval_ms: 9_000,
+            start_tap_remaining_ms: None,
+            capture_recheck_remaining_ms: None,
+            safety_fallback_active: false,
+        });
+        assert_eq!(fg_action, VisibilityWaitAction::EvaluateNow);
+
+        let resync_action = next_visibility_wait(&VisibilityWaitInput {
+            dirty: false,
+            immediate: false,
+            resync: true,
+            now_ms: 10_000,
+            first_dirty_ms: 0,
+            last_event_ms: 0,
+            last_eval_ms: 9_000,
+            start_tap_remaining_ms: None,
+            capture_recheck_remaining_ms: None,
+            safety_fallback_active: false,
+        });
+        assert_eq!(resync_action, VisibilityWaitAction::EvaluateNow);
+    }
+
+    #[test]
+    fn visibility_state_machine_coalesces_bursts_with_50ms_debounce_and_bounded_drag_latency() {
+        // Event arrived 15ms ago: park for remaining 35ms.
+        let waiting = next_visibility_wait(&VisibilityWaitInput {
+            dirty: true,
+            immediate: false,
+            resync: false,
+            now_ms: 1_015,
+            first_dirty_ms: 1_000,
+            last_event_ms: 1_000,
+            last_eval_ms: 500,
+            start_tap_remaining_ms: None,
+            capture_recheck_remaining_ms: None,
+            safety_fallback_active: false,
+        });
+        assert_eq!(
+            waiting,
+            VisibilityWaitAction::ParkTimeout(Duration::from_millis((VISIBILITY_DEBOUNCE_MS - 15) as u64))
+        );
+
+        // Continuous drag: last_event_ms was 10ms ago, but first_dirty_ms was 50ms ago -> evaluate now.
+        let drag_ready = next_visibility_wait(&VisibilityWaitInput {
+            dirty: true,
+            immediate: false,
+            resync: false,
+            now_ms: 1_050,
+            first_dirty_ms: 1_000,
+            last_event_ms: 1_040,
+            last_eval_ms: 500,
+            start_tap_remaining_ms: None,
+            capture_recheck_remaining_ms: None,
+            safety_fallback_active: false,
+        });
+        assert_eq!(drag_ready, VisibilityWaitAction::EvaluateNow);
+    }
+
+    #[test]
+    fn visibility_state_machine_uses_bounded_timeout_for_start_tap_capture_and_safety_fallback() {
+        // Active START_TAP_GRACE_MS timer bounds park timeout.
+        let start_tap_wait = next_visibility_wait(&VisibilityWaitInput {
+            dirty: false,
+            immediate: false,
+            resync: false,
+            now_ms: 2_000,
+            first_dirty_ms: 0,
+            last_event_ms: 0,
+            last_eval_ms: 2_000,
+            start_tap_remaining_ms: Some(420),
+            capture_recheck_remaining_ms: None,
+            safety_fallback_active: false,
+        });
+        assert_eq!(start_tap_wait, VisibilityWaitAction::ParkTimeout(Duration::from_millis(420)));
+
+        // Expired START_TAP_GRACE_MS triggers evaluation.
+        let start_tap_expired = next_visibility_wait(&VisibilityWaitInput {
+            dirty: false,
+            immediate: false,
+            resync: false,
+            now_ms: 2_700,
+            first_dirty_ms: 0,
+            last_event_ms: 0,
+            last_eval_ms: 2_000,
+            start_tap_remaining_ms: Some(0),
+            capture_recheck_remaining_ms: None,
+            safety_fallback_active: false,
+        });
+        assert_eq!(start_tap_expired, VisibilityWaitAction::EvaluateNow);
+
+        // 30-second safety fallback bounds park timeout when active.
+        let fallback_wait = next_visibility_wait(&VisibilityWaitInput {
+            dirty: false,
+            immediate: false,
+            resync: false,
+            now_ms: 15_000,
+            first_dirty_ms: 0,
+            last_event_ms: 0,
+            last_eval_ms: 10_000,
+            start_tap_remaining_ms: None,
+            capture_recheck_remaining_ms: None,
+            safety_fallback_active: true,
+        });
+        assert_eq!(
+            fallback_wait,
+            VisibilityWaitAction::ParkTimeout(Duration::from_millis((VISIBILITY_SAFETY_FALLBACK_MS - 5_000) as u64))
+        );
+
+        // Throttled CAPTURE_RECHECK chooses the shortest active timer.
+        let capture_wait = next_visibility_wait(&VisibilityWaitInput {
+            dirty: false,
+            immediate: false,
+            resync: false,
+            now_ms: 15_000,
+            first_dirty_ms: 0,
+            last_event_ms: 0,
+            last_eval_ms: 15_000,
+            start_tap_remaining_ms: Some(600),
+            capture_recheck_remaining_ms: Some(250),
+            safety_fallback_active: true,
+        });
+        assert_eq!(capture_wait, VisibilityWaitAction::ParkTimeout(Duration::from_millis(250)));
+    }
+
+    #[test]
+    fn visibility_ipc_tracker_suppresses_unchanged_and_emits_on_change_or_resync() {
+        let mut tracker = VisibilityIpcTracker::default();
+
+        // First observation emits.
+        assert!(tracker.should_emit("dock", "dock-overlap", false, false));
+        // Repeated unchanged value is suppressed (zero idle IPC).
+        assert!(!tracker.should_emit("dock", "dock-overlap", false, false));
+        // State transition emits immediately.
+        assert!(tracker.should_emit("dock", "dock-overlap", true, false));
+        // Subsequent identical value is suppressed again.
+        assert!(!tracker.should_emit("dock", "dock-overlap", true, false));
+        // Explicit resync emits even when value is unchanged.
+        assert!(tracker.should_emit("dock", "dock-overlap", true, true));
+
+        // Labels and events are tracked independently.
+        assert!(tracker.should_emit("dock-2", "dock-overlap", true, false));
+        assert!(!tracker.should_emit("dock-2", "dock-overlap", true, false));
+        assert!(tracker.should_emit("dock", "dock-fullscreen", false, false));
+        assert!(!tracker.should_emit("dock", "dock-fullscreen", false, false));
+
+        // Retaining active labels drops disconnected monitor entries.
+        tracker.retain_labels(|label| label == "dock");
+        assert!(tracker.should_emit("dock-2", "dock-overlap", true, false));
+    }
+
+    #[test]
+    fn single_monitor_skips_cover_scan_when_focused_monitor_is_evaluated() {
+        let single_monitor = [(0, 0)];
+        let unfocused = unfocused_panel_monitors(&single_monitor, Some((0, 0)));
+        assert!(unfocused.is_empty());
+        assert!(should_skip_cover_scan(&unfocused, true, Some((0, 0))));
+
+        // Desktop focused (focused_monitor = None): single monitor still needs cover scan.
+        let unfocused_desktop = unfocused_panel_monitors(&single_monitor, None);
+        assert_eq!(unfocused_desktop, vec![(0, 0)]);
+        assert!(!should_skip_cover_scan(&unfocused_desktop, false, None));
+
+        // Dual monitor: unfocused secondary monitor must still be scanned.
+        let dual_monitors = [(0, 0), (1920, 0)];
+        let unfocused_dual = unfocused_panel_monitors(&dual_monitors, Some((0, 0)));
+        assert_eq!(unfocused_dual, vec![(1920, 0)]);
+        assert!(!should_skip_cover_scan(&unfocused_dual, true, Some((0, 0))));
+    }
+
+    #[test]
+    fn cover_scan_exits_early_when_all_unfocused_monitors_are_covered_and_filters_shell_classes() {
+        assert!(is_ignored_cover_scan_class(b"Progman"));
+        assert!(is_ignored_cover_scan_class(b"WorkerW"));
+        assert!(is_ignored_cover_scan_class(b"Shell_TrayWnd"));
+        assert!(is_ignored_cover_scan_class(b"Shell_SecondaryTrayWnd"));
+        assert!(!is_ignored_cover_scan_class(b"Chrome_WidgetWin_1"));
+
+        let mut scan = CoverScan {
+            own_pid: 42,
+            target_monitors: vec![(1920, 0), (3840, 0)],
+            monitors: vec![
+                MonitorCover {
+                    origin: (1920, 0),
+                    bottom: 1080,
+                    rects: Vec::new(),
+                    covered: true,
+                    fullscreen: false,
+                },
+                MonitorCover {
+                    origin: (3840, 0),
+                    bottom: 1080,
+                    rects: Vec::new(),
+                    covered: false,
+                    fullscreen: false,
+                },
+            ],
+        };
+        assert!(!scan.all_targets_covered());
+        scan.monitors[1].covered = true;
+        assert!(scan.all_targets_covered());
     }
 }

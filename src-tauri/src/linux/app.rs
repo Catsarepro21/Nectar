@@ -133,6 +133,7 @@ pub fn run() {
             change_dock_mode,
             change_notch_mode,
             sync_appbar,
+            sync_visibility_state,
             open_app,
             launch_new_instance,
             update_dock_rect,
