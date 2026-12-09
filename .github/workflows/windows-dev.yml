@@ -2,7 +2,7 @@ name: Windows development build
 
 on:
   push:
-    branches: [dev, next, portable-safety, integration, integration-review, reliability, adaptive-engine, alpha-validation, alpha-control, alpha-desktop, alpha-performance, alpha-adaptive, verification, ui-polish, fork-updater, nekodrop-companion, layout-repair, antigravity-visual-overhaul, nectar-studio-ui, nectar-security-audit, nectar-orbit, nectar-release-candidate, nectar-bundled-companion, nectar-stitch-review, nectar-stitch-review-2, nectar-stitch-review-3, nectar-stitch-review-4, nectar-stitch-review-5]
+    branches: [dev, next, portable-safety, integration, integration-review, reliability, adaptive-engine, alpha-validation, alpha-control, alpha-desktop, alpha-performance, alpha-adaptive, verification, ui-polish, fork-updater, nekodrop-companion, layout-repair, antigravity-visual-overhaul, nectar-studio-ui, nectar-security-audit, nectar-orbit, nectar-release-candidate, nectar-bundled-companion, nectar-stitch-review, nectar-stitch-review-2, nectar-stitch-review-3, nectar-stitch-review-4, nectar-stitch-review-5, nectar-stitch-review-6]
   workflow_dispatch:
 
 permissions:
@@ -33,17 +33,17 @@ jobs:
       - name: Run frontend feature tests
         run: node --test scripts/test-features.mjs
       - name: Run Nectar Drop frontend tests
-        if: github.ref_name == 'verification' || github.ref_name == 'ui-polish' || github.ref_name == 'fork-updater' || github.ref_name == 'nekodrop-companion' || github.ref_name == 'layout-repair' || github.ref_name == 'antigravity-visual-overhaul' || github.ref_name == 'nectar-studio-ui' || github.ref_name == 'nectar-security-audit' || github.ref_name == 'nectar-orbit' || github.ref_name == 'nectar-release-candidate' || github.ref_name == 'nectar-bundled-companion' || github.ref_name == 'nectar-stitch-review' || github.ref_name == 'nectar-stitch-review-2' || github.ref_name == 'nectar-stitch-review-3' || github.ref_name == 'nectar-stitch-review-4' || github.ref_name == 'nectar-stitch-review-5'
+        if: github.ref_name == 'verification' || github.ref_name == 'ui-polish' || github.ref_name == 'fork-updater' || github.ref_name == 'nekodrop-companion' || github.ref_name == 'layout-repair' || github.ref_name == 'antigravity-visual-overhaul' || github.ref_name == 'nectar-studio-ui' || github.ref_name == 'nectar-security-audit' || github.ref_name == 'nectar-orbit' || github.ref_name == 'nectar-release-candidate' || github.ref_name == 'nectar-bundled-companion' || github.ref_name == 'nectar-stitch-review' || github.ref_name == 'nectar-stitch-review-2' || github.ref_name == 'nectar-stitch-review-3' || github.ref_name == 'nectar-stitch-review-4' || github.ref_name == 'nectar-stitch-review-5' || github.ref_name == 'nectar-stitch-review-6'
         run: node --test src/nectar-drop/__tests__/nectarDrop.test.mjs
       - name: Resolve experimental test dependencies
-        if: github.ref_name == 'verification' || github.ref_name == 'ui-polish' || github.ref_name == 'fork-updater' || github.ref_name == 'nekodrop-companion' || github.ref_name == 'layout-repair' || github.ref_name == 'antigravity-visual-overhaul' || github.ref_name == 'nectar-studio-ui' || github.ref_name == 'nectar-security-audit' || github.ref_name == 'nectar-orbit' || github.ref_name == 'nectar-release-candidate' || github.ref_name == 'nectar-bundled-companion' || github.ref_name == 'nectar-stitch-review' || github.ref_name == 'nectar-stitch-review-2' || github.ref_name == 'nectar-stitch-review-3' || github.ref_name == 'nectar-stitch-review-4' || github.ref_name == 'nectar-stitch-review-5'
+        if: github.ref_name == 'verification' || github.ref_name == 'ui-polish' || github.ref_name == 'fork-updater' || github.ref_name == 'nekodrop-companion' || github.ref_name == 'layout-repair' || github.ref_name == 'antigravity-visual-overhaul' || github.ref_name == 'nectar-studio-ui' || github.ref_name == 'nectar-security-audit' || github.ref_name == 'nectar-orbit' || github.ref_name == 'nectar-release-candidate' || github.ref_name == 'nectar-bundled-companion' || github.ref_name == 'nectar-stitch-review' || github.ref_name == 'nectar-stitch-review-2' || github.ref_name == 'nectar-stitch-review-3' || github.ref_name == 'nectar-stitch-review-4' || github.ref_name == 'nectar-stitch-review-5' || github.ref_name == 'nectar-stitch-review-6'
         working-directory: src-tauri
         shell: pwsh
         run: |
           cargo metadata --format-version 1 | Out-Null
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v7
-        if: github.ref_name == 'verification' || github.ref_name == 'ui-polish' || github.ref_name == 'fork-updater' || github.ref_name == 'nekodrop-companion' || github.ref_name == 'layout-repair' || github.ref_name == 'antigravity-visual-overhaul' || github.ref_name == 'nectar-studio-ui' || github.ref_name == 'nectar-security-audit' || github.ref_name == 'nectar-orbit' || github.ref_name == 'nectar-release-candidate' || github.ref_name == 'nectar-bundled-companion' || github.ref_name == 'nectar-stitch-review' || github.ref_name == 'nectar-stitch-review-2' || github.ref_name == 'nectar-stitch-review-3' || github.ref_name == 'nectar-stitch-review-4' || github.ref_name == 'nectar-stitch-review-5'
+        if: github.ref_name == 'verification' || github.ref_name == 'ui-polish' || github.ref_name == 'fork-updater' || github.ref_name == 'nekodrop-companion' || github.ref_name == 'layout-repair' || github.ref_name == 'antigravity-visual-overhaul' || github.ref_name == 'nectar-studio-ui' || github.ref_name == 'nectar-security-audit' || github.ref_name == 'nectar-orbit' || github.ref_name == 'nectar-release-candidate' || github.ref_name == 'nectar-bundled-companion' || github.ref_name == 'nectar-stitch-review' || github.ref_name == 'nectar-stitch-review-2' || github.ref_name == 'nectar-stitch-review-3' || github.ref_name == 'nectar-stitch-review-4' || github.ref_name == 'nectar-stitch-review-5' || github.ref_name == 'nectar-stitch-review-6'
         with:
           name: candidate-Cargo-lock
           path: src-tauri/Cargo.lock
@@ -71,7 +71,7 @@ jobs:
           Copy-Item LICENSE dev-artifact/LICENSE
           (Get-FileHash dev-artifact/Nectar-Dev.exe -Algorithm SHA256).Hash + "  Nectar-Dev.exe" | Set-Content dev-artifact/SHA256SUMS.txt
       - name: Check out pinned companion source
-        if: github.ref_name == 'nectar-bundled-companion' || github.ref_name == 'nectar-stitch-review' || github.ref_name == 'nectar-stitch-review-2' || github.ref_name == 'nectar-stitch-review-3' || github.ref_name == 'nectar-stitch-review-4' || github.ref_name == 'nectar-stitch-review-5'
+        if: github.ref_name == 'nectar-bundled-companion' || github.ref_name == 'nectar-stitch-review' || github.ref_name == 'nectar-stitch-review-2' || github.ref_name == 'nectar-stitch-review-3' || github.ref_name == 'nectar-stitch-review-4' || github.ref_name == 'nectar-stitch-review-5' || github.ref_name == 'nectar-stitch-review-6'
         uses: actions/checkout@v7
         with:
           repository: zheznanohana/nekodrop
@@ -79,11 +79,11 @@ jobs:
           path: upstream-nekodrop
           persist-credentials: false
       - uses: actions/setup-dotnet@v6
-        if: github.ref_name == 'nectar-bundled-companion' || github.ref_name == 'nectar-stitch-review' || github.ref_name == 'nectar-stitch-review-2' || github.ref_name == 'nectar-stitch-review-3' || github.ref_name == 'nectar-stitch-review-4' || github.ref_name == 'nectar-stitch-review-5'
+        if: github.ref_name == 'nectar-bundled-companion' || github.ref_name == 'nectar-stitch-review' || github.ref_name == 'nectar-stitch-review-2' || github.ref_name == 'nectar-stitch-review-3' || github.ref_name == 'nectar-stitch-review-4' || github.ref_name == 'nectar-stitch-review-5' || github.ref_name == 'nectar-stitch-review-6'
         with:
           dotnet-version: 8.0.x
       - name: Package managed user-mode companion
-        if: github.ref_name == 'nectar-bundled-companion' || github.ref_name == 'nectar-stitch-review' || github.ref_name == 'nectar-stitch-review-2' || github.ref_name == 'nectar-stitch-review-3' || github.ref_name == 'nectar-stitch-review-4' || github.ref_name == 'nectar-stitch-review-5'
+        if: github.ref_name == 'nectar-bundled-companion' || github.ref_name == 'nectar-stitch-review' || github.ref_name == 'nectar-stitch-review-2' || github.ref_name == 'nectar-stitch-review-3' || github.ref_name == 'nectar-stitch-review-4' || github.ref_name == 'nectar-stitch-review-5' || github.ref_name == 'nectar-stitch-review-6'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -115,7 +115,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Run experimental network tests separately after packaging desktop
-        if: github.ref_name == 'ui-polish' || github.ref_name == 'fork-updater' || github.ref_name == 'nekodrop-companion' || github.ref_name == 'layout-repair' || github.ref_name == 'antigravity-visual-overhaul' || github.ref_name == 'nectar-studio-ui' || github.ref_name == 'verification' || github.ref_name == 'nectar-security-audit' || github.ref_name == 'nectar-orbit' || github.ref_name == 'nectar-release-candidate' || github.ref_name == 'nectar-bundled-companion' || github.ref_name == 'nectar-stitch-review' || github.ref_name == 'nectar-stitch-review-2' || github.ref_name == 'nectar-stitch-review-3' || github.ref_name == 'nectar-stitch-review-4' || github.ref_name == 'nectar-stitch-review-5'
+        if: github.ref_name == 'ui-polish' || github.ref_name == 'fork-updater' || github.ref_name == 'nekodrop-companion' || github.ref_name == 'layout-repair' || github.ref_name == 'antigravity-visual-overhaul' || github.ref_name == 'nectar-studio-ui' || github.ref_name == 'verification' || github.ref_name == 'nectar-security-audit' || github.ref_name == 'nectar-orbit' || github.ref_name == 'nectar-release-candidate' || github.ref_name == 'nectar-bundled-companion' || github.ref_name == 'nectar-stitch-review' || github.ref_name == 'nectar-stitch-review-2' || github.ref_name == 'nectar-stitch-review-3' || github.ref_name == 'nectar-stitch-review-4' || github.ref_name == 'nectar-stitch-review-5' || github.ref_name == 'nectar-stitch-review-6'
         timeout-minutes: 5
         working-directory: src-tauri
         run: 'cargo test --locked --bin nectar nectar_drop:: -- --test-threads=1'
