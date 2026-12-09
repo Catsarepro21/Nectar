@@ -14,14 +14,14 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
           repository: zheznanohana/nekodrop
           ref: d37d6bf3bba450afc4d8e314bdbd2ed65b9605ee
           path: upstream-nekodrop
           persist-credentials: false
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 8.0.x
       - name: Apply adapter to clean upstream checkout
@@ -45,7 +45,7 @@ jobs:
           3. Launch with: $($exe.Name) --nectar-bridge
           4. Rollback: close the companion and delete %LOCALAPPDATA%\Nectar\NekoDropCompanion\.
           "@ | Set-Content -Encoding UTF8 companion-artifact/INSTALL-COMPANION.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: NekoDrop-Companion-${{ github.ref_name }}
           path: companion-artifact
