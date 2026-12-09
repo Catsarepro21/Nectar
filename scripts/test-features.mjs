@@ -655,7 +655,7 @@ test("Orbit is bundled and uses opt-in alternate hotkey with bounded on-demand l
   const hotkeys = read("src-tauri/src/hotkeys.rs");
   assert.match(read("vite.config.ts"), /orbit: "orbit.html"/);
   assert.match(read("src-tauri/src/main_windows.rs"), /orbit::orbit_select/);
-  assert.match(native, /get_active_windows\(\)\.await/);
+  assert.match(native, /collect_active_windows\(None\)\.await/);
   assert.match(native, /CURRENT_FOREGROUND_FULLSCREEN/);
   assert.match(native, /pid_for\(hwnd\) == Some\(\*p\)/);
   assert.match(native, /window\.destroy\(\)/);

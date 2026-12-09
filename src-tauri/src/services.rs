@@ -1187,6 +1187,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
         let mut last_secondary_dock_shell_surface = std::collections::HashMap::<String, (bool, Instant)>::new();
         let mut last_notch_overlap: Option<bool> = None;
         let mut last_dock_maximized: Option<bool> = None;
+        let mut last_secondary_dock_maximized = std::collections::HashMap::<String, (bool, Instant)>::new();
         let mut last_fg_maximized = false;
         let mut last_hwnd = HWND(std::ptr::null_mut());
         let mut last_emit = Instant::now();
@@ -1414,6 +1415,8 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 };
                 let covers = scan_monitor_covers(my_process_id);
                 let fullscreen_monitors: Vec<(i32, i32)> = covers.iter().filter(|c| c.fullscreen).map(|c| c.origin).collect();
+                let maximized_monitors: Vec<(i32, i32)> = covers.iter().filter(|c| c.maximized).map(|c| c.origin).collect();
+                let fg_maximized = should_maximized;
                 // Smart-mode overlap for a panel whose monitor lacks focus (None when it has it).
                 let unfocused_panel_overlap = |label: &str, is_dock: bool| -> Option<bool> {
                     let (mx, my, _, _) = monitor_of(label)?;
@@ -1469,10 +1472,16 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 };
                 let fullscreen_on_dock = fullscreen_on("dock");
                 CURRENT_FOREGROUND_FULLSCREEN_ON_DOCK.store(fullscreen_on_dock, Ordering::Relaxed);
+                crate::state::set_flag(crate::state::dock_fullscreen(), "dock", fullscreen_on_dock);
                 if Some(fullscreen_on_dock) != last_dock_fullscreen || last_emit.elapsed() >= Duration::from_secs(3) {
                     let _ = handle_visibility.emit_to("dock", "dock-fullscreen", fullscreen_on_dock);
                     last_dock_fullscreen = Some(fullscreen_on_dock);
                 }
+                let maximized_on_dock = match monitor_of("dock") {
+                    Some((mx, my, _, _)) => monitor_maximized((mx, my), focused_monitor, fg_maximized, &maximized_monitors),
+                    None => should_maximized,
+                };
+                crate::state::set_flag(crate::state::dock_maximized(), "dock", maximized_on_dock);
                 let fullscreen_on_notch = fullscreen_on("main");
                 crate::state::set_flag(crate::state::notch_fullscreen(), "main", fullscreen_on_notch);
                 if Some(fullscreen_on_notch) != last_notch_fullscreen || last_emit.elapsed() >= Duration::from_secs(3) {
@@ -1501,7 +1510,9 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                     let Some((mx, my, _mw, _mh)) = monitor_rect_for_hwnd(w_hwnd) else { continue };
                     {
                         let fullscreen_here = monitor_fullscreen((mx, my), focused_monitor, current_is_fs, &fullscreen_monitors);
-                        if !is_dock {
+                        if is_dock {
+                            crate::state::set_flag(crate::state::dock_fullscreen(), &label, fullscreen_here);
+                        } else {
                             crate::state::set_flag(crate::state::notch_fullscreen(), &label, fullscreen_here);
                         }
                         let needs_update = last_secondary_dock_fullscreen.get(&label)
@@ -1513,6 +1524,15 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                         }
                     }
                     if is_dock {
+                        let maximized_here = monitor_maximized((mx, my), focused_monitor, fg_maximized, &maximized_monitors);
+                        crate::state::set_flag(crate::state::dock_maximized(), &label, maximized_here);
+                        let max_needs_update = last_secondary_dock_maximized.get(&label)
+                            .is_none_or(|(previous, sent_at)| *previous != maximized_here || sent_at.elapsed() >= Duration::from_secs(3));
+                        if max_needs_update {
+                            let _ = handle_visibility.emit_to(label.as_str(), "dock-maximized", maximized_here);
+                            last_secondary_dock_maximized.insert(label.clone(), (maximized_here, now));
+                        }
+
                         let shell_here = shell_on(label.as_str());
                         let shell_needs_update = last_secondary_dock_shell_surface.get(&label)
                             .is_none_or(|(previous, sent_at)| *previous != shell_here || sent_at.elapsed() >= Duration::from_secs(3));
@@ -1558,10 +1578,10 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 }
 
                 // Maximized signal for the adaptive dock. Not tied to dock visibility so init_dock can send the current value.
-                CURRENT_FOREGROUND_MAXIMIZED.store(should_maximized, Ordering::Relaxed);
-                if Some(should_maximized) != last_dock_maximized || last_emit.elapsed() >= Duration::from_secs(3) {
-                    let _ = handle_visibility.emit_to("dock", "dock-maximized", should_maximized);
-                    last_dock_maximized = Some(should_maximized);
+                CURRENT_FOREGROUND_MAXIMIZED.store(maximized_on_dock, Ordering::Relaxed);
+                if Some(maximized_on_dock) != last_dock_maximized || last_emit.elapsed() >= Duration::from_secs(3) {
+                    let _ = handle_visibility.emit_to("dock", "dock-maximized", maximized_on_dock);
+                    last_dock_maximized = Some(maximized_on_dock);
                 }
 
                 // Update full-screen visibility (hides TopBar/Corners)
@@ -2234,6 +2254,14 @@ fn dock_edge_hover_allowed(fullscreen_on_dock: bool, at_bottom_edge: bool, dock_
     !fullscreen_on_dock && (at_bottom_edge || dock_hovered)
 }
 
+fn dock_edge_span_hit(cursor_x: i32, narrow: bool, dock_span: Option<(i32, i32)>, scale: f64) -> bool {
+    !narrow
+        || dock_span.map_or(true, |(l, r)| {
+            let pad = (60.0 * scale) as i32;
+            cursor_x >= l - pad && cursor_x <= r + pad
+        })
+}
+
 unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Foundation::POINT) {
     let now = now_ms();
     TOP_EDGE_PENDING.store(false, Ordering::Relaxed);
@@ -2367,11 +2395,12 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                     // Hot-edge detection (Bottom edge)
                     let in_dock_hover = is_click_interactive && crate::state::get_flag(crate::state::dock_hovered(), "dock");
                     let scale = dock_win.scale_factor().unwrap_or(1.0);
-                    let over_dock_span = !edge_area_narrow(app_handle, "nectar-dock-edge-area")
-                        || dock_span.map_or(true, |(l, r)| {
-                            let pad = (60.0 * scale) as i32;
-                            cursor.x >= l - pad && cursor.x <= r + pad
-                        });
+                    let over_dock_span = dock_edge_span_hit(
+                        cursor.x,
+                        edge_area_narrow(app_handle, "nectar-dock-edge-area"),
+                        dock_span,
+                        scale,
+                    );
                     let at_bottom_edge = cursor.y >= (dock_mon_y + dock_mon_h - (8.0 * scale) as i32) &&
                                          cursor.x >= dock_mon_x && cursor.x <= (dock_mon_x + dock_mon_w) && over_dock_span;
 
@@ -2672,7 +2701,7 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                 }
             }
 
-            hit_test_extra_dock_windows(app_handle, cursor, now, fg_fs);
+            hit_test_extra_dock_windows(app_handle, cursor, now);
             hit_test_extra_notch_windows(app_handle, cursor, now, fg_fs);
         }
     }
@@ -2729,6 +2758,7 @@ struct MonitorCover {
     rects: Vec<windows::Win32::Foundation::RECT>,
     covered: bool,
     fullscreen: bool,
+    maximized: bool,
 }
 
 struct CoverScan {
@@ -2769,7 +2799,7 @@ unsafe extern "system" fn cover_scan_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     let index = match scan.monitors.iter().position(|m| m.origin == origin) {
         Some(i) => i,
         None => {
-            scan.monitors.push(MonitorCover { origin, bottom: screen.bottom, rects: Vec::new(), covered: false, fullscreen: false });
+            scan.monitors.push(MonitorCover { origin, bottom: screen.bottom, rects: Vec::new(), covered: false, fullscreen: false, maximized: false });
             scan.monitors.len() - 1
         }
     };
@@ -2789,6 +2819,7 @@ unsafe extern "system" fn cover_scan_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     if covers || IsZoomed(hwnd).as_bool() {
         entry.covered = true;
         entry.fullscreen = crate::utils::is_window_fullscreen(hwnd);
+        entry.maximized = IsZoomed(hwnd).as_bool() && !entry.fullscreen;
     }
     true.into()
 }
@@ -2822,6 +2853,11 @@ fn rect_hits_notch(rect: &windows::Win32::Foundation::RECT, monitor_left: i32, m
 /// Fullscreen state of the monitor at `origin`.
 fn monitor_fullscreen(origin: (i32, i32), focused_monitor: Option<(i32, i32)>, focused_is_fullscreen: bool, covered: &[(i32, i32)]) -> bool {
     if focused_monitor == Some(origin) { focused_is_fullscreen } else { covered.contains(&origin) }
+}
+
+/// Maximized (non-fullscreen) state of the monitor at `origin`.
+fn monitor_maximized(origin: (i32, i32), focused_monitor: Option<(i32, i32)>, focused_is_maximized: bool, maximized_monitors: &[(i32, i32)]) -> bool {
+    if focused_monitor == Some(origin) { focused_is_maximized } else { maximized_monitors.contains(&origin) }
 }
 
 struct CaptionProbe {
@@ -2889,7 +2925,7 @@ fn caption_buttons_under(point: windows::Win32::Foundation::POINT) -> bool {
     probe.over_buttons
 }
 
-fn hit_test_extra_dock_windows(app_handle: &AppHandle, cursor: windows::Win32::Foundation::POINT, now: i64, fg_fs: bool) {
+fn hit_test_extra_dock_windows(app_handle: &AppHandle, cursor: windows::Win32::Foundation::POINT, now: i64) {
     let windows: Vec<(String, tauri::WebviewWindow)> = app_handle.webview_windows().into_iter()
         .filter(|(l, _)| is_dock_label(l) && crate::state::monitor_suffix(l).is_some())
         .collect();
@@ -2946,17 +2982,30 @@ fn hit_test_extra_dock_windows(app_handle: &AppHandle, cursor: windows::Win32::F
             }
         }
 
-        let in_dock_hover = crate::state::get_flag(crate::state::dock_hovered(), &label);
-        let at_bottom_edge = cursor.y >= (mon_y + mon_h - (8.0 * scale) as i32) &&
-                             cursor.x >= mon_x && cursor.x <= (mon_x + mon_w);
+        let in_dock_hover = is_click_interactive && crate::state::get_flag(crate::state::dock_hovered(), &label);
+        let dock_fg_fs = crate::state::get_flag(crate::state::dock_fullscreen(), &label);
+        let over_dock_span = dock_edge_span_hit(
+            cursor.x,
+            edge_area_narrow(app_handle, "nectar-dock-edge-area"),
+            dock_span,
+            scale,
+        );
+        let at_bottom_edge = cursor.y >= (mon_y + mon_h - (8.0 * scale) as i32)
+            && cursor.x >= mon_x
+            && cursor.x <= (mon_x + mon_w)
+            && over_dock_span;
+
+        if dock_fg_fs {
+            crate::state::set_i64(crate::state::dock_extra_expiry_ms(), &label, 0);
+        }
 
         let mut is_hovered = false;
-        if at_bottom_edge || in_dock_hover {
+        if dock_edge_hover_allowed(dock_fg_fs, at_bottom_edge, in_dock_hover) {
             is_hovered = true;
             crate::state::set_i64(crate::state::dock_extra_expiry_ms(), &label, now + 500);
         }
 
-        if at_bottom_edge && !fg_fs {
+        if at_bottom_edge && !dock_fg_fs {
             if let Some((span_left, span_right)) = dock_span {
                 let edge_pad = (60.0 * scale) as i32;
                 if cursor.x >= span_left - edge_pad && cursor.x <= span_right + edge_pad {
@@ -4138,7 +4187,11 @@ fn recover_from_webview_failure(handle: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::{dock_edge_hover_allowed, monitor_fullscreen, rect_hits_dock, rect_hits_notch, is_helper_name, is_launchable_entry, is_windows_shell_launcher_process, win_number_index};
+    use super::{
+        dock_edge_hover_allowed, dock_edge_span_hit, monitor_fullscreen, monitor_maximized,
+        rect_hits_dock, rect_hits_notch, is_helper_name, is_launchable_entry,
+        is_windows_shell_launcher_process, win_number_index,
+    };
 
     #[test]
     fn fullscreen_monitor_stays_hidden_when_focus_moves_to_another_monitor() {
@@ -4187,6 +4240,64 @@ mod tests {
         assert!(dock_edge_hover_allowed(false, true, false));
         assert!(dock_edge_hover_allowed(false, false, true));
         assert!(!dock_edge_hover_allowed(false, false, false));
+    }
+
+    #[test]
+    fn secondary_dock_fullscreen_blocks_edge_hover_per_label() {
+        let label = "dock-test_secondary_fs";
+        crate::state::set_flag(crate::state::dock_fullscreen(), label, true);
+        crate::state::set_i64(crate::state::dock_extra_expiry_ms(), label, 5000);
+
+        let dock_fg_fs = crate::state::get_flag(crate::state::dock_fullscreen(), label);
+        assert!(dock_fg_fs);
+        if dock_fg_fs {
+            crate::state::set_i64(crate::state::dock_extra_expiry_ms(), label, 0);
+        }
+        assert!(!dock_edge_hover_allowed(dock_fg_fs, true, false));
+        assert!(!dock_edge_hover_allowed(dock_fg_fs, true, true));
+        assert_eq!(crate::state::get_i64(crate::state::dock_extra_expiry_ms(), label, -1), 0);
+
+        crate::state::clear_window_state(label);
+        assert!(!crate::state::get_flag(crate::state::dock_fullscreen(), label));
+    }
+
+    #[test]
+    fn narrow_edge_area_restricts_dock_hover_to_padded_span() {
+        let span = Some((2400, 3000));
+        // Wide edge mode allows any horizontal position on the monitor.
+        assert!(dock_edge_span_hit(1950, false, span, 1.0));
+        assert!(dock_edge_span_hit(3500, false, span, 1.0));
+
+        // Narrow edge mode allows within [span.left - 60*scale, span.right + 60*scale].
+        assert!(dock_edge_span_hit(2700, true, span, 1.0));
+        assert!(dock_edge_span_hit(2340, true, span, 1.0));
+        assert!(dock_edge_span_hit(3060, true, span, 1.0));
+        assert!(!dock_edge_span_hit(2339, true, span, 1.0));
+        assert!(!dock_edge_span_hit(3061, true, span, 1.0));
+
+        // DPI scaling widens the 60px pad proportionally.
+        assert!(dock_edge_span_hit(2310, true, span, 1.5));
+        assert!(!dock_edge_span_hit(2309, true, span, 1.5));
+
+        // Unknown dock span falls back to allowing edge hover.
+        assert!(dock_edge_span_hit(1950, true, None, 1.0));
+    }
+
+    #[test]
+    fn per_monitor_maximized_state_tracks_focused_and_unfocused_monitors() {
+        let maximized_monitors = [(1920, 0)];
+        // Focused primary monitor without a maximized foreground window stays unmaximized,
+        // while the secondary monitor with a maximized window stays maximized.
+        assert!(!monitor_maximized((0, 0), Some((0, 0)), false, &maximized_monitors));
+        assert!(monitor_maximized((1920, 0), Some((0, 0)), false, &maximized_monitors));
+
+        // Focused monitor follows the foreground window (e.g. fullscreen or restored clears maximized).
+        assert!(monitor_maximized((0, 0), Some((0, 0)), true, &[]));
+        assert!(!monitor_maximized((1920, 0), Some((1920, 0)), false, &maximized_monitors));
+
+        // When no app monitor is focused (e.g. desktop), unfocused monitor state still applies.
+        assert!(!monitor_maximized((0, 0), None, false, &maximized_monitors));
+        assert!(monitor_maximized((1920, 0), None, false, &maximized_monitors));
     }
 
 

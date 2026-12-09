@@ -184,11 +184,79 @@ pub fn set_opacity(opacity: u8) -> Result<(), String> {
     Ok(())
 }
 
+pub fn remove_thumbnail(hwnd: isize) -> Result<(), String> {
+    let mut map = get_map().lock().map_err(|e| e.to_string())?;
+    if let Some(record) = map.remove(&hwnd) {
+        unsafe {
+            let _ = DwmUnregisterThumbnail(record.handle);
+        }
+    }
+    Ok(())
+}
+
 pub fn clear_all_thumbnails() -> Result<(), String> {
     let mut map = get_map().lock().map_err(|e| e.to_string())?;
     for (_, record) in map.drain() {
         unsafe {
             let _ = DwmUnregisterThumbnail(record.handle);
+        }
+    }
+    Ok(())
+}
+
+type DwmpActivateLivePreviewFn = unsafe extern "system" fn(
+    u32,
+    HWND,
+    HWND,
+    u32,
+    usize,
+) -> windows::core::HRESULT;
+
+static ACTIVATE_LIVE_PREVIEW_FN: OnceLock<Option<DwmpActivateLivePreviewFn>> = OnceLock::new();
+
+fn resolve_activate_live_preview() -> Option<DwmpActivateLivePreviewFn> {
+    *ACTIVATE_LIVE_PREVIEW_FN.get_or_init(|| unsafe {
+        use windows::core::{PCSTR, PCWSTR};
+        use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+
+        let dll_name: Vec<u16> = "dwmapi.dll\0".encode_utf16().collect();
+        let module = LoadLibraryW(PCWSTR(dll_name.as_ptr())).ok()?;
+        // DwmpActivateLivePreview is exported by ordinal 113 in dwmapi.dll.
+        let proc = GetProcAddress(module, PCSTR(113usize as *const u8))?;
+        Some(std::mem::transmute::<_, DwmpActivateLivePreviewFn>(proc))
+    })
+}
+
+pub fn peek_window(dest_hwnd_val: isize, target_hwnd: Option<isize>) -> Result<(), String> {
+    if !is_composition_enabled() {
+        return Ok(());
+    }
+    let Some(activate_live_preview) = resolve_activate_live_preview() else {
+        return Ok(());
+    };
+
+    let dest_hwnd = HWND(dest_hwnd_val as *mut _);
+    unsafe {
+        if !IsWindow(Some(dest_hwnd)).as_bool() {
+            return Ok(());
+        }
+        match target_hwnd {
+            Some(hwnd_val) => {
+                let raw_hwnd = HWND(hwnd_val as *mut _);
+                if !IsWindow(Some(raw_hwnd)).as_bool() {
+                    return Ok(());
+                }
+                let root = GetAncestor(raw_hwnd, GA_ROOT);
+                let src_hwnd = if !root.0.is_null() && IsWindow(Some(root)).as_bool() {
+                    root
+                } else {
+                    raw_hwnd
+                };
+                let _ = activate_live_preview(1, src_hwnd, dest_hwnd, 1, 0);
+            }
+            None => {
+                let _ = activate_live_preview(0, HWND(std::ptr::null_mut()), dest_hwnd, 1, 0);
+            }
         }
     }
     Ok(())

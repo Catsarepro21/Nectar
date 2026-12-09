@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useMemo, useRef, memo } from 'react';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, memo } from 'react';
 import { motion, AnimatePresence, MotionConfig, Reorder, useIsPresent } from 'framer-motion';
 import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
@@ -360,44 +360,84 @@ function DockPreviewTooltip({
   const gaps = 6 * (previews.length - 1);
   const fit = Math.min(1, (maxItemsWidth - gaps) / itemsWidth);
   const surfaceRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const itemsRef = useRef<HTMLDivElement>(null);
+  const scrollRafRef = useRef<number | null>(null);
+  const peekTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const peekingRef = useRef(false);
+  const activeSyncRef = useRef(0);
+
+  const clearPeek = useCallback(() => {
+    if (peekTimerRef.current !== null) {
+      clearTimeout(peekTimerRef.current);
+      peekTimerRef.current = null;
+    }
+    if (peekingRef.current) {
+      peekingRef.current = false;
+      invoke('peek_window', { hwnd: null }).catch(() => {});
+    }
+  }, []);
+
+  const schedulePeek = useCallback((hwnd: number) => {
+    if (peekTimerRef.current !== null) {
+      clearTimeout(peekTimerRef.current);
+    }
+    peekTimerRef.current = setTimeout(() => {
+      peekTimerRef.current = null;
+      peekingRef.current = true;
+      invoke('peek_window', { hwnd }).catch(() => {});
+    }, 300);
+  }, []);
+
+  const syncThumbnails = useCallback(async () => {
+    const syncId = ++activeSyncRef.current;
+    const dpr = window.devicePixelRatio || 1;
+    const containerRect = itemsRef.current?.getBoundingClientRect();
+    const targets: { hwnd: number; x: number; y: number; width: number; height: number }[] = [];
+
+    for (const p of previews) {
+      const el = surfaceRefs.current.get(p.hwnd);
+      if (el) {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          if (containerRect && containerRect.width > 0) {
+            if (r.left < containerRect.left - 1 || r.right > containerRect.right + 1) {
+              continue;
+            }
+          }
+          targets.push({
+            hwnd: p.hwnd,
+            x: Math.round(r.left * dpr),
+            y: Math.round(r.top * dpr),
+            width: Math.round(r.width * dpr),
+            height: Math.round(r.height * dpr),
+          });
+        }
+      }
+    }
+
+    if (targets.length > 0 || (containerRect && containerRect.width > 0 && previews.length > 0)) {
+      try {
+        const active = await invoke<number[]>('set_live_thumbnails', { targets, clientAreaOnly: false });
+        if (syncId === activeSyncRef.current && active) {
+          setLiveHwnds(new Set(active));
+        }
+      } catch {}
+    }
+  }, [previews]);
+
+  const handlePreviewScroll = useCallback(() => {
+    if (!isPresent || scrollRafRef.current !== null) return;
+    scrollRafRef.current = requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      syncThumbnails();
+    });
+  }, [isPresent, syncThumbnails]);
 
   useLayoutEffect(() => {
     const generation = ++liveThumbnailGeneration;
-    let cancelled = false;
     let rafId: number | null = null;
-    let t1: any = null;
-    let t2: any = null;
-
-    const syncThumbnails = async () => {
-      if (cancelled) return;
-      const dpr = window.devicePixelRatio || 1;
-      const targets: { hwnd: number; x: number; y: number; width: number; height: number }[] = [];
-
-      for (const p of previews) {
-        const el = surfaceRefs.current.get(p.hwnd);
-        if (el) {
-          const r = el.getBoundingClientRect();
-          if (r.width > 0 && r.height > 0) {
-            targets.push({
-              hwnd: p.hwnd,
-              x: Math.round(r.left * dpr),
-              y: Math.round(r.top * dpr),
-              width: Math.round(r.width * dpr),
-              height: Math.round(r.height * dpr),
-            });
-          }
-        }
-      }
-
-      if (targets.length > 0) {
-        try {
-          const active = await invoke<number[]>('set_live_thumbnails', { targets, clientAreaOnly: false });
-          if (!cancelled && active) {
-            setLiveHwnds(new Set(active));
-          }
-        } catch {}
-      }
-    };
+    let t1: ReturnType<typeof setTimeout> | null = null;
+    let t2: ReturnType<typeof setTimeout> | null = null;
 
     rafId = requestAnimationFrame(() => {
       syncThumbnails();
@@ -406,13 +446,24 @@ function DockPreviewTooltip({
     });
 
     return () => {
-      cancelled = true;
-      if (rafId) cancelAnimationFrame(rafId);
-      if (t1) clearTimeout(t1);
-      if (t2) clearTimeout(t2);
+      activeSyncRef.current++;
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+      if (t1 !== null) clearTimeout(t1);
+      if (t2 !== null) clearTimeout(t2);
       if (generation === liveThumbnailGeneration) invoke('clear_live_thumbnails').catch(() => {});
     };
-  }, [previews]);
+  }, [previews, syncThumbnails]);
+
+  useEffect(() => {
+    if (!isPresent) clearPeek();
+    return () => {
+      clearPeek();
+    };
+  }, [isPresent, clearPeek]);
 
   useEffect(() => {
     let raf = 0;
@@ -449,12 +500,17 @@ function DockPreviewTooltip({
       exit={{ opacity: 0 }}
       transition={{ duration: 0.15 }}
       onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
+      onMouseLeave={() => {
+        clearPeek();
+        onMouseLeave();
+      }}
     >
       <div
+        ref={itemsRef}
         className="preview-items"
         style={{ maxWidth: maxItemsWidth }}
         onWheel={(e) => { e.currentTarget.scrollLeft += e.deltaY; }}
+        onScroll={handlePreviewScroll}
       >
         <AnimatePresence initial={false}>
         {previews.map((prev, idx) => {
@@ -469,7 +525,25 @@ function DockPreviewTooltip({
               transition={{ duration: 0.15 }}
               className="preview-item"
               style={{ width: Math.max(fit < 1 ? 110 : 150, box.width + 16) }}
-              onClick={() => invoke('focus_window', { hwnd: prev.hwnd })}
+              onMouseEnter={() => schedulePeek(prev.hwnd)}
+              onMouseLeave={clearPeek}
+              onMouseDown={(e) => {
+                if (e.button === 1) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }
+              }}
+              onAuxClick={(e) => {
+                if (e.button === 1) {
+                  e.preventDefault();
+                  clearPeek();
+                  onClosePreview(e, prev.hwnd);
+                }
+              }}
+              onClick={() => {
+                clearPeek();
+                invoke('focus_window', { hwnd: prev.hwnd });
+              }}
             >
               <div
                 className={`preview-surface ${isLive ? "has-live" : ""}`}
@@ -517,7 +591,10 @@ function DockPreviewTooltip({
               </div>
               <button
                 className="preview-close-btn"
-                onClick={(e) => onClosePreview(e, prev.hwnd)}
+                onClick={(e) => {
+                  clearPeek();
+                  onClosePreview(e, prev.hwnd);
+                }}
                 aria-label={t("dockmenu.closeWindow")}
               >
                 <svg
@@ -998,6 +1075,10 @@ const Dock = memo(function Dock() {
       poll();
     });
 
+    const unlistenMonitorsPoll = listen("monitors-changed", () => {
+      poll();
+    });
+
     const unlistenSettingsReset = listen("settings-reset", () => {
       localStorage.clear();
       window.location.reload();
@@ -1020,6 +1101,7 @@ const Dock = memo(function Dock() {
       clearInterval(interval);
       unlistenAttention.then(f => f());
       unlistenWindowChange.then(f => f());
+      unlistenMonitorsPoll.then(f => f());
       unlistenSettingsReset.then(f => f());
       unlistenIconCache.then(f => f());
     };
@@ -1117,7 +1199,8 @@ const Dock = memo(function Dock() {
       return { ...prev, previews: remaining };
     });
     try {
-      await invoke('clear_live_thumbnails');
+      await invoke('peek_window', { hwnd: null });
+      await invoke('remove_live_thumbnail', { hwnd });
       await invoke('close_window', { hwnd });
     } catch (err) {
       console.error("Failed to close window:", err);
