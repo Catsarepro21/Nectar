@@ -1324,33 +1324,36 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                                         should_maximized = is_maximized && !current_is_fs;
                                     } else {
                                         should_overlap = false;
+                                        let fg_bounds = rect_bounds(&rect);
                                         if let Some(dr) = crate::state::dock_overlap_rect("dock") {
-                                            {
-                                                let scale = cached_scale;
-                                                let d_left = (dr.x as f64 * scale) as i32;
-                                                let d_right = d_left + (dr.width as f64 * scale) as i32;
-                                                let res_h = ((dr.height as f64).max(56.0) * scale) as i32;
-                                                let trigger_y = screen_rect.bottom - res_h;
-
-                                                if rect.left < d_right - 4 && rect.right > d_left + 4 &&
-                                                   rect.bottom > trigger_y + 4 {
-                                                    should_overlap = true;
-                                                }
+                                            let scale = handle_visibility
+                                                .get_webview_window("dock")
+                                                .and_then(|w| w.scale_factor().ok())
+                                                .unwrap_or(cached_scale);
+                                            if crate::panel_geometry::rect_hits_dock(
+                                                fg_bounds,
+                                                screen_rect.left,
+                                                screen_rect.bottom,
+                                                dr,
+                                                scale,
+                                            ) {
+                                                should_overlap = true;
                                             }
                                         }
 
                                         if let Some(nr) = crate::state::notch_rects().lock().ok().and_then(|m| m.get("main").copied()) {
-                                            {
-                                                let scale = cached_scale;
-                                                let n_left = (nr.x as f64 * scale) as i32;
-                                                let n_right = n_left + (nr.width as f64 * scale) as i32;
-                                                let res_h = (36.0 * scale) as i32;
-                                                let trigger_y = screen_rect.top + res_h;
-
-                                                if rect.left < n_right - 4 && rect.right > n_left + 4 && 
-                                                   rect.top < trigger_y - 4 {
-                                                    should_notch_overlap = true;
-                                                }
+                                            let scale = handle_visibility
+                                                .get_webview_window("main")
+                                                .and_then(|w| w.scale_factor().ok())
+                                                .unwrap_or(cached_scale);
+                                            if crate::panel_geometry::rect_hits_notch(
+                                                fg_bounds,
+                                                screen_rect.left,
+                                                screen_rect.top,
+                                                nr,
+                                                scale,
+                                            ) {
+                                                should_notch_overlap = true;
                                             }
                                         }
                                     }
@@ -1424,12 +1427,16 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                     if cover.covered {
                         return Some(true);
                     }
+                    let win_scale = handle_visibility
+                        .get_webview_window(label)
+                        .and_then(|w| w.scale_factor().ok())
+                        .unwrap_or(cached_scale);
                     Some(if is_dock {
                         crate::state::dock_overlap_rect(label)
-                            .is_some_and(|dr| cover.rects.iter().any(|r| rect_hits_dock(r, mx, cover.bottom, dr, cached_scale)))
+                            .is_some_and(|dr| cover.rects.iter().any(|r| rect_hits_dock(r, mx, cover.bottom, dr, win_scale)))
                     } else {
                         crate::state::notch_rects().lock().ok().and_then(|m| m.get(label).copied())
-                            .is_some_and(|nr| cover.rects.iter().any(|r| rect_hits_notch(r, mx, my, nr, cached_scale)))
+                            .is_some_and(|nr| cover.rects.iter().any(|r| rect_hits_notch(r, mx, my, nr, win_scale)))
                     })
                 };
                 if !fg_on("dock") {
@@ -1468,6 +1475,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                     None => current_is_fs && fg_on(label),
                 };
                 let fullscreen_on_dock = fullscreen_on("dock");
+                crate::state::set_flag(crate::state::dock_fullscreen(), "dock", fullscreen_on_dock);
                 CURRENT_FOREGROUND_FULLSCREEN_ON_DOCK.store(fullscreen_on_dock, Ordering::Relaxed);
                 if Some(fullscreen_on_dock) != last_dock_fullscreen || last_emit.elapsed() >= Duration::from_secs(3) {
                     let _ = handle_visibility.emit_to("dock", "dock-fullscreen", fullscreen_on_dock);
@@ -1501,7 +1509,9 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                     let Some((mx, my, _mw, _mh)) = monitor_rect_for_hwnd(w_hwnd) else { continue };
                     {
                         let fullscreen_here = monitor_fullscreen((mx, my), focused_monitor, current_is_fs, &fullscreen_monitors);
-                        if !is_dock {
+                        if is_dock {
+                            crate::state::set_flag(crate::state::dock_fullscreen(), &label, fullscreen_here);
+                        } else {
                             crate::state::set_flag(crate::state::notch_fullscreen(), &label, fullscreen_here);
                         }
                         let needs_update = last_secondary_dock_fullscreen.get(&label)
@@ -1521,25 +1531,18 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                             last_secondary_dock_shell_surface.insert(label.clone(), (shell_here, now));
                         }
                     }
+                    let win_scale = win.scale_factor().unwrap_or(cached_scale);
                     let overlap = match fg_info {
                         Some((screen, rect, covers)) if screen.left == mx && screen.top == my => {
                             if covers {
                                 true
                             } else if is_dock {
                                 crate::state::dock_overlap_rect(&label).is_some_and(|dr| {
-                                    let win_scale = win.scale_factor().unwrap_or(cached_scale);
-                                    let d_left = mx + (dr.x as f64 * win_scale) as i32;
-                                    let d_right = d_left + (dr.width as f64 * win_scale) as i32;
-                                    let res_h = ((dr.height as f64).max(56.0) * win_scale) as i32;
-                                    let trigger_y = screen.bottom - res_h;
-                                    rect.left < d_right - 4 && rect.right > d_left + 4 && rect.bottom > trigger_y + 4
+                                    rect_hits_dock(&rect, mx, screen.bottom, dr, win_scale)
                                 })
                             } else {
                                 crate::state::notch_rects().lock().ok().and_then(|m| m.get(&label).copied()).is_some_and(|nr| {
-                                    let n_left = mx + (nr.x as f64 * cached_scale) as i32;
-                                    let n_right = n_left + (nr.width as f64 * cached_scale) as i32;
-                                    let trigger_y = screen.top + (36.0 * cached_scale) as i32;
-                                    rect.left < n_right - 4 && rect.right > n_left + 4 && rect.top < trigger_y - 4
+                                    rect_hits_notch(&rect, mx, screen.top, nr, win_scale)
                                 })
                             }
                         }
@@ -2226,12 +2229,13 @@ fn in_show_desktop_corner(x: i32, y: i32) -> bool {
 
 /// Smart and Peek notches stay hidden while a fullscreen window covers their monitor.
 fn notch_suppressed(app_handle: &AppHandle, label: &str) -> bool {
-    crate::state::get_flag(crate::state::notch_fullscreen(), label)
-        && crate::monitors::resolve_mode_for_label(app_handle, crate::types::WindowKind::Notch, label) != "fixed"
+    let fs = crate::state::get_flag(crate::state::notch_fullscreen(), label);
+    let mode = crate::monitors::resolve_mode_for_label(app_handle, crate::types::WindowKind::Notch, label);
+    crate::panel_geometry::notch_suppressed_for_mode(fs, &mode)
 }
 
 fn dock_edge_hover_allowed(fullscreen_on_dock: bool, at_bottom_edge: bool, dock_hovered: bool) -> bool {
-    !fullscreen_on_dock && (at_bottom_edge || dock_hovered)
+    crate::panel_geometry::dock_edge_hover_allowed(fullscreen_on_dock, at_bottom_edge, dock_hovered)
 }
 
 unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Foundation::POINT) {
@@ -2310,7 +2314,6 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
             if let Some(dock_win) = app_handle.get_webview_window("dock") {
                 if dock_win.is_visible().unwrap_or(false) {
                     let mut is_click_interactive = false;
-                    let mut is_hovered = false;
                     let mut dock_span: Option<(i32, i32)> = None;
                     let mut dbg_box: Option<(i32, i32, i32, i32)> = None;
                     let mut dbg_rect: Option<crate::types::IntRect> = None;
@@ -2375,17 +2378,21 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                     let at_bottom_edge = cursor.y >= (dock_mon_y + dock_mon_h - (8.0 * scale) as i32) &&
                                          cursor.x >= dock_mon_x && cursor.x <= (dock_mon_x + dock_mon_w) && over_dock_span;
 
-                    if dock_fg_fs {
-                        MH_DOCK_EXPIRY_MS.store(0, Ordering::Relaxed);
-                    }
-                    if dock_edge_hover_allowed(dock_fg_fs, at_bottom_edge, in_dock_hover) {
-                        is_hovered = true;
-                        MH_DOCK_EXPIRY_MS.store(now + 500, Ordering::Relaxed);
+                    let current_expiry = MH_DOCK_EXPIRY_MS.load(Ordering::Relaxed);
+                    let (is_hovered, next_expiry) = crate::panel_geometry::dock_hover_expiry(
+                        dock_fg_fs,
+                        at_bottom_edge,
+                        in_dock_hover,
+                        now,
+                        current_expiry,
+                    );
+                    if next_expiry != current_expiry {
+                        MH_DOCK_EXPIRY_MS.store(next_expiry, Ordering::Relaxed);
                     }
 
                     // Approaching along the bottom edge keeps the dock interactive
                     // while near its horizontal span, so the reveal can't be clicked
-                    if at_bottom_edge && !dock_fg_fs {
+                    if crate::panel_geometry::dock_bottom_edge_interactive(dock_fg_fs, at_bottom_edge) {
                         if let Some((span_left, span_right)) = dock_span {
                             let edge_pad = (60.0 * scale) as i32;
                             if cursor.x >= span_left - edge_pad && cursor.x <= span_right + edge_pad {
@@ -2394,7 +2401,7 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                         }
                     }
 
-                    let final_dock_hover = is_hovered || now < MH_DOCK_EXPIRY_MS.load(Ordering::Relaxed);
+                    let final_dock_hover = is_hovered || now < next_expiry;
                     let prev = MH_LAST_EDGE_HOVER.load(Ordering::Relaxed);
                     let new_val = if final_dock_hover { 1 } else { 0 };
                     if prev != new_val {
@@ -2410,9 +2417,12 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                         dbg_scale, dbg_box, is_click_interactive, MH_LAST_DOCK_IGNORE.load(Ordering::Relaxed),
                     ));
 
-                    let should_ignore = dock_fg_fs || (!is_click_interactive
-                        && !MENU_IS_OPEN.load(Ordering::Relaxed)
-                        && !DOCK_IS_DRAGGING.load(Ordering::Relaxed));
+                    let should_ignore = crate::panel_geometry::dock_should_ignore_cursor(
+                        dock_fg_fs,
+                        is_click_interactive,
+                        MENU_IS_OPEN.load(Ordering::Relaxed),
+                        DOCK_IS_DRAGGING.load(Ordering::Relaxed),
+                    );
                     if should_ignore {
                         crate::state::set_flag(crate::state::dock_hovered(), "dock", false);
                     }
@@ -2439,7 +2449,6 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                     if main_win.is_visible().unwrap_or(false) {
                         let notch_fs = notch_suppressed(app_handle, "main");
                         let in_notch_hover = !notch_fs && crate::state::get_flag(crate::state::notch_hovered(), "main");
-                        let mut is_notch_hovered = false;
                         let scale = main_win.scale_factor().unwrap_or(1.0);
                         let over_notch_span = !edge_area_narrow(app_handle, "nectar-notch-edge-area")
                             || notch_x_span(scale).map_or(true, |(l, r)| {
@@ -2450,12 +2459,16 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                                           cursor.x >= notch_mon_x && cursor.x <= (notch_mon_x + notch_mon_w) && over_notch_span;
                         let at_top_edge = top_edge_armed(app_handle, "main", in_top_band && !notch_fs, now);
 
-                        if notch_fs {
-                            MH_TOPBAR_EXPIRY_MS.store(0, Ordering::Relaxed);
-                        }
-                        if at_top_edge || in_notch_hover {
-                            is_notch_hovered = true;
-                            MH_TOPBAR_EXPIRY_MS.store(now + 500, Ordering::Relaxed);
+                        let current_notch_expiry = MH_TOPBAR_EXPIRY_MS.load(Ordering::Relaxed);
+                        let (mut is_notch_hovered, next_notch_expiry) = crate::panel_geometry::notch_hover_expiry(
+                            notch_fs,
+                            at_top_edge,
+                            in_notch_hover,
+                            now,
+                            current_notch_expiry,
+                        );
+                        if next_notch_expiry != current_notch_expiry {
+                            MH_TOPBAR_EXPIRY_MS.store(next_notch_expiry, Ordering::Relaxed);
                         }
 
                         let mut is_click_interactive = false;
@@ -2495,7 +2508,7 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                                     // Keep this immediate (not dwell-gated), the notch rect lags the animation and flipping
                                     // click-through mid-hover makes it flicker. Still gated on the notch being visible or hovered.
                                     let edge_pad = (60.0 * scale) as i32;
-                                    if !fg_fs && in_top_band && (!notch_hidden || hover_active)
+                                    if crate::panel_geometry::notch_top_edge_interactive(notch_fs, in_top_band, notch_hidden, hover_active)
                                         && cursor.x >= rx - edge_pad && cursor.x <= rx + rw + edge_pad {
                                         is_click_interactive = true;
                                     }
@@ -2533,7 +2546,11 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                             scale, dbg_box, is_click_interactive, at_top_edge, MH_LAST_MAIN_IGNORE.load(Ordering::Relaxed),
                         ));
 
-                        let final_ignore = notch_fs || (!is_click_interactive && !MENU_IS_OPEN.load(Ordering::Relaxed));
+                        let final_ignore = crate::panel_geometry::notch_should_ignore_cursor(
+                            notch_fs,
+                            is_click_interactive,
+                            MENU_IS_OPEN.load(Ordering::Relaxed),
+                        );
                         let prev_ignore = MH_LAST_MAIN_IGNORE.load(Ordering::Relaxed);
                         let new_ignore = if final_ignore { 1 } else { 0 };
                         if prev_ignore != new_ignore {
@@ -2672,8 +2689,8 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                 }
             }
 
-            hit_test_extra_dock_windows(app_handle, cursor, now, fg_fs);
-            hit_test_extra_notch_windows(app_handle, cursor, now, fg_fs);
+            hit_test_extra_dock_windows(app_handle, cursor, now);
+            hit_test_extra_notch_windows(app_handle, cursor, now);
         }
     }
 }
@@ -2803,25 +2820,28 @@ fn scan_monitor_covers(own_pid: u32) -> Vec<MonitorCover> {
     scan.monitors
 }
 
+fn rect_bounds(rect: &windows::Win32::Foundation::RECT) -> crate::panel_geometry::RectBounds {
+    crate::panel_geometry::RectBounds {
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+    }
+}
+
 /// A window reaches into the dock's strip (dock rect in logical pixels, monitor-relative).
 fn rect_hits_dock(rect: &windows::Win32::Foundation::RECT, monitor_left: i32, monitor_bottom: i32, dock: IntRect, scale: f64) -> bool {
-    let d_left = monitor_left + (dock.x as f64 * scale) as i32;
-    let d_right = d_left + (dock.width as f64 * scale) as i32;
-    let trigger_y = monitor_bottom - (56.0 * scale) as i32;
-    rect.left < d_right - 4 && rect.right > d_left + 4 && rect.bottom > trigger_y + 4
+    crate::panel_geometry::rect_hits_dock(rect_bounds(rect), monitor_left, monitor_bottom, dock, scale)
 }
 
 /// A window reaches into the notch's strip at the top of the monitor.
 fn rect_hits_notch(rect: &windows::Win32::Foundation::RECT, monitor_left: i32, monitor_top: i32, notch: IntRect, scale: f64) -> bool {
-    let n_left = monitor_left + (notch.x as f64 * scale) as i32;
-    let n_right = n_left + (notch.width as f64 * scale) as i32;
-    let trigger_y = monitor_top + (36.0 * scale) as i32;
-    rect.left < n_right - 4 && rect.right > n_left + 4 && rect.top < trigger_y - 4
+    crate::panel_geometry::rect_hits_notch(rect_bounds(rect), monitor_left, monitor_top, notch, scale)
 }
 
 /// Fullscreen state of the monitor at `origin`.
 fn monitor_fullscreen(origin: (i32, i32), focused_monitor: Option<(i32, i32)>, focused_is_fullscreen: bool, covered: &[(i32, i32)]) -> bool {
-    if focused_monitor == Some(origin) { focused_is_fullscreen } else { covered.contains(&origin) }
+    crate::panel_geometry::monitor_fullscreen(origin, focused_monitor, focused_is_fullscreen, covered)
 }
 
 struct CaptionProbe {
@@ -2889,7 +2909,7 @@ fn caption_buttons_under(point: windows::Win32::Foundation::POINT) -> bool {
     probe.over_buttons
 }
 
-fn hit_test_extra_dock_windows(app_handle: &AppHandle, cursor: windows::Win32::Foundation::POINT, now: i64, fg_fs: bool) {
+fn hit_test_extra_dock_windows(app_handle: &AppHandle, cursor: windows::Win32::Foundation::POINT, now: i64) {
     let windows: Vec<(String, tauri::WebviewWindow)> = app_handle.webview_windows().into_iter()
         .filter(|(l, _)| is_dock_label(l) && crate::state::monitor_suffix(l).is_some())
         .collect();
@@ -2946,17 +2966,24 @@ fn hit_test_extra_dock_windows(app_handle: &AppHandle, cursor: windows::Win32::F
             }
         }
 
-        let in_dock_hover = crate::state::get_flag(crate::state::dock_hovered(), &label);
+        let dock_fg_fs = crate::state::get_flag(crate::state::dock_fullscreen(), &label);
+        let in_dock_hover = is_click_interactive && crate::state::get_flag(crate::state::dock_hovered(), &label);
         let at_bottom_edge = cursor.y >= (mon_y + mon_h - (8.0 * scale) as i32) &&
                              cursor.x >= mon_x && cursor.x <= (mon_x + mon_w);
 
-        let mut is_hovered = false;
-        if at_bottom_edge || in_dock_hover {
-            is_hovered = true;
-            crate::state::set_i64(crate::state::dock_extra_expiry_ms(), &label, now + 500);
+        let current_expiry = crate::state::get_i64(crate::state::dock_extra_expiry_ms(), &label, 0);
+        let (is_hovered, next_expiry) = crate::panel_geometry::dock_hover_expiry(
+            dock_fg_fs,
+            at_bottom_edge,
+            in_dock_hover,
+            now,
+            current_expiry,
+        );
+        if next_expiry != current_expiry {
+            crate::state::set_i64(crate::state::dock_extra_expiry_ms(), &label, next_expiry);
         }
 
-        if at_bottom_edge && !fg_fs {
+        if crate::panel_geometry::dock_bottom_edge_interactive(dock_fg_fs, at_bottom_edge) {
             if let Some((span_left, span_right)) = dock_span {
                 let edge_pad = (60.0 * scale) as i32;
                 if cursor.x >= span_left - edge_pad && cursor.x <= span_right + edge_pad {
@@ -2965,8 +2992,7 @@ fn hit_test_extra_dock_windows(app_handle: &AppHandle, cursor: windows::Win32::F
             }
         }
 
-        let expiry = crate::state::get_i64(crate::state::dock_extra_expiry_ms(), &label, 0);
-        let final_dock_hover = is_hovered || now < expiry;
+        let final_dock_hover = is_hovered || now < next_expiry;
         let prev_hover = crate::state::get_i32(crate::state::dock_extra_last_edge_hover(), &label, -1);
         let new_hover = if final_dock_hover { 1 } else { 0 };
         if prev_hover != new_hover {
@@ -2974,9 +3000,15 @@ fn hit_test_extra_dock_windows(app_handle: &AppHandle, cursor: windows::Win32::F
             crate::state::set_i32(crate::state::dock_extra_last_edge_hover(), &label, new_hover);
         }
 
-        let should_ignore = !is_click_interactive
-            && !MENU_IS_OPEN.load(Ordering::Relaxed)
-            && !DOCK_IS_DRAGGING.load(Ordering::Relaxed);
+        let should_ignore = crate::panel_geometry::dock_should_ignore_cursor(
+            dock_fg_fs,
+            is_click_interactive,
+            MENU_IS_OPEN.load(Ordering::Relaxed),
+            DOCK_IS_DRAGGING.load(Ordering::Relaxed),
+        );
+        if should_ignore {
+            crate::state::set_flag(crate::state::dock_hovered(), &label, false);
+        }
         let prev_ignore = crate::state::get_i32(crate::state::dock_extra_last_ignore(), &label, -1);
         let new_ignore = if should_ignore { 1 } else { 0 };
         if prev_ignore != new_ignore {
@@ -3005,7 +3037,7 @@ fn left_button_held() -> bool {
     now - since >= 200
 }
 
-fn hit_test_extra_notch_windows(app_handle: &AppHandle, cursor: windows::Win32::Foundation::POINT, now: i64, fg_fs: bool) {
+fn hit_test_extra_notch_windows(app_handle: &AppHandle, cursor: windows::Win32::Foundation::POINT, now: i64) {
     let windows: Vec<(String, tauri::WebviewWindow)> = app_handle.webview_windows().into_iter()
         .filter(|(l, _)| is_notch_label(l) && crate::state::monitor_suffix(l).is_some())
         .collect();
@@ -3028,13 +3060,16 @@ fn hit_test_extra_notch_windows(app_handle: &AppHandle, cursor: windows::Win32::
                           cursor.x >= mon_x && cursor.x <= (mon_x + mon_w);
         let at_top_edge = top_edge_armed(app_handle, &label, in_top_band && !notch_fs, now);
 
-        let mut is_notch_hovered = false;
-        if notch_fs {
-            crate::state::set_i64(crate::state::notch_extra_expiry_ms(), &label, 0);
-        }
-        if at_top_edge || in_notch_hover {
-            is_notch_hovered = true;
-            crate::state::set_i64(crate::state::notch_extra_expiry_ms(), &label, now + 500);
+        let current_expiry = crate::state::get_i64(crate::state::notch_extra_expiry_ms(), &label, 0);
+        let (is_notch_hovered, next_expiry) = crate::panel_geometry::notch_hover_expiry(
+            notch_fs,
+            at_top_edge,
+            in_notch_hover,
+            now,
+            current_expiry,
+        );
+        if next_expiry != current_expiry {
+            crate::state::set_i64(crate::state::notch_extra_expiry_ms(), &label, next_expiry);
         }
 
         let mut is_click_interactive = false;
@@ -3059,7 +3094,7 @@ fn hit_test_extra_notch_windows(app_handle: &AppHandle, cursor: windows::Win32::
                 }
 
                 let edge_pad = (60.0 * scale) as i32;
-                if !fg_fs && in_top_band && (!notch_hidden || hover_active)
+                if crate::panel_geometry::notch_top_edge_interactive(notch_fs, in_top_band, notch_hidden, hover_active)
                     && cursor.x >= rx - edge_pad && cursor.x <= rx + rw + edge_pad {
                     is_click_interactive = true;
                 }
@@ -3083,7 +3118,11 @@ fn hit_test_extra_notch_windows(app_handle: &AppHandle, cursor: windows::Win32::
             crate::state::set_i32(crate::state::notch_extra_last_edge_hover(), &label, new_hover);
         }
 
-        let final_ignore = notch_fs || (!is_click_interactive && !MENU_IS_OPEN.load(Ordering::Relaxed));
+        let final_ignore = crate::panel_geometry::notch_should_ignore_cursor(
+            notch_fs,
+            is_click_interactive,
+            MENU_IS_OPEN.load(Ordering::Relaxed),
+        );
         let prev_ignore = crate::state::get_i32(crate::state::notch_extra_last_ignore(), &label, -1);
         let new_ignore = if final_ignore { 1 } else { 0 };
         if prev_ignore != new_ignore {
@@ -3731,7 +3770,19 @@ pub fn wire_window_events(app: &AppHandle, window: &tauri::WebviewWindow, kind: 
                                 sync_overlays(&h);
                             });
                         } else {
-                            sync_overlays(&h);
+                            let dock_enabled = get_setting_str(&h, "nectar-dock-enabled")
+                                .unwrap_or_else(|| "true".to_string());
+                            let waiting_for_splash = !crate::state::SPLASH_FINISHED.load(Ordering::Relaxed);
+                            if dock_enabled == "true" && !waiting_for_splash {
+                                let w = win_for_events.clone();
+                                tauri::async_runtime::spawn(async move {
+                                    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                                    reposition_autohide_dock(&h, w);
+                                    sync_overlays(&h);
+                                });
+                            } else {
+                                sync_overlays(&h);
+                            }
                         }
                     }
                 }
@@ -3794,13 +3845,12 @@ pub fn create_monitor_window(app: &AppHandle, kind: crate::types::WindowKind, la
             tokio::time::sleep(std::time::Duration::from_millis(400)).await;
         }
 
+        let mode = crate::monitors::resolve_mode_for_label(&app, kind, &label);
         match kind {
             crate::types::WindowKind::Dock => {
-                let mode = crate::utils::get_setting_str(&app, "nectar-dock-mode").unwrap_or_else(|| "smart".to_string());
                 crate::commands::init_dock_window(&app, window, &mode).await;
             }
             crate::types::WindowKind::Notch => {
-                let mode = crate::utils::get_setting_str(&app, "nectar-notch-mode").unwrap_or_else(|| "fixed".to_string());
                 crate::commands::init_notch_window(&app, window, &mode).await;
             }
         }
