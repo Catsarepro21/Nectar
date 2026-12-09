@@ -288,3 +288,128 @@
   :root .nectar-tab-bar .nectar-tab { gap:2px; padding-inline:3px; }
   :root .nectar-tab-bar .studio-tab-icon { display:none; }
 }
+
+
+/* STUDIO II — motion, playback and notification timeline.
+ * CSS individual transforms compose with Framer Motion's inline transform.
+ * The existing drag state, shell dimensions and native hit-test bounds stay authoritative.
+ */
+:root .dock-magnify .dock-icon-wrapper {
+  translate: 0 var(--mag-lift, 0px);
+  scale: var(--mag-scale, 1);
+  transform-origin: bottom center;
+  transition: translate 125ms var(--studio-ease), scale 125ms var(--studio-ease),
+    margin-inline 125ms var(--studio-ease);
+}
+:root .dock-container.dragging .dock-magnify .dock-icon-wrapper {
+  translate: none; scale: none; margin-inline:0; transition:none;
+}
+/* Prevent the old transform declaration from scaling non-motion wrappers twice. */
+:root .dock-magnify .dock-icon-wrapper:not([style*="transform:"]) { transform:none; }
+:root .dock .dock-icon-wrapper:hover { z-index:3; }
+:root .dock .dock-icon-wrapper:has(.preview-tooltip) { z-index:5; }
+:root .dock .dock-clock-pill, :root .dock .dock-notif-btn {
+  background:linear-gradient(160deg,var(--studio-sheen),transparent),var(--studio-card);
+  border-color:var(--studio-line); color:var(--studio-ink);
+  box-shadow:inset 0 1px 0 var(--studio-sheen);
+}
+:root .dock :is(.dock-clock-pill:hover,.dock-notif-btn:hover) { background:var(--studio-hover); }
+:root .dock .dock-folder-cell { border-radius:5px; }
+:root .dock-container .preview-surface { border-radius:9px; }
+:root .dock-container .preview-label { min-width:0; }
+:root .dock-container .preview-label span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+
+/* A restrained glass highlight follows the rim of the existing clipped surface.
+ * No live shader, no animated filter, no new backdrop or continuous frame loop.
+ */
+:root.style-liquid:not(.light-mode):not(.has-backdrop) .dock > .surface-fill {
+  background-image:linear-gradient(180deg,rgba(255,255,255,.18),rgba(255,255,255,.035) 30%,transparent 72%),
+    radial-gradient(ellipse at 50% 110%,color-mix(in srgb,var(--studio-accent) 12%,transparent),transparent 70%);
+}
+:root.style-liquid.light-mode:not(.has-backdrop) .dock > .surface-fill {
+  background-image:linear-gradient(180deg,rgba(255,255,255,.75),rgba(255,255,255,.18) 38%,transparent 80%);
+}
+:root.style-liquid:not(.light-mode):not(.has-backdrop) .nectar > .surface-fill {
+  background-image:linear-gradient(0deg,rgba(255,255,255,.12),transparent 28px),
+    radial-gradient(ellipse at 50% 0%,rgba(255,255,255,.06),transparent 72%);
+}
+:root .nectar-tab-bar .nectar-tab { transition:background-color .16s var(--studio-ease),color .16s var(--studio-ease),border-color .16s var(--studio-ease); }
+:root .nectar-tab-bar .nectar-tab:active { background:var(--studio-hover); }
+
+/* Music uses an artwork-first layout and an optically centered transport row.
+ * Fit the existing 132px compact / 120px classic shell content allocation.
+ */
+:root .nectar-tabbed .expanded-music-container { min-height:0; min-width:0; padding:2px 8px 4px; }
+:root .nectar .cmp { padding:2px 4px; min-width:0; }
+:root .nectar .cmp-row-info { gap:11px; padding-bottom:4px; }
+:root .nectar :is(.cmp-art,.premium-album-art) {
+  display:grid; place-items:center; padding:0; border:1px solid var(--studio-line);
+  box-sizing:border-box; color:var(--studio-ink); cursor:pointer;
+  background:var(--studio-card); box-shadow:0 4px 10px var(--studio-shadow);
+}
+:root .nectar-tabbed .cmp-art { width:54px; height:54px; border-radius:11px; }
+:root .nectar .cmp-art-placeholder { color:var(--studio-muted); background:var(--studio-card); }
+:root .nectar .cmp-track { gap:4px; }
+:root .nectar-tabbed :is(.cmp-title,.premium-title) { font-size:16px; font-weight:650; letter-spacing:-.025em; line-height:1.25; }
+:root .nectar :is(.cmp-artist,.premium-artist) { color:var(--studio-muted); opacity:1; }
+:root .nectar .cmp-row-progress { padding:3px 0; gap:9px; }
+:root .nectar .cmp-track-bar, :root .nectar .cmp-track-bar:hover {
+  height:4px; margin:0; background:var(--studio-hover); border-radius:999px;
+}
+:root .nectar .cmp-track-fill { background:var(--music-accent,var(--studio-ink)); border-radius:999px; }
+:root .nectar .cmp-seek { top:50%; height:22px; transform:translateY(-50%); border-radius:7px; }
+:root .nectar .cmp-seek::-webkit-slider-thumb { background:var(--studio-ink); width:11px; height:11px; box-shadow:0 1px 4px var(--studio-shadow); }
+:root .nectar .cmp-seek:is(:hover,:focus-visible,:active)::-webkit-slider-thumb { opacity:1; }
+:root .nectar .cmp-row-controls { padding-top:3px; }
+:root .nectar .cmp-main-controls { gap:8px; }
+:root .nectar .cmp-btn { width:40px; height:40px; padding:4px; opacity:1; box-sizing:border-box; }
+:root .nectar .cmp-btn-side { width:32px; height:32px; color:var(--studio-muted); }
+:root .nectar .cmp-btn-side:hover { color:var(--studio-ink); }
+:root .nectar .cmp-play {
+  width:43px; height:43px; background:var(--studio-selected);
+  border:1px solid var(--studio-line); box-shadow:inset 0 1px 0 var(--studio-sheen);
+}
+:root .nectar .cmp-play:hover { background:var(--studio-hover); }
+:root .nectar .cmp-volume-track { background:var(--studio-hover); }
+:root .nectar .cmp-volume-fill { background:var(--music-accent,var(--studio-ink)); }
+:root .nectar-tabbed .compact-premium-layout { gap:16px; min-width:0; }
+:root .nectar-tabbed .premium-album-art { border-radius:13px; }
+:root .nectar-tabbed .metadata-controls-section-middle { gap:7px; }
+:root .nectar-tabbed .track-header-row { gap:8px; min-width:0; }
+:root .nectar-tabbed .play-pause-btn-floating {
+  border:1px solid var(--studio-line); background:var(--studio-selected); border-radius:50%;
+  box-shadow:inset 0 1px 0 var(--studio-sheen);
+}
+/* Keep long track names readable without a perpetual compositor animation. */
+:root .nectar :is(.cmp-marquee,.premium-title.marquee) { animation-iteration-count:2; }
+:root .nectar :is(.cmp-marquee-wrap,.premium-title-wrap):hover :is(.cmp-marquee,.premium-title.marquee) { animation-iteration-count:infinite; }
+
+/* Notification center: distinct heading, compact filters, chronological cards. */
+:root .nectar .studio-nc-heading {
+  display:flex; align-items:center; gap:7px; min-width:0; flex-shrink:0;
+  padding:0 1px 3px; font-size:13px; font-weight:650; color:var(--studio-ink);
+}
+:root .nectar .studio-nc-total {
+  margin-inline-start:auto; color:var(--studio-muted);
+  font-size:11px; font-weight:550; font-variant-numeric:tabular-nums;
+}
+:root .nectar .nc-filter-chip { height:23px; }
+:root .nectar .nc-count { font-variant-numeric:tabular-nums; }
+:root .nectar .studio-nc-title-row { display:flex; align-items:baseline; gap:6px; width:100%; min-width:0; }
+:root .nectar .studio-nc-title-row .nc-card-title { flex:1; min-width:0; width:auto; }
+:root .nectar .studio-nc-time { color:var(--studio-muted); font-size:10px; flex-shrink:0; font-variant-numeric:tabular-nums; }
+:root .nectar .nc-card-main { gap:3px; }
+:root .nectar .studio-nc-empty { flex:1; min-height:72px; flex-direction:column; gap:8px; font-size:12px; text-align:center; white-space:normal; }
+:root .nectar .studio-nc-empty-icon {
+  display:grid; place-items:center; width:44px; height:44px; border-radius:14px;
+  background:var(--studio-card); border:1px solid var(--studio-line); color:var(--studio-muted);
+}
+:root .nectar .nc-card-actions > button { min-height:23px; }
+:root .nectar .nc-otp-btn { font-variant-numeric:tabular-nums; }
+@media(prefers-reduced-motion:reduce) {
+  :root .dock-magnify .dock-icon-wrapper { translate:none!important; scale:none!important; margin-inline:0!important; transition:none!important; }
+  :root .nectar :is(.cmp-marquee,.premium-title.marquee) { animation:none!important; }
+  :root .nectar :is(.cmp-track-fill,.cmp-volume-fill) { transition:none!important; }
+}
+:root.gaming-mode .dock-magnify .dock-icon-wrapper { translate:none!important; scale:none!important; margin-inline:0!important; transition:none!important; }
+:root.gaming-mode .nectar :is(.cmp-marquee,.premium-title.marquee) { animation:none!important; }
