@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { setVisibleInterval } from "./hooks/visibleInterval";
+import { isSurfaceVisible, setSurfaceInterval } from "./hooks/visibleInterval";
 import { classifyWallpaperContrast } from "./dockClockUtils";
 
 
@@ -28,7 +28,7 @@ let enabled = false;
 let generation = 0;
 let loaded = false;
 let covered = false;
-let watch: number | undefined;
+let watch: (() => void) | undefined;
 
 // Only the notch and dock draw a backdrop; other windows skip loading the wallpaper.
 export function enableBackdrop() {
@@ -74,7 +74,7 @@ async function checkCovered(root: HTMLElement) {
 
 function clearBackdrop(root: HTMLElement) {
   loaded = false;
-  window.clearInterval(watch);
+  watch?.();
   watch = undefined;
   root.classList.remove("has-backdrop");
   root.removeAttribute("data-wallpaper-tone");
@@ -114,6 +114,8 @@ export async function applyBackdrop(root: HTMLElement, style: string) {
   root.style.setProperty("--glass-adaptive-scrim", `${Math.round(contrast.scrimAlpha * 100)}%`);
   loaded = true;
   showBackdrop(root);
-  watch ??= setVisibleInterval(() => checkCovered(root), 600);
-  checkCovered(root);
+  watch ??= setSurfaceInterval(() => { void checkCovered(root); }, 600, { immediateOnResume: true });
+  if (isSurfaceVisible()) {
+    void checkCovered(root);
+  }
 }
