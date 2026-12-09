@@ -42,6 +42,7 @@ pub fn set_window_keyboard_focus(window: Window, enabled: bool) {
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex | noactivate) as isize);
         }
     }
+    crate::services::trigger_window_style_reconcile();
 }
 
 #[tauri::command]
@@ -2188,6 +2189,7 @@ pub fn select_media_session(id: Option<String>) {
         *selected = id.filter(|s| !s.is_empty());
     }
     crate::services::MEDIA_REFRESH.store(true, Ordering::Relaxed);
+    crate::services::notify_media_refresh();
 }
 
 #[tauri::command]
@@ -2625,6 +2627,7 @@ pub fn set_volume_mixer_rect(x: f64, y: f64, width: f64, height: f64) {
     if let Ok(mut rect) = VOLUME_MIXER_RECT.lock() {
         *rect = Some((x, y, width, height));
     }
+    crate::services::notify_volume_mixer_watchdog();
 }
 
 #[tauri::command]
@@ -2632,10 +2635,12 @@ pub fn clear_volume_mixer_rect() {
     if let Ok(mut rect) = VOLUME_MIXER_RECT.lock() {
         *rect = None;
     }
+    crate::services::notify_volume_mixer_watchdog();
 }
 
 pub fn restore_taskbar_and_exit(handle: &AppHandle) {
     SHUTTING_DOWN.store(true, Ordering::Relaxed);
+    crate::services::notify_services_shutdown();
     NATIVE_TASKBAR_HIDDEN.store(false, Ordering::SeqCst);
     for (_, w) in handle.webview_windows() {
         let _ = w.hide();
