@@ -219,6 +219,85 @@ async function applyAccent(
   root.style.setProperty("--nectar-on-highlight", contrastText(color));
 }
 
+function applySemanticTokens(root: HTMLElement, isLight: boolean) {
+  const set = (name: string, value: string) => root.style.setProperty(name, value);
+  if (isLight) {
+    set('--nectar-surface-subtle', 'rgba(15, 23, 42, 0.05)');
+    set('--nectar-surface-hover', 'rgba(15, 23, 42, 0.09)');
+    set('--nectar-surface-strong', 'rgba(15, 23, 42, 0.11)');
+    set('--nectar-surface-code', 'rgba(15, 23, 42, 0.06)');
+    set('--nectar-border-subtle', 'rgba(15, 23, 42, 0.10)');
+    set('--nectar-border-strong', 'rgba(15, 23, 42, 0.18)');
+    set('--nectar-input-bg', 'rgba(255, 255, 255, 0.88)');
+    set('--nectar-input-border', 'rgba(15, 23, 42, 0.20)');
+    set('--nectar-input-text', '#1c1c1e');
+    set('--nectar-tooltip-bg', 'rgba(248, 249, 252, 0.92)');
+    set('--nectar-tooltip-border', 'rgba(15, 23, 42, 0.14)');
+    set('--nectar-tooltip-text', '#1c1c1e');
+    set('--nectar-tooltip-text-muted', 'rgba(28, 28, 30, 0.65)');
+    set('--nectar-tooltip-surface', 'rgba(15, 23, 42, 0.06)');
+    set('--nectar-tooltip-shadow', 'inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 12px 28px rgba(15, 23, 42, 0.14)');
+    set('--nectar-toast-bg', 'rgba(255, 255, 255, 0.94)');
+    set('--nectar-toast-border', 'rgba(185, 28, 28, 0.24)');
+    set('--nectar-toast-text', '#b91c1c');
+    set('--nectar-toast-shadow', '0 8px 24px rgba(15, 23, 42, 0.14)');
+    set('--nectar-row-bg', 'rgba(255, 255, 255, 0.45)');
+    set('--nectar-selected-row-bg', 'rgba(255, 255, 255, 0.88)');
+    set('--nectar-status-success-bg', 'rgba(5, 150, 105, 0.14)');
+    set('--nectar-status-success-text', '#047857');
+    set('--nectar-status-success-border', 'rgba(5, 150, 105, 0.38)');
+    set('--nectar-status-info-bg', 'rgba(79, 70, 229, 0.12)');
+    set('--nectar-status-info-text', '#3730a3');
+    set('--nectar-status-info-border', 'rgba(79, 70, 229, 0.30)');
+    set('--nectar-status-warn-bg', 'rgba(217, 119, 6, 0.14)');
+    set('--nectar-status-warn-text', '#92400e');
+    set('--nectar-status-warn-border', 'rgba(217, 119, 6, 0.48)');
+    set('--nectar-status-error-bg', 'rgba(220, 38, 38, 0.12)');
+    set('--nectar-status-error-surface', '#fee2e2');
+    set('--nectar-status-error-border', 'rgba(185, 28, 28, 0.42)');
+    set('--nectar-status-error-text', '#991b1b');
+    set('--nectar-status-neutral-bg', 'rgba(15, 23, 42, 0.08)');
+    set('--nectar-status-neutral-text', '#475569');
+  } else {
+    set('--nectar-surface-subtle', 'rgba(255, 255, 255, 0.06)');
+    set('--nectar-surface-hover', 'rgba(255, 255, 255, 0.10)');
+    set('--nectar-surface-strong', 'rgba(255, 255, 255, 0.12)');
+    set('--nectar-surface-code', 'rgba(0, 0, 0, 0.25)');
+    set('--nectar-border-subtle', 'rgba(255, 255, 255, 0.08)');
+    set('--nectar-border-strong', 'rgba(255, 255, 255, 0.14)');
+    set('--nectar-input-bg', 'rgba(0, 0, 0, 0.28)');
+    set('--nectar-input-border', 'rgba(255, 255, 255, 0.14)');
+    set('--nectar-input-text', '#ffffff');
+    set('--nectar-tooltip-bg', 'rgba(22, 22, 26, 0.82)');
+    set('--nectar-tooltip-border', 'rgba(255, 255, 255, 0.12)');
+    set('--nectar-tooltip-text', 'rgba(255, 255, 255, 0.95)');
+    set('--nectar-tooltip-text-muted', 'rgba(255, 255, 255, 0.55)');
+    set('--nectar-tooltip-surface', 'rgba(0, 0, 0, 0.45)');
+    set('--nectar-tooltip-shadow', 'inset 0 1px 0 rgba(255, 255, 255, 0.06)');
+    set('--nectar-toast-bg', 'rgba(40, 40, 40, 0.95)');
+    set('--nectar-toast-border', 'rgba(255, 255, 255, 0.10)');
+    set('--nectar-toast-text', '#f87171');
+    set('--nectar-toast-shadow', '0 4px 16px rgba(0, 0, 0, 0.4)');
+    set('--nectar-row-bg', 'rgba(255, 255, 255, 0.04)');
+    set('--nectar-selected-row-bg', 'rgba(255, 255, 255, 0.13)');
+    set('--nectar-status-success-bg', 'rgba(52, 211, 153, 0.22)');
+    set('--nectar-status-success-text', '#6ee7b7');
+    set('--nectar-status-success-border', 'rgba(52, 211, 153, 0.40)');
+    set('--nectar-status-info-bg', 'rgba(167, 139, 250, 0.22)');
+    set('--nectar-status-info-text', '#ddd6fe');
+    set('--nectar-status-info-border', 'rgba(167, 139, 250, 0.38)');
+    set('--nectar-status-warn-bg', 'rgba(251, 191, 36, 0.22)');
+    set('--nectar-status-warn-text', '#fde68a');
+    set('--nectar-status-warn-border', 'rgba(251, 191, 36, 0.55)');
+    set('--nectar-status-error-bg', 'rgba(239, 68, 68, 0.24)');
+    set('--nectar-status-error-surface', '#493034');
+    set('--nectar-status-error-border', 'rgba(239, 68, 68, 0.55)');
+    set('--nectar-status-error-text', '#fca5a5');
+    set('--nectar-status-neutral-bg', 'rgba(255, 255, 255, 0.10)');
+    set('--nectar-status-neutral-text', 'rgba(255, 255, 255, 0.72)');
+  }
+}
+
 export async function applyTheme(
   mode: string,
   customColor: string,
@@ -255,10 +334,12 @@ export async function applyTheme(
   // Large panels (calendar, command center) need a denser fill than the pill to stay readable on glass.
   const opPanel = Math.max(opExpanded, 0.82);
   let surface = '#000000';
+  let resolvedLight = false;
   root.style.setProperty('--nectar-opacity', String(op));
   root.style.setProperty('--nectar-opacity-expanded', String(opExpanded));
 
   if (mode === 'light') {
+    resolvedLight = true;
     surface = '#f5f5f7';
     root.style.setProperty('--nectar-bg', `rgba(250, 250, 252, ${op})`);
     root.style.setProperty('--nectar-bg-expanded', `rgba(245, 245, 248, ${opExpanded})`);
@@ -279,6 +360,7 @@ export async function applyTheme(
     hsl.l = brightness * 100;
     const finalBgColor = hslToHex(hsl.h, hsl.s, hsl.l);
     const isLight = brightness > 0.55;
+    resolvedLight = isLight;
     surface = finalBgColor;
 
     root.style.setProperty('--nectar-bg', hexToRgba(finalBgColor, op));
@@ -307,6 +389,7 @@ export async function applyTheme(
       hsl.l = brightness * 100;
       const finalBgColor = hslToHex(hsl.h, hsl.s, hsl.l);
       const isLight = brightness > 0.55;
+      resolvedLight = isLight;
       surface = finalBgColor;
 
       root.style.setProperty('--nectar-bg', hexToRgba(finalBgColor, op));
@@ -333,6 +416,7 @@ export async function applyTheme(
     }
   } else {
     // default/dark
+    resolvedLight = false;
     root.style.setProperty('--nectar-bg', `rgba(0, 0, 0, ${op})`);
     root.style.setProperty('--nectar-bg-expanded', `rgba(0, 0, 0, ${opExpanded})`);
     root.style.setProperty('--nectar-bg-panel', `rgba(0, 0, 0, ${opPanel})`);
@@ -347,6 +431,8 @@ export async function applyTheme(
     root.classList.add('theme-dark');
     root.classList.remove('theme-light', 'theme-custom', 'theme-adaptive');
   }
+
+  applySemanticTokens(root, resolvedLight);
 
   await Promise.all([
     applyAccent(

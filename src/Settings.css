@@ -352,7 +352,7 @@ body {
   right: 0;
   bottom: 0;
   background-color: var(--nectar-group-bg, rgba(255, 255, 255, 0.15));
-  transition: .3scubic-bezier(0.4, 0.0, 0.2, 1);
+  transition: 0.3s cubic-bezier(0.4, 0.0, 0.2, 1);
   border-radius: 24px;
   border: 1px solid var(--nectar-border, rgba(255, 255, 255, 0.05));
 }
@@ -1797,7 +1797,9 @@ input:checked + .slider:before {
 
 @media (prefers-reduced-motion: reduce) {
   .style-tile,
-  .preset-swatch {
+  .preset-swatch,
+  .slider,
+  .slider:before {
     transition: none !important;
   }
 }
@@ -2504,8 +2506,8 @@ input:checked + .slider:before {
   gap: 5px;
   padding: 5px 10px;
   border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--nectar-border-strong, rgba(255, 255, 255, 0.14));
+  background: var(--nectar-surface-subtle, rgba(255, 255, 255, 0.06));
   color: inherit;
   font-size: 11px;
   font-weight: 500;
@@ -2514,17 +2516,18 @@ input:checked + .slider:before {
 }
 
 .perf-pill-btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 22%, rgba(255, 255, 255, 0.1));
+  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 22%, var(--nectar-surface-hover, rgba(255, 255, 255, 0.1)));
 }
 
 .perf-pill-btn--active {
-  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 28%, rgba(255, 255, 255, 0.1));
-  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 55%, rgba(255, 255, 255, 0.2));
+  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 28%, var(--nectar-surface-hover, rgba(255, 255, 255, 0.1)));
+  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 55%, var(--nectar-border-strong, rgba(255, 255, 255, 0.2)));
 }
 
 .perf-pill-btn--danger {
-  background: rgba(239, 68, 68, 0.24);
-  border-color: rgba(239, 68, 68, 0.55);
+  background: var(--nectar-status-error-bg, rgba(239, 68, 68, 0.24));
+  border-color: var(--nectar-status-error-border, rgba(239, 68, 68, 0.55));
+  color: var(--nectar-status-error-text, inherit);
 }
 
 .perf-profile-grid {
@@ -2540,39 +2543,34 @@ input:checked + .slider:before {
   gap: 4px;
   padding: 10px 11px;
   border-radius: 12px;
-  background: var(--group-bg, rgba(255, 255, 255, 0.06));
-  border: 1px solid var(--window-line, rgba(255, 255, 255, 0.12));
-  color: var(--text-color, #f5f5f5);
+  color: var(--nectar-text, #f5f5f5);
   text-align: left;
   cursor: pointer;
   transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
 }
 
 .perf-profile-card:hover {
-  background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 255, 255, 0.22);
+  background: var(--nectar-surface-hover, rgba(255, 255, 255, 0.1));
+  border-color: var(--nectar-border-strong, rgba(255, 255, 255, 0.22));
 }
 
-.light-mode .perf-profile-card {
-  background: rgba(255, 255, 255, 0.78);
-  border-color: rgba(15, 23, 42, 0.14);
-  color: var(--text-color, #1d1d1f);
-}
-
-.light-mode .perf-profile-card:hover {
+:root.light-mode .perf-profile-card:hover {
   background: rgba(255, 255, 255, 0.94);
-  border-color: rgba(15, 23, 42, 0.24);
+  border-color: var(--nectar-border-strong, rgba(15, 23, 42, 0.24));
 }
 
-.perf-profile-card--active {
+.perf-profile-card--active,
+.liquid-glass-panel.perf-profile-card--active {
   background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 20%, rgba(255, 255, 255, 0.08));
   border-color: var(--nectar-accent, #a78bfa);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--nectar-accent, #a78bfa) 45%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.26);
 }
 
-.light-mode .perf-profile-card--active {
+:root.light-mode .perf-profile-card--active,
+:root.light-mode .liquid-glass-panel.perf-profile-card--active {
   background: color-mix(in srgb, var(--nectar-accent, #7c3aed) 14%, rgba(255, 255, 255, 0.92));
   border-color: var(--nectar-accent, #7c3aed);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--nectar-accent, #7c3aed) 32%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
 .perf-profile-name {
@@ -2608,16 +2606,32 @@ input:checked + .slider:before {
   font-size: 11.5px;
 }
 
-.perf-alert-card--warn {
-  border-color: rgba(251, 191, 36, 0.55);
+.perf-alert-card--warn,
+.liquid-glass-panel.perf-alert-card--warn,
+:root.light-mode .liquid-glass-panel.perf-alert-card--warn {
+  border-color: var(--nectar-status-warn-border, rgba(251, 191, 36, 0.55));
 }
 
-.perf-alert-card--critical {
-  border-color: rgba(239, 68, 68, 0.65);
+:root.light-mode .liquid-glass-panel.perf-alert-card--warn {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.5) 100%), var(--nectar-status-warn-bg, rgba(217, 119, 6, 0.14));
+  color: var(--nectar-status-warn-text, #92400e);
 }
 
-.perf-healthy-banner {
-  border-color: rgba(52, 211, 153, 0.4);
+.perf-alert-card--critical,
+.liquid-glass-panel.perf-alert-card--critical,
+:root.light-mode .liquid-glass-panel.perf-alert-card--critical {
+  border-color: var(--nectar-status-error-border, rgba(239, 68, 68, 0.65));
+}
+
+:root.light-mode .liquid-glass-panel.perf-alert-card--critical {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.5) 100%), var(--nectar-status-error-bg, rgba(220, 38, 38, 0.12));
+  color: var(--nectar-status-error-text, #991b1b);
+}
+
+.perf-healthy-banner,
+.liquid-glass-panel.perf-healthy-banner,
+:root.light-mode .liquid-glass-panel.perf-healthy-banner {
+  border-color: var(--nectar-status-success-border, rgba(52, 211, 153, 0.4));
 }
 
 .perf-alert-title {
@@ -2734,7 +2748,7 @@ input:checked + .slider:before {
 .perf-progress-track {
   height: 5px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--nectar-surface-strong, rgba(255, 255, 255, 0.12));
   overflow: hidden;
 }
 
@@ -2757,7 +2771,7 @@ input:checked + .slider:before {
   gap: 2px;
   padding: 7px 9px;
   border-radius: 9px;
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--nectar-surface-subtle, rgba(255, 255, 255, 0.05));
 }
 
 .perf-bench-summary span {
@@ -2770,7 +2784,7 @@ input:checked + .slider:before {
   flex-direction: column;
   gap: 6px;
   padding-top: 6px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid var(--nectar-border-subtle, rgba(255, 255, 255, 0.08));
 }
 
 .perf-scripts-title {
@@ -2796,7 +2810,7 @@ input:checked + .slider:before {
   white-space: nowrap;
   padding: 5px 8px;
   border-radius: 7px;
-  background: rgba(0, 0, 0, 0.25);
+  background: var(--nectar-surface-code, rgba(0, 0, 0, 0.25));
   font-size: 10px;
 }
 
@@ -2843,23 +2857,23 @@ input:checked + .slider:before {
 }
 
 .perf-status-badge--active {
-  background: rgba(52, 211, 153, 0.22);
-  color: #6ee7b7;
+  background: var(--nectar-status-success-bg, rgba(52, 211, 153, 0.22));
+  color: var(--nectar-status-success-text, #6ee7b7);
 }
 
 .perf-status-badge--idle {
-  background: rgba(167, 139, 250, 0.22);
-  color: #ddd6fe;
+  background: var(--nectar-status-info-bg, rgba(167, 139, 250, 0.22));
+  color: var(--nectar-status-info-text, #ddd6fe);
 }
 
 .perf-status-badge--stopped {
-  background: rgba(255, 255, 255, 0.1);
-  opacity: 0.7;
+  background: var(--nectar-status-neutral-bg, rgba(255, 255, 255, 0.1));
+  color: var(--nectar-status-neutral-text, rgba(255, 255, 255, 0.72));
 }
 
 .perf-status-badge--permission-required {
-  background: rgba(251, 191, 36, 0.22);
-  color: #fde68a;
+  background: var(--nectar-status-warn-bg, rgba(251, 191, 36, 0.22));
+  color: var(--nectar-status-warn-text, #fde68a);
 }
 
 .perf-table-header {
@@ -2884,7 +2898,7 @@ input:checked + .slider:before {
 .perf-table td {
   padding: 6px 8px;
   text-align: left;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  border-bottom: 1px solid var(--nectar-border-subtle, rgba(255, 255, 255, 0.07));
   white-space: nowrap;
 }
 
@@ -2902,7 +2916,7 @@ input:checked + .slider:before {
   font-size: 9.5px;
   padding: 1px 6px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--nectar-surface-subtle, rgba(255, 255, 255, 0.08));
 }
 
 .perf-role-tag--nectar {
@@ -2910,7 +2924,8 @@ input:checked + .slider:before {
 }
 
 .perf-role-tag--webview2 {
-  background: rgba(56, 189, 248, 0.2);
+  background: var(--nectar-status-info-bg, rgba(56, 189, 248, 0.2));
+  color: var(--nectar-status-info-text, inherit);
 }
 
 .perf-limitations {
@@ -2976,8 +2991,9 @@ input:checked + .slider:before {
   font-size: 10px;
   padding: 2px 7px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.07);
-  opacity: 0.8;
+  background: var(--nectar-surface-subtle, rgba(255, 255, 255, 0.07));
+  border: 1px solid var(--nectar-border-subtle, transparent);
+  opacity: 0.9;
 }
 
 .adaptive-train-block {
@@ -2985,7 +3001,7 @@ input:checked + .slider:before {
   flex-direction: column;
   gap: 6px;
   padding-top: 6px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid var(--nectar-border-subtle, rgba(255, 255, 255, 0.08));
 }
 
 .adaptive-train-label {
@@ -3001,7 +3017,8 @@ input:checked + .slider:before {
 
 .adaptive-feedback-toast {
   font-size: 10.5px;
-  color: #6ee7b7;
+  font-weight: 500;
+  color: var(--nectar-status-success-text, #6ee7b7);
 }
 
 .adaptive-cooldown-row {
@@ -3010,7 +3027,7 @@ input:checked + .slider:before {
   justify-content: space-between;
   gap: 12px;
   padding: 6px 8px 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid var(--nectar-border-subtle, rgba(255, 255, 255, 0.08));
 }
 
 .adaptive-cooldown-label {
@@ -3027,8 +3044,13 @@ input:checked + .slider:before {
   min-width: 120px;
   padding: 4px 8px;
   border-radius: 7px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(0, 0, 0, 0.28);
-  color: inherit;
+  border: 1px solid var(--nectar-input-border, rgba(255, 255, 255, 0.14));
+  background: var(--nectar-input-bg, rgba(0, 0, 0, 0.28));
+  color: var(--nectar-input-text, inherit);
   font-size: 11px;
+}
+
+.adaptive-select option {
+  background: var(--nectar-bg-panel, #1c1c1e);
+  color: var(--nectar-input-text, #ffffff);
 }
