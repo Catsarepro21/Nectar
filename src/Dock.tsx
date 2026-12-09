@@ -1675,7 +1675,7 @@ const Dock = memo(function Dock() {
   }, [dockMagnification, isHidden, isDragging, dockGamingPaused]);
 
   const handleDockMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!dockMagnification || !isExpanded || isHidden || isDragging || dockGamingPaused) return;
+    if (!dockMagnification || !isExpanded || isHidden || isDragging || dockGamingPaused || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const clientX = e.clientX;
     if (magRafRef.current !== null) cancelAnimationFrame(magRafRef.current);
     magRafRef.current = requestAnimationFrame(() => {
@@ -1683,10 +1683,13 @@ const Dock = memo(function Dock() {
       const container = reorderContainerRef.current;
       if (!container) return;
       const radius = dockIconSize * 2.35 * (scale || 1);
-      const items = container.querySelectorAll<HTMLElement>('.dock-icon-wrapper');
-      items.forEach((el) => {
+      // Read every icon's geometry before writing CSS variables, avoiding a
+      // forced layout for each icon when spread changes the flex layout.
+      const items = Array.from(container.querySelectorAll<HTMLElement>('.dock-icon-wrapper'), (el) => {
         const rect = el.getBoundingClientRect();
-        const centerX = rect.left + rect.width / 2;
+        return { el, centerX: rect.left + rect.width / 2 };
+      });
+      items.forEach(({ el, centerX }) => {
         const dist = Math.abs(clientX - centerX);
         if (dist >= radius) {
           el.style.setProperty('--mag-scale', '1');
