@@ -887,7 +887,7 @@
   "search.cat.settings": "Settings",
   "search.cat.actions": "Actions",
   "search.cat.web": "Web",
-  "search.hintKeys": "Tab filter · Enter open · Alt+Enter Windows Search",
+  "search.hintKeys": "Hoch/Runter Navigieren · Enter Öffnen/Einfügen · Tab Kategorie",
   "search.nativeFallback": "Windows Search",
   "search.nativeFallbackTitle": "Open Native Windows Search (Win+S)",
   "tabs.performance": "Performance",
@@ -970,5 +970,10 @@
   "fork.update.unknown-build": "This executable has no build ID. An approved release is available to review.",
   "fork.update.download": "View release and download",
   "fork.update.error": "Could not check releases. Try again later.",
-  "panel.drop": "Drop"
+  "panel.drop": "Drop",
+  "search.cat.windows": "Fenster",
+  "search.cat.clipboard": "Zwischenablage",
+  "clipboard.hotkey": "Zwischenablage-Tastenkürzel",
+  "clipboard.hotkey.desc": "Globales Tastenkürzel zum Öffnen der Zwischenablage mit Tastaturfokus.",
+  "clipboard.pasteHint": "Enter zum Einfügen"
 }

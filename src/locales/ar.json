@@ -887,7 +887,7 @@
   "search.cat.settings": "Settings",
   "search.cat.actions": "Actions",
   "search.cat.web": "Web",
-  "search.hintKeys": "Tab filter · Enter open · Alt+Enter Windows Search",
+  "search.hintKeys": "أعلى/أسفل للتنقل · Enter للفتح أو اللصق · Tab للفئة",
   "search.nativeFallback": "Windows Search",
   "search.nativeFallbackTitle": "Open Native Windows Search (Win+S)",
   "tabs.performance": "Performance",
@@ -970,5 +970,10 @@
   "fork.update.unknown-build": "This executable has no build ID. An approved release is available to review.",
   "fork.update.download": "View release and download",
   "fork.update.error": "Could not check releases. Try again later.",
-  "panel.drop": "Drop"
+  "panel.drop": "Drop",
+  "search.cat.windows": "النوافذ",
+  "search.cat.clipboard": "الحافظة",
+  "clipboard.hotkey": "اختصار سجل الحافظة",
+  "clipboard.hotkey.desc": "اختصار عام لفتح سجل الحافظة مع تركيز لوحة المفاتيح.",
+  "clipboard.pasteHint": "اضغط Enter للصق"
 }

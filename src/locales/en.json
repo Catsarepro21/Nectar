@@ -902,7 +902,7 @@
   "search.cat.settings": "Settings",
   "search.cat.actions": "Actions",
   "search.cat.web": "Web",
-  "search.hintKeys": "Tab filter · Enter open · Alt+Enter Windows Search",
+  "search.hintKeys": "Up/Down Navigate · Enter Open or Paste · Tab Category",
   "search.nativeFallback": "Windows Search",
   "search.nativeFallbackTitle": "Open Native Windows Search (Win+S)",
   "tabs.performance": "Performance",
@@ -985,5 +985,10 @@
   "fork.update.unknown-build": "This executable has no build ID. An approved release is available to review.",
   "fork.update.download": "View release and download",
   "fork.update.error": "Could not check releases. Try again later.",
-  "panel.drop": "Drop"
+  "panel.drop": "Drop",
+  "search.cat.windows": "Windows",
+  "search.cat.clipboard": "Clipboard",
+  "clipboard.hotkey": "Clipboard history shortcut",
+  "clipboard.hotkey.desc": "Global shortcut to open clipboard history with keyboard focus. Press Up/Down and Enter to paste directly into the previous window.",
+  "clipboard.pasteHint": "Press Enter to paste"
 }

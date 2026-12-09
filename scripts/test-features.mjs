@@ -663,3 +663,114 @@ test("Orbit is bundled and uses opt-in alternate hotkey with bounded on-demand l
   assert.match(hotkeys, /MOD_CONTROL \| MOD_ALT \| MOD_NOREPEAT, VK_SPACE/);
   assert.match(read("src/orbit-main.tsx"), /PAGE_SIZE = 8/);
 });
+
+test("desktopSearch: fuzzy typos, acronyms, inline calculator, open windows, clipboard, and power actions", async () => {
+  const mod = await import(pathToFileURL(path.join(ROOT, "src/search/desktopSearch.ts")).href);
+
+  const apps = [
+    { name: "Google Chrome", path: "C:\\Program Files\\Google\\Chrome\\chrome.exe", executable: "chrome.exe" },
+    { name: "Visual Studio Code", path: "C:\\Users\\Me\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe", executable: "Code.exe" },
+    { name: "Spotify", path: "C:\\Spotify.exe", executable: "Spotify.exe" },
+  ];
+  const files = [
+    { name: "chrome_release_notes.pdf", path: "C:\\Users\\Me\\Documents\\chrome_release_notes.pdf", folder: "Documents", isDir: false },
+  ];
+  const windows = [
+    { hwnd: 101, title: "Chrome DevTools - localhost", appName: "Google Chrome", executable: "chrome.exe" },
+  ];
+  const clipboardItems = [
+    { id: "c1", kind: "image", text: "Screenshot 2026-12-09.png", imageDataUrl: "data:image/png;base64,AAA", imageWidth: 1280, imageHeight: 800 },
+    { id: "c2", kind: "text", text: "chrome://flags/#enable-webgpu" },
+  ];
+
+  // Typo query "chrme" ranks Google Chrome #1
+  const typoRes = mod.rankDesktopResults({ query: "chrme", category: "all", apps, files, windows, clipboardItems });
+  assert.equal(typoRes[0].category, "apps");
+  assert.equal(typoRes[0].title, "Google Chrome");
+  assert.equal(typoRes[0].isFuzzy, true);
+
+  // Acronym query "vsc" ranks Visual Studio Code #1
+  const acronymRes = mod.rankDesktopResults({ query: "vsc", category: "all", apps, files, windows, clipboardItems });
+  assert.equal(acronymRes[0].category, "apps");
+  assert.equal(acronymRes[0].title, "Visual Studio Code");
+
+  // Inline calculator "24 * 18" returns "= 432" as top result
+  const calcRes = mod.rankDesktopResults({ query: "24 * 18", category: "all", apps, files, windows, clipboardItems });
+  assert.equal(calcRes[0].payload.kind, "calculator");
+  assert.equal(calcRes[0].payload.result, "432");
+  assert.equal(calcRes[0].title, "= 432");
+
+  // Safe calculator handles precedence, parentheses, decimals, and rejects non-math / division by zero
+  assert.equal(mod.evaluateCalculator("(10 + 5) * 2 / 3")?.result, "10");
+  assert.equal(mod.evaluateCalculator("2 ^ 8")?.result, "256");
+  assert.equal(mod.evaluateCalculator("10 / 0"), null);
+  assert.equal(mod.evaluateCalculator("42"), null);
+  assert.equal(mod.evaluateCalculator("alert(1)"), null);
+
+  // Open windows category returns matching open window
+  const winRes = mod.rankDesktopResults({ query: "devtools", category: "windows", apps, files, windows, clipboardItems });
+  assert.equal(winRes.length, 1);
+  assert.equal(winRes[0].payload.kind, "window");
+  assert.equal(winRes[0].payload.hwnd, 101);
+
+  // Clipboard category returns matching clipboard image with thumbnail
+  const clipRes = mod.rankDesktopResults({ query: "screenshot", category: "clipboard", apps, files, windows, clipboardItems });
+  assert.equal(clipRes.length, 1);
+  assert.equal(clipRes[0].payload.kind, "clipboard");
+  assert.equal(clipRes[0].thumbnailUrl, "data:image/png;base64,AAA");
+
+  // System power actions appear in actions search
+  const lockRes = mod.rankDesktopResults({ query: "lock screen", category: "actions", apps, files });
+  assert.equal(lockRes[0].payload.kind, "action");
+  assert.equal(lockRes[0].payload.actionId, "power-lock");
+});
+
+test("Win-key startup restoration, keyboard focus param fix, clipboard hotkey, and direct paste invariants", () => {
+  const appTsx = read("src/App.tsx");
+  assert.doesNotMatch(
+    appTsx,
+    /set_window_keyboard_focus",\s*\{\s*focused:/,
+    "App.tsx must pass { enabled: ... } rather than { focused: ... } to set_window_keyboard_focus",
+  );
+  assert.match(appTsx, /listen\("clipboard-hotkey-toggle"/);
+
+  const mainWin = read("src-tauri/src/main_windows.rs");
+  assert.match(mainWin, /nectar-win-key-search-enabled/);
+  assert.match(mainWin, /win_search::set_win_key_search_enabled/);
+  assert.match(mainWin, /clipboard_listener::paste_clipboard_item/);
+  assert.match(mainWin, /win_search::execute_power_action/);
+
+  const winSearch = read("src-tauri/src/win_search.rs");
+  assert.match(winSearch, /FILE_SEARCH_BUDGET_MS:\s*u64\s*=\s*120/);
+  assert.match(winSearch, /FILE_SEARCH_MAX_DEPTH:\s*usize\s*=\s*3/);
+  assert.match(winSearch, /FILE_SEARCH_CACHE_TTL_SECS:\s*u64\s*=\s*60/);
+  assert.match(winSearch, /score_file_match/);
+  assert.match(winSearch, /ALLOWED_POWER_ACTIONS/);
+
+  const clipRs = read("src-tauri/src/clipboard_listener.rs");
+  assert.match(clipRs, /CF_DIB/);
+  assert.match(clipRs, /CF_HDROP/);
+  assert.match(clipRs, /paste_clipboard_item/);
+  assert.match(clipRs, /send_ctrl_v/);
+  assert.match(clipRs, /LAST_EXTERNAL_FOREGROUND/);
+
+  const hotkeysRs = read("src-tauri/src/hotkeys.rs");
+  assert.match(hotkeysRs, /nectar-clipboard-hotkey/);
+  assert.match(hotkeysRs, /clipboard-hotkey-toggle/);
+
+  const clipUi = read("src/components/NotchClipboard.tsx");
+  assert.match(clipUi, /ArrowDown/);
+  assert.match(clipUi, /ArrowUp/);
+  assert.match(clipUi, /Escape/);
+  assert.match(clipUi, /onPaste/);
+
+  // All 8 locales have the new search & clipboard keys
+  const newKeys = ["search.cat.windows", "search.cat.clipboard", "clipboard.hotkey", "clipboard.pasteHint"];
+  for (const code of ["en", "ar", "de", "es", "fr", "pl", "tr", "zh"]) {
+    const data = JSON.parse(read(`src/locales/${code}.json`));
+    for (const k of newKeys) {
+      assert.ok(typeof data[k] === "string" && data[k].length > 0, `Missing ${k} in ${code}.json`);
+    }
+  }
+});
+

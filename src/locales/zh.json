@@ -887,7 +887,7 @@
   "search.cat.settings": "Settings",
   "search.cat.actions": "Actions",
   "search.cat.web": "Web",
-  "search.hintKeys": "Tab filter · Enter open · Alt+Enter Windows Search",
+  "search.hintKeys": "上/下 导航 · Enter 打开或粘贴 · Tab 切换分类",
   "search.nativeFallback": "Windows Search",
   "search.nativeFallbackTitle": "Open Native Windows Search (Win+S)",
   "tabs.performance": "Performance",
@@ -970,5 +970,10 @@
   "fork.update.unknown-build": "This executable has no build ID. An approved release is available to review.",
   "fork.update.download": "View release and download",
   "fork.update.error": "Could not check releases. Try again later.",
-  "panel.drop": "Drop"
+  "panel.drop": "Drop",
+  "search.cat.windows": "窗口",
+  "search.cat.clipboard": "剪贴板",
+  "clipboard.hotkey": "剪贴板历史快捷键",
+  "clipboard.hotkey.desc": "全局快捷键，打开剪贴板历史并自动聚焦键盘。",
+  "clipboard.pasteHint": "按 Enter 粘贴"
 }

@@ -36,6 +36,7 @@ pub fn set_window_keyboard_focus(window: Window, enabled: bool) {
         let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as usize;
         let noactivate = WS_EX_NOACTIVATE.0 as usize;
         if enabled {
+            crate::state::record_external_foreground();
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex & !noactivate) as isize);
             let _ = SetForegroundWindow(hwnd);
         } else {
@@ -2968,7 +2969,7 @@ pub fn save_setting(app: AppHandle, key: String, value: serde_json::Value) -> Re
         std::thread::spawn(move || crate::agent_api::set_hooks(on));
     }
 
-    if key == "nectar-notch-hotkey" || key == "nectar-orbit-hotkey-enabled" {
+    if key == "nectar-notch-hotkey" || key == "nectar-orbit-hotkey-enabled" || key == "nectar-clipboard-hotkey" {
         crate::hotkeys::reload();
     }
 

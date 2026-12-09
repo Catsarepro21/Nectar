@@ -1012,7 +1012,22 @@ function App() {
       setNectarMode((cur) => {
         const next = cur === "search" ? "status" : "search";
         if (next === "search") {
-          invoke("set_window_keyboard_focus", { focused: true }).catch(() => {});
+          invoke("set_window_keyboard_focus", { enabled: true }).catch(() => {});
+        }
+        return next;
+      });
+    });
+
+    const unlistenClipHotkey = listen("clipboard-hotkey-toggle", () => {
+      if (localStorage.getItem("nectar-clipboard-enabled") !== "true") return;
+      setHotkeyHidden(false);
+      setIsHovered(true);
+      setNectarMode((cur) => {
+        const next = cur === "clipboard" ? "status" : "clipboard";
+        if (next === "clipboard") {
+          invoke("set_window_keyboard_focus", { enabled: true }).catch(() => {});
+        } else {
+          invoke("set_window_keyboard_focus", { enabled: false }).catch(() => {});
         }
         return next;
       });
@@ -1050,6 +1065,7 @@ function App() {
       unlistenNotchFullscreen.then(f => f());
       unlistenHotkey.then(f => f());
       unlistenWinSearch.then(f => f());
+      unlistenClipHotkey.then(f => f());
       unlistenOpenNotifs.then(f => f());
       unlistenOpenHardware.then(f => f());
       unlistenSettingsReset.then(f => f());
@@ -1762,7 +1778,7 @@ function App() {
       if ((e.ctrlKey && e.key.toLowerCase() === "k") || (!e.ctrlKey && !e.altKey && !e.metaKey && e.key === "/")) {
         e.preventDefault();
         setNectarMode("search");
-        invoke("set_window_keyboard_focus", { focused: true }).catch(() => {});
+        invoke("set_window_keyboard_focus", { enabled: true }).catch(() => {});
       }
     };
     window.addEventListener("keydown", onKey);
@@ -3246,6 +3262,8 @@ function App() {
                       skippedSensitiveCount={clipboard.skippedSensitiveCount}
                       onCapture={() => void clipboard.captureNow()}
                       onCopy={clipboard.copyItem}
+                      onPaste={clipboard.pasteItem}
+                      onClose={() => setNectarMode('status')}
                       onTogglePin={clipboard.togglePin}
                       onRemove={clipboard.removeItem}
                       onClear={clipboard.clearAll}
@@ -3264,7 +3282,11 @@ function App() {
                     exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
                     transition={PANEL_SPRING}
                   >
-                    <NotchSearch onClose={() => setNectarMode('status')} />
+                    <NotchSearch
+                      onClose={() => setNectarMode('status')}
+                      clipboardItems={clipboard.items}
+                      onPasteClipboardItem={clipboard.pasteItem}
+                    />
                   </motion.div>
                 )}
               </AnimatePresence>

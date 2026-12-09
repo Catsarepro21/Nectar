@@ -7,6 +7,7 @@ import { NotchEdgeDelay } from "./NotchEdgeDelay";
 import { EdgeArea } from "./EdgeArea";
 import { NetWidgetMode } from "./NetWidgetMode";
 import { NotchHotkey } from "./NotchHotkey";
+import { ShortcutRecorder } from "./ShortcutRecorder";
 import {
   PanelTop,
   Calendar,
@@ -33,6 +34,7 @@ import {
   CloudCog,
   ChevronRight,
   Hourglass,
+  Keyboard,
   Timer,
   BellRing,
   Globe,
@@ -248,6 +250,15 @@ export function NotchTab({
   const [clipboardPersist, setClipboardPersist] = useState(
     () => localStorage.getItem("nectar-clipboard-persist") === "true"
   );
+  const [clipboardHotkey, setClipboardHotkey] = useState(
+    () => localStorage.getItem("nectar-clipboard-hotkey") || ""
+  );
+
+  const commitClipboardHotkey = (next: string) => {
+    setClipboardHotkey(next);
+    localStorage.setItem("nectar-clipboard-hotkey", next);
+    invoke("save_setting", { key: "nectar-clipboard-hotkey", value: next }).catch(() => {});
+  };
 
   const saveClipboardFlag = (key: string, next: boolean) => {
     const val = String(next);
@@ -559,6 +570,10 @@ export function NotchTab({
         {clipboardEnabled && (
           <>
             <SettingRow icon={ShieldCheck} label={t("clipboard.filter")} desc={t("clipboard.filter.desc")} />
+
+            <SettingRow icon={Keyboard} label={t("clipboard.hotkey")} desc={t("clipboard.hotkey.desc")}>
+              <ShortcutRecorder value={clipboardHotkey} onCommit={commitClipboardHotkey} />
+            </SettingRow>
 
             <SettingRow icon={Database} label={t("clipboard.persist")} desc={t("clipboard.persist.desc")} divider={false}>
               <label className="toggle-switch">
