@@ -161,7 +161,6 @@
 }
 :root .dock .dock-icon svg { stroke:currentColor; }
 :root .dock .dock-icon-wrapper:hover .dock-icon:not(:has(> img:not(.nectar-icon-img))) { background:var(--studio-hover); }
-:root .dock .dock-icon-wrapper .dock-icon img:not(.nectar-icon-img) { filter:drop-shadow(0 2px 3px rgba(0,0,0,.25)); }
 :root .dock .dock-icon-wrapper:hover .dock-icon img:not(.nectar-icon-img) { filter:drop-shadow(0 3px 5px rgba(0,0,0,.32)); }
 :root .dock .active-indicator { height:3px; border-radius:999px; box-shadow:none; }
 :root .dock .window-dot { box-shadow:none; }

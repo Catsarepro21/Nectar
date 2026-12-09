@@ -43,6 +43,16 @@
   --nd-muted: rgba(15, 23, 42, 0.56);
 }
 
+:root[data-perf-profile="eco"] .nd-shell {
+  --nd-glass-bg: color-mix(in srgb, rgba(16, 20, 32, 0.96) 92%, var(--nd-accent) 8%);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-perf-profile="eco"].light-mode .nd-shell {
+  --nd-glass-bg: color-mix(in srgb, rgba(246, 248, 252, 0.97) 94%, var(--nd-accent) 6%);
+}
+
 .nd-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .nd-brand { display: flex; align-items: center; gap: 10px; }
 .nd-brand-orb { width: 34px; height: 34px; border-radius: 12px; display: grid; place-items: center; background: var(--nd-glass-card); border: 1px solid var(--nd-rim); color: var(--nd-muted); transition: background 0.2s ease, color 0.2s ease; }
@@ -71,7 +81,7 @@
 .nd-radar-ring--1 { width: 110px; height: 110px; }
 .nd-radar-ring--2 { width: 210px; height: 210px; }
 .nd-radar-ring--3 { width: 310px; height: 310px; }
-.nd-radar--scanning .nd-radar-ring { animation: nd-pulse 3.2s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.nd-radar--scanning .nd-radar-ring { animation: nd-pulse 3.2s cubic-bezier(0.22, 1, 0.36, 1) 3; }
 .nd-radar--scanning .nd-radar-ring--2 { animation-delay: 0.7s; }
 .nd-radar--scanning .nd-radar-ring--3 { animation-delay: 1.4s; }
 @keyframes nd-pulse { 0% { transform: scale(0.92); opacity: 0.55; } 70% { transform: scale(1.06); opacity: 0.14; } 100% { transform: scale(1.1); opacity: 0; } }
@@ -193,3 +203,12 @@
 :root.light-mode .nd-peer-avatar { background: rgba(15, 23, 42, 0.06); border-color: rgba(15, 23, 42, 0.14); }
 :root.light-mode .nd-radar { background: rgba(15, 23, 42, 0.03); }
 @media (prefers-reduced-motion: reduce) { .nd-spin-icon { animation: none; } }
+
+:root.gaming-mode .nd-radar--scanning .nd-radar-ring,
+:root.gaming-mode .nd-ring-svg--spin,
+:root.gaming-mode .nd-spin-icon,
+:root[data-perf-profile="eco"] .nd-radar--scanning .nd-radar-ring,
+:root[data-perf-profile="eco"] .nd-ring-svg--spin,
+:root[data-perf-profile="eco"] .nd-spin-icon {
+  animation: none !important;
+}

@@ -302,7 +302,7 @@ export const Visualizer = memo(function Visualizer({ isPlaying, bars = 5, height
   }, [isPlaying, bars]);
 
   return (
-    <div className="visualizer-horizontal" style={{ height: `${height}px`, width: `${bars * 6}px` }}>
+    <div className={`visualizer-horizontal${isPlaying ? " is-playing" : ""}`} style={{ height: `${height}px`, width: `${bars * 6}px` }}>
       {audioData.map((value, i) => (
         <div
           key={i}
@@ -322,8 +322,8 @@ function UpdateActivity() {
     <div className="update-activity">
       <motion.div
         className="update-activity-glow"
-        animate={{ opacity: [0.5, 1, 0.5], scale: [0.9, 1, 0.9] }}
-        transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}
+        animate={{ opacity: [1, 0.5, 1], scale: [1, 0.9, 1] }}
+        transition={{ duration: 1.6, repeat: 2, ease: "easeInOut" }}
       >
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#32D74B" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
           <path d="M12 5v11" />
@@ -2898,7 +2898,7 @@ function App() {
                                     exit={{ opacity: 0, y: -10, scale: 0.86 }}
                                     transition={FADE_FAST}
                                   >
-                                    {albumArtUrl && settingsCompactGlowEnabled && (
+                                    {albumArtUrl && settingsCompactGlowEnabled && (isPlaying || isHovered) && (
                                       <img
                                         src={albumArtUrl}
                                         alt=""
