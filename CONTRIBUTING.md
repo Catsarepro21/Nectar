@@ -20,11 +20,26 @@ bun install
 bun run tauri dev
 ```
 
-Useful checks before you push:
+Useful checks before you push (these mirror `.github/workflows/ci.yml`):
 
 ```bash
-npx tsc --noEmit
-cd src-tauri && cargo test --bin nectar
+bun install --frozen-lockfile
+bun run typecheck
+bun run test
+bun run build
+```
+
+On Windows, also verify the benchmark script syntax, desktop build, and Rust test suites:
+
+```powershell
+$tokens = $null; $errors = $null; [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'scripts/Measure-Nectar.ps1'), [ref]$tokens, [ref]$errors); if ($errors.Count -gt 0) { $errors | Format-List; throw 'Benchmark script syntax errors' }
+bun run tauri build --no-bundle
+```
+
+```bash
+cd src-tauri
+cargo test --locked --bin nectar -- --skip nectar_drop::
+cargo test --locked --bin nectar nectar_drop:: -- --test-threads=1
 ```
 
 To try a release build, run `bun run tauri build --no-bundle`. The exe is `src-tauri/target/release/nectar.exe`.

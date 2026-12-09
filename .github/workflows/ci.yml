@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  frontend:
+    name: Frontend verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Cache Bun dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+      - name: Typecheck frontend
+        run: bun run typecheck
+      - name: Run frontend tests
+        run: bun run test
+      - name: Build frontend
+        run: bun run build
+
+  windows:
+    name: Windows verify
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Cache Bun dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+      - name: Validate benchmark script syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'scripts/Measure-Nectar.ps1'), [ref]$tokens, [ref]$errors)
+          if ($errors.Count -gt 0) { $errors | Format-List; throw 'Benchmark script syntax errors' }
+      - name: Build desktop target
+        env:
+          NECTAR_BUILD_RUN_ID: ${{ github.run_id }}
+        run: bun run tauri build --no-bundle
+      - name: Run Rust tests
+        working-directory: src-tauri
+        run: 'cargo test --locked --bin nectar -- --skip nectar_drop::'
+      - name: Run Nectar Drop Rust tests
+        timeout-minutes: 5
+        working-directory: src-tauri
+        run: 'cargo test --locked --bin nectar nectar_drop:: -- --test-threads=1'
