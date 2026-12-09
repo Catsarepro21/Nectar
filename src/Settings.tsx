@@ -28,6 +28,7 @@ import { useT } from "./i18n";
 import { SettingsSearchBox, SearchResults, useSearchHits } from "./settings/SettingsSearch";
 import type { SearchEntry } from "./settings/searchIndex";
 import "./Settings.css";
+import "./studio.css";
 
 const appWindow = getCurrentWebviewWindow();
 
