@@ -79,6 +79,17 @@ pub async fn orbit_entries(window: WebviewWindow) -> Result<Vec<OrbitEntry>, Str
     if window.label() != LABEL { return Err("Invalid Orbit window".into()); }
     let apps = crate::commands::get_active_windows().await;
     let original = ORIGINAL.load(Ordering::Acquire);
+    let live_hwnds: std::collections::HashSet<isize> = apps
+        .iter()
+        .flat_map(|app| {
+            app.all_hwnds
+                .iter()
+                .flatten()
+                .map(|(h, _)| *h)
+                .chain(app.hwnd)
+        })
+        .collect();
+    crate::state::prune_focus_timestamps_with_live_set(&live_hwnds);
     let times = crate::state::FOCUS_TIMESTAMPS.get()
         .and_then(|m| m.lock().ok().map(|g| g.clone())).unwrap_or_default();
     let mut result = Vec::new();
