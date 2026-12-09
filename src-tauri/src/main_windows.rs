@@ -231,6 +231,7 @@ fn main() {
             nekodrop_companion::companion_open_send,
             nekodrop_companion::companion_open_receive,
             nekodrop_companion::companion_send_to,
+            nekodrop_companion::companion_send_files,
             updater::install_update,
             updater::get_update_state,
             memory_saver::memory_snapshot,
