@@ -156,17 +156,13 @@ fn running_conflicts() -> String {
     found.join(", ")
 }
 
-fn sensitive_key(key: &str) -> bool {
-    let k = key.to_lowercase();
-    ["caldav", "ics", "token", "password", "email", "account", "url", "location", "weather-cached"]
-        .iter()
-        .any(|s| k.contains(s))
-}
-
 fn settings_snapshot() -> String {
     let Some(cache) = crate::state::SETTINGS_CACHE.get() else { return "(settings not loaded)".into() };
     let Ok(guard) = cache.lock() else { return "(settings locked)".into() };
-    let mut keys: Vec<&String> = guard.keys().filter(|k| !sensitive_key(k)).collect();
+    let mut keys: Vec<&String> = guard
+        .keys()
+        .filter(|k| !crate::settings_policy::is_sensitive_key(k))
+        .collect();
     keys.sort();
     keys.iter().map(|k| format!("  {k} = {}", guard[*k])).collect::<Vec<_>>().join("\n")
 }

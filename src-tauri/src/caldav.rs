@@ -18,12 +18,54 @@ pub struct Creds {
     pub password: String,
 }
 
-fn entry(username: &str) -> Result<keyring::Entry, String> {
+fn is_loopback_host(url: &Url) -> bool {
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let normalized = host.trim_matches(|c| c == '[' || c == ']');
+    if normalized.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    normalized
+        .parse::<std::net::IpAddr>()
+        .is_ok_and(|ip| ip.is_loopback())
+}
+
+fn normalized_origin(raw: &str) -> Result<String, String> {
+    let url = normalize_base(raw)?;
+    let scheme = url.scheme();
+    let host = url
+        .host_str()
+        .ok_or_else(|| "That server address isn't valid.".to_string())?
+        .to_ascii_lowercase();
+    let port = url
+        .port_or_known_default()
+        .ok_or_else(|| "That server address isn't valid.".to_string())?;
+    Ok(format!("{scheme}://{host}:{port}"))
+}
+
+fn keyring_account(url: &str, username: &str) -> Result<String, String> {
+    let origin = normalized_origin(url)?;
+    let user = username.trim();
+    if user.is_empty() {
+        return Err("Username cannot be empty.".to_string());
+    }
+    Ok(format!("{origin}|{user}"))
+}
+
+fn entry(url: &str, username: &str) -> Result<keyring::Entry, String> {
+    let account = keyring_account(url, username)?;
+    keyring::Entry::new(KEYRING_SERVICE, &account).map_err(|e| e.to_string())
+}
+
+/// Legacy username-only entry used strictly for best-effort cleanup when
+/// reconnecting or disconnecting; never queried for credentials.
+fn legacy_entry(username: &str) -> Result<keyring::Entry, String> {
     keyring::Entry::new(KEYRING_SERVICE, username).map_err(|e| e.to_string())
 }
 
-fn load_password(username: &str) -> Option<String> {
-    entry(username).ok()?.get_password().ok()
+fn load_password(url: &str, username: &str) -> Option<String> {
+    entry(url, username).ok()?.get_password().ok()
 }
 
 fn configured(app: &AppHandle) -> Option<(String, String)> {
@@ -35,12 +77,14 @@ fn configured(app: &AppHandle) -> Option<(String, String)> {
 
 pub fn stored_credentials(app: &AppHandle) -> Option<Creds> {
     let (url, username) = configured(app)?;
-    let password = load_password(&username)?;
+    let password = load_password(&url, &username)?;
     Some(Creds { url, username, password })
 }
 
 pub fn is_connected(app: &AppHandle) -> bool {
-    configured(app).map(|(_, user)| load_password(&user).is_some()).unwrap_or(false)
+    configured(app)
+        .map(|(url, user)| load_password(&url, &user).is_some())
+        .unwrap_or(false)
 }
 
 pub fn error_chain(e: &dyn std::error::Error) -> String {
@@ -59,6 +103,19 @@ fn normalize_base(raw: &str) -> Result<Url, String> {
         s = format!("https://{}", s);
     }
     let mut url = Url::parse(&s).map_err(|_| "That server address isn't valid.".to_string())?;
+    if url.host_str().is_none() {
+        return Err("That server address isn't valid.".to_string());
+    }
+    match url.scheme() {
+        "https" => {}
+        "http" if is_loopback_host(&url) => {}
+        "http" => {
+            return Err("Server address must use HTTPS (plain HTTP is only allowed for localhost).".to_string());
+        }
+        _ => {
+            return Err("That server address isn't valid.".to_string());
+        }
+    }
     if url.path().is_empty() || url.path() == "/" {
         url.set_path("/remote.php/dav/");
     }
@@ -399,14 +456,25 @@ pub async fn caldav_connect(
     })
     .await?;
 
-    if let Some(previous) = crate::utils::get_setting_str(&app, "nectar-caldav-username") {
-        if previous != username {
-            if let Ok(old) = entry(&previous) {
-                let _ = old.delete_credential();
+    let next_account = keyring_account(&url, &username)?;
+    let prev_url = crate::utils::get_setting_str(&app, "nectar-caldav-url");
+    let prev_user = crate::utils::get_setting_str(&app, "nectar-caldav-username");
+    if let Some(previous_user) = prev_user {
+        if let Some(previous_url) = prev_url {
+            if keyring_account(&previous_url, &previous_user).ok().as_deref() != Some(next_account.as_str()) {
+                if let Ok(old) = entry(&previous_url, &previous_user) {
+                    let _ = old.delete_credential();
+                }
             }
         }
+        if let Ok(old_legacy) = legacy_entry(&previous_user) {
+            let _ = old_legacy.delete_credential();
+        }
     }
-    entry(&username)?
+    if let Ok(old_legacy) = legacy_entry(&username) {
+        let _ = old_legacy.delete_credential();
+    }
+    entry(&url, &username)?
         .set_password(&password)
         .map_err(|e| format!("Couldn't save the password to Windows Credential Manager: {}", e))?;
 
@@ -433,9 +501,15 @@ pub async fn caldav_connect(
 
 #[tauri::command]
 pub fn caldav_disconnect(app: AppHandle) -> Result<calendar_sync::CalendarState, String> {
+    let url = crate::utils::get_setting_str(&app, "nectar-caldav-url");
     if let Some(username) = crate::utils::get_setting_str(&app, "nectar-caldav-username") {
-        if let Ok(e) = entry(&username) {
-            let _ = e.delete_credential();
+        if let Some(url) = url {
+            if let Ok(e) = entry(&url, &username) {
+                let _ = e.delete_credential();
+            }
+        }
+        if let Ok(legacy) = legacy_entry(&username) {
+            let _ = legacy.delete_credential();
         }
     }
     calendar_sync::drop_source(&app, ACCOUNT_KEY);
@@ -477,6 +551,52 @@ mod tests {
             normalize_base(" https://cloud.example.com/remote.php/dav ").unwrap().as_str(),
             "https://cloud.example.com/remote.php/dav"
         );
+        assert_eq!(
+            normalize_base("http://localhost:5232/cal/").unwrap().as_str(),
+            "http://localhost:5232/cal/"
+        );
+        assert_eq!(
+            normalize_base("http://127.0.0.1:5232").unwrap().as_str(),
+            "http://127.0.0.1:5232/remote.php/dav/"
+        );
+        assert_eq!(
+            normalize_base("http://[::1]:5232").unwrap().as_str(),
+            "http://[::1]:5232/remote.php/dav/"
+        );
+    }
+
+    #[test]
+    fn rejects_non_loopback_http_and_non_http_schemes() {
+        assert!(normalize_base("http://cloud.example.com").is_err());
+        assert!(normalize_base("http://192.168.1.50/dav/").is_err());
+        assert!(normalize_base("http://localhost.evil.example/dav/").is_err());
+        assert!(normalize_base("ftp://cloud.example.com/dav/").is_err());
+    }
+
+    #[test]
+    fn binds_keyring_keys_to_normalized_origin_and_username() {
+        let a = keyring_account("https://a.example", "alice").unwrap();
+        let b = keyring_account("https://b.example", "alice").unwrap();
+        assert_ne!(a, b);
+        assert_eq!(a, "https://a.example:443|alice");
+        assert_eq!(b, "https://b.example:443|alice");
+
+        // Equivalent URLs normalize to the same origin key
+        assert_eq!(
+            keyring_account("a.example", "alice").unwrap(),
+            keyring_account("https://A.EXAMPLE:443/remote.php/dav/", "alice").unwrap()
+        );
+
+        // Different ports produce distinct keys
+        assert_ne!(
+            keyring_account("https://a.example:443", "alice").unwrap(),
+            keyring_account("https://a.example:8443", "alice").unwrap()
+        );
+
+        // entry() enforces origin validation and rejects non-loopback HTTP
+        assert!(entry("https://a.example", "alice").is_ok());
+        assert!(entry("https://b.example", "alice").is_ok());
+        assert!(entry("http://a.example", "alice").is_err());
     }
 
     const LIST_XML: &str = r##"<?xml version="1.0"?>
