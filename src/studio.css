@@ -33,19 +33,36 @@
   outline-offset: -2px;
 }
 
-/* NOTCH: a miniature instrument, not a web navigation menu. Two measured rows. */
+/* NOTCH: a miniature instrument, not a web navigation menu. One compact active row. */
 :root .nectar-tabbed .nectar-tab-bar {
-  grid-template-columns: repeat(6,minmax(0,1fr));
-  grid-template-rows: repeat(2,26px);
-  height: 64px; flex-basis: 64px;
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  height: 34px; flex-basis: 34px;
   gap: 4px;
-  padding: 4px 2px 6px;
+  padding: 4px 6px;
+  overflow: hidden;
   border-bottom: 1px solid var(--studio-line);
 }
+:root .nectar-tabbed .nectar-tab-list {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+:root .nectar-tabbed .nectar-tab-list::-webkit-scrollbar { display: none; }
 :root .nectar-tab-bar .nectar-tab {
+  flex: 0 0 auto;
+  min-width: 0;
+  height: 26px;
   gap: 5px;
   justify-content: center;
-  padding: 3px 5px;
+  padding: 3px 8px;
   border: 1px solid transparent;
   border-radius: 8px;
   color: var(--studio-muted);
@@ -54,6 +71,14 @@
   font-weight: 550;
   box-shadow: none;
   background: transparent;
+}
+:root .nectar-tab-bar .nectar-tab-settings {
+  flex: 0 0 26px;
+  min-width: 26px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  margin-inline-start: auto;
 }
 .nectar-tab .studio-tab-icon { flex: 0 0 12px; width: 12px; height: 12px; stroke-width: 1.85; }
 .nectar-tab .studio-tab-label { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -67,8 +92,6 @@
 }
 :root .nectar-tab.active .studio-tab-icon { color: var(--studio-accent); }
 :root.light-mode .nectar-tab.active .studio-tab-icon { color: var(--studio-ink); }
-:root .nectar-tab[data-available="false"] { color:var(--studio-muted); }
-:root .nectar-tab .nectar-tab-disabled-dot { flex:0 0 4px; margin-inline-start:0; opacity:.7; }
 :root .nectar .time { font-variant-numeric:tabular-nums; letter-spacing:-.025em; }
 :root .nectar-standard-header { border-bottom:1px solid var(--studio-line); }
 :root .nectar-panel-frame { padding-inline:2px; }

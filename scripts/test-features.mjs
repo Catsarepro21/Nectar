@@ -569,10 +569,9 @@ test("Gmail notification mapping keeps only distinct unread undismissed messages
 
 test("Gmail has one shared inbox poller and local notification dismissal", () => {
   const app = read("src/App.tsx");
-  const panel = read("src/components/NotchIntegrations.tsx");
+  const panel = read("src/components/NotificationCenter.tsx");
   const hook = read("src/hooks/useGmailInbox.ts");
   assert.ok(app.includes("intWinNotif || intBlueBubbles || intGmail"));
-  assert.ok(app.includes("intBlueBubbles || intSignalRgb || intWinNotif || intGmail"));
   assert.ok(app.includes("...gmailItems"));
   assert.ok(app.includes("gmail.dismiss("));
   assert.ok(!panel.includes('"gmail_recent_messages"'));
@@ -611,12 +610,39 @@ test("Studio UI is shared by all three surfaces and preserves measured notch geo
   for (const file of ["src/App.tsx", "src/Dock.tsx", "src/Settings.tsx"]) {
     assert.match(read(file), /import ["']\.\/studio\.css["']/);
   }
-  assert.match(read("src/App.tsx"), /const tabHeaderHeight = 64;/);
-  assert.match(studio, /height: 64px; flex-basis: 64px;/);
+  assert.match(read("src/App.tsx"), /const tabHeaderHeight = 34;/);
+  assert.match(studio, /height: 34px; flex-basis: 34px;/);
   assert.match(studio, /prefers-reduced-motion:reduce/);
   assert.match(studio, /:root\.light-mode/);
   assert.match(studio, /focus-visible/);
   assert.doesNotMatch(studio, /@import|url\(\s*["']?https?:/i);
+});
+
+test("Active Notch tabs render in one row with consolidated surfaces and preserved panelOrder", async () => {
+  const panelOrderMod = await import(pathToFileURL(path.join(ROOT, "src/panelOrder.ts")).href);
+  assert.ok(!panelOrderMod.DEFAULT_PANEL_ORDER.includes("integrations"), "integrations must be retired from DEFAULT_PANEL_ORDER");
+
+  const migrated = panelOrderMod.parsePanelOrder(JSON.stringify(["hardware", "integrations", "notifications", "status"]));
+  assert.ok(Array.isArray(migrated));
+  assert.ok(!migrated.includes("integrations"), "parsePanelOrder must silently drop saved integrations");
+  assert.deepEqual(migrated.slice(0, 3), ["hardware", "notifications", "status"], "parsePanelOrder must preserve custom order");
+
+  const app = read("src/App.tsx");
+  assert.ok(!app.includes("NotchIntegrations"), "App.tsx must not mount NotchIntegrations");
+  assert.ok(!app.includes("nectar-tab-disabled-dot"), "App.tsx must not render disabled tab dots");
+  assert.ok(!app.includes("Math.max(getDynamicWidth(), 570)"), "App.tsx must not force 570px minimum tab width");
+  assert.match(app, /availableTabs\.map\(mode =>/);
+  assert.match(app, /setNectarMode\('notifications'\)/);
+
+  const nc = read("src/components/NotificationCenter.tsx");
+  assert.match(nc, /bluebubbles_recent_chats/);
+  assert.match(nc, /nc-recent-chats/);
+
+  const qa = read("src/components/ControlCenterQuickActions.tsx");
+  assert.match(qa, /signalrgb_status/);
+  assert.match(qa, /signalrgb_set_enabled/);
+  assert.match(qa, /signalrgb_action/);
+  assert.match(qa, /parseSignalRgbFavorites/);
 });
 
 
