@@ -2968,7 +2968,7 @@ pub fn save_setting(app: AppHandle, key: String, value: serde_json::Value) -> Re
         std::thread::spawn(move || crate::agent_api::set_hooks(on));
     }
 
-    if key == "nectar-notch-hotkey" {
+    if key == "nectar-notch-hotkey" || key == "nectar-orbit-hotkey-enabled" {
         crate::hotkeys::reload();
     }
 
