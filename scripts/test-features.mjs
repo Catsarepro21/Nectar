@@ -605,3 +605,16 @@ test("Reliability invariants: Gmail non-blocking OAuth, mid-loop 401 retry, Blue
   assert.match(hw, /document\.hidden/);
   assert.match(hw, /inFlight/);
 });
+
+test("Studio UI is shared by all three surfaces and preserves measured notch geometry", () => {
+  const studio = read("src/studio.css");
+  for (const file of ["src/App.tsx", "src/Dock.tsx", "src/Settings.tsx"]) {
+    assert.match(read(file), /import ["']\.\/studio\.css["']/);
+  }
+  assert.match(read("src/App.tsx"), /const tabHeaderHeight = 64;/);
+  assert.match(studio, /height: 64px; flex-basis: 64px;/);
+  assert.match(studio, /prefers-reduced-motion:reduce/);
+  assert.match(studio, /:root\.light-mode/);
+  assert.match(studio, /focus-visible/);
+  assert.doesNotMatch(studio, /@import|url\(\s*["']?https?:/i);
+});
