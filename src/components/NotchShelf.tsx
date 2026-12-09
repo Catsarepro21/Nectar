@@ -44,12 +44,27 @@ export function useShelf(windowLabel: string, enabled: boolean, persist: boolean
   const cbRef = useRef(cb);
   cbRef.current = cb;
 
+  const lastSavedJsonRef = useRef<string | null>(
+    persist
+      ? (() => {
+          try {
+            return localStorage.getItem(STORAGE_KEY);
+          } catch {
+            return null;
+          }
+        })()
+      : null,
+  );
+
   useEffect(() => {
     if (!persist) {
+      lastSavedJsonRef.current = null;
       try { localStorage.removeItem(STORAGE_KEY); } catch { /* storage unavailable */ }
       return;
     }
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(items.map(({ thumb, preview, ...rest }) => rest))); } catch { /* storage unavailable */ }
+    const serialized = JSON.stringify(items.map(({ thumb, preview, ...rest }) => rest));
+    if (serialized === lastSavedJsonRef.current) return;
+    try { localStorage.setItem(STORAGE_KEY, serialized); lastSavedJsonRef.current = serialized; } catch { /* storage unavailable */ }
   }, [items, persist]);
 
   useEffect(() => {
