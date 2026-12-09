@@ -1,5 +1,4 @@
 import { invoke } from "@tauri-apps/api/core";
-import { emit } from "@tauri-apps/api/event";
 
 export interface DockFolder {
   id: string;
@@ -39,7 +38,6 @@ export function saveDockFolders(folders: DockFolder[]): void {
   const value = JSON.stringify(folders);
   localStorage.setItem(DOCK_FOLDERS_KEY, value);
   invoke("save_setting", { key: DOCK_FOLDERS_KEY, value }).catch(() => {});
-  emit("settings-changed", { key: DOCK_FOLDERS_KEY, value }).catch(() => {});
 }
 
 /**

@@ -223,17 +223,38 @@ async function resolveLocation(): Promise<ResolvedLocation | null> {
   return lastIpLocation();
 }
 
+let lastPersistedTemp: number | null = (() => {
+  try {
+    const cached = localStorage.getItem("nectar-weather-cached-temp");
+    if (cached === null || cached === "") return null;
+    const n = Number(cached);
+    return Number.isFinite(n) ? n : null;
+  } catch {
+    return null;
+  }
+})();
+
+let lastPersistedCondition: string = (() => {
+  try {
+    return localStorage.getItem("nectar-weather-cached-condition") || "";
+  } catch {
+    return "";
+  }
+})();
+
 async function persistWeather(
   temp: number | null,
   condition: string,
 ): Promise<void> {
-  if (temp !== null) {
+  if (temp !== null && temp !== lastPersistedTemp) {
+    lastPersistedTemp = temp;
     invoke("save_setting", {
       key: "nectar-weather-cached-temp",
       value: temp,
     }).catch(() => {});
   }
-  if (condition) {
+  if (condition && condition !== lastPersistedCondition) {
+    lastPersistedCondition = condition;
     invoke("save_setting", {
       key: "nectar-weather-cached-condition",
       value: condition,
@@ -310,14 +331,20 @@ export function useWeather(enabled: boolean) {
           settings["nectar-weather-cached-temp"] ??
           localStorage.getItem("nectar-weather-cached-temp");
         if (cachedTemp !== undefined && cachedTemp !== null) {
-          setTemperature(Number(cachedTemp));
+          const numTemp = Number(cachedTemp);
+          if (Number.isFinite(numTemp)) {
+            setTemperature(numTemp);
+            lastPersistedTemp = numTemp;
+          }
         }
         const cachedCond =
           settings["nectar-weather-cached-condition"] ??
           localStorage.getItem("nectar-weather-cached-condition");
         if (cachedCond) {
-          setWeatherCondition(String(cachedCond));
-          setWeatherIcon(() => getWeatherIcon(String(cachedCond)));
+          const condStr = String(cachedCond);
+          setWeatherCondition(condStr);
+          setWeatherIcon(() => getWeatherIcon(condStr));
+          lastPersistedCondition = condStr;
         }
         const savedUnit =
           settings["nectar-temp-unit"] ?? localStorage.getItem("nectar-temp-unit");
@@ -418,7 +445,10 @@ export function useWeather(enabled: boolean) {
   }, [enabled, doFetch]);
 
   // Re-fetch when temperature unit changes (without resetting interval)
+  const prevTempUnitRef = useRef(tempUnit);
   useEffect(() => {
+    if (prevTempUnitRef.current === tempUnit) return;
+    prevTempUnitRef.current = tempUnit;
     if (!enabled) return;
     doFetch(true);
   }, [tempUnit, enabled, doFetch]);

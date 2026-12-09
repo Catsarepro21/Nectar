@@ -485,8 +485,9 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
-    app.run(|_, event| {
+    app.run(|app_handle, event| {
         if let tauri::RunEvent::Exit = event {
+            crate::commands::flush_pending_brightness_save(app_handle);
             win_search::stop();
             set_taskbar_visibility(true, true);
             NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
