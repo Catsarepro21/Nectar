@@ -1,12 +1,12 @@
 import './platform';
-import { StrictMode, useState, useEffect } from "react";
+import { Fragment, StrictMode, useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { MotionConfig } from "framer-motion";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Effect, EffectState } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Settings, Palette, PanelTop, Monitor, Layers, Plug, Info, Bug, Gauge, Sparkles } from "lucide-react";
+import { Settings, Palette, PanelTop, Monitor, Plug, Gauge, Sparkles } from "lucide-react";
 import { WindowControls } from "./components/WindowControls";
 import {
   useSettings,
@@ -15,62 +15,64 @@ import {
   NotchTab,
   CalendarSyncPage,
   DockTab,
-  OverlaysTab,
   IntegrationsTab,
-  AboutTab,
   AdaptiveTab,
-  PerformanceTab,
-  DiagnosticsTab,
+  SystemTab,
 } from "./settings/index";
-import type { SettingsTab } from "./settings/index";
+import type { PrimarySettingsTab, SettingsTab } from "./settings/index";
 import { initTheme } from "./theme";
 import { useT } from "./i18n";
 import { SettingsSearchBox, SearchResults, useSearchHits } from "./settings/SettingsSearch";
-import type { SearchEntry } from "./settings/searchIndex";
+import { SETTINGS_REGISTRY, type SearchEntry } from "./settings/searchIndex";
 import "./Settings.css";
 import "./studio.css";
 
 const appWindow = getCurrentWebviewWindow();
 
-const TABS: { id: SettingsTab; labelKey: string; icon: typeof Settings }[] = [
-  { id: "general", labelKey: "tabs.general", icon: Settings },
-  { id: "appearance", labelKey: "tabs.appearance", icon: Palette },
-  { id: "notch", labelKey: "tabs.notch", icon: PanelTop },
-  { id: "dock", labelKey: "tabs.dock", icon: Monitor },
-  { id: "overlays", labelKey: "tabs.overlays", icon: Layers },
-  { id: "integrations", labelKey: "tabs.integrations", icon: Plug },
-  { id: "about", labelKey: "tabs.about", icon: Info },
-  { id: "adaptive", labelKey: "tabs.adaptive", icon: Sparkles },
-  { id: "performance", labelKey: "tabs.performance", icon: Gauge },
-  { id: "diagnostics", labelKey: "tabs.diagnostics", icon: Bug },
-];
+const TAB_ICONS: Record<PrimarySettingsTab, typeof Settings> = {
+  general: Settings,
+  appearance: Palette,
+  notch: PanelTop,
+  dock: Monitor,
+  integrations: Plug,
+  adaptive: Sparkles,
+  system: Gauge,
+};
+
+function escapeAttr(value: string): string {
+  if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
+    return CSS.escape(value);
+  }
+  return value.replace(/["\\]/g, "\\$&");
+}
 
 function SettingsApp() {
   const t = useT();
   const [activeTab, setActiveTab] = useState<SettingsTab>("general");
   const [query, setQuery] = useState("");
-  const [pending, setPending] = useState<string | null>(null);
+  const [pending, setPending] = useState<{ id: string; sectionId?: string } | null>(null);
   const settings = useSettings();
   const hits = useSearchHits(query);
-  const section = TABS.find(({ id }) => id === (activeTab === "calendar-sync" ? "notch" : activeTab));
-  const SectionIcon = section?.icon ?? Settings;
+  const activePrimary: PrimarySettingsTab = activeTab === "calendar-sync" ? "notch" : activeTab;
+  const section = SETTINGS_REGISTRY.find(({ id }) => id === activePrimary);
+  const SectionIcon = TAB_ICONS[activePrimary] ?? Settings;
 
   const pick = (entry: SearchEntry) => {
     setQuery("");
     setActiveTab(entry.tab);
-    setPending(entry.key.startsWith("tabs.") ? null : entry.key);
+    setPending(entry.isTab ? null : { id: entry.id, sectionId: entry.sectionId });
   };
 
   useEffect(() => {
     if (!pending) return;
-    const label = t(pending);
     let tries = 0;
+    const selector = `[data-setting-id="${escapeAttr(pending.id)}"]`;
     const timer = setInterval(() => {
       tries++;
-      window.dispatchEvent(new Event("nectar-settings-reveal"));
-      const row = Array.from(document.querySelectorAll<HTMLElement>(".setting-item, .setting-section-header")).find(
-        (el) => (el.querySelector(".setting-label") ?? el.querySelector("span"))?.textContent?.trim() === label
+      window.dispatchEvent(
+        new CustomEvent("nectar-settings-reveal", { detail: { sectionId: pending.sectionId } })
       );
+      const row = document.querySelector<HTMLElement>(selector);
       if (row) {
         clearInterval(timer);
         row.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -104,8 +106,8 @@ function SettingsApp() {
 
     appWindow.setEffects({ effects: [Effect.Acrylic], state: EffectState.Active, color: [10, 10, 15, 20] }).catch(() => {})
       .finally(() => {
-      requestAnimationFrame(() => requestAnimationFrame(() => invoke("on_demand_window_ready").catch(() => {})));
-    });
+        requestAnimationFrame(() => requestAnimationFrame(() => invoke("on_demand_window_ready").catch(() => {})));
+      });
 
     return () => {
       document.removeEventListener("contextmenu", preventContext as any);
@@ -129,28 +131,37 @@ function SettingsApp() {
       </div>
 
       <div className="settings-body">
-        <div className="settings-sidebar">
+        <div className="settings-sidebar" role="navigation" aria-label={t("settings.title")}>
           <SettingsSearchBox query={query} setQuery={setQuery} onEnter={() => hits[0] && pick(hits[0])} />
-          {TABS.map(({ id, labelKey, icon: Icon }) => (
-            <button
-              key={id}
-              className={`sidebar-tab ${activeTab === id || (id === "notch" && activeTab === "calendar-sync") ? "active" : ""}`}
-              aria-current={activeTab === id || (id === "notch" && activeTab === "calendar-sync") ? "page" : undefined}
-              onClick={() => { setQuery(""); setActiveTab(id); }}
-            >
-              <div className="sidebar-tab-icon">
-                <Icon size={14} strokeWidth={1.5} />
-              </div>
-              <span>{t(labelKey)}</span>
-            </button>
-          ))}
+          {SETTINGS_REGISTRY.map((tab, idx) => {
+            const Icon = TAB_ICONS[tab.id];
+            const prevGroup = idx > 0 ? SETTINGS_REGISTRY[idx - 1].group : tab.group;
+            const isActive = activeTab === tab.id || (tab.id === "notch" && activeTab === "calendar-sync");
+            const label = t(tab.labelKey);
+            return (
+              <Fragment key={tab.id}>
+                {idx > 0 && prevGroup !== tab.group && <div className="sidebar-divider" role="separator" />}
+                <button
+                  className={`sidebar-tab ${isActive ? "active" : ""}`}
+                  aria-current={isActive ? "page" : undefined}
+                  title={label}
+                  onClick={() => { setQuery(""); setActiveTab(tab.id); }}
+                >
+                  <div className="sidebar-tab-icon">
+                    <Icon size={14} strokeWidth={1.5} />
+                  </div>
+                  <span>{label}</span>
+                </button>
+              </Fragment>
+            );
+          })}
         </div>
 
         <div className="settings-content">
           {!query.trim() && section && activeTab !== "calendar-sync" && (
             <header className="studio-settings-header">
               <span className="studio-settings-emblem"><SectionIcon size={19} strokeWidth={1.7} aria-hidden="true" /></span>
-              <h1>{t(section.labelKey)}</h1>
+              <h1>{t(section.headingKey ?? section.labelKey)}</h1>
             </header>
           )}
           {query.trim() && <SearchResults hits={hits} query={query} onPick={pick} />}
@@ -166,10 +177,6 @@ function SettingsApp() {
               toggleLegacyMode={settings.toggleLegacyMode}
               showUpdateIndicator={settings.showUpdateIndicator}
               toggleUpdateIndicator={settings.toggleUpdateIndicator}
-              ramSaver={settings.ramSaver}
-              toggleRamSaver={settings.toggleRamSaver}
-              ramUltra={settings.ramUltra}
-              toggleRamUltra={settings.toggleRamUltra}
               lowBatteryThreshold={settings.lowBatteryThreshold}
               hasBattery={settings.hasBattery}
               handleThresholdChange={settings.handleThresholdChange}
@@ -201,6 +208,14 @@ function SettingsApp() {
               toggleCorners={settings.toggleCorners}
               scale={settings.scale}
               handleScaleChange={settings.handleScaleChange}
+              volumeOverlayEnabled={settings.volumeOverlayEnabled}
+              toggleVolumeOverlay={settings.toggleVolumeOverlay}
+              volumeEdgeEnabled={settings.volumeEdgeEnabled}
+              toggleVolumeEdge={settings.toggleVolumeEdge}
+              brightnessOverlayEnabled={settings.brightnessOverlayEnabled}
+              toggleBrightnessOverlay={settings.toggleBrightnessOverlay}
+              brightnessEdgeEnabled={settings.brightnessEdgeEnabled}
+              toggleBrightnessEdge={settings.toggleBrightnessEdge}
             />
           )}
           {!query.trim() && activeTab === "calendar-sync" && <CalendarSyncPage onBack={() => setActiveTab("notch")} />}
@@ -357,44 +372,23 @@ function SettingsApp() {
               replaceDockModes={settings.replaceDockModesByMonitor}
             />
           )}
-          {!query.trim() && activeTab === "overlays" && (
-            <OverlaysTab
-              volumeOverlayEnabled={settings.volumeOverlayEnabled}
-              toggleVolumeOverlay={settings.toggleVolumeOverlay}
-              volumeEdgeEnabled={settings.volumeEdgeEnabled}
-              toggleVolumeEdge={settings.toggleVolumeEdge}
-              brightnessOverlayEnabled={settings.brightnessOverlayEnabled}
-              toggleBrightnessOverlay={settings.toggleBrightnessOverlay}
-              brightnessEdgeEnabled={settings.brightnessEdgeEnabled}
-              toggleBrightnessEdge={settings.toggleBrightnessEdge}
-            />
-          )}
           {!query.trim() && activeTab === "integrations" && <IntegrationsTab />}
-          {!query.trim() && activeTab === "about" && (
-            <AboutTab
+          {!query.trim() && activeTab === "adaptive" && <AdaptiveTab />}
+          {!query.trim() && activeTab === "system" && (
+            <SystemTab
+              ramSaver={settings.ramSaver}
+              toggleRamSaver={settings.toggleRamSaver}
+              ramUltra={settings.ramUltra}
+              toggleRamUltra={settings.toggleRamUltra}
               appVersion={settings.appVersion}
-              autoUpdate={settings.autoUpdate}
-              toggleAutoUpdate={settings.toggleAutoUpdate}
-              prereleaseChannel={settings.prereleaseChannel}
-              togglePrereleaseChannel={settings.togglePrereleaseChannel}
-              updateStatus={settings.updateStatus}
-              updateVersion={settings.updateVersion}
-              checkForUpdates={settings.checkForUpdates}
-              installUpdate={settings.installUpdate}
               exportStatus={settings.exportStatus}
               importStatus={settings.importStatus}
               handleExportSettings={settings.handleExportSettings}
               handleImportSettings={settings.handleImportSettings}
               resetStatus={settings.resetStatus}
               handleResetSettings={settings.handleResetSettings}
-              uninstallStatus={settings.uninstallStatus}
-              uninstallError={settings.uninstallError}
-              handleUninstallNectar={settings.handleUninstallNectar}
             />
           )}
-          {!query.trim() && activeTab === "adaptive" && <AdaptiveTab />}
-          {!query.trim() && activeTab === "performance" && <PerformanceTab />}
-          {!query.trim() && activeTab === "diagnostics" && <DiagnosticsTab />}
         </div>
       </div>
     </div>

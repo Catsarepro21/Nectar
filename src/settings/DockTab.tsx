@@ -258,7 +258,7 @@ export function DockTab({
   return (
     <>
       <SettingSection id="dock-main" title={t("dock.group")} defaultOpen>
-        <SettingRow icon={Monitor} label={t("dock.enable")} desc={t("dock.enable.desc")}>
+        <SettingRow settingId="dock.enable" icon={Monitor} label={t("dock.enable")} desc={t("dock.enable.desc")}>
           <label className="toggle-switch">
             <input type="checkbox" checked={dockEnabled} onChange={toggleDock} />
             <span className="slider"></span>
@@ -269,6 +269,7 @@ export function DockTab({
           <>
             {!showPerMonitor && (
               <SettingRow
+                settingId="dock.behavior"
                 icon={dockMode === "fixed" ? EyeOff : Eye}
                 label={t("dock.behavior")}
                 desc={t(`dock.behavior.${dockMode}.desc`)}
@@ -289,7 +290,7 @@ export function DockTab({
             {dockMode !== "fixed" && <HideDelay />}
             {dockMode !== "fixed" && <EdgeArea settingKey="nectar-dock-edge-area" />}
 
-            <SettingRow icon={MonitorCheck} label={t("common.showOn")} desc={t("dock.showOn.desc")}>
+            <SettingRow settingId="dock.showOn" icon={MonitorCheck} label={t("common.showOn")} desc={t("dock.showOn.desc")}>
               <Dropdown
                 value={dockMonitorMode}
                 onChange={(v) => setDockMonitorModeValue(v as MonitorMode)}
@@ -302,7 +303,7 @@ export function DockTab({
             </SettingRow>
 
             {dockMonitorMode === "specific" && (
-              <SettingRow icon={Monitor} label={t("common.monitor")} desc={t("dock.monitor.desc")}>
+              <SettingRow settingId="dock.monitor" icon={Monitor} label={t("common.monitor")} desc={t("dock.monitor.desc")}>
                 <Dropdown
                   value={dockMonitorId}
                   onChange={setDockMonitorIdValue}
@@ -316,7 +317,7 @@ export function DockTab({
             )}
 
             {multiMonitor && (
-              <SettingRow icon={Monitor} label={t("common.perMonitor")} desc={t("common.perMonitor.desc")}>
+              <SettingRow settingId="dock.perMonitor" icon={Monitor} label={t("common.perMonitor")} desc={t("common.perMonitor.desc")}>
                 <label className="toggle-switch">
                   <input type="checkbox" checked={perMonitor.enabled} onChange={perMonitor.toggle} />
                   <span className="slider"></span>
@@ -325,7 +326,7 @@ export function DockTab({
             )}
 
             {showPerMonitor && monitors.map((m) => (
-              <SettingRow key={m.id} icon={Monitor} label={t("common.monitorBehavior", { name: m.label })} desc={m.is_primary ? t("common.primaryMonitor") : undefined}>
+              <SettingRow key={m.id} settingId="dock.monitorBehavior" icon={Monitor} label={t("common.monitorBehavior", { name: m.label })} desc={m.is_primary ? t("common.primaryMonitor") : undefined}>
                 <Dropdown
                   value={dockModeByMonitor[m.id] || dockMode}
                   onChange={(v) => setDockModeForMonitor(m.id, v)}
@@ -345,7 +346,7 @@ export function DockTab({
       {dockEnabled && (
         <>
           <SettingSection id="dock-shortcuts" title={t("dock.section.shortcuts")}>
-            <SettingRow icon={Eye} label={t("dock.previews")} desc={t("dock.previews.desc")}>
+            <SettingRow settingId="dock.previews" icon={Eye} label={t("dock.previews")} desc={t("dock.previews.desc")}>
               <label className="toggle-switch">
                 <input type="checkbox" checked={dockPreviewEnabled} onChange={toggleDockPreview} />
                 <span className="slider"></span>
@@ -355,7 +356,7 @@ export function DockTab({
             {dockPreviewEnabled && <PreviewDelay />}
 
             {!legacyMode && (
-              <SettingRow icon={BellDot} label={t("dock.attention")} desc={t("dock.attention.desc")}>
+              <SettingRow settingId="dock.attention" icon={BellDot} label={t("dock.attention")} desc={t("dock.attention.desc")}>
                 <label className="toggle-switch">
                   <input type="checkbox" checked={dockAttentionEnabled} onChange={toggleDockAttention} />
                   <span className="slider"></span>
@@ -363,14 +364,14 @@ export function DockTab({
               </SettingRow>
             )}
 
-            <SettingRow icon={SquareTerminal} label={t("dock.console")} desc={t("dock.console.desc")}>
+            <SettingRow settingId="dock.console" icon={SquareTerminal} label={t("dock.console")} desc={t("dock.console.desc")}>
               <label className="toggle-switch">
                 <input type="checkbox" checked={dockConsoleWindows} onChange={toggleDockConsoleWindows} />
                 <span className="slider"></span>
               </label>
             </SettingRow>
 
-            <SettingRow icon={Search} label={t("dock.search")} desc={t("dock.search.desc")}>
+            <SettingRow settingId="dock.search" icon={Search} label={t("dock.search")} desc={t("dock.search.desc")}>
               <label className="toggle-switch">
                 <input type="checkbox" checked={dockSearchEnabled} onChange={toggleDockSearch} />
                 <span className="slider"></span>
@@ -379,6 +380,7 @@ export function DockTab({
 
             {!legacyMode && dockSearchEnabled && (
               <SettingRow
+                settingId="dock.searchWith"
                 icon={TextSearch}
                 label={t("dock.searchWith")}
                 desc={t(`dock.searchWith.${SEARCH_PROVIDERS.includes(dockSearchProvider) ? dockSearchProvider : "windows"}.desc`)}
@@ -393,6 +395,7 @@ export function DockTab({
 
             {!legacyMode && dockSearchEnabled && (dockSearchProvider === "raycast" || dockSearchProvider === "shortcut") && (
               <SettingRow
+                settingId="dock.searchShortcut"
                 icon={Keyboard}
                 label={t("dock.searchShortcut")}
                 desc={t(dockSearchProvider === "raycast" ? "dock.searchShortcut.descRaycast" : "dock.searchShortcut.desc")}
@@ -405,7 +408,7 @@ export function DockTab({
               </SettingRow>
             )}
 
-            <SettingRow icon={CalendarDays} label={t("dock.calendar")} desc={t("dock.calendar.desc")}>
+            <SettingRow settingId="dock.calendar" icon={CalendarDays} label={t("dock.calendar")} desc={t("dock.calendar.desc")}>
               <label className="toggle-switch">
                 <input type="checkbox" checked={dockCalendarEnabled} onChange={toggleDockCalendar} />
                 <span className="slider"></span>
@@ -413,6 +416,7 @@ export function DockTab({
             </SettingRow>
             {!legacyMode && (
               <SettingRow
+                settingId="dock.clockAgenda"
                 icon={Clock}
                 label={t("dock.clockAgenda")}
                 desc={t("dock.clockAgendaDesc")}
@@ -425,6 +429,7 @@ export function DockTab({
             )}
             {!legacyMode && (
               <SettingRow
+                settingId="dock.winKeySearch"
                 icon={Keyboard}
                 label={t("dock.winKeySearch")}
                 desc={t("dock.winKeySearchDesc")}
@@ -438,28 +443,28 @@ export function DockTab({
 
             {!legacyMode && (
               <>
-                <SettingRow icon={ChevronUp} label={t("dock.tray")} desc={t("dock.tray.desc")}>
+                <SettingRow settingId="dock.tray" icon={ChevronUp} label={t("dock.tray")} desc={t("dock.tray.desc")}>
                   <label className="toggle-switch">
                     <input type="checkbox" checked={dockTray} onChange={toggleDockTray} />
                     <span className="slider"></span>
                   </label>
                 </SettingRow>
 
-                <SettingRow icon={LayoutGrid} label={t("dock.taskView")} desc={t("dock.taskView.desc")}>
+                <SettingRow settingId="dock.taskView" icon={LayoutGrid} label={t("dock.taskView")} desc={t("dock.taskView.desc")}>
                   <label className="toggle-switch">
                     <input type="checkbox" checked={dockTaskView} onChange={toggleDockTaskView} />
                     <span className="slider"></span>
                   </label>
                 </SettingRow>
 
-                <SettingRow icon={Monitor} label={t("dock.showDesktop")} desc={t("dock.showDesktop.desc")}>
+                <SettingRow settingId="dock.showDesktop" icon={Monitor} label={t("dock.showDesktop")} desc={t("dock.showDesktop.desc")}>
                   <label className="toggle-switch">
                     <input type="checkbox" checked={dockShowDesktop} onChange={toggleDockShowDesktop} />
                     <span className="slider"></span>
                   </label>
                 </SettingRow>
 
-                <SettingRow icon={Trash2} label={t("dock.recycleBin")} desc={t("dock.recycleBin.desc")}>
+                <SettingRow settingId="dock.recycleBin" icon={Trash2} label={t("dock.recycleBin")} desc={t("dock.recycleBin.desc")}>
                   <label className="toggle-switch">
                     <input type="checkbox" checked={dockRecycle} onChange={toggleDockRecycle} />
                     <span className="slider"></span>
@@ -469,6 +474,7 @@ export function DockTab({
                 {drives.map((d) => (
                   <SettingRow
                     key={d.letter}
+                    settingId="dock.drive"
                     icon={HardDrive}
                     label={t("dock.drive", { letter: d.letter })}
                     desc={d.label ? `${d.label}${d.removable ? ` (${t("dock.drive.removableSuffix")})` : ""}` : d.removable ? t("dock.drive.removable") : t("dock.drive.local")}
@@ -487,7 +493,7 @@ export function DockTab({
           {hiddenDockApps.length > 0 && (
             <SettingSection id="dock-hidden" title={t("dock.hidden.title")}>
               {hiddenDockApps.map((h) => (
-                <SettingRow key={h.id} icon={EyeOff} label={h.name} desc={t("dock.hidden.desc")}>
+                <SettingRow key={h.id} settingId="dock.hidden.title" icon={EyeOff} label={h.name} desc={t("dock.hidden.desc")}>
                   <button className="agent-sound-btn" onClick={() => restoreHiddenDockApp(h.id)}>{t("dock.hidden.restore")}</button>
                 </SettingRow>
               ))}
@@ -495,7 +501,7 @@ export function DockTab({
           )}
 
           <SettingSection id="dock-folders" title={t("dock.folders.title")}>
-            <SettingRow icon={FolderPlus} label={t("dock.folders.create")} desc={t("dock.folders.desc")}>
+            <SettingRow settingId="dock.folders.create" icon={FolderPlus} label={t("dock.folders.create")} desc={t("dock.folders.desc")}>
               <div className="dock-folder-create">
                 <input
                   type="text"
@@ -559,7 +565,7 @@ export function DockTab({
               ["clearicons", Eraser, "dockmenu.clearIconCache"],
               ["quit", Power, "general.quit"],
             ] as const).map(([id, Icon, labelKey]) => (
-              <SettingRow key={id} icon={Icon} label={t(labelKey)}>
+              <SettingRow key={id} settingId={`dock.menu.${id}`} icon={Icon} label={t(labelKey)}>
                 <label className="toggle-switch">
                   <input type="checkbox" checked={dockMenuItems.includes(id)} onChange={() => toggleDockMenuItem(id)} />
                   <span className="slider"></span>
@@ -570,9 +576,10 @@ export function DockTab({
 
           <SettingSection id="dock-style" title={t("dock.section.style")}>
             <SettingRow
+              settingId="dock.iconSize"
               icon={LayoutGrid}
-              label="Icon Size"
-              desc={`Base dock icon size (${dockIconSize}px)`}
+              label={t("dock.iconSize")}
+              desc={t("dock.iconSize.desc", { size: dockIconSize })}
             >
               <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                 <input
@@ -583,7 +590,7 @@ export function DockTab({
                   value={dockIconSize}
                   onChange={(e) => changeDockIconSize(Number(e.target.value))}
                   className="settings-slider"
-                  aria-label="Dock Icon Size"
+                  aria-label={t("dock.iconSize")}
                 />
                 <span style={{ fontSize: "12px", fontWeight: 600, fontVariantNumeric: "tabular-nums", minWidth: "36px", textAlign: "right" }}>
                   {dockIconSize}px
@@ -592,9 +599,10 @@ export function DockTab({
             </SettingRow>
 
             <SettingRow
+              settingId="dock.magnification"
               icon={Sparkles}
-              label="Hover Magnification"
-              desc="Smoothly enlarge hovered and neighboring dock icons"
+              label={t("dock.magnification")}
+              desc={t("dock.magnification.desc")}
             >
               <label className="toggle-switch">
                 <input type="checkbox" checked={dockMagnification} onChange={toggleDockMagnification} />
@@ -604,9 +612,10 @@ export function DockTab({
 
             {dockMagnification && (
               <SettingRow
+                settingId="dock.magnificationScale"
                 icon={Maximize2}
-                label="Magnification Scale"
-                desc={`Peak hover scale (${Math.round(dockMagnificationScale * 100)}%)`}
+                label={t("dock.magnificationScale")}
+                desc={t("dock.magnificationScale.desc", { percent: Math.round(dockMagnificationScale * 100) })}
               >
                 <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                   <input
@@ -617,7 +626,7 @@ export function DockTab({
                     value={dockMagnificationScale}
                     onChange={(e) => changeDockMagnificationScale(Number(e.target.value))}
                     className="settings-slider"
-                    aria-label="Dock Magnification Scale"
+                    aria-label={t("dock.magnificationScale")}
                   />
                   <span style={{ fontSize: "12px", fontWeight: 600, fontVariantNumeric: "tabular-nums", minWidth: "38px", textAlign: "right" }}>
                     {Math.round(dockMagnificationScale * 100)}%
@@ -626,14 +635,14 @@ export function DockTab({
               </SettingRow>
             )}
 
-            <SettingRow icon={Square} label={t("dock.iconOnly")} desc={t("dock.iconOnly.desc")}>
+            <SettingRow settingId="dock.iconOnly" icon={Square} label={t("dock.iconOnly")} desc={t("dock.iconOnly.desc")}>
               <label className="toggle-switch">
                 <input type="checkbox" checked={dockIconOnly} onChange={toggleDockIconOnly} />
                 <span className="slider"></span>
               </label>
             </SettingRow>
 
-            <SettingRow icon={PanelBottom} label={t("dock.indicator")} desc={t("dock.indicator.desc")}>
+            <SettingRow settingId="dock.indicator" icon={PanelBottom} label={t("dock.indicator")} desc={t("dock.indicator.desc")}>
               <Dropdown
                 value={dockIndicator}
                 options={[
@@ -645,7 +654,7 @@ export function DockTab({
               />
             </SettingRow>
 
-            <SettingRow icon={PanelBottom} label={t("dock.float")} desc={t("dock.float.desc")}>
+            <SettingRow settingId="dock.float" icon={PanelBottom} label={t("dock.float")} desc={t("dock.float.desc")}>
               <Dropdown
                 value={dockFloatGap}
                 options={[
@@ -658,7 +667,7 @@ export function DockTab({
               />
             </SettingRow>
 
-            <SettingRow icon={Keyboard} label={t("dock.winNumber")} desc={t("dock.winNumber.desc")}>
+            <SettingRow settingId="dock.winNumber" icon={Keyboard} label={t("dock.winNumber")} desc={t("dock.winNumber.desc")}>
               <label className="toggle-switch">
                 <input type="checkbox" checked={dockWinNumberEnabled} onChange={toggleDockWinNumber} />
                 <span className="slider"></span>
@@ -666,7 +675,7 @@ export function DockTab({
             </SettingRow>
 
             {dockMode === "fixed" && (
-              <SettingRow icon={Maximize2} label={t("dock.adaptive")} desc={t("dock.adaptive.desc")}>
+              <SettingRow settingId="dock.adaptive" icon={Maximize2} label={t("dock.adaptive")} desc={t("dock.adaptive.desc")}>
                 <label className="toggle-switch">
                   <input type="checkbox" checked={dockAdaptive} onChange={toggleDockAdaptive} />
                   <span className="slider"></span>
@@ -675,6 +684,7 @@ export function DockTab({
             )}
 
             <SettingRow
+              settingId="dock.mixed"
               icon={Shuffle}
               label={t("dock.mixed")}
               desc={dockMixedReorder ? t("dock.mixed.on") : t("dock.mixed.off")}
@@ -685,7 +695,7 @@ export function DockTab({
               </label>
             </SettingRow>
 
-            <div className="setting-item" style={{ flexDirection: "column", alignItems: "flex-start", gap: "10px" }}>
+            <div className="setting-item" data-setting-id="dock.startIcon" style={{ flexDirection: "column", alignItems: "flex-start", gap: "10px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "10px", width: "100%" }}>
                 <div className="setting-icon-bg">
                   <Sparkles size={14} strokeWidth={1.5} />

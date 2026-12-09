@@ -25,7 +25,7 @@ function applyDirection(lang: string) {
   root.dir = mirrored ? "rtl" : "ltr";
 }
 
-const LAZY_LOCALES: Record<string, () => Promise<{ default: Messages }>> = {
+export const LAZY_LOCALES: Record<string, () => Promise<{ default: Messages }>> = {
   tr: () => import("./locales/tr.json"),
   de: () => import("./locales/de.json"),
   ar: () => import("./locales/ar.json"),

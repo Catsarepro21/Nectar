@@ -663,3 +663,165 @@ test("Orbit is bundled and uses opt-in alternate hotkey with bounded on-demand l
   assert.match(hotkeys, /MOD_CONTROL \| MOD_ALT \| MOD_NOREPEAT, VK_SPACE/);
   assert.match(read("src/orbit-main.tsx"), /PAGE_SIZE = 8/);
 });
+
+test("Unified settings registry consolidates 7 primary tabs with zero orphaned tab exports", async () => {
+  const reg = await import(pathToFileURL(path.join(ROOT, "src/settings/searchIndex.ts")).href);
+
+  // Exactly 7 primary tabs in core (4) + advanced (3) groups
+  const tabIds = reg.SETTINGS_REGISTRY.map((t) => t.id);
+  assert.deepEqual(tabIds, ["general", "appearance", "notch", "dock", "integrations", "adaptive", "system"]);
+  assert.deepEqual(
+    reg.SETTINGS_REGISTRY.filter((t) => t.group === "core").map((t) => t.id),
+    ["general", "appearance", "notch", "dock"],
+  );
+  assert.deepEqual(
+    reg.SETTINGS_REGISTRY.filter((t) => t.group === "advanced").map((t) => t.id),
+    ["integrations", "adaptive", "system"],
+  );
+
+  // Unique entry IDs and valid tabs
+  const seen = new Set();
+  for (const entry of reg.SEARCH_ENTRIES) {
+    assert.ok(!seen.has(entry.id), `Duplicate registry entry id: ${entry.id}`);
+    seen.add(entry.id);
+    assert.ok(tabIds.includes(entry.tab), `Entry ${entry.id} references unknown tab ${entry.tab}`);
+  }
+
+  // ProcessesTab and superseded tabs are removed; index.ts has zero orphaned exports
+  for (const removed of ["ProcessesTab.tsx", "OverlaysTab.tsx", "AboutTab.tsx", "PerformanceTab.tsx", "DiagnosticsTab.tsx"]) {
+    assert.equal(fs.existsSync(path.join(ROOT, "src/settings", removed)), false, `${removed} should be deleted`);
+  }
+  const indexSrc = read("src/settings/index.ts");
+  for (const orphan of ["ProcessesTab", "OverlaysTab", "AboutTab", "PerformanceTab", "DiagnosticsTab"]) {
+    assert.ok(!indexSrc.includes(orphan), `Orphaned export ${orphan} found in src/settings/index.ts`);
+  }
+
+  // Moved controls live in their consolidated tabs
+  const generalSrc = read("src/settings/GeneralTab.tsx");
+  const systemSrc = read("src/settings/SystemTab.tsx");
+  const integrationsSrc = read("src/settings/IntegrationsTab.tsx");
+  const adaptiveSrc = read("src/settings/AdaptiveTab.tsx");
+  assert.ok(!generalSrc.includes("ramSaver"), "ramSaver should be moved out of GeneralTab");
+  assert.ok(!generalSrc.includes("ramUltra"), "ramUltra should be moved out of GeneralTab");
+  assert.ok(systemSrc.includes("ramSaver") && systemSrc.includes("ramUltra"), "ramSaver & ramUltra should live in SystemTab");
+  assert.ok(systemSrc.includes("fork.memory.measure"), "Memory snapshot tool should live in SystemTab");
+  assert.ok(!integrationsSrc.includes("nectar-adaptive-gaming-enabled"), "int-gaming should be moved out of IntegrationsTab");
+  assert.ok(adaptiveSrc.includes("nectar-adaptive-gaming-enabled"), "int-gaming should live in AdaptiveTab");
+
+  // Every SettingRow and data-setting-id across active settings tabs maps to SETTINGS_REGISTRY
+  const settingsDir = path.join(ROOT, "src/settings");
+  const tsxFiles = fs
+    .readdirSync(settingsDir)
+    .filter((f) => f.endsWith(".tsx") && f !== "CalendarSyncPage.tsx" && f !== "SettingRow.tsx" && f !== "SettingsSearch.tsx");
+
+  const renderedIds = new Set();
+  for (const file of tsxFiles) {
+    const src = read(`src/settings/${file}`);
+    // Verify every <SettingRow ...> tag includes settingId=
+    const rowTags = src.match(/<SettingRow\b[\s\S]*?>/g) ?? [];
+    for (const tag of rowTags) {
+      assert.match(tag, /\bsettingId=/, `<SettingRow> missing settingId in src/settings/${file}: ${tag.slice(0, 80)}`);
+    }
+    for (const m of src.matchAll(/\b(?:settingId|data-setting-id)="([^"]+)"/g)) {
+      renderedIds.add(m[1]);
+      assert.ok(Object.hasOwn(reg.REGISTRY_BY_ID, m[1]), `Rendered settingId "${m[1]}" in src/settings/${file} is missing from SETTINGS_REGISTRY`);
+    }
+  }
+  // Sanity check that we verified a substantial set of rendered controls across all 7 tabs
+  assert.ok(renderedIds.size >= 45, `Expected at least 45 rendered settingIds, found ${renderedIds.size}`);
+});
+
+test("Settings search engine shares LAZY_LOCALES and ranks all 8 locales including Polish and CJK", async () => {
+  const i18nSrc = read("src/i18n.ts");
+  const engineSrc = read("src/settings/searchEngine.ts");
+  assert.match(i18nSrc, /export const LAZY_LOCALES\b/);
+  assert.match(engineSrc, /import\s*\{\s*LAZY_LOCALES\s*\}\s*from\s*["']\.\.\/i18n["']/);
+
+  const reg = await import(pathToFileURL(path.join(ROOT, "src/settings/searchIndex.ts")).href);
+  const locales = ["en", "tr", "de", "ar", "es", "fr", "pl", "zh"];
+  const cats = Object.fromEntries(locales.map((loc) => [loc, JSON.parse(read(`src/locales/${loc}.json`))]));
+
+  // Compile pure searchEngine helpers with injected registry & catalogs
+  const start = engineSrc.indexOf("const CJK_RE");
+  const snippet = engineSrc
+    .slice(start)
+    .replace(/export function loadCatalogs[\s\S]*?\n\}\n/, "")
+    .replace(/\bexport\s+/g, "");
+  const js = stripTypeScriptTypes(snippet);
+  const { normalize, tokenScore, runSearch } = new Function(
+    "SEARCH_ENTRIES",
+    "TAB_ENTRIES",
+    "TAB_KEYS",
+    `${js}; return { normalize, tokenScore, runSearch };`,
+  )(reg.SEARCH_ENTRIES, reg.TAB_ENTRIES, reg.TAB_KEYS);
+
+  // Polish ł normalization and CJK unspaced substring scoring
+  assert.equal(normalize("Wyłącz"), "wylacz");
+  assert.ok(tokenScore("剪贴板", normalize("剪贴板历史记录")) >= 0.78, "CJK substring should match unspaced Han text");
+  assert.ok(tokenScore("悬停放大", normalize("悬停放大")) === 1, "Exact CJK match should score 1");
+
+  // Representative queries across all 8 locales return ranked hits
+  const localeChecks = [
+    ["en", "notch", "notch.enabled"],
+    ["en", "clipboard", "clipboard.enable"],
+    ["en", "orbit", "general.orbit.shortcut"],
+    ["en", "magnification", "dock.magnification"],
+    ["en", "gmail", "integrations.gmail.enable"],
+    ["en", "gaming", "integrations.gaming.enable"],
+    ["en", "ram saver", "general.ramSaver"],
+    ["en", "memory", "fork.memory.measure"],
+    ["zh", "剪贴板", "clipboard.enable"],
+    ["zh", "性能", "perf.title"],
+    ["zh", "内存", "general.ramSaver"],
+    ["zh", "悬停放大", "dock.magnification"],
+    ["zh", "游戏", "integrations.gaming.enable"],
+    ["pl", "schowka", "clipboard.enable"],
+    ["pl", "powiekszenie", "dock.magnification"],
+    ["pl", "wydajnosc", "perf.title"],
+    ["de", "zwischenablage", "clipboard.enable"],
+    ["fr", "presse", "clipboard.enable"],
+    ["es", "portapapeles", "clipboard.enable"],
+    ["tr", "pano", "clipboard.enable"],
+    ["ar", "الحافظة", "clipboard.enable"],
+  ];
+
+  for (const [lang, query, expectedId] of localeChecks) {
+    const hits = runSearch(cats, lang, query);
+    assert.ok(hits.length > 0, `Expected search hits for [${lang}] "${query}"`);
+    assert.ok(
+      hits.some((h) => h.entry.id === expectedId),
+      `Expected [${lang}] "${query}" to include "${expectedId}", got: ${hits.map((h) => h.entry.id).join(", ")}`,
+    );
+  }
+});
+
+test("locales: all 8 locale files contain unified settings, Orbit, Dock magnification, Gmail, and System keys", () => {
+  const required = [
+    "tabs.system",
+    "general.orbit.section",
+    "general.orbit.shortcut",
+    "general.orbit.shortcut.desc",
+    "general.orbit.open",
+    "dock.iconSize",
+    "dock.iconSize.desc",
+    "dock.magnification",
+    "dock.magnification.desc",
+    "dock.magnificationScale",
+    "dock.magnificationScale.desc",
+    "integrations.gmail.title",
+    "integrations.gmail.enable",
+    "integrations.gmail.desc",
+    "system.memory.group",
+    "system.profile.group",
+    "system.telemetry.group",
+    "system.diagnostics.group",
+    "system.about.group",
+  ];
+  for (const loc of ["en", "ar", "de", "es", "fr", "pl", "tr", "zh"]) {
+    const data = JSON.parse(read(`src/locales/${loc}.json`));
+    for (const k of required) {
+      assert.ok(typeof data[k] === "string" && data[k].length > 0, `Missing ${k} in ${loc}.json`);
+    }
+  }
+});
+

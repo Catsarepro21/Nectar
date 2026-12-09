@@ -6,7 +6,6 @@ import {
   MessageSquare,
   Sparkles,
   Search,
-  Gamepad2,
   KeyRound,
   Link2,
   ShieldCheck,
@@ -119,7 +118,6 @@ export function IntegrationsTab() {
   };
 
   const [searchEnabled, setSearchEnabled] = useState(() => localStorage.getItem("nectar-int-search-enabled") === "true");
-  const [adaptiveGaming, setAdaptiveGaming] = useState(() => localStorage.getItem("nectar-adaptive-gaming-enabled") !== "false");
 
   useEffect(() => {
     invoke<boolean>("integration_has_secret", {
@@ -245,6 +243,7 @@ export function IntegrationsTab() {
     <>
       <SettingSection id="int-bluebubbles" title={t("integrations.bluebubbles.title")} defaultOpen>
         <SettingRow
+          settingId="integrations.bluebubbles.enable"
           icon={MessageSquare}
           label={t("integrations.bluebubbles.enable")}
           desc={t("integrations.bluebubbles.desc")}
@@ -266,6 +265,7 @@ export function IntegrationsTab() {
         {bbEnabled && (
           <>
             <SettingRow
+              settingId="integrations.bluebubbles.serverUrl"
               icon={Link2}
               label={t("integrations.bluebubbles.serverUrl")}
               desc={t("integrations.bluebubbles.serverUrl.desc")}
@@ -281,6 +281,7 @@ export function IntegrationsTab() {
             </SettingRow>
 
             <SettingRow
+              settingId="integrations.bluebubbles.password"
               icon={KeyRound}
               label={t("integrations.bluebubbles.password")}
               desc={bbHasSecret ? t("integrations.keyringStored") : t("integrations.keyringHint")}
@@ -311,6 +312,7 @@ export function IntegrationsTab() {
             </SettingRow>
 
             <SettingRow
+              settingId="integrations.bluebubbles.test"
               icon={ShieldCheck}
               label={t("integrations.testConnection")}
               desc={bbStatus ?? t("integrations.bluebubbles.apiNote")}
@@ -332,6 +334,7 @@ export function IntegrationsTab() {
 
       <SettingSection id="int-signalrgb" title={t("integrations.signalrgb.title")}>
         <SettingRow
+          settingId="integrations.signalrgb.enable"
           icon={Sparkles}
           label={t("integrations.signalrgb.enable")}
           desc={t("integrations.signalrgb.desc")}
@@ -353,6 +356,7 @@ export function IntegrationsTab() {
         {srgbEnabled && (
           <>
             <SettingRow
+              settingId="integrations.signalrgb.apiUrl"
               icon={Link2}
               label={t("integrations.signalrgb.apiUrl")}
               desc={t("integrations.signalrgb.apiUrl.desc")}
@@ -368,6 +372,7 @@ export function IntegrationsTab() {
             </SettingRow>
 
             <SettingRow
+              settingId="integrations.signalrgb.status"
               icon={RefreshCw}
               label={t("integrations.signalrgb.status")}
               desc={
@@ -399,6 +404,7 @@ export function IntegrationsTab() {
             </SettingRow>
 
             <SettingRow
+              settingId="integrations.signalrgb.quickApply"
               icon={Sparkles}
               label={t("integrations.signalrgb.quickApply")}
               desc={t("integrations.signalrgb.quickApply.desc")}
@@ -460,6 +466,7 @@ export function IntegrationsTab() {
 
       <SettingSection id="int-win-notif" title={t("integrations.winNotif.title")}>
         <SettingRow
+          settingId="integrations.winNotif.enable"
           icon={Bell}
           label={t("integrations.winNotif.enable")}
           desc={t("integrations.winNotif.desc")}
@@ -480,6 +487,7 @@ export function IntegrationsTab() {
 
         {winNotifEnabled && (
           <SettingRow
+            settingId="integrations.winNotif.permission"
             icon={ShieldCheck}
             label={t("integrations.winNotif.permission")}
             desc={winNotifAccess.message || `${t("integrations.status")}: ${winNotifAccess.status}`}
@@ -498,6 +506,7 @@ export function IntegrationsTab() {
 
       <SettingSection id="int-fancontrol" title="FanControl">
         <SettingRow
+          settingId="integrations.fancontrol.enable"
           icon={Fan}
           label={t("integrations.fancontrol.enable")}
           desc={t("integrations.fancontrol.desc")}
@@ -518,6 +527,7 @@ export function IntegrationsTab() {
 
         {fcEnabled && (
           <SettingRow
+            settingId="integrations.fancontrol.exePath"
             icon={Link2}
             label={t("integrations.fancontrol.exePath")}
             desc={fcStatus || t("integrations.fancontrol.exeDesc")}
@@ -544,6 +554,7 @@ export function IntegrationsTab() {
 
       <SettingSection id="int-hardware" title={t("hw.title")}>
         <SettingRow
+          settingId="hw.enable"
           icon={Cpu}
           label={t("hw.enable")}
           desc={t("hw.desc")}
@@ -566,6 +577,7 @@ export function IntegrationsTab() {
 
       <SettingSection id="int-search" title={t("integrations.search.title")}>
         <SettingRow
+          settingId="integrations.search.enable"
           icon={Search}
           label={t("integrations.search.enable")}
           desc={t("integrations.search.desc")}
@@ -586,11 +598,12 @@ export function IntegrationsTab() {
         </SettingRow>
       </SettingSection>
 
-      <SettingSection id="int-gmail" title="Gmail (OAuth2 PKCE)">
+      <SettingSection id="int-gmail" title={t("integrations.gmail.title")}>
         <SettingRow
+          settingId="integrations.gmail.enable"
           icon={Mail}
-          label="Enable Gmail Notifications"
-          desc="Read-only inbox & verification code sync via Google OAuth2 PKCE. Credentials stay in Windows Credential Manager."
+          label={t("integrations.gmail.enable")}
+          desc={t("integrations.gmail.desc")}
         >
           <label className="toggle-switch">
             <input
@@ -609,12 +622,13 @@ export function IntegrationsTab() {
         {gmailEnabled && (
           <>
             <SettingRow
+              settingId="integrations.gmail.clientId"
               icon={KeyRound}
-              label="Google OAuth Client ID"
+              label={t("integrations.gmail.clientId")}
               desc={
                 gmailStatus.connected
                   ? `Connected as ${gmailStatus.email || "Gmail account"}`
-                  : gmailStatus.message || "Create a Desktop App OAuth2 client in Google Cloud Console with gmail.readonly scope."
+                  : gmailStatus.message || t("integrations.gmail.clientId.desc")
               }
             >
               <div className="int-inline-controls">
@@ -657,9 +671,10 @@ export function IntegrationsTab() {
             </SettingRow>
 
             <SettingRow
+              settingId="integrations.gmail.syncInterval"
               icon={RefreshCw}
-              label="Sync Interval"
-              desc="How often Nectar checks recent inbox metadata when visible."
+              label={t("integrations.gmail.syncInterval")}
+              desc={t("integrations.gmail.syncInterval.desc")}
               divider={false}
             >
               <select
@@ -678,28 +693,6 @@ export function IntegrationsTab() {
             </SettingRow>
           </>
         )}
-      </SettingSection>
-
-      <SettingSection id="int-gaming" title={t("integrations.gaming.title")}>
-        <SettingRow
-          icon={Gamepad2}
-          label={t("integrations.gaming.enable")}
-          desc={t("integrations.gaming.desc")}
-          divider={false}
-        >
-          <label className="toggle-switch">
-            <input
-              type="checkbox"
-              checked={adaptiveGaming}
-              onChange={() => {
-                const next = !adaptiveGaming;
-                setAdaptiveGaming(next);
-                saveIntSetting("nectar-adaptive-gaming-enabled", String(next));
-              }}
-            />
-            <span className="slider"></span>
-          </label>
-        </SettingRow>
       </SettingSection>
     </>
   );

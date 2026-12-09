@@ -21,7 +21,7 @@ export function PreviewDelay() {
   };
 
   return (
-    <SettingRow icon={Timer} label={t("dock.previewDelay")} desc={t("dock.previewDelay.desc")}>
+    <SettingRow settingId="dock.previewDelay" icon={Timer} label={t("dock.previewDelay")} desc={t("dock.previewDelay.desc")}>
       <Dropdown
         value={value}
         onChange={change}

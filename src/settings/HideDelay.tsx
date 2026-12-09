@@ -31,7 +31,7 @@ export function HideDelay() {
   };
 
   return (
-    <SettingRow icon={Timer} label={t("dock.hideDelay")} desc={t("dock.hideDelay.desc")}>
+    <SettingRow settingId="dock.hideDelay" icon={Timer} label={t("dock.hideDelay")} desc={t("dock.hideDelay.desc")}>
       <Dropdown value={value} onChange={change} options={DELAYS} />
     </SettingRow>
   );

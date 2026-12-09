@@ -76,11 +76,11 @@ export function SearchResults({ hits, query, onPick }: { hits: SearchEntry[]; qu
   return (
     <div className="settings-search-results">
       {hits.map((entry) => {
-        const descKey = `${entry.key}.desc`;
+        const descKey = entry.descKey ?? `${entry.key}.desc`;
         const desc = translate(descKey);
-        const isTab = entry.key.startsWith("tabs.");
+        const isTab = Boolean(entry.isTab || entry.key.startsWith("tabs."));
         return (
-          <button key={entry.key} className="settings-search-result" onClick={() => onPick(entry)}>
+          <button key={entry.id} className="settings-search-result" onClick={() => onPick(entry)}>
             <span className="settings-search-result-text">
               <span className="settings-search-result-label">{t(entry.key)}</span>
               {!isTab && desc !== descKey && <span className="settings-search-result-desc">{desc}</span>}

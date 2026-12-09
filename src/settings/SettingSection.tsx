@@ -21,10 +21,13 @@ export function SettingSection({ id, title, defaultOpen = false, children }: Pro
   });
 
   useEffect(() => {
-    const reveal = () => setOpen(true);
+    const reveal = (event: Event) => {
+      const targetId = (event as CustomEvent<{ sectionId?: string }>).detail?.sectionId;
+      if (!targetId || targetId === id) setOpen(true);
+    };
     window.addEventListener("nectar-settings-reveal", reveal);
     return () => window.removeEventListener("nectar-settings-reveal", reveal);
-  }, []);
+  }, [id]);
 
   const toggle = () => {
     setOpen((prev) => {
@@ -34,7 +37,7 @@ export function SettingSection({ id, title, defaultOpen = false, children }: Pro
   };
 
   return (
-    <div className={`setting-section${open ? "" : " collapsed"}`}>
+    <div className={`setting-section${open ? "" : " collapsed"}`} data-section-id={id}>
       <button className="setting-group-label setting-section-header" onClick={toggle} aria-expanded={open}>
         <span>{title}</span>
         <ChevronDown size={14} strokeWidth={1.75} className="setting-section-chevron" />

@@ -21,7 +21,7 @@ export function NetWidgetMode() {
   };
 
   return (
-    <SettingRow icon={Wifi} label={t("notch.netWidget")} desc={t("notch.netWidget.desc")}>
+    <SettingRow settingId="notch.netWidget" icon={Wifi} label={t("notch.netWidget")} desc={t("notch.netWidget.desc")}>
       <Dropdown
         value={value}
         onChange={change}

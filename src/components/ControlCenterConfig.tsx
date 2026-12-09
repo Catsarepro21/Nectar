@@ -80,7 +80,7 @@ function Zone({ kind, items, onRemove }: { kind: CcKind; items: string[]; onRemo
   const t = useT();
   const { setNodeRef, isOver } = useDroppable({ id: `zone-${kind}` });
   return (
-    <div ref={setNodeRef} id={`zone-${kind}`} className={`widget-config-zone ${isOver ? "widget-config-zone--over" : ""}`}>
+    <div ref={setNodeRef} id={`zone-${kind}`} data-setting-id={ZONE_LABEL[kind]} className={`widget-config-zone ${isOver ? "widget-config-zone--over" : ""}`}>
       <span className="widget-config-side">{t(ZONE_LABEL[kind])}</span>
       <div className="widget-config-chips">
         <SortableContext items={items} strategy={horizontalListSortingStrategy}>

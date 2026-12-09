@@ -1,5 +1,19 @@
 import { isLinux } from "../platform";
-import { Palette, Droplet, Contrast, Droplets, Sun, Square, Maximize2, Layers, SwatchBook, Highlighter } from "lucide-react";
+import {
+  Palette,
+  Droplet,
+  Contrast,
+  Droplets,
+  Sun,
+  Square,
+  Maximize2,
+  Layers,
+  SwatchBook,
+  Highlighter,
+  Volume2,
+  ArrowLeftToLine,
+  ArrowRightToLine,
+} from "lucide-react";
 import { SettingRow } from "./SettingRow";
 import { SettingSection } from "./SettingSection";
 import { Dropdown } from "./Dropdown";
@@ -7,6 +21,8 @@ import { useT } from "../i18n";
 import { WindowsAccentSync } from "./WindowsAccentSync";
 import { GlassWallpaper } from "./GlassWallpaper";
 import { AppearancePreview } from "./AppearancePreview";
+import { EdgeDelay } from "./EdgeDelay";
+import { EdgeSides } from "./EdgeSides";
 import { THEME_PRESETS, hexToHsl, hslToHex, type ThemePreset } from "../theme";
 
 const STYLES = ["solid", "frosted", "liquid", "material"];
@@ -38,6 +54,14 @@ interface AppearanceTabProps {
   handleAccentColorChange: (color: string) => void;
   applyThemePreset: (preset: ThemePreset) => void;
   legacyMode: boolean;
+  volumeOverlayEnabled: boolean;
+  toggleVolumeOverlay: () => void;
+  volumeEdgeEnabled: boolean;
+  toggleVolumeEdge: () => void;
+  brightnessOverlayEnabled: boolean;
+  toggleBrightnessOverlay: () => void;
+  brightnessEdgeEnabled: boolean;
+  toggleBrightnessEdge: () => void;
 }
 
 export function AppearanceTab({
@@ -63,6 +87,14 @@ export function AppearanceTab({
   handleAccentColorChange,
   applyThemePreset,
   legacyMode,
+  volumeOverlayEnabled,
+  toggleVolumeOverlay,
+  volumeEdgeEnabled,
+  toggleVolumeEdge,
+  brightnessOverlayEnabled,
+  toggleBrightnessOverlay,
+  brightnessEdgeEnabled,
+  toggleBrightnessEdge,
 }: AppearanceTabProps) {
   const t = useT();
   const isMaterial = !legacyMode && themeStyle === "material";
@@ -90,7 +122,7 @@ export function AppearanceTab({
         />
         {!legacyMode && (
           <>
-            <SettingRow icon={Layers} label={t("appearance.style")} desc={t("appearance.style.desc")} divider={false} />
+            <SettingRow settingId="appearance.style" icon={Layers} label={t("appearance.style")} desc={t("appearance.style.desc")} divider={false} />
             <div className="style-tiles" role="radiogroup" aria-label={t("appearance.style")}>
               {STYLES.map((style) => (
                 <button
@@ -123,7 +155,7 @@ export function AppearanceTab({
           </>
         )}
 
-        <SettingRow icon={Palette} label={t("appearance.mode")} desc={t("appearance.mode.desc")}>
+        <SettingRow settingId="appearance.mode" icon={Palette} label={t("appearance.mode")} desc={t("appearance.mode.desc")}>
           <Dropdown
             value={themeMode}
             onChange={handleThemeModeChange}
@@ -137,7 +169,7 @@ export function AppearanceTab({
           />
         </SettingRow>
 
-        <SettingRow icon={SwatchBook} label={t("appearance.presets")} desc={t("appearance.presets.desc")}>
+        <SettingRow settingId="appearance.presets" icon={SwatchBook} label={t("appearance.presets")} desc={t("appearance.presets.desc")}>
           <div className="preset-swatches">
             {THEME_PRESETS.map((preset) => {
               const name = t(`appearance.preset.${preset.name.toLowerCase()}`);
@@ -160,6 +192,7 @@ export function AppearanceTab({
 
         {!legacyMode && (
           <SettingRow
+            settingId="appearance.accent"
             icon={Highlighter}
             label={t("appearance.accent")}
             desc={isMaterial ? t("appearance.accent.descMaterial") : t("appearance.accent.desc")}
@@ -178,23 +211,23 @@ export function AppearanceTab({
 
         {!legacyMode && themeAccent === "custom" && (
           <>
-          <SettingRow icon={Droplet} label={t("appearance.accentColor")} desc={t("appearance.accentColor.desc")}>
-            <div className="color-picker-row">
-              <input
-                type="color"
-                value={themeAccentColor}
-                onChange={(e) => handleAccentColorChange(e.target.value)}
-                className="color-picker-input"
-              />
-              <span className="color-picker-label">{themeAccentColor.toUpperCase()}</span>
-            </div>
-          </SettingRow>
-          {!isLinux && <WindowsAccentSync color={themeAccentColor} />}
+            <SettingRow settingId="appearance.accentColor" icon={Droplet} label={t("appearance.accentColor")} desc={t("appearance.accentColor.desc")}>
+              <div className="color-picker-row">
+                <input
+                  type="color"
+                  value={themeAccentColor}
+                  onChange={(e) => handleAccentColorChange(e.target.value)}
+                  className="color-picker-input"
+                />
+                <span className="color-picker-label">{themeAccentColor.toUpperCase()}</span>
+              </div>
+            </SettingRow>
+            {!isLinux && <WindowsAccentSync color={themeAccentColor} />}
           </>
         )}
 
         {showCustomColor && (
-          <SettingRow icon={Droplet} label={t("appearance.color")} desc={t("appearance.color.desc")}>
+          <SettingRow settingId="appearance.color" icon={Droplet} label={t("appearance.color")} desc={t("appearance.color.desc")}>
             <div className="color-picker-row">
               <input
                 type="color"
@@ -208,6 +241,7 @@ export function AppearanceTab({
         )}
 
         <SettingRow
+          settingId="appearance.opacity"
           icon={Contrast}
           label={t("appearance.opacity")}
           desc={t("appearance.opacity.desc", { percent: Math.round(themeOpacity * 100) })}
@@ -227,6 +261,7 @@ export function AppearanceTab({
         {showAdvancedSliders && (
           <>
             <SettingRow
+              settingId="appearance.saturation"
               icon={Droplets}
               label={t("appearance.saturation")}
               desc={t("appearance.saturation.desc", { percent: Math.round(themeSaturation * 100) })}
@@ -243,6 +278,7 @@ export function AppearanceTab({
             </SettingRow>
 
             <SettingRow
+              settingId="appearance.brightness"
               icon={Sun}
               label={t("appearance.brightness")}
               desc={t("appearance.brightness.desc", { percent: Math.round(themeBrightness * 100) })}
@@ -263,7 +299,7 @@ export function AppearanceTab({
       </SettingSection>
 
       <SettingSection id="appearance-display" title={t("appearance.display.group")}>
-        <SettingRow icon={Square} label={t("appearance.corners")} desc={t("appearance.corners.desc")}>
+        <SettingRow settingId="appearance.corners" icon={Square} label={t("appearance.corners")} desc={t("appearance.corners.desc")}>
           <label className="toggle-switch">
             <input type="checkbox" checked={cornersEnabled} onChange={toggleCorners} />
             <span className="slider"></span>
@@ -271,6 +307,7 @@ export function AppearanceTab({
         </SettingRow>
 
         <SettingRow
+          settingId="appearance.scale"
           icon={Maximize2}
           label={t("appearance.scale")}
           desc={t("appearance.scale.desc", { percent: Math.round(scale * 100) })}
@@ -296,6 +333,44 @@ export function AppearanceTab({
             </button>
           </div>
         </SettingRow>
+      </SettingSection>
+
+      <SettingSection id="appearance-overlays" title={t("overlays.group")}>
+        <SettingRow settingId="overlays.volume" icon={Volume2} label={t("overlays.volume")} desc={t("overlays.volume.desc")}>
+          <label className="toggle-switch">
+            <input type="checkbox" checked={volumeOverlayEnabled} onChange={toggleVolumeOverlay} />
+            <span className="slider"></span>
+          </label>
+        </SettingRow>
+
+        {volumeOverlayEnabled && (
+          <SettingRow settingId="overlays.volumeEdge" icon={ArrowLeftToLine} label={t("overlays.edgeHover")} desc={t("overlays.edgeHover.left")}>
+            <label className="toggle-switch">
+              <input type="checkbox" checked={volumeEdgeEnabled} onChange={toggleVolumeEdge} />
+              <span className="slider"></span>
+            </label>
+          </SettingRow>
+        )}
+
+        <SettingRow settingId="overlays.brightness" icon={Sun} label={t("overlays.brightness")} desc={t("overlays.brightness.desc")}>
+          <label className="toggle-switch">
+            <input type="checkbox" checked={brightnessOverlayEnabled} onChange={toggleBrightnessOverlay} />
+            <span className="slider"></span>
+          </label>
+        </SettingRow>
+
+        {brightnessOverlayEnabled && (
+          <SettingRow settingId="overlays.brightnessEdge" icon={ArrowRightToLine} label={t("overlays.edgeHover")} desc={t("overlays.edgeHover.right")}>
+            <label className="toggle-switch">
+              <input type="checkbox" checked={brightnessEdgeEnabled} onChange={toggleBrightnessEdge} />
+              <span className="slider"></span>
+            </label>
+          </SettingRow>
+        )}
+
+        <EdgeSides />
+
+        {(volumeEdgeEnabled || brightnessEdgeEnabled) && <EdgeDelay />}
       </SettingSection>
     </>
   );

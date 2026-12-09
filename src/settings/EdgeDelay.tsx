@@ -21,7 +21,7 @@ export function EdgeDelay() {
   };
 
   return (
-    <SettingRow icon={Timer} label={t("overlays.edgeDelay")} desc={t("overlays.edgeDelay.desc")} divider={false}>
+    <SettingRow settingId="overlays.edgeDelay" icon={Timer} label={t("overlays.edgeDelay")} desc={t("overlays.edgeDelay.desc")} divider={false}>
       <Dropdown
         value={value}
         onChange={change}
