@@ -20,6 +20,7 @@ import {
   type LucideProps,
 } from "lucide-react";
 import { setVisibleInterval } from "./visibleInterval";
+import { loadSettings, subscribeSettingsChanges } from "./useSettingsSync";
 
 // WMO weather interpretation codes
 // https://open-meteo.com/en/docs#weathervariables
@@ -151,7 +152,7 @@ function lastIpLocation(): ResolvedLocation | null {
 async function resolveLocation(): Promise<ResolvedLocation | null> {
   // 1. Check saved coordinates from settings or localStorage
   try {
-    const settings = (await invoke("load_settings").catch(() => ({}))) as Record<
+    const settings = (await loadSettings().catch(() => ({}))) as Record<
       string,
       any
     >;
@@ -304,7 +305,7 @@ export function useWeather(enabled: boolean) {
 
   // Load cached values from Tauri settings on mount
   useEffect(() => {
-    invoke("load_settings")
+    loadSettings()
       .then((settings: any) => {
         const cachedTemp =
           settings["nectar-weather-cached-temp"] ??
@@ -334,31 +335,32 @@ export function useWeather(enabled: boolean) {
       .catch(() => {});
   }, []);
 
-  // Listen for temp unit changes
+  // Listen for temp unit and city/coordinate changes via the shared per-window settings bus
   useEffect(() => {
-    const unlisten = listen<{ key: string; value: any }>(
-      "settings-changed",
-      (event) => {
-        const { key, value } = event.payload;
-        if (key === "nectar-temp-unit") {
-          setTempUnit(String(value));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const unsubscribe = subscribeSettingsChanges(({ key, value, external }) => {
+      if (key === "nectar-temp-unit" && value !== null && value !== undefined) {
+        setTempUnit(String(value));
+      }
+      if (!external) {
+        if (key === "nectar-weather-city") {
+          setCityName(String(value || ""));
         }
-      },
-    );
-    const unlistenExternal = listen<{ key: string; value: any }>(
-      "settings-external-changed",
-      (event) => {
-        const { key, value } = event.payload;
-        if (key === "nectar-temp-unit") {
-          setTempUnit(String(value));
+        if (
+          key === "nectar-weather-city" ||
+          key === "nectar-weather-lat" ||
+          key === "nectar-weather-lon"
+        ) {
+          clearTimeout(timer);
+          timer = setTimeout(() => doFetch(false), 250);
         }
-      },
-    );
+      }
+    });
     return () => {
-      unlisten.then((fn) => fn());
-      unlistenExternal.then((fn) => fn());
+      clearTimeout(timer);
+      unsubscribe();
     };
-  }, []);
+  }, [doFetch]);
 
   // Listen for instant refresh from Settings (direct Tauri event with coords)
   useEffect(() => {
@@ -385,28 +387,6 @@ export function useWeather(enabled: boolean) {
     };
   }, [enabled, doFetch]);
 
-  // Listen for city changes from Settings. The saved coordinates are read again on every refresh.
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const unlisten = listen<{ key: string; value: any }>(
-      "settings-changed",
-      (event) => {
-        const { key, value } = event.payload;
-        if (key === "nectar-weather-city") {
-          setCityName(String(value || ""));
-        }
-        if (key === "nectar-weather-city" || key === "nectar-weather-lat" || key === "nectar-weather-lon") {
-          clearTimeout(timer);
-          timer = setTimeout(() => doFetch(false), 250);
-        }
-      },
-    );
-    return () => {
-      clearTimeout(timer);
-      unlisten.then((fn) => fn());
-    };
-  }, [doFetch]);
-
   // Initial fetch + 30-min interval
   useEffect(() => {
     if (!enabled) return;
@@ -417,8 +397,11 @@ export function useWeather(enabled: boolean) {
     return () => clearInterval(interval);
   }, [enabled, doFetch]);
 
-  // Re-fetch when temperature unit changes (without resetting interval)
+  const prevTempUnitRef = useRef(tempUnit);
+  // Re-fetch when temperature unit changes (skipping initial mount fetch)
   useEffect(() => {
+    if (prevTempUnitRef.current === tempUnit) return;
+    prevTempUnitRef.current = tempUnit;
     if (!enabled) return;
     doFetch(true);
   }, [tempUnit, enabled, doFetch]);
