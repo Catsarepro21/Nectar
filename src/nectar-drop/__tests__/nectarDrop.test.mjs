@@ -181,17 +181,25 @@ test("NekoDrop primary integration invariants: local-only pipe, anti-impersonati
   }
 });
 
-test("CompanionPanel enforces explicit confirmation, clean disconnect, and never passes file paths over IPC", () => {
+test("CompanionPanel enforces explicit confirmation, clean disconnect, and secure file handoff", () => {
   const companionTsx = fs.readFileSync(path.join(dropRoot, "CompanionPanel.tsx"), "utf8");
   const companionRs = fs.readFileSync(path.join(repoRoot, "src-tauri/src/nekodrop_companion.rs"), "utf8");
-
+  const bridgeCs = fs.readFileSync(path.join(repoRoot, "companions/nekodrop/App.NectarBridge.cs"), "utf8");
+  
   assert.match(companionTsx, /companion_snapshot/);
   assert.match(companionTsx, /companion_open_send/);
   assert.match(companionTsx, /companion_open_receive/);
   assert.match(companionTsx, /companion_send_to/);
+  assert.match(companionTsx, /companion_send_files/);
+  assert.match(companionTsx, /sendFilesSupported/);
   assert.match(companionTsx, /handleDisconnect/);
   assert.match(companionTsx, /Review &amp; Accept \/ Decline/);
   assert.doesNotMatch(companionTsx, /autoAccept|auto_accept/i);
   assert.match(companionRs, /SECURITY_SQOS_PRESENT|0x0011_0000/);
   assert.match(companionRs, /IPC_LOCK/);
+  assert.match(companionRs, /validate_handoff_paths/);
+  assert.match(companionRs, /symlink_metadata/);
+  assert.match(bridgeCs, /NectarSendFiles/);
+  assert.match(bridgeCs, /ReparsePoint/);
+  assert.match(bridgeCs, /MessageBox\.Show/);
 });
