@@ -51,11 +51,13 @@ export function useGmailInbox(enabled: boolean, paused: boolean, intervalMs: num
   const [error, setError] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
   const [revision, setRevision] = useState(0);
-  const inFlight = useRef(false);
+  const generation = useRef(0);
+  const inFlightGen = useRef<number | null>(null);
   const refresh = useCallback(() => setRevision((n) => n + 1), []);
 
   useEffect(() => {
     if (!enabled) {
+      generation.current += 1;
       setMessages([]);
       setError(null);
       setDismissed(new Set());
@@ -64,6 +66,7 @@ export function useGmailInbox(enabled: boolean, paused: boolean, intervalMs: num
     let active = true;
     const stop = listen("gmail-connection-changed", () => {
       if (!active) return;
+      generation.current += 1;
       setMessages([]);
       setError(null);
       setDismissed(new Set());
@@ -84,21 +87,23 @@ export function useGmailInbox(enabled: boolean, paused: boolean, intervalMs: num
     };
     const poll = async () => {
       if (!active) return;
-      if (inFlight.current) {
+      const gen = generation.current;
+      if (inFlightGen.current === gen) {
         schedule(1000);
         return;
       }
-      inFlight.current = true;
+      inFlightGen.current = gen;
+      const isCurrent = () => active && generation.current === gen;
       try {
         const connected = await invoke<boolean>("integration_has_secret", { service: "gmail", account: "refresh-token" });
-        if (!active) return;
+        if (!isCurrent()) return;
         if (!connected) {
           setMessages([]);
           setError(null);
           return;
         }
         const list = await invoke<GmailMessageSummary[]>("gmail_recent_messages", { limit: 8 });
-        if (active) {
+        if (isCurrent()) {
           const next = Array.isArray(list) ? list : [];
           setMessages(next);
           setError(null);
@@ -115,16 +120,20 @@ export function useGmailInbox(enabled: boolean, paused: boolean, intervalMs: num
           });
         }
       } catch {
-        if (active) {
+        if (isCurrent()) {
           setError("Gmail refresh failed. Check your connection in Settings.");
         }
       } finally {
-        inFlight.current = false;
-        schedule(intervalMs);
+        if (inFlightGen.current === gen) {
+          inFlightGen.current = null;
+        }
+        if (isCurrent()) {
+          schedule(intervalMs);
+        }
       }
     };
     const onOnline = () => {
-      if (active && !inFlight.current) {
+      if (active && inFlightGen.current !== generation.current) {
         if (timer !== undefined) window.clearTimeout(timer);
         void poll();
       }
