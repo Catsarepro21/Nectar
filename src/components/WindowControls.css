@@ -1,56 +1,58 @@
-.wc {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  -webkit-app-region: no-drag;
-}
+@layer components {
+  .wc {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    -webkit-app-region: no-drag;
+  }
 
-.wc-btn {
-  position: relative;
-  width: 12px;
-  height: 12px;
-  padding: 0;
-  border: none;
-  border-radius: 50%;
-  cursor: pointer;
-  -webkit-app-region: no-drag;
-  transition: background-color 0.15s ease, filter 0.15s ease;
-}
+  .wc-btn {
+    position: relative;
+    width: 12px;
+    height: 12px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    cursor: pointer;
+    -webkit-app-region: no-drag;
+    transition: background-color 0.15s ease, filter 0.15s ease;
+  }
 
-.wc-btn::before {
-  content: "";
-  position: absolute;
-  inset: -8px;
-  border-radius: 50%;
-  -webkit-app-region: no-drag;
-}
+  .wc-btn::before {
+    content: "";
+    position: absolute;
+    inset: -8px;
+    border-radius: 50%;
+    -webkit-app-region: no-drag;
+  }
 
-.wc-btn.close {
-  background: #ff5f57;
-}
+  .wc-btn.close {
+    background: var(--nectar-wc-close);
+  }
 
-.wc-btn.minimize {
-  background: #febc2e;
-}
+  .wc-btn.minimize {
+    background: var(--nectar-wc-minimize);
+  }
 
-.wc-btn.zoom {
-  background: #28c840;
-}
+  .wc-btn.zoom {
+    background: var(--nectar-wc-zoom);
+  }
 
-.wc-btn:not(:disabled):hover {
-  filter: brightness(1.1);
-}
+  .wc-btn:not(:disabled):hover {
+    filter: brightness(1.1);
+  }
 
-.wc-btn:not(:disabled):active {
-  filter: brightness(0.75);
-}
+  .wc-btn:not(:disabled):active {
+    filter: brightness(0.75);
+  }
 
-.wc-btn:disabled,
-.wc.blurred .wc-btn {
-  background: rgba(255, 255, 255, 0.16);
-}
+  .wc-btn:disabled,
+  .wc.blurred .wc-btn {
+    background: rgba(255, 255, 255, 0.16);
+  }
 
-.light-mode .wc-btn:disabled,
-.light-mode .wc.blurred .wc-btn {
-  background: rgba(0, 0, 0, 0.14);
+  .light-mode .wc-btn:disabled,
+  .light-mode .wc.blurred .wc-btn {
+    background: rgba(0, 0, 0, 0.14);
+  }
 }

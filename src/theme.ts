@@ -267,7 +267,7 @@ export async function applyTheme(
     root.style.setProperty('--nectar-text-muted', 'rgba(28, 28, 30, 0.65)');
     root.style.setProperty('--nectar-border', 'rgba(0, 0, 0, 0.12)');
     root.style.setProperty('--nectar-group-bg', 'rgba(0, 0, 0, 0.05)');
-    root.style.setProperty('--nectar-accent', '#007aff');
+    root.style.setProperty('--nectar-accent', DEFAULT_ACCENT_COLOR);
     root.style.setProperty('--nectar-scrollbar-thumb', 'rgba(0, 0, 0, 0.15)');
     root.classList.add('light-mode');
     root.classList.remove('dark-mode');
@@ -340,7 +340,7 @@ export async function applyTheme(
     root.style.setProperty('--nectar-text-muted', 'rgba(255, 255, 255, 0.6)');
     root.style.setProperty('--nectar-border', 'rgba(255, 255, 255, 0.1)');
     root.style.setProperty('--nectar-group-bg', 'rgba(255, 255, 255, 0.04)');
-    root.style.setProperty('--nectar-accent', '#007aff');
+    root.style.setProperty('--nectar-accent', DEFAULT_ACCENT_COLOR);
     root.style.setProperty('--nectar-scrollbar-thumb', 'rgba(255, 255, 255, 0.1)');
     root.classList.add('dark-mode');
     root.classList.remove('light-mode');
@@ -363,7 +363,7 @@ export async function applyTheme(
 export function initTheme(options: { backdrop?: boolean } = {}) {
   if (options.backdrop) enableBackdrop();
   const syncMode = localStorage.getItem('nectar-theme-mode') || 'dark';
-  const syncColor = localStorage.getItem('nectar-theme-color') || '#007aff';
+  const syncColor = localStorage.getItem('nectar-theme-color') || DEFAULT_ACCENT_COLOR;
   const syncOpacityVal = localStorage.getItem('nectar-theme-opacity');
   const syncOpacity = syncOpacityVal !== null ? parseFloat(syncOpacityVal) : 0.80;
   const syncSaturationVal = localStorage.getItem('nectar-theme-saturation');
@@ -411,7 +411,7 @@ export function initTheme(options: { backdrop?: boolean } = {}) {
   // Helper: read all theme values from localStorage and apply
   const applyThemeFromStorage = () => {
     const mode = localStorage.getItem('nectar-theme-mode') || 'dark';
-    const color = localStorage.getItem('nectar-theme-color') || '#007aff';
+    const color = localStorage.getItem('nectar-theme-color') || DEFAULT_ACCENT_COLOR;
     const opacity = parseFloat(localStorage.getItem('nectar-theme-opacity') || '0.80');
     const saturation = parseFloat(localStorage.getItem('nectar-theme-saturation') || '0.50');
     const brightness = parseFloat(localStorage.getItem('nectar-theme-brightness') || '0.15');

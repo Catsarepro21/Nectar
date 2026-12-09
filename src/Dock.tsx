@@ -10,7 +10,19 @@ import { SurfaceShape } from "./components/SurfaceShape";
 import { initTheme } from './theme';
 import { useSettingsSync } from './hooks/useSettingsSync';
 import { useT } from './i18n';
-import { PlayIcon, PauseIcon, SkipBackIcon, SkipForwardIcon } from './icons';
+import {
+  Search,
+  Calendar,
+  ChevronUp,
+  ChevronRight,
+  Layers,
+  Trash2,
+  HardDrive,
+  X,
+  Check,
+  Plus,
+} from 'lucide-react';
+import { PlayIcon, PauseIcon, SkipBackIcon, SkipForwardIcon, NectarIcon } from './icons';
 import { setVisibleInterval } from "./hooks/visibleInterval";
 import { appAttention } from "./attention";
 import { DOCK_SPRING, DOCK_ICON_SPRING as ICON_SPRING, PANEL_SPRING, PANEL_EXIT } from "./motion";
@@ -196,60 +208,41 @@ const ICON_VARIANTS = {
 };
 
 function SearchIcon() {
-  return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="11" cy="11" r="7" />
-      <line x1="21" y1="21" x2="16.65" y2="16.65" />
-    </svg>
-  );
+  return <NectarIcon icon={Search} size="dock" />;
 }
 
 function CalendarIcon() {
-  return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="3" y="4.5" width="18" height="16" rx="3" />
-      <line x1="3" y1="10" x2="21" y2="10" />
-      <line x1="8" y1="2.5" x2="8" y2="6.5" />
-      <line x1="16" y1="2.5" x2="16" y2="6.5" />
-    </svg>
-  );
+  return <NectarIcon icon={Calendar} size="dock" />;
 }
 
 function ChevronUpIcon() {
-  return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
-      <polyline points="6 15 12 9 18 15" />
-    </svg>
-  );
+  return <NectarIcon icon={ChevronUp} size="dock" />;
 }
 
 function TaskViewIcon() {
-  return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="3" y="5" width="14" height="11" rx="2.5" />
-      <path d="M7 19.5h12a2.5 2.5 0 0 0 2.5-2.5V9.5" />
-    </svg>
-  );
+  return <NectarIcon icon={Layers} size="dock" />;
 }
 
 function RecycleIcon() {
-  return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M4 7h16" />
-      <path d="M9 7V4.5h6V7" />
-      <path d="M6 7l1 13h10l1-13" />
-      <line x1="10" y1="11" x2="10" y2="16" />
-      <line x1="14" y1="11" x2="14" y2="16" />
-    </svg>
-  );
+  return <NectarIcon icon={Trash2} size="dock" />;
 }
 
 function DriveIcon({ letter }: { letter: string }) {
   return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="2.5" y="7" width="19" height="10" rx="3" />
-      <text x="12" y="14.6" textAnchor="middle" fontSize="7.5" fontWeight="700" fill="currentColor" stroke="none">{letter}</text>
-    </svg>
+    <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+      <NectarIcon icon={HardDrive} size="dock" />
+      <span style={{
+        position: 'absolute',
+        bottom: '-2px',
+        right: '-3px',
+        fontSize: '8px',
+        fontWeight: 700,
+        lineHeight: 1,
+        letterSpacing: '-0.02em',
+      }}>
+        {letter}
+      </span>
+    </span>
   );
 }
 
@@ -1480,7 +1473,7 @@ const Dock = memo(function Dock() {
         onMouseLeave={() => setActiveSubmenu(null)}
       >
         {t("dockmenu.options")}
-        <span className="submenu-arrow">▶</span>
+        <span className="submenu-arrow"><NectarIcon icon={ChevronRight} size="xs" /></span>
         <div className="submenu">
           {on("calendar") && <div className="menu-item" onClick={() => { invoke('open_calendar_window'); closeMenu(); }}>{t("dockmenu.openCalendar")}</div>}
           {on("settings") && <div className="menu-item" onClick={() => { invoke('open_settings_window'); closeMenu(); }}>{t("dockmenu.openSettings")}</div>}
@@ -2632,7 +2625,7 @@ const Dock = memo(function Dock() {
                       title={t("dock.folders.delete")}
                       aria-label={t("dock.folders.delete")}
                     >
-                      ×
+                      <NectarIcon icon={X} size="xs" />
                     </button>
                   </div>
                 );
@@ -3015,7 +3008,9 @@ function AddAppPopup({
                         )}
                       </div>
                       <span className="popup-app-name">{app.name}</span>
-                      <span className="popup-app-pin">{alreadyPinned ? "✓" : "+"}</span>
+                      <span className="popup-app-pin">
+                        <NectarIcon icon={alreadyPinned ? Check : Plus} size="xs" />
+                      </span>
                     </div>
                   );
                 })}

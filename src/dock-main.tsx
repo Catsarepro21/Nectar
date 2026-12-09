@@ -1,3 +1,4 @@
+import './styles/tokens.css';
 import './platform';
 import React from 'react'
 import ReactDOM from 'react-dom/client'

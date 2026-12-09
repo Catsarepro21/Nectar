@@ -663,3 +663,83 @@ test("Orbit is bundled and uses opt-in alternate hotkey with bounded on-demand l
   assert.match(hotkeys, /MOD_CONTROL \| MOD_ALT \| MOD_NOREPEAT, VK_SPACE/);
   assert.match(read("src/orbit-main.tsx"), /PAGE_SIZE = 8/);
 });
+
+test("Shared CSS token foundation, cascade layers, and zero Google Fonts / hex drift", () => {
+  const tokens = read("src/styles/tokens.css");
+  assert.match(tokens, /@layer tokens, base, components, surfaces, overrides;/);
+  assert.match(tokens, /--nectar-accent:\s*#0a84ff;/i);
+  assert.match(tokens, /--nectar-font-sans:\s*"Segoe UI Variable Text"/);
+  assert.match(tokens, /--nectar-icon-stroke:\s*1\.75;/);
+
+  const entryPoints = [
+    "src/main.tsx",
+    "src/dock-main.tsx",
+    "src/orbit-main.tsx",
+    "src/Settings.tsx",
+    "src/Calendar.tsx",
+    "src/Overlay.tsx",
+  ];
+  for (const entry of entryPoints) {
+    const firstImport = read(entry).split(/\r?\n/).find((l) => l.trim().startsWith("import "));
+    assert.match(firstImport || "", /["']\.\/styles\/tokens\.css["']/, `${entry} must import ./styles/tokens.css first`);
+  }
+
+  const stylesheets = [
+    "src/App.css",
+    "src/Calendar.css",
+    "src/Dock.css",
+    "src/Overlay.css",
+    "src/Settings.css",
+    "src/orbit.css",
+    "src/studio.css",
+    "src/surfaces.css",
+    "src/components/WindowControls.css",
+    "src/components/panels.css",
+    "src/components/NotificationCenter.css",
+    "src/nectar-drop/nectarDrop.css",
+  ];
+  for (const sheet of stylesheets) {
+    const css = read(sheet);
+    assert.doesNotMatch(css, /fonts\.googleapis\.com/i, `${sheet} must not import Google Fonts`);
+    const hexColors = css.match(/[:,\s(]#[0-9a-fA-F]{3,8}\b/g) || [];
+    assert.equal(hexColors.length, 0, `${sheet} has hardcoded hex literals: ${hexColors.join(", ")}`);
+  }
+
+  // Notification Center rules live solely in src/components/NotificationCenter.css
+  for (const legacySheet of ["src/App.css", "src/components/panels.css", "src/studio.css"]) {
+    assert.doesNotMatch(read(legacySheet), /\.nc-[a-zA-Z0-9_-]+/, `${legacySheet} must not contain .nc-* rules`);
+  }
+  const ncCss = read("src/components/NotificationCenter.css");
+  assert.match(ncCss, /\.nc-panel\s*\{/);
+  assert.match(ncCss, /\.nc-filter-chip\.active\s*\{/);
+
+  // Dock clock pill modifiers live in @layer overrides
+  const dockCss = read("src/Dock.css");
+  assert.match(dockCss, /@layer overrides\s*\{[\s\S]*\.dock-clock-pill--open[\s\S]*\.dock-clock-pill--done/);
+});
+
+test("Unified icon registry and Windows Notification Center app icon resolver", async () => {
+  const iconMod = read("src/icons/NectarIcon.tsx");
+  assert.match(iconMod, /export const ICON_STROKE_WIDTH = 1\.75;/);
+
+  const dockTsx = read("src/Dock.tsx");
+  assert.doesNotMatch(dockTsx, /<span className="submenu-arrow">▶<\/span>/);
+  assert.doesNotMatch(dockTsx, /alreadyPinned \? "✓" : "\+"/);
+
+  const { resolveNotificationAppCategory } = await import(
+    pathToFileURL(path.join(ROOT, "src/icons/appIcons.ts")).href
+  );
+  assert.equal(resolveNotificationAppCategory("Anything", "bluebubbles"), "chat");
+  assert.equal(resolveNotificationAppCategory("Anything", "gmail"), "mail");
+  assert.equal(resolveNotificationAppCategory("Outlook", "windows"), "mail");
+  assert.equal(resolveNotificationAppCategory("Slack", "windows"), "chat");
+  assert.equal(resolveNotificationAppCategory("Discord", "windows"), "chat");
+  assert.equal(resolveNotificationAppCategory("Microsoft Teams", "windows"), "chat");
+  assert.equal(resolveNotificationAppCategory("Visual Studio Code", "windows"), "terminal");
+  assert.equal(resolveNotificationAppCategory("Windows Terminal", "windows"), "terminal");
+  assert.equal(resolveNotificationAppCategory("Calendar", "windows"), "calendar");
+  assert.equal(resolveNotificationAppCategory("Google Chrome", "windows"), "browser");
+  assert.equal(resolveNotificationAppCategory("Spotify", "windows"), "media");
+  assert.equal(resolveNotificationAppCategory("Windows Security", "windows"), "system");
+  assert.equal(resolveNotificationAppCategory("Unknown Custom Utility", "windows"), "default");
+});
