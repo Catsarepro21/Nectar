@@ -52,6 +52,8 @@ function SettingsApp() {
   const [pending, setPending] = useState<string | null>(null);
   const settings = useSettings();
   const hits = useSearchHits(query);
+  const section = TABS.find(({ id }) => id === (activeTab === "calendar-sync" ? "notch" : activeTab));
+  const SectionIcon = section?.icon ?? Settings;
 
   const pick = (entry: SearchEntry) => {
     setQuery("");
@@ -133,7 +135,8 @@ function SettingsApp() {
             <button
               key={id}
               className={`sidebar-tab ${activeTab === id || (id === "notch" && activeTab === "calendar-sync") ? "active" : ""}`}
-              onClick={() => setActiveTab(id)}
+              aria-current={activeTab === id || (id === "notch" && activeTab === "calendar-sync") ? "page" : undefined}
+              onClick={() => { setQuery(""); setActiveTab(id); }}
             >
               <div className="sidebar-tab-icon">
                 <Icon size={14} strokeWidth={1.5} />
@@ -144,6 +147,12 @@ function SettingsApp() {
         </div>
 
         <div className="settings-content">
+          {!query.trim() && section && activeTab !== "calendar-sync" && (
+            <header className="studio-settings-header">
+              <span className="studio-settings-emblem"><SectionIcon size={19} strokeWidth={1.7} aria-hidden="true" /></span>
+              <h1>{t(section.labelKey)}</h1>
+            </header>
+          )}
           {query.trim() && <SearchResults hits={hits} query={query} onPick={pick} />}
           {!query.trim() && activeTab === "general" && (
             <GeneralTab
