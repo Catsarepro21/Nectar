@@ -643,6 +643,8 @@
   "widgets.net.ethernet": "Ethernet connected",
   "widgets.net.offline": "Offline",
   "media.art": "Art",
+  "media.switchLayout": "Switch music player layout",
+  "media.seek": "Playback position",
   "media.audioOutput": "Audio Output",
   "battery.low": "Low Battery",
   "battery.onBatteryTitle": "On Battery",
