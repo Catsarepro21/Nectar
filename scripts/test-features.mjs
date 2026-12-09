@@ -663,3 +663,83 @@ test("Orbit is bundled and uses opt-in alternate hotkey with bounded on-demand l
   assert.match(hotkeys, /MOD_CONTROL \| MOD_ALT \| MOD_NOREPEAT, VK_SPACE/);
   assert.match(read("src/orbit-main.tsx"), /PAGE_SIZE = 8/);
 });
+
+test("WebView2 suspend lifecycle and lazy overlay invariants hold across all hide and wake paths", () => {
+  const tauriConf = JSON.parse(read("src-tauri/tauri.conf.json"));
+  const eagerLabels = tauriConf.app.windows.map((w) => w.label);
+  assert.deepEqual(eagerLabels, ["main", "dock"], "Startup config must only declare main and dock as eager windows");
+
+  const lifecycle = read("src-tauri/src/webview_lifecycle.rs");
+  assert.match(lifecycle, /pub fn suspend_window/);
+  assert.match(lifecycle, /pub fn resume_window/);
+  assert.match(lifecycle, /pub fn ensure_overlay_awake/);
+  assert.match(lifecycle, /COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW/);
+  assert.match(lifecycle, /COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL/);
+  assert.match(lifecycle, /TrySuspend/);
+  assert.match(lifecycle, /Resume/);
+  const suspendFn = lifecycle.slice(
+    lifecycle.indexOf("pub fn suspend_window"),
+    lifecycle.indexOf("pub fn resume_window"),
+  );
+  assert.ok(
+    suspendFn.indexOf("SetIsVisible(false)") >= 0 &&
+      suspendFn.indexOf("set_suspended_on_controller(&controller, true)") > suspendFn.indexOf("SetIsVisible(false)"),
+    "suspend_window must call SetIsVisible(false) before TrySuspend",
+  );
+
+  const mainWin = read("src-tauri/src/main_windows.rs");
+  assert.doesNotMatch(mainWin, /if let Some\(ov_win\) = app\.get_webview_window\("overlay"\)/);
+  assert.match(mainWin, /SPLASH_FINISHED\.store\(true/);
+
+  const onDemand = read("src-tauri/src/on_demand_windows.rs");
+  assert.match(onDemand, /webview_lifecycle::suspend_window/);
+  assert.match(onDemand, /webview_lifecycle::resume_window/);
+  assert.doesNotMatch(onDemand, /fn set_memory_level/);
+  assert.doesNotMatch(onDemand, /fn set_suspended/);
+
+  const commands = read("src-tauri/src/commands.rs");
+  const hideOverlayFn = commands.slice(
+    commands.indexOf("pub fn hide_overlay"),
+    commands.indexOf("pub fn is_splash_finished"),
+  );
+  assert.match(hideOverlayFn, /webview_lifecycle::suspend_window/);
+  const splashFn = commands.slice(
+    commands.indexOf("pub fn set_splash_fullscreen"),
+    commands.indexOf("pub fn sync_overlay_position"),
+  );
+  assert.match(splashFn, /webview_lifecycle::suspend_window/);
+  assert.match(splashFn, /webview_lifecycle::resume_window/);
+  const initDockFn = commands.slice(
+    commands.indexOf("pub async fn init_dock("),
+    commands.indexOf("pub async fn init_dock_window("),
+  );
+  assert.match(initDockFn, /webview_lifecycle::suspend_window/);
+  const initDockWinFn = commands.slice(
+    commands.indexOf("pub async fn init_dock_window("),
+    commands.indexOf("pub async fn toggle_dock("),
+  );
+  assert.match(initDockWinFn, /webview_lifecycle::resume_window/);
+  const toggleDockFn = commands.slice(
+    commands.indexOf("pub async fn toggle_dock("),
+    commands.indexOf("pub async fn sync_appbar("),
+  );
+  assert.match(toggleDockFn, /webview_lifecycle::suspend_window/);
+  assert.match(commands, /ensure_overlay_awake\(&app\)/);
+
+  const services = read("src-tauri/src/services.rs");
+  assert.match(services, /ensure_overlay_awake\(&handle_system\)/);
+  assert.match(services, /ensure_overlay_awake\(&handle_brightness\)/);
+  assert.match(services, /ensure_overlay_awake\(app_handle\)/);
+
+  const updater = read("src-tauri/src/updater.rs");
+  assert.match(updater, /ensure_overlay_awake\(&hook_handle\)/);
+  assert.match(updater, /ensure_overlay_awake\(app\)/);
+  assert.match(updater, /ensure_overlay_awake\(&app\)/);
+
+  const overlayTsx = read("src/Overlay.tsx");
+  assert.match(overlayTsx, /invoke\('hide_overlay'\)/);
+  assert.doesNotMatch(overlayTsx, /appWindow\.hide\(\)/);
+
+  const memSaver = read("src-tauri/src/memory_saver.rs");
+  assert.match(memSaver, /if !RAM_SAVER_ENABLED\.load\(Ordering::Relaxed\)/);
+});

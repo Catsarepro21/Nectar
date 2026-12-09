@@ -270,7 +270,10 @@ async fn install_inner(app: &AppHandle) -> Result<(), String> {
         .installer_args(installer_scope_args())
         .on_before_exit(move || {
             crate::state::SHUTTING_DOWN.store(true, Ordering::Relaxed);
-            let _ = hook_handle.emit("auto-update-status", serde_json::json!({ "status": "installing" }));
+            let payload = serde_json::json!({ "status": "installing" });
+            crate::webview_lifecycle::ensure_overlay_awake(&hook_handle);
+            crate::webview_lifecycle::queue_overlay_event_if_initializing(&hook_handle, "auto-update-status", &payload);
+            let _ = hook_handle.emit("auto-update-status", payload);
             hook_handle.cleanup_before_exit();
         })
         .build()
@@ -282,7 +285,10 @@ async fn install_inner(app: &AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "no update available".to_string())?;
 
-    let _ = app.emit("auto-update-status", serde_json::json!({ "status": "downloading", "progress": 0 }));
+    let payload = serde_json::json!({ "status": "downloading", "progress": 0 });
+    crate::webview_lifecycle::ensure_overlay_awake(app);
+    crate::webview_lifecycle::queue_overlay_event_if_initializing(app, "auto-update-status", &payload);
+    let _ = app.emit("auto-update-status", payload);
 
     let progress_handle = app.clone();
     let downloaded = Arc::new(AtomicU64::new(0));
@@ -294,10 +300,10 @@ async fn install_inner(app: &AppHandle) -> Result<(), String> {
                 if let Some(total) = total {
                     if total > 0 {
                         let progress = (current.saturating_mul(100) / total) as u32;
-                        let _ = progress_handle.emit(
-                            "auto-update-status",
-                            serde_json::json!({ "status": "downloading", "progress": progress }),
-                        );
+                        let payload = serde_json::json!({ "status": "downloading", "progress": progress });
+                        crate::webview_lifecycle::ensure_overlay_awake(&progress_handle);
+                        crate::webview_lifecycle::queue_overlay_event_if_initializing(&progress_handle, "auto-update-status", &payload);
+                        let _ = progress_handle.emit("auto-update-status", payload);
                     }
                 }
             },
@@ -324,7 +330,10 @@ pub async fn run_startup_check(app: AppHandle) {
     let auto_update = crate::utils::get_setting_str(&app, "nectar-auto-update").as_deref() == Some("true");
 
     if auto_update {
-        let _ = app.emit("auto-update-status", serde_json::json!({ "status": "checking" }));
+        let payload = serde_json::json!({ "status": "checking" });
+        crate::webview_lifecycle::ensure_overlay_awake(&app);
+        crate::webview_lifecycle::queue_overlay_event_if_initializing(&app, "auto-update-status", &payload);
+        let _ = app.emit("auto-update-status", payload);
     }
 
     let ready_to_install = |result: &UpdateCheckResult| prerelease_channel(&app) || release_is_old_enough(result);

@@ -231,6 +231,14 @@ pub fn hide_overlay(app: AppHandle) {
 }
 
 #[tauri::command]
+pub fn is_splash_finished() -> bool {
+    SPLASH_FINISHED.load(Ordering::Relaxed)
+}
+
+#[tauri::command]
+pub fn overlay_ready() {}
+
+#[tauri::command]
 pub fn set_splash_fullscreen(app: AppHandle, fullscreen: bool) {
     let already = OVERLAY_IN_SPLASH.swap(fullscreen, Ordering::Relaxed);
     let Some(win) = app.get_webview_window("overlay") else { return };

@@ -138,9 +138,7 @@ fn build(app: &AppHandle, spec: &Spec) -> Option<WebviewWindow> {
     window.on_window_event(move |event| {
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
             api.prevent_close();
-            let _ = win.hide();
-            set_memory_level(&win, true);
-            set_suspended(&win, true);
+            crate::webview_lifecycle::suspend_window(&win);
             crate::memory_saver::trim_soon();
         }
     });
@@ -177,9 +175,7 @@ pub fn open(app: &AppHandle, label: &str) {
 }
 
 fn present(win: &WebviewWindow) {
-    set_suspended(win, false);
-    set_memory_level(win, false);
-    let _ = win.show();
+    crate::webview_lifecycle::resume_window(win);
     let _ = win.unminimize();
     let _ = win.set_focus();
     if let Ok(hwnd) = win.hwnd() {
@@ -192,51 +188,6 @@ fn present(win: &WebviewWindow) {
             let _ = SetForegroundWindow(hwnd);
         }
     }
-}
-
-fn set_memory_level(win: &WebviewWindow, low: bool) {
-    let _ = win.with_webview(move |webview| unsafe {
-        use webview2_com::Microsoft::Web::WebView2::Win32::{
-            ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
-            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
-        };
-        use windows_core::Interface;
-
-        let Ok(core) = webview.controller().CoreWebView2() else {
-            return;
-        };
-        let Ok(core) = core.cast::<ICoreWebView2_19>() else {
-            return;
-        };
-        let level = if low {
-            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
-        } else {
-            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
-        };
-        let _ = core.SetMemoryUsageTargetLevel(level);
-    });
-}
-
-fn set_suspended(win: &WebviewWindow, suspend: bool) {
-    let _ = win.with_webview(move |webview| unsafe {
-        use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
-        use windows_core::Interface;
-
-        let Ok(core) = webview.controller().CoreWebView2() else {
-            return;
-        };
-        let Ok(core) = core.cast::<ICoreWebView2_3>() else {
-            return;
-        };
-
-        if suspend {
-            let _ = core.TrySuspend(
-                &webview2_com::TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(()))),
-            );
-        } else {
-            let _ = core.Resume();
-        }
-    });
 }
 
 #[tauri::command]

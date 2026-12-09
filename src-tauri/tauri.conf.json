@@ -33,27 +33,6 @@
         "dragDropEnabled": true
       },
       {
-        "label": "overlay",
-        "title": "Overlay",
-        "url": "overlay.html",
-        "width": 1920,
-        "height": 1080,
-        "x": 0,
-        "y": 0,
-        "decorations": false,
-        "transparent": true,
-        "resizable": false,
-        "maximizable": false,
-        "minimizable": false,
-        "closable": false,
-        "alwaysOnTop": true,
-        "visibleOnAllWorkspaces": true,
-        "focus": false,
-        "skipTaskbar": true,
-        "shadow": false,
-        "visible": false
-      },
-      {
         "label": "dock",
         "title": "Nectar Dock",
         "url": "dock.html",

@@ -121,7 +121,7 @@ pub async fn init_dock(app: AppHandle, mode: String) {
         .unwrap_or_else(|| "true".to_string());
     if enabled != "true" {
         if let Some(dock_win) = app.get_webview_window("dock") {
-            let _ = dock_win.hide();
+            crate::webview_lifecycle::suspend_window(&dock_win);
             crate::state::set_flag(crate::state::dock_appbar_registered(), "dock", false);
         }
         crate::startup::settle("dock disabled");
@@ -144,7 +144,7 @@ pub async fn init_dock_window(app: &AppHandle, dock_win: tauri::WebviewWindow, m
     if !dock_win.is_visible().unwrap_or(false) {
         let _ = dock_win.set_position(tauri::PhysicalPosition::new(-32000, -32000));
     }
-    let _ = dock_win.show();
+    crate::webview_lifecycle::resume_window(&dock_win);
     if let Ok(hwnd) = dock_win.hwnd() { re_assert_topmost(hwnd); }
 
     // 2. Register as appbar (fixed) or manually position (auto-hide)
@@ -223,7 +223,7 @@ pub async fn toggle_dock(app: AppHandle, enable: bool) {
                 .unwrap_or_else(|| "smart".to_string());
             init_dock(app.clone(), saved_mode).await;
         } else {
-            let _ = dock_win.hide();
+            crate::webview_lifecycle::suspend_window(&dock_win);
             if let Ok(hwnd) = dock_win.hwnd() {
                 let hwnd_val = hwnd.0 as isize;
                 tauri::async_runtime::spawn_blocking(move || {
@@ -233,6 +233,7 @@ pub async fn toggle_dock(app: AppHandle, enable: bool) {
             crate::state::set_flag(crate::state::dock_appbar_registered(), "dock", false);
             set_taskbar_visibility(true, true);
             NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
+            crate::memory_saver::trim_soon();
 
             // Re-sync other appbars
             if let Some(main_win) = app.get_webview_window("main") {
@@ -2119,13 +2120,23 @@ fn notch_anchor(app: &AppHandle) -> Option<(i32, i32)> {
 
 #[tauri::command]
 pub fn hide_overlay(app: AppHandle) {
-    if let Some(win) = app.get_webview_window("overlay") { let _ = win.hide(); }
+    if let Some(win) = app.get_webview_window("overlay") {
+        crate::webview_lifecycle::suspend_window(&win);
+    }
     crate::memory_saver::trim_soon();
+}
+
+#[tauri::command]
+pub fn is_splash_finished() -> bool {
+    crate::state::SPLASH_FINISHED.load(Ordering::Relaxed)
 }
 
 #[tauri::command]
 pub fn set_splash_fullscreen(app: AppHandle, fullscreen: bool) {
     let already_fullscreen = crate::state::OVERLAY_IN_SPLASH.swap(fullscreen, Ordering::Relaxed);
+    if !fullscreen {
+        crate::state::SPLASH_FINISHED.store(true, Ordering::Relaxed);
+    }
     if let Some(win) = app.get_webview_window("overlay") {
         if fullscreen {
             if already_fullscreen && win.is_visible().unwrap_or(false) {
@@ -2138,11 +2149,11 @@ pub fn set_splash_fullscreen(app: AppHandle, fullscreen: bool) {
                 let _ = win.set_position(tauri::PhysicalPosition::new(pos.x, pos.y));
                 let _ = win.set_size(tauri::PhysicalSize::new(size.width, size.height));
             }
-            let _ = win.show();
+            crate::webview_lifecycle::resume_window(&win);
         } else {
-            let _ = win.hide();
-            crate::state::SPLASH_FINISHED.store(true, Ordering::Relaxed);
+            crate::webview_lifecycle::suspend_window(&win);
             crate::services::sync_overlays(&app);
+            crate::memory_saver::trim_soon();
         }
     }
 }
@@ -2748,7 +2759,9 @@ pub async fn restart_nectar(handle: AppHandle) {
     #[cfg(debug_assertions)]
     {
         // Dev just reloads the pages. Leave SHUTTING_DOWN alone here or the hooks stay off.
-        crate::state::SPLASH_FINISHED.store(false, Ordering::Relaxed);
+        if handle.get_webview_window("overlay").is_some() {
+            crate::state::SPLASH_FINISHED.store(false, Ordering::Relaxed);
+        }
         for (label, w) in handle.webview_windows() {
             let extra = label != "main" && label != "dock";
             if crate::state::is_dock_label(&label) || crate::state::is_notch_label(&label) {
@@ -3306,7 +3319,12 @@ pub fn set_brightness(app: AppHandle, brightness: u32) {
     if let Ok(dir) = app.path().app_config_dir() {
         let _ = std::fs::write(dir.join("last_brightness.txt"), val.to_string());
     }
-    let _ = app.emit("brightness-change", BrightnessChangeEvent { brightness: val });
+    let event = BrightnessChangeEvent { brightness: val };
+    if get_setting_str(&app, "nectar-brightness-overlay-enabled").as_deref() != Some("false") {
+        crate::webview_lifecycle::ensure_overlay_awake(&app);
+        crate::webview_lifecycle::queue_overlay_event_if_initializing(&app, "brightness-change", &event);
+    }
+    let _ = app.emit("brightness-change", event);
     if let Some(tx) = crate::state::BRIGHTNESS_SENDER.get() {
         let _ = tx.send(val);
     }

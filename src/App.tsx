@@ -733,6 +733,14 @@ function App() {
         begin();
         unlistenSplash.then(fn => fn());
       });
+      invoke<boolean>("is_splash_finished")
+        .then((finished) => {
+          if (finished) {
+            begin();
+            unlistenSplash.then(fn => fn());
+          }
+        })
+        .catch(() => {});
       const safetyTimer = setTimeout(() => {
         begin();
         unlistenSplash.then(fn => fn());
@@ -952,6 +960,15 @@ function App() {
             runDockInit();
             unlistenDock.then(fn => fn());
           });
+          invoke<boolean>("is_splash_finished")
+            .then((finished) => {
+              if (finished && !dockStarted) {
+                dockStarted = true;
+                runDockInit();
+                unlistenDock.then(fn => fn());
+              }
+            })
+            .catch(() => {});
           setTimeout(() => {
             if (dockStarted) return;
             dockStarted = true;
