@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -14,6 +14,7 @@ import {
   ShieldAlert,
   ExternalLink,
   Trash2,
+  RefreshCw,
 } from "lucide-react";
 import { PANEL_SPRING, PANEL_EXIT } from "../motion";
 import {
@@ -27,10 +28,38 @@ import "./panels.css";
 
 type FilterMode = "all" | "windows" | "bluebubbles" | "gmail" | "codes";
 
+export interface BlueBubblesNotification {
+  guid: string;
+  chat_guid: string;
+  sender: string;
+  text: string;
+  date_ms: number;
+}
+
+export interface NativeNotificationItem {
+  id: string;
+  app_name: string;
+  title: string;
+  hwnd: number;
+  timestamp_ms: number;
+}
+
+interface BlueBubblesChat {
+  guid: string;
+  display_name: string;
+  address: string;
+  last_message: string;
+  last_date_ms: number;
+  is_from_me: boolean;
+}
+
 interface NotificationCenterProps {
   items: UnifiedNotification[];
   winAccessStatus: string;
   bbUrl: string;
+  bbEnabled?: boolean;
+  bbStreamStatus?: string;
+  paused?: boolean;
   onRequestWinAccess: () => void;
   onDismiss: (item: UnifiedNotification) => void;
   onDismissGroup: (appName: string, source: "windows" | "bluebubbles" | "gmail") => void;
@@ -51,6 +80,9 @@ export function NotificationCenter({
   items,
   winAccessStatus,
   bbUrl,
+  bbEnabled = false,
+  bbStreamStatus = "disconnected",
+  paused = false,
   onRequestWinAccess,
   onDismiss,
   onDismissGroup,
@@ -60,6 +92,9 @@ export function NotificationCenter({
   const [filter, setFilter] = useState<FilterMode>("all");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [bbChats, setBbChats] = useState<BlueBubblesChat[]>([]);
+  const [bbChatsError, setBbChatsError] = useState<string | null>(null);
+  const [bbChatsLoading, setBbChatsLoading] = useState(false);
   const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -67,6 +102,36 @@ export function NotificationCenter({
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
     };
   }, []);
+
+  const refreshBbChats = useCallback(async () => {
+    if (!bbEnabled || !bbUrl.trim() || paused) return;
+    setBbChatsLoading(true);
+    try {
+      const list = await invoke<BlueBubblesChat[]>("bluebubbles_recent_chats", {
+        serverUrl: bbUrl,
+        limit: 4,
+      });
+      setBbChats(Array.isArray(list) ? list : []);
+      setBbChatsError(null);
+    } catch (e) {
+      setBbChatsError(String(e));
+    } finally {
+      setBbChatsLoading(false);
+    }
+  }, [bbEnabled, bbUrl, paused]);
+
+  // On-demand fetch only when the BlueBubbles filter is opened (zero continuous REST polling).
+  useEffect(() => {
+    if (filter !== "bluebubbles" || !bbEnabled || !bbUrl.trim() || paused) return;
+    void refreshBbChats();
+  }, [filter, bbEnabled, bbUrl, paused, refreshBbChats]);
+
+  const openChatGuid = (guid: string) => {
+    if (!isSafeHttpOrigin(bbUrl)) return;
+    const base = bbUrl.trim().replace(/\/+$/, "");
+    const target = guid ? `${base}/?chat=${encodeURIComponent(guid)}` : base;
+    void openUrl(target).catch(() => {});
+  };
 
   const enriched = useMemo(
     () =>
@@ -188,7 +253,7 @@ export function NotificationCenter({
         </div>
       )}
 
-      {groups.length === 0 ? (
+      {groups.length === 0 && !(filter === "bluebubbles" && bbEnabled && bbUrl.trim()) ? (
         <div className="nc-empty studio-nc-empty"><span className="studio-nc-empty-icon"><Bell size={22} strokeWidth={1.5} aria-hidden="true" /></span><span>{t("nc.empty")}</span></div>
       ) : (
         <div className="nc-groups">
@@ -283,6 +348,67 @@ export function NotificationCenter({
               </div>
             );
           })}
+
+          {filter === "bluebubbles" && bbEnabled && bbUrl.trim() && (
+            <div className="nc-group nc-recent-chats">
+              <div className="nc-group-head">
+                <span className="ni-card-title">
+                  <MessageSquare size={12} />
+                  Recent Chats
+                  <span
+                    className={`ni-dot ni-dot--${bbStreamStatus === "connected" ? "connected" : bbStreamStatus === "reconnecting" ? "pro_required" : "offline"}`}
+                    title={`Socket.IO: ${bbStreamStatus}`}
+                  />
+                </span>
+                <div className="ni-srgb-controls">
+                  <button
+                    type="button"
+                    className="clip-icon-btn"
+                    disabled={bbChatsLoading || paused}
+                    onClick={() => void refreshBbChats()}
+                    title={t("integrations.refresh")}
+                    aria-label={t("integrations.refresh")}
+                  >
+                    <RefreshCw size={10} />
+                  </button>
+                  <button
+                    type="button"
+                    className="clip-icon-btn"
+                    onClick={() => openChatGuid("")}
+                    title={t("integrations.openApp")}
+                    aria-label={t("integrations.openApp")}
+                  >
+                    <ExternalLink size={10} />
+                  </button>
+                </div>
+              </div>
+              <div className="nc-group-list">
+                {bbChatsError && bbChats.length === 0 ? (
+                  <div className="ni-muted">{bbChatsError}</div>
+                ) : bbChats.length === 0 ? (
+                  <div className="ni-muted">{t("integrations.bluebubbles.empty")}</div>
+                ) : (
+                  <div className="ni-chat-list">
+                    {bbChats.map((chat) => (
+                      <button
+                        key={chat.guid}
+                        type="button"
+                        className="ni-chat-row"
+                        onClick={() => openChatGuid(chat.guid)}
+                        title={chat.last_message || chat.display_name}
+                      >
+                        <span className="ni-chat-name">{chat.display_name}</span>
+                        <span className="ni-chat-msg">
+                          {chat.is_from_me ? `${t("integrations.you")}: ` : ""}
+                          {chat.last_message || "…"}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>
