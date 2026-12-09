@@ -8,7 +8,7 @@ import { useSettingsSync } from "./hooks/useSettingsSync";
 import { useTrailingThrottle } from "./hooks/useTrailingThrottle";
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { Check, ChevronRight } from "lucide-react";
+import { Check, ChevronRight, Sun } from "lucide-react";
 import { AudioOutputIcon, MixerIcon, SpeakerIcon } from "./icons";
 import { useT } from "./i18n";
 import "./Overlay.css";
@@ -610,10 +610,7 @@ const SunIcon = ({ brightness }: { brightness: number }) => (
     animate={{ rotate: (brightness / 100) * 180 }}
     transition={{ type: "spring", stiffness: 200, damping: 25 }}
   >
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <circle cx="12" cy="12" r="5" stroke="currentColor" strokeWidth="2.5" />
-      <path d="M12 2V4M12 20V22M4.93 4.93L6.34 6.34M17.66 17.66L19.07 19.07M2 12H4M20 12H22M4.93 19.07L6.34 17.66M17.66 6.34L19.07 4.93" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
-    </svg>
+    <Sun size={16} strokeWidth={1.75} />
   </motion.div>
 );
 
@@ -627,6 +624,21 @@ function BrightnessNotch({
   side: Side;
 }) {
   const barRef = useRef<HTMLDivElement>(null);
+  const [showPercentage, setShowPercentage] = useState(false);
+  const percentageTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevBrightnessRef = useRef<number>(brightness);
+
+  // Show the percentage instead of the icon when brightness changes (skip initial mount).
+  useEffect(() => {
+    if (prevBrightnessRef.current === brightness) return;
+    prevBrightnessRef.current = brightness;
+    setShowPercentage(true);
+    if (percentageTimeoutRef.current) clearTimeout(percentageTimeoutRef.current);
+    percentageTimeoutRef.current = setTimeout(() => setShowPercentage(false), 1200);
+    return () => {
+      if (percentageTimeoutRef.current) clearTimeout(percentageTimeoutRef.current);
+    };
+  }, [brightness]);
 
   const handleBarInteraction = (e: React.MouseEvent | React.TouchEvent) => {
     if (!barRef.current) return;
@@ -684,8 +696,11 @@ function BrightnessNotch({
               transition={{ type: "spring", stiffness: 300, damping: 35 }}
             />
           </div>
-          <div className="brightness-notch-icon">
-            <SunIcon brightness={brightness} />
+          <div className={`brightness-notch-icon${showPercentage ? " showing-percent" : ""}`}>
+            <span className="brightness-notch-icon-svg">
+              <SunIcon brightness={brightness} />
+            </span>
+            <span className="brightness-notch-percent">{`${Math.round(brightness)}%`}</span>
           </div>
         </motion.div>
       </div>

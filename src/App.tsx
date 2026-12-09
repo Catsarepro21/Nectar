@@ -2355,7 +2355,7 @@ function App() {
     if (nectarMode === 'status') return 36;
     if (isMusicMode && isHovered) {
       const hasProgressBar = (mediaInfo.duration_ms ?? 0) > 0;
-      let h = mediaLayout === 'compact' ? (hasProgressBar ? 132 : 116) : 120;
+      let h = mediaLayout === 'compact' ? (hasProgressBar ? 142 : 122) : 120;
       if (mediaLayout === 'compact') {
         if (compactVolumeExpanded) h += 36;
       }
