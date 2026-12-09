@@ -22,6 +22,7 @@ mod performance_inspector;
 #[cfg(all(windows, test))] #[allow(dead_code)] mod nectar_drop;
 
 // Windows only
+#[cfg(windows)] mod com_guard;
 #[cfg(windows)] mod startup;
 #[cfg(windows)] mod state;
 #[cfg(windows)] mod utils;

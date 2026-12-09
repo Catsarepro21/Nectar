@@ -1753,35 +1753,28 @@ fn external_brightness_only(rx: std::sync::mpsc::Receiver<u32>) {
 pub fn setup_brightness_worker() {
     let (tx, rx) = channel::<u32>();
     let _ = BRIGHTNESS_SENDER.set(tx);
-    std::thread::spawn(move || unsafe {
-        // Direct WMI COM + DXVA2 implementation (zero child processes spawned).
-        use windows::Win32::System::Com::{
-            CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED, CoCreateInstance, CoSetProxyBlanket, CLSCTX_ALL,
-            EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE,
-        };
-        use windows::Win32::System::Wmi::{IWbemLocator, IWbemClassObject, WbemLocator, WBEM_GENERIC_FLAG_TYPE};
-        use windows::Win32::System::Variant::{VARIANT, VariantClear, VARENUM};
+    std::thread::spawn(move || {
+        let fallback_rx = 'wmi: {
+            let _com = crate::com_guard::ComGuard::init_mta();
+            unsafe {
+                // Direct WMI COM + DXVA2 implementation (zero child processes spawned).
+                use windows::Win32::System::Com::{
+                    CoCreateInstance, CoSetProxyBlanket, CLSCTX_ALL,
+                    EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE,
+                };
+                use windows::Win32::System::Wmi::{IWbemLocator, IWbemClassObject, WbemLocator, WBEM_GENERIC_FLAG_TYPE};
+                use windows::Win32::System::Variant::{VARIANT, VariantClear, VARENUM};
 
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-
-        let locator: IWbemLocator = match CoCreateInstance(&WbemLocator, None, CLSCTX_ALL) {
-            Ok(l) => l,
-            Err(_) => {
-                let _ = CoUninitialize();
-                external_brightness_only(rx);
-                return;
-            }
-        };
-        let ns = windows::core::BSTR::from("root\\WMI");
-        let empty_bstr = windows::core::BSTR::new();
-        let services = match locator.ConnectServer(&ns, &empty_bstr, &empty_bstr, &empty_bstr, 0, &empty_bstr, None) {
-            Ok(s) => s,
-            Err(_) => {
-                let _ = CoUninitialize();
-                external_brightness_only(rx);
-                return;
-            }
-        };
+                let locator: IWbemLocator = match CoCreateInstance(&WbemLocator, None, CLSCTX_ALL) {
+                    Ok(l) => l,
+                    Err(_) => break 'wmi Some(rx),
+                };
+                let ns = windows::core::BSTR::from("root\\WMI");
+                let empty_bstr = windows::core::BSTR::new();
+                let services = match locator.ConnectServer(&ns, &empty_bstr, &empty_bstr, &empty_bstr, 0, &empty_bstr, None) {
+                    Ok(s) => s,
+                    Err(_) => break 'wmi Some(rx),
+                };
 
         // Without impersonation on the proxy WMI answers ACCESS_DENIED and every write was silently dropped.
         // 10 = RPC_C_AUTHN_WINNT, 0 = RPC_C_AUTHZ_NONE.
@@ -1863,7 +1856,12 @@ pub fn setup_brightness_worker() {
 
 
         }
-        let _ = CoUninitialize();
+        None
+        }
+        };
+        if let Some(rx) = fallback_rx {
+            external_brightness_only(rx);
+        }
     });
 }
 
@@ -3099,13 +3097,12 @@ pub fn trigger_app_scan() {
     IS_SCANNING.store(true, Ordering::Relaxed);
     
     std::thread::spawn(|| {
-        use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED, CoTaskMemFree};
+        use windows::Win32::System::Com::CoTaskMemFree;
         use windows::Win32::UI::Shell::{SHGetKnownFolderIDList, FOLDERID_AppsFolder, SHGetDesktopFolder, IShellFolder, IEnumIDList, SHGetNameFromIDList, SIGDN_NORMALDISPLAY, SIGDN_DESKTOPABSOLUTEPARSING, SIGDN_FILESYSPATH, SIGDN_URL};
         let mut apps = Vec::new();
-        unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-            // Use a scope to ensure COM objects are dropped before CoUninitialize
-            {
+        {
+            let _com = crate::com_guard::ComGuard::init_mta();
+            unsafe {
                 if let Ok(pidl_apps) = SHGetKnownFolderIDList(&FOLDERID_AppsFolder, 0, None) {
                     if let Ok(desktop) = SHGetDesktopFolder() {
                         if let Ok(apps_folder) = desktop.BindToObject::<_, IShellFolder>(pidl_apps, None) {
@@ -3170,8 +3167,7 @@ pub fn trigger_app_scan() {
                     }
                     CoTaskMemFree(Some(pidl_apps as *const _));
                 }
-            } // Close COM scope
-            CoUninitialize();
+            }
         }
 
         // Scan Start Menu .lnk shortcuts (depth-limited, no .exe scanning)
@@ -3185,14 +3181,15 @@ pub fn trigger_app_scan() {
         }
 
         // Shortcut resolution uses IShellLinkW, which needs COM on this thread.
-        unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
-        for dir in &start_menu_dirs {
-            let root = std::path::Path::new(dir);
-            if root.exists() {
-                collect_shortcuts(root, &mut apps, 0);
+        {
+            let _com = crate::com_guard::ComGuard::init_mta();
+            for dir in &start_menu_dirs {
+                let root = std::path::Path::new(dir);
+                if root.exists() {
+                    collect_shortcuts(root, &mut apps, 0);
+                }
             }
         }
-        unsafe { CoUninitialize(); }
 
         if let Some(c) = INSTALLED_APPS_CACHE.get() {
             if let Ok(mut lock) = c.lock() {
