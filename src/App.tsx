@@ -2,6 +2,7 @@ import { motion, AnimatePresence, MotionConfig, useAnimation } from "framer-moti
 import { useEffect, useState, useCallback, useRef, useMemo, memo } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
+import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { UpdateCheckResult } from "./updater";
 import "./App.css";
@@ -676,10 +677,12 @@ function App() {
     const DOCK_SYNC_DELAY_MS = 400;
     const waitForSplash = () => {
       let started = false;
+      let disposed = false;
+      void getVersion().then(v => localStorage.setItem("nectar-app-version", v)).catch(() => {});
       let stopStartup: (() => void) | undefined;
       let syncTimer: any;
       const begin = () => {
-        if (started) return;
+        if (started || disposed) return;
         started = true;
         syncTimer = setTimeout(() => { stopStartup = proceedWithStartup(); }, DOCK_SYNC_DELAY_MS);
       };
@@ -687,11 +690,13 @@ function App() {
         begin();
         unlistenSplash.then(fn => fn());
       });
+      void invoke<boolean>("is_splash_finished").then(finished => { if (finished) begin(); }).catch(() => {});
       const safetyTimer = setTimeout(() => {
         begin();
         unlistenSplash.then(fn => fn());
       }, 6000);
       return () => {
+        disposed = true;
         clearTimeout(safetyTimer);
         clearTimeout(syncTimer);
         stopStartup?.();
@@ -905,6 +910,12 @@ function App() {
             runDockInit();
             unlistenDock.then(fn => fn());
           });
+          void invoke<boolean>("is_splash_finished").then(finished => {
+            if (!finished || dockStarted) return;
+            dockStarted = true;
+            runDockInit();
+            unlistenDock.then(fn => fn());
+          }).catch(() => {});
           setTimeout(() => {
             if (dockStarted) return;
             dockStarted = true;
