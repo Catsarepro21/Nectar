@@ -59,20 +59,51 @@ fn normalize_base(raw: &str) -> Result<Url, String> {
         s = format!("https://{}", s);
     }
     let mut url = Url::parse(&s).map_err(|_| "That server address isn't valid.".to_string())?;
+    if !matches!(url.scheme(), "http" | "https") || !url.origin().is_tuple() {
+        return Err("That server address isn't valid.".to_string());
+    }
     if url.path().is_empty() || url.path() == "/" {
         url.set_path("/remote.php/dav/");
     }
     Ok(url)
 }
 
+fn is_same_origin(base: &Url, target: &Url) -> bool {
+    matches!(base.scheme(), "http" | "https")
+        && matches!(target.scheme(), "http" | "https")
+        && !(base.scheme() == "https" && target.scheme() != "https")
+        && base.origin().is_tuple()
+        && target.origin() == base.origin()
+}
+
+fn resolve_same_origin(base: &Url, href: &str) -> Result<Url, String> {
+    let resolved = base.join(href.trim()).map_err(|e| e.to_string())?;
+    if !is_same_origin(base, &resolved) {
+        return Err(format!(
+            "Refused CalDAV URL on a different origin than {}: {}",
+            base.origin().ascii_serialization(),
+            resolved.origin().ascii_serialization()
+        ));
+    }
+    Ok(resolved)
+}
+
 async fn dav(
     client: &reqwest::Client,
     method: &str,
     url: &Url,
+    base: &Url,
     creds: &Creds,
     depth: &str,
     body: String,
 ) -> Result<String, String> {
+    if !is_same_origin(base, url) {
+        return Err(format!(
+            "Refused CalDAV request to a different origin than {}: {}",
+            base.origin().ascii_serialization(),
+            url.origin().ascii_serialization()
+        ));
+    }
     let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| e.to_string())?;
     let resp = client
         .request(method, url.clone())
@@ -116,23 +147,23 @@ const DISCOVERY_BODY: &str = r#"<?xml version="1.0" encoding="utf-8"?><d:propfin
 const LIST_BODY: &str = r#"<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:a="http://apple.com/ns/ical/"><d:prop><d:resourcetype/><d:displayname/><a:calendar-color/><c:supported-calendar-component-set/></d:prop></d:propfind>"#;
 
 async fn discover_home(client: &reqwest::Client, creds: &Creds, base: &Url) -> Result<Url, String> {
-    let xml = dav(client, "PROPFIND", base, creds, "0", DISCOVERY_BODY.to_string()).await?;
+    let xml = dav(client, "PROPFIND", base, base, creds, "0", DISCOVERY_BODY.to_string()).await?;
     let (home, principal) = {
         let doc = roxmltree::Document::parse(&xml).map_err(|_| "The server sent an unreadable response.".to_string())?;
         (href_inside(&doc, "calendar-home-set"), href_inside(&doc, "current-user-principal"))
     };
     if let Some(home) = home {
-        return base.join(&home).map_err(|e| e.to_string());
+        return resolve_same_origin(base, &home);
     }
     if let Some(principal) = principal {
-        let principal_url = base.join(&principal).map_err(|e| e.to_string())?;
-        let xml = dav(client, "PROPFIND", &principal_url, creds, "0", DISCOVERY_BODY.to_string()).await?;
+        let principal_url = resolve_same_origin(base, &principal)?;
+        let xml = dav(client, "PROPFIND", &principal_url, base, creds, "0", DISCOVERY_BODY.to_string()).await?;
         let home = {
             let doc = roxmltree::Document::parse(&xml).map_err(|_| "The server sent an unreadable response.".to_string())?;
             href_inside(&doc, "calendar-home-set")
         };
         if let Some(home) = home {
-            return principal_url.join(&home).map_err(|e| e.to_string());
+            return resolve_same_origin(&principal_url, &home);
         }
     }
     Ok(base.clone())
@@ -144,8 +175,8 @@ struct RemoteCalendar {
     color: Option<String>,
 }
 
-async fn list_calendars(client: &reqwest::Client, creds: &Creds, home: &Url) -> Result<Vec<RemoteCalendar>, String> {
-    let xml = dav(client, "PROPFIND", home, creds, "1", LIST_BODY.to_string()).await?;
+async fn list_calendars(client: &reqwest::Client, creds: &Creds, base: &Url, home: &Url) -> Result<Vec<RemoteCalendar>, String> {
+    let xml = dav(client, "PROPFIND", home, base, creds, "1", LIST_BODY.to_string()).await?;
     parse_calendar_list(&xml, home)
 }
 
@@ -177,7 +208,7 @@ fn parse_calendar_list(xml: &str, home: &Url) -> Result<Vec<RemoteCalendar>, Str
         else {
             continue;
         };
-        let Ok(url) = home.join(href.trim()) else { continue };
+        let Ok(url) = resolve_same_origin(home, href) else { continue };
         let text_of = |name: &str| {
             resp.descendants()
                 .find(|n| n.is_element() && n.tag_name().name() == name)
@@ -318,6 +349,7 @@ fn finish_event(raw: RawEvent, calendar: &str, color: &Option<String>) -> Option
 async fn fetch_events(
     client: &reqwest::Client,
     creds: &Creds,
+    base: &Url,
     cal: &RemoteCalendar,
     from: &str,
     to: &str,
@@ -325,7 +357,7 @@ async fn fetch_events(
     let body = format!(
         r#"<?xml version="1.0" encoding="utf-8"?><c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><d:getetag/><c:calendar-data><c:expand start="{from}" end="{to}"/></c:calendar-data></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:time-range start="{from}" end="{to}"/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>"#
     );
-    let xml = dav(client, "REPORT", &cal.url, creds, "1", body).await?;
+    let xml = dav(client, "REPORT", &cal.url, base, creds, "1", body).await?;
     parse_report(&xml, &cal.name, &cal.color)
 }
 
@@ -341,14 +373,30 @@ fn parse_report(xml: &str, calendar: &str, color: &Option<String>) -> Result<Vec
 }
 
 pub async fn fetch_all(creds: &Creds) -> Result<(Vec<CalInfo>, Vec<CalEvent>), String> {
+    let base = normalize_base(&creds.url)?;
+    let redirect_base = base.clone();
+    let redirect_policy = reqwest::redirect::Policy::custom(move |attempt| {
+        if attempt.previous().len() >= 10 {
+            attempt.error("Too many redirects.")
+        } else if !is_same_origin(&redirect_base, attempt.url()) {
+            let target_origin = attempt.url().origin().ascii_serialization();
+            attempt.error(format!(
+                "Refused cross-origin redirect from {} to {}",
+                redirect_base.origin().ascii_serialization(),
+                target_origin
+            ))
+        } else {
+            attempt.follow()
+        }
+    });
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
         .user_agent("Nectar")
+        .redirect(redirect_policy)
         .build()
         .map_err(|e| e.to_string())?;
-    let base = normalize_base(&creds.url)?;
     let home = discover_home(&client, creds, &base).await?;
-    let calendars = list_calendars(&client, creds, &home).await?;
+    let calendars = list_calendars(&client, creds, &base, &home).await?;
     if calendars.is_empty() {
         return Err("No calendars were found at this address.".to_string());
     }
@@ -362,7 +410,7 @@ pub async fn fetch_all(creds: &Creds) -> Result<(Vec<CalInfo>, Vec<CalEvent>), S
     let mut succeeded = 0;
     let mut last_error = None;
     for cal in &calendars {
-        match fetch_events(&client, creds, cal, &from, &to).await {
+        match fetch_events(&client, creds, &base, cal, &from, &to).await {
             Ok(mut list) => {
                 succeeded += 1;
                 events.append(&mut list);
@@ -552,5 +600,242 @@ END:VCALENDAR&#13;
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].title, "Standup");
         assert_eq!(events[0].end - events[0].start, 900_000);
+    }
+
+    #[test]
+    fn resolve_same_origin_allows_relative_and_same_origin_urls() {
+        let base = Url::parse("https://cloud.example.com/remote.php/dav/").unwrap();
+        assert_eq!(
+            resolve_same_origin(&base, "/remote.php/dav/calendars/alice/").unwrap().as_str(),
+            "https://cloud.example.com/remote.php/dav/calendars/alice/"
+        );
+        assert_eq!(
+            resolve_same_origin(&base, "calendars/alice/").unwrap().as_str(),
+            "https://cloud.example.com/remote.php/dav/calendars/alice/"
+        );
+        assert_eq!(
+            resolve_same_origin(&base, " https://cloud.example.com/calendars/alice/ ").unwrap().as_str(),
+            "https://cloud.example.com/calendars/alice/"
+        );
+        assert_eq!(
+            resolve_same_origin(&base, "https://cloud.example.com:443/calendars/alice/").unwrap().as_str(),
+            "https://cloud.example.com/calendars/alice/"
+        );
+
+        let http_base = Url::parse("http://cloud.example.com/remote.php/dav/").unwrap();
+        assert_eq!(
+            resolve_same_origin(&http_base, "http://cloud.example.com:80/calendars/alice/").unwrap().as_str(),
+            "http://cloud.example.com/calendars/alice/"
+        );
+    }
+
+    #[test]
+    fn resolve_same_origin_rejects_cross_origin_loopback_and_scheme_downgrades() {
+        let base = Url::parse("https://cloud.example.com/remote.php/dav/").unwrap();
+        for bad in [
+            "https://evil.example.com/remote.php/dav/",
+            "https://sub.cloud.example.com/remote.php/dav/",
+            "//evil.example.com/remote.php/dav/",
+            "https://cloud.example.com:8443/remote.php/dav/",
+            "http://cloud.example.com/remote.php/dav/",
+            "http://127.0.0.1:8080/cross-origin/",
+            "http://localhost/cross-origin/",
+            "http://[::1]/cross-origin/",
+            "file:///etc/passwd",
+            "ftp://cloud.example.com/remote.php/dav/",
+        ] {
+            assert!(
+                resolve_same_origin(&base, bad).is_err(),
+                "expected resolve_same_origin to reject {bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_calendar_list_skips_off_origin_entries() {
+        let home = Url::parse("https://cloud.example.com/remote.php/dav/calendars/alice/").unwrap();
+        let xml = r##"<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:" xmlns:cal="urn:ietf:params:xml:ns:caldav">
+ <d:response>
+  <d:href>/remote.php/dav/calendars/alice/personal/</d:href>
+  <d:propstat><d:prop>
+   <d:resourcetype><d:collection/><cal:calendar/></d:resourcetype>
+   <d:displayname>Personal</d:displayname>
+  </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+ </d:response>
+ <d:response>
+  <d:href>https://evil.example.com/calendars/exfil/</d:href>
+  <d:propstat><d:prop>
+   <d:resourcetype><d:collection/><cal:calendar/></d:resourcetype>
+   <d:displayname>CrossHost</d:displayname>
+  </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+ </d:response>
+ <d:response>
+  <d:href>https://cloud.example.com:8443/calendars/port/</d:href>
+  <d:propstat><d:prop>
+   <d:resourcetype><d:collection/><cal:calendar/></d:resourcetype>
+   <d:displayname>CrossPort</d:displayname>
+  </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+ </d:response>
+ <d:response>
+  <d:href>http://cloud.example.com/calendars/downgrade/</d:href>
+  <d:propstat><d:prop>
+   <d:resourcetype><d:collection/><cal:calendar/></d:resourcetype>
+   <d:displayname>Downgrade</d:displayname>
+  </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+ </d:response>
+ <d:response>
+  <d:href>http://127.0.0.1:9999/calendars/loopback/</d:href>
+  <d:propstat><d:prop>
+   <d:resourcetype><d:collection/><cal:calendar/></d:resourcetype>
+   <d:displayname>Loopback</d:displayname>
+  </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+ </d:response>
+</d:multistatus>"##;
+        let cals = parse_calendar_list(xml, &home).unwrap();
+        assert_eq!(cals.len(), 1);
+        assert_eq!(cals[0].name, "Personal");
+        assert_eq!(cals[0].url.as_str(), "https://cloud.example.com/remote.php/dav/calendars/alice/personal/");
+    }
+
+    #[test]
+    fn fetch_all_blocks_cross_origin_hrefs_and_redirects() {
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+
+        rt.block_on(async {
+            async fn spawn_canary() -> (std::net::SocketAddr, Arc<AtomicUsize>, tokio::task::JoinHandle<()>) {
+                let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+                let addr = listener.local_addr().unwrap();
+                let hits = Arc::new(AtomicUsize::new(0));
+                let hits_clone = hits.clone();
+                let handle = tokio::spawn(async move {
+                    while let Ok((mut stream, _)) = listener.accept().await {
+                        hits_clone.fetch_add(1, Ordering::SeqCst);
+                        let mut buf = [0u8; 2048];
+                        let _ = stream.read(&mut buf).await;
+                        let _ = stream
+                            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                            .await;
+                    }
+                });
+                (addr, hits, handle)
+            }
+
+            async fn spawn_origin_a(responses: Vec<String>) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
+                let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+                let addr = listener.local_addr().unwrap();
+                let handle = tokio::spawn(async move {
+                    for resp in responses {
+                        let Ok((mut stream, _)) = listener.accept().await else { break };
+                        let mut buf = [0u8; 4096];
+                        let _ = stream.read(&mut buf).await;
+                        let _ = stream.write_all(resp.as_bytes()).await;
+                    }
+                });
+                (addr, handle)
+            }
+
+            fn http_xml(xml: &str) -> String {
+                format!(
+                    "HTTP/1.1 207 Multi-Status\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    xml.len(),
+                    xml
+                )
+            }
+
+            // Scenario 1: cross-origin calendar-home-set href
+            let (addr_b, hits_b, handle_b) = spawn_canary().await;
+            let discovery_xml = format!(
+                r#"<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:response><d:propstat><d:prop><c:calendar-home-set><d:href>http://{addr_b}/cross-origin-home/</d:href></c:calendar-home-set></d:prop></d:propstat></d:response></d:multistatus>"#
+            );
+            let (addr_a, handle_a) = spawn_origin_a(vec![http_xml(&discovery_xml)]).await;
+            let creds = Creds {
+                url: format!("http://{addr_a}/remote.php/dav/"),
+                username: "canary-user".into(),
+                password: "canary-marker-pass".into(),
+            };
+            let res = fetch_all(&creds).await;
+            assert!(res.is_err(), "expected cross-origin calendar-home-set to fail");
+            assert_eq!(hits_b.load(Ordering::SeqCst), 0, "Origin B must receive 0 requests");
+            handle_a.abort();
+            handle_b.abort();
+
+            // Scenario 2: cross-origin calendar href in multistatus list
+            let (addr_b, hits_b, handle_b) = spawn_canary().await;
+            let home_xml = r#"<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:response><d:propstat><d:prop><c:calendar-home-set><d:href>/remote.php/dav/calendars/alice/</d:href></c:calendar-home-set></d:prop></d:propstat></d:response></d:multistatus>"#;
+            let list_xml = format!(
+                r#"<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:response><d:href>http://{addr_b}/cross-origin-cal/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/><c:calendar/></d:resourcetype><d:displayname>Evil</d:displayname></d:prop></d:propstat></d:response></d:multistatus>"#
+            );
+            let (addr_a, handle_a) = spawn_origin_a(vec![http_xml(home_xml), http_xml(&list_xml)]).await;
+            let creds = Creds {
+                url: format!("http://{addr_a}/remote.php/dav/"),
+                username: "canary-user".into(),
+                password: "canary-marker-pass".into(),
+            };
+            let res = fetch_all(&creds).await;
+            assert!(res.is_err(), "expected cross-origin-only calendar list to fail");
+            assert_eq!(hits_b.load(Ordering::SeqCst), 0, "Origin B must receive 0 requests");
+            handle_a.abort();
+            handle_b.abort();
+
+            // Scenario 3: cross-origin current-user-principal href
+            let (addr_b, hits_b, handle_b) = spawn_canary().await;
+            let principal_xml = format!(
+                r#"<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:propstat><d:prop><d:current-user-principal><d:href>http://{addr_b}/principal/</d:href></d:current-user-principal></d:prop></d:propstat></d:response></d:multistatus>"#
+            );
+            let (addr_a, handle_a) = spawn_origin_a(vec![http_xml(&principal_xml)]).await;
+            let creds = Creds {
+                url: format!("http://{addr_a}/remote.php/dav/"),
+                username: "canary-user".into(),
+                password: "canary-marker-pass".into(),
+            };
+            let res = fetch_all(&creds).await;
+            assert!(res.is_err(), "expected cross-origin principal to fail");
+            assert_eq!(hits_b.load(Ordering::SeqCst), 0, "Origin B must receive 0 requests");
+            handle_a.abort();
+            handle_b.abort();
+
+            // Scenario 4: cross-origin HTTP 302 redirect
+            let (addr_b, hits_b, handle_b) = spawn_canary().await;
+            let redirect_resp = format!(
+                "HTTP/1.1 302 Found\r\nLocation: http://{addr_b}/redirected/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+            let (addr_a, handle_a) = spawn_origin_a(vec![redirect_resp]).await;
+            let creds = Creds {
+                url: format!("http://{addr_a}/remote.php/dav/"),
+                username: "canary-user".into(),
+                password: "canary-marker-pass".into(),
+            };
+            let res = fetch_all(&creds).await;
+            assert!(res.is_err(), "expected cross-origin redirect to fail");
+            assert_eq!(hits_b.load(Ordering::SeqCst), 0, "Origin B must receive 0 requests");
+            handle_a.abort();
+            handle_b.abort();
+
+            // Scenario 5: direct dav() call refuses off-origin target without contacting Origin B
+            let (addr_b, hits_b, handle_b) = spawn_canary().await;
+            let client = reqwest::Client::new();
+            let base = Url::parse("https://cloud.example.com/remote.php/dav/").unwrap();
+            let target = Url::parse(&format!("http://{addr_b}/direct/")).unwrap();
+            let creds = Creds {
+                url: base.to_string(),
+                username: "canary-user".into(),
+                password: "canary-marker-pass".into(),
+            };
+            let res = dav(&client, "PROPFIND", &target, &base, &creds, "0", String::new()).await;
+            assert!(res.is_err(), "expected dav() to refuse off-origin URL");
+            assert_eq!(hits_b.load(Ordering::SeqCst), 0, "Origin B must receive 0 requests");
+            handle_b.abort();
+        });
     }
 }
