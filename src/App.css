@@ -1,5 +1,8 @@
 @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap");
 
+@layer base, surface, studio;
+
+@layer base {
 html,
 body {
     margin: 0;
@@ -3918,3 +3921,4 @@ img {
 .nectar-panel-frame .nc-perm-text { white-space: normal; }
 .nectar-panel-frame :is(.nc-groups,.ns-results),.nectar-panel-frame { scrollbar-width: thin; scrollbar-color: rgba(160,170,190,.48) transparent; }
 .nectar-tab-bar { flex-shrink: 0; }
+}

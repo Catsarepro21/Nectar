@@ -231,13 +231,13 @@ export async function applyTheme(
 
   // Legacy Mode keeps the classic look: no glass or Material You, and monochrome highlights.
   const legacy = localStorage.getItem("nectar-legacy-mode") === "true";
-  const style = legacy ? "solid" : localStorage.getItem("nectar-theme-style") || "solid";
+  const style = legacy ? "solid" : localStorage.getItem("nectar-theme-style") || "liquid";
   root.classList.remove(...THEME_STYLES.map((s) => `style-${s}`));
-  root.classList.add(`style-${(THEME_STYLES as readonly string[]).includes(style) ? style : "solid"}`);
+  root.classList.add(`style-${(THEME_STYLES as readonly string[]).includes(style) ? style : "liquid"}`);
 
   if (opacity === undefined || opacity === null) {
     const cachedOpacity = localStorage.getItem('nectar-theme-opacity');
-    opacity = cachedOpacity !== null ? parseFloat(cachedOpacity) : 0.80;
+    opacity = cachedOpacity !== null ? parseFloat(cachedOpacity) : (STYLE_OPACITY[style] ?? STYLE_OPACITY.liquid);
   }
 
   if (saturation === undefined || saturation === null) {
@@ -362,10 +362,12 @@ export async function applyTheme(
 // `backdrop`: this window draws the notch or dock, which show the wallpaper in the glass styles.
 export function initTheme(options: { backdrop?: boolean } = {}) {
   if (options.backdrop) enableBackdrop();
+  const legacy = localStorage.getItem('nectar-legacy-mode') === 'true';
+  const syncStyle = legacy ? 'solid' : localStorage.getItem('nectar-theme-style') || 'liquid';
   const syncMode = localStorage.getItem('nectar-theme-mode') || 'dark';
   const syncColor = localStorage.getItem('nectar-theme-color') || '#007aff';
   const syncOpacityVal = localStorage.getItem('nectar-theme-opacity');
-  const syncOpacity = syncOpacityVal !== null ? parseFloat(syncOpacityVal) : 0.80;
+  const syncOpacity = syncOpacityVal !== null ? parseFloat(syncOpacityVal) : (STYLE_OPACITY[syncStyle] ?? STYLE_OPACITY.liquid);
   const syncSaturationVal = localStorage.getItem('nectar-theme-saturation');
   const syncSaturation = syncSaturationVal !== null ? parseFloat(syncSaturationVal) : 0.50;
   const syncBrightnessVal = localStorage.getItem('nectar-theme-brightness');
@@ -410,9 +412,12 @@ export function initTheme(options: { backdrop?: boolean } = {}) {
 
   // Helper: read all theme values from localStorage and apply
   const applyThemeFromStorage = () => {
+    const isLegacy = localStorage.getItem('nectar-legacy-mode') === 'true';
+    const currentStyle = isLegacy ? 'solid' : localStorage.getItem('nectar-theme-style') || 'liquid';
     const mode = localStorage.getItem('nectar-theme-mode') || 'dark';
     const color = localStorage.getItem('nectar-theme-color') || '#007aff';
-    const opacity = parseFloat(localStorage.getItem('nectar-theme-opacity') || '0.80');
+    const cachedOpacity = localStorage.getItem('nectar-theme-opacity');
+    const opacity = cachedOpacity !== null ? parseFloat(cachedOpacity) : (STYLE_OPACITY[currentStyle] ?? STYLE_OPACITY.liquid);
     const saturation = parseFloat(localStorage.getItem('nectar-theme-saturation') || '0.50');
     const brightness = parseFloat(localStorage.getItem('nectar-theme-brightness') || '0.15');
     applyTheme(mode, color, opacity, saturation, brightness);
@@ -444,12 +449,15 @@ export function initTheme(options: { backdrop?: boolean } = {}) {
   // Windows sends this for accent and other system setting changes
   const accentPromise = listen<string>('system-accent-changed', () => {
     const currentMode = localStorage.getItem('nectar-theme-mode') || 'dark';
+    const currentStyle = localStorage.getItem('nectar-legacy-mode') === 'true'
+      ? 'solid'
+      : localStorage.getItem('nectar-theme-style') || 'liquid';
     if (
       currentMode === 'adaptive' ||
       currentMode === 'auto' ||
       localStorage.getItem('nectar-theme-accent') === 'system' ||
-      localStorage.getItem('nectar-theme-style') === 'material' ||
-      usesBackdrop(localStorage.getItem('nectar-theme-style'))
+      currentStyle === 'material' ||
+      usesBackdrop(currentStyle)
     ) {
       applyThemeFromStorage();
     }
@@ -457,7 +465,10 @@ export function initTheme(options: { backdrop?: boolean } = {}) {
 
   // The wallpaper backdrop is lined up with the window's place on its monitor
   const monitorsPromise = listen('monitors-changed', () => {
-    if (usesBackdrop(localStorage.getItem('nectar-theme-style'))) applyThemeFromStorage();
+    const currentStyle = localStorage.getItem('nectar-legacy-mode') === 'true'
+      ? 'solid'
+      : localStorage.getItem('nectar-theme-style') || 'liquid';
+    if (usesBackdrop(currentStyle)) applyThemeFromStorage();
   });
 
   // Follow Windows light/dark in auto mode

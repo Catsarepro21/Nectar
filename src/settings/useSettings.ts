@@ -260,7 +260,7 @@ export function useSettings() {
   );
   const [themeOpacity, setThemeOpacity] = useState(() => {
     const val = localStorage.getItem("nectar-theme-opacity");
-    return val !== null ? parseFloat(val) : 0.8;
+    return val !== null ? parseFloat(val) : STYLE_OPACITY.liquid;
   });
   const [themeSaturation, setThemeSaturation] = useState(() => {
     const val = localStorage.getItem("nectar-theme-saturation");
@@ -270,7 +270,7 @@ export function useSettings() {
     const val = localStorage.getItem("nectar-theme-brightness");
     return val !== null ? parseFloat(val) : 0.15;
   });
-  const [themeStyle, setThemeStyle] = useState(() => localStorage.getItem("nectar-theme-style") || "solid");
+  const [themeStyle, setThemeStyle] = useState(() => localStorage.getItem("nectar-theme-style") || "liquid");
   const [themeAccent, setThemeAccent] = useState(() => localStorage.getItem("nectar-theme-accent") || "mono");
   const [themeAccentColor, setThemeAccentColor] = useState(
     () => localStorage.getItem("nectar-theme-accent-color") || DEFAULT_ACCENT_COLOR

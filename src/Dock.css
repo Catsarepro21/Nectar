@@ -1,3 +1,6 @@
+@layer base, surface, studio;
+
+@layer base {
 html,
 body {
   margin: 0;
@@ -1892,4 +1895,5 @@ body {
   .dock-timer-bar-fill {
     transition: none !important;
   }
+}
 }

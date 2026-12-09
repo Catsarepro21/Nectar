@@ -1,3 +1,6 @@
+@layer base, surface, studio;
+
+@layer base {
 /* Dedicated Liquid Glass stylesheet for Nectar Drop.
  * Consumes Nectar's ambient CSS custom properties (--nectar-accent, --surface-outline)
  * with standalone fallbacks — never modifies shared stylesheets. */
@@ -193,3 +196,4 @@
 :root.light-mode .nd-peer-avatar { background: rgba(15, 23, 42, 0.06); border-color: rgba(15, 23, 42, 0.14); }
 :root.light-mode .nd-radar { background: rgba(15, 23, 42, 0.03); }
 @media (prefers-reduced-motion: reduce) { .nd-spin-icon { animation: none; } }
+}

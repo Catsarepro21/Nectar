@@ -1,3 +1,6 @@
+@layer base, surface, studio;
+
+@layer base {
 :root {
   --window-bg: rgba(10, 10, 15, 0.75);
   --window-line: rgba(255, 255, 255, 0.08);
@@ -3031,4 +3034,5 @@ input:checked + .slider:before {
   background: rgba(0, 0, 0, 0.28);
   color: inherit;
   font-size: 11px;
+}
 }

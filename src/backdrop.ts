@@ -83,7 +83,7 @@ function clearBackdrop(root: HTMLElement) {
 
 export async function applyBackdrop(root: HTMLElement, style: string) {
   const current = ++generation;
-  if (!enabled || !usesBackdrop(style) || localStorage.getItem("nectar-glass-wallpaper") !== "true") {
+  if (!enabled || !usesBackdrop(style) || localStorage.getItem("nectar-glass-wallpaper") === "false") {
     clearBackdrop(root);
     return;
   }

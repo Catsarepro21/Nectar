@@ -1,5 +1,8 @@
 @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap");
 
+@layer base, surface, studio;
+
+@layer base {
 /* Never start native image drags from the notch/player UI */
 img {
     -webkit-user-drag: none;
@@ -824,4 +827,5 @@ button:focus-visible {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
 }

@@ -663,3 +663,53 @@ test("Orbit is bundled and uses opt-in alternate hotkey with bounded on-demand l
   assert.match(hotkeys, /MOD_CONTROL \| MOD_ALT \| MOD_NOREPEAT, VK_SPACE/);
   assert.match(read("src/orbit-main.tsx"), /PAGE_SIZE = 8/);
 });
+
+test("Liquid Glass surfaces use explicit CSS cascade layers with single authoritative fill rules", () => {
+  const surfaces = read("src/surfaces.css");
+  const studio = read("src/studio.css");
+
+  assert.match(surfaces, /@layer\s+base,\s*surface,\s*studio;/);
+  assert.match(surfaces, /@layer\s+surface\s*\{/);
+  assert.match(studio, /@layer\s+base,\s*surface,\s*studio;/);
+  assert.match(studio, /@layer\s+studio\s*\{/);
+
+  // studio.css must never override .surface-fill
+  assert.doesNotMatch(studio, /\.surface-fill\s*\{/);
+
+  // Only one authoritative :root.style-liquid .nectar > .surface-fill and .dock > .surface-fill rule in surfaces.css
+  const notchFillMatches = surfaces.match(/:root\.style-liquid\s+\.nectar\s*>\s*\.surface-fill\s*\{/g) || [];
+  const dockFillMatches = surfaces.match(/:root\.style-liquid\s+\.dock\s*>\s*\.surface-fill\s*\{/g) || [];
+  assert.equal(notchFillMatches.length, 1, "Expected exactly one authoritative Liquid Glass .nectar > .surface-fill rule");
+  assert.equal(dockFillMatches.length, 1, "Expected exactly one authoritative Liquid Glass .dock > .surface-fill rule");
+
+  // Light mode must not have a standalone .surface-fill background-image rule that strips --backdrop-image
+  assert.doesNotMatch(surfaces, /:root\.style-liquid\.light-mode\s+\.(?:nectar|dock)\s*>\s*\.surface-fill\s*\{/);
+
+  // Backdrop rules preserve var(--glass-tint) and var(--backdrop-image) for both notch and dock
+  assert.match(surfaces, /:root\.has-backdrop\.style-liquid\s+\.nectar\s*>\s*\.surface-fill\s*\{[\s\S]*?var\(--glass-tint\)[\s\S]*?var\(--backdrop-image\)/);
+  assert.match(surfaces, /:root\.has-backdrop\.style-liquid\s+\.dock\s*>\s*\.surface-fill\s*\{[\s\S]*?var\(--glass-tint\)[\s\S]*?var\(--backdrop-image\)/);
+
+  // Adaptive scrim floor uses --glass-adaptive-scrim and applies parity to .dock without mixing opaque 78-82% rgb
+  assert.match(surfaces, /--glass-adaptive-scrim/);
+  assert.doesNotMatch(surfaces, /rgb\(\s*1[024],\s*1[247],\s*2[04]\s*\)\s*(?:78|80|82)%/);
+  assert.doesNotMatch(surfaces, /rgb\(\s*24[24],\s*24[56],\s*250\s*\)\s*(?:78|80|82)%/);
+
+  // Overlay --surface-outline fallback is scoped to non-glass styles so Liquid/Frosted overlays inherit chromatic rim
+  assert.match(surfaces, /:root:not\(\.style-frosted,\s*\.style-liquid\)\s*:is\(\.volume-notch-wrapper,\s*\.brightness-notch-wrapper\)\s*\{[\s\S]*?--surface-outline:/);
+});
+
+test("First-run defaults enable Liquid Glass at 0.45 opacity with wallpaper backdrop while preserving Legacy Mode", () => {
+  const theme = read("src/theme.ts");
+  const useSettings = read("src/settings/useSettings.ts");
+  const backdrop = read("src/backdrop.ts");
+  const glassWallpaper = read("src/settings/GlassWallpaper.tsx");
+
+  assert.match(theme, /const style = legacy \? "solid" : localStorage\.getItem\("nectar-theme-style"\) \|\| "liquid";/);
+  assert.match(theme, /STYLE_OPACITY\.liquid/);
+  assert.doesNotMatch(theme, /parseFloat\(localStorage\.getItem\('nectar-theme-opacity'\) \|\| '0\.80'\)/);
+  assert.match(useSettings, /localStorage\.getItem\("nectar-theme-style"\) \|\| "liquid"/);
+  assert.match(useSettings, /STYLE_OPACITY\.liquid/);
+  assert.match(backdrop, /localStorage\.getItem\("nectar-glass-wallpaper"\) === "false"/);
+  assert.match(glassWallpaper, /localStorage\.getItem\("nectar-glass-wallpaper"\) !== "false"/);
+});
+
