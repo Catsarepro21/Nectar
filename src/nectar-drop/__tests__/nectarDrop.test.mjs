@@ -205,3 +205,20 @@ test("CompanionPanel enforces explicit confirmation, clean disconnect, and secur
     assert.match(companionTsx, /paused = false/);
 
 });
+
+
+test("Bundled companion is launched only on demand from the application directory", () => {
+  const native = fs.readFileSync(path.join(repoRoot, "src-tauri/src/nekodrop_companion.rs"), "utf8");
+  const bridge = fs.readFileSync(path.join(repoRoot, "companions/nekodrop/App.NectarBridge.cs"), "utf8");
+  const patch = fs.readFileSync(path.join(repoRoot, "companions/nekodrop/Apply-Bridge.ps1"), "utf8");
+  assert.match(native, /std::env::current_exe\(\)/);
+  assert.match(native, /join\("companion"\)/);
+  assert.match(native, /join\("nekodrop.exe"\)/);
+  assert.match(native, /Duration::from_secs\(30\)/);
+  assert.match(native, /child.try_wait\(\)/);
+  assert.match(native, /arg\("--nectar-managed-parent"\)/);
+  assert.match(bridge, /parent.WaitForExitAsync\(stop\)/);
+  assert.match(patch, /if \(!NectarManaged\) CreateTray\(\)/);
+  assert.match(patch, /if \(!NectarManaged\) updates.Start\(\)/);
+  assert.match(bridge, /MessageBox\.Show/);
+});
