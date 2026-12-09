@@ -100,6 +100,7 @@ import {
 import {
   createStartupVisibilityPoller,
   setGuardedInterval,
+  scheduleMinuteAligned,
   setSurfacePaused,
   setVisibleInterval,
 } from "./hooks/visibleInterval";
@@ -1503,13 +1504,10 @@ function App() {
     }
   }, [settingsMusicModeEnabled, settingsMusicCompactNotch, mediaInfo.has_media, isPlaying, nectarMode, isHovered]);
 
-  // Date beside the time. Re-read every 30s so it rolls over at midnight.
+  // Date beside the time: minute aligned, refreshed immediately on visibility resume.
   useEffect(() => {
     if (!settingsDateEnabled) { setDateText(""); return; }
-    const update = () => setDateText(formatNotchDate(new Date(), dateFormat));
-    update();
-    const interval = setVisibleInterval(update, 30000);
-    return () => clearInterval(interval);
+    return scheduleMinuteAligned(() => setDateText(formatNotchDate(new Date(), dateFormat)));
   }, [settingsDateEnabled, dateFormat]);
 
   // Update time
@@ -1529,13 +1527,12 @@ function App() {
       }
     };
 
-    updateTime();
-    const interval = setVisibleInterval(updateTime, 1000);
+    const stopClock = settingsDualClockEnabled ? scheduleMinuteAligned(updateTime) : () => {};
 
     // Toggle compact timer view every 5 seconds if running
-    let timerToggleInterval: any;
+    let stopTimerToggle: (() => void) | undefined;
     if ((isTimerRunning || stopwatch.running) && nectarMode !== 'calendar') {
-      timerToggleInterval = setVisibleInterval(() => {
+      stopTimerToggle = setGuardedInterval(() => {
         setIsCompactTimerVisible(prev => !prev);
       }, 5000);
     } else {
@@ -1543,8 +1540,8 @@ function App() {
     }
 
     return () => {
-      clearInterval(interval);
-      if (timerToggleInterval) clearInterval(timerToggleInterval);
+      stopClock();
+      stopTimerToggle?.();
     };
   }, [isTimerRunning, stopwatch.running, nectarMode, timeFormat24h, settingsDualClockEnabled, dualClockZone]);
 
