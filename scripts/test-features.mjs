@@ -663,3 +663,75 @@ test("Orbit is bundled and uses opt-in alternate hotkey with bounded on-demand l
   assert.match(hotkeys, /MOD_CONTROL \| MOD_ALT \| MOD_NOREPEAT, VK_SPACE/);
   assert.match(read("src/orbit-main.tsx"), /PAGE_SIZE = 8/);
 });
+
+test("Idle animations are bounded and nested backdrop-filter layers are flattened", () => {
+  const appTsx = read("src/App.tsx");
+  const appCss = read("src/App.css");
+  const dockCss = read("src/Dock.css");
+  const studioCss = read("src/studio.css");
+  const surfacesCss = read("src/surfaces.css");
+  const settingsCss = read("src/Settings.css");
+  const calendarCss = read("src/Calendar.css");
+  const nectarDropCss = read("src/nectar-drop/nectarDrop.css");
+
+  // 1. UpdateActivity uses finite repeat instead of Infinity
+  const updateActivityMatch = appTsx.match(/function UpdateActivity\(\)\s*\{[\s\S]*?\n\}/);
+  assert.ok(updateActivityMatch, "UpdateActivity function must exist in src/App.tsx");
+  assert.doesNotMatch(updateActivityMatch[0], /repeat:\s*Infinity/);
+  assert.match(updateActivityMatch[0], /repeat:\s*\d+/);
+
+  // 2. .agent-dot animations are finite and disabled in eco mode and reduced motion
+  const agentDotSection = appCss.match(/\.agent-dot\.working[\s\S]*?\.agent-panel\s*\{/);
+  assert.ok(agentDotSection, ".agent-dot animation section must exist in src/App.css");
+  assert.doesNotMatch(agentDotSection[0], /animation:[^;]*infinite/);
+  assert.match(appCss, /:root\[data-perf-profile="eco"\]\s+\.agent-dot\s*\{[^}]*animation:\s*none/s);
+  assert.match(appCss, /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*\.agent-dot\s*\{[^}]*animation:\s*none/s);
+
+  // 3. Nectar Drop radar rings are finite and animations stop in gaming/eco mode
+  assert.doesNotMatch(nectarDropCss, /\.nd-radar--scanning\s+\.nd-radar-ring\s*\{[^}]*infinite/);
+  assert.match(nectarDropCss, /:root\.gaming-mode\s+\.nd-radar--scanning\s+\.nd-radar-ring/);
+  assert.match(nectarDropCss, /:root\[data-perf-profile="eco"\]\s+\.nd-radar--scanning\s+\.nd-radar-ring/);
+
+  // 4. Visualizer has no duplicate will-change and gates will-change on .is-playing
+  const barRule = appCss.match(/\.visualizer-horizontal\s+\.bar-horizontal\s*\{[^}]*\}/);
+  assert.ok(barRule, ".visualizer-horizontal .bar-horizontal rule must exist");
+  assert.doesNotMatch(barRule[0], /will-change\s*:/);
+  assert.match(appCss, /\.visualizer-horizontal\.is-playing\s+\.bar-horizontal\s*\{[^}]*will-change:\s*transform/);
+  assert.match(appTsx, /className=\{`visualizer-horizontal\$\{isPlaying \? " is-playing" : ""\}`\}/);
+
+  // 5. .album-art-glow-bg is gated on isPlaying || isHovered and hidden in gaming/eco mode
+  assert.match(appTsx, /settingsCompactGlowEnabled\s*&&\s*\(isPlaying\s*\|\|\s*isHovered\)/);
+  assert.match(appCss, /:root\.gaming-mode\s+\.album-art-glow-bg/);
+  assert.match(appCss, /:root\[data-perf-profile="eco"\]\s+\.album-art-glow-bg/);
+
+  // 6. Resting drop-shadow removed from Dock icon images; gaming/eco modes clear filter
+  const dockImgRule = dockCss.match(/\.dock-icon\s+img\s*\{[^}]*\}/);
+  assert.ok(dockImgRule, ".dock-icon img rule must exist in src/Dock.css");
+  assert.doesNotMatch(dockImgRule[0], /filter:\s*drop-shadow/);
+  assert.doesNotMatch(studioCss, /:root\s+\.dock\s+\.dock-icon-wrapper\s+\.dock-icon\s+img:not\(\.nectar-icon-img\)\s*\{[^}]*drop-shadow/);
+  assert.match(dockCss, /\.dock-icon-wrapper:hover\s+\.dock-icon\s+img:not\(\.nectar-icon-img\)\s*\{[^}]*filter:\s*drop-shadow/);
+  assert.match(dockCss, /:root\.gaming-mode\s+\.dock\s+\*[\s\S]*?filter:\s*none\s*!important/);
+  assert.match(dockCss, /:root\[data-perf-profile="eco"\]\s+\.dock\s+\*[\s\S]*?filter:\s*none\s*!important/);
+
+  // 7. Nested .liquid-glass-panel blur is flattened inside .settings-container and .cw, while standalone keeps blur
+  assert.match(surfacesCss, /\.liquid-glass-panel\s*\{[^}]*backdrop-filter:\s*blur\(/s);
+  assert.match(surfacesCss, /\.settings-container\s+\.liquid-glass-panel,\s*\.cw\s+\.liquid-glass-panel\s*\{[^}]*backdrop-filter:\s*none/s);
+
+  // 8. Nested popover blur removed from .city-dropdown, .dropdown-menu, and .cw-hover
+  for (const [label, css, selector] of [
+    ["Settings .city-dropdown", settingsCss, /\.city-dropdown\s*\{[^}]*\}/],
+    ["Settings .dropdown-menu", settingsCss, /\.dropdown-menu\s*\{[^}]*\}/],
+    ["Calendar .cw-hover", calendarCss, /\.cw-hover\s*\{[^}]*\}/],
+  ]) {
+    const match = css.match(selector);
+    assert.ok(match, `${label} rule must exist`);
+    assert.doesNotMatch(match[0], /backdrop-filter:\s*blur\(/, `${label} must not nest backdrop-filter blur`);
+  }
+
+  // 9. Eco profile disables root backdrop-filter across Settings, Calendar, surfaces, and Nectar Drop
+  assert.match(settingsCss, /:root\[data-perf-profile="eco"\]\s+\.settings-container\s*\{[^}]*backdrop-filter:\s*none/s);
+  assert.match(calendarCss, /:root\[data-perf-profile="eco"\]\s+\.cw\s*\{[^}]*backdrop-filter:\s*none/s);
+  assert.match(surfacesCss, /:root\[data-perf-profile="eco"\]\s+\.liquid-glass-panel\s*\{[^}]*backdrop-filter:\s*none/s);
+  assert.match(nectarDropCss, /:root\[data-perf-profile="eco"\]\s+\.nd-shell\s*\{[^}]*backdrop-filter:\s*none/s);
+});
+

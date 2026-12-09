@@ -52,6 +52,16 @@ button {
   cursor: default;
 }
 
+:root[data-perf-profile="eco"] .cw {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: rgba(16, 16, 22, 0.96);
+}
+
+:root[data-perf-profile="eco"].light-mode .cw {
+  background: rgba(246, 246, 248, 0.97);
+}
+
 .cw-titlebar {
   display: flex;
   justify-content: space-between;
@@ -769,10 +779,15 @@ button {
   padding: 10px;
   border-radius: 12px;
   border: 1px solid color-mix(in srgb, var(--cw-text) 18%, transparent);
-  background: color-mix(in srgb, var(--cw-inverse) 92%, transparent);
-  backdrop-filter: blur(20px);
+  background: #26262c;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   box-shadow: 0 18px 40px -8px rgba(0, 0, 0, 0.7);
   pointer-events: none;
+}
+
+.light-mode .cw-hover {
+  background: #f7f7f9;
 }
 
 .cw-hover-title {

@@ -516,7 +516,10 @@ body {
   pointer-events: none;
   -webkit-user-drag: none;
   user-select: none;
-  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.28));
+}
+
+.dock-icon-wrapper:hover .dock-icon img:not(.nectar-icon-img) {
+  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.32));
 }
 
 .dock-icon .nectar-icon-img {
@@ -1430,6 +1433,13 @@ body {
 :root.gaming-mode .dock *::after {
   animation: none !important;
   transition: none !important;
+  filter: none !important;
+}
+
+:root[data-perf-profile="eco"] .dock *,
+:root[data-perf-profile="eco"] .dock *::before,
+:root[data-perf-profile="eco"] .dock *::after {
+  filter: none !important;
 }
 
 .dock-icon-wrapper.folder-drop-target .dock-icon {

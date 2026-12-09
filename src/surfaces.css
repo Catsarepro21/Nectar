@@ -381,6 +381,33 @@
         inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
+/* Flatten redundant nested blur passes inside already-blurred Settings and Calendar shells */
+.settings-container .liquid-glass-panel,
+.cw .liquid-glass-panel {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+/* Eco performance profile: disable backdrop-filter and raise surface opacity for legibility */
+:root[data-perf-profile="eco"] .liquid-glass-panel {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.02) 38%, rgba(0, 0, 0, 0.06) 100%),
+        color-mix(in srgb, var(--nectar-bg, rgba(16, 13, 28, 0.96)) 96%, rgb(16, 13, 28));
+}
+
+:root[data-perf-profile="eco"].light-mode .liquid-glass-panel {
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(255, 255, 255, 0.88) 100%),
+        rgba(248, 248, 252, 0.96);
+}
+
+:root[data-perf-profile="eco"]:is(.style-frosted, .style-liquid) .dock:not(.dock-icon-only) .dock-icon {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
 /* Static crystal treatment. Keep the current opacity/tint preferences and backdrop positioning. */
 :root.style-liquid:not(.light-mode) :is(.nectar,.dock) {
   --surface-outline: color-mix(in srgb, var(--nectar-accent,#a78bfa) 12%, rgba(255,255,255,.34));
