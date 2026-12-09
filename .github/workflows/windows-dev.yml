@@ -13,6 +13,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  rust-lint:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri
+            installer-app/src-tauri
+      - name: Ensure frontend dist directories exist
+        shell: pwsh
+        run: New-Item -ItemType Directory -Force -Path dist, installer-app/dist | Out-Null
+      - name: Check Rust formatting (src-tauri)
+        working-directory: src-tauri
+        run: cargo fmt --check
+      - name: Check Rust formatting (installer-app/src-tauri)
+        working-directory: installer-app/src-tauri
+        run: cargo fmt --check
+      - name: Run Clippy (src-tauri)
+        working-directory: src-tauri
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Run Clippy (installer-app/src-tauri)
+        working-directory: installer-app/src-tauri
+        run: cargo clippy --locked --all-targets -- -D warnings
+
   build:
     runs-on: windows-latest
     timeout-minutes: 45

@@ -20,11 +20,33 @@ bun install
 bun run tauri dev
 ```
 
-Useful checks before you push:
+Useful checks before you push (matching CI):
 
 ```bash
 npx tsc --noEmit
-cd src-tauri && cargo test --bin nectar
+node --test scripts/test-features.mjs
+node --test src/nectar-drop/__tests__/nectarDrop.test.mjs
+
+# Ensure dist directories exist for tauri::generate_context!()
+mkdir -p dist installer-app/dist
+
+# Rust formatting & Clippy (desktop + installer crates)
+bun run rust:fmt:check
+bun run rust:clippy
+npm --prefix installer-app run rust:fmt:check
+npm --prefix installer-app run rust:clippy
+
+# Rust unit tests
+cd src-tauri && cargo test --locked --bin nectar -- --skip nectar_drop::
+```
+
+To auto-format Rust code in both crates, run `bun run rust:fmt` and `npm --prefix installer-app run rust:fmt`.
+
+The equivalent Cargo commands are:
+
+```bash
+cd src-tauri && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings
+cd installer-app/src-tauri && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings
 ```
 
 To try a release build, run `bun run tauri build --no-bundle`. The exe is `src-tauri/target/release/nectar.exe`.
