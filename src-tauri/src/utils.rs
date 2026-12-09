@@ -608,8 +608,22 @@ fn encode_thumbnail(mut pixels: Vec<u8>, width: u32, height: u32, max_width: u32
     Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(buf.into_inner())))
 }
 
+/// Computes aspect-preserving target dimensions bounded by max_w x max_h.
+fn compute_scaled_dimensions(src_w: u32, src_h: u32, max_w: u32, max_h: u32) -> (u32, u32) {
+    if src_w == 0 || src_h == 0 || max_w == 0 || max_h == 0 {
+        return (src_w.max(1), src_h.max(1));
+    }
+    if src_w <= max_w && src_h <= max_h {
+        return (src_w, src_h);
+    }
+    let scale = (max_w as f64 / src_w as f64).min(max_h as f64 / src_h as f64);
+    let dst_w = ((src_w as f64 * scale).round() as u32).clamp(1, max_w);
+    let dst_h = ((src_h as f64 * scale).round() as u32).clamp(1, max_h);
+    (dst_w, dst_h)
+}
+
 /// Captures an HWND to a base64-encoded PNG thumbnail, scaling it down if it exceeds max_width x max_height.
-/// Screen and PrintWindow copy first; a capture session per frame leaks GPU memory.
+/// Screen and PrintWindow copy first; Windows Graphics Capture uses a shared Direct3D11 device as fallback.
 pub fn capture_hwnd_to_base64(hwnd: HWND, max_width: u32, max_height: u32) -> Option<String> {
     capture_hwnd_gdi(hwnd, max_width, max_height).or_else(|| {
         if !wgc_allowed(hwnd) { return None; }
@@ -620,18 +634,32 @@ pub fn capture_hwnd_to_base64(hwnd: HWND, max_width: u32, max_height: u32) -> Op
     })
 }
 
-/// Each Graphics Capture session leaks about 4 MB of GPU memory, so it is limited per window and in total.
+/// Per-window cooldown (ms) to avoid back-to-back WGC fallback spam while allowing unlimited sessions.
+const WGC_WINDOW_COOLDOWN_MS: i64 = 2_000;
+
+fn wgc_rate_limit_allows(
+    map: &mut std::collections::HashMap<isize, i64>,
+    hwnd_raw: isize,
+    now_ms: i64,
+    cooldown_ms: i64,
+) -> bool {
+    if map.get(&hwnd_raw).is_some_and(|t| now_ms - t < cooldown_ms) {
+        return false;
+    }
+    if map.len() > 256 {
+        map.retain(|_, ts| now_ms - *ts < cooldown_ms.max(60_000));
+    }
+    map.insert(hwnd_raw, now_ms);
+    true
+}
+
+/// Rate-limits WGC fallback per window without any total session cap now that the D3D11 device is shared.
 fn wgc_allowed(hwnd: HWND) -> bool {
-    use std::sync::atomic::{AtomicU32, Ordering};
-    static TOTAL: AtomicU32 = AtomicU32::new(0);
     static LAST: std::sync::Mutex<Option<std::collections::HashMap<isize, i64>>> = std::sync::Mutex::new(None);
     let now = crate::services::now_ms();
     let Ok(mut guard) = LAST.lock() else { return false };
     let map = guard.get_or_insert_with(Default::default);
-    if TOTAL.load(Ordering::Relaxed) >= 12 || map.get(&(hwnd.0 as isize)).is_some_and(|t| now - t < 600_000) { return false; }
-    map.insert(hwnd.0 as isize, now);
-    TOTAL.fetch_add(1, Ordering::Relaxed);
-    true
+    wgc_rate_limit_allows(map, hwnd.0 as isize, now, WGC_WINDOW_COOLDOWN_MS)
 }
 
 fn is_chrome_window(hwnd: HWND) -> bool {
@@ -645,7 +673,8 @@ fn capture_hwnd_gdi(hwnd: HWND, max_width: u32, max_height: u32) -> Option<Strin
         use windows::Win32::Foundation::RECT;
         use windows::Win32::Graphics::Gdi::{
             CreateCompatibleDC, CreateCompatibleBitmap, SelectObject, DeleteObject, DeleteDC,
-            GetDC, ReleaseDC, GetDIBits, BitBlt, SRCCOPY, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HDC,
+            GetDC, ReleaseDC, GetDIBits, StretchBlt, SetStretchBltMode, SetBrushOrgEx,
+            HALFTONE, SRCCOPY, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HDC,
         };
         use windows::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, WINDOWPLACEMENT, IsWindow};
         use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
@@ -668,15 +697,30 @@ fn capture_hwnd_gdi(hwnd: HWND, max_width: u32, max_height: u32) -> Option<Strin
         }
         if width <= 100 || height <= 100 || width > 7680 || height > 4320 { return None; }
 
+        let (dst_w, dst_h) = compute_scaled_dimensions(width as u32, height as u32, max_width, max_height);
+        let dst_w_i32 = dst_w as i32;
+        let dst_h_i32 = dst_h as i32;
+        let needs_scale = dst_w_i32 != width || dst_h_i32 != height;
+
         let hdc_screen = GetDC(None);
-        let hdc_mem = CreateCompatibleDC(Some(hdc_screen));
-        let hbm_mem = CreateCompatibleBitmap(hdc_screen, width, height);
-        let h_old = SelectObject(hdc_mem, hbm_mem.into());
+        if hdc_screen.is_invalid() { return None; }
+        let hdc_dst = CreateCompatibleDC(Some(hdc_screen));
+        let hbm_dst = CreateCompatibleBitmap(hdc_screen, dst_w_i32, dst_h_i32);
+        if hdc_dst.is_invalid() || hbm_dst.is_invalid() {
+            if !hbm_dst.is_invalid() { let _ = DeleteObject(hbm_dst.into()); }
+            if !hdc_dst.is_invalid() { let _ = DeleteDC(hdc_dst); }
+            ReleaseDC(None, hdc_screen);
+            return None;
+        }
+        let h_old_dst = SelectObject(hdc_dst, hbm_dst.into());
+        let _ = SetStretchBltMode(hdc_dst, HALFTONE);
+        let _ = SetBrushOrgEx(hdc_dst, 0, 0, None);
+
         let mut bmi = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: width,
-                biHeight: -height,
+                biWidth: dst_w_i32,
+                biHeight: -dst_h_i32,
                 biPlanes: 1,
                 biBitCount: 32,
                 biCompression: BI_RGB.0,
@@ -688,19 +732,39 @@ fn capture_hwnd_gdi(hwnd: HWND, max_width: u32, max_height: u32) -> Option<Strin
             },
             bmiColors: [windows::Win32::Graphics::Gdi::RGBQUAD::default(); 1],
         };
-        let mut pixels = vec![0u8; (width * height * 4) as usize];
+        let mut pixels = vec![0u8; (dst_w as usize) * (dst_h as usize) * 4];
         let mut read_bits = |pixels: &mut Vec<u8>| {
-            GetDIBits(hdc_mem, hbm_mem, 0, height as u32, Some(pixels.as_mut_ptr() as *mut _), &mut bmi, DIB_RGB_COLORS) != 0
-                && pixels.chunks_exact(4).step_by(7).filter(|c| c[0] != 0 || c[1] != 0 || c[2] != 0).count() * 50 > pixels.len() / 28
+            GetDIBits(hdc_dst, hbm_dst, 0, dst_h, Some(pixels.as_mut_ptr() as *mut _), &mut bmi, DIB_RGB_COLORS) != 0
+                && mostly_painted(pixels)
         };
 
-        let mut captured = !is_chrome_window(hwnd) && PrintWindow(hwnd, hdc_mem, 2) != 0 && read_bits(&mut pixels);
-        // PrintWindow fails on elevated and GPU-composited windows, so copy from the screen.
+        let mut captured = false;
+        if !is_chrome_window(hwnd) {
+            if !needs_scale {
+                captured = PrintWindow(hwnd, hdc_dst, 2) != 0 && read_bits(&mut pixels);
+            } else {
+                let hdc_src = CreateCompatibleDC(Some(hdc_screen));
+                let hbm_src = CreateCompatibleBitmap(hdc_screen, width, height);
+                if !hdc_src.is_invalid() && !hbm_src.is_invalid() {
+                    let h_old_src = SelectObject(hdc_src, hbm_src.into());
+                    if PrintWindow(hwnd, hdc_src, 2) != 0
+                        && StretchBlt(hdc_dst, 0, 0, dst_w_i32, dst_h_i32, Some(hdc_src), 0, 0, width, height, SRCCOPY).as_bool()
+                    {
+                        captured = read_bits(&mut pixels);
+                    }
+                    SelectObject(hdc_src, h_old_src);
+                }
+                if !hbm_src.is_invalid() { let _ = DeleteObject(hbm_src.into()); }
+                if !hdc_src.is_invalid() { let _ = DeleteDC(hdc_src); }
+            }
+        }
+
+        // PrintWindow fails on elevated and GPU-composited windows, so downscale directly from the screen.
         if !captured {
             let center = windows::Win32::Foundation::POINT { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 };
             let top = windows::Win32::UI::WindowsAndMessaging::WindowFromPoint(center);
             let on_top = windows::Win32::UI::WindowsAndMessaging::GetAncestor(top, windows::Win32::UI::WindowsAndMessaging::GA_ROOT) == hwnd;
-            if on_top && BitBlt(hdc_mem, 0, 0, width, height, Some(hdc_screen), rect.left, rect.top, SRCCOPY).is_ok() {
+            if on_top && StretchBlt(hdc_dst, 0, 0, dst_w_i32, dst_h_i32, Some(hdc_screen), rect.left, rect.top, width, height, SRCCOPY).as_bool() {
                 captured = read_bits(&mut pixels);
             }
         }
@@ -712,11 +776,7 @@ fn capture_hwnd_gdi(hwnd: HWND, max_width: u32, max_height: u32) -> Option<Strin
                 chunk[3] = 255;
             }
             if let Ok(Some(png_base64)) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                if let Some(mut img) = image::RgbaImage::from_raw(width as u32, height as u32, pixels) {
-                    if img.width() > max_width || img.height() > max_height {
-                        let dyn_img = image::DynamicImage::ImageRgba8(img);
-                        img = dyn_img.resize(max_width, max_height, image::imageops::FilterType::Lanczos3).into_rgba8();
-                    }
+                if let Some(img) = image::RgbaImage::from_raw(dst_w, dst_h, pixels) {
                     let mut buf = std::io::Cursor::new(Vec::new());
                     if image::write_buffer_with_format(&mut buf, &img, img.width(), img.height(), image::ColorType::Rgba8, image::ImageFormat::Png).is_ok() {
                         use base64::Engine;
@@ -729,9 +789,9 @@ fn capture_hwnd_gdi(hwnd: HWND, max_width: u32, max_height: u32) -> Option<Strin
                 result = Some(png_base64);
             }
         }
-        SelectObject(hdc_mem, h_old);
-        let _ = DeleteObject(hbm_mem.into());
-        let _ = DeleteDC(hdc_mem);
+        SelectObject(hdc_dst, h_old_dst);
+        let _ = DeleteObject(hbm_dst.into());
+        let _ = DeleteDC(hdc_dst);
         ReleaseDC(None, hdc_screen);
 
         result
@@ -1062,5 +1122,42 @@ mod tests {
         assert_eq!(resolve_executable_path("C:\\Windows\\notepad.exe"), None);
         assert_eq!(resolve_executable_path("nectar-definitely-not-installed"), None);
         assert_eq!(resolve_executable_path(""), None);
+    }
+
+    #[test]
+    fn gdi_downscale_keeps_aspect_ratio_and_bounds_ram_under_2mb() {
+        use super::compute_scaled_dimensions;
+
+        // 4K 16:9 -> 480x270 (~518 KB BGRA, well below 2 MB)
+        let (w4k, h4k) = compute_scaled_dimensions(3840, 2160, 480, 300);
+        assert_eq!((w4k, h4k), (480, 270));
+        assert!((w4k as usize * h4k as usize * 4) < 2 * 1024 * 1024);
+
+        // 8K 16:9 -> 480x270 (~518 KB BGRA instead of ~132 MB)
+        let (w8k, h8k) = compute_scaled_dimensions(7680, 4320, 480, 300);
+        assert_eq!((w8k, h8k), (480, 270));
+        assert!((w8k as usize * h8k as usize * 4) < 2 * 1024 * 1024);
+
+        // Portrait 1080x1920 -> bounded by max_height 300
+        let (wp, hp) = compute_scaled_dimensions(1080, 1920, 480, 300);
+        assert_eq!((wp, hp), (169, 300));
+
+        // Already smaller than bounds -> unchanged
+        assert_eq!(compute_scaled_dimensions(320, 200, 480, 300), (320, 200));
+    }
+
+    #[test]
+    fn wgc_rate_limit_has_no_12_session_total_cap() {
+        use super::{wgc_rate_limit_allows, WGC_WINDOW_COOLDOWN_MS};
+        let mut map = std::collections::HashMap::new();
+
+        // 50 distinct captures (far beyond the former 12-session cap) all succeed
+        for i in 1..=50isize {
+            assert!(wgc_rate_limit_allows(&mut map, i, 10_000, WGC_WINDOW_COOLDOWN_MS));
+        }
+
+        // Same window within cooldown is throttled, then allowed after cooldown
+        assert!(!wgc_rate_limit_allows(&mut map, 1, 10_500, WGC_WINDOW_COOLDOWN_MS));
+        assert!(wgc_rate_limit_allows(&mut map, 1, 10_000 + WGC_WINDOW_COOLDOWN_MS, WGC_WINDOW_COOLDOWN_MS));
     }
 }

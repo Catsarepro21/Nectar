@@ -2636,6 +2636,8 @@ pub fn clear_volume_mixer_rect() {
 
 pub fn restore_taskbar_and_exit(handle: &AppHandle) {
     SHUTTING_DOWN.store(true, Ordering::Relaxed);
+    crate::services::shutdown_background_workers();
+    crate::capture::shutdown_shared_device();
     NATIVE_TASKBAR_HIDDEN.store(false, Ordering::SeqCst);
     for (_, w) in handle.webview_windows() {
         let _ = w.hide();
