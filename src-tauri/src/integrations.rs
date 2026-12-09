@@ -5,6 +5,7 @@
 //! threads or polling loops are spawned here.
 
 use serde::{Deserialize, Serialize};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 const KEYRING_PREFIX: &str = "nectar-dev-integration";
@@ -49,6 +50,23 @@ fn normalize_http_base(url: &str) -> Result<String, String> {
         return Err("Use an HTTPS server origin, or HTTP on localhost only, without a path or credentials".into());
     }
     Ok(parsed.origin().ascii_serialization())
+}
+
+static ASYNC_HTTP_CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+
+fn async_http_client() -> Result<&'static reqwest::Client, String> {
+    ASYNC_HTTP_CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .no_proxy()
+                .pool_max_idle_per_host(2)
+                .pool_idle_timeout(Duration::from_secs(30))
+                .build()
+                .map_err(|e| e.to_string())
+        })
+        .as_ref()
+        .map_err(|e| e.clone())
 }
 
 fn http_client(timeout_secs: u64) -> Result<reqwest::blocking::Client, String> {
@@ -116,15 +134,26 @@ fn read_bluebubbles_password(base: &str) -> Result<String, String> {
         .map_err(|_| "BlueBubbles server password is not saved in OS Credential Manager".to_string())
 }
 
+async fn read_bluebubbles_password_async(base: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || read_bluebubbles_password(&base))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
-pub fn bluebubbles_ping(server_url: String) -> Result<BlueBubblesPingResult, String> {
+pub async fn bluebubbles_ping(server_url: String) -> Result<BlueBubblesPingResult, String> {
     let base = normalize_http_base(&server_url)?;
-    let pw = read_bluebubbles_password(&base)?;
+    let pw = read_bluebubbles_password_async(base.clone()).await?;
     let url = format!("{base}/api/v1/ping?password={}", percent_encode_component(&pw));
-    let client = http_client(5)?;
-    let resp = client.get(&url).send().map_err(|_| "Integration request failed".to_string())?;
+    let client = async_http_client()?;
+    let resp = client
+        .get(&url)
+        .timeout(Duration::from_secs(5))
+        .send()
+        .await
+        .map_err(|_| "Integration request failed".to_string())?;
     let status = resp.status();
-    let body = resp.text().unwrap_or_default();
+    let body = resp.text().await.unwrap_or_default();
     if !status.is_success() {
         return Ok(BlueBubblesPingResult {
             ok: false,
@@ -144,9 +173,9 @@ pub fn bluebubbles_ping(server_url: String) -> Result<BlueBubblesPingResult, Str
 }
 
 #[tauri::command]
-pub fn bluebubbles_recent_chats(server_url: String, limit: Option<u32>) -> Result<Vec<BlueBubblesChat>, String> {
+pub async fn bluebubbles_recent_chats(server_url: String, limit: Option<u32>) -> Result<Vec<BlueBubblesChat>, String> {
     let base = normalize_http_base(&server_url)?;
-    let pw = read_bluebubbles_password(&base)?;
+    let pw = read_bluebubbles_password_async(base.clone()).await?;
     let capped = limit.unwrap_or(8).clamp(1, 20);
     let url = format!("{base}/api/v1/chat/query?password={}", percent_encode_component(&pw));
     let payload = serde_json::json!({
@@ -155,17 +184,22 @@ pub fn bluebubbles_recent_chats(server_url: String, limit: Option<u32>) -> Resul
         "offset": 0,
         "sort": "lastmessage"
     });
-    let client = http_client(6)?;
+    let client = async_http_client()?;
     let resp = client
         .post(&url)
+        .timeout(Duration::from_secs(6))
         .header("Content-Type", "application/json")
         .body(payload.to_string())
         .send()
+        .await
         .map_err(|_| "Integration request failed".to_string())?;
     if !resp.status().is_success() {
         return Err(format!("BlueBubbles API returned HTTP {}", resp.status().as_u16()));
     }
-    let body = resp.text().map_err(|_| "Could not read integration response".to_string())?;
+    let body = resp
+        .text()
+        .await
+        .map_err(|_| "Could not read integration response".to_string())?;
     let root: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
     let arr = root
         .get("data")
@@ -260,11 +294,11 @@ fn signalrgb_base(base_url: Option<String>) -> Result<String, String> {
 }
 
 #[tauri::command]
-pub fn signalrgb_status(base_url: Option<String>) -> Result<SignalRgbStatus, String> {
+pub async fn signalrgb_status(base_url: Option<String>) -> Result<SignalRgbStatus, String> {
     let base = signalrgb_base(base_url)?;
     let url = format!("{base}/api/v1/lighting");
-    let client = http_client(3)?;
-    let resp = match client.get(&url).send() {
+    let client = async_http_client()?;
+    let resp = match client.get(&url).timeout(Duration::from_secs(3)).send().await {
         Ok(r) => r,
         Err(_) => {
             return Ok(SignalRgbStatus {
@@ -300,7 +334,7 @@ pub fn signalrgb_status(base_url: Option<String>) -> Result<SignalRgbStatus, Str
         });
     }
 
-    let body = resp.text().unwrap_or_default();
+    let body = resp.text().await.unwrap_or_default();
     let root: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
     let data = root.get("data");
     let attrs = data.and_then(|d| d.get("attributes"));
@@ -329,15 +363,17 @@ pub fn signalrgb_status(base_url: Option<String>) -> Result<SignalRgbStatus, Str
 }
 
 #[tauri::command]
-pub fn signalrgb_set_enabled(base_url: Option<String>, enabled: bool) -> Result<(), String> {
+pub async fn signalrgb_set_enabled(base_url: Option<String>, enabled: bool) -> Result<(), String> {
     let base = signalrgb_base(base_url)?;
     let url = format!("{base}/api/v1/lighting/enabled");
     let body = serde_json::json!({ "enabled": enabled }).to_string();
-    let resp = http_client(3)?
+    let resp = async_http_client()?
         .patch(&url)
+        .timeout(Duration::from_secs(3))
         .header("Content-Type", "application/json")
         .body(body)
         .send()
+        .await
         .map_err(|_| "Integration request failed".to_string())?;
     if !resp.status().is_success() {
         return Err(format!("SignalRGB returned HTTP {}", resp.status().as_u16()));
@@ -346,15 +382,17 @@ pub fn signalrgb_set_enabled(base_url: Option<String>, enabled: bool) -> Result<
 }
 
 #[tauri::command]
-pub fn signalrgb_set_brightness(base_url: Option<String>, brightness: u8) -> Result<(), String> {
+pub async fn signalrgb_set_brightness(base_url: Option<String>, brightness: u8) -> Result<(), String> {
     let base = signalrgb_base(base_url)?;
     let url = format!("{base}/api/v1/lighting/global_brightness");
     let body = serde_json::json!({ "global_brightness": brightness.min(100) }).to_string();
-    let resp = http_client(3)?
+    let resp = async_http_client()?
         .patch(&url)
+        .timeout(Duration::from_secs(3))
         .header("Content-Type", "application/json")
         .body(body)
         .send()
+        .await
         .map_err(|_| "Integration request failed".to_string())?;
     if !resp.status().is_success() {
         return Err(format!("SignalRGB returned HTTP {}", resp.status().as_u16()));
@@ -363,7 +401,7 @@ pub fn signalrgb_set_brightness(base_url: Option<String>, brightness: u8) -> Res
 }
 
 #[tauri::command]
-pub fn signalrgb_action(base_url: Option<String>, action: String) -> Result<(), String> {
+pub async fn signalrgb_action(base_url: Option<String>, action: String) -> Result<(), String> {
     let endpoint = match action.as_str() {
         "next" => "next",
         "previous" => "previous",
@@ -372,9 +410,11 @@ pub fn signalrgb_action(base_url: Option<String>, action: String) -> Result<(), 
     };
     let base = signalrgb_base(base_url)?;
     let url = format!("{base}/api/v1/lighting/{endpoint}");
-    let resp = http_client(3)?
+    let resp = async_http_client()?
         .post(&url)
+        .timeout(Duration::from_secs(3))
         .send()
+        .await
         .map_err(|_| "Integration request failed".to_string())?;
     if !resp.status().is_success() {
         return Err(format!("SignalRGB returned HTTP {}", resp.status().as_u16()));
@@ -383,17 +423,22 @@ pub fn signalrgb_action(base_url: Option<String>, action: String) -> Result<(), 
 }
 
 #[tauri::command]
-pub fn signalrgb_list_effects(base_url: Option<String>) -> Result<Vec<SignalRgbEffect>, String> {
+pub async fn signalrgb_list_effects(base_url: Option<String>) -> Result<Vec<SignalRgbEffect>, String> {
     let base = signalrgb_base(base_url)?;
     let url = format!("{base}/api/v1/lighting/effects");
-    let resp = http_client(4)?
+    let resp = async_http_client()?
         .get(&url)
+        .timeout(Duration::from_secs(4))
         .send()
+        .await
         .map_err(|_| "Integration request failed".to_string())?;
     if !resp.status().is_success() {
         return Err(format!("SignalRGB returned HTTP {}", resp.status().as_u16()));
     }
-    let body = resp.text().map_err(|_| "Could not read integration response".to_string())?;
+    let body = resp
+        .text()
+        .await
+        .map_err(|_| "Could not read integration response".to_string())?;
     let root: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
     let items = root
         .get("data")
@@ -419,7 +464,7 @@ pub fn signalrgb_list_effects(base_url: Option<String>) -> Result<Vec<SignalRgbE
 }
 
 #[tauri::command]
-pub fn signalrgb_apply_effect(base_url: Option<String>, effect_id: String) -> Result<(), String> {
+pub async fn signalrgb_apply_effect(base_url: Option<String>, effect_id: String) -> Result<(), String> {
     let trimmed = effect_id.trim();
     if trimmed.is_empty() {
         return Err("Effect ID cannot be empty".to_string());
@@ -429,9 +474,11 @@ pub fn signalrgb_apply_effect(base_url: Option<String>, effect_id: String) -> Re
         "{base}/api/v1/lighting/effects/{}/apply",
         percent_encode_component(trimmed)
     );
-    let resp = http_client(3)?
+    let resp = async_http_client()?
         .post(&url)
+        .timeout(Duration::from_secs(3))
         .send()
+        .await
         .map_err(|_| "Integration request failed".to_string())?;
     if !resp.status().is_success() {
         return Err(format!("SignalRGB returned HTTP {}", resp.status().as_u16()));
@@ -1249,5 +1296,58 @@ mod tests {
         assert_eq!(next_backoff_secs(16), 32);
         assert_eq!(next_backoff_secs(40), 60);
         assert_eq!(next_backoff_secs(60), 60);
+    }
+
+    #[test]
+    fn signalrgb_status_times_out_without_blocking_concurrent_tasks() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("build current-thread tokio runtime");
+
+        rt.block_on(async {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("bind stalled tcp listener");
+            let addr = listener.local_addr().expect("listener local addr");
+
+            // Accept connections and hold them open without replying so the request stalls until timeout.
+            let server_task = tokio::spawn(async move {
+                let mut held = Vec::new();
+                while let Ok((stream, _)) = listener.accept().await {
+                    held.push(stream);
+                }
+            });
+
+            let start = std::time::Instant::now();
+            let base_url = format!("http://127.0.0.1:{}", addr.port());
+
+            let status_task = tokio::spawn(signalrgb_status(Some(base_url)));
+            let concurrent_task = tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                start.elapsed()
+            });
+
+            let concurrent_elapsed = concurrent_task
+                .await
+                .expect("concurrent task should complete");
+            assert!(
+                concurrent_elapsed < Duration::from_secs(2),
+                "concurrent task was starved while signalrgb_status waited: {:?}",
+                concurrent_elapsed
+            );
+
+            let status_res = status_task
+                .await
+                .expect("signalrgb_status task should complete");
+            server_task.abort();
+
+            let status = status_res.expect("signalrgb_status should return offline status on timeout");
+            assert_eq!(status.state, "offline");
+            assert!(
+                start.elapsed() >= Duration::from_secs(2),
+                "expected signalrgb_status to wait for its timeout before returning offline"
+            );
+        });
     }
 }
