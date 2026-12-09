@@ -649,3 +649,17 @@ test("Notification timeline retains controls, source counts and chronological or
   assert.match(panel, /onDismiss\(item\)/);
   assert.match(panel, /copyCode\(item\.id, code\)/);
 });
+
+test("Orbit is bundled and uses opt-in alternate hotkey with bounded on-demand lifecycle", () => {
+  const native = read("src-tauri/src/orbit.rs");
+  const hotkeys = read("src-tauri/src/hotkeys.rs");
+  assert.match(read("vite.config.ts"), /orbit: "orbit.html"/);
+  assert.match(read("src-tauri/src/main_windows.rs"), /orbit::orbit_select/);
+  assert.match(native, /get_active_windows\(\)\.await/);
+  assert.match(native, /CURRENT_FOREGROUND_FULLSCREEN/);
+  assert.match(native, /pid_for\(hwnd\) == Some\(\*p\)/);
+  assert.match(native, /window\.destroy\(\)/);
+  assert.match(hotkeys, /nectar-orbit-hotkey-enabled/);
+  assert.match(hotkeys, /MOD_CONTROL \| MOD_ALT \| MOD_NOREPEAT, VK_SPACE/);
+  assert.match(read("src/orbit-main.tsx"), /PAGE_SIZE = 8/);
+});
