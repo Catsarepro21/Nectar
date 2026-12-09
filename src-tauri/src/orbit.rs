@@ -77,7 +77,7 @@ pub async fn orbit_open(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub async fn orbit_entries(window: WebviewWindow) -> Result<Vec<OrbitEntry>, String> {
     if window.label() != LABEL { return Err("Invalid Orbit window".into()); }
-    let apps = crate::commands::get_active_windows().await;
+    let apps = crate::commands::collect_active_windows(None).await;
     let original = ORIGINAL.load(Ordering::Acquire);
     let times = crate::state::FOCUS_TIMESTAMPS.get()
         .and_then(|m| m.lock().ok().map(|g| g.clone())).unwrap_or_default();

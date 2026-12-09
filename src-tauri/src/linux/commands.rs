@@ -663,7 +663,19 @@ pub fn set_live_thumbnails_opacity(opacity: u8) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn remove_live_thumbnail(hwnd: isize) -> Result<(), String> {
+    let _ = hwnd;
+    Ok(())
+}
+
+#[tauri::command]
 pub fn clear_live_thumbnails() -> Result<(), String> {
+    Ok(())
+}
+
+#[tauri::command]
+pub fn peek_window(window: Window, hwnd: Option<isize>) -> Result<(), String> {
+    let _ = (window, hwnd);
     Ok(())
 }
 

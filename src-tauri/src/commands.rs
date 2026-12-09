@@ -209,9 +209,11 @@ pub async fn init_dock_window(app: &AppHandle, dock_win: tauri::WebviewWindow, m
     crate::state::set_overlap(crate::state::dock_overlap(), &label, 0);
     let _ = app.emit_to(label.as_str(), "dock-overlap", false);
     // Sync the maximized state so the adaptive dock expands right away.
-    if label == "dock" {
-        let _ = app.emit_to(label.as_str(), "dock-maximized", CURRENT_FOREGROUND_MAXIMIZED.load(Ordering::Relaxed));
-    }
+    let _ = app.emit_to(
+        label.as_str(),
+        "dock-maximized",
+        crate::state::get_flag(crate::state::dock_maximized(), &label),
+    );
 }
 
 #[tauri::command]
@@ -348,9 +350,11 @@ async fn change_dock_mode_for_window(app: &AppHandle, dock_win: tauri::WebviewWi
     if current != -1 {
         let _ = app.emit_to(label.as_str(), "dock-overlap", current == 1);
     }
-    if label == "dock" {
-        let _ = app.emit_to(label.as_str(), "dock-maximized", CURRENT_FOREGROUND_MAXIMIZED.load(Ordering::Relaxed));
-    }
+    let _ = app.emit_to(
+        label.as_str(),
+        "dock-maximized",
+        crate::state::get_flag(crate::state::dock_maximized(), &label),
+    );
 
     // Double sync after a short delay to catch any layout changes
     let dock_clone = dock_win.clone();
@@ -806,8 +810,36 @@ fn launch_path(path: &str, args: Option<&str>) {
     }
 }
 
-#[tauri::command]
-pub async fn get_active_windows() -> Vec<AppInfo> {
+unsafe fn window_monitor_origin(hwnd: HWND) -> Option<(i32, i32)> {
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromRect, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, IsIconic, WINDOWPLACEMENT};
+
+    let h_monitor = if IsIconic(hwnd).as_bool() {
+        let mut wp = WINDOWPLACEMENT {
+            length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
+            ..Default::default()
+        };
+        if GetWindowPlacement(hwnd, &mut wp).is_ok() {
+            MonitorFromRect(&wp.rcNormalPosition, MONITOR_DEFAULTTONEAREST)
+        } else {
+            MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)
+        }
+    } else {
+        MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)
+    };
+
+    let mut mi = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    GetMonitorInfoW(h_monitor, &mut mi)
+        .as_bool()
+        .then_some((mi.rcMonitor.left, mi.rcMonitor.top))
+}
+
+pub async fn collect_active_windows(monitor_origin: Option<(i32, i32)>) -> Vec<AppInfo> {
     tauri::async_runtime::spawn_blocking(move || {
         use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
         // COM is needed here, each window's AppUserModelID comes from the shell property store.
@@ -816,6 +848,13 @@ pub async fn get_active_windows() -> Vec<AppInfo> {
         let mut apps: Vec<AppInfo> = Vec::new();
         unsafe {
             let _ = EnumWindows(Some(enum_windows_proc), LPARAM(&mut apps as *mut Vec<AppInfo> as isize));
+        }
+
+        if let Some(target_origin) = monitor_origin {
+            apps.retain(|app| {
+                let Some(hwnd_val) = app.hwnd else { return false };
+                unsafe { window_monitor_origin(HWND(hwnd_val as *mut _)) == Some(target_origin) }
+            });
         }
 
         let mut grouped: HashMap<String, AppInfo> = HashMap::new();
@@ -880,6 +919,23 @@ pub async fn get_active_windows() -> Vec<AppInfo> {
 
         result_apps
     }).await.unwrap_or_default()
+}
+
+#[tauri::command]
+pub async fn get_active_windows(app: AppHandle, window: tauri::Window) -> Vec<AppInfo> {
+    let mode = crate::types::MonitorMode::from_setting(
+        crate::utils::get_setting_str(&app, "nectar-dock-monitor-mode").as_deref(),
+    );
+    let monitor_origin = if mode == crate::types::MonitorMode::All
+        && crate::state::is_dock_label(window.label())
+    {
+        crate::monitors::monitor_for_window_label(&app, crate::types::WindowKind::Dock, window.label())
+            .map(|m| (m.position().x, m.position().y))
+            .or_else(|| window.hwnd().ok().and_then(|h| unsafe { window_monitor_origin(h) }))
+    } else {
+        None
+    };
+    collect_active_windows(monitor_origin).await
 }
 
 unsafe fn force_set_foreground(hwnd: HWND) {
@@ -4393,8 +4449,19 @@ pub fn set_live_thumbnails_opacity(opacity: u8) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn remove_live_thumbnail(hwnd: isize) -> Result<(), String> {
+    crate::live_preview::remove_thumbnail(hwnd)
+}
+
+#[tauri::command]
 pub fn clear_live_thumbnails() -> Result<(), String> {
     crate::live_preview::clear_all_thumbnails()
+}
+
+#[tauri::command]
+pub fn peek_window(window: tauri::Window, hwnd: Option<isize>) -> Result<(), String> {
+    let dest_hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
+    crate::live_preview::peek_window(dest_hwnd, hwnd)
 }
 
 #[tauri::command]
