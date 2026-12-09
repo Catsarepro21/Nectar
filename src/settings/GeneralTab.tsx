@@ -8,6 +8,7 @@ import { Dropdown } from "./Dropdown";
 import { LANGUAGES, getLanguagePreference, setLanguagePreference, useT } from "../i18n";
 
 function OrbitSettings() {
+  const t = useT();
   const [enabled,setEnabled] = useState(false);
   const [loaded,setLoaded] = useState(false);
   const [error,setError] = useState("");
@@ -15,20 +16,20 @@ function OrbitSettings() {
     let alive = true;
     invoke<Record<string,unknown>>("load_settings").then(settings => {
       if (alive) { setEnabled(settings["nectar-orbit-hotkey-enabled"] === true || settings["nectar-orbit-hotkey-enabled"] === "true"); setLoaded(true); }
-    }).catch(() => { if (alive) setError("Could not load Orbit preferences."); });
+    }).catch(() => { if (alive) setError(t("general.orbit.loadError")); });
     return () => { alive = false; };
-  }, []);
-  return <SettingSection id="general-orbit" title="Nectar Orbit" defaultOpen>
-    <SettingRow icon={LayoutGrid} label="Orbit shortcut" desc="Ctrl+Alt+Space opens the radial window switcher. Windows Alt+Tab stays unchanged.">
-      <label className="toggle-switch"><input aria-label="Enable Orbit shortcut" type="checkbox" checked={enabled} disabled={!loaded} onChange={async e => {
+  }, [t]);
+  return <SettingSection id="general-orbit" title={t("general.orbit.title")} defaultOpen>
+    <SettingRow icon={LayoutGrid} label={t("general.orbit.shortcut")} desc={t("general.orbit.shortcutDesc")}>
+      <label className="toggle-switch"><input aria-label={t("general.orbit.shortcutAria")} type="checkbox" checked={enabled} disabled={!loaded} onChange={async e => {
         const value = e.currentTarget.checked;
         setLoaded(false);
         try { await invoke("save_setting", { key:"nectar-orbit-hotkey-enabled",value:String(value) }); setEnabled(value); setError(""); }
-        catch { setError("Could not save Orbit preference."); }
+        catch { setError(t("general.orbit.saveError")); }
         finally { setLoaded(true); }
       }}/><span className="slider"/></label>
     </SettingRow>
-    <SettingRow icon={LayoutGrid} label="Open Orbit" desc={error || "Preview the integrated window switcher."} action onClick={() => { void invoke("orbit_open").catch(() => setError("Orbit could not open.")); }} divider={false}/>
+    <SettingRow icon={LayoutGrid} label={t("general.orbit.open")} desc={error || t("general.orbit.openDesc")} action onClick={() => { void invoke("orbit_open").catch(() => setError(t("general.orbit.openError"))); }} divider={false}/>
   </SettingSection>;
 }
 

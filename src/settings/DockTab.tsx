@@ -571,8 +571,8 @@ export function DockTab({
           <SettingSection id="dock-style" title={t("dock.section.style")}>
             <SettingRow
               icon={LayoutGrid}
-              label="Icon Size"
-              desc={`Base dock icon size (${dockIconSize}px)`}
+              label={t("dock.iconSize")}
+              desc={t("dock.iconSize.desc", { size: dockIconSize })}
             >
               <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                 <input
@@ -583,7 +583,7 @@ export function DockTab({
                   value={dockIconSize}
                   onChange={(e) => changeDockIconSize(Number(e.target.value))}
                   className="settings-slider"
-                  aria-label="Dock Icon Size"
+                  aria-label={t("dock.iconSize.aria")}
                 />
                 <span style={{ fontSize: "12px", fontWeight: 600, fontVariantNumeric: "tabular-nums", minWidth: "36px", textAlign: "right" }}>
                   {dockIconSize}px
@@ -593,8 +593,8 @@ export function DockTab({
 
             <SettingRow
               icon={Sparkles}
-              label="Hover Magnification"
-              desc="Smoothly enlarge hovered and neighboring dock icons"
+              label={t("dock.magnification")}
+              desc={t("dock.magnification.desc")}
             >
               <label className="toggle-switch">
                 <input type="checkbox" checked={dockMagnification} onChange={toggleDockMagnification} />
@@ -605,8 +605,8 @@ export function DockTab({
             {dockMagnification && (
               <SettingRow
                 icon={Maximize2}
-                label="Magnification Scale"
-                desc={`Peak hover scale (${Math.round(dockMagnificationScale * 100)}%)`}
+                label={t("dock.magnificationScale")}
+                desc={t("dock.magnificationScale.desc", { pct: Math.round(dockMagnificationScale * 100) })}
               >
                 <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                   <input
@@ -617,7 +617,7 @@ export function DockTab({
                     value={dockMagnificationScale}
                     onChange={(e) => changeDockMagnificationScale(Number(e.target.value))}
                     className="settings-slider"
-                    aria-label="Dock Magnification Scale"
+                    aria-label={t("dock.magnificationScale.aria")}
                   />
                   <span style={{ fontSize: "12px", fontWeight: 600, fontVariantNumeric: "tabular-nums", minWidth: "38px", textAlign: "right" }}>
                     {Math.round(dockMagnificationScale * 100)}%

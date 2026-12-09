@@ -193,7 +193,9 @@ test("CompanionPanel enforces explicit confirmation, clean disconnect, and secur
   assert.match(companionTsx, /companion_send_files/);
   assert.match(companionTsx, /sendFilesSupported/);
   assert.match(companionTsx, /handleDisconnect/);
-  assert.match(companionTsx, /Review &amp; Accept \/ Decline/);
+  assert.match(companionTsx, /t\("drop\.reviewAction"\)/);
+  const enLocale = JSON.parse(fs.readFileSync(path.join(repoRoot, "src/locales/en.json"), "utf8"));
+  assert.match(enLocale["drop.reviewAction"], /Review & Accept \/ Decline/);
   assert.doesNotMatch(companionTsx, /autoAccept|auto_accept/i);
   assert.match(companionRs, /SECURITY_SQOS_PRESENT|0x0011_0000/);
   assert.match(companionRs, /IPC_LOCK/);

@@ -390,8 +390,8 @@ export function IntegrationsTab() {
                 <button
                   type="button"
                   className="agent-sound-btn"
-                  onClick={() => openSignalRgb("signalrgb://view/dashboard")}
-                  title="signalrgb://view/dashboard"
+                  onClick={() => openSignalRgb(buildSignalRgbViewUrl("dashboard"))}
+                  title={t("integrations.signalrgb.openDashboard")}
                 >
                   <ExternalLink size={12} />
                 </button>
@@ -586,11 +586,11 @@ export function IntegrationsTab() {
         </SettingRow>
       </SettingSection>
 
-      <SettingSection id="int-gmail" title="Gmail (OAuth2 PKCE)">
+      <SettingSection id="int-gmail" title={t("integrations.gmail.title")}>
         <SettingRow
           icon={Mail}
-          label="Enable Gmail Notifications"
-          desc="Read-only inbox & verification code sync via Google OAuth2 PKCE. Credentials stay in Windows Credential Manager."
+          label={t("integrations.gmail.enable")}
+          desc={t("integrations.gmail.desc")}
         >
           <label className="toggle-switch">
             <input
@@ -610,11 +610,11 @@ export function IntegrationsTab() {
           <>
             <SettingRow
               icon={KeyRound}
-              label="Google OAuth Client ID"
+              label={t("integrations.gmail.clientId")}
               desc={
                 gmailStatus.connected
-                  ? `Connected as ${gmailStatus.email || "Gmail account"}`
-                  : gmailStatus.message || "Create a Desktop App OAuth2 client in Google Cloud Console with gmail.readonly scope."
+                  ? t("integrations.gmail.connectedAs", { email: gmailStatus.email || t("integrations.gmail.accountFallback") })
+                  : gmailStatus.message || t("integrations.gmail.setupHint")
               }
             >
               <div className="int-inline-controls">
@@ -632,7 +632,7 @@ export function IntegrationsTab() {
                       className="dock-folder-input"
                       value={gmailClientSecret}
                       onChange={(e) => setGmailClientSecret(e.target.value)}
-                      placeholder="Client secret (optional)"
+                      placeholder={t("integrations.gmail.clientSecretPlaceholder")}
                     />
                     <button
                       type="button"
@@ -640,7 +640,7 @@ export function IntegrationsTab() {
                       disabled={gmailConnecting || !gmailClientId.trim()}
                       onClick={() => void connectGmail()}
                     >
-                      {gmailConnecting ? "Connecting…" : "Connect"}
+                      {gmailConnecting ? t("integrations.gmail.connecting") : t("integrations.gmail.connect")}
                     </button>
                   </>
                 )}
@@ -650,7 +650,7 @@ export function IntegrationsTab() {
                     className="agent-sound-btn"
                     onClick={() => void disconnectGmail()}
                   >
-                    Disconnect
+                    {t("integrations.gmail.disconnect")}
                   </button>
                 )}
               </div>
@@ -658,8 +658,8 @@ export function IntegrationsTab() {
 
             <SettingRow
               icon={RefreshCw}
-              label="Sync Interval"
-              desc="How often Nectar checks recent inbox metadata when visible."
+              label={t("integrations.gmail.syncInterval")}
+              desc={t("integrations.gmail.syncIntervalDesc")}
               divider={false}
             >
               <select
