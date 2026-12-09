@@ -18,6 +18,7 @@ mod hardware_monitor;
 mod quick_actions;
 mod win_search;
 mod performance_inspector;
+mod display_wake_guard;
 // Experimental network service: compile in unit tests only.
 #[cfg(all(windows, test))] #[allow(dead_code)] mod nectar_drop;
 
