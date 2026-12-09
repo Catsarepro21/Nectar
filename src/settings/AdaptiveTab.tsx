@@ -13,8 +13,12 @@ import {
   Check,
   Database,
   Sliders,
+  Activity,
 } from "lucide-react";
 import { useT } from "../i18n";
+import { SettingSection } from "./SettingSection";
+import { SettingRow } from "./SettingRow";
+import { Dropdown } from "./Dropdown";
 import {
   ALL_ACTIVITIES,
   DASHBOARD_TARGETS,
@@ -192,68 +196,60 @@ export function AdaptiveTab() {
 
   return (
     <div className="perf-tab adaptive-tab">
-      {/* Header & Opt-In Master Control */}
-      <div className="perf-header-bar liquid-glass-panel">
-        <div className="perf-header-info">
-          <div className="perf-header-title">
-            <Sparkles size={16} />
-            <span>{t("adaptive.title")}</span>
-          </div>
-          <div className="perf-header-sub">{t("adaptive.subtitle")}</div>
-        </div>
-        <label className="toggle-switch">
-          <input type="checkbox" checked={enabled} onChange={toggleEnabled} />
-          <span className="toggle-slider" />
-        </label>
-      </div>
+      {/* Section 1: Opt-In Master Control, Operating Mode, Thermal Safety Notice */}
+      <SettingSection id="adaptive-core" title={t("adaptive.title")} defaultOpen>
+        <SettingRow icon={Sparkles} label={t("adaptive.title")} desc={t("adaptive.subtitle")}>
+          <label className="toggle-switch">
+            <input type="checkbox" checked={enabled} onChange={toggleEnabled} />
+            <span className="slider" />
+          </label>
+        </SettingRow>
 
-      {/* Mode Selection + Thermal Safety Lock */}
-      <div className="adaptive-mode-grid">
-        <button
-          type="button"
-          className={`perf-profile-card liquid-glass-panel${mode === "suggestion-only" ? " perf-profile-card--active" : ""}`}
-          onClick={() => changeMode("suggestion-only")}
+        <SettingRow
+          icon={Sliders}
+          label="Operating Mode"
+          desc={
+            mode === "suggestion-only"
+              ? t("adaptive.mode.suggestionOnlyDesc")
+              : t("adaptive.mode.assistedLightingDesc")
+          }
         >
-          <div className="perf-profile-name">{t("adaptive.mode.suggestionOnly")}</div>
-          <div className="perf-profile-desc">{t("adaptive.mode.suggestionOnlyDesc")}</div>
-        </button>
-        <button
-          type="button"
-          className={`perf-profile-card liquid-glass-panel${mode === "assisted-lighting" ? " perf-profile-card--active" : ""}`}
-          onClick={() => changeMode("assisted-lighting")}
-        >
-          <div className="perf-profile-name">{t("adaptive.mode.assistedLighting")}</div>
-          <div className="perf-profile-desc">{t("adaptive.mode.assistedLightingDesc")}</div>
-        </button>
-      </div>
+          <Dropdown
+            value={mode}
+            options={[
+              { value: "suggestion-only", label: t("adaptive.mode.suggestionOnly") },
+              { value: "assisted-lighting", label: t("adaptive.mode.assistedLighting") },
+            ]}
+            onChange={(val) =>
+              changeMode(val === "assisted-lighting" ? "assisted-lighting" : "suggestion-only")
+            }
+          />
+        </SettingRow>
 
-      <div className="perf-alert-card liquid-glass-panel perf-alert-card--warn">
-        <ShieldAlert size={15} />
-        <div>
-          <div className="perf-alert-title">{t("adaptive.fanSafetyTitle")}</div>
-          <div className="perf-alert-detail">{t("adaptive.fanSafetyDesc")}</div>
-        </div>
-      </div>
-
-      {/* Current Activity Detection & Confidence */}
-      <div className="setting-group-label">{t("adaptive.detectionTitle")}</div>
-      <div className="adaptive-status-card liquid-glass-panel">
-        <div className="adaptive-status-top">
+        <div className="adaptive-inline-note adaptive-inline-note--warn">
+          <ShieldAlert size={14} />
           <div>
-            <div className="adaptive-activity-row">
-              <span className="adaptive-activity-name">{state?.activity ?? "General"}</span>
-              <span className="perf-status-badge perf-status-badge--idle">
-                {state?.source ?? "abstain"}
-              </span>
-            </div>
-            <div className="adaptive-conf-label">
-              {t("adaptive.confidenceScore", { pct: String(confPct) })}
-              {state?.nextActivity && (
-                <span> · {t("adaptive.nextPredicted", { activity: state.nextActivity })}</span>
-              )}
-            </div>
+            <strong>{t("adaptive.fanSafetyTitle")}</strong> — {t("adaptive.fanSafetyDesc")}
           </div>
+        </div>
+      </SettingSection>
+
+      {/* Section 2: Current Activity Detection & Local Training */}
+      <SettingSection id="adaptive-detection" title={t("adaptive.detectionTitle")} defaultOpen>
+        <SettingRow
+          icon={Activity}
+          label={state?.activity ?? "General"}
+          desc={
+            state?.nextActivity
+              ? `${t("adaptive.confidenceScore", { pct: String(confPct) })} · ${t("adaptive.nextPredicted", { activity: state.nextActivity })}`
+              : t("adaptive.confidenceScore", { pct: String(confPct) })
+          }
+          stacked
+        >
           <div className="perf-header-actions">
+            <span className="perf-status-badge perf-status-badge--idle">
+              {state?.source ?? "abstain"}
+            </span>
             <button
               type="button"
               className="perf-pill-btn"
@@ -283,25 +279,27 @@ export function AdaptiveTab() {
               </button>
             )}
           </div>
-        </div>
+        </SettingRow>
 
-        <div className="perf-progress-track">
-          <div className="perf-progress-fill" style={{ width: `${confPct}%` }} />
-        </div>
-
-        {state && (
-          <div className="adaptive-signals-row">
-            <span>CPU band {state.signals.cpuBand}/4</span>
-            <span>GPU band {state.signals.gpuBand}/4</span>
-            <span>{state.signals.fullscreen ? "Fullscreen" : "Windowed"}</span>
-            <span>{state.signals.mediaPlaying ? "Media active" : "No media"}</span>
-            <span>Time bucket {state.signals.timeBucket}/7</span>
+        <div className="perf-section-pad">
+          <div className="perf-progress-track">
+            <div className="perf-progress-fill" style={{ width: `${confPct}%` }} />
           </div>
-        )}
 
-        {/* 1-Click Manual Correction & Incremental Local Training */}
-        <div className="adaptive-train-block">
-          <div className="adaptive-train-label">{t("adaptive.correctPrompt")}</div>
+          {state && (
+            <div className="adaptive-signals-row">
+              <span>CPU band {state.signals.cpuBand}/4</span>
+              <span>GPU band {state.signals.gpuBand}/4</span>
+              <span>{state.signals.fullscreen ? "Fullscreen" : "Windowed"}</span>
+              <span>{state.signals.mediaPlaying ? "Media active" : "No media"}</span>
+              <span>Time bucket {state.signals.timeBucket}/7</span>
+            </div>
+          )}
+        </div>
+
+        <div className="setting-divider" />
+
+        <SettingRow icon={Sparkles} label={t("adaptive.correctPrompt")} stacked divider={false}>
           <div className="adaptive-chip-row">
             {ALL_ACTIVITIES.map((act) => (
               <button
@@ -315,19 +313,18 @@ export function AdaptiveTab() {
             ))}
           </div>
           {feedbackNotice && <div className="adaptive-feedback-toast">{feedbackNotice}</div>}
-        </div>
-      </div>
+        </SettingRow>
+      </SettingSection>
 
-      {/* Custom Activity-to-Dashboard & SignalRGB Mappings */}
-      <div className="setting-group-label setting-group-label--spaced">{t("adaptive.mappingsTitle")}</div>
-      <div className="perf-table-wrap liquid-glass-panel">
-        <div className="adaptive-cooldown-row">
-          <span className="adaptive-cooldown-label">
-            <Sliders size={12} />
-            {t("adaptive.cooldownLabel", { sec: String(cooldownSec) })}
-          </span>
+      {/* Section 3: Activity Mappings & Anti-Flap Cooldown */}
+      <SettingSection id="adaptive-mappings" title={t("adaptive.mappingsTitle")} defaultOpen>
+        <SettingRow
+          icon={Sliders}
+          label={t("adaptive.cooldownLabel", { sec: String(cooldownSec) })}
+        >
           <input
             type="range"
+            className="adaptive-cooldown-range"
             min={15}
             max={300}
             step={5}
@@ -337,20 +334,17 @@ export function AdaptiveTab() {
             onPointerUp={(e) => changeCooldown(Number(e.currentTarget.value))}
             onKeyUp={(e) => changeCooldown(Number(e.currentTarget.value))}
           />
-        </div>
-        <table className="perf-table">
-          <thead>
-            <tr>
-              <th>{t("adaptive.colActivity")}</th>
-              <th>{t("adaptive.colDashboard")}</th>
-              <th>{t("adaptive.colSignalRgb")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {ALL_ACTIVITIES.map((act) => (
-              <tr key={act}>
-                <td className="perf-td-name">{act}</td>
-                <td>
+        </SettingRow>
+
+        {ALL_ACTIVITIES.map((act, idx) => (
+          <div key={act}>
+            <div className="adaptive-mapping-row">
+              <div className="adaptive-mapping-head">
+                <span className="adaptive-mapping-name">{act}</span>
+              </div>
+              <div className="adaptive-mapping-fields">
+                <label className="adaptive-mapping-field">
+                  <span className="adaptive-mapping-field-label">{t("adaptive.colDashboard")}</span>
                   <select
                     className="adaptive-select"
                     value={mappings[act].dashboard}
@@ -364,63 +358,71 @@ export function AdaptiveTab() {
                       </option>
                     ))}
                   </select>
-                </td>
-                <td>
+                </label>
+                <label className="adaptive-mapping-field">
+                  <span className="adaptive-mapping-field-label">{t("adaptive.colSignalRgb")}</span>
                   <input
                     type="text"
                     className="adaptive-effect-input"
                     value={mappings[act].signalRgbEffect}
                     placeholder={t("adaptive.effectPlaceholder")}
                     maxLength={64}
-                    onChange={(e) => { const value = e.target.value; setMappings((prev) => ({ ...prev, [act]: { ...prev[act], signalRgbEffect: value } })); }}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      setMappings((prev) => ({
+                        ...prev,
+                        [act]: { ...prev[act], signalRgbEffect: value },
+                      }));
+                    }}
                     onBlur={(e) => updateMapping(act, { signalRgbEffect: e.target.value.trim() })}
                   />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Bounded Local Model Persistence & Privacy */}
-      <div className="setting-group-label setting-group-label--spaced">{t("adaptive.modelTitle")}</div>
-      <div className="perf-bench-card liquid-glass-panel">
-        <div className="perf-bench-controls">
-          <div className="perf-header-info">
-            <div className="perf-worker-name">
-              <Database size={13} />
-              <span>{t("adaptive.persistLabel")}</span>
+                </label>
+              </div>
             </div>
-            <div className="perf-worker-detail">
-              {t("adaptive.persistDesc", { samples: String(state?.totalSamples ?? 0) })}
-            </div>
+            {idx < ALL_ACTIVITIES.length - 1 && <div className="setting-divider" />}
           </div>
+        ))}
+      </SettingSection>
+
+      {/* Section 4: Bounded Local Model Persistence & Privacy */}
+      <SettingSection id="adaptive-model" title={t("adaptive.modelTitle")} defaultOpen>
+        <SettingRow
+          icon={Database}
+          label={t("adaptive.persistLabel")}
+          desc={t("adaptive.persistDesc", { samples: String(state?.totalSamples ?? 0) })}
+        >
           <label className="toggle-switch">
             <input
               type="checkbox"
               checked={state?.persistenceEnabled ?? false}
               onChange={() => void togglePersistence()}
             />
-            <span className="toggle-slider" />
+            <span className="slider" />
           </label>
-        </div>
+        </SettingRow>
 
-        <div className="perf-header-actions">
+        <div className="adaptive-action-bar">
           <button type="button" className="perf-pill-btn" onClick={() => void handleExportModel()}>
             {copiedModel ? <Check size={12} /> : <Copy size={12} />}
             <span>{copiedModel ? t("perf.copied") : t("adaptive.exportModel")}</span>
           </button>
-          <button type="button" className="perf-pill-btn perf-pill-btn--danger" onClick={() => void handleResetModel()}>
+          <button
+            type="button"
+            className="perf-pill-btn perf-pill-btn--danger"
+            onClick={() => void handleResetModel()}
+          >
             <RotateCcw size={12} />
             <span>{t("adaptive.resetModel")}</span>
           </button>
         </div>
 
-        <div className="perf-healthy-banner" style={{ padding: "8px 10px" }}>
+        <div className="setting-divider" />
+
+        <div className="adaptive-inline-note adaptive-inline-note--safe">
           <ShieldCheck size={14} />
           <span>{t("adaptive.privacyPledge")}</span>
         </div>
-      </div>
+      </SettingSection>
     </div>
   );
 }

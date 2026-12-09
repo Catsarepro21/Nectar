@@ -16,8 +16,11 @@ import {
   ShieldCheck,
   Plug,
   Terminal,
+  Info,
 } from "lucide-react";
 import { useT } from "../i18n";
+import { SettingSection } from "./SettingSection";
+import { SettingRow } from "./SettingRow";
 import { setVisibleInterval } from "../hooks/visibleInterval";
 import { PerformanceChart } from "../components/PerformanceChart";
 import {
@@ -62,7 +65,6 @@ export function PerformanceTab() {
   const [workers, setWorkers] = useState<IntegrationWorkerState[]>([]);
   const [benchCommands, setBenchCommands] = useState<BenchmarkCommands | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [showProcesses, setShowProcesses] = useState(true);
 
   // Optional bounded benchmarking session (in-memory only, zero automatic disk writes)
   const [benchDurationSec, setBenchDurationSec] = useState(60);
@@ -197,324 +199,316 @@ export function PerformanceTab() {
 
   return (
     <div className="perf-tab">
-      {/* Header & Demand-Driven Controls */}
-      <div className="perf-header-bar liquid-glass-panel">
-        <div className="perf-header-info">
-          <div className="perf-header-title">
-            <Gauge size={16} />
-            <span>{t("perf.title")}</span>
-          </div>
-          <div className="perf-header-sub">
-            {t("perf.subtitle")}
-          </div>
-        </div>
-        <div className="perf-header-actions">
-          <button
-            type="button"
-            className={`perf-pill-btn${liveEnabled ? " perf-pill-btn--active" : ""}`}
-            onClick={() => setLiveEnabled((v) => !v)}
-          >
-            {liveEnabled ? <Pause size={12} /> : <Play size={12} />}
-            <span>{liveEnabled ? t("perf.pause") : t("perf.resume")}</span>
-          </button>
-          <button
-            type="button"
-            className="perf-pill-btn"
-            onClick={() => {
-              setHistory([]);
-              invoke("reset_performance_baseline").catch(() => {});
-              void sampleOnce();
-              refreshWorkers();
-            }}
-            title={t("perf.reset")}
-          >
-            <RotateCcw size={12} />
-            <span>{t("perf.reset")}</span>
-          </button>
-        </div>
-      </div>
-
       {/* Performance Profiles: Eco, Balanced, Smooth, Adaptive */}
-      <div className="setting-group-label">{t("perf.profilesTitle")}</div>
-      <div className="perf-profile-grid">
-        {PERF_PROFILES.map((spec) => {
+      <SettingSection id="perf-profiles" title={t("perf.profilesTitle")} defaultOpen>
+        {PERF_PROFILES.map((spec, idx) => {
           const active = spec.id === profile;
           return (
-            <button
-              key={spec.id}
-              type="button"
-              className={`perf-profile-card liquid-glass-panel${active ? " perf-profile-card--active" : ""}`}
-              onClick={() => selectProfile(spec.id)}
-              aria-pressed={active}
-            >
-              <div className="perf-profile-name">{t(spec.labelKey)}</div>
-              <div className="perf-profile-desc">{t(spec.descKey)}</div>
-              <div className="perf-profile-meta">
-                {(spec.sampleIntervalMs / 1000).toFixed(1)}s · {spec.animationMode}
-              </div>
-            </button>
+            <div key={spec.id} className={active ? "perf-profile-row perf-profile-row--active" : "perf-profile-row"}>
+              <SettingRow
+                icon={Gauge}
+                label={t(spec.labelKey)}
+                desc={t(spec.descKey)}
+                action
+                divider={idx < PERF_PROFILES.length - 1}
+                onClick={() => selectProfile(spec.id)}
+              >
+                <span className={`perf-profile-badge${active ? " perf-profile-badge--active" : ""}`}>
+                  {active && <Check size={11} />}
+                  {(spec.sampleIntervalMs / 1000).toFixed(1)}s · {spec.animationMode}
+                </span>
+              </SettingRow>
+            </div>
           );
         })}
-      </div>
+      </SettingSection>
 
-      {/* Health & Sustained Memory Growth Banner */}
-      {healthAlerts.length > 0 ? (
-        <div className="perf-alerts">
-          {healthAlerts.map((alert) => (
-            <div
-              key={alert.id}
-              className={`perf-alert-card liquid-glass-panel perf-alert-card--${alert.severity}`}
-              role="alert"
+      {/* Live Summary & Demand-Driven Controls */}
+      <SettingSection id="perf-live" title={t("perf.title")} defaultOpen>
+        <SettingRow icon={Activity} label={t("perf.title")} desc={t("perf.subtitle")} stacked>
+          <div className="perf-header-actions">
+            <button
+              type="button"
+              className={`perf-pill-btn${liveEnabled ? " perf-pill-btn--active" : ""}`}
+              onClick={() => setLiveEnabled((v) => !v)}
             >
-              <AlertTriangle size={14} />
-              <div>
-                <div className="perf-alert-title">{alert.title}</div>
-                <div className="perf-alert-detail">{alert.detail}</div>
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : (
-        history.length >= 4 && (
-          <div className="perf-healthy-banner liquid-glass-panel">
-            <ShieldCheck size={14} />
-            <span>{t("perf.healthyStatus")}</span>
+              {liveEnabled ? <Pause size={12} /> : <Play size={12} />}
+              <span>{liveEnabled ? t("perf.pause") : t("perf.resume")}</span>
+            </button>
+            <button
+              type="button"
+              className="perf-pill-btn"
+              onClick={() => {
+                setHistory([]);
+                invoke("reset_performance_baseline").catch(() => {});
+                void sampleOnce();
+                refreshWorkers();
+              }}
+              title={t("perf.reset")}
+            >
+              <RotateCcw size={12} />
+              <span>{t("perf.reset")}</span>
+            </button>
           </div>
-        )
-      )}
+        </SettingRow>
 
-      {/* KPI Cards */}
-      <div className="perf-kpi-grid">
-        <div className="perf-kpi-card liquid-glass-panel">
-          <div className="perf-kpi-label"><Cpu size={12} /> {t("perf.kpi.cpu")}</div>
-          <div className="perf-kpi-value">{snapshot ? `${snapshot.totalCpuPercent.toFixed(2)}%` : "—"}</div>
-          <div className="perf-kpi-sub">
-            {snapshot ? `${snapshot.totalProcesses} procs (${snapshot.webview2Processes} WebView2)` : t("perf.waiting")}
-          </div>
-        </div>
-        <div className="perf-kpi-card liquid-glass-panel">
-          <div className="perf-kpi-label"><Activity size={12} /> {t("perf.kpi.privateMem")}</div>
-          <div className="perf-kpi-value">
-            {snapshot ? `${bytesToMiB(snapshot.totalPrivateBytes).toFixed(1)} MiB` : "—"}
-          </div>
-          <div className="perf-kpi-sub">
-            {snapshot ? `WS: ${bytesToMiB(snapshot.totalWorkingSetBytes).toFixed(1)} MiB` : t("perf.noTrimNote")}
-          </div>
-        </div>
-        <div className="perf-kpi-card liquid-glass-panel">
-          <div className="perf-kpi-label"><Gauge size={12} /> {t("perf.kpi.gpu")}</div>
-          <div className="perf-kpi-value">
-            {snapshot?.gpuPercent !== null && snapshot?.gpuPercent !== undefined
-              ? `${snapshot.gpuPercent}%`
-              : t("perf.na")}
-          </div>
-          <div className="perf-kpi-sub">
-            {snapshot?.gpuScope === "system-nvml"
-              ? `${snapshot.gpuName ?? "NVML"} (system)`
-              : t("perf.gpuUnavailable")}
-          </div>
-        </div>
-        <div className="perf-kpi-card liquid-glass-panel">
-          <div className="perf-kpi-label"><HardDrive size={12} /> {t("perf.kpi.io")}</div>
-          <div className="perf-kpi-value">
-            {snapshot ? `${(snapshot.totalWriteBps / 1024).toFixed(1)} KB/s` : "—"}
-          </div>
-          <div className="perf-kpi-sub">
-            {snapshot ? `Read: ${(snapshot.totalReadBps / 1024).toFixed(1)} KB/s` : t("perf.waiting")}
-          </div>
-        </div>
-        <div className="perf-kpi-card liquid-glass-panel">
-          <div className="perf-kpi-label"><Layers size={12} /> {t("perf.kpi.handlesThreads")}</div>
-          <div className="perf-kpi-value">
-            {snapshot ? `${snapshot.totalHandles}` : "—"}
-          </div>
-          <div className="perf-kpi-sub">
-            {snapshot ? `${snapshot.totalThreads} threads` : t("perf.waiting")}
-          </div>
-        </div>
-      </div>
-
-      {/* Bounded Historical Charts (max 120 samples) */}
-      <div className="perf-charts-grid">
-        <PerformanceChart
-          title={t("perf.chart.privateMem")}
-          unit="MiB"
-          values={privateSeries}
-          secondaryValues={wsSeries}
-          secondaryLabel="Dashed: Working Set"
-          minCeiling={64}
-        />
-        <PerformanceChart
-          title={t("perf.chart.cpu")}
-          unit="%"
-          values={cpuSeries}
-          decimals={2}
-          minCeiling={2}
-        />
-        <PerformanceChart
-          title={t("perf.chart.ioWrite")}
-          unit="KB/s"
-          values={writeSeries}
-          minCeiling={20}
-        />
-        <PerformanceChart
-          title={t("perf.chart.handles")}
-          unit=""
-          values={handleSeries}
-          decimals={0}
-          minCeiling={200}
-        />
-      </div>
-
-      {/* Optional Benchmarking Session */}
-      <div className="setting-group-label setting-group-label--spaced">{t("perf.benchTitle")}</div>
-      <div className="perf-bench-card liquid-glass-panel">
-        <div className="perf-bench-controls">
-          <div className="perf-bench-presets">
-            <Timer size={13} />
-            {BENCH_PRESETS_SEC.map((sec) => (
-              <button
-                key={sec}
-                type="button"
-                disabled={benchRunning}
-                className={`perf-pill-btn${benchDurationSec === sec ? " perf-pill-btn--active" : ""}`}
-                onClick={() => setBenchDurationSec(sec)}
+        {healthAlerts.length > 0 ? (
+          <div className="perf-section-pad">
+            {healthAlerts.map((alert) => (
+              <div
+                key={alert.id}
+                className={`perf-alert-card liquid-glass-panel perf-alert-card--${alert.severity}`}
+                role="alert"
               >
-                {sec >= 60 ? `${sec / 60}m` : `${sec}s`}
-              </button>
+                <AlertTriangle size={14} />
+                <div>
+                  <div className="perf-alert-title">{alert.title}</div>
+                  <div className="perf-alert-detail">{alert.detail}</div>
+                </div>
+              </div>
             ))}
           </div>
-          <div className="perf-bench-actions">
-            {benchRunning ? (
-              <button type="button" className="perf-pill-btn perf-pill-btn--danger" onClick={stopBenchmark}>
-                <Pause size={12} /> {t("perf.benchStop")} ({benchProgress}%)
-              </button>
-            ) : (
-              <button type="button" className="perf-pill-btn perf-pill-btn--active" onClick={startBenchmark}>
-                <Play size={12} /> {t("perf.benchStart")}
-              </button>
-            )}
-            {benchSummary && (
-              <button
-                type="button"
-                className="perf-pill-btn"
-                onClick={() => copyText("summary", JSON.stringify(benchSummary, null, 2))}
-              >
-                {copiedKey === "summary" ? <Check size={12} /> : <Copy size={12} />}
-                <span>{copiedKey === "summary" ? t("perf.copied") : t("perf.copyJson")}</span>
-              </button>
-            )}
+        ) : (
+          history.length >= 4 && (
+            <div className="adaptive-inline-note adaptive-inline-note--safe">
+              <ShieldCheck size={14} />
+              <span>{t("perf.healthyStatus")}</span>
+            </div>
+          )
+        )}
+
+        <div className="perf-summary-grid">
+          <div className="perf-summary-cell liquid-glass-panel">
+            <div className="perf-kpi-label"><Cpu size={12} /> {t("perf.kpi.cpu")}</div>
+            <div className="perf-kpi-value">{snapshot ? `${snapshot.totalCpuPercent.toFixed(2)}%` : "—"}</div>
+            <div className="perf-kpi-sub">
+              {snapshot ? `${snapshot.totalProcesses} procs (${snapshot.webview2Processes} WebView2)` : t("perf.waiting")}
+            </div>
+          </div>
+          <div className="perf-summary-cell liquid-glass-panel">
+            <div className="perf-kpi-label"><Activity size={12} /> {t("perf.kpi.privateMem")}</div>
+            <div className="perf-kpi-value">
+              {snapshot ? `${bytesToMiB(snapshot.totalPrivateBytes).toFixed(1)} MiB` : "—"}
+            </div>
+            <div className="perf-kpi-sub">
+              {snapshot ? `WS: ${bytesToMiB(snapshot.totalWorkingSetBytes).toFixed(1)} MiB` : t("perf.noTrimNote")}
+            </div>
+          </div>
+          <div className="perf-summary-cell liquid-glass-panel">
+            <div className="perf-kpi-label"><Gauge size={12} /> {t("perf.kpi.gpu")}</div>
+            <div className="perf-kpi-value">
+              {snapshot?.gpuPercent !== null && snapshot?.gpuPercent !== undefined
+                ? `${snapshot.gpuPercent}%`
+                : t("perf.na")}
+            </div>
+            <div className="perf-kpi-sub">
+              {snapshot?.gpuScope === "system-nvml"
+                ? `${snapshot.gpuName ?? "NVML"} (system)`
+                : t("perf.gpuUnavailable")}
+            </div>
+          </div>
+          <div className="perf-summary-cell liquid-glass-panel">
+            <div className="perf-kpi-label"><HardDrive size={12} /> {t("perf.kpi.io")}</div>
+            <div className="perf-kpi-value">
+              {snapshot ? `${(snapshot.totalWriteBps / 1024).toFixed(1)} KB/s` : "—"}
+            </div>
+            <div className="perf-kpi-sub">
+              {snapshot ? `Read: ${(snapshot.totalReadBps / 1024).toFixed(1)} KB/s` : t("perf.waiting")}
+            </div>
+          </div>
+          <div className="perf-summary-cell perf-summary-cell--wide liquid-glass-panel">
+            <div className="perf-kpi-label"><Layers size={12} /> {t("perf.kpi.handlesThreads")}</div>
+            <div className="perf-kpi-value">
+              {snapshot ? `${snapshot.totalHandles}` : "—"}
+            </div>
+            <div className="perf-kpi-sub">
+              {snapshot ? `${snapshot.totalThreads} threads` : t("perf.waiting")}
+            </div>
           </div>
         </div>
+      </SettingSection>
 
-        {benchRunning && (
-          <div className="perf-progress-track">
-            <div className="perf-progress-fill" style={{ width: `${benchProgress}%` }} />
-          </div>
-        )}
+      {/* Collapsible Historical Charts (max 120 samples) */}
+      <SettingSection id="perf-charts" title={t("perf.chart.privateMem")} defaultOpen={false}>
+        <div className="perf-charts-stack">
+          <PerformanceChart
+            title={t("perf.chart.privateMem")}
+            unit="MiB"
+            values={privateSeries}
+            secondaryValues={wsSeries}
+            secondaryLabel="Dashed: Working Set"
+            minCeiling={64}
+          />
+          <PerformanceChart
+            title={t("perf.chart.cpu")}
+            unit="%"
+            values={cpuSeries}
+            decimals={2}
+            minCeiling={2}
+          />
+          <PerformanceChart
+            title={t("perf.chart.ioWrite")}
+            unit="KB/s"
+            values={writeSeries}
+            minCeiling={20}
+          />
+          <PerformanceChart
+            title={t("perf.chart.handles")}
+            unit=""
+            values={handleSeries}
+            decimals={0}
+            minCeiling={200}
+          />
+        </div>
+      </SettingSection>
 
-        {benchSummary && (
-          <div className="perf-bench-summary">
-            <div><span>Avg / P95 CPU</span><strong>{benchSummary.avgCpuPercent.toFixed(2)}% / {benchSummary.p95CpuPercent.toFixed(2)}%</strong></div>
-            <div><span>Private Delta</span><strong>{benchSummary.deltaPrivateMiB >= 0 ? "+" : ""}{benchSummary.deltaPrivateMiB.toFixed(2)} MiB ({benchSummary.privateSlopeMiBPerHour.toFixed(1)} MiB/hr)</strong></div>
-            <div><span>Peak Private / WS</span><strong>{benchSummary.peakPrivateMiB.toFixed(1)} / {benchSummary.peakWorkingSetMiB.toFixed(1)} MiB</strong></div>
-            <div><span>Handles / Threads</span><strong>{benchSummary.peakHandles} ({benchSummary.handleDelta >= 0 ? "+" : ""}{benchSummary.handleDelta}) · {benchSummary.peakThreads}</strong></div>
-          </div>
-        )}
-
-        {benchCommands && (
-          <div className="perf-scripts-box">
-            <div className="perf-scripts-title">
-              <Terminal size={12} />
-              <span>{t("perf.externalScriptsTitle")}</span>
-            </div>
-            <div className="perf-script-row">
-              <code>{benchCommands.measureNectarCmd}</code>
-              <button
-                type="button"
-                className="perf-pill-btn"
-                onClick={() => copyText("measure", benchCommands.measureNectarCmd)}
-              >
-                {copiedKey === "measure" ? <Check size={11} /> : <Copy size={11} />}
-              </button>
-            </div>
-            <div className="perf-script-row">
-              <code>{benchCommands.benchmarkWindowsCmd}</code>
-              <button
-                type="button"
-                className="perf-pill-btn"
-                onClick={() => copyText("bench", benchCommands.benchmarkWindowsCmd)}
-              >
-                {copiedKey === "bench" ? <Check size={11} /> : <Copy size={11} />}
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Integration Workers */}
-      <div className="setting-group-label setting-group-label--spaced">{t("perf.workersTitle")}</div>
-      <div className="perf-workers-grid">
-        {workers.map((w) => (
-          <div key={w.id} className="perf-worker-card liquid-glass-panel">
-            <div className="perf-worker-head">
-              <span className="perf-worker-name"><Plug size={12} /> {w.name}</span>
-              <span className={`perf-status-badge perf-status-badge--${w.status}`}>{w.status}</span>
-            </div>
-            <div className="perf-worker-detail">{w.detail}</div>
-          </div>
-        ))}
-      </div>
-
-      {/* Process Tree Breakdown (Nectar + WebView2) */}
-      <div className="perf-table-header">
-        <span className="setting-group-label">{t("perf.processTreeTitle")}</span>
-        <button
-          type="button"
-          className="perf-pill-btn"
-          onClick={() => setShowProcesses((v) => !v)}
-        >
-          {showProcesses ? t("perf.hideTable") : t("perf.showTable")}
-        </button>
-      </div>
-      {showProcesses && snapshot && (
-        <div className="perf-table-wrap liquid-glass-panel">
-          <table className="perf-table">
-            <thead>
-              <tr>
-                <th>Process</th>
-                <th>PID</th>
-                <th>Role</th>
-                <th>Private</th>
-                <th>Working Set</th>
-                <th>CPU</th>
-                <th>Handles</th>
-                <th>Threads</th>
-              </tr>
-            </thead>
-            <tbody>
-              {snapshot.processes.map((p) => (
-                <tr key={p.pid}>
-                  <td className="perf-td-name">{p.name}</td>
-                  <td>{p.pid}</td>
-                  <td><span className={`perf-role-tag perf-role-tag--${p.role}`}>{p.role}</span></td>
-                  <td>{bytesToMiB(p.privateBytes).toFixed(1)} MiB</td>
-                  <td>{bytesToMiB(p.workingSetBytes).toFixed(1)} MiB</td>
-                  <td>{p.cpuPercent.toFixed(2)}%</td>
-                  <td>{p.handles}</td>
-                  <td>{p.threads}</td>
-                </tr>
+      {/* Collapsible Benchmarking Session */}
+      <SettingSection id="perf-bench" title={t("perf.benchTitle")} defaultOpen={false}>
+        <SettingRow icon={Timer} label={t("perf.benchTitle")} stacked divider={Boolean(benchRunning || benchSummary || benchCommands)}>
+          <div className="perf-bench-controls">
+            <div className="perf-bench-presets">
+              {BENCH_PRESETS_SEC.map((sec) => (
+                <button
+                  key={sec}
+                  type="button"
+                  disabled={benchRunning}
+                  className={`perf-pill-btn${benchDurationSec === sec ? " perf-pill-btn--active" : ""}`}
+                  onClick={() => setBenchDurationSec(sec)}
+                >
+                  {sec >= 60 ? `${sec / 60}m` : `${sec}s`}
+                </button>
               ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+            </div>
+            <div className="perf-bench-actions">
+              {benchRunning ? (
+                <button type="button" className="perf-pill-btn perf-pill-btn--danger" onClick={stopBenchmark}>
+                  <Pause size={12} /> {t("perf.benchStop")} ({benchProgress}%)
+                </button>
+              ) : (
+                <button type="button" className="perf-pill-btn perf-pill-btn--active" onClick={startBenchmark}>
+                  <Play size={12} /> {t("perf.benchStart")}
+                </button>
+              )}
+              {benchSummary && (
+                <button
+                  type="button"
+                  className="perf-pill-btn"
+                  onClick={() => copyText("summary", JSON.stringify(benchSummary, null, 2))}
+                >
+                  {copiedKey === "summary" ? <Check size={12} /> : <Copy size={12} />}
+                  <span>{copiedKey === "summary" ? t("perf.copied") : t("perf.copyJson")}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </SettingRow>
+
+        {(benchRunning || benchSummary || benchCommands) && (
+          <div className="perf-section-pad">
+            {benchRunning && (
+              <div className="perf-progress-track">
+                <div className="perf-progress-fill" style={{ width: `${benchProgress}%` }} />
+              </div>
+            )}
+
+            {benchSummary && (
+              <div className="perf-bench-summary">
+                <div><span>Avg / P95 CPU</span><strong>{benchSummary.avgCpuPercent.toFixed(2)}% / {benchSummary.p95CpuPercent.toFixed(2)}%</strong></div>
+                <div><span>Private Delta</span><strong>{benchSummary.deltaPrivateMiB >= 0 ? "+" : ""}{benchSummary.deltaPrivateMiB.toFixed(2)} MiB ({benchSummary.privateSlopeMiBPerHour.toFixed(1)} MiB/hr)</strong></div>
+                <div><span>Peak Private / WS</span><strong>{benchSummary.peakPrivateMiB.toFixed(1)} / {benchSummary.peakWorkingSetMiB.toFixed(1)} MiB</strong></div>
+                <div><span>Handles / Threads</span><strong>{benchSummary.peakHandles} ({benchSummary.handleDelta >= 0 ? "+" : ""}{benchSummary.handleDelta}) · {benchSummary.peakThreads}</strong></div>
+              </div>
+            )}
+
+            {benchCommands && (
+              <div className="perf-scripts-box">
+                <div className="perf-scripts-title">
+                  <Terminal size={12} />
+                  <span>{t("perf.externalScriptsTitle")}</span>
+                </div>
+                <div className="perf-script-row">
+                  <code>{benchCommands.measureNectarCmd}</code>
+                  <button
+                    type="button"
+                    className="perf-pill-btn"
+                    onClick={() => copyText("measure", benchCommands.measureNectarCmd)}
+                  >
+                    {copiedKey === "measure" ? <Check size={11} /> : <Copy size={11} />}
+                  </button>
+                </div>
+                <div className="perf-script-row">
+                  <code>{benchCommands.benchmarkWindowsCmd}</code>
+                  <button
+                    type="button"
+                    className="perf-pill-btn"
+                    onClick={() => copyText("bench", benchCommands.benchmarkWindowsCmd)}
+                  >
+                    {copiedKey === "bench" ? <Check size={11} /> : <Copy size={11} />}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </SettingSection>
+
+      {/* Collapsible Integration Workers */}
+      <SettingSection id="perf-workers" title={t("perf.workersTitle")} defaultOpen={false}>
+        {workers.length > 0 ? (
+          workers.map((w, idx) => (
+            <SettingRow
+              key={w.id}
+              icon={Plug}
+              label={w.name}
+              desc={w.detail}
+              divider={idx < workers.length - 1}
+            >
+              <span className={`perf-status-badge perf-status-badge--${w.status}`}>{w.status}</span>
+            </SettingRow>
+          ))
+        ) : (
+          <div className="perf-empty-row">{t("perf.waiting")}</div>
+        )}
+      </SettingSection>
+
+      {/* Collapsible Condensed Process List */}
+      <SettingSection id="perf-processes" title={t("perf.processTreeTitle")} defaultOpen={false}>
+        {snapshot && snapshot.processes.length > 0 ? (
+          <div className="perf-process-list">
+            {snapshot.processes.map((p) => (
+              <div key={p.pid} className="perf-process-row">
+                <div className="perf-process-main">
+                  <div className="perf-process-head">
+                    <span className="perf-process-name">{p.name}</span>
+                    <span className={`perf-role-tag perf-role-tag--${p.role}`}>{p.role}</span>
+                  </div>
+                  <div className="perf-process-meta">
+                    PID {p.pid} · {p.handles} handles · {p.threads} threads
+                  </div>
+                </div>
+                <div className="perf-process-metrics">
+                  <span>{bytesToMiB(p.privateBytes).toFixed(1)} MiB · {p.cpuPercent.toFixed(2)}%</span>
+                  <span className="perf-process-submetric">
+                    WS {bytesToMiB(p.workingSetBytes).toFixed(1)} MiB
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="perf-empty-row">{t("perf.waiting")}</div>
+        )}
+      </SettingSection>
 
       {/* Transparent Measurement Limitations */}
-      <div className="perf-limitations liquid-glass-panel">
-        <strong>{t("perf.limitationsTitle")}</strong>
-        <p>{t("perf.limitationsBody")}</p>
-      </div>
+      <SettingSection id="perf-limitations" title={t("perf.limitationsTitle")} defaultOpen={false}>
+        <SettingRow
+          icon={Info}
+          label={t("perf.limitationsTitle")}
+          desc={t("perf.limitationsBody")}
+          divider={false}
+        />
+      </SettingSection>
     </div>
   );
 }
