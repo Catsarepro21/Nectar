@@ -271,7 +271,8 @@ test("dockClockUtils: month grid, agenda filtering, countdown formatting, and wa
 
 test("win_search.rs & wallpaper.rs: safety, hook cleanup, allowlist, and bounded search invariants", () => {
   const ws = read("src-tauri/src/win_search.rs");
-  assert.match(ws, /UnhookWindowsHookEx/);
+  assert.doesNotMatch(ws, /SetWindowsHookEx/);
+  assert.match(ws, /pub fn stop_hook\(/);
   assert.match(ws, /ALLOWED_MS_SETTINGS_URIS/);
   assert.match(ws, /FILE_SEARCH_BUDGET_MS/);
   assert.match(ws, /FILE_SEARCH_MAX_RESULTS/);
@@ -984,3 +985,17 @@ test("Idle animations are bounded and nested backdrop-filter layers are flattene
   assert.match(nectarDropCss, /:root\[data-perf-profile="eco"\]\s+\.nd-shell\s*\{[^}]*backdrop-filter:\s*none/s);
 });
 
+
+
+test("Shared settings bus deduplicates concurrent reads and native keyboard dispatch", () => {
+  const sync = read("src/hooks/useSettingsSync.ts");
+  const services = read("src-tauri/src/services.rs");
+  const ws = read("src-tauri/src/win_search.rs");
+  assert.match(sync, /export function loadSettings\(/);
+  assert.match(sync, /export function subscribeSettingsChanges\(/);
+  assert.match(sync, /\.finally\(\(\) =>/);
+  assert.match(sync, /invalidateSettingsCache\(\)/);
+  assert.match(services, /win_search::handle_keyboard_event/);
+  assert.doesNotMatch(ws, /SetWindowsHookEx/);
+  assert.match(services, /if !is_top_level_window_event\(hwnd, id_object, id_child\) \{ return; \}/);
+});
