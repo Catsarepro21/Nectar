@@ -272,6 +272,7 @@ pub fn run() {
             crate::notifications::request_notification_access,
             crate::notifications::get_native_notifications,
             crate::notifications::dismiss_native_notification,
+            crate::notifications::dismiss_native_notifications,
             crate::notifications::set_native_notifications_enabled,
             crate::notifications::activate_notification_source,
             crate::hardware_monitor::get_hardware_telemetry,

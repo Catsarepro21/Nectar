@@ -278,6 +278,7 @@ fn main() {
             notifications::request_notification_access,
             notifications::get_native_notifications,
             notifications::dismiss_native_notification,
+            notifications::dismiss_native_notifications,
             notifications::set_native_notifications_enabled,
             notifications::activate_notification_source,
             hardware_monitor::get_hardware_telemetry,

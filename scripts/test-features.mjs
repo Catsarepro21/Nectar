@@ -160,6 +160,12 @@ test("Outlook and BlueBubbles verification-code extraction is accurate and ephem
     "export function getEphemeralCode",
     "extractVerificationCode"
   );
+  const getEphemeralCode = loadTsFunction(
+    "src/notifications/verificationCode.ts",
+    "const CODE_TTL_MS",
+    "export function groupNotificationsByApp",
+    "getEphemeralCode"
+  );
   const groupNotificationsByApp = loadTsFunction(
     "src/notifications/verificationCode.ts",
     "export function groupNotificationsByApp",
@@ -168,6 +174,11 @@ test("Outlook and BlueBubbles verification-code extraction is accurate and ephem
   );
 
   assert.equal(isVerificationSource("Microsoft Outlook", "", "windows"), true);
+  assert.equal(
+    isVerificationSource("Mail", "Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows", "windows"),
+    true
+  );
+  assert.equal(isVerificationSource("Mail", "microsoft.windowscommunicationsapps!hxmail", "windows"), true);
   assert.equal(isVerificationSource("Alex", "", "bluebubbles"), true);
   assert.equal(isVerificationSource("Discord", "", "windows"), false);
 
@@ -176,6 +187,24 @@ test("Outlook and BlueBubbles verification-code extraction is accurate and ephem
   assert.equal(extractVerificationCode("Your login OTP is 98451234. Do not share."), "98451234");
   assert.equal(extractVerificationCode("Meeting moved to 14:30 in room 2048"), null);
   assert.equal(extractVerificationCode("Order total $1299.00 arriving Friday"), null);
+
+  const now = 1_700_000_000_000;
+  assert.equal(
+    getEphemeralCode(
+      {
+        id: "win-42",
+        source: "windows",
+        nativeId: 42,
+        appName: "Mail",
+        appId: "Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows",
+        title: "Microsoft account",
+        body: "Your security code is 482910",
+        timestampMs: now - 10_000,
+      },
+      now
+    ),
+    "482910"
+  );
 
   const groups = groupNotificationsByApp([
     { id: "1", source: "windows", appName: "Outlook", title: "Code", body: "123456", timestampMs: 100 },
