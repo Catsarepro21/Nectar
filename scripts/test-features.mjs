@@ -581,6 +581,238 @@ test("Gmail has one shared inbox poller and local notification dismissal", () =>
   assert.ok(!hook.includes("localStorage"));
 });
 
+test("useGmailInbox preserves messages and dismissed on fetch rejection and ignores stale polls after gmail-connection-changed", async () => {
+  const src = read("src/hooks/useGmailInbox.ts");
+  const start = src.indexOf("export function useGmailInbox");
+  assert.notEqual(start, -1, "Missing useGmailInbox in src/hooks/useGmailInbox.ts");
+  const js = stripTypeScriptTypes(src.slice(start).replace(/\bexport\s+/g, ""));
+
+  const createDeferred = () => {
+    let resolve;
+    let reject;
+    const promise = new Promise((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  };
+
+  const flush = async () => {
+    for (let i = 0; i < 6; i++) {
+      await new Promise((r) => setImmediate(r));
+    }
+  };
+
+  function createHookHarness({ invokeImpl, listenImpl }) {
+    const states = [];
+    const refs = [];
+    const effects = [];
+    const listeners = new Map();
+    const timers = new Map();
+    let nextTimerId = 1;
+    let stateIdx = 0;
+    let refIdx = 0;
+    let effectIdx = 0;
+    let latest;
+    let currentArgs = [true, false, 60000];
+
+    const fakeWindow = {
+      setTimeout(fn, _ms) {
+        const id = nextTimerId++;
+        timers.set(id, fn);
+        return id;
+      },
+      clearTimeout(id) {
+        timers.delete(id);
+      },
+      addEventListener(name, fn) {
+        listeners.set(name, fn);
+      },
+      removeEventListener(name) {
+        listeners.delete(name);
+      },
+    };
+
+    const useState = (initial) => {
+      const idx = stateIdx++;
+      if (!(idx in states)) {
+        states[idx] = typeof initial === "function" ? initial() : initial;
+      }
+      const setState = (next) => {
+        const prev = states[idx];
+        states[idx] = typeof next === "function" ? next(prev) : next;
+      };
+      return [states[idx], setState];
+    };
+
+    const useRef = (initial) => {
+      const idx = refIdx++;
+      if (!(idx in refs)) {
+        refs[idx] = { current: initial };
+      }
+      return refs[idx];
+    };
+
+    const useCallback = (fn) => fn;
+
+    const pendingEffects = [];
+    const useEffect = (fn, deps) => {
+      const idx = effectIdx++;
+      const prev = effects[idx];
+      const changed =
+        !prev ||
+        !deps ||
+        !prev.deps ||
+        deps.length !== prev.deps.length ||
+        deps.some((d, i) => !Object.is(d, prev.deps[i]));
+      if (changed) {
+        pendingEffects.push({ idx, fn, deps });
+      }
+    };
+
+    const hookFactory = new Function(
+      "useCallback",
+      "useEffect",
+      "useRef",
+      "useState",
+      "invoke",
+      "listen",
+      "window",
+      `${js}; return useGmailInbox;`
+    );
+    const useGmailInbox = hookFactory(
+      useCallback,
+      useEffect,
+      useRef,
+      useState,
+      invokeImpl,
+      listenImpl,
+      fakeWindow
+    );
+
+    const render = (...args) => {
+      if (args.length > 0) currentArgs = args;
+      stateIdx = 0;
+      refIdx = 0;
+      effectIdx = 0;
+      pendingEffects.length = 0;
+      latest = useGmailInbox(...currentArgs);
+      for (const eff of pendingEffects.splice(0)) {
+        if (effects[eff.idx]?.cleanup) effects[eff.idx].cleanup();
+        const cleanup = eff.fn();
+        effects[eff.idx] = { deps: eff.deps, cleanup: typeof cleanup === "function" ? cleanup : null };
+      }
+      return latest;
+    };
+
+    return {
+      render,
+      get state() {
+        return render();
+      },
+      unmount() {
+        for (const eff of effects) {
+          if (eff?.cleanup) eff.cleanup();
+        }
+      },
+    };
+  }
+
+  // Scenario 1: rejected fetch sets error and keeps existing messages and dismissed IDs intact
+  let connected = true;
+  let recentBehavior = () =>
+    Promise.resolve([
+      { id: "m1", thread_id: "t1", from: "Alice", subject: "Hi", snippet: "Body 1", date_ms: 10, unread: true, web_url: "https://mail.google.com/mail/u/0/#inbox/t1" },
+      { id: "m2", thread_id: "t2", from: "Bob", subject: "Update", snippet: "Body 2", date_ms: 20, unread: true, web_url: "https://mail.google.com/mail/u/0/#inbox/t2" },
+    ]);
+  let connectionChangedCb = null;
+
+  const harness = createHookHarness({
+    invokeImpl: (cmd) => {
+      if (cmd === "integration_has_secret") return Promise.resolve(connected);
+      if (cmd === "gmail_recent_messages") return recentBehavior();
+      throw new Error(`Unexpected command ${cmd}`);
+    },
+    listenImpl: (_event, cb) => {
+      connectionChangedCb = cb;
+      return Promise.resolve(() => {});
+    },
+  });
+
+  harness.render(true, false, 60000);
+  await flush();
+  let cur = harness.state;
+  assert.equal(cur.messages.length, 2);
+  assert.equal(cur.error, null);
+
+  cur.dismiss(["m1"]);
+  cur = harness.state;
+  assert.equal(cur.dismissed.has("m1"), true);
+
+  // Next refresh rejects (e.g. backend per-message fetch failure)
+  recentBehavior = () => Promise.reject(new Error("Failed to fetch 2 Gmail message(s): HTTP 500"));
+  cur.refresh();
+  harness.render();
+  await flush();
+  cur = harness.state;
+  assert.equal(cur.error, "Gmail refresh failed. Check your connection in Settings.");
+  assert.deepEqual(
+    cur.messages.map((m) => m.id),
+    ["m1", "m2"],
+    "Existing messages must be preserved when gmail_recent_messages rejects"
+  );
+  assert.equal(cur.dismissed.has("m1"), true, "Dismissed IDs must be preserved when gmail_recent_messages rejects");
+
+  // Scenario 2: stale poll resolving after gmail-connection-changed must be ignored
+  const staleDeferred = createDeferred();
+  recentBehavior = () => staleDeferred.promise;
+  cur.refresh();
+  harness.render();
+  await flush();
+
+  // Disconnect fires gmail-connection-changed while staleDeferred is still pending
+  connected = false;
+  assert.ok(connectionChangedCb, "Expected gmail-connection-changed listener to be registered");
+  connectionChangedCb();
+  harness.render();
+  await flush();
+
+  cur = harness.state;
+  assert.deepEqual(cur.messages, []);
+  assert.equal(cur.error, null);
+  assert.equal(cur.dismissed.size, 0);
+
+  // Now the stale in-flight poll resolves with pre-disconnect emails
+  staleDeferred.resolve([
+    { id: "stale-1", thread_id: "ts1", from: "Old", subject: "Stale", snippet: "Should be ignored", date_ms: 30, unread: true, web_url: "https://mail.google.com/mail/u/0/#inbox/ts1" },
+  ]);
+  await flush();
+  cur = harness.state;
+  assert.deepEqual(cur.messages, [], "Stale poll resolving after gmail-connection-changed must not overwrite state");
+  assert.equal(cur.error, null);
+
+  // Scenario 3: stale poll rejecting after gmail-connection-changed must not set error
+  connected = true;
+  const staleRejectDeferred = createDeferred();
+  recentBehavior = () => staleRejectDeferred.promise;
+  cur.refresh();
+  harness.render();
+  await flush();
+
+  connected = false;
+  connectionChangedCb();
+  harness.render();
+  await flush();
+
+  staleRejectDeferred.reject(new Error("Gmail connection changed"));
+  await flush();
+  cur = harness.state;
+  assert.deepEqual(cur.messages, []);
+  assert.equal(cur.error, null, "Stale poll rejecting after gmail-connection-changed must not set error");
+
+  harness.unmount();
+});
+
 test("Settings export strips additional sensitive credential key patterns", () => {
   const source = read("src-tauri/src/commands.rs");
   const start = source.indexOf("pub fn export_settings(");
