@@ -104,6 +104,9 @@ fn main() {
             resize_settings_window,
             hide_overlay,
             set_splash_fullscreen,
+            is_splash_finished,
+            crate::webview_lifecycle::overlay_ready,
+            crate::webview_lifecycle::overlay_loading,
             sync_overlay_position,
             select_media_session,
             media_play_pause,
@@ -309,6 +312,7 @@ fn main() {
         .setup(|app| {
             startup::mark("setup started");
             crate::utils::init_settings_cache(app.handle());
+            crate::state::SPLASH_FINISHED.store(true, Ordering::Relaxed);
             hotkeys::start(app.handle().clone());
             init_taskbar_marker(app.handle());
             // Crash-recovery: if a previous session was force-killed while the native
