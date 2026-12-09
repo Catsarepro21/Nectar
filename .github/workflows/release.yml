@@ -218,3 +218,84 @@ jobs:
           OUT="Nectar-Setup-${VERSION}.exe"
           cp "installer-app/src-tauri/target/release/nectar-installer.exe" "$OUT"
           gh release upload "${{ github.ref_name }}" "$OUT" --clobber
+
+      - name: Stage release binaries and generate SHA256SUMS.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          STAGE_DIR="release-staging"
+          rm -rf "$STAGE_DIR"
+          mkdir -p "$STAGE_DIR"
+
+          UPDATER="nectar_${VERSION}_x64-updater.exe"
+          PORTABLE="nectar-${VERSION}-portable-windows-x64.zip"
+          INSTALLER="Nectar-Setup-${VERSION}.exe"
+
+          cp "updater-rename/$UPDATER" "$STAGE_DIR/"
+          cp "$PORTABLE" "$STAGE_DIR/"
+          cp "$INSTALLER" "$STAGE_DIR/"
+
+          (
+            cd "$STAGE_DIR"
+            : > SHA256SUMS.txt
+            for file in "$UPDATER" "$PORTABLE" "$INSTALLER"; do
+              hash=$(sha256sum --binary "$file" | awk '{print tolower($1)}')
+              printf '%s  %s\n' "$hash" "$file" >> SHA256SUMS.txt
+            done
+          )
+
+      - name: Upload SHA256SUMS.txt to release
+        shell: bash
+        working-directory: release-staging
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$GITHUB_REF_NAME" SHA256SUMS.txt --clobber
+
+      - name: Upload staged release binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-binaries-${{ matrix.platform }}
+          path: release-staging/
+          if-no-files-found: error
+          retention-days: 1
+
+  attest-release:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+
+    steps:
+      - name: Download staged release binaries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-binaries-*
+          path: release-artifacts
+          merge-multiple: false
+
+      - name: Verify SHA-256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          dirs=(release-artifacts/release-binaries-*)
+          if [ "${#dirs[@]}" -eq 0 ]; then
+            echo "::error::No staged release binary artifacts found."
+            exit 1
+          fi
+          for dir in "${dirs[@]}"; do
+            (
+              cd "$dir"
+              sha256sum -c SHA256SUMS.txt
+            )
+          done
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            release-artifacts/release-binaries-*/*.exe
+            release-artifacts/release-binaries-*/*.zip
