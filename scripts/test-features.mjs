@@ -582,14 +582,29 @@ test("Gmail has one shared inbox poller and local notification dismissal", () =>
 });
 
 test("Settings export strips additional sensitive credential key patterns", () => {
-  const source = read("src-tauri/src/commands.rs");
-  const start = source.indexOf("pub fn export_settings(");
-  const end = source.indexOf("pub async fn export_settings_dialog", start);
-  assert.ok(start >= 0 && end > start);
-  const body = source.slice(start, end);
-  for (const key of ["password", "token", "secret", "credential", "api-key", "api_key", "apikey", "client-id", "client_id", "cookie", "bearer"]) {
-    assert.ok(body.includes('!low.contains("' + key + '")'), "Missing redaction for " + key);
+  const policy = read("src-tauri/src/settings_policy.rs");
+  for (const key of ["password", "token", "secret", "credential", "api-key", "api_key", "apikey", "client-id", "client_id", "cookie", "bearer", "caldav", "weather-lat", "weather-lon", "weather-city", "location"]) {
+    assert.ok(policy.includes('"' + key + '"'), "Missing sensitive pattern for " + key);
   }
+  for (const forbidden of ["nectar-caldav-url", "nectar-caldav-username", "nectar-caldav-enabled", "nectar-agent-api", "nectar-update-channel", "nectar-auto-update", "nectar-ping-host", "nectar-weather-city", "nectar-weather-lat", "nectar-weather-lon"]) {
+    const start = policy.indexOf("pub const PORTABLE_KEYS");
+    const end = policy.indexOf("];", start);
+    assert.ok(start >= 0 && end > start);
+    const allowlist = policy.slice(start, end);
+    assert.ok(!allowlist.includes('"' + forbidden + '"'), "Forbidden key in PORTABLE_KEYS: " + forbidden);
+  }
+  for (const file of ["src-tauri/src/commands.rs", "src-tauri/src/linux/commands.rs"]) {
+    const source = read(file);
+    assert.ok(source.includes("crate::settings_policy::filter_for_export"), file + " must use filter_for_export");
+    assert.ok(source.includes("crate::settings_policy::merge_imported"), file + " must use merge_imported");
+  }
+  const diagnostics = read("src-tauri/src/diagnostics.rs");
+  assert.ok(diagnostics.includes("crate::settings_policy::is_sensitive_key"), "diagnostics.rs must use settings_policy::is_sensitive_key");
+
+  const caldav = read("src-tauri/src/caldav.rs");
+  assert.ok(caldav.includes("fn keyring_account(url: &str, username: &str)"), "caldav.rs must key credentials by origin and username");
+  assert.ok(caldav.includes("fn entry(url: &str, username: &str)"), "caldav::entry must take url and username");
+  assert.ok(caldav.includes("is_loopback_host"), "caldav::normalize_base must restrict plain HTTP to loopback hosts");
 });
 
 

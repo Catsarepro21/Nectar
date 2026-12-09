@@ -1370,8 +1370,10 @@ pub fn reset_settings(app: AppHandle) -> Result<(), String> {
 pub fn export_settings(app: AppHandle) -> Result<String, String> {
     let path = crate::utils::settings_path(&app).ok_or("No config folder")?;
     let content = std::fs::read_to_string(path).map_err(|_| "No settings file found".to_string())?;
-    let _: HashMap<String, serde_json::Value> = serde_json::from_str(&content).map_err(|e| format!("Invalid settings file: {e}"))?;
-    Ok(content)
+    let settings: HashMap<String, serde_json::Value> =
+        serde_json::from_str(&content).map_err(|e| format!("Invalid settings file: {e}"))?;
+    let filtered = crate::settings_policy::filter_for_export(settings);
+    serde_json::to_string_pretty(&filtered).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1401,9 +1403,11 @@ pub async fn import_settings_dialog(app: AppHandle) -> Result<bool, String> {
 #[tauri::command]
 pub fn import_settings(app: AppHandle, settings: String) -> Result<(), String> {
     let imported: HashMap<String, serde_json::Value> = serde_json::from_str(&settings).map_err(|e| format!("Invalid JSON: {e}"))?;
-    write_settings(&app, &imported)?;
-    crate::utils::replace_settings_cache(imported.clone());
-    for (k, v) in &imported {
+    let existing = crate::utils::read_settings_file(&app);
+    let (merged, applied) = crate::settings_policy::merge_imported(existing, imported);
+    write_settings(&app, &merged)?;
+    crate::utils::replace_settings_cache(merged);
+    for (k, v) in &applied {
         let _ = app.emit("settings-changed", serde_json::json!({ "key": k, "value": v }));
     }
     Ok(())
