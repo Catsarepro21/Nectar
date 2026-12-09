@@ -1,11 +1,14 @@
-name: NekoDrop companion compile check
+name: NekoDrop companion build
+
 on:
   push:
-    branches: [nekodrop-companion]
+    branches: [nekodrop-companion, antigravity-visual-overhaul]
     paths: ['companions/nekodrop/**', '.github/workflows/nekodrop-companion.yml']
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   compile:
     runs-on: windows-latest
@@ -26,3 +29,29 @@ jobs:
         run: ./companions/nekodrop/Apply-Bridge.ps1 -Checkout ./upstream-nekodrop
       - name: Compile user-mode client only
         run: dotnet build upstream-nekodrop/app/client/NekoDrop.csproj -c Release
+      - name: Package side-by-side companion artifact and checksum
+        shell: pwsh
+        run: |
+          $outDir = Get-ChildItem -Path upstream-nekodrop/app/client/bin/Release -Directory | Select-Object -First 1
+          if (-not $outDir) { throw "Release build output directory not found" }
+          New-Item -ItemType Directory -Force -Path companion-artifact/app | Out-Null
+          Copy-Item -Path (Join-Path $outDir.FullName "*") -Destination companion-artifact/app -Recurse -Force
+          $exe = Get-ChildItem -Path companion-artifact/app -Filter "*.exe" | Select-Object -First 1
+          if (-not $exe) { throw "Compiled NekoDrop companion executable not found" }
+          $hash = (Get-FileHash -Algorithm SHA256 -Path $exe.FullName).Hash
+          "$hash  $($exe.Name)" | Set-Content -Encoding UTF8 companion-artifact/SHA256SUMS.txt
+          @"
+          Nectar NekoDrop Companion (User-Mode Bridge Build)
+          ==================================================
+          Side-by-side installation (does NOT overwrite official NekoDrop or install drivers):
+          1. Extract the 'app' folder to a separate directory, e.g. %LOCALAPPDATA%\Nectar\NekoDropCompanion\
+          2. Verify SHA256SUMS.txt against $($exe.Name).
+          3. Launch with: $($exe.Name) --nectar-bridge
+          4. Rollback: close the companion and delete %LOCALAPPDATA%\Nectar\NekoDropCompanion\.
+          "@ | Set-Content -Encoding UTF8 companion-artifact/INSTALL-COMPANION.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NekoDrop-Companion-${{ github.ref_name }}
+          path: companion-artifact
+          if-no-files-found: error
+          retention-days: 14
