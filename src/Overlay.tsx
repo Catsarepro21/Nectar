@@ -8,6 +8,7 @@ import { useSettingsSync } from "./hooks/useSettingsSync";
 import { useTrailingThrottle } from "./hooks/useTrailingThrottle";
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { ShellErrorBoundary } from "./components/ShellErrorBoundary";
 import { Check, ChevronRight } from "lucide-react";
 import { AudioOutputIcon, MixerIcon, SpeakerIcon } from "./icons";
 import { useT } from "./i18n";
@@ -1121,8 +1122,10 @@ function OverlayApp() {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <MotionConfig reducedMotion="user">
-      <OverlayApp />
-    </MotionConfig>
+    <ShellErrorBoundary windowLabel="overlay" variant="overlay">
+      <MotionConfig reducedMotion="user">
+        <OverlayApp />
+      </MotionConfig>
+    </ShellErrorBoundary>
   </StrictMode>
 );

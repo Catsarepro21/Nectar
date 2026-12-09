@@ -34,6 +34,7 @@ import { NotificationCenter } from "./components/NotificationCenter";
 import { useGmailInbox, gmailPollIntervalMs, gmailNotificationItems } from "./hooks/useGmailInbox";
 import { AdaptiveSuggestionBanner } from "./components/AdaptiveSuggestionBanner";
 import { HardwareMonitor } from "./components/HardwareMonitor";
+import { WidgetErrorBoundary } from "./components/WidgetErrorBoundary";
 import { ControlCenterQuickActions } from "./components/ControlCenterQuickActions";
 import type { UnifiedNotification } from "./notifications/verificationCode";
 import { useClipboardHistory } from "./hooks/useClipboardHistory";
@@ -3211,21 +3212,23 @@ function App() {
                     exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
                     transition={PANEL_SPRING}
                   >
-                    <NotchShelf
-                      items={shelf.items}
-                      dropActive={shelf.dropActive}
-                      onReorder={shelf.reorder}
-                      onRemove={shelf.remove}
-                      onClear={shelf.clear}
-                      onDragOutStart={() => {
-                        clearTimeout(shelfCollapseTimer.current);
-                        shelfDrag.current.active = true;
-                      }}
-                      onDragOutEnd={() => {
-                        shelfDrag.current = { active: false, until: Date.now() + 2500 };
-                        deferShelfCollapse();
-                      }}
-                    />
+                    <WidgetErrorBoundary widgetName="Shelf" widgetNameKey="recovery.widget.shelf" windowLabel="main" variant="panel">
+                      <NotchShelf
+                        items={shelf.items}
+                        dropActive={shelf.dropActive}
+                        onReorder={shelf.reorder}
+                        onRemove={shelf.remove}
+                        onClear={shelf.clear}
+                        onDragOutStart={() => {
+                          clearTimeout(shelfCollapseTimer.current);
+                          shelfDrag.current.active = true;
+                        }}
+                        onDragOutEnd={() => {
+                          shelfDrag.current = { active: false, until: Date.now() + 2500 };
+                          deferShelfCollapse();
+                        }}
+                      />
+                    </WidgetErrorBoundary>
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -3240,16 +3243,18 @@ function App() {
                     exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
                     transition={PANEL_SPRING}
                   >
-                    <NotchClipboard
-                      items={clipboard.items}
-                      filterSensitive={true}
-                      skippedSensitiveCount={clipboard.skippedSensitiveCount}
-                      onCapture={() => void clipboard.captureNow()}
-                      onCopy={clipboard.copyItem}
-                      onTogglePin={clipboard.togglePin}
-                      onRemove={clipboard.removeItem}
-                      onClear={clipboard.clearAll}
-                    />
+                    <WidgetErrorBoundary widgetName="Clipboard" widgetNameKey="recovery.widget.clipboard" windowLabel="main" variant="panel">
+                      <NotchClipboard
+                        items={clipboard.items}
+                        filterSensitive={true}
+                        skippedSensitiveCount={clipboard.skippedSensitiveCount}
+                        onCapture={() => void clipboard.captureNow()}
+                        onCopy={clipboard.copyItem}
+                        onTogglePin={clipboard.togglePin}
+                        onRemove={clipboard.removeItem}
+                        onClear={clipboard.clearAll}
+                      />
+                    </WidgetErrorBoundary>
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -3279,62 +3284,64 @@ function App() {
                     exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
                     transition={PANEL_SPRING}
                   >
-                    <NotificationCenter
-                      items={[
-                        ...gmailItems,
-                        ...bbLiveMessages.map<UnifiedNotification>((m) => ({
-                          id: `bb-${m.guid}`,
-                          source: "bluebubbles",
-                          chatGuid: m.chat_guid,
-                          appName: m.sender || "BlueBubbles",
-                          title: m.sender || "BlueBubbles",
-                          body: m.text,
-                          timestampMs: m.date_ms,
-                        })),
-                        ...winNotifications.map<UnifiedNotification>((n) => ({
-                          id: n.id,
-                          source: "windows",
-                          nativeId: n.hwnd,
-                          appName: n.app_name,
-                          title: n.title,
-                          body: "",
-                          timestampMs: n.timestamp_ms,
-                        })),
-                      ]}
-                      winAccessStatus={intWinNotif ? winNotifAccess : "unsupported"}
-                      bbUrl={intBlueBubblesUrl}
-                      onRequestWinAccess={() => {
-                        invoke<{ status: string }>("request_notification_access")
-                          .then((st) => setWinNotifAccess(st.status))
-                          .catch(() => {});
-                      }}
-                      onDismiss={(item) => {
-                        if (item.source === "gmail") {
-                          gmail.dismiss([item.id.slice("gmail-".length)]);
-                        } else if (item.source === "bluebubbles") {
-                          setBbLiveMessages((prev) => prev.filter((m) => `bb-${m.guid}` !== item.id));
-                        } else {
-                          if (item.nativeId) {
-                            invoke("dismiss_native_notification", { nativeId: item.nativeId }).catch(() => {});
+                    <WidgetErrorBoundary widgetName="Notifications" widgetNameKey="recovery.widget.notifications" windowLabel="main" variant="panel">
+                      <NotificationCenter
+                        items={[
+                          ...gmailItems,
+                          ...bbLiveMessages.map<UnifiedNotification>((m) => ({
+                            id: `bb-${m.guid}`,
+                            source: "bluebubbles",
+                            chatGuid: m.chat_guid,
+                            appName: m.sender || "BlueBubbles",
+                            title: m.sender || "BlueBubbles",
+                            body: m.text,
+                            timestampMs: m.date_ms,
+                          })),
+                          ...winNotifications.map<UnifiedNotification>((n) => ({
+                            id: n.id,
+                            source: "windows",
+                            nativeId: n.hwnd,
+                            appName: n.app_name,
+                            title: n.title,
+                            body: "",
+                            timestampMs: n.timestamp_ms,
+                          })),
+                        ]}
+                        winAccessStatus={intWinNotif ? winNotifAccess : "unsupported"}
+                        bbUrl={intBlueBubblesUrl}
+                        onRequestWinAccess={() => {
+                          invoke<{ status: string }>("request_notification_access")
+                            .then((st) => setWinNotifAccess(st.status))
+                            .catch(() => {});
+                        }}
+                        onDismiss={(item) => {
+                          if (item.source === "gmail") {
+                            gmail.dismiss([item.id.slice("gmail-".length)]);
+                          } else if (item.source === "bluebubbles") {
+                            setBbLiveMessages((prev) => prev.filter((m) => `bb-${m.guid}` !== item.id));
+                          } else {
+                            if (item.nativeId) {
+                              invoke("dismiss_native_notification", { nativeId: item.nativeId }).catch(() => {});
+                            }
+                            setWinNotifications((prev) => prev.filter((n) => n.id !== item.id));
                           }
-                          setWinNotifications((prev) => prev.filter((n) => n.id !== item.id));
-                        }
-                      }}
-                      onDismissGroup={(appName, source) => {
-                        if (source === "gmail") {
+                        }}
+                        onDismissGroup={(appName, source) => {
+                          if (source === "gmail") {
+                            gmail.dismiss(gmailItems.map((item) => item.id.slice("gmail-".length)));
+                          } else if (source === "bluebubbles") {
+                            setBbLiveMessages((prev) => prev.filter((m) => (m.sender || "BlueBubbles") !== appName));
+                          } else {
+                            setWinNotifications((prev) => prev.filter((n) => n.app_name !== appName));
+                          }
+                        }}
+                        onClearAll={() => {
                           gmail.dismiss(gmailItems.map((item) => item.id.slice("gmail-".length)));
-                        } else if (source === "bluebubbles") {
-                          setBbLiveMessages((prev) => prev.filter((m) => (m.sender || "BlueBubbles") !== appName));
-                        } else {
-                          setWinNotifications((prev) => prev.filter((n) => n.app_name !== appName));
-                        }
-                      }}
-                      onClearAll={() => {
-                        gmail.dismiss(gmailItems.map((item) => item.id.slice("gmail-".length)));
-                        setBbLiveMessages([]);
-                        setWinNotifications([]);
-                      }}
-                    />
+                          setBbLiveMessages([]);
+                          setWinNotifications([]);
+                        }}
+                      />
+                    </WidgetErrorBoundary>
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -3349,7 +3356,9 @@ function App() {
                     exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
                     transition={PANEL_SPRING}
                   >
-                    <HardwareMonitor paused={gamingPaused} intervalMs={metricsIntervalMs} />
+                    <WidgetErrorBoundary widgetName="Hardware Monitor" widgetNameKey="recovery.widget.hardware" windowLabel="main" variant="panel">
+                      <HardwareMonitor paused={gamingPaused} intervalMs={metricsIntervalMs} />
+                    </WidgetErrorBoundary>
                     <ControlCenterQuickActions
                       fanControlEnabled={intFanControl}
                       fanControlExe={fanControlExe}
@@ -3369,22 +3378,24 @@ function App() {
                     exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
                     transition={PANEL_SPRING}
                   >
-                    <NotchIntegrations
-                      bbEnabled={intBlueBubbles}
-                      bbUrl={intBlueBubblesUrl}
-                      bbStreamStatus={bbStreamStatus}
-                      bbLiveMessages={bbLiveMessages}
-                      srgbEnabled={intSignalRgb}
-                      srgbUrl={intSignalRgbUrl}
-                      winNotifEnabled={intWinNotif}
-                      winNotifications={winNotifications}
-                      onDismissWinNotif={(id) => setWinNotifications((prev) => prev.filter((n) => n.id !== id))}
-                      paused={gamingPaused}
-                      gmailEnabled={intGmail}
-                      gmailMessages={gmail.messages}
-                      gmailError={gmail.error}
-                      onRefreshGmail={gmail.refresh}
-                    />
+                    <WidgetErrorBoundary widgetName="Integrations" widgetNameKey="recovery.widget.integrations" windowLabel="main" variant="panel">
+                      <NotchIntegrations
+                        bbEnabled={intBlueBubbles}
+                        bbUrl={intBlueBubblesUrl}
+                        bbStreamStatus={bbStreamStatus}
+                        bbLiveMessages={bbLiveMessages}
+                        srgbEnabled={intSignalRgb}
+                        srgbUrl={intSignalRgbUrl}
+                        winNotifEnabled={intWinNotif}
+                        winNotifications={winNotifications}
+                        onDismissWinNotif={(id) => setWinNotifications((prev) => prev.filter((n) => n.id !== id))}
+                        paused={gamingPaused}
+                        gmailEnabled={intGmail}
+                        gmailMessages={gmail.messages}
+                        gmailError={gmail.error}
+                        onRefreshGmail={gmail.refresh}
+                      />
+                    </WidgetErrorBoundary>
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -3456,7 +3467,9 @@ function App() {
                   >
                     {settingsCalendarEnabled && (
                       <div className="calendar-column">
-                        <NotchCalendar caldav={caldav} hour12={!timeFormat24h} />
+                        <WidgetErrorBoundary widgetName="Calendar widget" widgetNameKey="recovery.widget.calendar" windowLabel="main" variant="panel">
+                          <NotchCalendar caldav={caldav} hour12={!timeFormat24h} />
+                        </WidgetErrorBoundary>
                       </div>
                     )}
 

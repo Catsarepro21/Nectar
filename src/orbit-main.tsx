@@ -1,9 +1,11 @@
+import "./platform";
 import { useEffect, useState, useRef, useCallback } from "react";
 import { createRoot } from "react-dom/client";
 import { motion, MotionConfig, AnimatePresence } from "framer-motion";
 import { invoke } from "@tauri-apps/api/core";
 import { ChevronLeft, ChevronRight, X, LayoutGrid, Monitor } from "lucide-react";
 import { initTheme } from "./theme";
+import { ShellErrorBoundary } from "./components/ShellErrorBoundary";
 import "./orbit.css";
 
 type Entry = { hwnd:number; name:string; title:string; path:string; icon:string|null; focused_at:number; current:boolean };
@@ -119,4 +121,8 @@ function Orbit() {
     </motion.main>
   </MotionConfig>;
 }
-createRoot(document.getElementById("root")!).render(<Orbit/>);
+createRoot(document.getElementById("root")!).render(
+  <ShellErrorBoundary windowLabel="orbit" variant="orbit">
+    <Orbit />
+  </ShellErrorBoundary>,
+);

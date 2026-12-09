@@ -15,6 +15,7 @@ import { setVisibleInterval } from "./hooks/visibleInterval";
 import { appAttention } from "./attention";
 import { DOCK_SPRING, DOCK_ICON_SPRING as ICON_SPRING, PANEL_SPRING, PANEL_EXIT } from "./motion";
 import { DockClockAgenda } from "./components/DockClockAgenda";
+import { WidgetErrorBoundary } from "./components/WidgetErrorBoundary";
 import { createFolderFromApps, parseDockFolders, renameDockFolder, saveDockFolders, type DockFolder } from "./dockFolders";
 
 interface AppInfo {
@@ -2425,11 +2426,18 @@ const Dock = memo(function Dock() {
                         <span className="dock-notif-pill">{totalNotifCount > 99 ? "99+" : totalNotifCount}</span>
                       )}
                     </button>
-                    <DockClockAgenda
-                      isFullscreen={isFullscreen}
-                      popoverRef={agendaPopoverRef}
-                      onOpenChange={setClockPopoverOpen}
-                    />
+                    <WidgetErrorBoundary
+                      widgetName="Clock widget"
+                      widgetNameKey="recovery.widget.clock"
+                      windowLabel="dock"
+                      variant="inline"
+                    >
+                      <DockClockAgenda
+                        isFullscreen={isFullscreen}
+                        popoverRef={agendaPopoverRef}
+                        onOpenChange={setClockPopoverOpen}
+                      />
+                    </WidgetErrorBoundary>
                   </div>
                 </>
               )}

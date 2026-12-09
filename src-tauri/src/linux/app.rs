@@ -183,6 +183,8 @@ pub fn run() {
             restart_nectar,
             uninstall_nectar,
             get_diagnostics,
+            report_frontend_crash,
+            restore_taskbar,
             open_log_folder,
             set_hitbox_logging,
             get_hitbox_logging,

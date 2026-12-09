@@ -663,3 +663,93 @@ test("Orbit is bundled and uses opt-in alternate hotkey with bounded on-demand l
   assert.match(hotkeys, /MOD_CONTROL \| MOD_ALT \| MOD_NOREPEAT, VK_SPACE/);
   assert.match(read("src/orbit-main.tsx"), /PAGE_SIZE = 8/);
 });
+
+test("Layered error boundaries wrap all 6 window entrypoints and independent widgets", () => {
+  const entrypoints = [
+    ["src/dock-main.tsx", /<ShellErrorBoundary\s+windowLabel="dock"\s+variant="dock">/],
+    ["src/main.tsx", /<ShellErrorBoundary\s+windowLabel="main"\s+variant="notch">/],
+    ["src/Settings.tsx", /<ShellErrorBoundary\s+windowLabel="settings"\s+variant="settings">/],
+    ["src/Calendar.tsx", /<ShellErrorBoundary\s+windowLabel="calendar"\s+variant="calendar">/],
+    ["src/orbit-main.tsx", /<ShellErrorBoundary\s+windowLabel="orbit"\s+variant="orbit">/],
+    ["src/Overlay.tsx", /<ShellErrorBoundary\s+windowLabel="overlay"\s+variant="overlay">/],
+  ];
+  for (const [file, pattern] of entrypoints) {
+    const src = read(file);
+    assert.match(src, pattern, `${file} must mount inside ShellErrorBoundary`);
+    assert.match(src, /import\s+["']\.\/platform["']/, `${file} must import ./platform for global error listeners`);
+  }
+
+  const appSrc = read("src/App.tsx");
+  for (const widget of ["NotchShelf", "NotchClipboard", "NotificationCenter", "HardwareMonitor", "NotchIntegrations", "NotchCalendar"]) {
+    assert.match(appSrc, new RegExp(`<WidgetErrorBoundary[^>]*>[\\s\\S]*?<${widget}\\b`), `App.tsx must wrap ${widget} in WidgetErrorBoundary`);
+  }
+  const dockSrc = read("src/Dock.tsx");
+  assert.match(dockSrc, /<WidgetErrorBoundary[\s\S]*?<DockClockAgenda\b/, "Dock.tsx must wrap DockClockAgenda in WidgetErrorBoundary");
+
+  const platformSrc = read("src/platform.ts");
+  assert.match(platformSrc, /installGlobalErrorListeners\(\)/);
+  const bridgeSrc = read("src/crashBridge.ts");
+  assert.match(bridgeSrc, /window\.addEventListener\("error"/);
+  assert.match(bridgeSrc, /window\.addEventListener\("unhandledrejection"/);
+  assert.match(bridgeSrc, /invoke<FrontendCrashResult>\("report_frontend_crash"/);
+  assert.match(bridgeSrc, /invoke\("set_ignore_cursor_events",\s*\{\s*ignore:\s*false\s*\}/);
+  assert.match(bridgeSrc, /invoke\("update_dock_rect"/);
+  assert.match(bridgeSrc, /invoke\("update_notch_rect"/);
+  assert.match(bridgeSrc, /invoke\("hide_overlay"\)/);
+  assert.match(bridgeSrc, /invoke<string>\("get_diagnostics"\)/);
+  assert.match(bridgeSrc, /invoke\("quit_nectar"\)/);
+
+  // Zero-dependency fallback guardrail: no framer-motion or lucide-react inside error boundaries
+  for (const boundaryFile of ["src/components/ShellErrorBoundary.tsx", "src/components/WidgetErrorBoundary.tsx"]) {
+    const src = read(boundaryFile);
+    assert.doesNotMatch(src, /framer-motion/, `${boundaryFile} must not depend on framer-motion`);
+    assert.doesNotMatch(src, /lucide-react/, `${boundaryFile} must not depend on lucide-react`);
+  }
+});
+
+test("Rust crash bridge truncates stacks, rate-limits repeats, and restores taskbar on root Dock crash", () => {
+  const crashBridgeRs = read("src-tauri/src/crash_bridge.rs");
+  assert.match(crashBridgeRs, /MAX_STACK_BYTES/);
+  assert.match(crashBridgeRs, /RATE_LIMIT_WINDOW/);
+  assert.match(crashBridgeRs, /is_dock_window_label/);
+
+  const commandsRs = read("src-tauri/src/commands.rs");
+  assert.match(commandsRs, /pub fn report_frontend_crash\(/);
+  assert.match(commandsRs, /crate::diagnostics::log\(&entry\)/);
+  assert.match(commandsRs, /if root && crate::crash_bridge::is_dock_window_label\(&label\)/);
+  assert.match(commandsRs, /set_taskbar_visibility\(true,\s*true\)/);
+  assert.match(commandsRs, /NATIVE_TASKBAR_HIDDEN\.store\(false,\s*Ordering::SeqCst\)/);
+
+  const mainWinRs = read("src-tauri/src/main_windows.rs");
+  assert.match(mainWinRs, /\breport_frontend_crash,/);
+  assert.match(mainWinRs, /\brestore_taskbar,/);
+});
+
+test("locales: all 8 locale files contain crash recovery keys", () => {
+  const requiredKeys = [
+    "recovery.dock.title",
+    "recovery.dock.subtitleRestored",
+    "recovery.dock.subtitleFallback",
+    "recovery.notch.title",
+    "recovery.notch.subtitle",
+    "recovery.window.title",
+    "recovery.window.subtitle",
+    "recovery.action.reload",
+    "recovery.action.restoreTaskbar",
+    "recovery.action.taskbarRestored",
+    "recovery.action.copyDiagnostics",
+    "recovery.action.copied",
+    "recovery.action.quit",
+    "recovery.action.retry",
+    "recovery.widget.paused",
+    "recovery.widget.panelHint",
+    "recovery.widget.clock",
+  ];
+  for (const loc of ["en", "tr", "de", "ar", "es", "fr", "pl", "zh"]) {
+    const data = JSON.parse(read(`src/locales/${loc}.json`));
+    for (const key of requiredKeys) {
+      assert.ok(typeof data[key] === "string" && data[key].length > 0, `Missing ${key} in ${loc}.json`);
+    }
+  }
+});
+
