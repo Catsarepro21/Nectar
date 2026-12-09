@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { TransferProgressRing } from "./components/TransferProgressRing";
+import { getOfflineBackoffMs, isStandaloneConflictError, shouldContinueOfflinePolling, shouldKeepSnapshotOnError } from "./companionState";
 import "./nectarDrop.css";
 
 type Peer = {
@@ -62,93 +63,136 @@ function DeviceIcon({ model }: { model: string }) {
 }
 
 export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = false }: { stagedPaths?: string[]; onClearStagedPaths?: () => void; paused?: boolean } = {}) {
-  const [status, setStatus] = useState<ConnectionStatus>("connecting");
-  const [manualDisconnect, setManualDisconnect] = useState(false);
+  const [status, setStatus] = useState<ConnectionStatus>(() => sessionStorage.getItem("nectar-drop-manual-disconnect") === "true" ? "disconnected" : "connecting");
+  const [manualDisconnect, setManualDisconnect] = useState(() => sessionStorage.getItem("nectar-drop-manual-disconnect") === "true");
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [error, setError] = useState("");
   const [hint, setHint] = useState("");
   const [busy, setBusy] = useState(false);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [dropzoneActive, setDropzoneActive] = useState(false);
+  const [pollEpoch, setPollEpoch] = useState(0);
 
   const alive = useRef(false);
   const inFlight = useRef(false);
-  const manualDisconnectRef = useRef(false);
-  manualDisconnectRef.current = manualDisconnect;
+  const manualDisconnectRef = useRef(manualDisconnect);
+  const connectionGenerationRef = useRef(0);
+  const manualConnectPendingRef = useRef(false);
+  const disconnectPendingRef = useRef<Promise<unknown> | null>(null);
+  const hasValidSnapshotRef = useRef(false);
+  const consecutiveFailuresRef = useRef(0);
+  const offlineRetriesRef = useRef(0);
+  const conflictPausedRef = useRef(false);
+  const statusRef = useRef<ConnectionStatus>(status);
+  statusRef.current = status;
 
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
+      connectionGenerationRef.current += 1;
     };
   }, []);
 
-  const refresh = useCallback(async (opts?: { silent?: boolean }) => {
+  const refresh = useCallback(async (opts?: { silent?: boolean; manual?: boolean }) => {
     if (inFlight.current || manualDisconnectRef.current) return;
+    const generation = connectionGenerationRef.current;
     inFlight.current = true;
     if (!opts?.silent) setBusy(true);
     try {
-      const next = await invoke<Snapshot>("companion_snapshot");
-      if (!alive.current || manualDisconnectRef.current) return;
+      if (disconnectPendingRef.current) await disconnectPendingRef.current;
+      if (!alive.current || manualDisconnectRef.current || generation !== connectionGenerationRef.current) return;
+      const next = await invoke<Snapshot>("companion_snapshot", { manual: Boolean(opts?.manual) });
+      if (!alive.current || manualDisconnectRef.current || generation !== connectionGenerationRef.current) return;
+      hasValidSnapshotRef.current = true;
+      consecutiveFailuresRef.current = 0;
+      offlineRetriesRef.current = 0;
+      conflictPausedRef.current = false;
       setSnapshot(next);
+      statusRef.current = "connected";
       setStatus("connected");
       setError("");
     } catch (cause) {
-      if (!alive.current || manualDisconnectRef.current) return;
-      setSnapshot(null);
-      setStatus("offline");
-      if (!opts?.silent) {
-        setError(typeof cause === "string" ? cause : "Nectar Drop is unavailable. Check the bundled files and existing NekoDrop radio setup.");
+      if (!alive.current || manualDisconnectRef.current || generation !== connectionGenerationRef.current) return;
+      const msg = typeof cause === "string" ? cause : "Nectar Drop is unavailable. Check the bundled files and existing NekoDrop radio setup.";
+      const isConflict = isStandaloneConflictError(msg);
+      if (isConflict) conflictPausedRef.current = true;
+      consecutiveFailuresRef.current += 1;
+      const keepSnapshot = shouldKeepSnapshotOnError(hasValidSnapshotRef.current, statusRef.current, consecutiveFailuresRef.current, Boolean(opts?.manual), isConflict);
+      if (!keepSnapshot) {
+        hasValidSnapshotRef.current = false;
+        setSnapshot(null);
+        statusRef.current = "offline";
+        setStatus("offline");
+        offlineRetriesRef.current += 1;
       }
+      if (!opts?.silent || isConflict || !keepSnapshot) setError(msg);
     } finally {
       inFlight.current = false;
       if (alive.current) setBusy(false);
     }
   }, []);
 
-  const statusRef = useRef<ConnectionStatus>(status);
-  statusRef.current = status;
-
-  // Auto-connect on mount, then poll while connected (2.5s) or gently retry when offline (5s),
-  // pausing cleanly during adaptive gaming mode without double-fetching on connect.
   useEffect(() => {
     if (manualDisconnect || paused) return;
     let active = true;
     let timer: number | undefined;
+    const run = async () => {
+      if (!active || document.hidden || inFlight.current || manualDisconnectRef.current) return;
+      const manual = manualConnectPendingRef.current;
+      manualConnectPendingRef.current = false;
+      await refresh({ silent: !manual, manual });
+    };
     const schedule = () => {
       if (!active) return;
-      const delay = statusRef.current === "connected" ? 2500 : 5000;
+      if (!manualConnectPendingRef.current && statusRef.current !== "connected" &&
+          !shouldContinueOfflinePolling(offlineRetriesRef.current, conflictPausedRef.current)) return;
+      const delay = manualConnectPendingRef.current ? 250 :
+        statusRef.current === "connected" ? 2500 : getOfflineBackoffMs(Math.max(0, offlineRetriesRef.current - 1));
       timer = window.setTimeout(async () => {
         if (!active) return;
-        if (!document.hidden && !inFlight.current && !manualDisconnectRef.current) {
-          await refresh({ silent: true });
-        }
+        await run();
         schedule();
       }, delay);
     };
-    void refresh({ silent: true }).finally(schedule);
+    void run().finally(schedule);
     return () => {
       active = false;
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [manualDisconnect, paused, refresh]);
+  }, [manualDisconnect, paused, pollEpoch, refresh]);
 
   const handleDisconnect = () => {
     manualDisconnectRef.current = true;
+    sessionStorage.setItem("nectar-drop-manual-disconnect", "true");
+    connectionGenerationRef.current += 1;
+    manualConnectPendingRef.current = false;
+    hasValidSnapshotRef.current = false;
+    consecutiveFailuresRef.current = 0;
+    offlineRetriesRef.current = 0;
+    conflictPausedRef.current = false;
     setManualDisconnect(true);
+    statusRef.current = "disconnected";
     setStatus("disconnected");
     setSnapshot(null);
     setError("");
     setHint("");
-    void invoke("companion_disconnect").catch(() => {});
+    disconnectPendingRef.current = invoke("companion_disconnect").catch(() => {});
   };
 
   const handleConnect = () => {
     manualDisconnectRef.current = false;
+    sessionStorage.removeItem("nectar-drop-manual-disconnect");
+    connectionGenerationRef.current += 1;
+    manualConnectPendingRef.current = true;
+    consecutiveFailuresRef.current = 0;
+    offlineRetriesRef.current = 0;
+    conflictPausedRef.current = false;
     setManualDisconnect(false);
+    setPollEpoch((n) => n + 1);
+    statusRef.current = "connecting";
     setStatus("connecting");
     setError("");
-    void refresh();
   };
 
   async function runAction(
