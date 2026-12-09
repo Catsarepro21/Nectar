@@ -425,6 +425,230 @@
   color: var(--panel-muted);
 }
 
+.hw-error-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px 10px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  color: var(--panel-text);
+}
+
+.hw-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.hw-header--inline {
+  grid-column: 1 / -1;
+  margin-bottom: 2px;
+}
+
+.hw-header-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--panel-text);
+  min-width: 0;
+}
+
+.hw-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: #4ade80;
+}
+
+.hw-status-dot--error {
+  background: #ffb4ab;
+}
+
+.hw-dnd-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  background: var(--panel-accent-bg);
+  border: 1px solid var(--panel-accent-border);
+  color: var(--panel-text);
+  flex-shrink: 0;
+}
+
+.hw-error-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: rgba(147, 0, 10, 0.28);
+  border: 1px solid rgba(255, 180, 171, 0.34);
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+
+:root.light-mode .hw-error-card,
+:root.light-mode .hw-stale-strip,
+:root.light-mode .ni-inline-alert {
+  background: rgba(220, 38, 38, 0.09);
+  border-color: rgba(220, 38, 38, 0.28);
+}
+
+.hw-error-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.hw-error-icon {
+  color: #ffb4ab;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+:root.light-mode .hw-error-icon {
+  color: #b91c1c;
+}
+
+.hw-error-text {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #ffdad6;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+:root.light-mode .hw-error-text,
+:root.light-mode .hw-stale-msg,
+:root.light-mode .ni-inline-alert-body {
+  color: #991b1b;
+}
+
+.hw-stale-strip {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(147, 0, 10, 0.24);
+  border: 1px solid rgba(255, 180, 171, 0.32);
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.hw-stale-msg {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  color: #ffdad6;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.hw-retry-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--panel-card-border);
+  background: var(--panel-card-hover);
+  color: var(--panel-text);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.hw-retry-btn--compact {
+  padding: 2px 8px;
+  font-size: 10px;
+}
+
+.hw-retry-btn:hover:not(:disabled) {
+  background: var(--panel-accent-bg);
+  border-color: var(--panel-accent-border);
+}
+
+.hw-retry-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.ni-inline-alert {
+  margin-top: 6px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: rgba(147, 0, 10, 0.26);
+  border: 1px solid rgba(255, 180, 171, 0.32);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.ni-inline-alert-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 10.5px;
+  line-height: 1.3;
+  color: #ffdad6;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow-wrap: break-word;
+}
+
+.ni-inline-alert-body svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.ni-inline-alert-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.ni-inline-retry-btn {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--panel-card-border);
+  background: var(--panel-card-hover);
+  color: var(--panel-text);
+  font-size: 10px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ni-inline-retry-btn:hover {
+  background: var(--panel-accent-bg);
+  border-color: var(--panel-accent-border);
+}
+
 /* ── Adaptive Intelligence Suggestion Banner ── */
 .adaptive-island-banner {
   background: var(--panel-card-bg);

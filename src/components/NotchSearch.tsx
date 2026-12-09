@@ -14,6 +14,7 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { useT } from "../i18n";
+import { useDndState } from "../hooks/useDndState";
 import "./panels.css";
 import {
   buildSearchUrl,
@@ -39,6 +40,7 @@ interface NotchSearchProps {
 
 export function NotchSearch({ onClose }: NotchSearchProps) {
   const t = useT();
+  const { toggleDnd } = useDndState();
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<SearchCategory>("all");
@@ -137,9 +139,7 @@ export function NotchSearch({ onClose }: NotchSearchProps) {
           } else if (p.actionId === "open-settings") {
             void invoke("open_settings_window").catch(() => {});
           } else if (p.actionId === "toggle-dnd") {
-            const next = localStorage.getItem("nectar-dnd") !== "true";
-            localStorage.setItem("nectar-dnd", String(next));
-            void emit("nectar-dnd-changed", { enabled: next });
+            toggleDnd();
           } else if (p.actionId === "show-desktop") {
             void invoke("show_desktop").catch(() => {});
           } else if (p.actionId === "native-windows-search") {
@@ -153,7 +153,7 @@ export function NotchSearch({ onClose }: NotchSearchProps) {
       setQuery("");
       onClose?.();
     },
-    [onClose],
+    [onClose, toggleDnd],
   );
 
   const iconFor = (cat: DesktopSearchResult["category"]) => {

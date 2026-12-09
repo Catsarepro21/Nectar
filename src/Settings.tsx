@@ -382,10 +382,13 @@ function SettingsApp() {
               checkForUpdates={settings.checkForUpdates}
               installUpdate={settings.installUpdate}
               exportStatus={settings.exportStatus}
+              exportError={settings.exportError}
               importStatus={settings.importStatus}
+              importError={settings.importError}
               handleExportSettings={settings.handleExportSettings}
               handleImportSettings={settings.handleImportSettings}
               resetStatus={settings.resetStatus}
+              resetError={settings.resetError}
               handleResetSettings={settings.handleResetSettings}
               uninstallStatus={settings.uninstallStatus}
               uninstallError={settings.uninstallError}

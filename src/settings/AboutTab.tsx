@@ -1,5 +1,5 @@
 import { emit } from "@tauri-apps/api/event";
-import { Compass, Download, FileDown, Upload, RotateCcw } from "lucide-react";
+import { AlertTriangle, Compass, Download, FileDown, Upload, RotateCcw } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -17,10 +17,13 @@ interface AboutTabProps {
   checkForUpdates: () => void;
   installUpdate: () => void;
   exportStatus: string;
+  exportError?: string;
   importStatus: string;
+  importError?: string;
   handleExportSettings: () => void;
   handleImportSettings: () => void;
   resetStatus: string;
+  resetError?: string;
   handleResetSettings: () => void;
   uninstallStatus: string;
   uninstallError?: string;
@@ -83,23 +86,29 @@ export function AboutTab({
   const getExportLabel = () => {
     if (exportStatus === "exporting") return t("about.export.working");
     if (exportStatus === "success") return t("about.export.done");
+    if (exportStatus === "error") return t("about.export.error");
     return t("about.export");
   };
 
   const getImportLabel = () => {
     if (importStatus === "importing") return t("about.import.working");
     if (importStatus === "success") return t("about.import.done");
+    if (importStatus === "error") return t("about.import.error");
     return t("about.import");
   };
 
   const getResetLabel = () => {
     if (resetStatus === "resetting") return t("about.reset.working");
     if (resetStatus === "confirm") return t("about.confirmAgain");
+    if (resetStatus === "error") return t("about.reset.error");
     return t("about.reset");
   };
 
-  const getResetDesc = () =>
-    resetStatus === "confirm" ? t("about.reset.confirm.desc") : t("about.reset.desc");
+  const getResetDesc = () => {
+    if (resetStatus === "confirm") return t("about.reset.confirm.desc");
+    if (resetStatus === "error") return t("about.reset.error.desc");
+    return t("about.reset.desc");
+  };
 
   return (
     <div className="about-tab-container">
@@ -130,16 +139,49 @@ export function AboutTab({
       <div className="setting-group">
         <SettingRow icon={Compass} label={t("about.tour")} desc={t("about.tour.desc")} action onClick={() => emit("start-tour")} />
         <SettingRow icon={FileDown} label={getExportLabel()} desc={t("about.export.desc")} action onClick={handleExportSettings} />
+        {exportStatus === "error" && (
+          <div className="settings-inline-alert settings-inline-alert--row" role="alert">
+            <div className="settings-inline-alert-body">
+              <AlertTriangle size={13} aria-hidden="true" />
+              <span>{t("about.export.error.desc")}</span>
+            </div>
+            <button type="button" className="settings-inline-retry-btn" onClick={handleExportSettings}>
+              {t("common.retry")}
+            </button>
+          </div>
+        )}
         <SettingRow icon={Upload} label={getImportLabel()} desc={t("about.import.desc")} action onClick={handleImportSettings} />
+        {importStatus === "error" && (
+          <div className="settings-inline-alert settings-inline-alert--row" role="alert">
+            <div className="settings-inline-alert-body">
+              <AlertTriangle size={13} aria-hidden="true" />
+              <span>{t("about.import.error.desc")}</span>
+            </div>
+            <button type="button" className="settings-inline-retry-btn" onClick={handleImportSettings}>
+              {t("common.retry")}
+            </button>
+          </div>
+        )}
         <SettingRow
           icon={RotateCcw}
           label={getResetLabel()}
           desc={getResetDesc()}
           action
           divider={false}
-          danger={resetStatus === "confirm"}
+          danger={resetStatus === "confirm" || resetStatus === "error"}
           onClick={handleResetSettings}
         />
+        {resetStatus === "error" && (
+          <div className="settings-inline-alert settings-inline-alert--row" role="alert">
+            <div className="settings-inline-alert-body">
+              <AlertTriangle size={13} aria-hidden="true" />
+              <span>{t("about.reset.error.desc")}</span>
+            </div>
+            <button type="button" className="settings-inline-retry-btn" onClick={handleResetSettings}>
+              {t("common.retry")}
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="setting-group-label setting-group-label--spaced">

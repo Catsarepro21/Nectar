@@ -14,6 +14,7 @@ import { useWeather } from "./hooks/useWeather";
 import { useSettingsSync } from "./hooks/useSettingsSync";
 import { useTrailingThrottle } from "./hooks/useTrailingThrottle";
 import { useCaldav } from "./hooks/useCaldav";
+import { useDndState } from "./hooks/useDndState";
 import { NotchCalendar } from "./components/NotchCalendar";
 import { NotchClock, StopwatchReadout } from "./components/NotchClock";
 import { MediaSourceButton, type MediaSession } from "./components/MediaSourceButton";
@@ -449,14 +450,29 @@ function App() {
   const lowBatteryPulseShownRef = useRef<boolean>(false);
   const batteryLow = hasBattery && !isCharging && batteryLevel <= lowBatteryThreshold;
 
+  const { dndActive, toggleDnd } = useDndState();
+  const dndActiveRef = useRef(dndActive);
+  dndActiveRef.current = dndActive;
+
   const [eventPeek, setEventPeek] = useState(false);
   const eventPeekTimeoutRef = useRef<any>(null);
   const updatePulseTimerRef = useRef<any>(null);
   const triggerEventPeek = useCallback((duration = 3000) => {
+    if (dndActiveRef.current) return;
     setEventPeek(true);
     if (eventPeekTimeoutRef.current) clearTimeout(eventPeekTimeoutRef.current);
     eventPeekTimeoutRef.current = setTimeout(() => setEventPeek(false), duration);
   }, []);
+
+  useEffect(() => {
+    if (dndActive) {
+      setEventPeek(false);
+      if (eventPeekTimeoutRef.current) {
+        clearTimeout(eventPeekTimeoutRef.current);
+        eventPeekTimeoutRef.current = null;
+      }
+    }
+  }, [dndActive]);
 
   const [notchMode, setNotchMode] = useState(() => {
     const raw = localStorage.getItem("nectar-notch-mode") || "fixed";
@@ -590,7 +606,6 @@ function App() {
     if (raw === "auto-hide") return "smart";
     return raw;
   });
-  const [dndActive, setDndActive] = useState(false);
   const [dockEnabled, setDockEnabled] = useState(() => localStorage.getItem("nectar-dock-enabled") !== "false");
   const [isNotchHovered, setIsNotchHovered] = useState(false);
   const [agentActivity, setAgentActivity] = useState<AgentActivity | null>(null);
@@ -1713,9 +1728,9 @@ function App() {
     };
   }, [isNotchWindow, intBlueBubbles, intBlueBubblesUrl, gamingPaused]);
 
-  // Opt-in permission-based Windows UserNotificationListener sync (paused in fullscreen gaming).
+  // Opt-in permission-based Windows UserNotificationListener sync (paused in fullscreen gaming or DND).
   useEffect(() => {
-    const shouldRun = isNotchWindow && intWinNotif && !gamingPaused;
+    const shouldRun = isNotchWindow && intWinNotif && !gamingPaused && !dndActive;
     if (!shouldRun) {
       invoke("set_native_notifications_enabled", { enabled: false }).catch(() => {});
       return;
@@ -1751,7 +1766,7 @@ function App() {
       void unlistenSync.then((u) => u());
       invoke("set_native_notifications_enabled", { enabled: false }).catch(() => {});
     };
-  }, [isNotchWindow, intWinNotif, gamingPaused]);
+  }, [isNotchWindow, intWinNotif, gamingPaused, dndActive]);
 
   // Keyboard shortcut (Ctrl+K or /) to open the Google Search panel when Notch is active.
   useEffect(() => {
@@ -3080,8 +3095,9 @@ function App() {
                       <button
                         className={`cc-circular-btn ${dndActive ? 'active' : ''}`}
                         style={ccStyle("buttons", "dnd")}
+                        aria-pressed={dndActive}
                         {...tip(t("cc.dnd"))}
-                        onClick={(e) => { e.stopPropagation(); setDndActive(prev => !prev); }}
+                        onClick={(e) => { e.stopPropagation(); toggleDnd(); }}
                       >
                         <MoonIcon />
                       </button>
@@ -3349,7 +3365,7 @@ function App() {
                     exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
                     transition={PANEL_SPRING}
                   >
-                    <HardwareMonitor paused={gamingPaused} intervalMs={metricsIntervalMs} />
+                    <HardwareMonitor paused={gamingPaused} intervalMs={metricsIntervalMs} dndActive={dndActive} />
                     <ControlCenterQuickActions
                       fanControlEnabled={intFanControl}
                       fanControlExe={fanControlExe}

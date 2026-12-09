@@ -6,7 +6,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Effect, EffectState } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
-import { Check, ChevronLeft, ChevronRight, Plus, RefreshCw, Settings as SettingsIcon } from "lucide-react";
+import { AlertTriangle, Check, ChevronLeft, ChevronRight, Plus, RefreshCw, Settings as SettingsIcon } from "lucide-react";
 import { WindowControls } from "./components/WindowControls";
 import { initTheme } from "./theme";
 import { useCaldav, type CalEvent } from "./hooks/useCaldav";
@@ -76,6 +76,15 @@ function colorStyle(e: CalEvent): React.CSSProperties {
   return { ["--c" as string]: e.color ?? "var(--nectar-text, #fff)" };
 }
 
+function sanitizeSourceError(raw: string | null | undefined, fallback: string): string {
+  if (!raw) return fallback;
+  const firstLine = raw.split(/\r?\n/)[0]?.trim() ?? "";
+  if (!firstLine || firstLine.length > 180 || /\bat\s+\S+\(|\.rs:\d+|stack backtrace/i.test(firstLine)) {
+    return fallback;
+  }
+  return firstLine;
+}
+
 function CalendarWindow() {
   const t = useT();
   const weekStart = useWeekStart();
@@ -86,6 +95,7 @@ function CalendarWindow() {
   const [hidden, setHidden] = useState<Set<string>>(readHidden);
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [expandedErrorKey, setExpandedErrorKey] = useState<string | null>(null);
   const [editing, setEditing] = useState<EventDraft | null>(null);
   const hasRemote = !!state.account || state.links.length > 0;
   const hour12 = localStorage.getItem("nectar-time-format-24h") !== "true";
@@ -126,17 +136,37 @@ function CalendarWindow() {
     setSyncError(null);
     try {
       await invoke("caldav_sync_now");
-    } catch (e) {
-      setSyncError(String(e));
+    } catch {
+      setSyncError(t("calendar.syncError"));
     } finally {
       setSyncing(false);
     }
   };
 
   const manageSources = async () => {
-    await invoke("open_settings_window");
-    await emit("settings-navigate", "calendar-sync");
+    try {
+      await invoke("open_settings_window");
+      await emit("settings-navigate", "calendar-sync");
+    } catch {
+      setSyncError(t("calendar.syncError"));
+    }
   };
+
+  const linkErrorsByName = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const link of state.links) {
+      if (link.error) map.set(link.name, link.error);
+    }
+    return map;
+  }, [state.links]);
+
+  const accountCalendarCount = state.account?.calendars ?? 0;
+  const accountError = state.account?.error ?? null;
+  const unmappedAccountError = accountError && accountCalendarCount === 0 ? accountError : null;
+  const unmappedFailingLinks = useMemo(() => {
+    const calendarNames = new Set(state.calendars.map((c) => c.name));
+    return state.links.filter((link) => link.error && !calendarNames.has(link.name));
+  }, [state.calendars, state.links]);
 
   const shift = (dir: number) => {
     if (view === "month") {
@@ -183,21 +213,152 @@ function CalendarWindow() {
         <aside className="cw-sidebar">
           <div className="cw-label">{t("calendar.calendars")}</div>
           <ul className="cw-sources">
-            {state.calendars.map((c) => {
+            {state.calendars.map((c, idx) => {
               const off = hidden.has(c.name);
               const color = c.color ?? "var(--nectar-text, #fff)";
+              const rawSourceError =
+                linkErrorsByName.get(c.name) ?? (idx < accountCalendarCount ? accountError : null);
+              const errorKey = `cal:${c.name}`;
+              const isExpanded = !!rawSourceError && expandedErrorKey === errorKey;
               return (
-                <li key={c.name}>
-                  <button onClick={() => toggleCalendar(c.name)} className={off ? "off" : ""}>
-                    <span className="cw-check" style={{ borderColor: color, background: off ? "transparent" : color }}>
-                      {!off && <Check size={10} strokeWidth={3} />}
-                    </span>
-                    <span className="cw-source-name">{c.name}</span>
-                  </button>
+                <li key={c.name} className={rawSourceError ? "cw-source-item--error" : undefined}>
+                  <div className={`cw-source-row${isExpanded ? " cw-source-row--expanded" : ""}`}>
+                    <button
+                      type="button"
+                      onClick={() => toggleCalendar(c.name)}
+                      className={`cw-source-toggle${off ? " off" : ""}`}
+                    >
+                      <span className="cw-check" style={{ borderColor: color, background: off ? "transparent" : color }}>
+                        {!off && <Check size={10} strokeWidth={3} />}
+                      </span>
+                      <span className="cw-source-name">{c.name}</span>
+                    </button>
+                    {rawSourceError && (
+                      <button
+                        type="button"
+                        className={`cw-source-warn-btn${isExpanded ? " active" : ""}`}
+                        onClick={() => setExpandedErrorKey((cur) => (cur === errorKey ? null : errorKey))}
+                        aria-expanded={isExpanded}
+                        aria-label={t("calendar.sourceWarning", { name: c.name })}
+                        title={t("calendar.sourceWarning", { name: c.name })}
+                      >
+                        <AlertTriangle size={12} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                  {isExpanded && (
+                    <div className="cw-source-error-card" role="alert">
+                      <p className="cw-source-error-text">
+                        {sanitizeSourceError(
+                          rawSourceError,
+                          t("calendar.sourceErrorFallback", { name: c.name }),
+                        )}
+                      </p>
+                      <div className="cw-source-error-actions">
+                        <button type="button" className="cw-source-retry-btn" onClick={sync} disabled={syncing}>
+                          <RefreshCw size={10} className={syncing ? "spin" : ""} aria-hidden="true" />
+                          <span>{t("calendar.sync")}</span>
+                        </button>
+                        <button type="button" className="cw-source-manage-btn" onClick={manageSources}>
+                          {t("calendar.manageSources")}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </li>
               );
             })}
-            {state.calendars.length === 0 && <li className="cw-muted">{t("calendar.noCalendars")}</li>}
+            {unmappedAccountError && (
+              <li className="cw-source-item--error">
+                <div className={`cw-source-row${expandedErrorKey === "account" ? " cw-source-row--expanded" : ""}`}>
+                  <button
+                    type="button"
+                    className="cw-source-toggle"
+                    onClick={() => setExpandedErrorKey((cur) => (cur === "account" ? null : "account"))}
+                  >
+                    <span className="cw-source-name">{t("calsync.account")}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`cw-source-warn-btn${expandedErrorKey === "account" ? " active" : ""}`}
+                    onClick={() => setExpandedErrorKey((cur) => (cur === "account" ? null : "account"))}
+                    aria-expanded={expandedErrorKey === "account"}
+                    aria-label={t("calendar.sourceWarning", { name: t("calsync.account") })}
+                    title={t("calendar.sourceWarning", { name: t("calsync.account") })}
+                  >
+                    <AlertTriangle size={12} aria-hidden="true" />
+                  </button>
+                </div>
+                {expandedErrorKey === "account" && (
+                  <div className="cw-source-error-card" role="alert">
+                    <p className="cw-source-error-text">
+                      {sanitizeSourceError(
+                        unmappedAccountError,
+                        t("calendar.sourceErrorFallback", { name: t("calsync.account") }),
+                      )}
+                    </p>
+                    <div className="cw-source-error-actions">
+                      <button type="button" className="cw-source-retry-btn" onClick={sync} disabled={syncing}>
+                        <RefreshCw size={10} className={syncing ? "spin" : ""} aria-hidden="true" />
+                        <span>{t("calendar.sync")}</span>
+                      </button>
+                      <button type="button" className="cw-source-manage-btn" onClick={manageSources}>
+                        {t("calendar.manageSources")}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </li>
+            )}
+            {unmappedFailingLinks.map((link) => {
+              const errorKey = `link:${link.id}`;
+              const isExpanded = expandedErrorKey === errorKey;
+              return (
+                <li key={errorKey} className="cw-source-item--error">
+                  <div className={`cw-source-row${isExpanded ? " cw-source-row--expanded" : ""}`}>
+                    <button
+                      type="button"
+                      className="cw-source-toggle"
+                      onClick={() => setExpandedErrorKey((cur) => (cur === errorKey ? null : errorKey))}
+                    >
+                      <span className="cw-source-name">{link.name}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`cw-source-warn-btn${isExpanded ? " active" : ""}`}
+                      onClick={() => setExpandedErrorKey((cur) => (cur === errorKey ? null : errorKey))}
+                      aria-expanded={isExpanded}
+                      aria-label={t("calendar.sourceWarning", { name: link.name })}
+                      title={t("calendar.sourceWarning", { name: link.name })}
+                    >
+                      <AlertTriangle size={12} aria-hidden="true" />
+                    </button>
+                  </div>
+                  {isExpanded && (
+                    <div className="cw-source-error-card" role="alert">
+                      <p className="cw-source-error-text">
+                        {sanitizeSourceError(
+                          link.error,
+                          t("calendar.sourceErrorFallback", { name: link.name }),
+                        )}
+                      </p>
+                      <div className="cw-source-error-actions">
+                        <button type="button" className="cw-source-retry-btn" onClick={sync} disabled={syncing}>
+                          <RefreshCw size={10} className={syncing ? "spin" : ""} aria-hidden="true" />
+                          <span>{t("calendar.sync")}</span>
+                        </button>
+                        <button type="button" className="cw-source-manage-btn" onClick={manageSources}>
+                          {t("calendar.manageSources")}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+            {state.calendars.length === 0 && !unmappedAccountError && unmappedFailingLinks.length === 0 && (
+              <li className="cw-muted">{t("calendar.noCalendars")}</li>
+            )}
           </ul>
 
           <TasksPanel />
@@ -209,7 +370,16 @@ function CalendarWindow() {
                 <RefreshCw size={11} className={syncing ? "spin" : ""} /> {t("calendar.sync")}
               </button>
             </div>
-            {syncError && <div className="cw-error">{syncError}</div>}
+            {state.cacheError && (
+              <div className="cw-error" role="alert">
+                {t("calendar.cacheError")}
+              </div>
+            )}
+            {syncError && (
+              <div className="cw-error" role="alert">
+                {syncError}
+              </div>
+            )}
             <button className="cw-manage" onClick={manageSources}>
               <SettingsIcon size={12} /> {t("calendar.manageSources")}
             </button>

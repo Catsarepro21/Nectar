@@ -105,14 +105,30 @@ button {
   margin: 0;
   padding: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   scrollbar-width: none;
 }
 
-.cw-sources button {
+.cw-source-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  border-radius: 8px;
+  border: 1px solid transparent;
+}
+
+.cw-source-row--expanded {
+  background: rgba(160, 120, 255, 0.12);
+  border-color: rgba(208, 188, 255, 0.25);
+}
+
+.cw-sources .cw-source-toggle {
   display: flex;
   align-items: center;
   gap: 9px;
-  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
   padding: 6px 8px;
   border: none;
   border-radius: 8px;
@@ -123,12 +139,108 @@ button {
   cursor: pointer;
 }
 
-.cw-sources button:hover {
+.cw-sources .cw-source-toggle:hover {
   background: rgba(255, 255, 255, 0.06);
 }
 
-.cw-sources button.off .cw-source-name {
+.cw-sources .cw-source-toggle.off .cw-source-name {
   opacity: 0.4;
+}
+
+.cw-source-warn-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-right: 4px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #f9bd22;
+  cursor: pointer;
+}
+
+.cw-source-warn-btn:hover,
+.cw-source-warn-btn.active {
+  background: rgba(249, 189, 34, 0.16);
+}
+
+.cw-source-error-card {
+  margin: 4px 2px 6px;
+  padding: 8px;
+  border-radius: 8px;
+  background: rgba(147, 0, 10, 0.28);
+  border: 1px solid rgba(255, 180, 171, 0.34);
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.light-mode .cw-source-error-card {
+  background: rgba(220, 38, 38, 0.1);
+  border-color: rgba(220, 38, 38, 0.3);
+}
+
+.cw-source-error-text {
+  margin: 0 0 6px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #ffdad6;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+.light-mode .cw-source-error-text {
+  color: #991b1b;
+}
+
+.cw-source-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.cw-source-retry-btn,
+.cw-source-manage-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border-radius: 5px;
+  border: none;
+  font-size: 10.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.cw-source-retry-btn {
+  background: rgba(255, 180, 171, 0.2);
+  color: #ffb4ab;
+}
+
+.cw-source-retry-btn:hover:not(:disabled) {
+  background: rgba(255, 180, 171, 0.3);
+}
+
+.light-mode .cw-source-retry-btn {
+  background: rgba(220, 38, 38, 0.16);
+  color: #991b1b;
+}
+
+.cw-source-manage-btn {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--cw-text);
+}
+
+.cw-source-manage-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.light-mode .cw-source-manage-btn {
+  background: rgba(0, 0, 0, 0.07);
 }
 
 .cw-check {

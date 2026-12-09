@@ -1,6 +1,16 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Cpu, Gauge, HardDrive, MemoryStick, ArrowUpDown, Thermometer } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowUpDown,
+  Cpu,
+  Gauge,
+  HardDrive,
+  MemoryStick,
+  Moon,
+  RefreshCw,
+  Thermometer,
+} from "lucide-react";
 import { useT } from "../i18n";
 import "./panels.css";
 
@@ -34,35 +44,93 @@ function fmtSpeed(bps: number): string {
 interface HardwareMonitorProps {
   paused: boolean;
   intervalMs?: number;
+  dndActive?: boolean;
 }
 
-export function HardwareMonitor({ paused, intervalMs = 2500 }: HardwareMonitorProps) {
+export function HardwareMonitor({ paused, intervalMs = 2500, dndActive = false }: HardwareMonitorProps) {
   const t = useT();
   const [data, setData] = useState<HardwareTelemetry | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const activeRef = useRef(true);
+  const inFlightRef = useRef(false);
+
+  const sample = useCallback(
+    (manual = false) => {
+      if (!activeRef.current || inFlightRef.current) return;
+      if (!manual && (paused || document.hidden)) return;
+      inFlightRef.current = true;
+      if (manual) setRetrying(true);
+      invoke<HardwareTelemetry>("get_hardware_telemetry")
+        .then((res) => {
+          if (!activeRef.current) return;
+          setData(res);
+          setError(null);
+        })
+        .catch(() => {
+          if (!activeRef.current) return;
+          setError(t("hw.error"));
+        })
+        .finally(() => {
+          inFlightRef.current = false;
+          if (activeRef.current) setRetrying(false);
+        });
+    },
+    [paused, t],
+  );
+
+  useEffect(() => {
+    activeRef.current = true;
+    return () => {
+      activeRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (paused) return;
-    let active = true;
-    let inFlight = false;
-    const sample = () => {
-      if (!active || inFlight || document.hidden) return;
-      inFlight = true;
-      invoke<HardwareTelemetry>("get_hardware_telemetry")
-        .then((res) => {
-          if (active) setData(res);
-        })
-        .catch(() => {})
-        .finally(() => {
-          inFlight = false;
-        });
-    };
-    sample();
-    const id = window.setInterval(sample, Math.max(1500, intervalMs));
+    sample(false);
+    const id = window.setInterval(() => sample(false), Math.max(1500, intervalMs));
     return () => {
-      active = false;
       window.clearInterval(id);
     };
-  }, [paused, intervalMs]);
+  }, [paused, intervalMs, sample]);
+
+  const handleRetry = () => {
+    sample(true);
+  };
+
+  if (!data && error) {
+    return (
+      <div className="hw-error-wrap" onClick={(e) => e.stopPropagation()}>
+        <div className="hw-header">
+          <div className="hw-header-title">
+            <span className="hw-status-dot hw-status-dot--error" aria-hidden="true" />
+            <span>{t("hw.title")}</span>
+          </div>
+          {dndActive && (
+            <span className="hw-dnd-badge" title={t("dnd.activeTitle")}>
+              <Moon size={10} />
+              <span>{t("dnd.badge")}</span>
+            </span>
+          )}
+        </div>
+        <div className="hw-error-card" role="alert">
+          <div className="hw-error-body">
+            <AlertTriangle size={14} className="hw-error-icon" aria-hidden="true" />
+            <p className="hw-error-text">{error}</p>
+          </div>
+          <button
+            type="button"
+            className="hw-retry-btn"
+            disabled={retrying}
+            onClick={handleRetry}
+          >
+            {retrying ? t("hw.retrying") : t("hw.retry")}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (!data) {
     return <div className="hw-loading">{t("hw.loading")}</div>;
@@ -75,6 +143,36 @@ export function HardwareMonitor({ paused, intervalMs = 2500 }: HardwareMonitorPr
 
   return (
     <div className="hw-grid" onClick={(e) => e.stopPropagation()}>
+      {dndActive && !error && (
+        <div className="hw-header hw-header--inline">
+          <div className="hw-header-title">
+            <span className="hw-status-dot" aria-hidden="true" />
+            <span>{t("hw.title")}</span>
+          </div>
+          <span className="hw-dnd-badge" title={t("dnd.activeTitle")}>
+            <Moon size={10} />
+            <span>{t("dnd.badge")}</span>
+          </span>
+        </div>
+      )}
+
+      {error && (
+        <div className="hw-stale-strip" role="alert">
+          <span className="hw-stale-msg">
+            <AlertTriangle size={11} aria-hidden="true" />
+            <span>{t("hw.staleError")}</span>
+          </span>
+          <button
+            type="button"
+            className="hw-retry-btn hw-retry-btn--compact"
+            disabled={retrying}
+            onClick={handleRetry}
+          >
+            <RefreshCw size={10} className={retrying ? "spin" : ""} aria-hidden="true" />
+            <span>{retrying ? t("hw.retrying") : t("hw.retry")}</span>
+          </button>
+        </div>
+      )}
       <div className="hw-card">
         <div className="hw-card-top">
           <span className="hw-label"><Cpu size={12} /> CPU</span>
