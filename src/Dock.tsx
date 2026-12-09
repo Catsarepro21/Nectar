@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useMemo, useRef, memo } from 'react';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, memo } from 'react';
 import { motion, AnimatePresence, MotionConfig, Reorder, useIsPresent } from 'framer-motion';
 import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
@@ -597,6 +597,49 @@ const Dock = memo(function Dock() {
   useEffect(() => {
     dockFoldersRef.current = dockFolders;
   }, [dockFolders]);
+  const folderRenameTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingFolderRenameRef = useRef<DockFolder[] | null>(null);
+
+  const cancelPendingFolderRename = useCallback(() => {
+    if (folderRenameTimerRef.current !== null) {
+      clearTimeout(folderRenameTimerRef.current);
+      folderRenameTimerRef.current = null;
+    }
+    pendingFolderRenameRef.current = null;
+  }, []);
+
+  const flushPendingFolderRename = useCallback(() => {
+    if (folderRenameTimerRef.current !== null) {
+      clearTimeout(folderRenameTimerRef.current);
+      folderRenameTimerRef.current = null;
+    }
+    const pending = pendingFolderRenameRef.current;
+    if (pending) {
+      pendingFolderRenameRef.current = null;
+      saveDockFolders(pending);
+    }
+  }, []);
+
+  const scheduleFolderRenameSave = useCallback((next: DockFolder[]) => {
+    pendingFolderRenameRef.current = next;
+    if (folderRenameTimerRef.current !== null) {
+      clearTimeout(folderRenameTimerRef.current);
+    }
+    folderRenameTimerRef.current = setTimeout(() => {
+      folderRenameTimerRef.current = null;
+      const pending = pendingFolderRenameRef.current;
+      if (pending) {
+        pendingFolderRenameRef.current = null;
+        saveDockFolders(pending);
+      }
+    }, 300);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      flushPendingFolderRename();
+    };
+  }, [openFolderId, flushPendingFolderRename]);
   const [adaptiveGaming, setAdaptiveGaming] = useState(() => localStorage.getItem("nectar-adaptive-gaming-enabled") !== "false");
   const [menuItems, setMenuItems] = useState<string[]>(() => parseMenuItems(localStorage.getItem("nectar-dock-menu-items")));
   const [dockIconOnly, setDockIconOnly] = useState(() => localStorage.getItem("nectar-dock-icon-only") === "true");
@@ -1438,6 +1481,7 @@ const Dock = memo(function Dock() {
 
   const addAppToFolder = (folderId: string, appPath: string) => {
     if (!appPath || appPath === "start") return;
+    cancelPendingFolderRename();
     const next = dockFoldersRef.current.map((f) => {
       if (f.id === folderId) {
         return f.appPaths.includes(appPath) ? f : { ...f, appPaths: [...f.appPaths, appPath] };
@@ -1449,6 +1493,7 @@ const Dock = memo(function Dock() {
   };
 
   const groupPinnedAppsIntoFolder = (targetPath: string, draggedPath: string) => {
+    cancelPendingFolderRename();
     const res = createFolderFromApps(dockFoldersRef.current, targetPath, draggedPath);
     if (!res) return;
     setDockFolders(res.folders);
@@ -1457,6 +1502,7 @@ const Dock = memo(function Dock() {
   };
 
   const removeAppFromFolder = (folderId: string, appPath: string) => {
+    cancelPendingFolderRename();
     const next = dockFolders.map((f) =>
       f.id === folderId ? { ...f, appPaths: f.appPaths.filter((p) => p !== appPath) } : f
     );
@@ -2653,8 +2699,18 @@ const Dock = memo(function Dock() {
                 value={activeFolder.name}
                 onChange={(e) => {
                   const next = renameDockFolder(dockFoldersRef.current, activeFolder.id, e.target.value);
+                  dockFoldersRef.current = next;
                   setDockFolders(next);
-                  saveDockFolders(next);
+                  scheduleFolderRenameSave(next);
+                }}
+                onBlur={() => {
+                  flushPendingFolderRename();
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    flushPendingFolderRename();
+                    e.currentTarget.blur();
+                  }
                 }}
                 aria-label={activeFolder.name}
               />
