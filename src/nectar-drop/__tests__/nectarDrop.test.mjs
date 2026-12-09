@@ -222,3 +222,93 @@ test("Bundled companion is launched only on demand from the application director
   assert.match(patch, /if \(!NectarManaged\) updates.Start\(\)/);
   assert.match(bridge, /MessageBox\.Show/);
 });
+
+function loadCompanionState() {
+  const tsPath = path.join(dropRoot, "companionState.ts");
+  let src = fs.readFileSync(tsPath, "utf8");
+  const exportedNames = [];
+  src = src.replace(/export (const|function) (\w+)/g, (_, kind, name) => {
+    exportedNames.push(name);
+    return `${kind} ${name}`;
+  });
+  src = src
+    .replace(/\s+as const/g, "")
+    .replace(/\):\s*(number|boolean|string)\s*\{/g, ") {")
+    .replace(/(\w+):\s*(string|number|boolean)/g, "$1");
+  const wrapped = `${src}\nmodule.exports = { ${exportedNames.join(", ")} };`;
+  const sandbox = { module: { exports: {} }, exports: {} };
+  vm.runInNewContext(wrapped, sandbox, { filename: "companionState.ts" });
+  return sandbox.module.exports;
+}
+
+test("CompanionPanel offline backoff, transient fault tolerance, and conflict pause logic", () => {
+  const cs = loadCompanionState();
+
+  // Exponential offline backoff: 5s, 10s, 20s, 30s (capped at 30s)
+  assert.equal(cs.getOfflineBackoffMs(0), 5000);
+  assert.equal(cs.getOfflineBackoffMs(1), 10000);
+  assert.equal(cs.getOfflineBackoffMs(2), 20000);
+  assert.equal(cs.getOfflineBackoffMs(3), 30000);
+  assert.equal(cs.getOfflineBackoffMs(10), 30000);
+
+  // Automatic retries are capped and paused immediately on standalone conflict
+  assert.equal(cs.shouldContinueOfflinePolling(0, false), true);
+  assert.equal(cs.shouldContinueOfflinePolling(cs.MAX_OFFLINE_AUTO_RETRIES - 1, false), true);
+  assert.equal(cs.shouldContinueOfflinePolling(cs.MAX_OFFLINE_AUTO_RETRIES, false), false);
+  assert.equal(cs.shouldContinueOfflinePolling(0, true), false);
+
+  // Keep last valid snapshot across 1 transient background failure, clear on 2nd failure / manual / conflict
+  assert.equal(cs.shouldKeepSnapshotOnError(true, "connected", 1, false, false), true);
+  assert.equal(cs.shouldKeepSnapshotOnError(true, "connected", 2, false, false), false);
+  assert.equal(cs.shouldKeepSnapshotOnError(true, "connected", 1, true, false), false);
+  assert.equal(cs.shouldKeepSnapshotOnError(true, "connected", 1, false, true), false);
+  assert.equal(cs.shouldKeepSnapshotOnError(false, "connected", 1, false, false), false);
+  assert.equal(cs.shouldKeepSnapshotOnError(true, "offline", 1, false, false), false);
+
+  // Standalone conflict detection
+  assert.equal(
+    cs.isStandaloneConflictError(
+      "Another standalone NekoDrop client is already running. Close it and click Connect to retry."
+    ),
+    true
+  );
+  assert.equal(cs.isStandaloneConflictError("NekoDrop companion timed out"), false);
+});
+
+test("Hardened IPC, supervisor recovery, and synchronous manual reconnect contracts", () => {
+  const companionTsx = fs.readFileSync(path.join(dropRoot, "CompanionPanel.tsx"), "utf8");
+  const companionRs = fs.readFileSync(path.join(repoRoot, "src-tauri/src/nekodrop_companion.rs"), "utf8");
+  const bridgeCs = fs.readFileSync(path.join(repoRoot, "companions/nekodrop/App.NectarBridge.cs"), "utf8");
+  const patchPs1 = fs.readFileSync(path.join(repoRoot, "companions/nekodrop/Apply-Bridge.ps1"), "utf8");
+
+  // Synchronous manualDisconnectRef updates before calling refresh() and non-duplicated manual connect
+  assert.match(companionTsx, /const handleDisconnect = \(\) => \{\s*manualDisconnectRef\.current = true;/);
+  assert.match(companionTsx, /const handleConnect = \(\) => \{\s*manualDisconnectRef\.current = false;/);
+  assert.match(companionTsx, /skipNextEffectRefreshRef\.current = true;/);
+  assert.match(companionTsx, /void refresh\(\{ manual: true \}\);/);
+  assert.match(companionTsx, /if \(!opts\?\.silent \|\| isConflict\) \{\s*setError\(msg\);/);
+  assert.match(companionTsx, /shouldKeepSnapshotOnError/);
+  assert.match(companionTsx, /getOfflineBackoffMs/);
+  assert.match(companionTsx, /shouldContinueOfflinePolling/);
+
+  // C# persistent named pipe (2 instances, CurrentUserOnly), Disconnect() reuse, no 250ms gap, fatal exit
+  assert.match(bridgeCs, /PipeDirection\.InOut,\s*2,/);
+  assert.match(bridgeCs, /PipeOptions\.Asynchronous \| PipeOptions\.CurrentUserOnly/);
+  assert.match(bridgeCs, /pipe\.Disconnect\(\)/);
+  assert.doesNotMatch(bridgeCs, /Task\.Delay\(250/);
+  assert.match(bridgeCs, /TriggerManagedFatalExit/);
+  assert.match(bridgeCs, /Dispatcher\.BeginInvoke\(new Action\(Quit\)\)/);
+  assert.match(bridgeCs, /TaskContinuationOptions\.OnlyOnFaulted/);
+
+  // PowerShell standalone conflict exit code 2
+  assert.match(patchPs1, /args\.Contains\("--nectar-managed-parent"\)\) return 2;/);
+
+  // Rust bounded pipe-open retries, liveness kill+wait, and conflict backoff
+  assert.match(companionRs, /ERROR_PIPE_BUSY:\s*i32\s*=\s*231/);
+  assert.match(companionRs, /ERROR_FILE_NOT_FOUND:\s*i32\s*=\s*2/);
+  assert.match(companionRs, /Duration::from_millis\(400\)/);
+  assert.match(companionRs, /Duration::from_secs\(15\)/);
+  assert.match(companionRs, /child\.kill\(\)/);
+  assert.match(companionRs, /child\.wait\(\)/);
+  assert.match(companionRs, /conflict_backoff_duration/);
+});

@@ -17,7 +17,7 @@ $s = $s.Replace($quit, "$quit`n        await StopNectarBridgeAsync();")
 # Managed mode never forwards arguments to a running official client, registers shell
 # associations, installs global shortcuts, or starts an independent updater.
 $managedPatches = @(
-    @('        if (!first && !args.Contains("--snapshot")', ('        if (!first && args.Contains("--nectar-managed-parent")) return 0;' + "`n" + '        if (!first && !args.Contains("--snapshot")')),
+    @('        if (!first && !args.Contains("--snapshot")', ('        if (!first && args.Contains("--nectar-managed-parent")) return 2;' + "`n" + '        if (!first && !args.Contains("--snapshot")')),
     @('        try { Shell.Register(Settings.StartWithWindows); } catch (Exception) { }', '        if (!NectarManaged) { try { Shell.Register(Settings.StartWithWindows); } catch (Exception) { } }'),
     @('        CreateTray();', '        if (!NectarManaged) CreateTray();'),
     @('        ApplyHotkey();', '        if (!NectarManaged) ApplyHotkey();'),

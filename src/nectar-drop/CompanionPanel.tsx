@@ -17,6 +17,12 @@ import {
   X,
 } from "lucide-react";
 import { TransferProgressRing } from "./components/TransferProgressRing";
+import {
+  getOfflineBackoffMs,
+  isStandaloneConflictError,
+  shouldContinueOfflinePolling,
+  shouldKeepSnapshotOnError,
+} from "./companionState";
 import "./nectarDrop.css";
 
 type Peer = {
@@ -71,10 +77,19 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [dropzoneActive, setDropzoneActive] = useState(false);
 
+  const [pollEpoch, setPollEpoch] = useState(0);
+
   const alive = useRef(false);
   const inFlight = useRef(false);
   const manualDisconnectRef = useRef(false);
-  manualDisconnectRef.current = manualDisconnect;
+  const hasValidSnapshotRef = useRef(false);
+  const consecutiveFailuresRef = useRef(0);
+  const offlineRetriesRef = useRef(0);
+  const conflictPausedRef = useRef(false);
+  const skipNextEffectRefreshRef = useRef(false);
+
+  const statusRef = useRef<ConnectionStatus>(status);
+  statusRef.current = status;
 
   useEffect(() => {
     alive.current = true;
@@ -83,22 +98,49 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
     };
   }, []);
 
-  const refresh = useCallback(async (opts?: { silent?: boolean }) => {
+  const refresh = useCallback(async (opts?: { silent?: boolean; manual?: boolean }) => {
     if (inFlight.current || manualDisconnectRef.current) return;
     inFlight.current = true;
     if (!opts?.silent) setBusy(true);
     try {
-      const next = await invoke<Snapshot>("companion_snapshot");
+      const next = await invoke<Snapshot>(
+        "companion_snapshot",
+        opts?.manual ? { manual: true } : undefined
+      );
       if (!alive.current || manualDisconnectRef.current) return;
+      hasValidSnapshotRef.current = true;
+      consecutiveFailuresRef.current = 0;
+      offlineRetriesRef.current = 0;
+      conflictPausedRef.current = false;
       setSnapshot(next);
       setStatus("connected");
       setError("");
     } catch (cause) {
       if (!alive.current || manualDisconnectRef.current) return;
-      setSnapshot(null);
-      setStatus("offline");
-      if (!opts?.silent) {
-        setError(typeof cause === "string" ? cause : "Nectar Drop is unavailable. Check the bundled files and existing NekoDrop radio setup.");
+      const msg =
+        typeof cause === "string"
+          ? cause
+          : "Nectar Drop is unavailable. Check the bundled files and existing NekoDrop radio setup.";
+      const isConflict = isStandaloneConflictError(msg);
+      if (isConflict) {
+        conflictPausedRef.current = true;
+      }
+      consecutiveFailuresRef.current += 1;
+      const keepSnapshot = shouldKeepSnapshotOnError(
+        hasValidSnapshotRef.current,
+        statusRef.current,
+        consecutiveFailuresRef.current,
+        Boolean(opts?.manual),
+        isConflict
+      );
+      if (!keepSnapshot) {
+        hasValidSnapshotRef.current = false;
+        setSnapshot(null);
+        setStatus("offline");
+        offlineRetriesRef.current += 1;
+      }
+      if (!opts?.silent || isConflict) {
+        setError(msg);
       }
     } finally {
       inFlight.current = false;
@@ -106,34 +148,57 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
     }
   }, []);
 
-  const statusRef = useRef<ConnectionStatus>(status);
-  statusRef.current = status;
-
-  // Auto-connect on mount, then poll while connected (2.5s) or gently retry when offline (5s),
-  // pausing cleanly during adaptive gaming mode without double-fetching on connect.
+  // Auto-connect on mount, then poll while connected (2.5s) or back off exponentially when offline
+  // (5s, 10s, 20s, 30s), capping retries and pausing on standalone conflict without duplicating manual connect.
   useEffect(() => {
     if (manualDisconnect || paused) return;
     let active = true;
     let timer: number | undefined;
     const schedule = () => {
       if (!active) return;
-      const delay = statusRef.current === "connected" ? 2500 : 5000;
+      if (
+        statusRef.current !== "connected" &&
+        !shouldContinueOfflinePolling(offlineRetriesRef.current, conflictPausedRef.current)
+      ) {
+        return;
+      }
+      const delay =
+        statusRef.current === "connected"
+          ? 2500
+          : getOfflineBackoffMs(offlineRetriesRef.current);
       timer = window.setTimeout(async () => {
         if (!active) return;
+        if (
+          statusRef.current !== "connected" &&
+          !shouldContinueOfflinePolling(offlineRetriesRef.current, conflictPausedRef.current)
+        ) {
+          return;
+        }
         if (!document.hidden && !inFlight.current && !manualDisconnectRef.current) {
           await refresh({ silent: true });
         }
         schedule();
       }, delay);
     };
-    void refresh({ silent: true }).finally(schedule);
+    if (skipNextEffectRefreshRef.current) {
+      skipNextEffectRefreshRef.current = false;
+      schedule();
+    } else {
+      void refresh({ silent: true }).finally(schedule);
+    }
     return () => {
       active = false;
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [manualDisconnect, paused, refresh]);
+  }, [manualDisconnect, paused, pollEpoch, refresh]);
 
   const handleDisconnect = () => {
+    manualDisconnectRef.current = true;
+    hasValidSnapshotRef.current = false;
+    consecutiveFailuresRef.current = 0;
+    offlineRetriesRef.current = 0;
+    conflictPausedRef.current = false;
+    skipNextEffectRefreshRef.current = false;
     setManualDisconnect(true);
     setStatus("disconnected");
     setSnapshot(null);
@@ -142,10 +207,16 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
   };
 
   const handleConnect = () => {
+    manualDisconnectRef.current = false;
+    consecutiveFailuresRef.current = 0;
+    offlineRetriesRef.current = 0;
+    conflictPausedRef.current = false;
+    skipNextEffectRefreshRef.current = true;
     setManualDisconnect(false);
+    setPollEpoch((n) => n + 1);
     setStatus("connecting");
     setError("");
-    void refresh();
+    void refresh({ manual: true });
   };
 
   async function runAction(
