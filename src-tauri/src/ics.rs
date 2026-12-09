@@ -149,23 +149,70 @@ pub fn ics_detect(url: String) -> Option<Detection> {
     })
 }
 
+fn sanitize_error_detail(detail: &str) -> String {
+    let mut out = String::with_capacity(detail.len());
+    let mut rest = detail;
+
+    while !rest.is_empty() {
+        let next = rest
+            .find("https://")
+            .into_iter()
+            .chain(rest.find("http://"))
+            .min();
+
+        let Some(start) = next else {
+            out.push_str(rest);
+            break;
+        };
+
+        out.push_str(&rest[..start]);
+        let after = &rest[start..];
+        let mut end = after
+            .find(|c: char| {
+                c.is_whitespace() || matches!(c, ')' | ']' | '}' | '"' | '\'' | '<' | '>' | ',' | ';')
+            })
+            .unwrap_or(after.len());
+
+        while end > 0 && matches!(after.as_bytes()[end - 1], b'.' | b':') {
+            end -= 1;
+        }
+
+        let candidate = &after[..end];
+        if let Ok(parsed) = Url::parse(candidate) {
+            out.push_str(parsed.host_str().unwrap_or("the server"));
+        } else {
+            let after_scheme = candidate.split_once("://").map(|(_, s)| s).unwrap_or("");
+            let authority = after_scheme.split(['/', '?', '#']).next().unwrap_or("");
+            let host_port = authority.rsplit('@').next().unwrap_or("");
+            let host = host_port.split(':').next().unwrap_or("");
+            out.push_str(if host.is_empty() { "the server" } else { host });
+        }
+
+        rest = &after[end..];
+    }
+
+    out
+}
+
 async fn download(url: &Url) -> Result<String, String> {
     let host = url.host_str().unwrap_or("the server").to_string();
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
         .user_agent("Nectar")
         .build()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| sanitize_error_detail(&e.without_url().to_string()))?;
     let resp = client
         .get(url.clone())
         .header("Accept", "text/calendar, */*")
         .send()
         .await
         .map_err(|e| {
-            let detail = error_chain(&e);
-            if e.is_timeout() {
+            let is_timeout = e.is_timeout();
+            let sanitized = e.without_url();
+            if is_timeout {
                 "The server took too long to respond.".to_string()
             } else {
+                let detail = sanitize_error_detail(&error_chain(&sanitized));
                 format!("Couldn't reach {}: {}", host, detail)
             }
         })?;
@@ -179,7 +226,10 @@ async fn download(url: &Url) -> Result<String, String> {
     if resp.content_length().map(|n| n as usize > MAX_BYTES).unwrap_or(false) {
         return Err("That calendar file is too large.".to_string());
     }
-    let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| sanitize_error_detail(&e.without_url().to_string()))?;
     if bytes.len() > MAX_BYTES {
         return Err("That calendar file is too large.".to_string());
     }
@@ -668,6 +718,126 @@ mod tests {
         let outlook = normalize_link("https://outlook.live.com/owa/calendar/x/y/cid-1/calendar.ics").unwrap();
         assert_eq!(detect(&outlook).0, "outlook");
         assert!(normalize_link("ftp://example.com/a.ics").is_err());
+    }
+
+    #[test]
+    fn download_errors_strip_secret_url_path_and_query() {
+        use std::net::TcpListener;
+
+        let closed_port = {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
+            listener.local_addr().expect("local addr").port()
+        };
+        let path_canary = "CANARY_ICS_PATH_TOKEN_01";
+        let query_canary = "CANARY_ICS_QUERY_KEY_02";
+        let url = Url::parse(&format!(
+            "http://127.0.0.1:{}/calendar/ical/user/private-{}/basic.ics?PassphraseKey={}",
+            closed_port, path_canary, query_canary
+        ))
+        .unwrap();
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let err = runtime.block_on(download(&url)).unwrap_err();
+        assert!(err.starts_with("Couldn't reach 127.0.0.1:"), "unexpected error: {}", err);
+        assert!(
+            !err.contains(path_canary) && !err.contains(query_canary),
+            "secret URL leaked in download error: {}",
+            err
+        );
+    }
+
+    #[test]
+    fn download_redirect_and_body_errors_strip_secret_urls() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+
+        // 1. Redirect target fails on closed port — neither original nor redirected tokens may leak.
+        let closed_port = {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
+            listener.local_addr().expect("local addr").port()
+        };
+        let redirect_listener = TcpListener::bind("127.0.0.1:0").expect("bind redirect server");
+        let redirect_port = redirect_listener.local_addr().unwrap().port();
+        let orig_canary = "CANARY_ORIG_TOKEN_03";
+        let redir_path_canary = "CANARY_REDIR_PATH_04";
+        let redir_query_canary = "CANARY_REDIR_QUERY_05";
+
+        let redirect_thread = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = redirect_listener.accept() {
+                let mut buf = [0u8; 1024];
+                let _ = stream.read(&mut buf);
+                let resp = format!(
+                    "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{}/private/{}/feed.ics?token={}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    closed_port, redir_path_canary, redir_query_canary
+                );
+                let _ = stream.write_all(resp.as_bytes());
+            }
+        });
+
+        let redirect_url = Url::parse(&format!(
+            "http://127.0.0.1:{}/ics/{}/cal.ics",
+            redirect_port, orig_canary
+        ))
+        .unwrap();
+        let err = runtime.block_on(download(&redirect_url)).unwrap_err();
+        let _ = redirect_thread.join();
+        assert!(
+            !err.contains(orig_canary)
+                && !err.contains(redir_path_canary)
+                && !err.contains(redir_query_canary),
+            "secret URL leaked in redirect error: {}",
+            err
+        );
+
+        // 2. Truncated HTTP body triggers resp.bytes().await error — no URL tokens may leak.
+        let body_listener = TcpListener::bind("127.0.0.1:0").expect("bind body server");
+        let body_port = body_listener.local_addr().unwrap().port();
+        let body_path_canary = "CANARY_BODY_PATH_06";
+        let body_query_canary = "CANARY_BODY_QUERY_07";
+
+        let body_thread = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = body_listener.accept() {
+                let mut buf = [0u8; 1024];
+                let _ = stream.read(&mut buf);
+                let resp = "HTTP/1.1 200 OK\r\nContent-Length: 4096\r\n\r\nBEGIN:VCALENDAR";
+                let _ = stream.write_all(resp.as_bytes());
+            }
+        });
+
+        let body_url = Url::parse(&format!(
+            "http://127.0.0.1:{}/private-{}/basic.ics?PassphraseKey={}",
+            body_port, body_path_canary, body_query_canary
+        ))
+        .unwrap();
+        let err = runtime.block_on(download(&body_url)).unwrap_err();
+        let _ = body_thread.join();
+        assert!(
+            !err.contains(body_path_canary) && !err.contains(body_query_canary),
+            "secret URL leaked in body read error: {}",
+            err
+        );
+    }
+
+    #[test]
+    fn sanitize_error_detail_strips_embedded_urls() {
+        let raw = "error following redirect for url (https://user:pass@calendar.proton.me/api/v1/secret-token/cal.ics?PassphraseKey=TOPSECRET#frag): connection reset";
+        let sanitized = sanitize_error_detail(raw);
+        assert_eq!(
+            sanitized,
+            "error following redirect for url (calendar.proton.me): connection reset"
+        );
+        assert!(!sanitized.contains("user:pass"));
+        assert!(!sanitized.contains("secret-token"));
+        assert!(!sanitized.contains("TOPSECRET"));
+        assert!(!sanitized.contains("frag"));
     }
 
     #[test]
