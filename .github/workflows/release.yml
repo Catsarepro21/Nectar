@@ -3,6 +3,9 @@ name: Release
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   release:
     strategy:
@@ -69,6 +72,16 @@ jobs:
           if [ "$PKG_VERSION" != "$VERSION" ] || [ "$CONF_VERSION" != "$VERSION" ] || [ "$CARGO_VERSION" != "$VERSION" ] || \
              [ "$INSTALLER_PKG_VERSION" != "$VERSION" ] || [ "$INSTALLER_CONF_VERSION" != "$VERSION" ] || [ "$INSTALLER_CARGO_VERSION" != "$VERSION" ]; then
             echo "::error::Version files do not match tag $VERSION. Run 'bun run bump $VERSION' and commit before tagging."
+            exit 1
+          fi
+
+      - name: Verify signing key is configured
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "${TAURI_SIGNING_PRIVATE_KEY}" ]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY secret is required to sign release updater artifacts."
             exit 1
           fi
 
@@ -149,10 +162,11 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: "Nectar ${{ github.ref_name }}"
           releaseBody: ${{ steps.notes.outputs.body }}
-          releaseDraft: false
+          releaseDraft: true
           prerelease: false
           includeUpdaterJson: true
           updaterJsonPreferNsis: true
+          args: --config src-tauri/tauri.release.conf.json
 
       # The NSIS installer only feeds the updater, so it gets a name that does not look like the installer
       - name: Rename the updater installer
@@ -164,12 +178,12 @@ jobs:
           OLD="nectar_${VERSION}_x64-setup.exe"
           NEW="nectar_${VERSION}_x64-updater.exe"
           mkdir -p updater-rename
-          gh release download "${{ github.ref_name }}" -p "$OLD" -p latest.json -D updater-rename --clobber
+          gh release download "$GITHUB_REF_NAME" -p "$OLD" -p latest.json -D updater-rename --clobber
           mv "updater-rename/$OLD" "updater-rename/$NEW"
           sed -i "s|$OLD|$NEW|g" updater-rename/latest.json
           grep -q "$NEW" updater-rename/latest.json
-          gh release upload "${{ github.ref_name }}" "updater-rename/$NEW" updater-rename/latest.json --clobber
-          gh release delete-asset "${{ github.ref_name }}" "$OLD" -y
+          gh release upload "$GITHUB_REF_NAME" "updater-rename/$NEW" updater-rename/latest.json --clobber
+          gh release delete-asset "$GITHUB_REF_NAME" "$OLD" -y
 
       # tauri-action only uploads the NSIS installer (which now offers a
       # "just me" / "all users" choice via installMode: "both" in
@@ -190,7 +204,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          gh release upload "${{ github.ref_name }}" "nectar-${VERSION}-portable-windows-x64.zip" --clobber
+          gh release upload "$GITHUB_REF_NAME" "nectar-${VERSION}-portable-windows-x64.zip" --clobber
 
       # The NSIS installer above exists only to feed the silent auto-updater
       # (tauri-plugin-updater only recognizes NSIS/MSI artifacts). This custom
@@ -217,4 +231,34 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           OUT="Nectar-Setup-${VERSION}.exe"
           cp "installer-app/src-tauri/target/release/nectar-installer.exe" "$OUT"
-          gh release upload "${{ github.ref_name }}" "$OUT" --clobber
+          gh release upload "$GITHUB_REF_NAME" "$OUT" --clobber
+
+      - name: Generate and upload checksums
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          UPDATER="nectar_${VERSION}_x64-updater.exe"
+          PORTABLE="nectar-${VERSION}-portable-windows-x64.zip"
+          INSTALLER="Nectar-Setup-${VERSION}.exe"
+
+          UPDATER_HASH=$(sha256sum "updater-rename/${UPDATER}" | awk '{print tolower($1)}')
+          PORTABLE_HASH=$(sha256sum "${PORTABLE}" | awk '{print tolower($1)}')
+          INSTALLER_HASH=$(sha256sum "${INSTALLER}" | awk '{print tolower($1)}')
+
+          {
+            printf '%s  %s\n' "$UPDATER_HASH" "$UPDATER"
+            printf '%s  %s\n' "$PORTABLE_HASH" "$PORTABLE"
+            printf '%s  %s\n' "$INSTALLER_HASH" "$INSTALLER"
+          } > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$GITHUB_REF_NAME" SHA256SUMS.txt --clobber
+
+      - name: Publish release
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
