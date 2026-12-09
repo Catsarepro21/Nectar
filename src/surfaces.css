@@ -291,7 +291,6 @@
 }
 
 .light-mode .notch-ambient-glow img {
-    filter: blur(52px) saturate(1.7) brightness(1.08);
     opacity: 0.5;
 }
 
