@@ -1456,6 +1456,384 @@ body {
   background: rgba(255, 255, 255, 0.06);
 }
 
+/* ── On-Demand Directory Stacks, File Drop Highlights & Recycle Bin Menu ── */
+.dock-folder-popup-head-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.dock-stack-popup {
+  width: 332px;
+  max-width: min(352px, calc(100vw - 24px));
+  padding: 0;
+  overflow: hidden;
+}
+
+.dock-stack-popup .dock-folder-popup-head {
+  margin-bottom: 0;
+  padding: 11px 14px;
+  gap: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.light-mode .dock-stack-popup .dock-folder-popup-head {
+  border-bottom-color: rgba(0, 0, 0, 0.08);
+}
+
+.dock-stack-popup .dock-folder-popup-title-input {
+  font-size: 14px;
+  font-weight: 600;
+  padding: 2px 4px;
+}
+
+.dock-stack-popup .dock-folder-popup-count {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  background: color-mix(in srgb, var(--nectar-accent, #8d7fff) 22%, transparent);
+  color: color-mix(in srgb, var(--nectar-accent, #c6bfff) 85%, white);
+  border: 1px solid color-mix(in srgb, var(--nectar-accent, #8d7fff) 34%, transparent);
+}
+
+.light-mode .dock-stack-popup .dock-folder-popup-count {
+  color: var(--nectar-accent, #5844d9);
+}
+
+.dock-stack-view-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  flex-shrink: 0;
+}
+
+.light-mode .dock-stack-view-toggle {
+  background: rgba(0, 0, 0, 0.06);
+  border-color: rgba(0, 0, 0, 0.08);
+}
+
+.dock-stack-toggle-btn {
+  border: none;
+  background: transparent;
+  color: var(--nectar-text-muted, rgba(255, 255, 255, 0.68));
+  font-size: 11px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.dock-stack-toggle-btn:hover {
+  color: var(--nectar-text, #fff);
+}
+
+.dock-stack-toggle-btn.active {
+  background: color-mix(in srgb, var(--nectar-accent, #8d7fff) 28%, transparent);
+  color: color-mix(in srgb, var(--nectar-accent, #c6bfff) 88%, white);
+}
+
+.light-mode .dock-stack-toggle-btn.active {
+  color: var(--nectar-accent, #5844d9);
+}
+
+.dock-stack-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 12px;
+  max-height: 256px;
+  overflow-y: auto;
+}
+
+.dock-stack-grid-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 6px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
+}
+
+.dock-stack-grid-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+.light-mode .dock-stack-grid-item:hover {
+  background: rgba(0, 0, 0, 0.06);
+  border-color: rgba(0, 0, 0, 0.06);
+}
+
+.dock-stack-grid-item:hover .dock-stack-file-icon {
+  transform: scale(1.05);
+}
+
+.dock-stack-file-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(223, 226, 243, 0.85);
+  transition: transform 0.14s ease;
+}
+
+.dock-stack-file-icon.kind-pdf {
+  background: rgba(234, 103, 103, 0.15);
+  border-color: rgba(234, 103, 103, 0.32);
+  color: #ffb3b0;
+}
+
+.dock-stack-file-icon.kind-image,
+.dock-stack-file-icon.kind-archive {
+  background: rgba(141, 127, 255, 0.16);
+  border-color: rgba(141, 127, 255, 0.32);
+  color: #c6bfff;
+}
+
+.dock-stack-file-icon.kind-exec,
+.dock-stack-file-icon.kind-folder {
+  background: rgba(99, 102, 241, 0.2);
+  border-color: rgba(192, 193, 255, 0.32);
+  color: #c0c1ff;
+}
+
+.dock-stack-file-icon.kind-media {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.32);
+  color: #7dd3fc;
+}
+
+.dock-stack-grid-name {
+  width: 100%;
+  font-size: 11px;
+  font-weight: 500;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dock-stack-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px;
+  max-height: 256px;
+  overflow-y: auto;
+}
+
+.dock-stack-list-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.14s ease;
+}
+
+.dock-stack-list-row:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.light-mode .dock-stack-list-row:hover {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.dock-stack-list-row .dock-stack-file-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+}
+
+.dock-stack-list-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dock-stack-list-meta {
+  font-size: 10.5px;
+  opacity: 0.62;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.dock-stack-state {
+  padding: 28px 16px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--nectar-text-muted, rgba(255, 255, 255, 0.55));
+}
+
+.dock-stack-error {
+  color: #fca5a5;
+}
+
+.dock-stack-footer {
+  padding: 10px 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(0, 0, 0, 0.16);
+}
+
+.light-mode .dock-stack-footer {
+  border-top-color: rgba(0, 0, 0, 0.08);
+  background: rgba(0, 0, 0, 0.03);
+}
+
+.dock-stack-footer-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.08);
+  color: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.dock-stack-footer-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.light-mode .dock-stack-footer-btn {
+  border-color: rgba(0, 0, 0, 0.1);
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.dock-stack-tile-inner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+
+.dock-stack-tile.active {
+  background: color-mix(in srgb, var(--nectar-accent, #8d7fff) 22%, transparent);
+  color: color-mix(in srgb, var(--nectar-accent, #c6bfff) 90%, white);
+}
+
+.dock-stack-tile-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--nectar-accent, #8d7fff);
+  color: #16094d;
+  font-size: 9.5px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.dock-icon-wrapper.file-drop-target .dock-icon {
+  border-color: var(--nectar-accent, #8d7fff) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--nectar-accent, #8d7fff) 60%, transparent);
+  transform: scale(1.1);
+}
+
+.dock.dock-file-drop-active {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--nectar-accent, #8d7fff) 50%, transparent), 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+
+.dock-group-divider.dock-divider-pin,
+.dock-group-divider.dock-divider-unpin {
+  width: 3px;
+  border-radius: 999px;
+  background: var(--nectar-accent, #8d7fff);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--nectar-accent, #8d7fff) 70%, transparent);
+}
+
+.dock-reorder-group.pin-drop-zone-active {
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--nectar-accent, #8d7fff) 55%, transparent);
+}
+
+.dock-reorder-group.unpin-drop-zone-active {
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1.5px rgba(248, 113, 113, 0.55);
+}
+
+.menu-item-with-icon {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.menu-item.recycle-empty {
+  color: #ffb3b0;
+  background: rgba(234, 103, 103, 0.14);
+  border: 1px solid rgba(234, 103, 103, 0.25);
+  margin-top: 2px;
+}
+
+.menu-item.recycle-empty:hover {
+  background: rgba(234, 103, 103, 0.25);
+}
+
+.menu-item.recycle-empty.muted {
+  opacity: 0.58;
+}
+
+.light-mode .menu-item.recycle-empty {
+  color: #b91c1c;
+  background: rgba(239, 68, 68, 0.1);
+  border-color: rgba(239, 68, 68, 0.22);
+}
+
+.dock-icon-wrapper.recycle-full .dock-icon {
+  color: var(--nectar-text, #f5f5f7);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dock-stack-grid-item,
+  .dock-stack-file-icon,
+  .dock-stack-toggle-btn,
+  .dock-stack-footer-btn {
+    transition: none !important;
+  }
+}
+
 
 /* ── Dock Utility Cluster: Notification Center + Clock, Calendar, Agenda & Timers ── */
 .dock-utility-cluster {

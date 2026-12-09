@@ -131,11 +131,9 @@ impl IDropTarget_Impl for ShelfDropTarget_Impl {
         if self.dock {
             let has_files = pdata
                 .as_ref()
-                .and_then(|data| unsafe { ShelfDropTarget::extract(data) })
-                .map(|payload| {
-                    if let DragPayload::Files(_, hdrop) = payload {
-                        unsafe { DragFinish(hdrop) };
-                    }
+                .and_then(|data| unsafe { ShelfDropTarget::extract_files(data) })
+                .map(|(_, hdrop)| {
+                    unsafe { DragFinish(hdrop) };
                 })
                 .is_some();
             unsafe {
@@ -217,13 +215,36 @@ impl IDropTarget_Impl for ShelfDropTarget_Impl {
         &self,
         pdata: Ref<'_, IDataObject>,
         _keys: MODIFIERKEYS_FLAGS,
-        _pt: &POINTL,
+        pt: &POINTL,
         effect: *mut DROPEFFECT,
     ) -> windows::core::Result<()> {
         if self.dock {
+            let was_valid = unsafe { *self.enter_valid.get() };
             unsafe {
                 *self.enter_valid.get() = false;
-                *effect = DROPEFFECT_NONE;
+            }
+            let dropped = if was_valid {
+                pdata
+                    .as_ref()
+                    .and_then(|data| unsafe { ShelfDropTarget::extract_files(data) })
+            } else {
+                None
+            };
+            if let Some((paths, hdrop)) = dropped {
+                let point = unsafe { self.client_point(pt) };
+                unsafe {
+                    *effect = DROPEFFECT_COPY;
+                }
+                let _ = self.app.emit_to(
+                    self.label.as_str(),
+                    "dock-file-drop",
+                    serde_json::json!({ "x": point.x, "y": point.y, "paths": paths }),
+                );
+                unsafe { DragFinish(hdrop) };
+            } else {
+                unsafe {
+                    *effect = DROPEFFECT_NONE;
+                }
             }
             let _ = self.app.emit_to(self.label.as_str(), "dock-file-drag-end", ());
             return Ok(());

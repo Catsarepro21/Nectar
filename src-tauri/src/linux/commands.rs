@@ -613,6 +613,21 @@ pub async fn close_window(hwnd: isize) {
 }
 
 #[tauri::command]
+pub async fn close_app_windows(hwnd: isize, all_hwnds: Option<Vec<isize>>) {
+    let mut wins = all_hwnds.unwrap_or_default();
+    if hwnd != 0 && !wins.contains(&hwnd) {
+        wins.push(hwnd);
+    }
+    std::thread::spawn(move || {
+        for w in wins {
+            if w != 0 {
+                crate::x11::close(w as u32);
+            }
+        }
+    });
+}
+
+#[tauri::command]
 pub async fn end_task(hwnd: isize, all_hwnds: Option<Vec<isize>>) {
     let mut wins = all_hwnds.unwrap_or_default();
     if !wins.contains(&hwnd) {
@@ -905,6 +920,217 @@ pub fn open_dock_extra(target: String) -> Result<(), String> {
         other => other.to_string(),
     };
     if crate::utils::spawn_detached("xdg-open", &[&target]) { Ok(()) } else { Err("xdg-open failed".into()) }
+}
+
+#[derive(serde::Serialize)]
+pub struct RecycleBinStatus {
+    pub is_full: bool,
+    pub item_count: u64,
+    pub size_bytes: u64,
+}
+
+#[tauri::command]
+pub async fn query_recycle_bin() -> Result<RecycleBinStatus, String> {
+    let trash_files = std::env::var("HOME")
+        .map(|h| std::path::PathBuf::from(h).join(".local/share/Trash/files"))
+        .unwrap_or_default();
+    let mut count = 0u64;
+    let mut size = 0u64;
+    if let Ok(entries) = std::fs::read_dir(trash_files) {
+        for entry in entries.flatten() {
+            count += 1;
+            if let Ok(meta) = entry.metadata() {
+                size = size.saturating_add(meta.len());
+            }
+        }
+    }
+    Ok(RecycleBinStatus { is_full: count > 0, item_count: count, size_bytes: size })
+}
+
+#[tauri::command]
+pub async fn empty_recycle_bin() -> Result<(), String> {
+    let home = std::env::var("HOME").map_err(|e| e.to_string())?;
+    for sub in [".local/share/Trash/files", ".local/share/Trash/info"] {
+        let dir = std::path::PathBuf::from(&home).join(sub);
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    let _ = std::fs::remove_dir_all(path);
+                } else {
+                    let _ = std::fs::remove_file(path);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn open_app_with_files(app_path: String, files: Vec<String>, _args: Option<String>) -> Result<(), String> {
+    let refs: Vec<&str> = files.iter().map(String::as_str).collect();
+    if crate::utils::spawn_detached(&app_path, &refs) {
+        Ok(())
+    } else {
+        Err(format!("failed to launch {app_path}"))
+    }
+}
+
+#[tauri::command]
+pub async fn open_file_in_shell(path: String) -> Result<(), String> {
+    if crate::utils::spawn_detached("xdg-open", &[&path]) {
+        Ok(())
+    } else {
+        Err("xdg-open failed".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn transfer_files_to_directory(paths: Vec<String>, target_dir: String, copy: bool) -> Result<(), String> {
+    let target = std::path::PathBuf::from(&target_dir);
+    if !target.is_dir() {
+        return Err(format!("target directory not found: {target_dir}"));
+    }
+    for src in paths {
+        let src_path = std::path::Path::new(&src);
+        let Some(name) = src_path.file_name() else { continue };
+        let dest = target.join(name);
+        if copy {
+            std::fs::copy(src_path, &dest).map_err(|e| e.to_string())?;
+        } else {
+            std::fs::rename(src_path, &dest).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn delete_files_to_recycle_bin(paths: Vec<String>) -> Result<(), String> {
+    let home = std::env::var("HOME").map_err(|e| e.to_string())?;
+    let trash_dir = std::path::PathBuf::from(home).join(".local/share/Trash/files");
+    std::fs::create_dir_all(&trash_dir).map_err(|e| e.to_string())?;
+    for src in paths {
+        let src_path = std::path::Path::new(&src);
+        let Some(name) = src_path.file_name() else { continue };
+        let dest = trash_dir.join(name);
+        std::fs::rename(src_path, &dest).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[derive(serde::Serialize)]
+pub struct DirectoryStackEntry {
+    pub name: String,
+    pub path: String,
+    pub is_dir: bool,
+    pub extension: String,
+    pub size_bytes: u64,
+    pub modified_ms: u64,
+}
+
+#[derive(serde::Serialize)]
+pub struct DirectoryStackListing {
+    pub path: String,
+    pub total_count: usize,
+    pub truncated: bool,
+    pub entries: Vec<DirectoryStackEntry>,
+}
+
+#[tauri::command]
+pub async fn list_directory_stack(
+    path: String,
+    sort_by: Option<String>,
+    limit: Option<usize>,
+) -> Result<DirectoryStackListing, String> {
+    let trimmed = path.trim().to_string();
+    let sort_mode = sort_by.unwrap_or_else(|| "modified".to_string());
+    let max_items = limit.unwrap_or(36).clamp(1, 60);
+    let dir = std::path::Path::new(&trimmed);
+    if !dir.is_dir() {
+        return Err(format!("directory not found: {trimmed}"));
+    }
+    let read = std::fs::read_dir(dir).map_err(|e| e.to_string())?;
+    let mut entries: Vec<DirectoryStackEntry> = Vec::new();
+    for item in read.flatten() {
+        let file_name = item.file_name().to_string_lossy().into_owned();
+        let lower = file_name.to_lowercase();
+        if lower == "desktop.ini" || lower == "thumbs.db" {
+            continue;
+        }
+        let Ok(meta) = item.metadata() else { continue };
+        let is_dir = meta.is_dir();
+        let entry_path = item.path();
+        let extension = if is_dir {
+            String::new()
+        } else {
+            entry_path.extension().and_then(|e| e.to_str()).map(|e| e.to_lowercase()).unwrap_or_default()
+        };
+        let modified_ms = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        entries.push(DirectoryStackEntry {
+            name: file_name,
+            path: entry_path.to_string_lossy().into_owned(),
+            is_dir,
+            extension,
+            size_bytes: if is_dir { 0 } else { meta.len() },
+            modified_ms,
+        });
+    }
+    let total_count = entries.len();
+    if sort_mode == "name" {
+        entries.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    } else {
+        entries.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    }
+    let truncated = entries.len() > max_items;
+    entries.truncate(max_items);
+    Ok(DirectoryStackListing { path: trimmed, total_count, truncated, entries })
+}
+
+#[derive(serde::Serialize)]
+pub struct DroppedPathInfo {
+    pub path: String,
+    pub name: String,
+    pub is_dir: bool,
+    pub is_app_target: bool,
+}
+
+#[tauri::command]
+pub fn inspect_dropped_paths(paths: Vec<String>) -> Vec<DroppedPathInfo> {
+    paths
+        .into_iter()
+        .filter_map(|raw| {
+            let trimmed = raw.trim().to_string();
+            if trimmed.is_empty() { return None; }
+            let p = std::path::Path::new(&trimmed);
+            let is_dir = p.is_dir();
+            let ext = p.extension().and_then(|e| e.to_str()).map(|e| e.to_lowercase()).unwrap_or_default();
+            let is_app_target = !is_dir && matches!(ext.as_str(), "exe" | "lnk" | "desktop");
+            let name = if is_dir {
+                p.file_name().and_then(|s| s.to_str()).unwrap_or(&trimmed).to_string()
+            } else {
+                p.file_stem().and_then(|s| s.to_str()).unwrap_or(&trimmed).to_string()
+            };
+            Some(DroppedPathInfo { path: trimmed, name, is_dir, is_app_target })
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub async fn pick_directory(app: AppHandle) -> Result<Option<(String, String)>, String> {
+    let mut dialog = app.dialog().file().set_title("Choose a folder");
+    if let Some(dock) = app.get_webview_window("dock") {
+        dialog = dialog.set_parent(&dock);
+    }
+    let Some(path) = dialog.blocking_pick_folder() else { return Ok(None) };
+    let path = path.into_path().map_err(|e| e.to_string())?;
+    let path_str = path.to_string_lossy().into_owned();
+    let name = path.file_name().and_then(|s| s.to_str()).unwrap_or(&path_str).to_string();
+    Ok(Some((name, path_str)))
 }
 
 #[tauri::command]

@@ -582,6 +582,360 @@ pub fn open_dock_extra(target: String) -> Result<(), String> {
     std::process::Command::new("explorer.exe").arg(path).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
+#[derive(serde::Serialize)]
+pub struct RecycleBinStatus {
+    pub is_full: bool,
+    pub item_count: u64,
+    pub size_bytes: u64,
+}
+
+#[tauri::command]
+pub async fn query_recycle_bin() -> Result<RecycleBinStatus, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        use windows::core::PCWSTR;
+        use windows::Win32::UI::Shell::{SHQueryRecycleBinW, SHQUERYRBINFO};
+        let mut info = SHQUERYRBINFO {
+            cbSize: std::mem::size_of::<SHQUERYRBINFO>() as u32,
+            ..Default::default()
+        };
+        unsafe { SHQueryRecycleBinW(PCWSTR::null(), &mut info) }.map_err(|e| e.to_string())?;
+        let item_count = info.i64NumItems.max(0) as u64;
+        let size_bytes = info.i64Size.max(0) as u64;
+        Ok(RecycleBinStatus {
+            is_full: item_count > 0 || size_bytes > 0,
+            item_count,
+            size_bytes,
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn empty_recycle_bin() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        use windows::core::PCWSTR;
+        use windows::Win32::Foundation::E_UNEXPECTED;
+        use windows::Win32::UI::Shell::SHEmptyRecycleBinW;
+        match unsafe { SHEmptyRecycleBinW(None, PCWSTR::null(), 0) } {
+            Ok(()) => Ok(()),
+            // Windows returns E_UNEXPECTED when the Recycle Bin is already empty.
+            Err(e) if e.code() == E_UNEXPECTED => Ok(()),
+            Err(e) => Err(e.to_string()),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn encode_double_null_paths(paths: &[String]) -> Vec<u16> {
+    let mut wide = Vec::new();
+    for p in paths {
+        let trimmed = p.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        wide.extend(trimmed.encode_utf16());
+        wide.push(0);
+    }
+    wide.push(0);
+    wide
+}
+
+fn quote_win_arg(arg: &str) -> String {
+    let escaped = arg.replace('"', "\\\"");
+    format!("\"{escaped}\"")
+}
+
+#[tauri::command]
+pub async fn open_app_with_files(app_path: String, files: Vec<String>, args: Option<String>) -> Result<(), String> {
+    let trimmed_app = app_path.trim().to_string();
+    if trimmed_app.is_empty() || trimmed_app == "start" {
+        return Err("invalid target app".to_string());
+    }
+    let quoted_files: Vec<String> = files
+        .into_iter()
+        .map(|f| f.trim().to_string())
+        .filter(|f| !f.is_empty())
+        .map(|f| quote_win_arg(&f))
+        .collect();
+    if quoted_files.is_empty() {
+        return Err("no files provided".to_string());
+    }
+    let combined_args = match args.filter(|a| !a.trim().is_empty()) {
+        Some(base) => format!("{} {}", base.trim(), quoted_files.join(" ")),
+        None => quoted_files.join(" "),
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        launch_path(&trimmed_app, Some(&combined_args));
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn open_file_in_shell(path: String) -> Result<(), String> {
+    let trimmed = path.trim().to_string();
+    if trimmed.is_empty() {
+        return Err("empty path".to_string());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        use windows::core::PCWSTR;
+        use windows::Win32::UI::Shell::ShellExecuteW;
+        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        let wide_open: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
+        let wide_path: Vec<u16> = trimmed.encode_utf16().chain(std::iter::once(0)).collect();
+        let res = unsafe {
+            ShellExecuteW(
+                None,
+                PCWSTR(wide_open.as_ptr()),
+                PCWSTR(wide_path.as_ptr()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if res.0 as usize <= 32 {
+            return Err(format!("ShellExecuteW failed with code {}", res.0 as usize));
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn transfer_files_to_directory(paths: Vec<String>, target_dir: String, copy: bool) -> Result<(), String> {
+    let target = target_dir.trim().to_string();
+    if target.is_empty() {
+        return Err("empty target directory".to_string());
+    }
+    let cleaned: Vec<String> = paths.into_iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect();
+    if cleaned.is_empty() {
+        return Err("no files provided".to_string());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        use windows::core::PCWSTR;
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::Shell::{
+            SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMMKDIR, FO_COPY, FO_MOVE, SHFILEOPSTRUCTW,
+        };
+        let from_wide = encode_double_null_paths(&cleaned);
+        let to_wide = encode_double_null_paths(&[target]);
+        let mut op = SHFILEOPSTRUCTW {
+            hwnd: HWND(std::ptr::null_mut()),
+            wFunc: if copy { FO_COPY } else { FO_MOVE },
+            pFrom: PCWSTR(from_wide.as_ptr()),
+            pTo: PCWSTR(to_wide.as_ptr()),
+            fFlags: (FOF_ALLOWUNDO.0 | FOF_NOCONFIRMMKDIR.0) as u16,
+            ..Default::default()
+        };
+        let status = unsafe { SHFileOperationW(&mut op) };
+        if status != 0 {
+            return Err(format!("file operation failed (code {status})"));
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn delete_files_to_recycle_bin(paths: Vec<String>) -> Result<(), String> {
+    let cleaned: Vec<String> = paths.into_iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect();
+    if cleaned.is_empty() {
+        return Err("no files provided".to_string());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        use windows::core::PCWSTR;
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::Shell::{
+            SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FO_DELETE, SHFILEOPSTRUCTW,
+        };
+        let from_wide = encode_double_null_paths(&cleaned);
+        let mut op = SHFILEOPSTRUCTW {
+            hwnd: HWND(std::ptr::null_mut()),
+            wFunc: FO_DELETE,
+            pFrom: PCWSTR(from_wide.as_ptr()),
+            pTo: PCWSTR::null(),
+            fFlags: (FOF_ALLOWUNDO.0 | FOF_NOCONFIRMATION.0) as u16,
+            ..Default::default()
+        };
+        let status = unsafe { SHFileOperationW(&mut op) };
+        if status != 0 {
+            return Err(format!("recycle bin delete failed (code {status})"));
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[derive(serde::Serialize)]
+pub struct DirectoryStackEntry {
+    pub name: String,
+    pub path: String,
+    pub is_dir: bool,
+    pub extension: String,
+    pub size_bytes: u64,
+    pub modified_ms: u64,
+}
+
+#[derive(serde::Serialize)]
+pub struct DirectoryStackListing {
+    pub path: String,
+    pub total_count: usize,
+    pub truncated: bool,
+    pub entries: Vec<DirectoryStackEntry>,
+}
+
+#[tauri::command]
+pub async fn list_directory_stack(
+    path: String,
+    sort_by: Option<String>,
+    limit: Option<usize>,
+) -> Result<DirectoryStackListing, String> {
+    let trimmed = path.trim().to_string();
+    if trimmed.is_empty() {
+        return Err("empty directory path".to_string());
+    }
+    let sort_mode = sort_by.unwrap_or_else(|| "modified".to_string());
+    let max_items = limit.unwrap_or(36).clamp(1, 60);
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = std::path::Path::new(&trimmed);
+        if !dir.is_dir() {
+            return Err(format!("directory not found: {trimmed}"));
+        }
+        let read = std::fs::read_dir(dir).map_err(|e| e.to_string())?;
+        let mut entries: Vec<DirectoryStackEntry> = Vec::new();
+        for item in read.flatten() {
+            let file_name = item.file_name().to_string_lossy().into_owned();
+            let lower = file_name.to_lowercase();
+            if lower == "desktop.ini" || lower == "thumbs.db" {
+                continue;
+            }
+            let Ok(meta) = item.metadata() else { continue };
+            let is_dir = meta.is_dir();
+            let entry_path = item.path();
+            let extension = if is_dir {
+                String::new()
+            } else {
+                entry_path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| e.to_lowercase())
+                    .unwrap_or_default()
+            };
+            let modified_ms = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            entries.push(DirectoryStackEntry {
+                name: file_name,
+                path: entry_path.to_string_lossy().into_owned(),
+                is_dir,
+                extension,
+                size_bytes: if is_dir { 0 } else { meta.len() },
+                modified_ms,
+            });
+        }
+        let total_count = entries.len();
+        if sort_mode == "name" {
+            entries.sort_by(|a, b| {
+                b.is_dir
+                    .cmp(&a.is_dir)
+                    .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            });
+        } else {
+            entries.sort_by(|a, b| {
+                b.modified_ms
+                    .cmp(&a.modified_ms)
+                    .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            });
+        }
+        let truncated = entries.len() > max_items;
+        entries.truncate(max_items);
+        Ok(DirectoryStackListing {
+            path: trimmed,
+            total_count,
+            truncated,
+            entries,
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[derive(serde::Serialize)]
+pub struct DroppedPathInfo {
+    pub path: String,
+    pub name: String,
+    pub is_dir: bool,
+    pub is_app_target: bool,
+}
+
+#[tauri::command]
+pub fn inspect_dropped_paths(paths: Vec<String>) -> Vec<DroppedPathInfo> {
+    paths
+        .into_iter()
+        .filter_map(|raw| {
+            let trimmed = raw.trim().to_string();
+            if trimmed.is_empty() {
+                return None;
+            }
+            let p = std::path::Path::new(&trimmed);
+            let is_dir = p.is_dir();
+            let ext = p
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.to_lowercase())
+                .unwrap_or_default();
+            let is_app_target = !is_dir && matches!(ext.as_str(), "exe" | "lnk");
+            let name = if is_dir {
+                p.file_name()
+                    .and_then(|s| s.to_str())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(&trimmed)
+                    .to_string()
+            } else {
+                p.file_stem()
+                    .and_then(|s| s.to_str())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(&trimmed)
+                    .to_string()
+            };
+            Some(DroppedPathInfo {
+                path: trimmed,
+                name,
+                is_dir,
+                is_app_target,
+            })
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub async fn pick_directory(app: AppHandle) -> Result<Option<(String, String)>, String> {
+    let mut dialog = app.dialog().file().set_title("Choose a folder");
+    if let Some(dock) = app.get_webview_window("dock") {
+        dialog = dialog.set_parent(&dock);
+    }
+    let Some(path) = dialog.blocking_pick_folder() else {
+        return Ok(None);
+    };
+    let path = path.into_path().map_err(|e| e.to_string())?;
+    let path_str = path.to_string_lossy().into_owned();
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&path_str)
+        .to_string();
+    Ok(Some((name, path_str)))
+}
+
 #[tauri::command]
 pub async fn open_app(app: AppHandle, window: Window, app_name: String, args: Option<String>) {
     if app_name == "start" {
@@ -732,11 +1086,17 @@ fn launch_path(path: &str, args: Option<&str>) {
 
         if let Some(target) = shell_target {
             let wide_target: Vec<u16> = target.encode_utf16().chain(std::iter::once(0)).collect();
+            let wide_args: Option<Vec<u16>> = if target.to_lowercase().ends_with(".lnk") {
+                args.filter(|a| !a.trim().is_empty())
+                    .map(|a| a.encode_utf16().chain(std::iter::once(0)).collect())
+            } else {
+                None
+            };
             let res = ShellExecuteW(
                 None,
                 windows::core::PCWSTR(wide_open.as_ptr()),
                 windows::core::PCWSTR(wide_target.as_ptr()),
-                None,
+                wide_args.as_ref().map_or(windows::core::PCWSTR::null(), |a| windows::core::PCWSTR(a.as_ptr())),
                 None,
                 SW_SHOWNORMAL,
             );
@@ -2908,6 +3268,32 @@ pub async fn close_window(hwnd: isize) {
         use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
         let hwnd = HWND(hwnd as *mut _);
         let _ = PostMessageW(Some(hwnd), WM_CLOSE, windows::Win32::Foundation::WPARAM(0), windows::Win32::Foundation::LPARAM(0));
+    }).await.unwrap_or_default();
+}
+
+#[tauri::command]
+pub async fn close_app_windows(hwnd: isize, all_hwnds: Option<Vec<isize>>) {
+    tauri::async_runtime::spawn_blocking(move || unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+        let mut handles: Vec<isize> = Vec::new();
+        if hwnd != 0 {
+            handles.push(hwnd);
+        }
+        if let Some(extra) = all_hwnds {
+            for h in extra {
+                if h != 0 && !handles.contains(&h) {
+                    handles.push(h);
+                }
+            }
+        }
+        for h in handles {
+            let _ = PostMessageW(
+                Some(HWND(h as *mut _)),
+                WM_CLOSE,
+                windows::Win32::Foundation::WPARAM(0),
+                windows::Win32::Foundation::LPARAM(0),
+            );
+        }
     }).await.unwrap_or_default();
 }
 

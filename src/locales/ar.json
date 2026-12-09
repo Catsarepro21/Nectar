@@ -970,5 +970,17 @@
   "fork.update.unknown-build": "This executable has no build ID. An approved release is available to review.",
   "fork.update.download": "View release and download",
   "fork.update.error": "Could not check releases. Try again later.",
-  "panel.drop": "Drop"
+  "panel.drop": "Drop",
+  "dockmenu.openRecycleBin": "فتح سلة المحذوفات",
+  "dockmenu.emptyRecycleBin": "إفراغ سلة المحذوفات",
+  "dockmenu.forceQuitApp": "إنهاء إجباري لـ {name}",
+  "dockmenu.addFolderStack": "تثبيت مكدس مجلد...",
+  "dock.stack.grid": "شبكة",
+  "dock.stack.list": "قائمة",
+  "dock.stack.openInExplorer": "فتح في المستكشف",
+  "dock.stack.empty": "المجلد فارغ",
+  "dock.stack.loading": "جاري تحميل الملفات...",
+  "dock.stack.pinFolder": "تثبيت مجلد...",
+  "dock.stack.remove": "إزالة من الشريط",
+  "dock.drop.failed": "فشل الإجراء: {reason}"
 }

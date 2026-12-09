@@ -970,5 +970,17 @@
   "fork.update.unknown-build": "This executable has no build ID. An approved release is available to review.",
   "fork.update.download": "View release and download",
   "fork.update.error": "Could not check releases. Try again later.",
-  "panel.drop": "Drop"
+  "panel.drop": "Drop",
+  "dockmenu.openRecycleBin": "Geri Dönüşüm Kutusunu Aç",
+  "dockmenu.emptyRecycleBin": "Geri Dönüşüm Kutusunu Boşalt",
+  "dockmenu.forceQuitApp": "{name} Uygulamasını Zorla Kapat",
+  "dockmenu.addFolderStack": "Klasör Yığını Sabitle...",
+  "dock.stack.grid": "Izgara",
+  "dock.stack.list": "Liste",
+  "dock.stack.openInExplorer": "Gezgin'de Aç",
+  "dock.stack.empty": "Klasör boş",
+  "dock.stack.loading": "Dosyalar yükleniyor...",
+  "dock.stack.pinFolder": "Klasör sabitle...",
+  "dock.stack.remove": "Dock'tan Kaldır",
+  "dock.drop.failed": "İşlem başarısız: {reason}"
 }

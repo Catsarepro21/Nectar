@@ -14,7 +14,7 @@ import { PreviewDelay } from "./PreviewDelay";
 import { EdgeArea } from "./EdgeArea";
 import { ShortcutField } from "./ShortcutField";
 import { Folder, FolderPlus, Clock } from "lucide-react";
-import { parseDockFolders, saveDockFolders, type DockFolder } from "../dockFolders";
+import { createDirectoryStack, isDirectoryStack, parseDockFolders, saveDockFolders, type DockFolder } from "../dockFolders";
 
 const SEARCH_PROVIDERS = ["windows", "cmdpal", "ptrun", "raycast", "shortcut"];
 
@@ -194,9 +194,17 @@ export function DockTab({
     if (!trimmed) return;
     updateFolders([
       ...folders,
-      { id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, name: trimmed, appPaths: [] },
+      { id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, name: trimmed, kind: "app-group", appPaths: [] },
     ]);
     setNewFolderName("");
+  };
+
+  const pinDirectoryStack = async () => {
+    const picked = await invoke<[string, string] | null>("pick_directory").catch(() => null);
+    if (!picked) return;
+    const [name, dirPath] = picked;
+    const res = createDirectoryStack(folders, dirPath, name);
+    if (res) updateFolders(res.folders);
   };
 
   const removeFolder = (id: string) => {
@@ -509,6 +517,9 @@ export function DockTab({
                 <button type="button" className="agent-sound-btn" onClick={addFolder}>
                   {t("dock.folders.add")}
                 </button>
+                <button type="button" className="agent-sound-btn" onClick={pinDirectoryStack}>
+                  {t("dock.stack.pinFolder")}
+                </button>
               </div>
             </SettingRow>
 
@@ -527,7 +538,9 @@ export function DockTab({
                     {t("dock.folders.delete")}
                   </button>
                 </div>
-                {pinnedAppsList.length === 0 ? (
+                {isDirectoryStack(folder) ? (
+                  <p className="dock-folder-empty">{folder.dirPath}</p>
+                ) : pinnedAppsList.length === 0 ? (
                   <p className="dock-folder-empty">{t("dock.folders.noPinned")}</p>
                 ) : (
                   <div className="dock-folder-chips">

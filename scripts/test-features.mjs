@@ -663,3 +663,118 @@ test("Orbit is bundled and uses opt-in alternate hotkey with bounded on-demand l
   assert.match(hotkeys, /MOD_CONTROL \| MOD_ALT \| MOD_NOREPEAT, VK_SPACE/);
   assert.match(read("src/orbit-main.tsx"), /PAGE_SIZE = 8/);
 });
+
+test("DockFolder directory stack parsing and helpers preserve backward compatibility", () => {
+  const parseDockFolders = loadTsFunction(
+    "src/dockFolders.ts",
+    "export function parseDockFolders",
+    "export function saveDockFolders",
+    "parseDockFolders"
+  );
+  const createDirectoryStack = loadTsFunction(
+    "src/dockFolders.ts",
+    "export function createDirectoryStack",
+    "export function setDockFolderViewMode",
+    "createDirectoryStack"
+  );
+  const setDockFolderViewMode = loadTsFunction(
+    "src/dockFolders.ts",
+    "export function setDockFolderViewMode",
+    "export function removeDockFolder",
+    "setDockFolderViewMode"
+  );
+
+  const legacyRaw = JSON.stringify([
+    { id: "f1", name: "Work", appPaths: ["C:\\Apps\\Code.exe"] },
+    { id: "s1", name: "Downloads", kind: "directory", dirPath: "C:\\Users\\Me\\Downloads", viewMode: "list", sortBy: "name" },
+    { id: "bad-dir", name: "Broken", kind: "directory", dirPath: "   " },
+  ]);
+  const parsed = parseDockFolders(legacyRaw);
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0].kind, "app-group");
+  assert.deepEqual(parsed[0].appPaths, ["C:\\Apps\\Code.exe"]);
+  assert.equal(parsed[1].kind, "directory");
+  assert.equal(parsed[1].dirPath, "C:\\Users\\Me\\Downloads");
+  assert.equal(parsed[1].viewMode, "list");
+  assert.equal(parsed[1].sortBy, "name");
+
+  const created = createDirectoryStack(parsed, "C:\\Users\\Me\\Documents");
+  assert.ok(created);
+  assert.equal(created.created.kind, "directory");
+  assert.equal(created.created.name, "Documents");
+  assert.equal(created.created.viewMode, "grid");
+  assert.equal(created.folders.length, 3);
+
+  // Deduplicates case-insensitively with trailing slash normalization
+  const dup = createDirectoryStack(created.folders, "c:\\users\\me\\documents\\");
+  assert.ok(dup);
+  assert.equal(dup.folders.length, 3);
+
+  const toggled = setDockFolderViewMode(created.folders, created.created.id, "list");
+  assert.equal(toggled.find((f) => f.id === created.created.id)?.viewMode, "list");
+});
+
+test("Dock shell bridge, on-demand stacks, dynamic Recycle Bin, and graceful quit invariants hold", () => {
+  const shelfRs = read("src-tauri/src/shelf.rs");
+  assert.match(shelfRs, /"dock-file-drop"/);
+  assert.match(shelfRs, /ShelfDropTarget::extract_files/);
+  assert.match(shelfRs, /DROPEFFECT_COPY/);
+
+  const commandsRs = read("src-tauri/src/commands.rs");
+  assert.match(commandsRs, /pub async fn query_recycle_bin/);
+  assert.match(commandsRs, /SHQueryRecycleBinW/);
+  assert.match(commandsRs, /pub async fn empty_recycle_bin/);
+  assert.match(commandsRs, /SHEmptyRecycleBinW/);
+  assert.match(commandsRs, /pub async fn open_app_with_files/);
+  assert.match(commandsRs, /pub async fn transfer_files_to_directory/);
+  assert.match(commandsRs, /SHFileOperationW/);
+  assert.match(commandsRs, /pub async fn delete_files_to_recycle_bin/);
+  assert.match(commandsRs, /FOF_ALLOWUNDO/);
+  assert.match(commandsRs, /pub async fn list_directory_stack/);
+  assert.match(commandsRs, /pub async fn close_app_windows/);
+  assert.match(commandsRs, /PostMessageW[\s\S]*WM_CLOSE/);
+
+  const mainWin = read("src-tauri/src/main_windows.rs");
+  for (const cmd of [
+    "close_app_windows",
+    "query_recycle_bin",
+    "empty_recycle_bin",
+    "open_app_with_files",
+    "open_file_in_shell",
+    "transfer_files_to_directory",
+    "delete_files_to_recycle_bin",
+    "list_directory_stack",
+    "inspect_dropped_paths",
+    "pick_directory",
+  ]) {
+    assert.ok(mainWin.includes(cmd), `Missing ${cmd} registration in main_windows.rs`);
+  }
+
+  const dockTsx = read("src/Dock.tsx");
+  assert.match(dockTsx, /listen<\{ x: number; y: number; paths: string\[\] \}>\('dock-file-drop'/);
+  assert.match(dockTsx, /invoke\('close_app_windows'/);
+  assert.match(dockTsx, /t\("dockmenu\.forceQuitApp"/);
+  assert.match(dockTsx, /data-dock-divider="true"/);
+  assert.match(dockTsx, /data-recycle-bin/);
+  assert.match(dockTsx, /dock-stack-view-toggle/);
+  assert.match(dockTsx, /dock\.stack\.openInExplorer/);
+
+  // Verify all 8 locales have the new dock shell/stack/recycle keys
+  const newKeys = [
+    "dockmenu.openRecycleBin",
+    "dockmenu.emptyRecycleBin",
+    "dockmenu.forceQuitApp",
+    "dock.stack.grid",
+    "dock.stack.list",
+    "dock.stack.openInExplorer",
+    "dock.stack.pinFolder",
+  ];
+  for (const code of ["en", "ar", "de", "es", "fr", "pl", "tr", "zh"]) {
+    const data = JSON.parse(read(`src/locales/${code}.json`));
+    for (const k of newKeys) {
+      assert.equal(typeof data[k], "string", `Missing ${k} in ${code}.json`);
+      assert.ok(data[k].length > 0, `Empty ${k} in ${code}.json`);
+    }
+  }
+});
+

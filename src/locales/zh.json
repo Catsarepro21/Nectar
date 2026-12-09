@@ -970,5 +970,17 @@
   "fork.update.unknown-build": "This executable has no build ID. An approved release is available to review.",
   "fork.update.download": "View release and download",
   "fork.update.error": "Could not check releases. Try again later.",
-  "panel.drop": "Drop"
+  "panel.drop": "Drop",
+  "dockmenu.openRecycleBin": "打开回收站",
+  "dockmenu.emptyRecycleBin": "清空回收站",
+  "dockmenu.forceQuitApp": "强制退出 {name}",
+  "dockmenu.addFolderStack": "固定文件夹堆叠...",
+  "dock.stack.grid": "网格",
+  "dock.stack.list": "列表",
+  "dock.stack.openInExplorer": "在资源管理器中打开",
+  "dock.stack.empty": "文件夹为空",
+  "dock.stack.loading": "正在加载文件...",
+  "dock.stack.pinFolder": "固定文件夹...",
+  "dock.stack.remove": "从程序坞移除",
+  "dock.drop.failed": "操作失败：{reason}"
 }
