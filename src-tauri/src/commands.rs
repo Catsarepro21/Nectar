@@ -2996,8 +2996,11 @@ const MONITOR_TARGETING_KEYS: [&str; 5] = [
     "nectar-dock-enabled",
 ];
 
+static SETTINGS_FILE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[tauri::command]
 pub fn save_setting(app: AppHandle, key: String, value: serde_json::Value) -> Result<(), String> {
+    let write_guard = SETTINGS_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = app.path().app_config_dir().map_err(|e| e.to_string())?.join("settings.json");
     if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
     let mut settings = HashMap::new();
@@ -3008,6 +3011,7 @@ pub fn save_setting(app: AppHandle, key: String, value: serde_json::Value) -> Re
     std::fs::write(path, content).map_err(|e| e.to_string())?;
 
     crate::utils::replace_settings_cache(settings.clone());
+    drop(write_guard);
 
     let _ = app.emit("settings-changed", serde_json::json!({ "key": &key, "value": &settings[&key] }));
 
@@ -3105,6 +3109,7 @@ pub fn load_settings(app: AppHandle) -> Result<HashMap<String, serde_json::Value
 
 #[tauri::command]
 pub fn reset_settings(app: AppHandle) -> Result<(), String> {
+    let _write_guard = SETTINGS_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = app.path().app_config_dir().map_err(|e| e.to_string())?.join("settings.json");
     std::fs::write(&path, "{}").map_err(|e| e.to_string())?;
     crate::utils::replace_settings_cache(HashMap::new());
@@ -3885,6 +3890,7 @@ pub async fn import_settings_dialog(app: AppHandle) -> Result<bool, String> {
 pub fn import_settings(app: AppHandle, settings: String) -> Result<(), String> {
     let imported: HashMap<String, serde_json::Value> =
         serde_json::from_str(&settings).map_err(|e| format!("Invalid JSON: {}", e))?;
+    let write_guard = SETTINGS_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
 
     let path = app.path().app_config_dir().map_err(|e| e.to_string())?.join("settings.json");
     if let Some(parent) = path.parent() {
@@ -3895,6 +3901,7 @@ pub fn import_settings(app: AppHandle, settings: String) -> Result<(), String> {
     std::fs::write(&path, content).map_err(|e| e.to_string())?;
 
     crate::utils::replace_settings_cache(imported.clone());
+    drop(write_guard);
 
     // Broadcast changes for every imported key so all windows re-sync
     for (key, value) in &imported {
@@ -3916,6 +3923,233 @@ pub fn import_settings(app: AppHandle, settings: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Parses a Win32 `FILE_NOTIFY_INFORMATION` linked list from `ReadDirectoryChangesW`
+/// and returns true if any entry refers to `settings.json` (case-insensitive).
+fn notify_buffer_mentions_settings(buffer: &[u8], bytes_returned: usize) -> bool {
+    let limit = bytes_returned.min(buffer.len());
+    let mut offset = 0usize;
+
+    while offset + 12 <= limit {
+        let next_offset = u32::from_le_bytes([
+            buffer[offset],
+            buffer[offset + 1],
+            buffer[offset + 2],
+            buffer[offset + 3],
+        ]) as usize;
+        let name_len = u32::from_le_bytes([
+            buffer[offset + 8],
+            buffer[offset + 9],
+            buffer[offset + 10],
+            buffer[offset + 11],
+        ]) as usize;
+
+        let name_start = offset + 12;
+        let Some(name_end) = name_start.checked_add(name_len) else { break; };
+        if name_end > limit || name_len % 2 != 0 { break; }
+        let u16_units: Vec<u16> = buffer[name_start..name_end]
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        let file_name = String::from_utf16_lossy(&u16_units);
+        let base_name = file_name.rsplit(['\\', '/']).next().unwrap_or(&file_name);
+        if base_name.eq_ignore_ascii_case("settings.json") {
+            return true;
+        }
+
+        if next_offset == 0 {
+            break;
+        }
+        let Some(next) = offset.checked_add(next_offset) else {
+            break;
+        };
+        if next >= limit || next_offset < 12 || next_offset % 4 != 0 {
+            break;
+        }
+        offset = next;
+    }
+
+    false
+}
+
+fn diff_and_update_settings_cache(
+    cache_mutex: &std::sync::Mutex<HashMap<String, serde_json::Value>>,
+    new_settings: HashMap<String, serde_json::Value>,
+) -> (Vec<(String, serde_json::Value)>, Vec<String>) {
+    let mut cache = cache_mutex
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+
+    let mut changed = Vec::new();
+    for (key, value) in &new_settings {
+        if cache.get(key) != Some(value) {
+            changed.push((key.clone(), value.clone()));
+        }
+    }
+
+    let removed: Vec<String> = cache
+        .keys()
+        .filter(|k| !new_settings.contains_key(*k))
+        .cloned()
+        .collect();
+
+    *cache = new_settings;
+    (changed, removed)
+}
+
+fn run_settings_watcher_loop<F>(
+    config_dir: &std::path::Path,
+    shutdown_flag: &std::sync::atomic::AtomicBool,
+    debounce: std::time::Duration,
+    mut ready_tx: Option<std::sync::mpsc::Sender<()>>,
+    mut on_settings_loaded: F,
+) where
+    F: FnMut(HashMap<String, serde_json::Value>),
+{
+    use windows::Win32::Foundation::{
+        CloseHandle, ERROR_IO_PENDING, ERROR_OPERATION_ABORTED, INVALID_HANDLE_VALUE,
+        WAIT_OBJECT_0, WAIT_TIMEOUT,
+    };
+    use windows::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY,
+        FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_SHARE_DELETE,
+        FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, ReadDirectoryChangesW,
+    };
+    use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
+    use windows::Win32::System::Threading::{CreateEventW, ResetEvent, WaitForSingleObject};
+
+    let settings_path = config_dir.join("settings.json");
+
+    unsafe {
+        let dir_path: Vec<u16> = config_dir
+            .to_string_lossy()
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+
+        let dir_handle = match CreateFileW(
+            windows::core::PCWSTR(dir_path.as_ptr()),
+            FILE_LIST_DIRECTORY.0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED,
+            None,
+        ) {
+            Ok(h) if h != INVALID_HANDLE_VALUE => h,
+            _ => return,
+        };
+
+        let h_event = match CreateEventW(None, true, false, None) {
+            Ok(e) => e,
+            Err(_) => {
+                let _ = CloseHandle(dir_handle);
+                return;
+            }
+        };
+
+        let mut notify_buffer = [0u32; 1024];
+
+        'watch: loop {
+            if shutdown_flag.load(Ordering::Relaxed) {
+                break;
+            }
+
+            if ResetEvent(h_event).is_err() {
+                break;
+            }
+
+            let mut bytes_returned = 0u32;
+            let mut overlapped = OVERLAPPED::default();
+            overlapped.hEvent = h_event;
+
+            match ReadDirectoryChangesW(
+                dir_handle,
+                notify_buffer.as_mut_ptr() as *mut _,
+                std::mem::size_of_val(&notify_buffer) as u32,
+                false,
+                FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_FILE_NAME,
+                None,
+                Some(&mut overlapped),
+                None,
+            ) {
+                Ok(()) => {}
+                Err(e) if e.code() == windows::core::HRESULT::from_win32(ERROR_IO_PENDING.0) => {}
+                Err(_) => break,
+            }
+
+            if let Some(tx) = ready_tx.take() {
+                let _ = tx.send(());
+            }
+
+            loop {
+                match WaitForSingleObject(h_event, 250) {
+                    WAIT_OBJECT_0 => break,
+                    WAIT_TIMEOUT => {
+                        if shutdown_flag.load(Ordering::Relaxed) {
+                            let _ = CancelIoEx(dir_handle, Some(&overlapped));
+                            let _ = GetOverlappedResult(
+                                dir_handle,
+                                &overlapped,
+                                &mut bytes_returned,
+                                true,
+                            );
+                            break 'watch;
+                        }
+                    }
+                    _ => {
+                        let _ = CancelIoEx(dir_handle, Some(&overlapped));
+                        let _ = GetOverlappedResult(
+                            dir_handle,
+                            &overlapped,
+                            &mut bytes_returned,
+                            true,
+                        );
+                        break 'watch;
+                    }
+                }
+            }
+
+            match GetOverlappedResult(dir_handle, &overlapped, &mut bytes_returned, false) {
+                Ok(()) => {}
+                Err(e)
+                    if e.code()
+                        == windows::core::HRESULT::from_win32(ERROR_OPERATION_ABORTED.0) =>
+                {
+                    break;
+                }
+                Err(_) => break,
+            }
+
+            if shutdown_flag.load(Ordering::Relaxed) {
+                break;
+            }
+
+            // A zero-byte completion may indicate buffer overflow. Re-read on overflow.
+            let raw = std::slice::from_raw_parts(notify_buffer.as_ptr() as *const u8, std::mem::size_of_val(&notify_buffer));
+            if bytes_returned != 0 && !notify_buffer_mentions_settings(raw, bytes_returned as usize) { continue; }
+            if !debounce.is_zero() {
+                std::thread::sleep(debounce);
+            }
+
+            if shutdown_flag.load(Ordering::Relaxed) {
+                break;
+            }
+
+            let _write_guard = SETTINGS_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            if let Ok(new_content) = std::fs::read_to_string(&settings_path) {
+                if let Ok(new_settings) =
+                    serde_json::from_str::<HashMap<String, serde_json::Value>>(&new_content)
+                {
+                    on_settings_loaded(new_settings);
+                }
+            }
+        }
+
+        let _ = CloseHandle(h_event);
+        let _ = CloseHandle(dir_handle);
+    }
+}
+
 pub fn setup_settings_watcher(app: AppHandle) {
     use tauri::Manager;
 
@@ -3923,118 +4157,214 @@ pub fn setup_settings_watcher(app: AppHandle) {
         Ok(p) => p,
         Err(_) => return,
     };
-    let settings_path = config_dir.join("settings.json");
 
     std::thread::spawn(move || {
-        use windows::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
-        use windows::Win32::Storage::FileSystem::{
-            CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_LIST_DIRECTORY,
-            FILE_NOTIFY_CHANGE_LAST_WRITE,
-            OPEN_EXISTING, ReadDirectoryChangesW,
-        };
-        use windows::Win32::System::IO::OVERLAPPED;
-        use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject, INFINITE};
-
-        unsafe {
-            let dir_path: Vec<u16> = config_dir.to_string_lossy()
-                .encode_utf16()
-                .chain(std::iter::once(0))
-                .collect();
-
-            let dir_handle = match CreateFileW(
-                windows::core::PCWSTR(dir_path.as_ptr()),
-                FILE_LIST_DIRECTORY.0,
-                windows::Win32::Storage::FileSystem::FILE_SHARE_READ
-                    | windows::Win32::Storage::FileSystem::FILE_SHARE_WRITE
-                    | windows::Win32::Storage::FileSystem::FILE_SHARE_DELETE,
-                None,
-                OPEN_EXISTING,
-                FILE_FLAG_BACKUP_SEMANTICS,
-                None,
-            ) {
-                Ok(h) if h != INVALID_HANDLE_VALUE => h,
-                _ => return,
-            };
-
-            let h_event = match CreateEventW(None, false, false, None) {
-                Ok(e) => e,
-                Err(_) => {
-                    let _ = CloseHandle(dir_handle);
+        run_settings_watcher_loop(
+            &config_dir,
+            &crate::state::SHUTTING_DOWN,
+            std::time::Duration::from_millis(200),
+            None,
+            move |new_settings| {
+                if crate::state::SHUTTING_DOWN.load(Ordering::Relaxed) {
                     return;
                 }
-            };
 
-            let mut notify_buffer = [0u8; 4096];
-            let mut bytes_returned = 0u32;
-            let mut overlapped = OVERLAPPED::default();
-            overlapped.hEvent = h_event;
+                // Collect diffs while holding the lock, then drop before emitting
+                let cache_mutex = crate::state::SETTINGS_CACHE
+                    .get_or_init(|| std::sync::Mutex::new(HashMap::new()));
+                let (changed, removed) = diff_and_update_settings_cache(cache_mutex, new_settings);
+                if !changed.is_empty() || !removed.is_empty() { crate::services::notify_audio_visualizer(); }
 
-            loop {
-                let success = ReadDirectoryChangesW(
-                    dir_handle,
-                    notify_buffer.as_mut_ptr() as *mut _,
-                    notify_buffer.len() as u32,
-                    false,
-                    FILE_NOTIFY_CHANGE_LAST_WRITE,
-                    Some(&mut bytes_returned),
-                    Some(&mut overlapped),
-                    None,
-                );
-
-                if success.is_err() {
-                    break;
+                if crate::state::SHUTTING_DOWN.load(Ordering::Relaxed) {
+                    return;
                 }
 
-                WaitForSingleObject(h_event, INFINITE);
-
-                std::thread::sleep(std::time::Duration::from_millis(200));
-
-                if let Ok(new_content) = std::fs::read_to_string(&settings_path) {
-                    if let Ok(new_settings) = serde_json::from_str::<HashMap<String, serde_json::Value>>(&new_content) {
-                        // Collect diffs while holding the lock, then drop before emitting
-                        let (changed, removed) = {
-                            let mut cache = crate::state::SETTINGS_CACHE
-                                .get_or_init(|| std::sync::Mutex::new(HashMap::new()))
-                                .lock()
-                                .unwrap();
-
-                            let mut changed = Vec::new();
-                            for (key, value) in &new_settings {
-                                if cache.get(key) != Some(value) {
-                                    changed.push((key.clone(), value.clone()));
-                                }
-                            }
-
-                            let removed: Vec<String> = cache.keys()
-                                .filter(|k| !new_settings.contains_key(*k))
-                                .cloned()
-                                .collect();
-
-                            *cache = new_settings.clone();
-                            (changed, removed)
-                        };
-                        // Lock dropped — safe to emit without blocking save_setting
-                        for (key, value) in &changed {
-                            let _ = app.emit(
-                                "settings-external-changed",
-                                serde_json::json!({ "key": key, "value": value }),
-                            );
-                        }
-                        for key in removed {
-                            let _ = app.emit(
-                                "settings-external-changed",
-                                serde_json::json!({ "key": key, "value": null }),
-                            );
-                        }
-                    }
+                // Lock dropped — safe to emit without blocking save_setting
+                for (key, value) in &changed {
+                    let _ = app.emit(
+                        "settings-external-changed",
+                        serde_json::json!({ "key": key, "value": value }),
+                    );
                 }
-            }
-
-            let _ = CloseHandle(h_event);
-            let _ = CloseHandle(dir_handle);
-        }
+                for key in removed {
+                    let _ = app.emit(
+                        "settings-external-changed",
+                        serde_json::json!({ "key": key, "value": null }),
+                    );
+                }
+            },
+        );
     });
 }
+
+#[cfg(test)]
+mod settings_watcher_tests {
+    use super::*;
+
+    #[test]
+    fn diff_and_update_detects_changed_and_removed_keys() {
+        let mut initial = HashMap::new();
+        initial.insert("theme".to_string(), serde_json::json!("dark"));
+        initial.insert("unchanged".to_string(), serde_json::json!(42));
+        initial.insert("obsolete".to_string(), serde_json::json!(true));
+        let cache = std::sync::Mutex::new(initial);
+
+        let mut updated = HashMap::new();
+        updated.insert("theme".to_string(), serde_json::json!("light"));
+        updated.insert("unchanged".to_string(), serde_json::json!(42));
+        updated.insert("accent".to_string(), serde_json::json!("blue"));
+
+        let (changed, removed) = diff_and_update_settings_cache(&cache, updated.clone());
+
+        let changed_map: HashMap<String, serde_json::Value> = changed.into_iter().collect();
+        assert_eq!(changed_map.len(), 2);
+        assert_eq!(changed_map.get("theme"), Some(&serde_json::json!("light")));
+        assert_eq!(changed_map.get("accent"), Some(&serde_json::json!("blue")));
+        assert_eq!(removed, vec!["obsolete".to_string()]);
+
+        let guard = cache.lock().unwrap();
+        assert_eq!(*guard, updated);
+    }
+
+    #[test]
+    fn diff_and_update_recovers_from_poisoned_mutex() {
+        let cache = std::sync::Arc::new(std::sync::Mutex::new(HashMap::from([(
+            "theme".to_string(),
+            serde_json::json!("dark"),
+        )])));
+        let poisoned_ref = cache.clone();
+        let _ = std::thread::spawn(move || {
+            let _guard = poisoned_ref.lock().unwrap();
+            panic!("intentional poison");
+        })
+        .join();
+        assert!(cache.is_poisoned());
+
+        let updated = HashMap::from([("theme".to_string(), serde_json::json!("light"))]);
+        let (changed, removed) = diff_and_update_settings_cache(&cache, updated.clone());
+
+        assert_eq!(
+            changed,
+            vec![("theme".to_string(), serde_json::json!("light"))]
+        );
+        assert!(removed.is_empty());
+        assert_eq!(*cache.lock().unwrap_or_else(|e| e.into_inner()), updated);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn settings_watcher_handles_unrelated_write_consecutive_edits_and_shutdown() {
+        use std::sync::atomic::AtomicBool;
+        use std::sync::{Arc, Mutex};
+        use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let temp_dir = std::env::temp_dir().join(format!(
+            "nectar-settings-watcher-test-{}-{}",
+            std::process::id(),
+            unique
+        ));
+        std::fs::create_dir_all(&temp_dir).expect("create temp dir");
+
+        struct Cleanup {
+            dir: std::path::PathBuf,
+            shutdown: Arc<AtomicBool>,
+            handle: Option<std::thread::JoinHandle<()>>,
+        }
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                self.shutdown.store(true, Ordering::Relaxed);
+                if let Some(h) = self.handle.take() {
+                    let _ = h.join();
+                }
+                let _ = std::fs::remove_dir_all(&self.dir);
+            }
+        }
+
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let cache = Arc::new(Mutex::new(HashMap::new()));
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        let (diff_tx, diff_rx) = std::sync::mpsc::channel();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+
+        let dir_for_thread = temp_dir.clone();
+        let shutdown_for_thread = shutdown.clone();
+        let cache_for_thread = cache.clone();
+        let handle = std::thread::spawn(move || {
+            run_settings_watcher_loop(
+                &dir_for_thread,
+                &shutdown_for_thread,
+                Duration::from_millis(50),
+                Some(ready_tx),
+                move |new_settings| {
+                    let diff = diff_and_update_settings_cache(&cache_for_thread, new_settings);
+                    if !diff.0.is_empty() || !diff.1.is_empty() { let _ = diff_tx.send(diff); }
+                },
+            );
+            let _ = done_tx.send(());
+        });
+
+        let mut cleanup = Cleanup {
+            dir: temp_dir.clone(),
+            shutdown: shutdown.clone(),
+            handle: Some(handle),
+        };
+
+        ready_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("watcher should arm ReadDirectoryChangesW");
+
+        // Trigger a non-settings write first; synchronous I/O previously deadlocked here.
+        std::fs::write(temp_dir.join("icons_cache.json"), "{}").expect("write unrelated file");
+        std::thread::sleep(Duration::from_millis(150));
+
+        // First external settings.json edit.
+        std::fs::write(temp_dir.join("settings.json"), r#"{"theme":"dark"}"#)
+            .expect("write first settings.json");
+        let (changed_1, removed_1) = diff_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("first settings edit should be observed");
+        assert_eq!(
+            changed_1,
+            vec![("theme".to_string(), serde_json::json!("dark"))]
+        );
+        assert!(removed_1.is_empty());
+
+        // Second consecutive external settings.json edit.
+        std::fs::write(
+            temp_dir.join("settings.json"),
+            r#"{"theme":"light","accent":"blue"}"#,
+        )
+        .expect("write second settings.json");
+        let (changed_2, removed_2) = diff_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("second settings edit should be observed");
+        let changed_2_map: HashMap<String, serde_json::Value> = changed_2.into_iter().collect();
+        assert_eq!(changed_2_map.len(), 2);
+        assert_eq!(
+            changed_2_map.get("theme"),
+            Some(&serde_json::json!("light"))
+        );
+        assert_eq!(
+            changed_2_map.get("accent"),
+            Some(&serde_json::json!("blue"))
+        );
+        assert!(removed_2.is_empty());
+
+        // Signal shutdown and confirm the watcher cancels pending I/O and exits promptly.
+        shutdown.store(true, Ordering::Relaxed);
+        done_rx
+            .recv_timeout(Duration::from_secs(3))
+            .expect("watcher should exit promptly on shutdown");
+        if let Some(h) = cleanup.handle.take() {
+            h.join().expect("watcher thread should join cleanly");
+        }
+    }
+}
+
 
 #[cfg(test)]
 mod pwa_icon_tests {
