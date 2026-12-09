@@ -16,19 +16,19 @@
 use crate::nectar_drop::client::{post_json_no_redirect, send_files_to_peer};
 use crate::nectar_drop::discovery::{DiscoveryWorker, PeerRegistry};
 use crate::nectar_drop::protocol::{
-    DeviceType, DiscoveredPeer, DropProviderKind, ShareProtocol, FileMetadata, IncomingTransferPrompt, PrepareUploadRequest,
-    RegisterRequest, TransferSnapshot, TransferStatus, TransportProtocol, DEFAULT_MULTICAST_ADDR,
-    PROTOCOL_VERSION,
+    DeviceType, DiscoveredPeer, DropProviderKind, FileMetadata, IncomingTransferPrompt,
+    PrepareUploadRequest, RegisterRequest, ShareProtocol, TransferSnapshot, TransferStatus,
+    TransportProtocol, DEFAULT_MULTICAST_ADDR, PROTOCOL_VERSION,
 };
 use crate::nectar_drop::security::{
     atomic_finalize_without_overwrite, generate_random_hex, validate_peer_destination,
     PartFileGuard, TransferLimits, TrustedDevice, TrustedDeviceStore,
 };
-use crate::nectar_drop::server::{DropHttpServer, IncomingDecision, ServerEventSink, ServerSharedState};
-use crate::nectar_drop::tls::TlsIdentity;
-use crate::nectar_drop::{
-    record_retained_transfer, OutgoingJobGuard, OutgoingJobRegistry,
+use crate::nectar_drop::server::{
+    DropHttpServer, IncomingDecision, ServerEventSink, ServerSharedState,
 };
+use crate::nectar_drop::tls::TlsIdentity;
+use crate::nectar_drop::{record_retained_transfer, OutgoingJobGuard, OutgoingJobRegistry};
 use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::io::{Read, Write};
@@ -96,7 +96,12 @@ fn start_https_test_server(
     download_dir: PathBuf,
     pin: Option<String>,
     decision: Option<IncomingDecision>,
-) -> (DropHttpServer, Arc<ServerSharedState>, Arc<TestSink>, String) {
+) -> (
+    DropHttpServer,
+    Arc<ServerSharedState>,
+    Arc<TestSink>,
+    String,
+) {
     let tls_id = TlsIdentity::generate("Receiver PC").expect("generate tls");
     let fp = tls_id.fingerprint.clone();
     let self_info = RegisterRequest {
@@ -204,7 +209,11 @@ fn https_end_to_end_transfer_with_fingerprint_pinning() {
     assert_eq!(snap.session_id, canonical_id);
     assert!(snap.remote_session_id.is_some());
     assert!(
-        emitted_ids.lock().unwrap().iter().all(|id| id == canonical_id),
+        emitted_ids
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|id| id == canonical_id),
         "Every emitted snapshot must retain the canonical transfer_id"
     );
     assert_eq!(sink.prompt_count.load(Ordering::SeqCst), 1);
@@ -262,7 +271,10 @@ fn https_rejects_mismatched_certificate_fingerprint() {
         Arc::new(AtomicBool::new(false)),
         |_| {},
     );
-    assert!(res.is_err(), "Mismatched TLS fingerprint must fail handshake");
+    assert!(
+        res.is_err(),
+        "Mismatched TLS fingerprint must fail handshake"
+    );
     assert!(!recv_dir.join("secret.txt").exists());
 
     server.stop();
@@ -331,7 +343,10 @@ fn never_auto_accepts_unauthenticated_trusted_fingerprint() {
         |_| {},
     );
 
-    assert!(res.is_err(), "Declined unauthenticated transfer must be rejected");
+    assert!(
+        res.is_err(),
+        "Declined unauthenticated transfer must be rejected"
+    );
     assert_eq!(
         sink.prompt_count.load(Ordering::SeqCst),
         1,
@@ -417,7 +432,10 @@ fn cancellation_cleans_up_part_files_and_outgoing_registry() {
         .flatten()
         .filter(|e| e.file_name().to_string_lossy().ends_with(".part"))
         .collect();
-    assert!(leftover_parts.is_empty(), "No .part files may remain after cancel");
+    assert!(
+        leftover_parts.is_empty(),
+        "No .part files may remain after cancel"
+    );
 
     let _ = fs::remove_dir_all(&recv_dir);
     let _ = fs::remove_dir_all(&send_dir);
@@ -511,7 +529,11 @@ fn deterministic_shutdown_releases_port_and_joins_workers() {
 
     // Port must be immediately re-bindable after deterministic shutdown
     let rebind = TcpListener::bind(("127.0.0.1", port));
-    assert!(rebind.is_ok(), "Port {} should be released after server.stop()", port);
+    assert!(
+        rebind.is_ok(),
+        "Port {} should be released after server.stop()",
+        port
+    );
     drop(rebind);
     let _ = fs::remove_dir_all(&recv_dir);
 }
@@ -663,7 +685,11 @@ fn concurrent_filename_collisions_never_overwrite() {
     let mut seen_paths = std::collections::HashSet::new();
     for h in handles {
         let (path, expected) = h.join().unwrap();
-        assert!(seen_paths.insert(path.clone()), "Duplicate path allocated: {:?}", path);
+        assert!(
+            seen_paths.insert(path.clone()),
+            "Duplicate path allocated: {:?}",
+            path
+        );
         assert_eq!(fs::read_to_string(&path).unwrap(), expected);
     }
     assert_eq!(seen_paths.len(), 8);
@@ -694,7 +720,10 @@ fn discovery_restarts_cleanly_after_idle_timeout() {
 
     // Wait for idle timeout to naturally finish worker 1
     thread::sleep(Duration::from_millis(450));
-    assert!(!w1.is_running(), "Worker 1 must report not running after idle timeout");
+    assert!(
+        !w1.is_running(),
+        "Worker 1 must report not running after idle timeout"
+    );
     assert_eq!(stopped_hits.load(Ordering::SeqCst), 1);
     w1.stop();
 

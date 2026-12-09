@@ -1,11 +1,11 @@
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
-use serde::{Deserialize, Serialize};
 use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Dwm::{
-    DwmIsCompositionEnabled, DwmRegisterThumbnail,
-    DwmUnregisterThumbnail, DwmQueryThumbnailSourceSize, DwmUpdateThumbnailProperties, DWM_THUMBNAIL_PROPERTIES,
+    DwmIsCompositionEnabled, DwmQueryThumbnailSourceSize, DwmRegisterThumbnail,
+    DwmUnregisterThumbnail, DwmUpdateThumbnailProperties, DWM_THUMBNAIL_PROPERTIES,
     DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION, DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, IsIconic, IsWindow, GA_ROOT};
@@ -34,7 +34,9 @@ fn get_map() -> &'static Mutex<HashMap<isize, ThumbnailRecord>> {
 
 pub fn is_composition_enabled() -> bool {
     unsafe {
-        DwmIsCompositionEnabled().map(|b| b.as_bool()).unwrap_or(false)
+        DwmIsCompositionEnabled()
+            .map(|b| b.as_bool())
+            .unwrap_or(false)
     }
 }
 
@@ -49,7 +51,12 @@ fn fit_rect(handle: isize, dest: RECT) -> RECT {
     let h = ((size.cy as f64 * scale).round() as i32).clamp(1, dh);
     let left = dest.left + (dw - w) / 2;
     let top = dest.top + (dh - h) / 2;
-    RECT { left, top, right: left + w, bottom: top + h }
+    RECT {
+        left,
+        top,
+        right: left + w,
+        bottom: top + h,
+    }
 }
 
 pub fn set_live_thumbnails(
@@ -94,7 +101,7 @@ pub fn set_live_thumbnails(
                 continue;
             }
             let root = GetAncestor(raw_hwnd, GA_ROOT);
-            if root.0 != std::ptr::null_mut() && IsWindow(Some(root)).as_bool() {
+            if !root.0.is_null() && IsWindow(Some(root)).as_bool() {
                 root
             } else {
                 raw_hwnd
@@ -114,7 +121,10 @@ pub fn set_live_thumbnails(
                 existing.dest_hwnd = dest_hwnd_val;
                 existing.rect = fitted;
                 let props = DWM_THUMBNAIL_PROPERTIES {
-                    dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY,
+                    dwFlags: DWM_TNP_RECTDESTINATION
+                        | DWM_TNP_VISIBLE
+                        | DWM_TNP_OPACITY
+                        | DWM_TNP_SOURCECLIENTAREAONLY,
                     rcDestination: fitted,
                     rcSource: RECT::default(),
                     opacity: OPACITY.load(std::sync::atomic::Ordering::Relaxed),
@@ -128,36 +138,36 @@ pub fn set_live_thumbnails(
             successfully_active.push(target.hwnd);
         } else {
             unsafe {
-                match DwmRegisterThumbnail(dest_hwnd, src_hwnd) {
-                    Ok(handle) => {
-                        if IsIconic(raw_hwnd).as_bool() {
-                            let size = DwmQueryThumbnailSourceSize(handle).unwrap_or_default();
-                            if size.cx < 64 || size.cy < 64 {
-                                let _ = DwmUnregisterThumbnail(handle);
-                                continue;
-                            }
+                if let Ok(handle) = DwmRegisterThumbnail(dest_hwnd, src_hwnd) {
+                    if IsIconic(raw_hwnd).as_bool() {
+                        let size = DwmQueryThumbnailSourceSize(handle).unwrap_or_default();
+                        if size.cx < 64 || size.cy < 64 {
+                            let _ = DwmUnregisterThumbnail(handle);
+                            continue;
                         }
-                        let fitted = fit_rect(handle, rc_dest);
-                        let props = DWM_THUMBNAIL_PROPERTIES {
-                            dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY,
-                            rcDestination: fitted,
-                            rcSource: RECT::default(),
-                            opacity: OPACITY.load(std::sync::atomic::Ordering::Relaxed),
-                            fVisible: BOOL(1),
-                            fSourceClientAreaOnly: if client_area_only { BOOL(1) } else { BOOL(0) },
-                        };
-                        let _ = DwmUpdateThumbnailProperties(handle, &props);
-                        map.insert(
-                            target.hwnd,
-                            ThumbnailRecord {
-                                handle,
-                                dest_hwnd: dest_hwnd_val,
-                                rect: fitted,
-                            },
-                        );
-                        successfully_active.push(target.hwnd);
                     }
-                    Err(_) => {}
+                    let fitted = fit_rect(handle, rc_dest);
+                    let props = DWM_THUMBNAIL_PROPERTIES {
+                        dwFlags: DWM_TNP_RECTDESTINATION
+                            | DWM_TNP_VISIBLE
+                            | DWM_TNP_OPACITY
+                            | DWM_TNP_SOURCECLIENTAREAONLY,
+                        rcDestination: fitted,
+                        rcSource: RECT::default(),
+                        opacity: OPACITY.load(std::sync::atomic::Ordering::Relaxed),
+                        fVisible: BOOL(1),
+                        fSourceClientAreaOnly: if client_area_only { BOOL(1) } else { BOOL(0) },
+                    };
+                    let _ = DwmUpdateThumbnailProperties(handle, &props);
+                    map.insert(
+                        target.hwnd,
+                        ThumbnailRecord {
+                            handle,
+                            dest_hwnd: dest_hwnd_val,
+                            rect: fitted,
+                        },
+                    );
+                    successfully_active.push(target.hwnd);
                 }
             }
         }

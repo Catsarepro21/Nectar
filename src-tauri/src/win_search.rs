@@ -120,13 +120,13 @@ mod imp {
     use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
-        KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT,
+        GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
+        VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, GetMessageW, PeekMessageW, PostThreadMessageW, SetWindowsHookExW,
-        UnhookWindowsHookEx, HHOOK, KBDLLHOOKSTRUCT, MSG, PM_NOREMOVE, WH_KEYBOARD_LL,
-        WM_KEYDOWN, WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_USER,
+        UnhookWindowsHookEx, HHOOK, KBDLLHOOKSTRUCT, MSG, PM_NOREMOVE, WH_KEYBOARD_LL, WM_KEYDOWN,
+        WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_USER,
     };
 
     const LLKHF_INJECTED: u32 = 0x0000_0010;
@@ -268,7 +268,9 @@ mod imp {
         if ready_rx.recv() != Ok(true) {
             let _ = handle.join();
             ENABLED.store(false, Ordering::SeqCst);
-            if let Ok(mut slot) = app_slot().lock() { *slot = None; }
+            if let Ok(mut slot) = app_slot().lock() {
+                *slot = None;
+            }
             return Err("Windows-key search hook could not start".into());
         }
         rt.thread = Some(handle);
@@ -276,7 +278,9 @@ mod imp {
     }
 
     pub fn stop_hook() {
-        let Ok(mut rt) = runtime().lock() else { return; };
+        let Ok(mut rt) = runtime().lock() else {
+            return;
+        };
         ENABLED.store(false, Ordering::SeqCst);
         let thread = rt.thread.take();
         let tid = HOOK_THREAD_ID.load(Ordering::SeqCst);
@@ -292,7 +296,9 @@ mod imp {
             det.reset();
         }
         HOOK_ACTIVE.store(false, Ordering::SeqCst);
-        if let Ok(mut slot) = app_slot().lock() { *slot = None; }
+        if let Ok(mut slot) = app_slot().lock() {
+            *slot = None;
+        }
     }
 
     pub fn open_settings_uri(uri: &str) -> Result<(), String> {
@@ -340,7 +346,10 @@ pub fn stop() {
 }
 
 #[tauri::command]
-pub fn set_win_key_search_enabled(app: AppHandle, enabled: bool) -> Result<WinKeySearchStatus, String> {
+pub fn set_win_key_search_enabled(
+    app: AppHandle,
+    enabled: bool,
+) -> Result<WinKeySearchStatus, String> {
     if enabled {
         imp::start_hook(app)?;
     } else {
@@ -422,35 +431,40 @@ fn is_skipped_dir(name: &str) -> bool {
         )
 }
 
-fn walk_bounded(
-    dir: &Path,
-    folder_label: &str,
-    needle: &str,
-    depth: usize,
+struct FileSearchState<'a> {
+    needle: &'a str,
     deadline: Instant,
-    visited: &mut usize,
-    out: &mut Vec<LocalFileResult>,
+    visited: usize,
+    out: Vec<LocalFileResult>,
     limit: usize,
-) {
-    if out.len() >= limit || *visited >= FILE_SEARCH_MAX_VISITED || Instant::now() >= deadline {
+}
+
+fn walk_bounded(dir: &Path, folder_label: &str, depth: usize, state: &mut FileSearchState<'_>) {
+    if state.out.len() >= state.limit
+        || state.visited >= FILE_SEARCH_MAX_VISITED
+        || Instant::now() >= state.deadline
+    {
         return;
     }
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
-        if out.len() >= limit || *visited >= FILE_SEARCH_MAX_VISITED || Instant::now() >= deadline {
+        if state.out.len() >= state.limit
+            || state.visited >= FILE_SEARCH_MAX_VISITED
+            || Instant::now() >= state.deadline
+        {
             return;
         }
-        *visited += 1;
+        state.visited += 1;
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().to_string();
         if name.starts_with('.') || name.eq_ignore_ascii_case("desktop.ini") {
             continue;
         }
         let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
-        if name.to_ascii_lowercase().contains(needle) {
-            out.push(LocalFileResult {
+        if name.to_ascii_lowercase().contains(state.needle) {
+            state.out.push(LocalFileResult {
                 name: name.clone(),
                 path: path.to_string_lossy().to_string(),
                 folder: folder_label.to_string(),
@@ -458,16 +472,7 @@ fn walk_bounded(
             });
         }
         if is_dir && depth < FILE_SEARCH_MAX_DEPTH && !is_skipped_dir(&name) {
-            walk_bounded(
-                &path,
-                folder_label,
-                needle,
-                depth + 1,
-                deadline,
-                visited,
-                out,
-                limit,
-            );
+            walk_bounded(&path, folder_label, depth + 1, state);
         }
     }
 }
@@ -483,16 +488,20 @@ pub async fn search_local_files(
     }
     let cap = limit.unwrap_or(10).clamp(1, FILE_SEARCH_MAX_RESULTS);
     tauri::async_runtime::spawn_blocking(move || {
-        let deadline = Instant::now() + Duration::from_millis(FILE_SEARCH_BUDGET_MS);
-        let mut visited = 0usize;
-        let mut results = Vec::new();
+        let mut state = FileSearchState {
+            needle: &needle,
+            deadline: Instant::now() + Duration::from_millis(FILE_SEARCH_BUDGET_MS),
+            visited: 0,
+            out: Vec::new(),
+            limit: cap,
+        };
         for (label, root) in user_search_roots() {
-            walk_bounded(&root, label, &needle, 0, deadline, &mut visited, &mut results, cap);
-            if results.len() >= cap || Instant::now() >= deadline {
+            walk_bounded(&root, label, 0, &mut state);
+            if state.out.len() >= state.limit || Instant::now() >= state.deadline {
                 break;
             }
         }
-        results
+        state.out
     })
     .await
     .map_err(|e| e.to_string())

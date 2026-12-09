@@ -1,7 +1,10 @@
-use std::sync::{atomic::{AtomicBool, AtomicU32, AtomicI64}, Mutex, OnceLock};
-use std::sync::mpsc::Sender;
+use crate::types::{AppInfo, IntRect, SystemCommand};
 use std::collections::HashMap;
-use crate::types::{SystemCommand, IntRect, AppInfo};
+use std::sync::mpsc::Sender;
+use std::sync::{
+    atomic::{AtomicBool, AtomicI64, AtomicU32},
+    Mutex, OnceLock,
+};
 use tauri::{AppHandle, PhysicalPosition, PhysicalSize};
 
 pub static COMMAND_SENDER: OnceLock<Sender<SystemCommand>> = OnceLock::new();
@@ -37,8 +40,14 @@ label_map!(notch_edge_enter_ms, i64);
 label_map!(notch_edge_armed, bool);
 label_map!(dock_overlap, i32);
 label_map!(notch_overlap, i32);
-label_map!(dock_window_rects, (PhysicalPosition<i32>, PhysicalSize<u32>));
-label_map!(main_window_rects, (PhysicalPosition<i32>, PhysicalSize<u32>));
+label_map!(
+    dock_window_rects,
+    (PhysicalPosition<i32>, PhysicalSize<u32>)
+);
+label_map!(
+    main_window_rects,
+    (PhysicalPosition<i32>, PhysicalSize<u32>)
+);
 label_map!(dock_appbar_registered, bool);
 label_map!(main_appbar_registered, bool);
 
@@ -50,7 +59,10 @@ label_map!(dock_extra_expiry_ms, i64);
 label_map!(notch_extra_expiry_ms, i64);
 
 pub fn get_flag(map: &'static Mutex<HashMap<String, bool>>, label: &str) -> bool {
-    map.lock().ok().and_then(|m| m.get(label).copied()).unwrap_or(false)
+    map.lock()
+        .ok()
+        .and_then(|m| m.get(label).copied())
+        .unwrap_or(false)
 }
 
 pub fn set_flag(map: &'static Mutex<HashMap<String, bool>>, label: &str, value: bool) {
@@ -60,7 +72,10 @@ pub fn set_flag(map: &'static Mutex<HashMap<String, bool>>, label: &str, value: 
 }
 
 pub fn get_overlap(map: &'static Mutex<HashMap<String, i32>>, label: &str) -> i32 {
-    map.lock().ok().and_then(|m| m.get(label).copied()).unwrap_or(-1)
+    map.lock()
+        .ok()
+        .and_then(|m| m.get(label).copied())
+        .unwrap_or(-1)
 }
 
 pub fn set_overlap(map: &'static Mutex<HashMap<String, i32>>, label: &str, value: i32) {
@@ -70,7 +85,10 @@ pub fn set_overlap(map: &'static Mutex<HashMap<String, i32>>, label: &str, value
 }
 
 pub fn get_i32(map: &'static Mutex<HashMap<String, i32>>, label: &str, default: i32) -> i32 {
-    map.lock().ok().and_then(|m| m.get(label).copied()).unwrap_or(default)
+    map.lock()
+        .ok()
+        .and_then(|m| m.get(label).copied())
+        .unwrap_or(default)
 }
 
 pub fn set_i32(map: &'static Mutex<HashMap<String, i32>>, label: &str, value: i32) {
@@ -80,7 +98,10 @@ pub fn set_i32(map: &'static Mutex<HashMap<String, i32>>, label: &str, value: i3
 }
 
 pub fn get_i64(map: &'static Mutex<HashMap<String, i64>>, label: &str, default: i64) -> i64 {
-    map.lock().ok().and_then(|m| m.get(label).copied()).unwrap_or(default)
+    map.lock()
+        .ok()
+        .and_then(|m| m.get(label).copied())
+        .unwrap_or(default)
 }
 
 pub fn set_i64(map: &'static Mutex<HashMap<String, i64>>, label: &str, value: i64) {
@@ -90,27 +111,69 @@ pub fn set_i64(map: &'static Mutex<HashMap<String, i64>>, label: &str, value: i6
 }
 
 pub fn clear_window_state(label: &str) {
-    if let Ok(mut m) = dock_rects().lock() { m.remove(label); }
-    if let Ok(mut m) = dock_overlap_rects().lock() { m.remove(label); }
-    if let Ok(mut m) = notch_rects().lock() { m.remove(label); }
-    if let Ok(mut m) = dock_hovered().lock() { m.remove(label); }
-    if let Ok(mut m) = notch_hovered().lock() { m.remove(label); }
-    if let Ok(mut m) = notch_hidden().lock() { m.remove(label); }
-    if let Ok(mut m) = notch_fullscreen().lock() { m.remove(label); }
-    if let Ok(mut m) = notch_edge_enter_ms().lock() { m.remove(label); }
-    if let Ok(mut m) = notch_edge_armed().lock() { m.remove(label); }
-    if let Ok(mut m) = dock_overlap().lock() { m.remove(label); }
-    if let Ok(mut m) = notch_overlap().lock() { m.remove(label); }
-    if let Ok(mut m) = dock_window_rects().lock() { m.remove(label); }
-    if let Ok(mut m) = main_window_rects().lock() { m.remove(label); }
-    if let Ok(mut m) = dock_appbar_registered().lock() { m.remove(label); }
-    if let Ok(mut m) = main_appbar_registered().lock() { m.remove(label); }
-    if let Ok(mut m) = dock_extra_last_ignore().lock() { m.remove(label); }
-    if let Ok(mut m) = notch_extra_last_ignore().lock() { m.remove(label); }
-    if let Ok(mut m) = dock_extra_last_edge_hover().lock() { m.remove(label); }
-    if let Ok(mut m) = notch_extra_last_edge_hover().lock() { m.remove(label); }
-    if let Ok(mut m) = dock_extra_expiry_ms().lock() { m.remove(label); }
-    if let Ok(mut m) = notch_extra_expiry_ms().lock() { m.remove(label); }
+    if let Ok(mut m) = dock_rects().lock() {
+        m.remove(label);
+    }
+    if let Ok(mut m) = dock_overlap_rects().lock() {
+        m.remove(label);
+    }
+    if let Ok(mut m) = notch_rects().lock() {
+        m.remove(label);
+    }
+    if let Ok(mut m) = dock_hovered().lock() {
+        m.remove(label);
+    }
+    if let Ok(mut m) = notch_hovered().lock() {
+        m.remove(label);
+    }
+    if let Ok(mut m) = notch_hidden().lock() {
+        m.remove(label);
+    }
+    if let Ok(mut m) = notch_fullscreen().lock() {
+        m.remove(label);
+    }
+    if let Ok(mut m) = notch_edge_enter_ms().lock() {
+        m.remove(label);
+    }
+    if let Ok(mut m) = notch_edge_armed().lock() {
+        m.remove(label);
+    }
+    if let Ok(mut m) = dock_overlap().lock() {
+        m.remove(label);
+    }
+    if let Ok(mut m) = notch_overlap().lock() {
+        m.remove(label);
+    }
+    if let Ok(mut m) = dock_window_rects().lock() {
+        m.remove(label);
+    }
+    if let Ok(mut m) = main_window_rects().lock() {
+        m.remove(label);
+    }
+    if let Ok(mut m) = dock_appbar_registered().lock() {
+        m.remove(label);
+    }
+    if let Ok(mut m) = main_appbar_registered().lock() {
+        m.remove(label);
+    }
+    if let Ok(mut m) = dock_extra_last_ignore().lock() {
+        m.remove(label);
+    }
+    if let Ok(mut m) = notch_extra_last_ignore().lock() {
+        m.remove(label);
+    }
+    if let Ok(mut m) = dock_extra_last_edge_hover().lock() {
+        m.remove(label);
+    }
+    if let Ok(mut m) = notch_extra_last_edge_hover().lock() {
+        m.remove(label);
+    }
+    if let Ok(mut m) = dock_extra_expiry_ms().lock() {
+        m.remove(label);
+    }
+    if let Ok(mut m) = notch_extra_expiry_ms().lock() {
+        m.remove(label);
+    }
 }
 
 pub fn dock_label_for_monitor(monitor_id: &str) -> String {
@@ -164,12 +227,16 @@ pub fn close_single_instance_handles() {
     use windows::Win32::Foundation::HANDLE;
     if let Some(&h) = SINGLE_INSTANCE_MUTEX_HANDLE.get() {
         if h != 0 {
-            unsafe { let _ = CloseHandle(HANDLE(h as *mut _)); }
+            unsafe {
+                let _ = CloseHandle(HANDLE(h as *mut _));
+            }
         }
     }
     if let Some(&h) = SINGLE_INSTANCE_EVENT_HANDLE.get() {
         if h != 0 {
-            unsafe { let _ = CloseHandle(HANDLE(h as *mut _)); }
+            unsafe {
+                let _ = CloseHandle(HANDLE(h as *mut _));
+            }
         }
     }
 }
@@ -189,14 +256,25 @@ pub static THUMBNAIL_CACHE: OnceLock<Mutex<HashMap<isize, (String, i64)>>> = Onc
 pub fn cache_thumbnail(hwnd: isize, image: String, timestamp: i64) {
     const MAX_ENTRIES: usize = 32;
     const MAX_BYTES: usize = 16 * 1024 * 1024;
-    if image.len() > MAX_BYTES { return; }
-    let Some(cache) = THUMBNAIL_CACHE.get() else { return; };
-    let Ok(mut guard) = cache.lock() else { return; };
+    if image.len() > MAX_BYTES {
+        return;
+    }
+    let Some(cache) = THUMBNAIL_CACHE.get() else {
+        return;
+    };
+    let Ok(mut guard) = cache.lock() else {
+        return;
+    };
     guard.insert(hwnd, (image, timestamp));
     let mut bytes: usize = guard.values().map(|(image, _)| image.len()).sum();
     while guard.len() > MAX_ENTRIES || bytes > MAX_BYTES {
-        let oldest = guard.iter().min_by_key(|(_, (_, time))| *time).map(|(&key, _)| key);
-        let Some(key) = oldest else { break; };
+        let oldest = guard
+            .iter()
+            .min_by_key(|(_, (_, time))| *time)
+            .map(|(&key, _)| key);
+        let Some(key) = oldest else {
+            break;
+        };
         if let Some((removed, _)) = guard.remove(&key) {
             bytes = bytes.saturating_sub(removed.len());
         }
@@ -208,6 +286,9 @@ pub static SETTINGS_CACHE: OnceLock<Mutex<HashMap<String, serde_json::Value>>> =
 
 /// Rect to test window overlap against: the expanded footprint, or the live rect before one is known.
 pub fn dock_overlap_rect(label: &str) -> Option<IntRect> {
-    dock_overlap_rects().lock().ok().and_then(|m| m.get(label).copied())
+    dock_overlap_rects()
+        .lock()
+        .ok()
+        .and_then(|m| m.get(label).copied())
         .or_else(|| dock_rects().lock().ok().and_then(|m| m.get(label).copied()))
 }

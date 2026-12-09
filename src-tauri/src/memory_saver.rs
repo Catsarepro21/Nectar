@@ -1,4 +1,3 @@
-
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::time::Duration;
 
@@ -6,9 +5,12 @@ use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
-use windows::Win32::System::ProcessStatus::{EmptyWorkingSet, K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
+use windows::Win32::System::ProcessStatus::{
+    EmptyWorkingSet, K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
+};
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ,
+    GetCurrentProcess, OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_SET_QUOTA, PROCESS_VM_READ,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
@@ -121,7 +123,8 @@ fn tree_pids() -> Vec<u32> {
             return vec![me];
         }
 
-        let mut children: std::collections::HashMap<u32, Vec<u32>> = std::collections::HashMap::new();
+        let mut children: std::collections::HashMap<u32, Vec<u32>> =
+            std::collections::HashMap::new();
         let mut entry = PROCESSENTRY32W {
             dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
             ..Default::default()
@@ -216,19 +219,28 @@ pub fn memory_snapshot() -> MemorySnapshot {
                 }
             };
             let size = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
-            let mut counters = PROCESS_MEMORY_COUNTERS_EX { cb: size, ..Default::default() };
+            let mut counters = PROCESS_MEMORY_COUNTERS_EX {
+                cb: size,
+                ..Default::default()
+            };
             let measured = K32GetProcessMemoryInfo(
                 handle,
-                (&mut counters as *mut PROCESS_MEMORY_COUNTERS_EX).cast::<PROCESS_MEMORY_COUNTERS>(),
+                (&mut counters as *mut PROCESS_MEMORY_COUNTERS_EX)
+                    .cast::<PROCESS_MEMORY_COUNTERS>(),
                 size,
-            ).as_bool();
+            )
+            .as_bool();
             if !own {
                 let _ = CloseHandle(handle);
             }
             if measured {
                 snapshot.processes_measured += 1;
-                snapshot.working_set_bytes = snapshot.working_set_bytes.saturating_add(counters.WorkingSetSize as u64);
-                snapshot.private_commit_bytes = snapshot.private_commit_bytes.saturating_add(counters.PrivateUsage as u64);
+                snapshot.working_set_bytes = snapshot
+                    .working_set_bytes
+                    .saturating_add(counters.WorkingSetSize as u64);
+                snapshot.private_commit_bytes = snapshot
+                    .private_commit_bytes
+                    .saturating_add(counters.PrivateUsage as u64);
             }
         }
     }

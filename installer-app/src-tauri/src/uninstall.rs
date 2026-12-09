@@ -65,7 +65,10 @@ fn is_dedicated_install_dir(dir: &Path) -> bool {
 
     if let Ok(userprofile) = std::env::var("USERPROFILE") {
         let user_path = Path::new(&userprofile);
-        if dir == user_path || dir == user_path.join("Desktop") || dir == user_path.join("Downloads") {
+        if dir == user_path
+            || dir == user_path.join("Desktop")
+            || dir == user_path.join("Downloads")
+        {
             return false;
         }
     }
@@ -79,8 +82,16 @@ fn remove_app_files_command(install_dir: &Path, all_users: bool) -> String {
         .iter()
         .map(|f| install_dir.join(f).to_string_lossy().replace('\'', "''"))
         .collect();
-    let files = paths.iter().map(|p| format!("'{p}'")).collect::<Vec<_>>().join(", ");
-    let del_args = paths.iter().map(|p| format!("\"{p}\"")).collect::<Vec<_>>().join(" ");
+    let files = paths
+        .iter()
+        .map(|p| format!("'{p}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let del_args = paths
+        .iter()
+        .map(|p| format!("\"{p}\""))
+        .collect::<Vec<_>>()
+        .join(" ");
     format!(
         "Wait-Process -Id {pid} -ErrorAction SilentlyContinue; \
          $files = @({files}); \
@@ -144,7 +155,13 @@ pub fn uninstall(install_dir: &Path, all_users: bool, shortcuts: &[PathBuf]) -> 
 
     let spawn = |flags: u32| {
         std::process::Command::new("powershell")
-            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps_command])
+            .args([
+                "-NoProfile",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                &ps_command,
+            ])
             .current_dir(std::env::temp_dir())
             .creation_flags(flags)
             .spawn()

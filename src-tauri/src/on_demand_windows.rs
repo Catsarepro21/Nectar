@@ -1,4 +1,3 @@
-
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -16,7 +15,9 @@ static WAITING_FOR_PAINT: Mutex<Option<HashSet<&'static str>>> = Mutex::new(None
 const PAINT_WAIT: Duration = Duration::from_millis(2500);
 
 fn take_waiting(label: &str) -> bool {
-    let Ok(mut guard) = WAITING_FOR_PAINT.lock() else { return false };
+    let Ok(mut guard) = WAITING_FOR_PAINT.lock() else {
+        return false;
+    };
     guard.as_mut().is_some_and(|set| set.remove(label))
 }
 
@@ -75,8 +76,8 @@ fn building_flag(label: &str) -> Option<&'static AtomicBool> {
 #[cfg(target_os = "windows")]
 fn apply_native_backdrop(window: &WebviewWindow) {
     use windows::Win32::Graphics::Dwm::{
-        DwmSetWindowAttribute, DWMWCP_ROUND, DWMWA_SYSTEMBACKDROP_TYPE,
-        DWMWA_WINDOW_CORNER_PREFERENCE, DWMSBT_TRANSIENTWINDOW,
+        DwmSetWindowAttribute, DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE,
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
     };
 
     if let Ok(hwnd) = window.hwnd() {
@@ -157,7 +158,9 @@ pub fn open(app: &AppHandle, label: &str) {
     }
 
     let Some(spec) = spec_for(label) else { return };
-    let Some(flag) = building_flag(label) else { return };
+    let Some(flag) = building_flag(label) else {
+        return;
+    };
 
     if flag.swap(true, Ordering::SeqCst) {
         return;
@@ -230,9 +233,9 @@ fn set_suspended(win: &WebviewWindow, suspend: bool) {
         };
 
         if suspend {
-            let _ = core.TrySuspend(
-                &webview2_com::TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(()))),
-            );
+            let _ = core.TrySuspend(&webview2_com::TrySuspendCompletedHandler::create(Box::new(
+                |_, _| Ok(()),
+            )));
         } else {
             let _ = core.Resume();
         }

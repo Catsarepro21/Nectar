@@ -1,8 +1,8 @@
+use windows::core::PCWSTR;
 use windows::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegSetValueExW, HKEY, HKEY_CURRENT_USER,
     HKEY_LOCAL_MACHINE, KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ,
 };
-use windows::core::PCWSTR;
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -22,7 +22,11 @@ pub struct UninstallInfo<'a> {
 
 pub fn write_uninstall_entry(all_users: bool, info: &UninstallInfo) -> windows::core::Result<()> {
     unsafe {
-        let root = if all_users { HKEY_LOCAL_MACHINE } else { HKEY_CURRENT_USER };
+        let root = if all_users {
+            HKEY_LOCAL_MACHINE
+        } else {
+            HKEY_CURRENT_USER
+        };
         let subkey_w = wide(UNINSTALL_SUBKEY);
         let mut hkey = HKEY::default();
 
@@ -64,12 +68,23 @@ unsafe fn set_string(hkey: HKEY, name: &str, value: &str) -> windows::core::Resu
 unsafe fn set_dword(hkey: HKEY, name: &str, value: u32) -> windows::core::Result<()> {
     let name_w = wide(name);
     let bytes = value.to_le_bytes();
-    RegSetValueExW(hkey, PCWSTR(name_w.as_ptr()), Some(0), REG_DWORD, Some(&bytes)).ok()
+    RegSetValueExW(
+        hkey,
+        PCWSTR(name_w.as_ptr()),
+        Some(0),
+        REG_DWORD,
+        Some(&bytes),
+    )
+    .ok()
 }
 
 pub fn remove_uninstall_entry(all_users: bool) -> windows::core::Result<()> {
     unsafe {
-        let root = if all_users { HKEY_LOCAL_MACHINE } else { HKEY_CURRENT_USER };
+        let root = if all_users {
+            HKEY_LOCAL_MACHINE
+        } else {
+            HKEY_CURRENT_USER
+        };
         let subkey_w = wide(UNINSTALL_SUBKEY);
         let install_key = wide(r"Software\kua8\nectar");
         let _ = RegDeleteTreeW(root, PCWSTR(install_key.as_ptr()));

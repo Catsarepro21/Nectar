@@ -41,7 +41,9 @@ use crate::nectar_drop::protocol::{
 use crate::nectar_drop::security::{
     generate_random_hex, sweep_stale_part_files, TransferLimits, TrustedDevice, TrustedDeviceStore,
 };
-use crate::nectar_drop::server::{DropHttpServer, IncomingDecision, ServerEventSink, ServerSharedState};
+use crate::nectar_drop::server::{
+    DropHttpServer, IncomingDecision, ServerEventSink, ServerSharedState,
+};
 use crate::nectar_drop::tls::TlsIdentity;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
@@ -129,7 +131,11 @@ impl ServerEventSink for TauriEventSink {
     }
 
     fn on_transfer_updated(&self, snapshot: TransferSnapshot) {
-        record_retained_transfer(&self.retained_transfers, snapshot.clone(), self.max_retained);
+        record_retained_transfer(
+            &self.retained_transfers,
+            snapshot.clone(),
+            self.max_retained,
+        );
         let _ = self.app.emit(EVENT_TRANSFER, snapshot);
     }
 }
@@ -154,7 +160,11 @@ impl NekoDropEventSink for TauriNekoDropSink {
     }
 
     fn on_transfer(&self, snapshot: TransferSnapshot) {
-        record_retained_transfer(&self.retained_transfers, snapshot.clone(), self.max_retained);
+        record_retained_transfer(
+            &self.retained_transfers,
+            snapshot.clone(),
+            self.max_retained,
+        );
         let _ = self.app.emit(EVENT_TRANSFER, snapshot);
     }
 }
@@ -189,7 +199,11 @@ impl Default for OutgoingJobRegistry {
 }
 
 impl OutgoingJobRegistry {
-    pub fn try_register(&self, transfer_id: &str, max_jobs: usize) -> Result<Arc<AtomicBool>, String> {
+    pub fn try_register(
+        &self,
+        transfer_id: &str,
+        max_jobs: usize,
+    ) -> Result<Arc<AtomicBool>, String> {
         self.reap_finished_handles();
         let mut map = self.cancels.lock().unwrap();
         if map.len() >= max_jobs {
@@ -647,7 +661,13 @@ pub fn nectar_drop_status(state: State<'_, NectarDropState>) -> NectarDropStatus
 
 #[tauri::command]
 pub fn nectar_drop_probe_nekodrop(state: State<'_, NectarDropState>) -> Result<bool, String> {
-    let pipe = state.inner.lock().unwrap().config.nekodrop_pipe_path.clone();
+    let pipe = state
+        .inner
+        .lock()
+        .unwrap()
+        .config
+        .nekodrop_pipe_path
+        .clone();
     probe_nekodrop_pipe(&pipe)
 }
 
@@ -692,10 +712,7 @@ pub fn nectar_drop_enable(
 }
 
 #[tauri::command]
-pub fn nectar_drop_disable(
-    app: AppHandle,
-    state: State<'_, NectarDropState>,
-) -> NectarDropStatus {
+pub fn nectar_drop_disable(app: AppHandle, state: State<'_, NectarDropState>) -> NectarDropStatus {
     state.disable(Some(&app))
 }
 
@@ -749,7 +766,10 @@ pub fn nectar_drop_send_files(
     let (self_info, peer, limits, outgoing_jobs, retained_transfers, cancel_flag) = {
         let guard = state.inner.lock().unwrap();
         if !guard.localsend_enabled {
-            return Err("Target device not found on NekoDrop and LocalSend fallback is disabled".to_string());
+            return Err(
+                "Target device not found on NekoDrop and LocalSend fallback is disabled"
+                    .to_string(),
+            );
         }
         let peer = guard
             .peers
@@ -772,9 +792,10 @@ pub fn nectar_drop_send_files(
             protocol: guard.config.protocol,
             download: false,
         };
-        let cancel_flag = guard
-            .outgoing_jobs
-            .try_register(&transfer_id, guard.config.limits.max_concurrent_outgoing_jobs)?;
+        let cancel_flag = guard.outgoing_jobs.try_register(
+            &transfer_id,
+            guard.config.limits.max_concurrent_outgoing_jobs,
+        )?;
         (
             self_info,
             peer,

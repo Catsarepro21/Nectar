@@ -124,23 +124,55 @@ pub fn categorize_executable(exe_lower: &str) -> u8 {
     let base = exe_lower.trim_end_matches(".exe");
     if matches!(
         base,
-        "code" | "code - insiders" | "cursor" | "windsurf" | "devenv" | "idea64" | "pycharm64"
-            | "clion64" | "rustrover64" | "windowsterminal" | "wt" | "powershell" | "pwsh"
-            | "alacritty" | "wezterm-gui" | "nvim"
+        "code"
+            | "code - insiders"
+            | "cursor"
+            | "windsurf"
+            | "devenv"
+            | "idea64"
+            | "pycharm64"
+            | "clion64"
+            | "rustrover64"
+            | "windowsterminal"
+            | "wt"
+            | "powershell"
+            | "pwsh"
+            | "alacritty"
+            | "wezterm-gui"
+            | "nvim"
     ) {
         return 2; // Development
     }
     if matches!(
         base,
-        "anki" | "obsidian" | "notion" | "onenote" | "zotero" | "winword" | "excel" | "powerpnt"
-            | "acrobat" | "sumatrapdf"
+        "anki"
+            | "obsidian"
+            | "notion"
+            | "onenote"
+            | "zotero"
+            | "winword"
+            | "excel"
+            | "powerpnt"
+            | "acrobat"
+            | "sumatrapdf"
     ) {
         return 1; // Study
     }
     if matches!(
         base,
-        "blender" | "photoshop" | "illustrator" | "premiere" | "afterfx" | "resolve" | "figma"
-            | "krita" | "gimp-2.10" | "ableton live" | "fl64" | "godot" | "unrealeditor"
+        "blender"
+            | "photoshop"
+            | "illustrator"
+            | "premiere"
+            | "afterfx"
+            | "resolve"
+            | "figma"
+            | "krita"
+            | "gimp-2.10"
+            | "ableton live"
+            | "fl64"
+            | "godot"
+            | "unrealeditor"
     ) {
         return 4; // Creative
     }
@@ -152,8 +184,16 @@ pub fn categorize_executable(exe_lower: &str) -> u8 {
     }
     if matches!(
         base,
-        "steamwebhelper" | "epicgameslauncher" | "riotclientservices" | "valorant-win64-shipping"
-            | "cs2" | "eldenring" | "cyberpunk2077" | "minecraft" | "javaw" | "robloxplayerbeta"
+        "steamwebhelper"
+            | "epicgameslauncher"
+            | "riotclientservices"
+            | "valorant-win64-shipping"
+            | "cs2"
+            | "eldenring"
+            | "cyberpunk2077"
+            | "minecraft"
+            | "javaw"
+            | "robloxplayerbeta"
     ) {
         return 3; // Gaming
     }
@@ -262,7 +302,10 @@ fn sample_foreground_exe_and_idle() -> (String, u64) {
 }
 
 fn model_file_path(app: &AppHandle) -> Option<PathBuf> {
-    app.path().app_data_dir().ok().map(|d| d.join(MODEL_FILENAME))
+    app.path()
+        .app_data_dir()
+        .ok()
+        .map(|d| d.join(MODEL_FILENAME))
 }
 
 fn load_persisted_if_needed(app: &AppHandle, st: &mut ControllerState) {
@@ -280,11 +323,17 @@ fn load_persisted_if_needed(app: &AppHandle, st: &mut ControllerState) {
     if !st.persistence_enabled {
         return;
     }
-    let Some(path) = model_file_path(app) else { return };
+    let Some(path) = model_file_path(app) else {
+        return;
+    };
     use std::io::Read;
-    let Ok(file) = std::fs::File::open(&path) else { return };
+    let Ok(file) = std::fs::File::open(&path) else {
+        return;
+    };
     let mut raw = String::new();
-    if file.take(32_769).read_to_string(&mut raw).is_err() { return; }
+    if file.take(32_769).read_to_string(&mut raw).is_err() {
+        return;
+    }
     if raw.len() > 32_768 {
         return; // Reject oversized or corrupted files
     }
@@ -296,7 +345,9 @@ fn load_persisted_if_needed(app: &AppHandle, st: &mut ControllerState) {
 }
 
 fn save_persisted_atomic(app: &AppHandle, model: &AdaptiveModel) {
-    let Some(path) = model_file_path(app) else { return };
+    let Some(path) = model_file_path(app) else {
+        return;
+    };
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
@@ -304,7 +355,9 @@ fn save_persisted_atomic(app: &AppHandle, model: &AdaptiveModel) {
         version: MODEL_SCHEMA_VERSION,
         model: model.clone(),
     };
-    let Ok(json) = serde_json::to_string(&payload) else { return };
+    let Ok(json) = serde_json::to_string(&payload) else {
+        return;
+    };
     let tmp = path.with_extension("json.tmp");
     if std::fs::write(&tmp, json).is_ok() {
         let _ = std::fs::rename(&tmp, &path);
@@ -394,7 +447,11 @@ pub fn evaluate_adaptive_context(
     let fullscreen = is_fullscreen.unwrap_or(false);
     let idle_band = bucket_idle_sec(idle_sec);
     let media = media_playing.unwrap_or(false);
-    let hour = chrono::Local::now().format("%H").to_string().parse::<u8>().unwrap_or(12);
+    let hour = chrono::Local::now()
+        .format("%H")
+        .to_string()
+        .parse::<u8>()
+        .unwrap_or(12);
     let time_bucket = (hour / 3).min(7);
 
     let ctx = Context([

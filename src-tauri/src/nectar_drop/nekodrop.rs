@@ -89,7 +89,8 @@ pub fn validate_local_pipe_path(pipe_path: &str) -> Result<(), String> {
     {
         return Err("Invalid named-pipe name".to_string());
     }
-    if !name.eq_ignore_ascii_case("nekodrop") && !name.to_ascii_lowercase().starts_with("nekodrop-") {
+    if !name.eq_ignore_ascii_case("nekodrop") && !name.to_ascii_lowercase().starts_with("nekodrop-")
+    {
         return Err("Named pipe must target nekodrop service".to_string());
     }
     Ok(())
@@ -370,7 +371,7 @@ fn read_bounded_line<R: BufRead>(
     let mut overflow = false;
     loop {
         let available = match reader.fill_buf() {
-            Ok(b) if b.is_empty() => return Ok(total),
+            Ok([]) => return Ok(total),
             Ok(b) => b,
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(_) => return Err(LineReadError::Io),
@@ -488,10 +489,9 @@ fn handle_inbound_line(
                     .get("model")
                     .or_else(|| item.get("deviceModel"))
                     .and_then(|v| v.as_str())
-                    .map(|s| sanitize_alias(s));
-                let share_protocol = ShareProtocol::from_nekodrop_tag(
-                    item.get("protocol").and_then(|v| v.as_str()),
-                );
+                    .map(sanitize_alias);
+                let share_protocol =
+                    ShareProtocol::from_nekodrop_tag(item.get("protocol").and_then(|v| v.as_str()));
                 let device_type = infer_device_type(model.as_deref(), &alias);
 
                 parsed.push(DiscoveredPeer {
@@ -508,7 +508,10 @@ fn handle_inbound_line(
                     port: 8771,
                     protocol: TransportProtocol::Https,
                     download: false,
-                    trusted: item.get("trusted").and_then(|v| v.as_bool()).unwrap_or(false),
+                    trusted: item
+                        .get("trusted")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false),
                     last_seen_ms: now,
                     provider: DropProviderKind::NekoDrop,
                     share_protocol,
@@ -527,9 +530,8 @@ fn handle_inbound_line(
                     .and_then(|v| v.as_str())
                     .unwrap_or("Nearby Device"),
             );
-            let share_protocol = ShareProtocol::from_nekodrop_tag(
-                val.get("protocol").and_then(|v| v.as_str()),
-            );
+            let share_protocol =
+                ShareProtocol::from_nekodrop_tag(val.get("protocol").and_then(|v| v.as_str()));
             let mut files = Vec::new();
             let mut total_bytes: u64 = 0;
 
@@ -596,7 +598,7 @@ fn handle_inbound_line(
                     peer_device_model: val
                         .get("model")
                         .and_then(|v| v.as_str())
-                        .map(|s| sanitize_alias(s)),
+                        .map(sanitize_alias),
                     share_protocol,
                     files: file_progs,
                     total_bytes,
@@ -618,7 +620,7 @@ fn handle_inbound_line(
                 sender_device_model: val
                     .get("model")
                     .and_then(|v| v.as_str())
-                    .map(|s| sanitize_alias(s)),
+                    .map(sanitize_alias),
                 is_trusted: false,
                 peer_authenticated: false,
                 total_bytes,
@@ -638,18 +640,20 @@ fn handle_inbound_line(
 
             let snap = {
                 let mut map = transfers.lock().unwrap();
-                let entry = map.entry(id.to_string()).or_insert_with(|| TrackedTransfer {
-                    direction: TransferDirection::Send,
-                    peer_alias: "Nearby Device".to_string(),
-                    peer_fingerprint: id.to_string(),
-                    peer_device_type: DeviceType::Mobile,
-                    peer_device_model: None,
-                    share_protocol: ShareProtocol::AirDrop,
-                    files: vec![],
-                    total_bytes: total,
-                    started_at_ms: now_ms(),
-                    metrics: TransferMetrics::new(Instant::now()),
-                });
+                let entry = map
+                    .entry(id.to_string())
+                    .or_insert_with(|| TrackedTransfer {
+                        direction: TransferDirection::Send,
+                        peer_alias: "Nearby Device".to_string(),
+                        peer_fingerprint: id.to_string(),
+                        peer_device_type: DeviceType::Mobile,
+                        peer_device_model: None,
+                        share_protocol: ShareProtocol::AirDrop,
+                        files: vec![],
+                        total_bytes: total,
+                        started_at_ms: now_ms(),
+                        metrics: TransferMetrics::new(Instant::now()),
+                    });
                 if total > 0 {
                     entry.total_bytes = total;
                 }
@@ -687,8 +691,14 @@ fn handle_inbound_line(
                 return;
             };
             let ok = val.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
-            let saved_path = val.get("path").and_then(|v| v.as_str()).map(|s| s.to_string());
-            let reason = val.get("reason").and_then(|v| v.as_str()).map(|s| s.to_string());
+            let saved_path = val
+                .get("path")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
+            let reason = val
+                .get("reason")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
 
             if let Some(mut entry) = transfers.lock().unwrap().remove(id) {
                 let final_status = if ok {
@@ -720,7 +730,11 @@ fn handle_inbound_line(
                     bytes_per_second: entry.metrics.bytes_per_second(),
                     eta_seconds: if ok { Some(0.0) } else { None },
                     started_at_ms: entry.started_at_ms,
-                    error: if ok { None } else { reason.or(Some("Transfer failed".into())) },
+                    error: if ok {
+                        None
+                    } else {
+                        reason.or(Some("Transfer failed".into()))
+                    },
                     provider: DropProviderKind::NekoDrop,
                     share_protocol: entry.share_protocol,
                 };
@@ -734,7 +748,11 @@ fn handle_inbound_line(
 
 fn infer_device_type(model: Option<&str>, alias: &str) -> DeviceType {
     let text = format!("{} {}", model.unwrap_or(""), alias).to_ascii_lowercase();
-    if text.contains("mac") || text.contains("windows") || text.contains("pc") || text.contains("desktop") {
+    if text.contains("mac")
+        || text.contains("windows")
+        || text.contains("pc")
+        || text.contains("desktop")
+    {
         DeviceType::Desktop
     } else {
         DeviceType::Mobile

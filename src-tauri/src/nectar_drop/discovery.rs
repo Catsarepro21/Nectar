@@ -9,8 +9,8 @@
 
 use crate::nectar_drop::client::send_register_request;
 use crate::nectar_drop::protocol::{
-    DeviceType, DiscoveredPeer, DropProviderKind, ShareProtocol, MulticastAnnouncement, RegisterRequest, DEFAULT_MULTICAST_ADDR,
-    DEFAULT_PORT, PROTOCOL_VERSION,
+    DeviceType, DiscoveredPeer, DropProviderKind, MulticastAnnouncement, RegisterRequest,
+    ShareProtocol, DEFAULT_MULTICAST_ADDR, DEFAULT_PORT, PROTOCOL_VERSION,
 };
 use crate::nectar_drop::security::{validate_peer_destination, TrustedDeviceStore};
 use std::collections::HashMap;
@@ -207,8 +207,11 @@ impl DiscoveryWorker {
                                 let updated_list = {
                                     let t_guard = trusted.lock().unwrap();
                                     let mut p_guard = peers.lock().unwrap();
-                                    if p_guard.upsert(peer.clone(), &self_info.fingerprint, &t_guard)
-                                    {
+                                    if p_guard.upsert(
+                                        peer.clone(),
+                                        &self_info.fingerprint,
+                                        &t_guard,
+                                    ) {
                                         Some(p_guard.list(&t_guard))
                                     } else {
                                         None
@@ -311,11 +314,7 @@ fn reply_to_announcement(
 }
 
 pub fn sanitize_alias(raw: &str) -> String {
-    let cleaned: String = raw
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(64)
-        .collect();
+    let cleaned: String = raw.chars().filter(|c| !c.is_control()).take(64).collect();
     let trimmed = cleaned.trim();
     if trimmed.is_empty() {
         "Unknown Device".to_string()

@@ -1,6 +1,7 @@
-
 use crate::state::*;
-use crate::types::{AppInfo, AudioSessionInfo, IntRect, MediaInfo, MonitorInfo, VolumeChangeEvent, WifiStatus};
+use crate::types::{
+    AppInfo, AudioSessionInfo, IntRect, MediaInfo, MonitorInfo, VolumeChangeEvent, WifiStatus,
+};
 use crate::utils::get_setting_str;
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
@@ -73,12 +74,24 @@ pub async fn update_notch_rect(rect: IntRect) {
 
 #[tauri::command]
 pub fn pointer_over_notch(window: Window) -> bool {
-    let Some((cx, cy, _)) = crate::x11::query_pointer() else { return false };
-    let Some((wx, wy, _, _)) = crate::services::window_rect(window.label()) else { return false };
-    let Some(r) = NOTCH_RECT.lock().ok().and_then(|g| *g) else { return false };
+    let Some((cx, cy, _)) = crate::x11::query_pointer() else {
+        return false;
+    };
+    let Some((wx, wy, _, _)) = crate::services::window_rect(window.label()) else {
+        return false;
+    };
+    let Some(r) = NOTCH_RECT.lock().ok().and_then(|g| *g) else {
+        return false;
+    };
     let scale = window.scale_factor().unwrap_or(1.0);
-    let (rx, ry) = (wx + (r.x as f64 * scale) as i32, wy + (r.y as f64 * scale) as i32);
-    cx >= rx && cx <= rx + (r.width as f64 * scale) as i32 && cy >= ry && cy <= ry + (r.height as f64 * scale) as i32
+    let (rx, ry) = (
+        wx + (r.x as f64 * scale) as i32,
+        wy + (r.y as f64 * scale) as i32,
+    );
+    cx >= rx
+        && cx <= rx + (r.width as f64 * scale) as i32
+        && cy >= ry
+        && cy <= ry + (r.height as f64 * scale) as i32
 }
 
 #[tauri::command]
@@ -111,7 +124,9 @@ pub fn set_ignore_cursor_events(window: Window, ignore: bool) {
 
 pub async fn wait_for_splash() {
     let waited = std::time::Instant::now();
-    while !SPLASH_FINISHED.load(Ordering::Relaxed) && waited.elapsed() < std::time::Duration::from_secs(8) {
+    while !SPLASH_FINISHED.load(Ordering::Relaxed)
+        && waited.elapsed() < std::time::Duration::from_secs(8)
+    {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
 }
@@ -152,7 +167,11 @@ pub async fn toggle_dock(app: AppHandle, enable: bool) {
 
 #[tauri::command]
 pub async fn sync_appbar(app: AppHandle) {
-    if dock_enabled(&app) && app.get_webview_window("dock").is_some_and(|w| w.is_visible().unwrap_or(false)) {
+    if dock_enabled(&app)
+        && app
+            .get_webview_window("dock")
+            .is_some_and(|w| w.is_visible().unwrap_or(false))
+    {
         let mode = get_setting_str(&app, "nectar-dock-mode").unwrap_or_else(|| "smart".into());
         crate::services::position_dock(&app, &mode);
     }
@@ -185,7 +204,10 @@ pub fn get_monitors(app: AppHandle) -> Vec<MonitorInfo> {
         .enumerate()
         .map(|(i, m)| MonitorInfo {
             id: crate::services::monitor_id(m),
-            label: m.name().cloned().unwrap_or_else(|| format!("Display {}", i + 1)),
+            label: m
+                .name()
+                .cloned()
+                .unwrap_or_else(|| format!("Display {}", i + 1)),
             x: m.position().x,
             y: m.position().y,
             width: m.size().width,
@@ -196,7 +218,11 @@ pub fn get_monitors(app: AppHandle) -> Vec<MonitorInfo> {
 }
 
 fn mode_key(kind: &str) -> (&'static str, &'static str) {
-    if kind == "dock" { ("nectar-dock-mode", "smart") } else { ("nectar-notch-mode", "fixed") }
+    if kind == "dock" {
+        ("nectar-dock-mode", "smart")
+    } else {
+        ("nectar-notch-mode", "fixed")
+    }
 }
 
 #[tauri::command]
@@ -213,12 +239,20 @@ pub fn get_notch_mode_for_window() -> String {
 
 #[tauri::command]
 pub fn set_dock_mode_for_window(app: AppHandle, mode: String) -> Result<(), String> {
-    save_setting(app, "nectar-dock-mode".into(), serde_json::Value::String(mode))
+    save_setting(
+        app,
+        "nectar-dock-mode".into(),
+        serde_json::Value::String(mode),
+    )
 }
 
 #[tauri::command]
 pub fn set_notch_mode_for_window(app: AppHandle, mode: String) -> Result<(), String> {
-    save_setting(app, "nectar-notch-mode".into(), serde_json::Value::String(mode))
+    save_setting(
+        app,
+        "nectar-notch-mode".into(),
+        serde_json::Value::String(mode),
+    )
 }
 
 // ---------------------------------------------------------------- overlay / splash
@@ -233,7 +267,9 @@ pub fn hide_overlay(app: AppHandle) {
 #[tauri::command]
 pub fn set_splash_fullscreen(app: AppHandle, fullscreen: bool) {
     let already = OVERLAY_IN_SPLASH.swap(fullscreen, Ordering::Relaxed);
-    let Some(win) = app.get_webview_window("overlay") else { return };
+    let Some(win) = app.get_webview_window("overlay") else {
+        return;
+    };
     if fullscreen {
         if already && win.is_visible().unwrap_or(false) {
             return;
@@ -262,7 +298,16 @@ pub fn hide_native_osd() {}
 
 // ---------------------------------------------------------------- on-demand windows
 
-fn open_on_demand(app: &AppHandle, label: &str, url: &str, title: &str, w: f64, h: f64, min_w: f64, min_h: f64) {
+fn open_on_demand(
+    app: &AppHandle,
+    label: &str,
+    url: &str,
+    title: &str,
+    w: f64,
+    h: f64,
+    min_w: f64,
+    min_h: f64,
+) {
     if let Some(win) = app.get_webview_window(label) {
         let _ = win.show();
         let _ = win.unminimize();
@@ -272,21 +317,22 @@ fn open_on_demand(app: &AppHandle, label: &str, url: &str, title: &str, w: f64, 
     let app = app.clone();
     let (label, url, title) = (label.to_string(), url.to_string(), title.to_string());
     tauri::async_runtime::spawn(async move {
-        let built = tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App(url.into()))
-            .title(&title)
-            .inner_size(w, h)
-            .min_inner_size(min_w, min_h)
-            .decorations(false)
-            .transparent(true)
-            .resizable(true)
-            .maximizable(false)
-            .closable(true)
-            .focused(true)
-            .skip_taskbar(false)
-            .shadow(true)
-            .visible(true)
-            .center()
-            .build();
+        let built =
+            tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App(url.into()))
+                .title(&title)
+                .inner_size(w, h)
+                .min_inner_size(min_w, min_h)
+                .decorations(false)
+                .transparent(true)
+                .resizable(true)
+                .maximizable(false)
+                .closable(true)
+                .focused(true)
+                .skip_taskbar(false)
+                .shadow(true)
+                .visible(true)
+                .center()
+                .build();
         if let Ok(win) = built {
             let w2 = win.clone();
             win.on_window_event(move |e| {
@@ -301,12 +347,30 @@ fn open_on_demand(app: &AppHandle, label: &str, url: &str, title: &str, w: f64, 
 
 #[tauri::command]
 pub fn open_settings_window(app: AppHandle) {
-    open_on_demand(&app, "settings", "settings.html", "Nectar Settings", 760.0, 620.0, 620.0, 480.0);
+    open_on_demand(
+        &app,
+        "settings",
+        "settings.html",
+        "Nectar Settings",
+        760.0,
+        620.0,
+        620.0,
+        480.0,
+    );
 }
 
 #[tauri::command]
 pub fn open_calendar_window(app: AppHandle) {
-    open_on_demand(&app, "calendar", "calendar.html", "Nectar Calendar", 880.0, 600.0, 700.0, 480.0);
+    open_on_demand(
+        &app,
+        "calendar",
+        "calendar.html",
+        "Nectar Calendar",
+        880.0,
+        600.0,
+        700.0,
+        480.0,
+    );
 }
 
 #[tauri::command]
@@ -352,22 +416,37 @@ fn open_first(candidates: &[(&str, &[&str])]) {
 
 #[tauri::command]
 pub fn open_wifi_settings() {
-    open_first(&[("cinnamon-settings", &["network"]), ("gnome-control-center", &["wifi"]), ("nm-connection-editor", &[])]);
+    open_first(&[
+        ("cinnamon-settings", &["network"]),
+        ("gnome-control-center", &["wifi"]),
+        ("nm-connection-editor", &[]),
+    ]);
 }
 
 #[tauri::command]
 pub fn open_sound_settings() {
-    open_first(&[("cinnamon-settings", &["sound"]), ("gnome-control-center", &["sound"]), ("pavucontrol", &[])]);
+    open_first(&[
+        ("cinnamon-settings", &["sound"]),
+        ("gnome-control-center", &["sound"]),
+        ("pavucontrol", &[]),
+    ]);
 }
 
 #[tauri::command]
 pub fn open_notification_center() {
-    open_first(&[("cinnamon-settings", &["notifications"]), ("gnome-control-center", &["notifications"])]);
+    open_first(&[
+        ("cinnamon-settings", &["notifications"]),
+        ("gnome-control-center", &["notifications"]),
+    ]);
 }
 
 #[tauri::command]
 pub fn open_bluetooth_settings() {
-    open_first(&[("blueman-manager", &[]), ("cinnamon-settings", &["bluetooth"]), ("gnome-control-center", &["bluetooth"])]);
+    open_first(&[
+        ("blueman-manager", &[]),
+        ("cinnamon-settings", &["bluetooth"]),
+        ("gnome-control-center", &["bluetooth"]),
+    ]);
 }
 
 #[tauri::command]
@@ -377,12 +456,19 @@ pub fn open_airplane_mode_settings() {
 
 #[tauri::command]
 pub fn open_battery_saver_settings() {
-    open_first(&[("cinnamon-settings", &["power"]), ("gnome-control-center", &["power"])]);
+    open_first(&[
+        ("cinnamon-settings", &["power"]),
+        ("gnome-control-center", &["power"]),
+    ]);
 }
 
 #[tauri::command]
 pub fn open_ethernet_settings() {
-    open_first(&[("cinnamon-settings", &["network"]), ("gnome-control-center", &["network"]), ("nm-connection-editor", &[])]);
+    open_first(&[
+        ("cinnamon-settings", &["network"]),
+        ("gnome-control-center", &["network"]),
+        ("nm-connection-editor", &[]),
+    ]);
 }
 
 // ---------------------------------------------------------------- media
@@ -432,7 +518,12 @@ pub async fn get_app_media_sessions() -> Vec<AppMediaSession> {
     tauri::async_runtime::spawn_blocking(|| {
         crate::media::players()
             .into_iter()
-            .map(|p| AppMediaSession { app_id: p.id, title: p.title, artist: p.artist, is_playing: p.status == "Playing" })
+            .map(|p| AppMediaSession {
+                app_id: p.id,
+                title: p.title,
+                artist: p.artist,
+                is_playing: p.status == "Playing",
+            })
             .collect()
     })
     .await
@@ -449,7 +540,10 @@ pub async fn app_media_control(app_id: String, action: String) -> Result<(), Str
 #[tauri::command]
 pub fn open_media_source_app() {
     std::thread::spawn(|| {
-        let id = crate::media::ACTIVE.lock().map(|g| g.clone()).unwrap_or_default();
+        let id = crate::media::ACTIVE
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default();
         let name = id.split('.').next().unwrap_or("").to_lowercase();
         if name.is_empty() {
             return;
@@ -479,12 +573,27 @@ fn app_info_for_window(win: u32) -> Option<(String, AppInfo)> {
     let gtk_id = crate::x11::gtk_application_id(win);
     let exe = pid.and_then(crate::system::process_exe);
     let entry = crate::desktop::match_window(&instance, &class, gtk_id.as_deref(), exe.as_deref());
-    let title = if title.is_empty() { entry.as_ref().map(|e| e.name.clone()).unwrap_or_else(|| class.clone()) } else { title };
+    let title = if title.is_empty() {
+        entry
+            .as_ref()
+            .map(|e| e.name.clone())
+            .unwrap_or_else(|| class.clone())
+    } else {
+        title
+    };
     let (path, executable, key) = match &entry {
         Some(e) => (e.path.clone(), Some(e.id.clone()), e.path.clone()),
         None => {
             let p = exe.clone().unwrap_or_else(|| class.clone());
-            (p.clone(), Some(if class.is_empty() { instance.clone() } else { class.to_lowercase() }), format!("{p}:{class}"))
+            (
+                p.clone(),
+                Some(if class.is_empty() {
+                    instance.clone()
+                } else {
+                    class.to_lowercase()
+                }),
+                format!("{p}:{class}"),
+            )
         }
     };
     Some((
@@ -505,7 +614,9 @@ fn app_info_for_window(win: u32) -> Option<(String, AppInfo)> {
 pub fn active_windows() -> Vec<AppInfo> {
     let mut grouped: Vec<(String, AppInfo)> = Vec::new();
     for win in crate::x11::client_list() {
-        let Some((key, app)) = app_info_for_window(win) else { continue };
+        let Some((key, app)) = app_info_for_window(win) else {
+            continue;
+        };
         let entry = (app.hwnd.unwrap_or(0), app.name.clone());
         match grouped.iter_mut().find(|(k, _)| *k == key) {
             Some((_, existing)) => existing.all_hwnds.get_or_insert_with(Vec::new).push(entry),
@@ -516,7 +627,10 @@ pub fn active_windows() -> Vec<AppInfo> {
             }
         }
     }
-    let ts = focus_timestamps().lock().map(|g| g.clone()).unwrap_or_default();
+    let ts = focus_timestamps()
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default();
     grouped
         .into_iter()
         .map(|(_, mut a)| {
@@ -542,14 +656,18 @@ pub fn active_windows() -> Vec<AppInfo> {
 
 #[tauri::command]
 pub async fn get_active_windows() -> Vec<AppInfo> {
-    tauri::async_runtime::spawn_blocking(active_windows).await.unwrap_or_default()
+    tauri::async_runtime::spawn_blocking(active_windows)
+        .await
+        .unwrap_or_default()
 }
 
 static LAST_FOCUS_CLICK: std::sync::Mutex<Option<(isize, i64)>> = std::sync::Mutex::new(None);
 
 fn is_repeat_click(hwnd: isize) -> bool {
     let now = crate::utils::get_now_ms();
-    let Ok(mut g) = LAST_FOCUS_CLICK.lock() else { return false };
+    let Ok(mut g) = LAST_FOCUS_CLICK.lock() else {
+        return false;
+    };
     let repeat = matches!(*g, Some((h, at)) if h == hwnd && now - at < 350);
     if !repeat {
         *g = Some((hwnd, now));
@@ -619,7 +737,10 @@ pub async fn end_task(hwnd: isize, all_hwnds: Option<Vec<isize>>) {
         wins.push(hwnd);
     }
     std::thread::spawn(move || {
-        let mut pids: Vec<u32> = wins.iter().filter_map(|&w| crate::x11::window_pid(w as u32)).collect();
+        let mut pids: Vec<u32> = wins
+            .iter()
+            .filter_map(|&w| crate::x11::window_pid(w as u32))
+            .collect();
         pids.sort_unstable();
         pids.dedup();
         for pid in pids {
@@ -639,11 +760,19 @@ pub fn get_attention_windows() -> Vec<isize> {
 }
 
 #[tauri::command]
-pub async fn capture_window_thumbnail(hwnd: isize, max_width: u32, max_height: u32) -> Result<Option<(String, i64)>, String> {
+pub async fn capture_window_thumbnail(
+    hwnd: isize,
+    max_width: u32,
+    max_height: u32,
+) -> Result<Option<(String, i64)>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let img = crate::x11::capture_window(hwnd as u32, max_width.max(16), max_height.max(16))?;
         let data = crate::utils::rgba_to_png_data_url(img)?;
-        let ts = focus_timestamps().lock().ok().and_then(|g| g.get(&hwnd).copied()).unwrap_or(0);
+        let ts = focus_timestamps()
+            .lock()
+            .ok()
+            .and_then(|g| g.get(&hwnd).copied())
+            .unwrap_or(0);
         Some((data, ts))
     })
     .await
@@ -651,7 +780,11 @@ pub async fn capture_window_thumbnail(hwnd: isize, max_width: u32, max_height: u
 }
 
 #[tauri::command]
-pub fn set_live_thumbnails(window: Window, targets: serde_json::Value, client_area_only: Option<bool>) -> Result<Vec<isize>, String> {
+pub fn set_live_thumbnails(
+    window: Window,
+    targets: serde_json::Value,
+    client_area_only: Option<bool>,
+) -> Result<Vec<isize>, String> {
     let _ = (window, targets, client_area_only);
     Ok(Vec::new())
 }
@@ -689,7 +822,14 @@ pub async fn open_app(app: AppHandle, window: Window, app_name: String, args: Op
             });
         }
         "taskmgr" => {
-            std::thread::spawn(|| open_first(&[("gnome-system-monitor", &[]), ("mate-system-monitor", &[]), ("xfce4-taskmanager", &[]), ("ksysguard", &[])]));
+            std::thread::spawn(|| {
+                open_first(&[
+                    ("gnome-system-monitor", &[]),
+                    ("mate-system-monitor", &[]),
+                    ("xfce4-taskmanager", &[]),
+                    ("ksysguard", &[]),
+                ])
+            });
         }
         "nectar-settings" => open_settings_window(app),
         _ => {
@@ -714,7 +854,10 @@ pub async fn launch_new_instance(app_path: String, app_name: Option<String>, arg
 }
 
 fn custom_icons_path(app: &AppHandle) -> Option<std::path::PathBuf> {
-    app.path().app_config_dir().ok().map(|p| p.join("custom_icons.json"))
+    app.path()
+        .app_config_dir()
+        .ok()
+        .map(|p| p.join("custom_icons.json"))
 }
 
 fn custom_icons(app: &AppHandle) -> HashMap<String, String> {
@@ -727,7 +870,11 @@ fn custom_icons(app: &AppHandle) -> HashMap<String, String> {
 fn icon_for(path: &str, name: Option<&str>, hwnd: Option<isize>) -> Option<String> {
     // A desktop entry's themed icon looks best; the window's own icon is the fallback.
     if let Some(entry) = crate::desktop::by_path(path) {
-        if let Some(icon) = entry.icon.as_deref().and_then(|i| crate::desktop::icon_data_url(i, 128)) {
+        if let Some(icon) = entry
+            .icon
+            .as_deref()
+            .and_then(|i| crate::desktop::icon_data_url(i, 128))
+        {
             return Some(icon);
         }
     }
@@ -737,13 +884,28 @@ fn icon_for(path: &str, name: Option<&str>, hwnd: Option<isize>) -> Option<Strin
         }
     }
     let p = std::path::Path::new(path);
-    if p.is_file() && matches!(p.extension().and_then(|e| e.to_str()), Some("png" | "svg" | "jpg" | "jpeg" | "ico")) {
+    if p.is_file()
+        && matches!(
+            p.extension().and_then(|e| e.to_str()),
+            Some("png" | "svg" | "jpg" | "jpeg" | "ico")
+        )
+    {
         return crate::utils::image_file_to_data_url(p, 128);
     }
     // Plain program: look for an entry running that binary, or a themed icon by name.
-    let base = p.file_name().map(|f| f.to_string_lossy().to_lowercase()).unwrap_or_else(|| path.to_lowercase());
-    if let Some(entry) = crate::desktop::entries().into_iter().find(|e| e.exec_binary().as_deref() == Some(base.as_str())) {
-        if let Some(icon) = entry.icon.as_deref().and_then(|i| crate::desktop::icon_data_url(i, 128)) {
+    let base = p
+        .file_name()
+        .map(|f| f.to_string_lossy().to_lowercase())
+        .unwrap_or_else(|| path.to_lowercase());
+    if let Some(entry) = crate::desktop::entries()
+        .into_iter()
+        .find(|e| e.exec_binary().as_deref() == Some(base.as_str()))
+    {
+        if let Some(icon) = entry
+            .icon
+            .as_deref()
+            .and_then(|i| crate::desktop::icon_data_url(i, 128))
+        {
             return Some(icon);
         }
     }
@@ -751,11 +913,17 @@ fn icon_for(path: &str, name: Option<&str>, hwnd: Option<isize>) -> Option<Strin
         return crate::desktop::icon_data_url("folder", 128);
     }
     let _ = name;
-    crate::desktop::icon_data_url(&base, 128).or_else(|| crate::desktop::icon_data_url("application-x-executable", 128))
+    crate::desktop::icon_data_url(&base, 128)
+        .or_else(|| crate::desktop::icon_data_url("application-x-executable", 128))
 }
 
 #[tauri::command]
-pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hwnd: Option<isize>) -> Result<Option<String>, String> {
+pub async fn get_app_icon(
+    app: AppHandle,
+    path: String,
+    name: Option<String>,
+    hwnd: Option<isize>,
+) -> Result<Option<String>, String> {
     if path == "nectar-settings" {
         return Ok(crate::desktop::icon_data_url("preferences-system", 128));
     }
@@ -763,13 +931,18 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
     if let Some(c) = custom.get(&path) {
         return Ok(Some(c.clone()));
     }
-    let key = format!("{path}|{}", hwnd.filter(|_| crate::desktop::by_path(&path).is_none()).unwrap_or(0));
+    let key = format!(
+        "{path}|{}",
+        hwnd.filter(|_| crate::desktop::by_path(&path).is_none())
+            .unwrap_or(0)
+    );
     if let Some(c) = icon_cache().lock().ok().and_then(|g| g.get(&key).cloned()) {
         return Ok(Some(c));
     }
-    let result = tauri::async_runtime::spawn_blocking(move || icon_for(&path, name.as_deref(), hwnd))
-        .await
-        .map_err(|e| e.to_string())?;
+    let result =
+        tauri::async_runtime::spawn_blocking(move || icon_for(&path, name.as_deref(), hwnd))
+            .await
+            .map_err(|e| e.to_string())?;
     if let Some(icon) = &result {
         if let Ok(mut g) = icon_cache().lock() {
             g.insert(key, icon.clone());
@@ -789,12 +962,17 @@ pub async fn clear_icon_cache(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn set_custom_icon(app: AppHandle, cache_key: String, icon_data: String) -> Result<String, String> {
+pub async fn set_custom_icon(
+    app: AppHandle,
+    cache_key: String,
+    icon_data: String,
+) -> Result<String, String> {
     let data = if icon_data.starts_with("data:") {
         icon_data
     } else {
         // A file path from the picker.
-        crate::utils::image_file_to_data_url(std::path::Path::new(&icon_data), 256).ok_or("Couldn't read that image")?
+        crate::utils::image_file_to_data_url(std::path::Path::new(&icon_data), 256)
+            .ok_or("Couldn't read that image")?
     };
     let mut map = custom_icons(&app);
     map.insert(cache_key, data.clone());
@@ -802,19 +980,31 @@ pub async fn set_custom_icon(app: AppHandle, cache_key: String, icon_data: Strin
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    std::fs::write(path, serde_json::to_string(&map).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    std::fs::write(
+        path,
+        serde_json::to_string(&map).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
     Ok(data)
 }
 
 #[tauri::command]
-pub async fn remove_custom_icon(app: AppHandle, path: String, name: Option<String>) -> Result<(), String> {
+pub async fn remove_custom_icon(
+    app: AppHandle,
+    path: String,
+    name: Option<String>,
+) -> Result<(), String> {
     let mut map = custom_icons(&app);
     map.remove(&path);
     if let Some(n) = name {
         map.remove(&format!("{path}:{}", n.to_lowercase()));
     }
     let file = custom_icons_path(&app).ok_or("No config folder")?;
-    std::fs::write(file, serde_json::to_string(&map).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    std::fs::write(
+        file,
+        serde_json::to_string(&map).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
     if let Ok(mut g) = icon_cache().lock() {
         g.retain(|k, _| !k.starts_with(&format!("{path}|")));
     }
@@ -850,44 +1040,103 @@ pub async fn get_installed_apps() -> Vec<AppInfo> {
 
 #[tauri::command]
 pub fn save_pinned_apps(app: AppHandle, apps: Vec<AppInfo>) -> Result<(), String> {
-    let path = app.path().app_config_dir().map_err(|e| e.to_string())?.join("pinned_apps.json");
+    let path = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| e.to_string())?
+        .join("pinned_apps.json");
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    std::fs::write(path, serde_json::to_string(&apps).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+    std::fs::write(
+        path,
+        serde_json::to_string(&apps).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())
 }
 
 fn pin(e: crate::desktop::DesktopEntry) -> AppInfo {
-    AppInfo { name: e.name, path: e.path, icon: None, is_running: false, hwnd: None, executable: Some(e.id), all_hwnds: None, args: None }
+    AppInfo {
+        name: e.name,
+        path: e.path,
+        icon: None,
+        is_running: false,
+        hwnd: None,
+        executable: Some(e.id),
+        all_hwnds: None,
+        args: None,
+    }
 }
 
 fn default_pins() -> Vec<AppInfo> {
     let mut pins = Vec::new();
-    let file_manager = crate::desktop::default_for("inode/directory")
-        .or_else(|| crate::desktop::first_existing(&["nemo", "org.gnome.Nautilus", "thunar", "org.kde.dolphin", "caja", "pcmanfm"]));
-    let browser = crate::desktop::default_for("x-scheme-handler/https")
-        .or_else(|| crate::desktop::first_existing(&["firefox", "google-chrome", "chromium", "brave-browser"]));
-    let terminal = crate::desktop::first_existing(&["org.gnome.Terminal", "gnome-terminal", "xfce4-terminal", "org.kde.konsole", "mate-terminal", "xterm"]);
-    let editor = crate::desktop::default_for("text/plain")
-        .or_else(|| crate::desktop::first_existing(&["org.x.editor", "xed", "org.gnome.TextEditor", "gedit", "mousepad", "org.kde.kate"]));
-    for e in [file_manager, browser, terminal, editor].into_iter().flatten() {
+    let file_manager = crate::desktop::default_for("inode/directory").or_else(|| {
+        crate::desktop::first_existing(&[
+            "nemo",
+            "org.gnome.Nautilus",
+            "thunar",
+            "org.kde.dolphin",
+            "caja",
+            "pcmanfm",
+        ])
+    });
+    let browser = crate::desktop::default_for("x-scheme-handler/https").or_else(|| {
+        crate::desktop::first_existing(&["firefox", "google-chrome", "chromium", "brave-browser"])
+    });
+    let terminal = crate::desktop::first_existing(&[
+        "org.gnome.Terminal",
+        "gnome-terminal",
+        "xfce4-terminal",
+        "org.kde.konsole",
+        "mate-terminal",
+        "xterm",
+    ]);
+    let editor = crate::desktop::default_for("text/plain").or_else(|| {
+        crate::desktop::first_existing(&[
+            "org.x.editor",
+            "xed",
+            "org.gnome.TextEditor",
+            "gedit",
+            "mousepad",
+            "org.kde.kate",
+        ])
+    });
+    for e in [file_manager, browser, terminal, editor]
+        .into_iter()
+        .flatten()
+    {
         if !pins.iter().any(|p: &AppInfo| p.path == e.path) {
             pins.push(pin(e));
         }
     }
-    pins.push(AppInfo { name: "Settings".into(), path: "nectar-settings".into(), icon: None, is_running: false, hwnd: None, executable: None, all_hwnds: None, args: None });
+    pins.push(AppInfo {
+        name: "Settings".into(),
+        path: "nectar-settings".into(),
+        icon: None,
+        is_running: false,
+        hwnd: None,
+        executable: None,
+        all_hwnds: None,
+        args: None,
+    });
     pins
 }
 
 #[tauri::command]
 pub async fn load_pinned_apps(app: AppHandle) -> Vec<AppInfo> {
-    let path = app.path().app_config_dir().unwrap_or_default().join("pinned_apps.json");
+    let path = app
+        .path()
+        .app_config_dir()
+        .unwrap_or_default()
+        .join("pinned_apps.json");
     if let Ok(content) = std::fs::read_to_string(&path) {
         if let Ok(apps) = serde_json::from_str(&content) {
             return apps;
         }
     }
-    tauri::async_runtime::spawn_blocking(default_pins).await.unwrap_or_default()
+    tauri::async_runtime::spawn_blocking(default_pins)
+        .await
+        .unwrap_or_default()
 }
 
 #[tauri::command]
@@ -898,23 +1147,34 @@ pub fn get_drives() -> Vec<crate::system::DockDrive> {
 #[tauri::command]
 pub fn open_dock_extra(target: String) -> Result<(), String> {
     let target = match target.as_str() {
-        "downloads" => crate::utils::run("xdg-user-dir", &["DOWNLOAD"]).unwrap_or_else(|| format!("{}/Downloads", std::env::var("HOME").unwrap_or_default())),
+        "downloads" => crate::utils::run("xdg-user-dir", &["DOWNLOAD"])
+            .unwrap_or_else(|| format!("{}/Downloads", std::env::var("HOME").unwrap_or_default())),
         "documents" => crate::utils::run("xdg-user-dir", &["DOCUMENTS"]).unwrap_or_default(),
         "recycle" | "trash" => "trash:///".into(),
         "home" => std::env::var("HOME").unwrap_or_default(),
         other => other.to_string(),
     };
-    if crate::utils::spawn_detached("xdg-open", &[&target]) { Ok(()) } else { Err("xdg-open failed".into()) }
+    if crate::utils::spawn_detached("xdg-open", &[&target]) {
+        Ok(())
+    } else {
+        Err("xdg-open failed".into())
+    }
 }
 
 #[tauri::command]
 pub async fn pick_program(app: AppHandle) -> Result<Option<(String, String)>, String> {
     let apps_dir = std::path::PathBuf::from("/usr/share/applications");
-    let mut dialog = app.dialog().file().set_title("Choose a program").set_directory(apps_dir);
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_title("Choose a program")
+        .set_directory(apps_dir);
     if let Some(dock) = app.get_webview_window("dock") {
         dialog = dialog.set_parent(&dock);
     }
-    let Some(path) = dialog.blocking_pick_file() else { return Ok(None) };
+    let Some(path) = dialog.blocking_pick_file() else {
+        return Ok(None);
+    };
     let path = path.into_path().map_err(|e| e.to_string())?;
     let path_str = path.to_string_lossy().to_string();
     if let Some(entry) = crate::desktop::by_path(&path_str) {
@@ -934,9 +1194,16 @@ pub async fn pick_program(app: AppHandle) -> Result<Option<(String, String)>, St
 const AGENT_SOUND_STATES: [&str; 3] = ["needs_input", "done", "error"];
 
 fn agent_sound_files(app: &AppHandle, state: &str) -> Vec<std::path::PathBuf> {
-    let Ok(dir) = app.path().app_data_dir().map(|d| d.join("sounds")) else { return Vec::new() };
+    let Ok(dir) = app.path().app_data_dir().map(|d| d.join("sounds")) else {
+        return Vec::new();
+    };
     std::fs::read_dir(dir)
-        .map(|it| it.flatten().map(|e| e.path()).filter(|p| p.file_stem().and_then(|s| s.to_str()) == Some(state)).collect())
+        .map(|it| {
+            it.flatten()
+                .map(|e| e.path())
+                .filter(|p| p.file_stem().and_then(|s| s.to_str()) == Some(state))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -945,18 +1212,32 @@ pub async fn pick_agent_sound(app: AppHandle, state: String) -> Result<bool, Str
     if !AGENT_SOUND_STATES.contains(&state.as_str()) {
         return Err("Unknown state".into());
     }
-    let Some(path) = app.dialog().file().set_title("Choose a sound").add_filter("Audio", &["mp3", "wav", "ogg", "m4a"]).blocking_pick_file() else {
+    let Some(path) = app
+        .dialog()
+        .file()
+        .set_title("Choose a sound")
+        .add_filter("Audio", &["mp3", "wav", "ogg", "m4a"])
+        .blocking_pick_file()
+    else {
         return Ok(false);
     };
     let path = path.into_path().map_err(|e| e.to_string())?;
     if std::fs::metadata(&path).map_err(|e| e.to_string())?.len() > 3 * 1024 * 1024 {
         return Err("Sound is too large (maximum 3MB)".into());
     }
-    let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
     if !["mp3", "wav", "ogg", "m4a"].contains(&ext.as_str()) {
         return Err("Unsupported file type".into());
     }
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("sounds");
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("sounds");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     for old in agent_sound_files(&app, &state) {
         let _ = std::fs::remove_file(old);
@@ -986,12 +1267,19 @@ pub async fn agent_sound_data(app: AppHandle, state: String) -> Option<String> {
         _ => return None,
     };
     let bytes = std::fs::read(path).ok()?;
-    Some(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+    Some(format!(
+        "data:{mime};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    ))
 }
 
 #[tauri::command]
 pub async fn agent_sound_custom(app: AppHandle) -> Vec<String> {
-    AGENT_SOUND_STATES.iter().filter(|s| !agent_sound_files(&app, s).is_empty()).map(|s| s.to_string()).collect()
+    AGENT_SOUND_STATES
+        .iter()
+        .filter(|s| !agent_sound_files(&app, s).is_empty())
+        .map(|s| s.to_string())
+        .collect()
 }
 
 #[tauri::command]
@@ -1009,7 +1297,10 @@ pub async fn shelf_thumbnail(path: String) -> Option<String> {
     tauri::async_runtime::spawn_blocking(move || {
         let p = std::path::Path::new(&path);
         let ext = p.extension()?.to_str()?.to_lowercase();
-        if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg") {
+        if matches!(
+            ext.as_str(),
+            "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg"
+        ) {
             return crate::utils::image_file_to_data_url(p, 256);
         }
         None
@@ -1028,12 +1319,19 @@ pub async fn shelf_text_preview(path: String) -> Option<String> {
 
 #[tauri::command]
 pub async fn shelf_open(path: String) -> Result<(), String> {
-    if crate::utils::spawn_detached("xdg-open", &[&path]) { Ok(()) } else { Err("xdg-open failed".into()) }
+    if crate::utils::spawn_detached("xdg-open", &[&path]) {
+        Ok(())
+    } else {
+        Err("xdg-open failed".into())
+    }
 }
 
 #[tauri::command]
 pub async fn shelf_prune(paths: Vec<String>) -> Vec<String> {
-    paths.into_iter().filter(|p| std::path::Path::new(p).exists()).collect()
+    paths
+        .into_iter()
+        .filter(|p| std::path::Path::new(p).exists())
+        .collect()
 }
 
 #[tauri::command]
@@ -1054,7 +1352,12 @@ pub fn shelf_text_file(text: String) -> Option<String> {
 
 #[tauri::command]
 pub fn get_volume() -> f32 {
-    crate::services::CURRENT_VOLUME.lock().ok().and_then(|g| *g).map(|(v, _)| v).unwrap_or(0.5)
+    crate::services::CURRENT_VOLUME
+        .lock()
+        .ok()
+        .and_then(|g| *g)
+        .map(|(v, _)| v)
+        .unwrap_or(0.5)
 }
 
 #[tauri::command]
@@ -1079,8 +1382,18 @@ pub async fn get_audio_sessions() -> Result<Vec<AudioSessionInfo>, String> {
             if out.iter().any(|o| o.pid == s.pid && s.pid != 0) {
                 continue;
             }
-            let process_path = if s.pid != 0 { crate::system::process_exe(s.pid) } else { None };
-            out.push(AudioSessionInfo { pid: s.pid, name: s.name, process_path: process_path.or(s.binary), volume: s.volume, is_muted: s.muted });
+            let process_path = if s.pid != 0 {
+                crate::system::process_exe(s.pid)
+            } else {
+                None
+            };
+            out.push(AudioSessionInfo {
+                pid: s.pid,
+                name: s.name,
+                process_path: process_path.or(s.binary),
+                volume: s.volume,
+                is_muted: s.muted,
+            });
         }
         out
     })
@@ -1090,12 +1403,16 @@ pub async fn get_audio_sessions() -> Result<Vec<AudioSessionInfo>, String> {
 
 #[tauri::command]
 pub async fn set_app_volume(pid: u32, volume: f32) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || crate::system::set_sink_input_volume(pid, volume)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || crate::system::set_sink_input_volume(pid, volume))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
 pub async fn set_app_mute(pid: u32, muted: bool) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || crate::system::set_sink_input_mute(pid, muted)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || crate::system::set_sink_input_mute(pid, muted))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -1114,12 +1431,16 @@ pub fn clear_volume_mixer_rect() {
 
 #[tauri::command]
 pub async fn get_audio_devices() -> Result<Vec<crate::system::AudioDevice>, String> {
-    tauri::async_runtime::spawn_blocking(crate::system::audio_devices).await.map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(crate::system::audio_devices)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub async fn set_default_audio_device(id: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || crate::system::set_default_audio_device(&id)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || crate::system::set_default_audio_device(&id))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 // ---------------------------------------------------------------- brightness / power
@@ -1133,14 +1454,19 @@ pub fn get_brightness() -> u32 {
 pub fn set_brightness(app: AppHandle, brightness: u32) {
     std::thread::spawn(move || {
         if crate::system::set_brightness(brightness) {
-            let _ = app.emit("brightness-change", crate::types::BrightnessChangeEvent { brightness });
+            let _ = app.emit(
+                "brightness-change",
+                crate::types::BrightnessChangeEvent { brightness },
+            );
         }
     });
 }
 
 #[tauri::command]
 pub async fn get_battery_saver_state() -> Result<bool, String> {
-    tauri::async_runtime::spawn_blocking(crate::system::battery_saver).await.map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(crate::system::battery_saver)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1152,44 +1478,63 @@ pub async fn has_battery() -> Result<bool, String> {
 
 #[tauri::command]
 pub async fn get_wifi_status() -> Result<WifiStatus, String> {
-    tauri::async_runtime::spawn_blocking(|| WifiStatus { enabled: crate::system::wifi_enabled(), connected: crate::system::wifi_connected() })
+    tauri::async_runtime::spawn_blocking(|| WifiStatus {
+        enabled: crate::system::wifi_enabled(),
+        connected: crate::system::wifi_connected(),
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn set_wifi_state(enabled: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || crate::system::set_wifi(enabled))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn get_bluetooth_state() -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(crate::system::bluetooth_powered)
         .await
         .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub async fn set_wifi_state(enabled: bool) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || crate::system::set_wifi(enabled)).await.map_err(|e| e.to_string())?
-}
-
-#[tauri::command]
-pub async fn get_bluetooth_state() -> Result<bool, String> {
-    tauri::async_runtime::spawn_blocking(crate::system::bluetooth_powered).await.map_err(|e| e.to_string())
-}
-
-#[tauri::command]
 pub async fn set_bluetooth_state(enabled: bool) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || crate::system::set_bluetooth(enabled)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || crate::system::set_bluetooth(enabled))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
 pub async fn wifi_scan() -> Result<Vec<crate::system::WifiNetwork>, String> {
-    tauri::async_runtime::spawn_blocking(crate::system::wifi_scan).await.map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(crate::system::wifi_scan)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub async fn wifi_connect(ssid: String, password: Option<String>) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || crate::system::wifi_connect(&ssid, password.as_deref())).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::system::wifi_connect(&ssid, password.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
 pub async fn wifi_disconnect() -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(crate::system::wifi_disconnect).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(crate::system::wifi_disconnect)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
 pub async fn wifi_forget(ssid: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || crate::system::wifi_forget(&ssid)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || crate::system::wifi_forget(&ssid))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -1201,12 +1546,16 @@ pub async fn get_lan_status() -> crate::system::LanStatus {
 
 #[tauri::command]
 pub async fn bluetooth_devices() -> Result<Vec<crate::system::BluetoothDeviceInfo>, String> {
-    tauri::async_runtime::spawn_blocking(crate::system::bluetooth_devices).await.map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(crate::system::bluetooth_devices)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub async fn bluetooth_unpair(id: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || crate::system::bluetooth_unpair(&id)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || crate::system::bluetooth_unpair(&id))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 // ---------------------------------------------------------------- metrics
@@ -1223,7 +1572,13 @@ pub struct SystemMetrics {
 #[tauri::command]
 pub fn get_system_metrics() -> SystemMetrics {
     let (net_up, net_down) = crate::system::network_speed();
-    SystemMetrics { cpu: crate::system::cpu_usage(), ram: crate::system::ram_usage(), disk_free_gb: crate::system::disk_free_gb(), net_up, net_down }
+    SystemMetrics {
+        cpu: crate::system::cpu_usage(),
+        ram: crate::system::ram_usage(),
+        disk_free_gb: crate::system::disk_free_gb(),
+        net_up,
+        net_down,
+    }
 }
 
 #[tauri::command]
@@ -1248,7 +1603,8 @@ pub fn get_network_speed() -> Result<(u64, u64), String> {
 
 #[tauri::command]
 pub async fn get_ping_ms(app: AppHandle) -> Option<u32> {
-    let target = get_setting_str(&app, "nectar-ping-host").unwrap_or_else(|| "1.1.1.1:443".to_string());
+    let target =
+        get_setting_str(&app, "nectar-ping-host").unwrap_or_else(|| "1.1.1.1:443".to_string());
     tauri::async_runtime::spawn_blocking(move || {
         use std::net::{TcpStream, ToSocketAddrs};
         let addr = target.to_socket_addrs().ok()?.next()?;
@@ -1308,13 +1664,20 @@ pub async fn is_backdrop_covered(rect: serde_json::Value) -> bool {
 
 // ---------------------------------------------------------------- settings
 
-pub fn write_settings(app: &AppHandle, settings: &HashMap<String, serde_json::Value>) -> Result<(), String> {
+pub fn write_settings(
+    app: &AppHandle,
+    settings: &HashMap<String, serde_json::Value>,
+) -> Result<(), String> {
     let path = crate::utils::settings_path(app).ok_or("No config folder")?;
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
     crate::services::SELF_WRITE_MS.store(crate::utils::get_now_ms(), Ordering::Relaxed);
-    std::fs::write(path, serde_json::to_string(settings).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+    std::fs::write(
+        path,
+        serde_json::to_string(settings).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())
 }
 
 const PLACEMENT_KEYS: [&str; 6] = [
@@ -1332,7 +1695,10 @@ pub fn save_setting(app: AppHandle, key: String, value: serde_json::Value) -> Re
     settings.insert(key.clone(), value.clone());
     write_settings(&app, &settings)?;
     crate::utils::replace_settings_cache(settings);
-    let _ = app.emit("settings-changed", serde_json::json!({ "key": &key, "value": &value }));
+    let _ = app.emit(
+        "settings-changed",
+        serde_json::json!({ "key": &key, "value": &value }),
+    );
 
     if key == "nectar-language" {
         crate::i18n::refresh_tray_labels(&app);
@@ -1345,7 +1711,8 @@ pub fn save_setting(app: AppHandle, key: String, value: serde_json::Value) -> Re
         tauri::async_runtime::spawn(async move {
             crate::services::position_notch(&app2);
             if dock_enabled(&app2) {
-                let mode = get_setting_str(&app2, "nectar-dock-mode").unwrap_or_else(|| "smart".into());
+                let mode =
+                    get_setting_str(&app2, "nectar-dock-mode").unwrap_or_else(|| "smart".into());
                 crate::services::position_dock(&app2, &mode);
             }
             crate::services::sync_overlay(&app2);
@@ -1369,24 +1736,40 @@ pub fn reset_settings(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn export_settings(app: AppHandle) -> Result<String, String> {
     let path = crate::utils::settings_path(&app).ok_or("No config folder")?;
-    let content = std::fs::read_to_string(path).map_err(|_| "No settings file found".to_string())?;
-    let _: HashMap<String, serde_json::Value> = serde_json::from_str(&content).map_err(|e| format!("Invalid settings file: {e}"))?;
+    let content =
+        std::fs::read_to_string(path).map_err(|_| "No settings file found".to_string())?;
+    let _: HashMap<String, serde_json::Value> =
+        serde_json::from_str(&content).map_err(|e| format!("Invalid settings file: {e}"))?;
     Ok(content)
 }
 
 #[tauri::command]
 pub async fn export_settings_dialog(app: AppHandle) -> Result<bool, String> {
     let json = export_settings(app.clone())?;
-    let Some(path) = app.dialog().file().set_title("Export Nectar Settings").set_file_name("nectar-settings.json").add_filter("JSON", &["json"]).blocking_save_file() else {
+    let Some(path) = app
+        .dialog()
+        .file()
+        .set_title("Export Nectar Settings")
+        .set_file_name("nectar-settings.json")
+        .add_filter("JSON", &["json"])
+        .blocking_save_file()
+    else {
         return Ok(false);
     };
-    std::fs::write(path.into_path().map_err(|e| e.to_string())?, json).map_err(|e| e.to_string())?;
+    std::fs::write(path.into_path().map_err(|e| e.to_string())?, json)
+        .map_err(|e| e.to_string())?;
     Ok(true)
 }
 
 #[tauri::command]
 pub async fn import_settings_dialog(app: AppHandle) -> Result<bool, String> {
-    let Some(path) = app.dialog().file().set_title("Import Nectar Settings").add_filter("JSON", &["json"]).blocking_pick_file() else {
+    let Some(path) = app
+        .dialog()
+        .file()
+        .set_title("Import Nectar Settings")
+        .add_filter("JSON", &["json"])
+        .blocking_pick_file()
+    else {
         return Ok(false);
     };
     let path = path.into_path().map_err(|e| e.to_string())?;
@@ -1400,11 +1783,15 @@ pub async fn import_settings_dialog(app: AppHandle) -> Result<bool, String> {
 
 #[tauri::command]
 pub fn import_settings(app: AppHandle, settings: String) -> Result<(), String> {
-    let imported: HashMap<String, serde_json::Value> = serde_json::from_str(&settings).map_err(|e| format!("Invalid JSON: {e}"))?;
+    let imported: HashMap<String, serde_json::Value> =
+        serde_json::from_str(&settings).map_err(|e| format!("Invalid JSON: {e}"))?;
     write_settings(&app, &imported)?;
     crate::utils::replace_settings_cache(imported.clone());
     for (k, v) in &imported {
-        let _ = app.emit("settings-changed", serde_json::json!({ "key": k, "value": v }));
+        let _ = app.emit(
+            "settings-changed",
+            serde_json::json!({ "key": k, "value": v }),
+        );
     }
     Ok(())
 }
@@ -1435,7 +1822,10 @@ pub async fn restart_nectar(handle: AppHandle) {
 #[tauri::command]
 pub async fn uninstall_nectar(handle: AppHandle) -> Result<(), String> {
     let _ = handle;
-    Err("On Linux, remove Nectar with your package manager (for example: sudo apt remove nectar).".into())
+    Err(
+        "On Linux, remove Nectar with your package manager (for example: sudo apt remove nectar)."
+            .into(),
+    )
 }
 
 #[tauri::command]
@@ -1456,7 +1846,11 @@ pub async fn get_diagnostics(app: AppHandle) -> String {
 #[tauri::command]
 pub fn open_log_folder() -> Result<(), String> {
     let dir = crate::diagnostics::log_dir().ok_or("No log folder yet")?;
-    if crate::utils::spawn_detached("xdg-open", &[&dir.to_string_lossy()]) { Ok(()) } else { Err("xdg-open failed".into()) }
+    if crate::utils::spawn_detached("xdg-open", &[&dir.to_string_lossy()]) {
+        Ok(())
+    } else {
+        Err("xdg-open failed".into())
+    }
 }
 
 #[tauri::command]

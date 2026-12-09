@@ -34,14 +34,14 @@ mod imp {
     use std::sync::{Arc, Mutex};
     use std::thread::JoinHandle;
     use tauri::{AppHandle, Emitter};
-    use windows::UI::Notifications::Management::{
-        UserNotificationListener, UserNotificationListenerAccessStatus,
-    };
-    use windows::UI::Notifications::{KnownNotificationBindings, NotificationKinds};
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
         IsWindow, SetForegroundWindow, ShowWindow, SW_RESTORE,
     };
+    use windows::UI::Notifications::Management::{
+        UserNotificationListener, UserNotificationListenerAccessStatus,
+    };
+    use windows::UI::Notifications::{KnownNotificationBindings, NotificationKinds};
 
     struct ListenerHandle {
         stop: Arc<AtomicBool>,
@@ -74,7 +74,10 @@ mod imp {
         match UserNotificationListener::Current() {
             Ok(listener) => match listener.GetAccessStatus() {
                 Ok(status) => map_access(status),
-                Err(_) => NotificationAccessState { status: "unsupported".into(), message: Some("Could not query Windows notification access".into()) },
+                Err(_) => NotificationAccessState {
+                    status: "unsupported".into(),
+                    message: Some("Could not query Windows notification access".into()),
+                },
             },
             Err(_) => NotificationAccessState {
                 status: "unsupported".to_string(),
@@ -98,7 +101,10 @@ mod imp {
     pub fn fetch_notifications() -> Result<Vec<NativeNotification>, String> {
         let listener = UserNotificationListener::Current()
             .map_err(|_| "UserNotificationListener is unavailable".to_string())?;
-        if !matches!(listener.GetAccessStatus(), Ok(UserNotificationListenerAccessStatus::Allowed)) {
+        if !matches!(
+            listener.GetAccessStatus(),
+            Ok(UserNotificationListenerAccessStatus::Allowed)
+        ) {
             return Err("Notification permission not granted".to_string());
         }
 
@@ -179,14 +185,17 @@ mod imp {
                 timestamp_ms,
             });
         }
-        results.sort_by(|a, b| b.timestamp_ms.cmp(&a.timestamp_ms));
+        results.sort_by_key(|n| std::cmp::Reverse(n.timestamp_ms));
         Ok(results)
     }
 
     pub fn dismiss_notification(native_id: u32) -> Result<(), String> {
         let listener = UserNotificationListener::Current()
             .map_err(|_| "UserNotificationListener is unavailable".to_string())?;
-        if !matches!(listener.GetAccessStatus(), Ok(UserNotificationListenerAccessStatus::Allowed)) {
+        if !matches!(
+            listener.GetAccessStatus(),
+            Ok(UserNotificationListenerAccessStatus::Allowed)
+        ) {
             return Ok(());
         }
         listener
@@ -215,7 +224,10 @@ mod imp {
 
         let listener = UserNotificationListener::Current()
             .map_err(|_| "UserNotificationListener is unavailable".to_string())?;
-        if !matches!(listener.GetAccessStatus(), Ok(UserNotificationListenerAccessStatus::Allowed)) {
+        if !matches!(
+            listener.GetAccessStatus(),
+            Ok(UserNotificationListenerAccessStatus::Allowed)
+        ) {
             return Ok(false);
         }
 
@@ -273,7 +285,9 @@ mod imp {
     pub fn get_access_status() -> NotificationAccessState {
         NotificationAccessState {
             status: "unsupported".to_string(),
-            message: Some("Native Windows UserNotificationListener is only available on Windows".to_string()),
+            message: Some(
+                "Native Windows UserNotificationListener is only available on Windows".to_string(),
+            ),
         }
     }
     pub fn request_access() -> Result<NotificationAccessState, String> {
@@ -314,7 +328,10 @@ pub fn dismiss_native_notification(native_id: u32) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn set_native_notifications_enabled(app: tauri::AppHandle, enabled: bool) -> Result<bool, String> {
+pub fn set_native_notifications_enabled(
+    app: tauri::AppHandle,
+    enabled: bool,
+) -> Result<bool, String> {
     imp::set_enabled(app, enabled)
 }
 

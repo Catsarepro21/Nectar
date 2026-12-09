@@ -16,24 +16,39 @@ pub fn init(dir: std::path::PathBuf) {
 }
 
 pub fn log_dir() -> Option<std::path::PathBuf> {
-    LOG_PATH.lock().ok()?.as_ref()?.parent().map(|p| p.to_path_buf())
+    LOG_PATH
+        .lock()
+        .ok()?
+        .as_ref()?
+        .parent()
+        .map(|p| p.to_path_buf())
 }
 
 pub fn log(msg: &str) {
-    let line = format!("[{}] {}\n", chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f"), msg);
+    let line = format!(
+        "[{}] {}\n",
+        chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f"),
+        msg
+    );
     if cfg!(debug_assertions) {
         eprint!("{line}");
     }
     let Ok(guard) = LOG_PATH.lock() else { return };
     if let Some(path) = guard.as_ref() {
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
             let _ = f.write_all(line.as_bytes());
         }
     }
 }
 
 pub fn read_tail(max_bytes: usize) -> String {
-    let Some(path) = LOG_PATH.lock().ok().and_then(|g| g.clone()) else { return String::new() };
+    let Some(path) = LOG_PATH.lock().ok().and_then(|g| g.clone()) else {
+        return String::new();
+    };
     let content = std::fs::read_to_string(path).unwrap_or_default();
     if content.len() > max_bytes {
         let mut start = content.len() - max_bytes;

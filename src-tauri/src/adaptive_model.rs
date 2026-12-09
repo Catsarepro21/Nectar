@@ -11,12 +11,23 @@ const MAX_CLASS_SAMPLES: u32 = 4096;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(usize)]
 pub enum Activity {
-    Idle, Study, Development, Gaming, Creative, Media, General,
+    Idle,
+    Study,
+    Development,
+    Gaming,
+    Creative,
+    Media,
+    General,
 }
 
 const ALL: [Activity; ACTIVITIES] = [
-    Activity::Idle, Activity::Study, Activity::Development, Activity::Gaming,
-    Activity::Creative, Activity::Media, Activity::General,
+    Activity::Idle,
+    Activity::Study,
+    Activity::Development,
+    Activity::Gaming,
+    Activity::Creative,
+    Activity::Media,
+    Activity::General,
 ];
 
 /// Coarse app category, CPU band, GPU band, fullscreen, idle band,
@@ -53,7 +64,9 @@ impl AdaptiveModel {
         if self.classes[c] >= MAX_CLASS_SAMPLES {
             self.classes[c] /= 2;
             for feature in &mut self.counts[c] {
-                for n in feature { *n /= 2; }
+                for n in feature {
+                    *n /= 2;
+                }
             }
         }
         self.classes[c] += 1;
@@ -67,7 +80,13 @@ impl AdaptiveModel {
     /// Smoothed categorical Naive Bayes. Abstain on sparse or ambiguous data.
     /// Confidence is a model score, not a calibrated probability.
     pub fn predict(&self, context: Context) -> Option<Suggestion> {
-        if context.0.iter().filter(|v| v.is_some_and(|n| (n as usize) < BINS)).count() < 2 {
+        if context
+            .0
+            .iter()
+            .filter(|v| v.is_some_and(|n| (n as usize) < BINS))
+            .count()
+            < 2
+        {
             return None;
         }
         let total: u32 = self.classes.iter().sum();
@@ -76,13 +95,17 @@ impl AdaptiveModel {
         }
         let mut scores = [f64::NEG_INFINITY; ACTIVITIES];
         for c in 0..ACTIVITIES {
-            if self.classes[c] < 4 { continue; }
-            let mut score = ((self.classes[c] as f64 + 1.0) / (total as f64 + ACTIVITIES as f64)).ln();
+            if self.classes[c] < 4 {
+                continue;
+            }
+            let mut score =
+                ((self.classes[c] as f64 + 1.0) / (total as f64 + ACTIVITIES as f64)).ln();
             for (f, bin) in context.0.into_iter().enumerate() {
                 if let Some(v) = bin.filter(|v| (*v as usize) < BINS) {
                     let row = &self.counts[c][f];
                     let observed: u32 = row.iter().sum();
-                    score += ((row[v as usize] as f64 + 1.0) / (observed as f64 + BINS as f64)).ln();
+                    score +=
+                        ((row[v as usize] as f64 + 1.0) / (observed as f64 + BINS as f64)).ln();
                 }
             }
             scores[c] = score;
@@ -90,19 +113,25 @@ impl AdaptiveModel {
         let best = (0..ACTIVITIES).max_by(|&a, &b| scores[a].total_cmp(&scores[b]))?;
         let norm: f64 = scores.iter().map(|s| (s - scores[best]).exp()).sum();
         let confidence = 1.0 / norm;
-        (confidence >= 0.80).then_some(Suggestion { activity: ALL[best], confidence })
+        (confidence >= 0.80).then_some(Suggestion {
+            activity: ALL[best],
+            confidence,
+        })
     }
 
     /// Learn transitions between confirmed activities, not raw application history.
     pub fn learn_transition(&mut self, from: Activity, to: Activity) {
-        if from == to { return; }
+        if from == to {
+            return;
+        }
         let row = &mut self.transitions[from as usize];
         if row.iter().sum::<u32>() >= MAX_CLASS_SAMPLES {
-            for n in row.iter_mut() { *n /= 2; }
+            for n in row.iter_mut() {
+                *n /= 2;
+            }
         }
         row[to as usize] += 1;
     }
-
 
     pub fn total_samples(&self) -> u32 {
         self.classes.iter().sum()
@@ -118,25 +147,38 @@ impl AdaptiveModel {
 
     pub fn is_valid(&self) -> bool {
         self.classes.iter().all(|&c| c <= MAX_CLASS_SAMPLES)
-            && self.counts.iter().enumerate().all(|(c, features)| features.iter().all(|row| row.iter().map(|&n| u64::from(n)).sum::<u64>() <= u64::from(self.classes[c])))
-            && self.transitions.iter().all(|row| row.iter().map(|&n| u64::from(n)).sum::<u64>() <= u64::from(MAX_CLASS_SAMPLES))
+            && self.counts.iter().enumerate().all(|(c, features)| {
+                features.iter().all(|row| {
+                    row.iter().map(|&n| u64::from(n)).sum::<u64>() <= u64::from(self.classes[c])
+                })
+            })
+            && self.transitions.iter().all(|row| {
+                row.iter().map(|&n| u64::from(n)).sum::<u64>() <= u64::from(MAX_CLASS_SAMPLES)
+            })
     }
 
     /// For dashboard preselection only; never predictive hardware actuation.
     pub fn predict_next(&self, from: Activity) -> Option<Suggestion> {
         let row = &self.transitions[from as usize];
         let total: u32 = row.iter().sum();
-        if total < 8 { return None; }
+        if total < 8 {
+            return None;
+        }
         let best = (0..ACTIVITIES).max_by_key(|&c| row[c])?;
         let confidence = row[best] as f64 / total as f64;
-        (confidence >= 0.80).then_some(Suggestion { activity: ALL[best], confidence })
+        (confidence >= 0.80).then_some(Suggestion {
+            activity: ALL[best],
+            confidence,
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn sample(n: u8) -> Context { Context([Some(n); FEATURES]) }
+    fn sample(n: u8) -> Context {
+        Context([Some(n); FEATURES])
+    }
 
     #[test]
     fn cold_start_and_missing_data_abstain() {
@@ -166,7 +208,10 @@ mod tests {
             m.learn_transition(Activity::Study, Activity::Development);
         }
         assert!(m.classes[Activity::Development as usize] <= MAX_CLASS_SAMPLES);
-        assert_eq!(m.predict_next(Activity::Study).unwrap().activity, Activity::Development);
+        assert_eq!(
+            m.predict_next(Activity::Study).unwrap().activity,
+            Activity::Development
+        );
         assert!(std::mem::size_of::<AdaptiveModel>() < 4096);
     }
 

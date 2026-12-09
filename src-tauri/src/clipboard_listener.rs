@@ -42,8 +42,8 @@ mod imp {
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
-        PostMessageW, RegisterClassW, TranslateMessage, HWND_MESSAGE, MSG, WM_DESTROY, WM_QUIT,
-        WNDCLASSW, WINDOW_EX_STYLE, WINDOW_STYLE,
+        PostMessageW, RegisterClassW, TranslateMessage, HWND_MESSAGE, MSG, WINDOW_EX_STYLE,
+        WINDOW_STYLE, WM_DESTROY, WM_QUIT, WNDCLASSW,
     };
 
     const WM_CLIPBOARDUPDATE: u32 = 0x031D;
@@ -185,7 +185,9 @@ mod imp {
     }
 
     pub fn set_enabled(app: AppHandle, enabled: bool) -> Result<bool, String> {
-        let mut slot = LISTENER.lock().map_err(|_| "Clipboard listener lock poisoned".to_string())?;
+        let mut slot = LISTENER
+            .lock()
+            .map_err(|_| "Clipboard listener lock poisoned".to_string())?;
 
         if !enabled {
             if let Some(handle) = slot.take() {
@@ -293,7 +295,10 @@ mod imp {
 }
 
 #[tauri::command]
-pub fn set_clipboard_listener_enabled(app: tauri::AppHandle, enabled: bool) -> Result<bool, String> {
+pub fn set_clipboard_listener_enabled(
+    app: tauri::AppHandle,
+    enabled: bool,
+) -> Result<bool, String> {
     imp::set_enabled(app, enabled)
 }
 

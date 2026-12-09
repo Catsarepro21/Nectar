@@ -36,7 +36,10 @@ pub fn begin() {
 
 pub fn mark(label: &str) {
     if let Some(start) = START.get() {
-        crate::diagnostics::log(&format!("startup: {label} after {} ms", start.elapsed().as_millis()));
+        crate::diagnostics::log(&format!(
+            "startup: {label} after {} ms",
+            start.elapsed().as_millis()
+        ));
     }
 }
 
@@ -62,7 +65,8 @@ fn task_exists() -> bool {
 }
 
 fn is_build_output() -> bool {
-    cfg!(debug_assertions) || std::env::current_exe().is_ok_and(|p| p.components().any(|c| c.as_os_str() == "target"))
+    cfg!(debug_assertions)
+        || std::env::current_exe().is_ok_and(|p| p.components().any(|c| c.as_os_str() == "target"))
 }
 
 fn task_command() -> Option<String> {
@@ -74,17 +78,28 @@ fn task_command() -> Option<String> {
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     let start = text.find("<Command>")? + "<Command>".len();
     let end = text[start..].find("</Command>")? + start;
-    Some(text[start..end].replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">"))
+    Some(
+        text[start..end]
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">"),
+    )
 }
 
 fn create_task() -> bool {
-    let Ok(exe) = std::env::current_exe() else { return false };
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
     let user = format!(
         "{}\\{}",
         std::env::var("USERDOMAIN").unwrap_or_default(),
         std::env::var("USERNAME").unwrap_or_default()
     );
-    let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let esc = |s: &str| {
+        s.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    };
     let xml = format!(
         r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
@@ -110,7 +125,14 @@ fn create_task() -> bool {
     if std::fs::write(&path, bytes).is_err() {
         return false;
     }
-    let ok = schtasks(&["/create", "/tn", TASK_NAME, "/xml", &path.to_string_lossy(), "/f"]);
+    let ok = schtasks(&[
+        "/create",
+        "/tn",
+        TASK_NAME,
+        "/xml",
+        &path.to_string_lossy(),
+        "/f",
+    ]);
     let _ = std::fs::remove_file(&path);
     ok
 }
@@ -122,12 +144,16 @@ fn delete_task() {
 }
 
 pub fn is_enabled(app: &AppHandle) -> bool {
-    if PORTABLE_DEV { return false; }
+    if PORTABLE_DEV {
+        return false;
+    }
     task_exists() || app.autolaunch().is_enabled().unwrap_or(false)
 }
 
 pub fn set_enabled(app: &AppHandle, on: bool) -> Result<(), String> {
-    if PORTABLE_DEV { return Err("Launch at login is disabled for portable development builds.".into()); }
+    if PORTABLE_DEV {
+        return Err("Launch at login is disabled for portable development builds.".into());
+    }
     if is_build_output() {
         return Ok(());
     }
@@ -146,7 +172,9 @@ pub fn set_enabled(app: &AppHandle, on: bool) -> Result<(), String> {
 }
 
 pub fn migrate(app: &AppHandle) {
-    if PORTABLE_DEV { return; }
+    if PORTABLE_DEV {
+        return;
+    }
     if is_build_output() {
         return;
     }

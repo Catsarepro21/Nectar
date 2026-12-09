@@ -50,7 +50,11 @@ fn prerelease_channel(app: &AppHandle) -> bool {
 }
 
 fn channel_name(app: &AppHandle) -> &'static str {
-    if prerelease_channel(app) { "prerelease" } else { "stable" }
+    if prerelease_channel(app) {
+        "prerelease"
+    } else {
+        "stable"
+    }
 }
 
 /// Manifest of the newest release, pre-releases included (GitHub's `latest` skips them).
@@ -60,7 +64,14 @@ async fn newest_release_manifest() -> Option<tauri::Url> {
         .timeout(Duration::from_secs(CHECK_TIMEOUT_SECS))
         .build()
         .ok()?;
-    let body = client.get(RELEASES_API).send().await.ok()?.text().await.ok()?;
+    let body = client
+        .get(RELEASES_API)
+        .send()
+        .await
+        .ok()?
+        .text()
+        .await
+        .ok()?;
     let releases: Vec<serde_json::Value> = serde_json::from_str(&body).ok()?;
     releases
         .iter()
@@ -82,7 +93,9 @@ async fn channel_updater(app: &AppHandle) -> UpdaterBuilder {
         return builder;
     }
     match newest_release_manifest().await {
-        Some(url) => builder.endpoints(vec![url]).unwrap_or_else(|_| app.updater_builder()),
+        Some(url) => builder
+            .endpoints(vec![url])
+            .unwrap_or_else(|_| app.updater_builder()),
         None => builder,
     }
 }
@@ -138,7 +151,9 @@ fn cached_result(app: &AppHandle) -> Option<UpdateCheckResult> {
     if state.last_check == 0 || now_secs() - state.last_check >= CHECK_INTERVAL_SECS {
         return None;
     }
-    if state.app_version != app.package_info().version.to_string() || state.channel != channel_name(app) {
+    if state.app_version != app.package_info().version.to_string()
+        || state.channel != channel_name(app)
+    {
         return None;
     }
     Some(result_from_state(&state))
@@ -177,7 +192,10 @@ pub async fn check(app: &AppHandle, force: bool) -> Result<UpdateCheckResult, St
         }
     }
 
-    let updater = channel_updater(app).await.build().map_err(|e| e.to_string())?;
+    let updater = channel_updater(app)
+        .await
+        .build()
+        .map_err(|e| e.to_string())?;
     let update = tokio::time::timeout(Duration::from_secs(CHECK_TIMEOUT_SECS), updater.check())
         .await
         .map_err(|_| "update check timed out".to_string())?
@@ -218,12 +236,18 @@ pub async fn check(app: &AppHandle, force: bool) -> Result<UpdateCheckResult, St
 /// relaunches the app; on other platforms this returns after restarting.
 pub async fn install(app: &AppHandle) -> Result<(), String> {
     if !FORK_UPDATES_ENABLED {
-        return Err("Automatic updates are disabled for custom builds; use the fork's build artifacts.".into());
+        return Err(
+            "Automatic updates are disabled for custom builds; use the fork's build artifacts."
+                .into(),
+        );
     }
     if !is_installed_copy() {
         crate::diagnostics::log("update: this copy is not installed (portable or development build), opening the release page instead of running the installer");
         let _ = tauri_plugin_opener::open_url(RELEASES_PAGE, None::<&str>);
-        let _ = app.emit("auto-update-status", serde_json::json!({ "status": "done" }));
+        let _ = app.emit(
+            "auto-update-status",
+            serde_json::json!({ "status": "done" }),
+        );
         return Ok(());
     }
     if UPDATE_BUSY.swap(true, Ordering::SeqCst) {
@@ -247,17 +271,35 @@ fn is_installed_copy() -> bool {
 }
 
 fn installer_scope_args() -> Vec<String> {
-    let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)) else { return Vec::new() };
-    let Some(all_users) = crate::uninstall_registry::install_scope(&dir) else { return Vec::new() };
+    let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(PathBuf::from))
+    else {
+        return Vec::new();
+    };
+    let Some(all_users) = crate::uninstall_registry::install_scope(&dir) else {
+        return Vec::new();
+    };
     vec![
-        if all_users { "/ALLUSERS" } else { "/CURRENTUSER" }.to_string(),
+        if all_users {
+            "/ALLUSERS"
+        } else {
+            "/CURRENTUSER"
+        }
+        .to_string(),
         format!("/D={}", dir.display()),
     ]
 }
 
 fn install_needs_unavailable_elevation() -> bool {
-    let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)) else { return false };
-    crate::uninstall_registry::install_scope(&dir) == Some(true) && !crate::native_uninstall::is_elevated()
+    let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(PathBuf::from))
+    else {
+        return false;
+    };
+    crate::uninstall_registry::install_scope(&dir) == Some(true)
+        && !crate::native_uninstall::is_elevated()
 }
 
 async fn install_inner(app: &AppHandle) -> Result<(), String> {
@@ -270,7 +312,10 @@ async fn install_inner(app: &AppHandle) -> Result<(), String> {
         .installer_args(installer_scope_args())
         .on_before_exit(move || {
             crate::state::SHUTTING_DOWN.store(true, Ordering::Relaxed);
-            let _ = hook_handle.emit("auto-update-status", serde_json::json!({ "status": "installing" }));
+            let _ = hook_handle.emit(
+                "auto-update-status",
+                serde_json::json!({ "status": "installing" }),
+            );
             hook_handle.cleanup_before_exit();
         })
         .build()
@@ -282,7 +327,10 @@ async fn install_inner(app: &AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "no update available".to_string())?;
 
-    let _ = app.emit("auto-update-status", serde_json::json!({ "status": "downloading", "progress": 0 }));
+    let _ = app.emit(
+        "auto-update-status",
+        serde_json::json!({ "status": "downloading", "progress": 0 }),
+    );
 
     let progress_handle = app.clone();
     let downloaded = Arc::new(AtomicU64::new(0));
@@ -290,15 +338,15 @@ async fn install_inner(app: &AppHandle) -> Result<(), String> {
     update
         .download_and_install(
             move |chunk_len, total| {
-                let current = downloaded_cb.fetch_add(chunk_len as u64, Ordering::Relaxed) + chunk_len as u64;
-                if let Some(total) = total {
-                    if total > 0 {
-                        let progress = (current.saturating_mul(100) / total) as u32;
-                        let _ = progress_handle.emit(
-                            "auto-update-status",
-                            serde_json::json!({ "status": "downloading", "progress": progress }),
-                        );
-                    }
+                let current =
+                    downloaded_cb.fetch_add(chunk_len as u64, Ordering::Relaxed) + chunk_len as u64;
+                if let Some(progress) =
+                    total.and_then(|total| current.saturating_mul(100).checked_div(total))
+                {
+                    let _ = progress_handle.emit(
+                        "auto-update-status",
+                        serde_json::json!({ "status": "downloading", "progress": progress as u32 }),
+                    );
                 }
             },
             || {},
@@ -310,7 +358,10 @@ async fn install_inner(app: &AppHandle) -> Result<(), String> {
     // the plugin, so this is only reached on other platforms.
     #[cfg(not(windows))]
     {
-        let _ = app.emit("auto-update-status", serde_json::json!({ "status": "done" }));
+        let _ = app.emit(
+            "auto-update-status",
+            serde_json::json!({ "status": "done" }),
+        );
         app.restart()
     }
 
@@ -321,19 +372,27 @@ async fn install_inner(app: &AppHandle) -> Result<(), String> {
 /// Startup entry point: always checks so the UI can show an update badge, and
 /// auto-installs only when the user enabled it and the release has aged.
 pub async fn run_startup_check(app: AppHandle) {
-    let auto_update = crate::utils::get_setting_str(&app, "nectar-auto-update").as_deref() == Some("true");
+    let auto_update =
+        crate::utils::get_setting_str(&app, "nectar-auto-update").as_deref() == Some("true");
 
     if auto_update {
-        let _ = app.emit("auto-update-status", serde_json::json!({ "status": "checking" }));
+        let _ = app.emit(
+            "auto-update-status",
+            serde_json::json!({ "status": "checking" }),
+        );
     }
 
-    let ready_to_install = |result: &UpdateCheckResult| prerelease_channel(&app) || release_is_old_enough(result);
+    let ready_to_install =
+        |result: &UpdateCheckResult| prerelease_channel(&app) || release_is_old_enough(result);
 
     let result = match check(&app, false).await {
         Ok(result) => result,
         Err(_) => {
             if auto_update {
-                let _ = app.emit("auto-update-status", serde_json::json!({ "status": "done" }));
+                let _ = app.emit(
+                    "auto-update-status",
+                    serde_json::json!({ "status": "done" }),
+                );
             }
             return;
         }
@@ -343,24 +402,39 @@ pub async fn run_startup_check(app: AppHandle) {
 
     if !result.available {
         if auto_update {
-            let _ = app.emit("auto-update-status", serde_json::json!({ "status": "done" }));
+            let _ = app.emit(
+                "auto-update-status",
+                serde_json::json!({ "status": "done" }),
+            );
         }
         return;
     }
 
     if auto_update && ready_to_install(&result) && !is_installed_copy() {
         crate::diagnostics::log("auto-update: skipping silent install, this copy is not installed (portable or development build); leaving update available");
-        let _ = app.emit("auto-update-status", serde_json::json!({ "status": "done" }));
+        let _ = app.emit(
+            "auto-update-status",
+            serde_json::json!({ "status": "done" }),
+        );
     } else if auto_update && ready_to_install(&result) && install_needs_unavailable_elevation() {
         crate::diagnostics::log("auto-update: skipping silent install, all-users install needs elevation this process doesn't have; leaving update available for manual install");
-        let _ = app.emit("auto-update-status", serde_json::json!({ "status": "done" }));
+        let _ = app.emit(
+            "auto-update-status",
+            serde_json::json!({ "status": "done" }),
+        );
     } else if auto_update && ready_to_install(&result) {
         // On Windows this never returns: the installer exits the process.
         if install(&app).await.is_err() {
-            let _ = app.emit("auto-update-status", serde_json::json!({ "status": "done" }));
+            let _ = app.emit(
+                "auto-update-status",
+                serde_json::json!({ "status": "done" }),
+            );
         }
     } else if auto_update {
-        let _ = app.emit("auto-update-status", serde_json::json!({ "status": "done" }));
+        let _ = app.emit(
+            "auto-update-status",
+            serde_json::json!({ "status": "done" }),
+        );
     }
 }
 
@@ -403,7 +477,12 @@ fn parse_rfc3339_utc(value: &str) -> Option<i64> {
     let hour: i64 = value.get(11..13)?.parse().ok()?;
     let minute: i64 = value.get(14..16)?.parse().ok()?;
     let second: i64 = value.get(17..19)?.parse().ok()?;
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 60 {
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 60
+    {
         return None;
     }
     let days = days_from_civil(year, month, day);
@@ -428,8 +507,14 @@ mod tests {
     #[test]
     fn parses_tauri_action_pub_date() {
         assert_eq!(parse_rfc3339_utc("1970-01-01T00:00:00Z"), Some(0));
-        assert_eq!(parse_rfc3339_utc("2026-09-13T18:14:46Z"), Some(1_789_323_286));
-        assert_eq!(parse_rfc3339_utc("2026-09-13T18:14:46.123Z"), Some(1_789_323_286));
+        assert_eq!(
+            parse_rfc3339_utc("2026-09-13T18:14:46Z"),
+            Some(1_789_323_286)
+        );
+        assert_eq!(
+            parse_rfc3339_utc("2026-09-13T18:14:46.123Z"),
+            Some(1_789_323_286)
+        );
     }
 
     #[test]
@@ -446,17 +531,24 @@ mod tests {
     }
 }
 
- // Fork-only, user-initiated release discovery. No writes, credentials or installer execution.
-const FORK_RELEASE_API: &str = "https://api.github.com/repos/Catsarepro21/Nectar/releases?per_page=10";
+// Fork-only, user-initiated release discovery. No writes, credentials or installer execution.
+const FORK_RELEASE_API: &str =
+    "https://api.github.com/repos/Catsarepro21/Nectar/releases?per_page=10";
 const FORK_RELEASE_PAGE: &str = "https://github.com/Catsarepro21/Nectar/releases";
 const MAX_RELEASE_RESPONSE: usize = 512 * 1024;
 const FORK_TAG_PREFIX: &str = "nectar-dev-";
 
 #[derive(Deserialize)]
-struct ForkAsset { name: String }
+struct ForkAsset {
+    name: String,
+}
 
 #[derive(Deserialize)]
-struct ForkRelease { tag_name: String, draft: bool, assets: Vec<ForkAsset> }
+struct ForkRelease {
+    tag_name: String,
+    draft: bool,
+    assets: Vec<ForkAsset>,
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -469,48 +561,81 @@ pub struct ForkReleaseStatus {
 
 fn fork_release_id(tag: &str) -> Option<u64> {
     let digits = tag.strip_prefix(FORK_TAG_PREFIX)?;
-    if digits.is_empty() || digits.len() > 20 || !digits.bytes().all(|b| b.is_ascii_digit()) { return None; }
+    if digits.is_empty() || digits.len() > 20 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
     let id = digits.parse::<u64>().ok()?;
     (id > 0 && id.to_string() == digits).then_some(id)
 }
 
 fn newest_fork_release(releases: &[ForkRelease]) -> Option<u64> {
-    releases.iter().filter(|r| !r.draft && r.assets.iter().any(|a| a.name == "Nectar-Dev.zip"))
-        .filter_map(|r| fork_release_id(&r.tag_name)).max()
+    releases
+        .iter()
+        .filter(|r| !r.draft && r.assets.iter().any(|a| a.name == "Nectar-Dev.zip"))
+        .filter_map(|r| fork_release_id(&r.tag_name))
+        .max()
 }
 
 #[tauri::command]
 pub fn fork_current_build() -> Option<String> {
-    option_env!("NECTAR_BUILD_RUN_ID").and_then(|s| s.parse::<u64>().ok()).map(|id| id.to_string())
+    option_env!("NECTAR_BUILD_RUN_ID")
+        .and_then(|s| s.parse::<u64>().ok())
+        .map(|id| id.to_string())
 }
 
 #[tauri::command]
 pub async fn check_fork_release() -> Result<ForkReleaseStatus, String> {
     let _guard = CHECK_LOCK.lock().await;
-    let client = reqwest::Client::builder().user_agent("Nectar-Dev-release-check")
-        .timeout(Duration::from_secs(10)).redirect(reqwest::redirect::Policy::none())
-        .build().map_err(|_| "Could not initialize release check".to_string())?;
-    let mut response = client.get(FORK_RELEASE_API).send().await
+    let client = reqwest::Client::builder()
+        .user_agent("Nectar-Dev-release-check")
+        .timeout(Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|_| "Could not initialize release check".to_string())?;
+    let mut response = client
+        .get(FORK_RELEASE_API)
+        .send()
+        .await
         .map_err(|_| "Could not contact GitHub".to_string())?;
-    if !response.status().is_success() { return Err("GitHub release check failed".into()); }
-    if response.content_length().is_some_and(|n| n > MAX_RELEASE_RESPONSE as u64) { return Err("Release response too large".into()); }
+    if !response.status().is_success() {
+        return Err("GitHub release check failed".into());
+    }
+    if response
+        .content_length()
+        .is_some_and(|n| n > MAX_RELEASE_RESPONSE as u64)
+    {
+        return Err("Release response too large".into());
+    }
     let mut data = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| "Could not read release response".to_string())? {
-        if chunk.len() > MAX_RELEASE_RESPONSE.saturating_sub(data.len()) { return Err("Release response too large".into()); }
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| "Could not read release response".to_string())?
+    {
+        if chunk.len() > MAX_RELEASE_RESPONSE.saturating_sub(data.len()) {
+            return Err("Release response too large".into());
+        }
         data.extend_from_slice(&chunk);
     }
-    let releases: Vec<ForkRelease> = serde_json::from_slice(&data).map_err(|_| "Invalid release response".to_string())?;
+    let releases: Vec<ForkRelease> =
+        serde_json::from_slice(&data).map_err(|_| "Invalid release response".to_string())?;
     let latest = newest_fork_release(&releases);
     let current = fork_current_build();
-    let status = match (latest, current.as_deref().and_then(|v| v.parse::<u64>().ok())) {
+    let status = match (
+        latest,
+        current.as_deref().and_then(|v| v.parse::<u64>().ok()),
+    ) {
         (None, _) => "no-release",
         (Some(a), Some(b)) if a > b => "available",
         (Some(_), Some(_)) => "up-to-date",
         (Some(_), None) => "unknown-build",
     };
     Ok(ForkReleaseStatus {
-        current_build: current, latest_build: latest.map(|x| x.to_string()), status,
-        release_url: latest.map(|x| format!("{FORK_RELEASE_PAGE}/tag/{FORK_TAG_PREFIX}{x}"))
+        current_build: current,
+        latest_build: latest.map(|x| x.to_string()),
+        status,
+        release_url: latest
+            .map(|x| format!("{FORK_RELEASE_PAGE}/tag/{FORK_TAG_PREFIX}{x}"))
             .unwrap_or_else(|| FORK_RELEASE_PAGE.to_string()),
     })
 }
@@ -521,7 +646,14 @@ mod fork_release_tests {
     #[test]
     fn accepts_only_canonical_fork_release_tags() {
         assert_eq!(fork_release_id("nectar-dev-123"), Some(123));
-        for tag in ["v1.11.7", "nectar-dev-0", "nectar-dev-01", "nectar-dev-../x", "nectar-dev-+1", "nectar-dev-18446744073709551616"] {
+        for tag in [
+            "v1.11.7",
+            "nectar-dev-0",
+            "nectar-dev-01",
+            "nectar-dev-../x",
+            "nectar-dev-+1",
+            "nectar-dev-18446744073709551616",
+        ] {
             assert_eq!(fork_release_id(tag), None);
         }
     }
@@ -533,7 +665,8 @@ mod fork_release_tests {
             {"tag_name":"nectar-dev-12","draft":false,"assets":[]},
             {"tag_name":"v999","draft":false,"assets":[{"name":"Nectar-Dev.zip"}]},
             {"tag_name":"nectar-dev-9","draft":false,"assets":[{"name":"Nectar-Dev.zip"}]}
-        ])).unwrap();
+        ]))
+        .unwrap();
         assert_eq!(newest_fork_release(&releases), Some(10));
     }
 }

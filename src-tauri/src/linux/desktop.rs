@@ -1,4 +1,3 @@
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -24,9 +23,13 @@ impl DesktopEntry {
             first = words.find(|w| !w.contains('='))?;
         }
         if first.ends_with("flatpak") {
-            return words.find(|w| !w.starts_with('-') && w != "run").map(|w| w.to_lowercase());
+            return words
+                .find(|w| !w.starts_with('-') && w != "run")
+                .map(|w| w.to_lowercase());
         }
-        Path::new(&first).file_name().map(|f| f.to_string_lossy().to_lowercase())
+        Path::new(&first)
+            .file_name()
+            .map(|f| f.to_string_lossy().to_lowercase())
     }
 }
 
@@ -41,7 +44,9 @@ pub fn data_dirs() -> Vec<PathBuf> {
             }
         }
     }
-    let system = std::env::var("XDG_DATA_DIRS").ok().filter(|s| !s.is_empty())
+    let system = std::env::var("XDG_DATA_DIRS")
+        .ok()
+        .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
     for d in system.split(':') {
         dirs.push(PathBuf::from(d));
@@ -102,7 +107,9 @@ pub fn parse(path: &Path, id: String) -> Option<DesktopEntry> {
             continue;
         }
         if let Some((k, v)) = line.split_once('=') {
-            fields.entry(k.trim().to_string()).or_insert_with(|| v.trim().to_string());
+            fields
+                .entry(k.trim().to_string())
+                .or_insert_with(|| v.trim().to_string());
         }
     }
     if fields.get("Type").map(String::as_str) != Some("Application") {
@@ -112,7 +119,10 @@ pub fn parse(path: &Path, id: String) -> Option<DesktopEntry> {
     let desktops = current_desktops();
     let mut hidden = truthy("Hidden") || truthy("NoDisplay");
     if let Some(only) = fields.get("OnlyShowIn") {
-        if !only.split(';').any(|d| desktops.contains(&d.to_lowercase())) {
+        if !only
+            .split(';')
+            .any(|d| desktops.contains(&d.to_lowercase()))
+        {
             hidden = true;
         }
     }
@@ -131,7 +141,10 @@ pub fn parse(path: &Path, id: String) -> Option<DesktopEntry> {
         name,
         icon: fields.get("Icon").cloned().filter(|s| !s.is_empty()),
         exec: fields.get("Exec").cloned(),
-        wm_class: fields.get("StartupWMClass").cloned().filter(|s| !s.is_empty()),
+        wm_class: fields
+            .get("StartupWMClass")
+            .cloned()
+            .filter(|s| !s.is_empty()),
         no_display: hidden,
         terminal: truthy("Terminal"),
     })
@@ -149,7 +162,9 @@ fn scan() -> Vec<DesktopEntry> {
 }
 
 fn walk(base: &Path, dir: &Path, seen: &mut HashMap<String, DesktopEntry>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     for e in entries.flatten() {
         let p = e.path();
         if p.is_dir() {
@@ -160,7 +175,11 @@ fn walk(base: &Path, dir: &Path, seen: &mut HashMap<String, DesktopEntry>) {
             continue;
         }
         // Desktop file ids use '-' for subdirectories.
-        let rel = p.strip_prefix(base).unwrap_or(&p).to_string_lossy().replace('/', "-");
+        let rel = p
+            .strip_prefix(base)
+            .unwrap_or(&p)
+            .to_string_lossy()
+            .replace('/', "-");
         let id = rel.trim_end_matches(".desktop").to_string();
         // Earlier data dirs win (user overrides system).
         if seen.contains_key(&id) {
@@ -173,7 +192,8 @@ fn walk(base: &Path, dir: &Path, seen: &mut HashMap<String, DesktopEntry>) {
 }
 
 fn cache() -> &'static Mutex<Option<(std::time::Instant, Vec<DesktopEntry>)>> {
-    static CACHE: OnceLock<Mutex<Option<(std::time::Instant, Vec<DesktopEntry>)>>> = OnceLock::new();
+    static CACHE: OnceLock<Mutex<Option<(std::time::Instant, Vec<DesktopEntry>)>>> =
+        OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(None))
 }
 
@@ -210,33 +230,61 @@ pub fn by_path(path: &str) -> Option<DesktopEntry> {
     None
 }
 
-pub fn match_window(instance: &str, class: &str, gtk_id: Option<&str>, exe: Option<&str>) -> Option<DesktopEntry> {
+pub fn match_window(
+    instance: &str,
+    class: &str,
+    gtk_id: Option<&str>,
+    exe: Option<&str>,
+) -> Option<DesktopEntry> {
     let all = entries();
     let lc = |s: &str| s.to_lowercase();
     let (inst, cls) = (lc(instance), lc(class));
-    let exe_name = exe.and_then(|e| Path::new(e).file_name()).map(|f| f.to_string_lossy().to_lowercase());
+    let exe_name = exe
+        .and_then(|e| Path::new(e).file_name())
+        .map(|f| f.to_string_lossy().to_lowercase());
 
     if let Some(id) = gtk_id {
         if let Some(e) = all.iter().find(|e| e.id.eq_ignore_ascii_case(id)) {
             return Some(e.clone());
         }
     }
-    let wm_match = |e: &&DesktopEntry| e.wm_class.as_deref().is_some_and(|w| { let w = lc(w); w == cls || w == inst });
-    if let Some(e) = all.iter().filter(|e| !e.no_display).find(wm_match).or_else(|| all.iter().find(wm_match)) {
+    let wm_match = |e: &&DesktopEntry| {
+        e.wm_class.as_deref().is_some_and(|w| {
+            let w = lc(w);
+            w == cls || w == inst
+        })
+    };
+    if let Some(e) = all
+        .iter()
+        .filter(|e| !e.no_display)
+        .find(wm_match)
+        .or_else(|| all.iter().find(wm_match))
+    {
         return Some(e.clone());
     }
     let id_match = |e: &&DesktopEntry| {
         let id = lc(&e.id);
         let last = id.rsplit('.').next().unwrap_or(&id).to_string();
-        (!cls.is_empty() && (id == cls || last == cls)) || (!inst.is_empty() && (id == inst || last == inst))
+        (!cls.is_empty() && (id == cls || last == cls))
+            || (!inst.is_empty() && (id == inst || last == inst))
     };
-    if let Some(e) = all.iter().filter(|e| !e.no_display).find(id_match).or_else(|| all.iter().find(id_match)) {
+    if let Some(e) = all
+        .iter()
+        .filter(|e| !e.no_display)
+        .find(id_match)
+        .or_else(|| all.iter().find(id_match))
+    {
         return Some(e.clone());
     }
     let exec_match = |e: &&DesktopEntry| {
-        e.exec_binary().is_some_and(|b| b == inst || b == cls || exe_name.as_deref() == Some(b.as_str()))
+        e.exec_binary()
+            .is_some_and(|b| b == inst || b == cls || exe_name.as_deref() == Some(b.as_str()))
     };
-    all.iter().filter(|e| !e.no_display).find(exec_match).or_else(|| all.iter().find(exec_match)).cloned()
+    all.iter()
+        .filter(|e| !e.no_display)
+        .find(exec_match)
+        .or_else(|| all.iter().find(exec_match))
+        .cloned()
 }
 
 // ---------------------------------------------------------------- icons
@@ -245,7 +293,11 @@ fn icon_theme() -> String {
     static THEME: OnceLock<String> = OnceLock::new();
     THEME
         .get_or_init(|| {
-            for schema in ["org.cinnamon.desktop.interface", "org.gnome.desktop.interface", "org.mate.interface"] {
+            for schema in [
+                "org.cinnamon.desktop.interface",
+                "org.gnome.desktop.interface",
+                "org.mate.interface",
+            ] {
                 if let Some(v) = crate::utils::run("gsettings", &["get", schema, "icon-theme"]) {
                     let v = v.trim_matches('\'').to_string();
                     if !v.is_empty() {
@@ -262,9 +314,12 @@ fn theme_inherits(theme_dir: &Path) -> Vec<String> {
     std::fs::read_to_string(theme_dir.join("index.theme"))
         .ok()
         .and_then(|c| {
-            c.lines()
-                .find(|l| l.starts_with("Inherits="))
-                .map(|l| l["Inherits=".len()..].split(',').map(|s| s.trim().to_string()).collect())
+            c.lines().find(|l| l.starts_with("Inherits=")).map(|l| {
+                l["Inherits=".len()..]
+                    .split(',')
+                    .map(|s| s.trim().to_string())
+                    .collect()
+            })
         })
         .unwrap_or_default()
 }
@@ -284,7 +339,9 @@ fn find_in_theme(theme: &str, name: &str, size: u32) -> Option<PathBuf> {
     let mut best: Option<(i64, PathBuf)> = None;
     for base in icon_base_dirs() {
         let tdir = base.join(theme);
-        let Ok(subdirs) = std::fs::read_dir(&tdir) else { continue };
+        let Ok(subdirs) = std::fs::read_dir(&tdir) else {
+            continue;
+        };
         for sd in subdirs.flatten() {
             let sd_path = sd.path();
             if !sd_path.is_dir() {
@@ -294,7 +351,9 @@ fn find_in_theme(theme: &str, name: &str, size: u32) -> Option<PathBuf> {
             // Layouts are "48x48/apps", "apps/48", "scalable/apps", "48/apps".
             let mut stack = vec![sd_path.clone()];
             while let Some(dir) = stack.pop() {
-                let Ok(files) = std::fs::read_dir(&dir) else { continue };
+                let Ok(files) = std::fs::read_dir(&dir) else {
+                    continue;
+                };
                 for f in files.flatten() {
                     let fp = f.path();
                     if fp.is_dir() {
@@ -317,7 +376,11 @@ fn find_in_theme(theme: &str, name: &str, size: u32) -> Option<PathBuf> {
                     } else {
                         path_str
                             .split('/')
-                            .filter_map(|seg| seg.split(['x', '@']).next().and_then(|n| n.parse::<i64>().ok()))
+                            .filter_map(|seg| {
+                                seg.split(['x', '@'])
+                                    .next()
+                                    .and_then(|n| n.parse::<i64>().ok())
+                            })
                             .last()
                             .unwrap_or_else(|| sd_name.parse().unwrap_or(48))
                     };
@@ -443,7 +506,10 @@ pub fn launch(path: &str, args: Option<&str>) -> bool {
     let has_args = args.is_some_and(|a| !a.trim().is_empty());
     if path.ends_with(".desktop") {
         if let Some(entry) = by_path(path) {
-            if !has_args && crate::utils::which("gio") && crate::utils::spawn_detached("gio", &["launch", &entry.path]) {
+            if !has_args
+                && crate::utils::which("gio")
+                && crate::utils::spawn_detached("gio", &["launch", &entry.path])
+            {
                 return true;
             }
             if let Some(cmd) = exec_command(&entry, args) {
@@ -472,7 +538,8 @@ fn is_executable(p: &Path) -> bool {
 
 pub fn first_existing(ids: &[&str]) -> Option<DesktopEntry> {
     let all = entries();
-    ids.iter().find_map(|id| all.iter().find(|e| e.id.eq_ignore_ascii_case(id)).cloned())
+    ids.iter()
+        .find_map(|id| all.iter().find(|e| e.id.eq_ignore_ascii_case(id)).cloned())
 }
 
 pub fn default_for(mime: &str) -> Option<DesktopEntry> {

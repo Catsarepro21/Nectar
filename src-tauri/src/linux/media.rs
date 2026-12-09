@@ -1,4 +1,3 @@
-
 use crate::types::MediaInfo;
 use crate::utils::{run, run_ok};
 use std::sync::Mutex;
@@ -23,7 +22,9 @@ pub struct Player {
 const FIELDS: &str = "{{playerInstance}}\u{1f}{{status}}\u{1f}{{xesam:title}}\u{1f}{{xesam:artist}}\u{1f}{{mpris:artUrl}}\u{1f}{{mpris:length}}\u{1f}{{position}}";
 
 pub fn players() -> Vec<Player> {
-    let Some(out) = run("playerctl", &["-a", "metadata", "--format", FIELDS]) else { return Vec::new() };
+    let Some(out) = run("playerctl", &["-a", "metadata", "--format", FIELDS]) else {
+        return Vec::new();
+    };
     out.lines()
         .filter_map(|l| {
             let f: Vec<&str> = l.split('\u{1f}').collect();
@@ -85,7 +86,11 @@ fn artwork(url: &str) -> Option<String> {
         return None;
     };
     let img = image::load_from_memory(&bytes).ok()?;
-    let img = if img.width() > 512 { img.thumbnail(512, 512) } else { img };
+    let img = if img.width() > 512 {
+        img.thumbnail(512, 512)
+    } else {
+        img
+    };
     let data = crate::utils::rgba_to_png_data_url(img.to_rgba8())?;
     if let Ok(mut guard) = ART_CACHE.lock() {
         *guard = Some((url.to_string(), data.clone()));
@@ -150,7 +155,11 @@ pub fn control_player(id: &str, action: &str) -> Result<(), String> {
         "previous" => "previous",
         _ => return Err("Unknown media action".into()),
     };
-    if run_ok("playerctl", &["-p", id, cmd]) { Ok(()) } else { Err("No media session for that app".into()) }
+    if run_ok("playerctl", &["-p", id, cmd]) {
+        Ok(())
+    } else {
+        Err("No media session for that app".into())
+    }
 }
 
 pub fn start_watcher(app: AppHandle) {
@@ -195,13 +204,30 @@ pub fn start_watcher(app: AppHandle) {
                     source_id: p.id.clone(),
                 },
                 None => MediaInfo {
-                    title: String::new(), artist: String::new(), is_playing: false, has_media: false, artwork: None,
-                    position_ms: 0, duration_ms: 0, seek_enabled: false, position_updated_at: 0, source_id: String::new(),
+                    title: String::new(),
+                    artist: String::new(),
+                    is_playing: false,
+                    has_media: false,
+                    artwork: None,
+                    position_ms: 0,
+                    duration_ms: 0,
+                    seek_enabled: false,
+                    position_updated_at: 0,
+                    source_id: String::new(),
                 },
             };
-            let art = info.artwork.as_ref().and_then(|a| a.first()).cloned().unwrap_or_default();
+            let art = info
+                .artwork
+                .as_ref()
+                .and_then(|a| a.first())
+                .cloned()
+                .unwrap_or_default();
             let changed = last_key.as_ref().is_none_or(|(t, a, p, h, art_prev, pos)| {
-                t != &info.title || a != &info.artist || *p != info.is_playing || *h != info.has_media || art_prev != &art
+                t != &info.title
+                    || a != &info.artist
+                    || *p != info.is_playing
+                    || *h != info.has_media
+                    || art_prev != &art
                     || (pos - info.position_ms).abs() > 1500
             });
             if changed {
@@ -214,7 +240,14 @@ pub fn start_watcher(app: AppHandle) {
                     *g = Some(info.clone());
                 }
                 let _ = app.emit("media-update", payload);
-                last_key = Some((info.title, info.artist, info.is_playing, info.has_media, art, info.position_ms));
+                last_key = Some((
+                    info.title,
+                    info.artist,
+                    info.is_playing,
+                    info.has_media,
+                    art,
+                    info.position_ms,
+                ));
             } else if let Some(k) = last_key.as_mut() {
                 // Track position so a steady playback doesn't look like a seek.
                 k.5 = info.position_ms;

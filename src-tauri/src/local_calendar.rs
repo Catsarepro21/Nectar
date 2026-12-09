@@ -73,11 +73,18 @@ fn write(app: &AppHandle, store: &Store) -> Result<(), String> {
 }
 
 fn new_id() -> String {
-    format!("{:x}{:x}", crate::utils::get_now_ms(), COUNTER.fetch_add(1, Ordering::Relaxed))
+    format!(
+        "{:x}{:x}",
+        crate::utils::get_now_ms(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    )
 }
 
 pub fn calendar_info() -> crate::calendar_sync::CalInfo {
-    crate::calendar_sync::CalInfo { name: CALENDAR_NAME.to_string(), color: Some(CALENDAR_COLOR.to_string()) }
+    crate::calendar_sync::CalInfo {
+        name: CALENDAR_NAME.to_string(),
+        color: Some(CALENDAR_COLOR.to_string()),
+    }
 }
 
 pub fn cal_events(app: &AppHandle) -> Vec<CalEvent> {
@@ -108,11 +115,25 @@ pub fn local_event_save(app: AppHandle, event: LocalEvent) -> Result<(), String>
     }
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut store = read(&app);
-    let location = event.location.map(|l| l.trim().to_string()).filter(|l| !l.is_empty());
-    let saved = LocalEvent { title, location, ..event };
-    match store.events.iter_mut().find(|e| !saved.id.is_empty() && e.id == saved.id) {
+    let location = event
+        .location
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty());
+    let saved = LocalEvent {
+        title,
+        location,
+        ..event
+    };
+    match store
+        .events
+        .iter_mut()
+        .find(|e| !saved.id.is_empty() && e.id == saved.id)
+    {
         Some(existing) => *existing = saved,
-        None => store.events.push(LocalEvent { id: new_id(), ..saved }),
+        None => store.events.push(LocalEvent {
+            id: new_id(),
+            ..saved
+        }),
     }
     write(&app, &store)?;
     crate::calendar_sync::emit_state(&app);
@@ -148,7 +169,13 @@ pub fn todo_add(app: AppHandle, text: String, due: Option<i64>) -> Result<Vec<To
     }
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut store = read(&app);
-    store.todos.push(Todo { id: new_id(), text, done: false, due, created_at: crate::utils::get_now_ms() });
+    store.todos.push(Todo {
+        id: new_id(),
+        text,
+        done: false,
+        due,
+        created_at: crate::utils::get_now_ms(),
+    });
     save_todos(&app, &store)
 }
 

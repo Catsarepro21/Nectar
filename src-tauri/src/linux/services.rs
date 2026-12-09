@@ -1,4 +1,3 @@
-
 use crate::state::*;
 use crate::types::{BrightnessChangeEvent, IntRect, VolumeChangeEvent};
 use std::collections::HashMap;
@@ -17,8 +16,10 @@ pub fn window_rect(label: &str) -> Option<(i32, i32, i32, i32)> {
 pub fn refresh_window_rect(win: &tauri::WebviewWindow) {
     if let (Ok(p), Ok(s)) = (win.outer_position(), win.outer_size()) {
         if let Ok(mut g) = WINDOW_RECTS.lock() {
-            g.get_or_insert_with(HashMap::new)
-                .insert(win.label().to_string(), (p.x, p.y, s.width as i32, s.height as i32));
+            g.get_or_insert_with(HashMap::new).insert(
+                win.label().to_string(),
+                (p.x, p.y, s.width as i32, s.height as i32),
+            );
         }
     }
 }
@@ -28,7 +29,9 @@ pub fn wire_window_events(app: &AppHandle, window: &tauri::WebviewWindow) {
     let win = window.clone();
     let app = app.clone();
     window.on_window_event(move |e| match e {
-        tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. } => {
+        tauri::WindowEvent::Moved(_)
+        | tauri::WindowEvent::Resized(_)
+        | tauri::WindowEvent::ScaleFactorChanged { .. } => {
             refresh_window_rect(&win);
         }
         tauri::WindowEvent::CloseRequested { api, .. } => {
@@ -65,7 +68,8 @@ impl Mon {
     }
 }
 
-static SCALE_BITS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0x3FF0000000000000); // 1.0
+static SCALE_BITS: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0x3FF0000000000000); // 1.0
 
 pub fn set_scale(scale: f64) {
     if scale.is_finite() && scale > 0.0 {
@@ -92,12 +96,23 @@ pub fn monitors() -> Vec<Mon> {
 
 pub fn primary_monitor(_app: &AppHandle) -> Option<Mon> {
     let list = monitors();
-    list.iter().find(|m| m.primary).cloned().or_else(|| list.into_iter().next())
+    list.iter()
+        .find(|m| m.primary)
+        .cloned()
+        .or_else(|| list.into_iter().next())
 }
 
 pub fn monitor_for(app: &AppHandle, kind: &str) -> Option<Mon> {
-    let key = if kind == "dock" { "nectar-dock-monitor-id" } else { "nectar-notch-monitor-id" };
-    let mode_key = if kind == "dock" { "nectar-dock-monitor-mode" } else { "nectar-notch-monitor-mode" };
+    let key = if kind == "dock" {
+        "nectar-dock-monitor-id"
+    } else {
+        "nectar-notch-monitor-id"
+    };
+    let mode_key = if kind == "dock" {
+        "nectar-dock-monitor-mode"
+    } else {
+        "nectar-notch-monitor-mode"
+    };
     if crate::utils::setting_str(mode_key).as_deref() == Some("specific") {
         if let Some(id) = crate::utils::setting_str(key) {
             if let Some(m) = monitors().into_iter().find(|m| monitor_id(m) == id) {
@@ -109,7 +124,9 @@ pub fn monitor_for(app: &AppHandle, kind: &str) -> Option<Mon> {
 }
 
 pub fn monitor_id(m: &Mon) -> String {
-    m.name().cloned().unwrap_or_else(|| format!("{}x{}", m.position().x, m.position().y))
+    m.name()
+        .cloned()
+        .unwrap_or_else(|| format!("{}x{}", m.position().x, m.position().y))
 }
 
 fn show_click_through(win: &tauri::WebviewWindow) {
@@ -123,8 +140,12 @@ fn show_click_through(win: &tauri::WebviewWindow) {
 }
 
 pub fn position_notch(app: &AppHandle) {
-    let Some(win) = app.get_webview_window("main") else { return };
-    let Some(m) = monitor_for(app, "notch") else { return };
+    let Some(win) = app.get_webview_window("main") else {
+        return;
+    };
+    let Some(m) = monitor_for(app, "notch") else {
+        return;
+    };
     let (pos, size, scale) = (*m.position(), *m.size(), m.scale_factor());
     let height = (420.0 * crate::utils::get_nectar_scale(app) * scale) as u32;
     let _ = win.set_size(tauri::PhysicalSize::new(size.width, height));
@@ -135,21 +156,41 @@ pub fn position_notch(app: &AppHandle) {
 }
 
 pub fn position_dock(app: &AppHandle, mode: &str) {
-    let Some(win) = app.get_webview_window("dock") else { return };
-    let Some(m) = monitor_for(app, "dock") else { return };
+    let Some(win) = app.get_webview_window("dock") else {
+        return;
+    };
+    let Some(m) = monitor_for(app, "dock") else {
+        return;
+    };
     let (pos, size, scale) = (*m.position(), *m.size(), m.scale_factor());
     let height = win.outer_size().map(|s| s.height).unwrap_or(0);
-    let height = if height <= 10 { (600.0 * scale) as u32 } else { height };
+    let height = if height <= 10 {
+        (600.0 * scale) as u32
+    } else {
+        height
+    };
     let _ = win.set_size(tauri::PhysicalSize::new(size.width, height));
-    let _ = win.set_position(tauri::PhysicalPosition::new(pos.x, pos.y + size.height as i32 - height as i32));
+    let _ = win.set_position(tauri::PhysicalPosition::new(
+        pos.x,
+        pos.y + size.height as i32 - height as i32,
+    ));
     let _ = win.set_always_on_top(true);
     show_click_through(&win);
     refresh_window_rect(&win);
 
-    let reserve = if mode == "fixed" { (56.0 * crate::utils::get_nectar_scale(app) * scale) as u32 } else { 0 };
-    let (start_x, end_x) = (pos.x.max(0) as u32, (pos.x + size.width as i32 - 1).max(0) as u32);
+    let reserve = if mode == "fixed" {
+        (56.0 * crate::utils::get_nectar_scale(app) * scale) as u32
+    } else {
+        0
+    };
+    let (start_x, end_x) = (
+        pos.x.max(0) as u32,
+        (pos.x + size.width as i32 - 1).max(0) as u32,
+    );
     // Strut is relative to the whole X screen, so the bottom value counts from its edge.
-    let screen_h = crate::x11::x().map(|x| x.height as i32).unwrap_or(size.height as i32);
+    let screen_h = crate::x11::x()
+        .map(|x| x.height as i32)
+        .unwrap_or(size.height as i32);
     let from_bottom = (screen_h - (pos.y + size.height as i32)).max(0) as u32;
     std::thread::spawn(move || {
         // The X window may not be mapped yet right after show().
@@ -171,8 +212,12 @@ pub fn sync_overlay(app: &AppHandle) {
     if OVERLAY_IN_SPLASH.load(Ordering::Relaxed) {
         return;
     }
-    let Some(win) = app.get_webview_window("overlay") else { return };
-    let Some(m) = primary_monitor(app) else { return };
+    let Some(win) = app.get_webview_window("overlay") else {
+        return;
+    };
+    let Some(m) = primary_monitor(app) else {
+        return;
+    };
     let _ = win.set_position(*m.position());
     let _ = win.set_size(*m.size());
     refresh_window_rect(&win);
@@ -204,8 +249,12 @@ fn set_ignore(app: &AppHandle, label: &'static str, ignore: bool) {
         }
         if w.set_ignore_cursor_events(ignore).is_ok() {
             if std::env::var_os("NECTAR_HIT_DEBUG").is_some() {
-                crate::diagnostics::log(&format!("hit: {label} click-through={ignore} dock_rect={:?} notch_rect={:?} win={:?}",
-                    DOCK_RECT.lock().ok().and_then(|g| *g), NOTCH_RECT.lock().ok().and_then(|g| *g), window_rect(label)));
+                crate::diagnostics::log(&format!(
+                    "hit: {label} click-through={ignore} dock_rect={:?} notch_rect={:?} win={:?}",
+                    DOCK_RECT.lock().ok().and_then(|g| *g),
+                    NOTCH_RECT.lock().ok().and_then(|g| *g),
+                    window_rect(label)
+                ));
             }
             map.insert(label, ignore);
         }
@@ -251,27 +300,60 @@ fn css_rect_to_physical(win_pos: (i32, i32), r: IntRect, scale: f64) -> (i32, i3
 }
 
 fn mode(kind: &str) -> String {
-    let (key, default) = if kind == "dock" { ("nectar-dock-mode", "smart") } else { ("nectar-notch-mode", "fixed") };
+    let (key, default) = if kind == "dock" {
+        ("nectar-dock-mode", "smart")
+    } else {
+        ("nectar-notch-mode", "fixed")
+    };
     crate::utils::setting_str(key).unwrap_or_else(|| default.into())
 }
 
-fn process_pointer(app: &AppHandle, cx: i32, cy: i32, mask: u16, now: i64, mon: (i32, i32, i32, i32), scale: f64) {
+fn process_pointer(
+    app: &AppHandle,
+    cx: i32,
+    cy: i32,
+    mask: u16,
+    now: i64,
+    mon: (i32, i32, i32, i32),
+    scale: f64,
+) {
     let (mx, my, mw, mh) = mon;
     let fullscreen = CURRENT_FOREGROUND_FULLSCREEN.load(Ordering::Relaxed);
     let menu_open = MENU_IS_OPEN.load(Ordering::Relaxed);
     let left_held = crate::x11::left_button_held(mask);
 
     // --- Dock
-    if let Some(_dock_win) = app.get_webview_window("dock").filter(|w| w.is_visible().unwrap_or(false)) {
+    if let Some(_dock_win) = app
+        .get_webview_window("dock")
+        .filter(|w| w.is_visible().unwrap_or(false))
+    {
         let mut interactive = false;
         let mut span: Option<(i32, i32)> = None;
         if let Some((wx, wy, ww, wh)) = window_rect("dock") {
             if in_rect(cx, cy, (wx, wy, ww, wh)) {
                 if let Some(r) = *DOCK_RECT.lock().unwrap_or_else(|e| e.into_inner()) {
                     let (rx, ry, rw, rh) = css_rect_to_physical((wx, wy), r, scale);
-                    let hyst = if LAST_IGNORE.lock().ok().and_then(|g| g.as_ref().and_then(|m| m.get("dock").copied())) == Some(false) { (10.0 * scale) as i32 } else { 0 };
-                    let (px, pt, pb) = ((5.0 * scale) as i32, (8.0 * scale) as i32, (5.0 * scale) as i32);
-                    let bx = (rx - px - hyst, ry - pt - hyst, rw + 2 * px + 2 * hyst, rh + pt + pb + 2 * hyst);
+                    let hyst = if LAST_IGNORE
+                        .lock()
+                        .ok()
+                        .and_then(|g| g.as_ref().and_then(|m| m.get("dock").copied()))
+                        == Some(false)
+                    {
+                        (10.0 * scale) as i32
+                    } else {
+                        0
+                    };
+                    let (px, pt, pb) = (
+                        (5.0 * scale) as i32,
+                        (8.0 * scale) as i32,
+                        (5.0 * scale) as i32,
+                    );
+                    let bx = (
+                        rx - px - hyst,
+                        ry - pt - hyst,
+                        rw + 2 * px + 2 * hyst,
+                        rh + pt + pb + 2 * hyst,
+                    );
                     interactive = in_rect(cx, cy, bx);
                     span = Some((bx.0, bx.0 + bx.2));
                 }
@@ -279,15 +361,18 @@ fn process_pointer(app: &AppHandle, cx: i32, cy: i32, mask: u16, now: i64, mon: 
                     if let Some(r) = *MENU_RECT.lock().unwrap_or_else(|e| e.into_inner()) {
                         let (rx, ry, rw, rh) = css_rect_to_physical((wx, wy), r, scale);
                         let pad = (5.0 * scale) as i32;
-                        interactive = in_rect(cx, cy, (rx - pad, ry - pad, rw + 2 * pad, rh + 2 * pad));
+                        interactive =
+                            in_rect(cx, cy, (rx - pad, ry - pad, rw + 2 * pad, rh + 2 * pad));
                     }
                 }
             }
         }
-        let narrow = crate::utils::setting_str("nectar-dock-edge-area").as_deref() == Some("narrow");
+        let narrow =
+            crate::utils::setting_str("nectar-dock-edge-area").as_deref() == Some("narrow");
         let pad = (60.0 * scale) as i32;
         let over_span = !narrow || span.is_none_or(|(l, r)| cx >= l - pad && cx <= r + pad);
-        let at_bottom = cy >= my + mh - (8.0 * scale) as i32 && cx >= mx && cx <= mx + mw && over_span;
+        let at_bottom =
+            cy >= my + mh - (8.0 * scale) as i32 && cx >= mx && cx <= mx + mw && over_span;
         if fullscreen {
             DOCK_EXPIRY.store(0, Ordering::Relaxed);
         }
@@ -301,8 +386,14 @@ fn process_pointer(app: &AppHandle, cx: i32, cy: i32, mask: u16, now: i64, mon: 
                 }
             }
         }
-        emit_changed(app, "dock-edge-hover", Some("dock"), now < DOCK_EXPIRY.load(Ordering::Relaxed));
-        let ignore = fullscreen || (!interactive && !menu_open && !DOCK_IS_DRAGGING.load(Ordering::Relaxed));
+        emit_changed(
+            app,
+            "dock-edge-hover",
+            Some("dock"),
+            now < DOCK_EXPIRY.load(Ordering::Relaxed),
+        );
+        let ignore =
+            fullscreen || (!interactive && !menu_open && !DOCK_IS_DRAGGING.load(Ordering::Relaxed));
         if std::env::var_os("NECTAR_HIT_DEBUG").is_some() {
             crate::diagnostics::log(&format!("dock cursor=({cx},{cy}) interactive={interactive} span={span:?} fs={fullscreen} ignore={ignore}"));
         }
@@ -313,13 +404,21 @@ fn process_pointer(app: &AppHandle, cx: i32, cy: i32, mask: u16, now: i64, mon: 
     }
 
     // --- Notch
-    if let Some(notch_win) = app.get_webview_window("main").filter(|w| w.is_visible().unwrap_or(false)) {
+    if let Some(notch_win) = app
+        .get_webview_window("main")
+        .filter(|w| w.is_visible().unwrap_or(false))
+    {
         let notch_mode = mode("notch");
         let suppressed = fullscreen && notch_mode != "fixed";
         let hovered = !suppressed && NOTCH_HOVERED.load(Ordering::Relaxed);
-        let narrow = crate::utils::setting_str("nectar-notch-edge-area").as_deref() == Some("narrow");
+        let narrow =
+            crate::utils::setting_str("nectar-notch-edge-area").as_deref() == Some("narrow");
         let rect = window_rect("main").and_then(|(wx, wy, _, _)| {
-            NOTCH_RECT.lock().ok().and_then(|g| *g).map(|r| ((wx, wy), r))
+            NOTCH_RECT
+                .lock()
+                .ok()
+                .and_then(|g| *g)
+                .map(|r| ((wx, wy), r))
         });
         let pad = (60.0 * scale) as i32;
         let span = rect.map(|((wx, _), r)| {
@@ -330,7 +429,10 @@ fn process_pointer(app: &AppHandle, cx: i32, cy: i32, mask: u16, now: i64, mon: 
         let notch_mon = monitor_for(app, "notch")
             .map(|m| (m.position().x, m.position().y, m.size().width as i32))
             .unwrap_or((mx, my, mw));
-        let in_band = cy <= notch_mon.1 + (8.0 * scale) as i32 && cx >= notch_mon.0 && cx <= notch_mon.0 + notch_mon.2 && over_span;
+        let in_band = cy <= notch_mon.1 + (8.0 * scale) as i32
+            && cx >= notch_mon.0
+            && cx <= notch_mon.0 + notch_mon.2
+            && over_span;
 
         // Top edge needs a short dwell so flicking the pointer to a tab bar doesn't pop the notch.
         let armed = if !in_band || suppressed || notch_mode == "fixed" {
@@ -340,7 +442,10 @@ fn process_pointer(app: &AppHandle, cx: i32, cy: i32, mask: u16, now: i64, mon: 
         } else if TOP_EDGE_ARMED.load(Ordering::Relaxed) {
             true
         } else {
-            let dwell = crate::utils::setting_str("nectar-notch-edge-delay").and_then(|v| v.parse::<i64>().ok()).unwrap_or(150).clamp(0, 2000);
+            let dwell = crate::utils::setting_str("nectar-notch-edge-delay")
+                .and_then(|v| v.parse::<i64>().ok())
+                .unwrap_or(150)
+                .clamp(0, 2000);
             let entered = TOP_EDGE_ENTER.load(Ordering::Relaxed);
             if dwell == 0 || (entered != 0 && now - entered >= dwell) {
                 TOP_EDGE_ARMED.store(true, Ordering::Relaxed);
@@ -361,7 +466,16 @@ fn process_pointer(app: &AppHandle, cx: i32, cy: i32, mask: u16, now: i64, mon: 
         let hover_active = now < NOTCH_EXPIRY.load(Ordering::Relaxed);
         let mut interactive = false;
         if let Some(((wx, wy), r)) = rect {
-            let hyst = if LAST_IGNORE.lock().ok().and_then(|g| g.as_ref().and_then(|m| m.get("main").copied())) == Some(false) { (10.0 * scale) as i32 } else { 0 };
+            let hyst = if LAST_IGNORE
+                .lock()
+                .ok()
+                .and_then(|g| g.as_ref().and_then(|m| m.get("main").copied()))
+                == Some(false)
+            {
+                (10.0 * scale) as i32
+            } else {
+                0
+            };
             let px = (20.0 * scale) as i32;
             let rx = wx + (r.x as f64 * scale) as i32 - px - hyst;
             let rw = (r.width as f64 * scale) as i32 + 2 * px + 2 * hyst;
@@ -371,7 +485,12 @@ fn process_pointer(app: &AppHandle, cx: i32, cy: i32, mask: u16, now: i64, mon: 
             if (!hidden || hover_active) && over_box {
                 interactive = true;
             }
-            if !fullscreen && in_band && (!hidden || hover_active) && cx >= rx - pad && cx <= rx + rw + pad {
+            if !fullscreen
+                && in_band
+                && (!hidden || hover_active)
+                && cx >= rx - pad
+                && cx <= rx + rw + pad
+            {
                 interactive = true;
             }
             if left_held && (over_box || (in_band && cx >= rx - pad && cx <= rx + rw + pad)) {
@@ -387,31 +506,81 @@ fn process_pointer(app: &AppHandle, cx: i32, cy: i32, mask: u16, now: i64, mon: 
     }
 
     // --- Volume / brightness edge HUDs on the overlay
-    let mixer = VOLUME_MIXER_RECT.lock().ok().and_then(|g| *g).map(|(x, y, w, h)| {
-        (mx + (x * scale) as i32, my + (y * scale) as i32, (w * scale) as i32, (h * scale) as i32)
-    });
+    let mixer = VOLUME_MIXER_RECT
+        .lock()
+        .ok()
+        .and_then(|g| *g)
+        .map(|(x, y, w, h)| {
+            (
+                mx + (x * scale) as i32,
+                my + (y * scale) as i32,
+                (w * scale) as i32,
+                (h * scale) as i32,
+            )
+        });
     let in_mixer = mixer.is_some_and(|r| in_rect(cx, cy, r));
     let ns = crate::utils::get_nectar_scale(app) * scale;
     let (cw, ch) = ((42.0 * ns) as i32, (196.0 * ns) as i32);
-    let card = |right: bool| (if right { mx + mw - cw } else { mx }, my + mh / 2 - ch / 2, cw, ch);
-    let side_right = |key: &str, default: &str| crate::utils::setting_str(key).unwrap_or_else(|| default.into()) == "right";
+    let card = |right: bool| {
+        (
+            if right { mx + mw - cw } else { mx },
+            my + mh / 2 - ch / 2,
+            cw,
+            ch,
+        )
+    };
+    let side_right = |key: &str, default: &str| {
+        crate::utils::setting_str(key).unwrap_or_else(|| default.into()) == "right"
+    };
     let volume_right = side_right("nectar-volume-side", "left");
     let brightness_right = side_right("nectar-brightness-side", "right");
     if !fullscreen {
-        let dwell = crate::utils::setting_str("nectar-edge-delay").and_then(|v| v.parse::<i64>().ok()).unwrap_or(300).clamp(0, 3000);
-        let at_edge = |right: bool| cy >= my && cy <= my + mh && if right { cx >= mx + mw - 8 && cx <= mx + mw } else { cx >= mx && cx <= mx + 8 };
-        let vol_enter = if volume_right { &RIGHT_ENTER } else { &LEFT_ENTER };
-        let over_card = now < VOLUME_EXPIRY.load(Ordering::Relaxed) && in_rect(cx, cy, card(volume_right));
+        let dwell = crate::utils::setting_str("nectar-edge-delay")
+            .and_then(|v| v.parse::<i64>().ok())
+            .unwrap_or(300)
+            .clamp(0, 3000);
+        let at_edge = |right: bool| {
+            cy >= my
+                && cy <= my + mh
+                && if right {
+                    cx >= mx + mw - 8 && cx <= mx + mw
+                } else {
+                    cx >= mx && cx <= mx + 8
+                }
+        };
+        let vol_enter = if volume_right {
+            &RIGHT_ENTER
+        } else {
+            &LEFT_ENTER
+        };
+        let over_card =
+            now < VOLUME_EXPIRY.load(Ordering::Relaxed) && in_rect(cx, cy, card(volume_right));
         if edge_dwell_met(vol_enter, at_edge(volume_right), now, dwell) || in_mixer || over_card {
             VOLUME_EXPIRY.store(now + 500, Ordering::Relaxed);
         }
-        emit_changed(app, "volume-edge-hover", None, now < VOLUME_EXPIRY.load(Ordering::Relaxed));
-        let br_enter = if brightness_right { &RIGHT_ENTER } else { &LEFT_ENTER };
-        let br_band = at_edge(brightness_right) && brightness_right != volume_right && crate::system::get_brightness_cached().is_some();
+        emit_changed(
+            app,
+            "volume-edge-hover",
+            None,
+            now < VOLUME_EXPIRY.load(Ordering::Relaxed),
+        );
+        let br_enter = if brightness_right {
+            &RIGHT_ENTER
+        } else {
+            &LEFT_ENTER
+        };
+        let br_band = at_edge(brightness_right)
+            && brightness_right != volume_right
+            && crate::system::get_brightness_cached().is_some();
         if edge_dwell_met(br_enter, br_band, now, dwell) {
             BRIGHTNESS_EXPIRY.store(now + 500, Ordering::Relaxed);
         }
-        emit_changed(app, "brightness-edge-hover", None, now < BRIGHTNESS_EXPIRY.load(Ordering::Relaxed));
+        emit_changed(
+            app,
+            "brightness-edge-hover",
+            None,
+            now < BRIGHTNESS_EXPIRY.load(Ordering::Relaxed),
+        );
         let over_cards = in_mixer || in_rect(cx, cy, card(false)) || in_rect(cx, cy, card(true));
         set_ignore(app, "overlay", !over_cards);
     } else {
@@ -444,7 +613,16 @@ pub fn start_pointer_loop(app: AppHandle) {
             last_process = now;
             if mon_cache.is_none_or(|(_, _, at)| now - at > 1000) {
                 if let Some(m) = monitor_for(&app, "dock") {
-                    mon_cache = Some(((m.position().x, m.position().y, m.size().width as i32, m.size().height as i32), m.scale_factor(), now));
+                    mon_cache = Some((
+                        (
+                            m.position().x,
+                            m.position().y,
+                            m.size().width as i32,
+                            m.size().height as i32,
+                        ),
+                        m.scale_factor(),
+                        now,
+                    ));
                 }
             }
             let (mon, scale, _) = mon_cache.unwrap_or(((0, 0, 1920, 1080), 1.0, now));
@@ -465,7 +643,8 @@ fn own_window(win: u32) -> bool {
 
 fn update_foreground_state(app: &AppHandle) {
     let active = crate::x11::active_window().filter(|&w| !own_window(w));
-    let (mut fullscreen, mut maximized, mut dock_overlap, mut notch_overlap) = (false, false, false, false);
+    let (mut fullscreen, mut maximized, mut dock_overlap, mut notch_overlap) =
+        (false, false, false, false);
     if let Some(w) = active {
         fullscreen = crate::x11::is_fullscreen(w);
         maximized = crate::x11::is_maximized(w);
@@ -474,16 +653,22 @@ fn update_foreground_state(app: &AppHandle) {
             if let (Some(m), false) = (mon, crate::x11::is_minimized(w)) {
                 let scale = m.scale_factor();
                 if let Some((wx, wy, _, _)) = window_rect("dock") {
-                    let rect = DOCK_OVERLAP_RECT.lock().ok().and_then(|g| *g).or_else(|| DOCK_RECT.lock().ok().and_then(|g| *g));
+                    let rect = DOCK_OVERLAP_RECT
+                        .lock()
+                        .ok()
+                        .and_then(|g| *g)
+                        .or_else(|| DOCK_RECT.lock().ok().and_then(|g| *g));
                     if let Some(d) = rect {
                         let (dx, dy, dw, dh) = css_rect_to_physical((wx, wy), d, scale);
-                        dock_overlap = r.0 < dx + dw && r.0 + r.2 > dx && r.1 < dy + dh && r.1 + r.3 > dy;
+                        dock_overlap =
+                            r.0 < dx + dw && r.0 + r.2 > dx && r.1 < dy + dh && r.1 + r.3 > dy;
                     }
                 }
                 if let Some((wx, wy, _, _)) = window_rect("main") {
                     if let Some(n) = NOTCH_RECT.lock().ok().and_then(|g| *g) {
                         let (nx, ny, nw, nh) = css_rect_to_physical((wx, wy), n, scale);
-                        notch_overlap = r.0 < nx + nw && r.0 + r.2 > nx && r.1 < ny + nh && r.1 + r.3 > ny;
+                        notch_overlap =
+                            r.0 < nx + nw && r.0 + r.2 > nx && r.1 < ny + nh && r.1 + r.3 > ny;
                     }
                 }
             }
@@ -494,14 +679,30 @@ fn update_foreground_state(app: &AppHandle) {
     emit_changed(app, "dock-fullscreen", Some("dock"), fullscreen);
     emit_changed(app, "notch-fullscreen", Some("main"), fullscreen);
     emit_changed(app, "dock-maximized", Some("dock"), maximized);
-    emit_changed(app, "dock-overlap", Some("dock"), dock_overlap || fullscreen);
-    emit_changed(app, "notch-overlap", Some("main"), notch_overlap || fullscreen);
+    emit_changed(
+        app,
+        "dock-overlap",
+        Some("dock"),
+        dock_overlap || fullscreen,
+    );
+    emit_changed(
+        app,
+        "notch-overlap",
+        Some("main"),
+        notch_overlap || fullscreen,
+    );
 }
 
 pub fn reset_overlap_state(app: &AppHandle) {
     if let Ok(mut g) = LAST_EMIT.lock() {
         if let Some(m) = g.as_mut() {
-            for k in ["dock-overlap", "dock-maximized", "dock-fullscreen", "notch-overlap", "notch-fullscreen"] {
+            for k in [
+                "dock-overlap",
+                "dock-maximized",
+                "dock-fullscreen",
+                "notch-overlap",
+                "notch-fullscreen",
+            ] {
                 m.remove(k);
             }
         }
@@ -555,7 +756,11 @@ pub fn start_window_watcher(app: AppHandle) {
             }
             // Titles change without a client list change (browser tabs), check every 1.5 s.
             if tick % 10 == 0 {
-                let titles: String = crate::x11::client_list().iter().map(|&w| crate::x11::window_title(w)).collect::<Vec<_>>().join("\u{1}");
+                let titles: String = crate::x11::client_list()
+                    .iter()
+                    .map(|&w| crate::x11::window_title(w))
+                    .collect::<Vec<_>>()
+                    .join("\u{1}");
                 if titles != last_titles {
                     last_titles = titles;
                     let _ = app.emit("windows-changed", ());
@@ -582,7 +787,13 @@ pub fn start_volume_watcher(app: AppHandle) {
                 changed
             };
             if changed {
-                let _ = app.emit("volume-change", VolumeChangeEvent { volume: state.0, is_muted: state.1 });
+                let _ = app.emit(
+                    "volume-change",
+                    VolumeChangeEvent {
+                        volume: state.0,
+                        is_muted: state.1,
+                    },
+                );
             }
         }
         std::thread::sleep(std::time::Duration::from_millis(400));
@@ -600,7 +811,12 @@ pub fn start_brightness_watcher(app: AppHandle) {
             crate::system::set_brightness_cache(b);
             if b.is_some() && b != last {
                 if last.is_some() {
-                    let _ = app.emit("brightness-change", BrightnessChangeEvent { brightness: b.unwrap_or(0) });
+                    let _ = app.emit(
+                        "brightness-change",
+                        BrightnessChangeEvent {
+                            brightness: b.unwrap_or(0),
+                        },
+                    );
                 }
                 last = b;
             }
@@ -617,7 +833,9 @@ pub fn start_brightness_watcher(app: AppHandle) {
 pub static SELF_WRITE_MS: AtomicI64 = AtomicI64::new(0);
 
 pub fn start_settings_watcher(app: AppHandle) {
-    let Some(path) = crate::utils::settings_path(&app) else { return };
+    let Some(path) = crate::utils::settings_path(&app) else {
+        return;
+    };
     std::thread::spawn(move || {
         let mtime = |p: &std::path::Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
         let mut last = mtime(&path);
@@ -635,12 +853,17 @@ pub fn start_settings_watcher(app: AppHandle) {
                 continue;
             }
             let fresh = crate::utils::read_settings_file(&app);
-            let old: HashMap<String, serde_json::Value> =
-                SETTINGS_CACHE.get().and_then(|c| c.lock().ok().map(|g| g.clone())).unwrap_or_default();
+            let old: HashMap<String, serde_json::Value> = SETTINGS_CACHE
+                .get()
+                .and_then(|c| c.lock().ok().map(|g| g.clone()))
+                .unwrap_or_default();
             crate::utils::replace_settings_cache(fresh.clone());
             for (k, v) in &fresh {
                 if old.get(k) != Some(v) {
-                    let _ = app.emit("settings-external-changed", serde_json::json!({ "key": k, "value": v }));
+                    let _ = app.emit(
+                        "settings-external-changed",
+                        serde_json::json!({ "key": k, "value": v }),
+                    );
                 }
             }
         }

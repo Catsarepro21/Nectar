@@ -60,12 +60,16 @@ impl std::fmt::Display for SecurityError {
             Self::EmptyFilename => write!(f, "filename is empty"),
             Self::PathTraversalDetected => write!(f, "path traversal sequence rejected"),
             Self::ForbiddenCharacter(c) => write!(f, "forbidden character {:?} in filename", c),
-            Self::BidiControlCharacter => write!(f, "unicode bidirectional control character rejected"),
+            Self::BidiControlCharacter => {
+                write!(f, "unicode bidirectional control character rejected")
+            }
             Self::ReservedWindowsName => write!(f, "reserved Windows device name rejected"),
             Self::FilenameTooLong => write!(f, "filename exceeds maximum length"),
             Self::OutsideDestinationRoot => write!(f, "resolved path escapes download directory"),
             Self::CollisionLimitExceeded => write!(f, "too many filename collisions"),
-            Self::UnauthorizedDestination(reason) => write!(f, "unauthorized network destination: {}", reason),
+            Self::UnauthorizedDestination(reason) => {
+                write!(f, "unauthorized network destination: {}", reason)
+            }
             Self::Io(e) => write!(f, "I/O error: {}", e),
         }
     }
@@ -99,10 +103,9 @@ pub fn validate_peer_destination(
         )));
     }
 
-    let ip: IpAddr = ip_str
-        .trim()
-        .parse()
-        .map_err(|_| SecurityError::UnauthorizedDestination("non-IP hostnames are forbidden".into()))?;
+    let ip: IpAddr = ip_str.trim().parse().map_err(|_| {
+        SecurityError::UnauthorizedDestination("non-IP hostnames are forbidden".into())
+    })?;
 
     let allowed = match ip {
         IpAddr::V4(v4) => is_allowed_ipv4(v4, allow_loopback),
@@ -210,7 +213,10 @@ pub struct PartFileGuard {
 }
 
 impl PartFileGuard {
-    pub fn create(download_dir: &Path, session_prefix: &str) -> Result<(Self, File), SecurityError> {
+    pub fn create(
+        download_dir: &Path,
+        session_prefix: &str,
+    ) -> Result<(Self, File), SecurityError> {
         fs::create_dir_all(download_dir).map_err(|e| SecurityError::Io(e.to_string()))?;
         let prefix: String = session_prefix
             .chars()
@@ -263,7 +269,8 @@ pub fn atomic_finalize_without_overwrite(
 ) -> Result<PathBuf, SecurityError> {
     let safe_name = validate_filename(raw_filename)?;
     fs::create_dir_all(download_dir).map_err(|e| SecurityError::Io(e.to_string()))?;
-    let canon_root = fs::canonicalize(download_dir).map_err(|e| SecurityError::Io(e.to_string()))?;
+    let canon_root =
+        fs::canonicalize(download_dir).map_err(|e| SecurityError::Io(e.to_string()))?;
 
     let (stem, ext) = split_stem_ext(&safe_name);
     for attempt in 0..10_000u32 {
@@ -513,19 +520,21 @@ impl TrustedDeviceStore {
         let Some(verified_fp) = auth.verified_fingerprint() else {
             return false;
         };
-        self.devices
-            .iter()
-            .any(|(fp, dev)| dev.auto_accept && constant_time_eq(fp.as_bytes(), verified_fp.as_bytes()))
+        self.devices.iter().any(|(fp, dev)| {
+            dev.auto_accept && constant_time_eq(fp.as_bytes(), verified_fp.as_bytes())
+        })
     }
 
     pub fn list(&self) -> Vec<TrustedDevice> {
         let mut out: Vec<_> = self.devices.values().cloned().collect();
-        out.sort_by(|a, b| b.added_at_ms.cmp(&a.added_at_ms));
+        out.sort_by_key(|d| std::cmp::Reverse(d.added_at_ms));
         out
     }
 
     pub fn upsert(&mut self, device: TrustedDevice) -> Result<(), String> {
-        if self.devices.len() >= MAX_TRUSTED_DEVICES && !self.devices.contains_key(&device.fingerprint) {
+        if self.devices.len() >= MAX_TRUSTED_DEVICES
+            && !self.devices.contains_key(&device.fingerprint)
+        {
             return Err("trusted device limit reached (64)".to_string());
         }
         self.devices.insert(device.fingerprint.clone(), device);
@@ -739,9 +748,11 @@ mod tests {
             })
             .unwrap();
         assert!(!store.can_auto_accept(&PeerAuthState::Unauthenticated));
-        assert!(store.can_auto_accept(&PeerAuthState::CryptographicallyVerified {
-            cert_fingerprint: "a".repeat(64),
-        }));
+        assert!(
+            store.can_auto_accept(&PeerAuthState::CryptographicallyVerified {
+                cert_fingerprint: "a".repeat(64),
+            })
+        );
     }
 
     #[test]

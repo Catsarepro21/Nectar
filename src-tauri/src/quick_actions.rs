@@ -23,7 +23,11 @@ pub fn is_safe_profile_filename(name: &str) -> bool {
     if !trimmed.to_ascii_lowercase().ends_with(".json") {
         return false;
     }
-    if trimmed.contains('/') || trimmed.contains('\\') || trimmed.contains("..") || trimmed.contains('\0') {
+    if trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains("..")
+        || trimmed.contains('\0')
+    {
         return false;
     }
     !trimmed.chars().any(|c| c.is_control())
@@ -47,9 +51,13 @@ pub fn parse_powercfg_list(stdout: &str) -> Vec<PowerPlan> {
     let mut plans = Vec::new();
     for line in stdout.lines() {
         let trimmed = line.trim();
-        let Some(colon_idx) = trimmed.find(':') else { continue };
+        let Some(colon_idx) = trimmed.find(':') else {
+            continue;
+        };
         let after_colon = trimmed[colon_idx + 1..].trim();
-        let Some(space_idx) = after_colon.find(' ') else { continue };
+        let Some(space_idx) = after_colon.find(' ') else {
+            continue;
+        };
         let guid = after_colon[..space_idx].trim();
         if !is_valid_guid(guid) {
             continue;
@@ -80,10 +88,7 @@ fn validate_fancontrol_exe(exe_path: &str) -> Result<PathBuf, String> {
         return Err("FanControl executable path is not configured".to_string());
     }
     let path = PathBuf::from(trimmed);
-    let file_name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("");
+    let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     if !file_name.eq_ignore_ascii_case("FanControl.exe") {
         return Err("Executable must be FanControl.exe".to_string());
     }
@@ -109,7 +114,8 @@ pub fn list_fancontrol_profiles(exe_path: String) -> Result<Vec<String>, String>
     let exe = validate_fancontrol_exe(&exe_path)?;
     let configs = fancontrol_configs_dir(&exe)?;
     let mut profiles = Vec::new();
-    let entries = std::fs::read_dir(&configs).map_err(|_| "Could not read FanControl Configurations".to_string())?;
+    let entries = std::fs::read_dir(&configs)
+        .map_err(|_| "Could not read FanControl Configurations".to_string())?;
     for entry in entries.flatten() {
         let p = entry.path();
         if !p.is_file() {
