@@ -264,7 +264,8 @@
 :root .nectar .nd-companion .nd-radar--scanning .nd-radar-ring { animation-iteration-count:3; }
 
 @media(prefers-reduced-motion:reduce) {
-  :root :is(.nectar,.dock,.settings-container) :is(.nectar-tab,.sidebar-tab,.slider,.slider:before,.dock-icon,.nd-peer-card) { transition:none!important; }
+  :root :is(.nectar,.dock,.settings-container) :is(.nectar-tab,.sidebar-tab,.slider,.dock-icon,.nd-peer-card),
+  :root .settings-container .slider:before { transition:none!important; }
   :root .nectar .nd-companion .nd-radar-ring { animation:none!important; }
 }
 :root.gaming-mode .nectar .nd-companion .nd-radar-ring { animation:none!important; }
@@ -304,8 +305,6 @@
 :root .dock-container.dragging .dock-magnify .dock-icon-wrapper {
   translate: none; scale: none; margin-inline:0; transition:none;
 }
-/* Prevent the old transform declaration from scaling non-motion wrappers twice. */
-:root .dock-magnify .dock-icon-wrapper:not([style*="transform:"]) { transform:none; }
 :root .dock .dock-icon-wrapper:hover { z-index:3; }
 :root .dock .dock-icon-wrapper:has(.preview-tooltip) { z-index:5; }
 :root .dock .dock-clock-pill, :root .dock .dock-notif-btn {
