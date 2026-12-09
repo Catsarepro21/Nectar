@@ -2,7 +2,7 @@ name: NekoDrop companion build
 
 on:
   push:
-    branches: [nekodrop-companion, antigravity-visual-overhaul]
+    branches: [nekodrop-companion, antigravity-visual-overhaul, nectar-release-candidate]
     paths: ['companions/nekodrop/**', '.github/workflows/nekodrop-companion.yml']
   workflow_dispatch:
 
