@@ -222,3 +222,82 @@ test("Bundled companion is launched only on demand from the application director
   assert.match(patch, /if \(!NectarManaged\) updates.Start\(\)/);
   assert.match(bridge, /MessageBox\.Show/);
 });
+
+test("CompanionPanel handleDisconnect invokes companion_disconnect and sets disconnected state", async () => {
+  const companionTsx = fs.readFileSync(path.join(dropRoot, "CompanionPanel.tsx"), "utf8");
+  const match = companionTsx.match(/const handleDisconnect = \(\) => \{[\s\S]*?\n  \};/);
+  assert.ok(match, "Expected handleDisconnect handler in CompanionPanel.tsx");
+
+  const calls = [];
+  const state = {
+    manualDisconnect: false,
+    status: "connected",
+    snapshot: { state: "ready" },
+    error: "err",
+    hint: "hint",
+  };
+  const manualDisconnectRef = { current: false };
+
+  const sandbox = {
+    manualDisconnectRef,
+    setManualDisconnect: (v) => { state.manualDisconnect = v; },
+    setStatus: (v) => { state.status = v; },
+    setSnapshot: (v) => { state.snapshot = v; },
+    setError: (v) => { state.error = v; },
+    setHint: (v) => { state.hint = v; },
+    invoke: (cmd, args) => {
+      calls.push({ cmd, args });
+      return Promise.resolve();
+    },
+  };
+
+  vm.runInNewContext(`${match[0]}\nhandleDisconnect();`, sandbox, {
+    filename: "CompanionPanel.handleDisconnect.js",
+  });
+  await Promise.resolve();
+
+  assert.equal(manualDisconnectRef.current, true);
+  assert.equal(state.manualDisconnect, true);
+  assert.equal(state.status, "disconnected");
+  assert.equal(state.snapshot, null);
+  assert.equal(state.error, "");
+  assert.equal(state.hint, "");
+  assert.deepEqual(calls, [{ cmd: "companion_disconnect", args: undefined }]);
+});
+
+test("Managed companion uses Windows Job Object, explicit shutdown hooks, parent start-time check, and modal exit fallback", () => {
+  const cargoToml = fs.readFileSync(path.join(repoRoot, "src-tauri/Cargo.toml"), "utf8");
+  const native = fs.readFileSync(path.join(repoRoot, "src-tauri/src/nekodrop_companion.rs"), "utf8");
+  const mainWin = fs.readFileSync(path.join(repoRoot, "src-tauri/src/main_windows.rs"), "utf8");
+  const commandsRs = fs.readFileSync(path.join(repoRoot, "src-tauri/src/commands.rs"), "utf8");
+  const updaterRs = fs.readFileSync(path.join(repoRoot, "src-tauri/src/updater.rs"), "utf8");
+  const bridge = fs.readFileSync(path.join(repoRoot, "companions/nekodrop/App.NectarBridge.cs"), "utf8");
+
+  assert.match(cargoToml, /"Win32_System_JobObjects"/);
+  assert.match(native, /JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE/);
+  assert.match(native, /CREATE_SUSPENDED/);
+  assert.match(native, /Stdio::null\(\)/);
+  assert.match(native, /AssignProcessToJobObject/);
+  assert.match(native, /ResumeThread/);
+  assert.match(native, /pub fn stop_managed\(\)/);
+  assert.match(native, /pub async fn companion_disconnect\(\)/);
+  assert.match(native, /--nectar-managed-parent-start/);
+
+  assert.match(mainWin, /nekodrop_companion::companion_disconnect/);
+  assert.equal(
+    (mainWin.match(/nekodrop_companion::stop_managed\(\)/g) || []).length,
+    3,
+    "main_windows.rs should call stop_managed in ctrl_handler, tray restart, and RunEvent::Exit"
+  );
+  assert.equal(
+    (commandsRs.match(/nekodrop_companion::stop_managed\(\)/g) || []).length,
+    3,
+    "commands.rs should call stop_managed in restore_taskbar_and_exit, uninstall_nectar, and relaunch_nectar"
+  );
+  assert.match(updaterRs, /nekodrop_companion::stop_managed\(\)/);
+
+  assert.match(bridge, /--nectar-managed-parent-start/);
+  assert.match(bridge, /StartTime\.ToFileTimeUtc\(\)/);
+  assert.match(bridge, /TimeSpan\.FromSeconds\(3\)/);
+  assert.match(bridge, /Environment\.Exit\(0\)/);
+});

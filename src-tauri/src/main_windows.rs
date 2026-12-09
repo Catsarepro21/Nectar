@@ -12,6 +12,8 @@ use crate::commands::*;
 
 unsafe extern "system" fn ctrl_handler(ctrl_type: u32) -> BOOL {
     if ctrl_type == CTRL_C_EVENT || ctrl_type == CTRL_BREAK_EVENT || ctrl_type == CTRL_CLOSE_EVENT {
+        SHUTTING_DOWN.store(true, Ordering::Relaxed);
+        crate::nekodrop_companion::stop_managed();
         set_taskbar_visibility(true, true);
         NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
 
@@ -238,6 +240,7 @@ fn main() {
             nekodrop_companion::companion_open_receive,
             nekodrop_companion::companion_send_to,
             nekodrop_companion::companion_send_files,
+            nekodrop_companion::companion_disconnect,
             updater::install_update,
             updater::get_update_state,
             memory_saver::memory_snapshot,
@@ -449,6 +452,7 @@ fn main() {
                         }
                         "restart" => {
                             crate::state::SHUTTING_DOWN.store(true, std::sync::atomic::Ordering::Relaxed);
+                            crate::nekodrop_companion::stop_managed();
                             for (label, w) in ah.webview_windows() {
                                 if crate::state::is_notch_label(&label) || crate::state::is_dock_label(&label) {
                                     if let Ok(hwnd) = w.hwnd() { unregister_appbar_native(hwnd); }
@@ -487,6 +491,7 @@ fn main() {
         .expect("error while building tauri application");
     app.run(|_, event| {
         if let tauri::RunEvent::Exit = event {
+            crate::nekodrop_companion::stop_managed();
             win_search::stop();
             set_taskbar_visibility(true, true);
             NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
