@@ -618,3 +618,34 @@ test("Studio UI is shared by all three surfaces and preserves measured notch geo
   assert.match(studio, /focus-visible/);
   assert.doesNotMatch(studio, /@import|url\(\s*["']?https?:/i);
 });
+
+
+test("Studio playback supports keyboard seeking and bounded progress", () => {
+  const player = read("src/CompactMediaPlayer.tsx");
+  assert.match(player, /if \(!isSeekingRef\.current\) commitSeek\(value\)/);
+  assert.match(player, /onPointerUp=\{handleSeekEnd\}/);
+  assert.match(player, /onPointerCancel=\{cancelSeek\}/);
+  assert.match(player, /aria-label=\{t\("media.seek"\)\}/);
+  assert.match(player, /Math\.max\(0, Math\.min\(100,/);
+  assert.doesNotMatch(player, /rotateY: 90/);
+});
+
+test("Dock magnification composes with motion transforms and batches layout reads", () => {
+  const dockCss = read("src/Dock.css");
+  const dock = read("src/Dock.tsx");
+  const studio = read("src/studio.css");
+  assert.match(dockCss, /translate: 0 var\(--mag-lift, 0px\)/);
+  assert.match(dockCss, /scale: var\(--mag-scale, 1\)/);
+  assert.doesNotMatch(dockCss, /transform: translateY\(var\(--mag-lift/);
+  assert.match(dock, /items\.forEach\(\(\{ el, centerX \}\)/);
+  assert.match(studio, /gaming-mode \.dock-magnify/);
+});
+
+test("Notification timeline retains controls, source counts and chronological ordering", () => {
+  const panel = read("src/components/NotificationCenter.tsx");
+  assert.match(panel, /counts\[f\]/);
+  assert.match(panel, /b\.timestampMs - a\.timestampMs/);
+  assert.match(panel, /studio-nc-time/);
+  assert.match(panel, /onDismiss\(item\)/);
+  assert.match(panel, /copyCode\(item\.id, code\)/);
+});
