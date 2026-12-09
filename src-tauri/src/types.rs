@@ -125,3 +125,128 @@ pub struct AudioSessionInfo {
     pub volume: f32,
     pub is_muted: bool,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeaseTransition {
+    /// Lease count transitioned from 0 -> 1 (start worker).
+    Started,
+    /// Lease count remained >= 1 (keep worker running).
+    Retained,
+    /// Lease count transitioned from 1 -> 0 (stop worker).
+    Stopped,
+    /// Lease count remained 0 (worker already stopped).
+    Idle,
+}
+
+#[derive(Debug, Default)]
+pub struct WindowLeaseSet {
+    leases: std::collections::HashSet<String>,
+}
+
+impl WindowLeaseSet {
+    pub fn new() -> Self {
+        Self {
+            leases: std::collections::HashSet::new(),
+        }
+    }
+
+    pub fn acquire(&mut self, label: &str) -> LeaseTransition {
+        let was_empty = self.leases.is_empty();
+        self.leases.insert(label.to_string());
+        if was_empty {
+            LeaseTransition::Started
+        } else {
+            LeaseTransition::Retained
+        }
+    }
+
+    pub fn release(&mut self, label: &str) -> LeaseTransition {
+        let was_empty = self.leases.is_empty();
+        self.leases.remove(label);
+        if !was_empty && self.leases.is_empty() {
+            LeaseTransition::Stopped
+        } else if self.leases.is_empty() {
+            LeaseTransition::Idle
+        } else {
+            LeaseTransition::Retained
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.leases.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.leases.is_empty()
+    }
+
+    pub fn contains(&self, label: &str) -> bool {
+        self.leases.contains(label)
+    }
+}
+
+/// Returns true only when at least one notch window is mounted and every mounted
+/// notch window currently reports fullscreen in `notch_fullscreen()`.
+pub fn compute_all_notches_fullscreen(
+    mounted_notch_labels: &[String],
+    fullscreen_map: &std::collections::HashMap<String, bool>,
+) -> bool {
+    !mounted_notch_labels.is_empty()
+        && mounted_notch_labels
+            .iter()
+            .all(|label| fullscreen_map.get(label).copied().unwrap_or(false))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    #[test]
+    fn window_lease_set_transitions_correctly() {
+        let mut set = WindowLeaseSet::new();
+        assert_eq!(set.release("main"), LeaseTransition::Idle);
+        assert_eq!(set.acquire("main"), LeaseTransition::Started);
+        assert_eq!(set.len(), 1);
+        // Idempotent re-acquire by the same window stays at 1 and retains worker.
+        assert_eq!(set.acquire("main"), LeaseTransition::Retained);
+        assert_eq!(set.len(), 1);
+        // Secondary window acquires: 1 -> 2.
+        assert_eq!(set.acquire("main-monitor2"), LeaseTransition::Retained);
+        assert_eq!(set.len(), 2);
+        // Secondary releases: 2 -> 1 (worker must stay running).
+        assert_eq!(set.release("main-monitor2"), LeaseTransition::Retained);
+        assert_eq!(set.len(), 1);
+        assert!(set.contains("main"));
+        // Primary releases: 1 -> 0 (worker stops).
+        assert_eq!(set.release("main"), LeaseTransition::Stopped);
+        assert!(set.is_empty());
+        // Extra release stays Idle.
+        assert_eq!(set.release("main"), LeaseTransition::Idle);
+    }
+
+    #[test]
+    fn all_notches_fullscreen_requires_every_mounted_notch() {
+        let mut map = HashMap::new();
+        assert!(!compute_all_notches_fullscreen(&[], &map));
+
+        let single = vec!["main".to_string()];
+        map.insert("main".to_string(), false);
+        assert!(!compute_all_notches_fullscreen(&single, &map));
+        map.insert("main".to_string(), true);
+        assert!(compute_all_notches_fullscreen(&single, &map));
+
+        let dual = vec!["main".to_string(), "main-monitor2".to_string()];
+        map.insert("main".to_string(), false);
+        map.insert("main-monitor2".to_string(), true);
+        assert!(!compute_all_notches_fullscreen(&dual, &map));
+
+        map.insert("main".to_string(), true);
+        map.insert("main-monitor2".to_string(), false);
+        assert!(!compute_all_notches_fullscreen(&dual, &map));
+
+        map.insert("main-monitor2".to_string(), true);
+        assert!(compute_all_notches_fullscreen(&dual, &map));
+    }
+}
+

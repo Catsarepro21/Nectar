@@ -493,6 +493,7 @@ fn update_foreground_state(app: &AppHandle) {
     CURRENT_FOREGROUND_MAXIMIZED.store(maximized, Ordering::Relaxed);
     emit_changed(app, "dock-fullscreen", Some("dock"), fullscreen);
     emit_changed(app, "notch-fullscreen", Some("main"), fullscreen);
+    emit_changed(app, "notch-all-fullscreen", Some("main"), fullscreen);
     emit_changed(app, "dock-maximized", Some("dock"), maximized);
     emit_changed(app, "dock-overlap", Some("dock"), dock_overlap || fullscreen);
     emit_changed(app, "notch-overlap", Some("main"), notch_overlap || fullscreen);
@@ -501,7 +502,7 @@ fn update_foreground_state(app: &AppHandle) {
 pub fn reset_overlap_state(app: &AppHandle) {
     if let Ok(mut g) = LAST_EMIT.lock() {
         if let Some(m) = g.as_mut() {
-            for k in ["dock-overlap", "dock-maximized", "dock-fullscreen", "notch-overlap", "notch-fullscreen"] {
+            for k in ["dock-overlap", "dock-maximized", "dock-fullscreen", "notch-overlap", "notch-fullscreen", "notch-all-fullscreen"] {
                 m.remove(k);
             }
         }

@@ -1,6 +1,6 @@
 import { motion, AnimatePresence, MotionConfig, useAnimation } from "framer-motion";
 import { useEffect, useState, useCallback, useRef, useMemo, memo } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { UpdateCheckResult } from "./updater";
@@ -32,6 +32,14 @@ import {
 } from "./components/NotchIntegrations";
 import { NotificationCenter } from "./components/NotificationCenter";
 import { useGmailInbox, gmailPollIntervalMs, gmailNotificationItems } from "./hooks/useGmailInbox";
+import {
+  PING_MS_SYNC_EVENT,
+  SYSTEM_METRICS_SYNC_EVENT,
+  isPrimaryNotchWindow,
+  shouldPausePrimaryPolling,
+  startNotchPollingCoordinator,
+  type SystemMetricsSnapshot,
+} from "./hooks/notchCoordinator";
 import { AdaptiveSuggestionBanner } from "./components/AdaptiveSuggestionBanner";
 import { HardwareMonitor } from "./components/HardwareMonitor";
 import { ControlCenterQuickActions } from "./components/ControlCenterQuickActions";
@@ -539,6 +547,7 @@ function App() {
     setWindowLabel(getCurrentWebviewWindow().label);
   }, []);
   const isNotchWindow = windowLabel === 'main' || windowLabel.startsWith('main-');
+  const isPrimaryNotch = isPrimaryNotchWindow(windowLabel);
 
   // Update state
   const [updateAvailable, setUpdateAvailable] = useState(false);
@@ -602,6 +611,7 @@ function App() {
   const [isEdgeHovered, setIsEdgeHovered] = useState(false);
   const [isOverlapped, setIsOverlapped] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [allNotchesFullscreen, setAllNotchesFullscreen] = useState(false);
   const [hotkeyHidden, setHotkeyHidden] = useState(false);
   const [interactionState, setInteractionState] = useState<'active' | 'grace' | 'none'>('none');
   const nectarRef = useRef<HTMLDivElement>(null);
@@ -1038,6 +1048,10 @@ function App() {
       }
     });
 
+    const unlistenAllNotchesFullscreen = thisWindow.listen<boolean>("notch-all-fullscreen", (event) => {
+      setAllNotchesFullscreen(event.payload);
+    });
+
     const unlistenSettingsReset = listen("settings-reset", () => {
       localStorage.clear();
       window.location.reload();
@@ -1048,6 +1062,7 @@ function App() {
       unlistenNotchOverlap.then(f => f());
       unlistenNotchEdgeHover.then(f => f());
       unlistenNotchFullscreen.then(f => f());
+      unlistenAllNotchesFullscreen.then(f => f());
       unlistenHotkey.then(f => f());
       unlistenWinSearch.then(f => f());
       unlistenOpenNotifs.then(f => f());
@@ -1680,7 +1695,13 @@ function App() {
   }, []);
 
   const gamingPaused = isFullscreen && adaptiveGaming;
-  const gmail = useGmailInbox(isNotchWindow && intGmail, gamingPaused, gmailInterval);
+  const primaryGamingPaused = shouldPausePrimaryPolling(allNotchesFullscreen, adaptiveGaming);
+  const gmail = useGmailInbox(
+    isNotchWindow && intGmail,
+    isPrimaryNotch ? primaryGamingPaused : false,
+    gmailInterval,
+    isPrimaryNotch,
+  );
   const gmailItems = intGmail ? gmailNotificationItems(gmail.messages, gmail.dismissed) : [];
 
   // Toggle .gaming-mode class on <html> during fullscreen gaming to cut compositor overhead.
@@ -1769,41 +1790,48 @@ function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [intSearch, isHovered]);
 
-  const metricsActive = !gamingPaused && ["cpu", "ram", "disk", "net"].some(
+  const hasMetricsWidget = ["cpu", "ram", "disk", "net"].some(
     (id) => statusWidgets.left.includes(id) || statusWidgets.right.includes(id)
   );
   useEffect(() => {
-    if (!metricsActive) return;
-    interface SystemMetrics {
-      cpu: number;
-      ram: number;
-      disk_free_gb: number;
-      net_up: number;
-      net_down: number;
-    }
-
-    const fetchMetrics = () => {
-      invoke<SystemMetrics>("get_system_metrics").then((m) => {
+    return startNotchPollingCoordinator<SystemMetricsSnapshot>({
+      windowLabel,
+      enabled: isNotchWindow && hasMetricsWidget,
+      primaryPaused: primaryGamingPaused,
+      intervalMs: metricsIntervalMs,
+      eventName: SYSTEM_METRICS_SYNC_EVENT,
+      poll: () => invoke<SystemMetricsSnapshot>("get_system_metrics"),
+      onUpdate: (m) => {
+        if (!m) return;
         setCpuUsage(m.cpu);
         setRamUsage(m.ram);
         setDiskSpace(m.disk_free_gb);
         setNetUpSpeed(m.net_up);
         setNetDownSpeed(m.net_down);
-      }).catch((e) => console.warn("metrics:", e));
-    };
-    fetchMetrics();
-    const interval = setVisibleInterval(fetchMetrics, metricsIntervalMs);
-    return () => clearInterval(interval);
-  }, [metricsActive, metricsIntervalMs]);
+      },
+      emit,
+      listen,
+      setIntervalFn: setVisibleInterval,
+      clearIntervalFn: (id) => clearInterval(id),
+    });
+  }, [windowLabel, isNotchWindow, hasMetricsWidget, primaryGamingPaused, metricsIntervalMs]);
 
-  const pingActive = !gamingPaused && (statusWidgets.left.includes("ping") || statusWidgets.right.includes("ping"));
+  const hasPingWidget = statusWidgets.left.includes("ping") || statusWidgets.right.includes("ping");
   useEffect(() => {
-    if (!pingActive) return;
-    const measure = () => invoke<number | null>("get_ping_ms").then(setPingMs).catch(() => setPingMs(null));
-    measure();
-    const interval = setVisibleInterval(measure, 5000);
-    return () => clearInterval(interval);
-  }, [pingActive]);
+    return startNotchPollingCoordinator<number | null>({
+      windowLabel,
+      enabled: isNotchWindow && hasPingWidget,
+      primaryPaused: primaryGamingPaused,
+      intervalMs: 5000,
+      eventName: PING_MS_SYNC_EVENT,
+      poll: () => invoke<number | null>("get_ping_ms").catch(() => null),
+      onUpdate: (ms) => setPingMs(ms),
+      emit,
+      listen,
+      setIntervalFn: setVisibleInterval,
+      clearIntervalFn: (id) => clearInterval(id),
+    });
+  }, [windowLabel, isNotchWindow, hasPingWidget, primaryGamingPaused]);
 
   // Listen for brightness changes
   useEffect(() => {
@@ -2244,6 +2272,7 @@ function App() {
     enabled: isNotchWindow && !settingsLegacyMode && panelClipboard,
     persist: clipboardPersist,
     isOpen: isHovered && nectarMode === 'clipboard',
+    paused: gamingPaused,
   });
 
   useEffect(() => {
@@ -3189,6 +3218,8 @@ function App() {
                 visible={tabsVisible && nectarMode === 'status'}
                 currentMode={nectarMode}
                 isFullscreen={isFullscreen}
+                allFullscreen={allNotchesFullscreen}
+                isPrimary={isPrimaryNotch}
                 mediaPlaying={Boolean(mediaInfo?.is_playing)}
                 onSelectDashboard={(target) => {
                   if (target === "status") setNectarMode("status");

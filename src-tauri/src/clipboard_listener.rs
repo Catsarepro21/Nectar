@@ -15,6 +15,42 @@
 
 pub const MAX_CLIP_CHARS: usize = 4096;
 
+#[derive(Debug, Default)]
+pub(crate) struct ClipboardLeaseState {
+    leases: std::collections::HashSet<String>,
+}
+
+impl ClipboardLeaseState {
+    fn acquire(&mut self, label: &str) -> crate::types::LeaseTransition {
+        let was_empty = self.leases.is_empty();
+        self.leases.insert(label.to_string());
+        if was_empty {
+            crate::types::LeaseTransition::Started
+        } else {
+            crate::types::LeaseTransition::Retained
+        }
+    }
+
+    fn release(&mut self, label: &str) -> crate::types::LeaseTransition {
+        let was_empty = self.leases.is_empty();
+        self.leases.remove(label);
+        if !was_empty && self.leases.is_empty() {
+            crate::types::LeaseTransition::Stopped
+        } else if self.leases.is_empty() {
+            crate::types::LeaseTransition::Idle
+        } else {
+            crate::types::LeaseTransition::Retained
+        }
+    }
+}
+
+static CLIPBOARD_LEASES: std::sync::OnceLock<std::sync::Mutex<ClipboardLeaseState>> =
+    std::sync::OnceLock::new();
+
+fn lease_state() -> &'static std::sync::Mutex<ClipboardLeaseState> {
+    CLIPBOARD_LEASES.get_or_init(|| std::sync::Mutex::new(ClipboardLeaseState::default()))
+}
+
 /// Decodes a bounded UTF-16 slice up to the first NUL terminator or `MAX_CLIP_CHARS`.
 pub fn decode_bounded_utf16(units: &[u16]) -> Option<String> {
     let capped = &units[..units.len().min(MAX_CLIP_CHARS)];
@@ -184,32 +220,21 @@ mod imp {
         DefWindowProcW(hwnd, msg, wparam, lparam)
     }
 
-    pub fn set_enabled(app: AppHandle, enabled: bool) -> Result<bool, String> {
-        let mut slot = LISTENER.lock().map_err(|_| "Clipboard listener lock poisoned".to_string())?;
-
+    pub fn set_enabled(app: AppHandle, window_label: &str, enabled: bool) -> Result<bool, String> {
         if !enabled {
-            if let Some(handle) = slot.take() {
-                unsafe {
-                    let _ = PostMessageW(
-                        Some(HWND(handle.hwnd as *mut c_void)),
-                        WM_QUIT,
-                        WPARAM(0),
-                        LPARAM(0),
-                    );
-                }
-                let _ = handle.thread.join();
-            }
-            if let Ok(mut app_slot) = APP_HANDLE.lock() {
-                *app_slot = None;
-            }
-            return Ok(false);
+            return Ok(release_lease(window_label));
         }
+
+        let mut slot = LISTENER.lock().map_err(|_| "Clipboard listener lock poisoned".to_string())?;
 
         if let Ok(mut app_slot) = APP_HANDLE.lock() {
             *app_slot = Some(app);
         }
 
         if slot.is_some() {
+            if let Ok(mut leases) = super::lease_state().lock() {
+                let _ = leases.acquire(window_label);
+            }
             return Ok(true);
         }
 
@@ -269,6 +294,9 @@ mod imp {
 
         match rx.recv() {
             Ok(Ok(hwnd)) => {
+                if let Ok(mut leases) = super::lease_state().lock() {
+                    let _ = leases.acquire(window_label);
+                }
                 *slot = Some(ListenerHandle { hwnd, thread });
                 Ok(true)
             }
@@ -282,19 +310,68 @@ mod imp {
             }
         }
     }
+
+    pub fn release_lease(window_label: &str) -> bool {
+        let mut slot = match LISTENER.lock() {
+            Ok(g) => g,
+            Err(e) => e.into_inner(),
+        };
+        let transition = {
+            let mut leases = super::lease_state().lock().unwrap_or_else(|e| e.into_inner());
+            leases.release(window_label)
+        };
+        let handle_to_stop = if transition == crate::types::LeaseTransition::Stopped {
+            if let Ok(mut app_slot) = APP_HANDLE.lock() {
+                *app_slot = None;
+            }
+            slot.take()
+        } else {
+            None
+        };
+        let still_active = slot.is_some();
+        drop(slot);
+        if let Some(handle) = handle_to_stop {
+            unsafe {
+                let _ = PostMessageW(
+                    Some(HWND(handle.hwnd as *mut c_void)),
+                    WM_QUIT,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
+            }
+            let _ = handle.thread.join();
+        }
+        still_active
+    }
 }
 
 #[cfg(not(windows))]
 mod imp {
     use tauri::AppHandle;
-    pub fn set_enabled(_app: AppHandle, _enabled: bool) -> Result<bool, String> {
+    pub fn set_enabled(_app: AppHandle, window_label: &str, enabled: bool) -> Result<bool, String> {
+        if !enabled {
+            release_lease(window_label);
+        }
         Ok(false)
+    }
+    pub fn release_lease(window_label: &str) -> bool {
+        let mut leases = super::lease_state().lock().unwrap_or_else(|e| e.into_inner());
+        leases.release(window_label);
+        !leases.leases.is_empty()
     }
 }
 
+pub fn release_window_lease(label: &str) {
+    let _ = imp::release_lease(label);
+}
+
 #[tauri::command]
-pub fn set_clipboard_listener_enabled(app: tauri::AppHandle, enabled: bool) -> Result<bool, String> {
-    imp::set_enabled(app, enabled)
+pub fn set_clipboard_listener_enabled(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    enabled: bool,
+) -> Result<bool, String> {
+    imp::set_enabled(app, window.label(), enabled)
 }
 
 #[cfg(test)]
@@ -317,5 +394,39 @@ mod tests {
     fn rejects_empty_or_whitespace_only() {
         let data: Vec<u16> = "   \r\n\t \0".encode_utf16().collect();
         assert_eq!(decode_bounded_utf16(&data), None);
+    }
+
+    #[test]
+    fn clipboard_lease_state_transitions_and_abrupt_destroy() {
+        use crate::types::LeaseTransition;
+
+        let mut state = ClipboardLeaseState::default();
+        assert_eq!(state.acquire("main"), LeaseTransition::Started);
+        assert_eq!(state.acquire("main"), LeaseTransition::Retained);
+        assert_eq!(state.leases.len(), 1);
+        assert_eq!(state.acquire("main-monitor2"), LeaseTransition::Retained);
+        assert_eq!(state.leases.len(), 2);
+        assert_eq!(state.release("main-monitor2"), LeaseTransition::Retained);
+        assert_eq!(state.leases.len(), 1);
+        assert_eq!(state.release("main"), LeaseTransition::Stopped);
+        assert!(state.leases.is_empty());
+
+        {
+            let mut global = lease_state().lock().unwrap_or_else(|e| e.into_inner());
+            global.leases.clear();
+            let _ = global.acquire("main");
+            let _ = global.acquire("main-monitor2");
+        }
+        release_window_lease("main-monitor2");
+        {
+            let global = lease_state().lock().unwrap_or_else(|e| e.into_inner());
+            assert_eq!(global.leases.len(), 1);
+            assert!(global.leases.contains("main"));
+        }
+        release_window_lease("main");
+        {
+            let global = lease_state().lock().unwrap_or_else(|e| e.into_inner());
+            assert!(global.leases.is_empty());
+        }
     }
 }
