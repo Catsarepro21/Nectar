@@ -129,6 +129,19 @@
 .ns-panel--desktop .ns-result-icon {
   background: var(--panel-pill-bg);
   color: var(--panel-text);
+  overflow: hidden;
+}
+
+.ns-panel--desktop .ns-result-icon--thumb {
+  padding: 0;
+  border: 1px solid var(--panel-card-border);
+}
+
+.ns-panel--desktop .ns-result-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .ns-panel--desktop .ns-result-sub {
@@ -136,10 +149,33 @@
   opacity: 1;
 }
 
+.ns-panel--desktop .ns-result-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
 .ns-panel--desktop .ns-result-badge {
   background: var(--panel-pill-bg);
   color: var(--panel-muted);
   opacity: 1;
+}
+
+.ns-panel--desktop .ns-result-row--active .ns-result-badge {
+  background: var(--panel-accent-bg);
+  color: var(--panel-text);
+}
+
+.ns-panel--desktop .ns-keycap {
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 600;
+  background: var(--panel-pill-bg);
+  border: 1px solid var(--panel-card-border);
+  color: var(--panel-text);
+  line-height: 1.4;
 }
 
 .ns-panel--desktop .ns-footer {
@@ -339,6 +375,10 @@
   overflow-x: hidden;
 }
 
+.clip-panel:focus {
+  outline: none;
+}
+
 .clip-row {
   flex-shrink: 0;
   min-width: 0;
@@ -346,9 +386,48 @@
   border-color: var(--panel-card-border);
 }
 
+.clip-row--active,
 .clip-row:hover {
-  background: var(--panel-card-hover);
+  background: var(--panel-accent-bg);
   border-color: var(--panel-accent-border);
+}
+
+.clip-row-media {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: var(--panel-pill-bg);
+  border: 1px solid var(--panel-card-border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+  color: var(--panel-text);
+}
+
+.clip-row-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.clip-row-content {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+  text-align: left;
+  gap: 1px;
+}
+
+.clip-row-sub {
+  font-size: 10px;
+  color: var(--panel-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .clip-icon-btn {

@@ -2,12 +2,37 @@ import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
+export type ClipboardEntryKind = "text" | "image" | "files";
+
 export interface ClipboardEntry {
   id: string;
+  kind: ClipboardEntryKind;
   text: string;
   pinned: boolean;
   createdAt: number;
+  imageDataUrl?: string;
+  imageWidth?: number;
+  imageHeight?: number;
+  nativeImageId?: string;
+  filePaths?: string[];
 }
+
+export type ClipboardPayloadEvent =
+  | string
+  | { kind: "text"; text: string }
+  | {
+      kind: "image";
+      label: string;
+      thumbnailDataUrl: string;
+      width: number;
+      height: number;
+      nativeImageId: string;
+    }
+  | {
+      kind: "files";
+      label: string;
+      paths: string[];
+    };
 
 export type SensitiveReason =
   | "private-key"
@@ -20,6 +45,7 @@ export type SensitiveReason =
 const STORAGE_KEY = "nectar-clipboard-items";
 const MAX_ENTRIES = 20;
 const MAX_TEXT_LENGTH = 4000;
+const MAX_STORED_THUMB_LENGTH = 65_536;
 
 function passesLuhn(digits: string): boolean {
   let sum = 0;
@@ -84,14 +110,41 @@ function loadStoredItems(): ClipboardEntry[] {
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter(
-        (x): x is ClipboardEntry =>
-          x &&
+        (x): x is Partial<ClipboardEntry> & { id: string; text: string; pinned: boolean; createdAt: number } =>
+          Boolean(x) &&
           typeof x.id === "string" &&
           typeof x.text === "string" &&
           typeof x.pinned === "boolean" &&
           typeof x.createdAt === "number"
       )
-      .filter((x) => x.text.length <= MAX_TEXT_LENGTH && detectSensitiveText(x.text) === null)
+      .map((x): ClipboardEntry => {
+        const kind: ClipboardEntryKind =
+          x.kind === "image" || x.kind === "files" ? x.kind : "text";
+        return {
+          id: x.id,
+          kind,
+          text: x.text,
+          pinned: x.pinned,
+          createdAt: x.createdAt,
+          imageDataUrl:
+            kind === "image" &&
+            typeof x.imageDataUrl === "string" &&
+            x.imageDataUrl.length <= MAX_STORED_THUMB_LENGTH
+              ? x.imageDataUrl
+              : undefined,
+          imageWidth: typeof x.imageWidth === "number" ? x.imageWidth : undefined,
+          imageHeight: typeof x.imageHeight === "number" ? x.imageHeight : undefined,
+          filePaths:
+            kind === "files" && Array.isArray(x.filePaths)
+              ? x.filePaths.filter((p): p is string => typeof p === "string").slice(0, 20)
+              : undefined,
+        };
+      })
+      .filter(
+        (x) =>
+          x.text.length <= MAX_TEXT_LENGTH &&
+          (x.kind !== "text" || detectSensitiveText(x.text) === null)
+      )
       .slice(0, MAX_ENTRIES);
   } catch {
     return [];
@@ -131,9 +184,39 @@ export function useClipboardHistory({
       return;
     }
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(items.slice(0, MAX_ENTRIES)));
+      const serializable = items.slice(0, MAX_ENTRIES).map((item) => ({
+        ...item,
+        // Native image cache IDs are session-scoped in Rust memory.
+        nativeImageId: undefined,
+        imageDataUrl:
+          item.imageDataUrl && item.imageDataUrl.length <= MAX_STORED_THUMB_LENGTH
+            ? item.imageDataUrl
+            : undefined,
+      }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(serializable));
     } catch {}
   }, [enabled, persist, items]);
+
+  const upsertEntry = useCallback(
+    (entry: Omit<ClipboardEntry, "id" | "pinned" | "createdAt">, dedupeKey: (e: ClipboardEntry) => boolean) => {
+      setItems((prev) => {
+        const existing = prev.find(dedupeKey);
+        const pinned = existing?.pinned ?? false;
+        const without = prev.filter((e) => !dedupeKey(e));
+        const next: ClipboardEntry = {
+          ...entry,
+          id: existing?.id ?? `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          pinned,
+          createdAt: Date.now(),
+        };
+        const merged = [next, ...without];
+        const pinnedItems = merged.filter((e) => e.pinned);
+        const unpinnedItems = merged.filter((e) => !e.pinned);
+        return [...pinnedItems, ...unpinnedItems].slice(0, MAX_ENTRIES);
+      });
+    },
+    []
+  );
 
   const addText = useCallback(
     (rawText: string) => {
@@ -145,37 +228,91 @@ export function useClipboardHistory({
         return false;
       }
       if (trimmed.length > MAX_TEXT_LENGTH) return false;
-      const bounded = trimmed;
-      setItems((prev) => {
-        const existing = prev.find((e) => e.text === bounded);
-        const pinned = existing?.pinned ?? false;
-        const without = prev.filter((e) => e.text !== bounded);
-        const next: ClipboardEntry = {
-          id: existing?.id ?? `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          text: bounded,
-          pinned,
-          createdAt: Date.now(),
-        };
-        const merged = [next, ...without];
-        const pinnedItems = merged.filter((e) => e.pinned);
-        const unpinnedItems = merged.filter((e) => !e.pinned);
-        return [...pinnedItems, ...unpinnedItems].slice(0, MAX_ENTRIES);
-      });
+      upsertEntry(
+        { kind: "text", text: trimmed },
+        (e) => e.kind === "text" && e.text === trimmed
+      );
       return true;
     },
-    [enabled]
+    [enabled, upsertEntry]
   );
 
-  // On-demand capture: reads system clipboard only when panel opens or user triggers capture.
+  const addPayload = useCallback(
+    (payload: ClipboardPayloadEvent) => {
+      if (!enabled || !payload) return false;
+      if (typeof payload === "string") {
+        return addText(payload);
+      }
+      if (payload.kind === "text") {
+        return addText(payload.text);
+      }
+      if (payload.kind === "image") {
+        if (!payload.thumbnailDataUrl || payload.thumbnailDataUrl.length > MAX_STORED_THUMB_LENGTH) {
+          return false;
+        }
+        const label = payload.label?.trim() || `Image ${payload.width}×${payload.height}`;
+        upsertEntry(
+          {
+            kind: "image",
+            text: label,
+            imageDataUrl: payload.thumbnailDataUrl,
+            imageWidth: payload.width,
+            imageHeight: payload.height,
+            nativeImageId: payload.nativeImageId,
+          },
+          (e) =>
+            e.kind === "image" &&
+            ((Boolean(payload.nativeImageId) && e.nativeImageId === payload.nativeImageId) ||
+              e.imageDataUrl === payload.thumbnailDataUrl)
+        );
+        return true;
+      }
+      if (payload.kind === "files") {
+        const cleanPaths = Array.isArray(payload.paths)
+          ? payload.paths.map((p) => p.trim()).filter(Boolean).slice(0, 20)
+          : [];
+        if (cleanPaths.length === 0) return false;
+        const label =
+          payload.label?.trim() ||
+          (cleanPaths.length === 1
+            ? cleanPaths[0].split(/[\\/]/).pop() || cleanPaths[0]
+            : `${cleanPaths.length} files`);
+        const sig = cleanPaths.join("\0");
+        upsertEntry(
+          {
+            kind: "files",
+            text: label,
+            filePaths: cleanPaths,
+          },
+          (e) => e.kind === "files" && (e.filePaths ?? []).join("\0") === sig
+        );
+        return true;
+      }
+      return false;
+    },
+    [enabled, addText, upsertEntry]
+  );
+
+  // On-demand capture: tries native multi-format capture first, then falls back to Web Clipboard API.
   const captureNow = useCallback(async () => {
-    if (!enabled || typeof navigator === "undefined" || !navigator.clipboard?.readText) return;
+    if (!enabled) return;
+    try {
+      const nativePayload = await invoke<ClipboardPayloadEvent | null>("capture_clipboard_now");
+      if (nativePayload) {
+        addPayload(nativePayload);
+        return;
+      }
+    } catch {
+      // Fall back to navigator.clipboard below.
+    }
+    if (typeof navigator === "undefined" || !navigator.clipboard?.readText) return;
     try {
       const text = await navigator.clipboard.readText();
       if (text) addText(text);
     } catch {
       // Clipboard read can be denied when window is unfocused; ignore silently.
     }
-  }, [enabled, addText]);
+  }, [enabled, addPayload, addText]);
 
   // Event-driven OS clipboard listener (Windows WM_CLIPBOARDUPDATE, zero polling).
   useEffect(() => {
@@ -183,9 +320,9 @@ export function useClipboardHistory({
     invoke<boolean>("set_clipboard_listener_enabled", { enabled }).catch(() => {});
     if (!enabled) return;
 
-    const unlistenPromise = listen<string>("clipboard-updated", (event) => {
-      if (!cancelled && typeof event.payload === "string") {
-        addText(event.payload);
+    const unlistenPromise = listen<ClipboardPayloadEvent>("clipboard-updated", (event) => {
+      if (!cancelled && event.payload) {
+        addPayload(event.payload);
       }
     });
 
@@ -194,7 +331,7 @@ export function useClipboardHistory({
       void unlistenPromise.then((unlisten) => unlisten());
       invoke<boolean>("set_clipboard_listener_enabled", { enabled: false }).catch(() => {});
     };
-  }, [enabled, addText]);
+  }, [enabled, addPayload]);
 
   // Fallback on-demand capture when the panel opens (useful on platforms without native listener).
   useEffect(() => {
@@ -204,14 +341,34 @@ export function useClipboardHistory({
 
   const copyItem = useCallback(async (id: string) => {
     const found = items.find((e) => e.id === id);
-    if (!found || !navigator.clipboard?.writeText) return false;
-    try {
-      await navigator.clipboard.writeText(found.text);
-      return true;
-    } catch {
-      return false;
+    if (!found) return false;
+    if (found.kind === "text" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(found.text);
+        return true;
+      } catch {
+        return false;
+      }
     }
+    return false;
   }, [items]);
+
+  const pasteItem = useCallback(async (id: string) => {
+    const found = items.find((e) => e.id === id);
+    if (!found) return false;
+    try {
+      const ok = await invoke<boolean>("paste_clipboard_item", {
+        kind: found.kind,
+        text: found.kind === "text" ? found.text : null,
+        nativeImageId: found.nativeImageId ?? null,
+        filePaths: found.filePaths ?? null,
+      });
+      if (ok) return true;
+    } catch {
+      // Fall back to copyItem on non-Windows or if native paste fails.
+    }
+    return copyItem(id);
+  }, [items, copyItem]);
 
   const togglePin = useCallback((id: string) => {
     setItems((prev) => {
@@ -243,6 +400,7 @@ export function useClipboardHistory({
     skippedSensitiveCount,
     captureNow,
     copyItem,
+    pasteItem,
     togglePin,
     removeItem,
     clearUnpinned,

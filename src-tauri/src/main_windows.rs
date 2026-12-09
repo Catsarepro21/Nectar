@@ -274,6 +274,8 @@ fn main() {
             integrations::gmail_recent_messages,
             integrations::gmail_disconnect,
             clipboard_listener::set_clipboard_listener_enabled,
+            clipboard_listener::capture_clipboard_now,
+            clipboard_listener::paste_clipboard_item,
             notifications::get_notification_access_status,
             notifications::request_notification_access,
             notifications::get_native_notifications,
@@ -290,6 +292,7 @@ fn main() {
             win_search::search_local_files,
             win_search::open_native_windows_search,
             win_search::open_windows_settings_uri,
+            win_search::execute_power_action,
             performance_inspector::sample_nectar_performance,
             performance_inspector::reset_performance_baseline,
             performance_inspector::get_integration_worker_states,
@@ -305,6 +308,11 @@ fn main() {
         .setup(|app| {
             startup::mark("setup started");
             crate::utils::init_settings_cache(app.handle());
+            if crate::utils::get_setting_str(app.handle(), "nectar-win-key-search-enabled")
+                .is_some_and(|v| v == "true")
+            {
+                let _ = win_search::set_win_key_search_enabled(app.handle().clone(), true);
+            }
             hotkeys::start(app.handle().clone());
             init_taskbar_marker(app.handle());
             // Crash-recovery: if a previous session was force-killed while the native

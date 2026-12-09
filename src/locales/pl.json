@@ -887,7 +887,7 @@
   "search.cat.settings": "Settings",
   "search.cat.actions": "Actions",
   "search.cat.web": "Web",
-  "search.hintKeys": "Tab filter · Enter open · Alt+Enter Windows Search",
+  "search.hintKeys": "Góra/Dół Nawiguj · Enter Otwórz/Wklej · Tab Kategoria",
   "search.nativeFallback": "Windows Search",
   "search.nativeFallbackTitle": "Open Native Windows Search (Win+S)",
   "tabs.performance": "Performance",
@@ -970,5 +970,10 @@
   "fork.update.unknown-build": "This executable has no build ID. An approved release is available to review.",
   "fork.update.download": "View release and download",
   "fork.update.error": "Could not check releases. Try again later.",
-  "panel.drop": "Drop"
+  "panel.drop": "Drop",
+  "search.cat.windows": "Okna",
+  "search.cat.clipboard": "Schowek",
+  "clipboard.hotkey": "Skrót historii schowka",
+  "clipboard.hotkey.desc": "Globalny skrót otwierający historię schowka z fokusem klawiatury.",
+  "clipboard.pasteHint": "Enter, aby wkleić"
 }

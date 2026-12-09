@@ -8,8 +8,8 @@
 //   while Win is held cancels the tap and passes through natively.
 // - Solo Win tap (< 450 ms, no other key, no Ctrl/Alt/Shift held) suppresses the Start Menu
 //   by injecting a harmless masked key-up (VK 0xFF sentinel) and emits "win-key-search-toggle".
-// - Local file search is strictly on-demand, shallow (max depth 2), bounded to Desktop,
-//   Documents, and Downloads, capped at 20 results and an 80 ms wall-clock budget.
+// - Local file search is strictly on-demand, bounded (max depth 3, 120 ms wall-clock budget,
+//   60-second in-memory snapshot cache, zero background watchers) across common user folders.
 
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -20,10 +20,11 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
 const MAX_TAP_MS: u64 = 450;
-const FILE_SEARCH_BUDGET_MS: u64 = 80;
-const FILE_SEARCH_MAX_DEPTH: usize = 2;
+const FILE_SEARCH_BUDGET_MS: u64 = 120;
+const FILE_SEARCH_MAX_DEPTH: usize = 3;
 const FILE_SEARCH_MAX_RESULTS: usize = 20;
-const FILE_SEARCH_MAX_VISITED: usize = 1500;
+const FILE_SEARCH_MAX_VISITED: usize = 2500;
+const FILE_SEARCH_CACHE_TTL_SECS: u64 = 60;
 
 /// Pure state machine for distinguishing a solo Windows-key tap from Win+<key> shortcuts.
 #[derive(Debug, Default)]
@@ -99,6 +100,22 @@ pub struct LocalFileResult {
     pub is_dir: bool,
 }
 
+struct CachedFileEntry {
+    name_lower: String,
+    result: LocalFileResult,
+}
+
+struct FileSearchSnapshot {
+    captured_at: Instant,
+    entries: Vec<CachedFileEntry>,
+}
+
+static FILE_CACHE: OnceLock<Mutex<Option<FileSearchSnapshot>>> = OnceLock::new();
+
+fn file_cache() -> &'static Mutex<Option<FileSearchSnapshot>> {
+    FILE_CACHE.get_or_init(|| Mutex::new(None))
+}
+
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static HOOK_ACTIVE: AtomicBool = AtomicBool::new(false);
 static HOOK_THREAD_ID: AtomicU32 = AtomicU32::new(0);
@@ -116,6 +133,7 @@ fn runtime() -> &'static Mutex<HookRuntime> {
 #[cfg(windows)]
 mod imp {
     use super::*;
+    use std::os::windows::process::CommandExt;
     use std::sync::Mutex;
     use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::Threading::GetCurrentThreadId;
@@ -131,6 +149,17 @@ mod imp {
 
     const LLKHF_INJECTED: u32 = 0x0000_0010;
     const VK_MASK_SENTINEL: u16 = 0xFF;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn LockWorkStation() -> i32;
+    }
+
+    #[link(name = "powrprof")]
+    extern "system" {
+        fn SetSuspendState(hibernate: u8, force_critical: u8, disable_wake_event: u8) -> u8;
+    }
 
     static APP_HANDLE: OnceLock<Mutex<Option<AppHandle>>> = OnceLock::new();
     static DETECTOR: OnceLock<Mutex<WinTapDetector>> = OnceLock::new();
@@ -203,6 +232,7 @@ mod imp {
                             .map(|mut det| det.on_key_up(kb.vkCode, now))
                             .unwrap_or(false);
                         if triggered {
+                            crate::state::record_external_foreground();
                             suppress_start_menu_with_sentinel();
                             if let Ok(guard) = app_slot().lock() {
                                 if let Some(app) = guard.as_ref() {
@@ -317,6 +347,38 @@ mod imp {
         }
         Ok(())
     }
+
+    pub fn run_power_action(action: &str) -> Result<(), String> {
+        match action {
+            "lock" => {
+                let ok = unsafe { LockWorkStation() };
+                if ok == 0 {
+                    return Err("LockWorkStation failed".to_string());
+                }
+                Ok(())
+            }
+            "sleep" => {
+                let ok = unsafe { SetSuspendState(0, 0, 0) };
+                if ok == 0 {
+                    return Err("SetSuspendState failed".to_string());
+                }
+                Ok(())
+            }
+            "restart" => std::process::Command::new("shutdown.exe")
+                .args(["/r", "/t", "0"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .map(|_| ())
+                .map_err(|e| e.to_string()),
+            "shutdown" => std::process::Command::new("shutdown.exe")
+                .args(["/s", "/t", "0"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .map(|_| ())
+                .map_err(|e| e.to_string()),
+            _ => Err("Unsupported power action".to_string()),
+        }
+    }
 }
 
 #[cfg(not(windows))]
@@ -332,6 +394,9 @@ mod imp {
     }
     pub fn open_settings_uri(_uri: &str) -> Result<(), String> {
         Err("Windows Settings URIs are only available on Windows".to_string())
+    }
+    pub fn run_power_action(_action: &str) -> Result<(), String> {
+        Err("System power actions are only available on Windows".to_string())
     }
 }
 
@@ -388,6 +453,21 @@ const ALLOWED_MS_SETTINGS_URIS: &[&str] = &[
     "ms-settings:storagesense",
 ];
 
+const ALLOWED_POWER_ACTIONS: &[&str] = &["lock", "sleep", "restart", "shutdown"];
+
+pub fn is_allowed_power_action(action: &str) -> bool {
+    ALLOWED_POWER_ACTIONS.contains(&action)
+}
+
+#[tauri::command]
+pub fn execute_power_action(action: String) -> Result<(), String> {
+    let normalized = action.trim().to_ascii_lowercase();
+    if !is_allowed_power_action(&normalized) {
+        return Err("Unsupported power action".to_string());
+    }
+    imp::run_power_action(&normalized)
+}
+
 #[tauri::command]
 pub fn open_windows_settings_uri(uri: String) -> Result<(), String> {
     let trimmed = uri.trim();
@@ -408,6 +488,9 @@ fn user_search_roots() -> Vec<(&'static str, PathBuf)> {
         ("Desktop", base.join("Desktop")),
         ("Documents", base.join("Documents")),
         ("Downloads", base.join("Downloads")),
+        ("Pictures", base.join("Pictures")),
+        ("Music", base.join("Music")),
+        ("Videos", base.join("Videos")),
     ]
     .into_iter()
     .filter(|(_, p)| p.is_dir())
@@ -422,24 +505,68 @@ fn is_skipped_dir(name: &str) -> bool {
         )
 }
 
-fn walk_bounded(
+/// Scores a lowercased file name against a lowercased query using prefix, substring,
+/// and compact ordered subsequence matching.
+pub fn score_file_match(name_lower: &str, needle_lower: &str) -> Option<u32> {
+    if needle_lower.is_empty() {
+        return None;
+    }
+    if name_lower == needle_lower {
+        return Some(100);
+    }
+    if name_lower.starts_with(needle_lower) {
+        return Some(88);
+    }
+    if name_lower.contains(needle_lower) {
+        return Some(72);
+    }
+    let q_chars: Vec<char> = needle_lower.chars().collect();
+    if q_chars.len() < 2 {
+        return None;
+    }
+    let mut qi = 0usize;
+    let mut first = None;
+    let mut last = 0usize;
+    for (idx, ch) in name_lower.chars().enumerate() {
+        if ch == q_chars[qi] {
+            if first.is_none() {
+                first = Some(idx);
+            }
+            last = idx;
+            qi += 1;
+            if qi == q_chars.len() {
+                break;
+            }
+        }
+    }
+    if qi != q_chars.len() {
+        return None;
+    }
+    let span = last - first.unwrap_or(0) + 1;
+    // Require reasonable density so random scattered letters don't match long filenames.
+    if q_chars.len() * 3 < span {
+        return None;
+    }
+    let bonus = ((q_chars.len() * 20) / span.max(1)).min(20) as u32;
+    Some(40 + bonus)
+}
+
+fn walk_bounded_snapshot(
     dir: &Path,
     folder_label: &str,
-    needle: &str,
     depth: usize,
     deadline: Instant,
     visited: &mut usize,
-    out: &mut Vec<LocalFileResult>,
-    limit: usize,
+    out: &mut Vec<CachedFileEntry>,
 ) {
-    if out.len() >= limit || *visited >= FILE_SEARCH_MAX_VISITED || Instant::now() >= deadline {
+    if *visited >= FILE_SEARCH_MAX_VISITED || Instant::now() >= deadline {
         return;
     }
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
-        if out.len() >= limit || *visited >= FILE_SEARCH_MAX_VISITED || Instant::now() >= deadline {
+        if *visited >= FILE_SEARCH_MAX_VISITED || Instant::now() >= deadline {
             return;
         }
         *visited += 1;
@@ -449,27 +576,33 @@ fn walk_bounded(
             continue;
         }
         let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
-        if name.to_ascii_lowercase().contains(needle) {
-            out.push(LocalFileResult {
+        let name_lower = name.to_ascii_lowercase();
+        out.push(CachedFileEntry {
+            name_lower,
+            result: LocalFileResult {
                 name: name.clone(),
                 path: path.to_string_lossy().to_string(),
                 folder: folder_label.to_string(),
                 is_dir,
-            });
-        }
+            },
+        });
         if is_dir && depth < FILE_SEARCH_MAX_DEPTH && !is_skipped_dir(&name) {
-            walk_bounded(
-                &path,
-                folder_label,
-                needle,
-                depth + 1,
-                deadline,
-                visited,
-                out,
-                limit,
-            );
+            walk_bounded_snapshot(&path, folder_label, depth + 1, deadline, visited, out);
         }
     }
+}
+
+fn query_snapshot(snapshot: &FileSearchSnapshot, needle: &str, cap: usize) -> Vec<LocalFileResult> {
+    let mut scored: Vec<(u32, LocalFileResult)> = snapshot
+        .entries
+        .iter()
+        .filter_map(|entry| {
+            score_file_match(&entry.name_lower, needle)
+                .map(|score| (score, entry.result.clone()))
+        })
+        .collect();
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.cmp(&b.1.name)));
+    scored.into_iter().take(cap).map(|(_, r)| r).collect()
 }
 
 #[tauri::command]
@@ -483,14 +616,33 @@ pub async fn search_local_files(
     }
     let cap = limit.unwrap_or(10).clamp(1, FILE_SEARCH_MAX_RESULTS);
     tauri::async_runtime::spawn_blocking(move || {
+        let now = Instant::now();
+        if let Ok(guard) = file_cache().lock() {
+            if let Some(ref snap) = *guard {
+                if now.saturating_duration_since(snap.captured_at)
+                    < Duration::from_secs(FILE_SEARCH_CACHE_TTL_SECS)
+                {
+                    return query_snapshot(snap, &needle, cap);
+                }
+            }
+        }
+
         let deadline = Instant::now() + Duration::from_millis(FILE_SEARCH_BUDGET_MS);
         let mut visited = 0usize;
-        let mut results = Vec::new();
+        let mut entries = Vec::new();
         for (label, root) in user_search_roots() {
-            walk_bounded(&root, label, &needle, 0, deadline, &mut visited, &mut results, cap);
-            if results.len() >= cap || Instant::now() >= deadline {
+            walk_bounded_snapshot(&root, label, 0, deadline, &mut visited, &mut entries);
+            if visited >= FILE_SEARCH_MAX_VISITED || Instant::now() >= deadline {
                 break;
             }
+        }
+        let snapshot = FileSearchSnapshot {
+            captured_at: Instant::now(),
+            entries,
+        };
+        let results = query_snapshot(&snapshot, &needle, cap);
+        if let Ok(mut guard) = file_cache().lock() {
+            *guard = Some(snapshot);
         }
         results
     })
@@ -534,5 +686,27 @@ mod tests {
         let t0 = Instant::now();
         det.on_key_down(0x5B, t0, true);
         assert!(!det.on_key_up(0x5B, t0 + Duration::from_millis(90)));
+    }
+
+    #[test]
+    fn score_file_match_handles_subsequences_and_rejects_noise() {
+        assert!(score_file_match("chrome_release_notes.pdf", "chrme").is_some());
+        assert!(score_file_match("really_long_unrelated_filename_test.txt", "rnt").is_none());
+        assert!(score_file_match("roadmap-notes.md", "xyz").is_none());
+        assert_eq!(score_file_match("notes.txt", "notes.txt"), Some(100));
+        assert!(
+            score_file_match("chrome_notes.pdf", "chrome")
+                > score_file_match("chrome_notes.pdf", "chrme")
+        );
+    }
+
+    #[test]
+    fn power_action_allowlist_blocks_unknown_commands() {
+        assert!(is_allowed_power_action("lock"));
+        assert!(is_allowed_power_action("sleep"));
+        assert!(is_allowed_power_action("restart"));
+        assert!(is_allowed_power_action("shutdown"));
+        assert!(!is_allowed_power_action("format"));
+        assert!(!is_allowed_power_action(""));
     }
 }
