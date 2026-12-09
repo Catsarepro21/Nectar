@@ -20,6 +20,7 @@ import { MediaSourceButton, type MediaSession } from "./components/MediaSourceBu
 import { ConnectionsView } from "./components/ConnectionsView";
 import { NotchTour, TOUR_STEPS } from "./components/NotchTour";
 import { useStopwatch } from "./hooks/useStopwatch";
+import { setWindowKeyboardFocus } from "./hooks/useWindowKeyboardFocus";
 import { t as translate, useT } from "./i18n";
 import { NotchShelf, useShelf } from "./components/NotchShelf";
 import { NotchClipboard } from "./components/NotchClipboard";
@@ -1012,7 +1013,7 @@ function App() {
       setNectarMode((cur) => {
         const next = cur === "search" ? "status" : "search";
         if (next === "search") {
-          invoke("set_window_keyboard_focus", { focused: true }).catch(() => {});
+          void setWindowKeyboardFocus(true);
         }
         return next;
       });
@@ -1762,7 +1763,7 @@ function App() {
       if ((e.ctrlKey && e.key.toLowerCase() === "k") || (!e.ctrlKey && !e.altKey && !e.metaKey && e.key === "/")) {
         e.preventDefault();
         setNectarMode("search");
-        invoke("set_window_keyboard_focus", { focused: true }).catch(() => {});
+        void setWindowKeyboardFocus(true);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -2826,11 +2827,20 @@ function App() {
                             {/* Center - Time (always visible) */}
                             <div className="time-center">
                               {showDate && datePosition === "left" && (
-                                <span className="time-date left" onClick={toggleCalendarMode}>{dateText}</span>
+                                <button
+                                  type="button"
+                                  className="time-date left"
+                                  onClick={toggleCalendarMode}
+                                  aria-label={dateText}
+                                >
+                                  {dateText}
+                                </button>
                               )}
-                              <div
+                              <button
+                                type="button"
                                 className="time-flip-container"
                                 onClick={cycleNotchMode}
+                                aria-label={isCompactTimerVisible || isTimerFinished ? t("clock.timer") : t("cc.notchMode")}
                                 style={batteryLow ? { minWidth: Math.max(96, Math.ceil(t("battery.low").length * 10), dualClockSize?.main ?? 0) } : dualClockSize ? { minWidth: dualClockSize.main } : undefined}
                               >
                                 <AnimatePresence initial={false}>
@@ -2871,16 +2881,29 @@ function App() {
                                     </motion.span>
                                   )}
                                 </AnimatePresence>
-                              </div>
+                              </button>
                               {showDualClock && (
-                                <div className="time-secondary" onClick={toggleCalendarMode} data-tooltip={dualClockTooltip}>
+                                <button
+                                  type="button"
+                                  className="time-secondary"
+                                  onClick={toggleCalendarMode}
+                                  data-tooltip={dualClockTooltip}
+                                  aria-label={dualClockTooltip}
+                                >
                                   <span className="time-secondary-label">{dualClockLabel}</span>
                                   <span className="time-secondary-value">{dualTime}</span>
                                   {dualDayShift !== 0 && <span className="time-secondary-shift">{dayShiftLabel(dualDayShift)}</span>}
-                                </div>
+                                </button>
                               )}
                               {showDate && datePosition === "right" && (
-                                <span className="time-date right" onClick={toggleCalendarMode}>{dateText}</span>
+                                <button
+                                  type="button"
+                                  className="time-date right"
+                                  onClick={toggleCalendarMode}
+                                  aria-label={dateText}
+                                >
+                                  {dateText}
+                                </button>
                               )}
                             </div>
 
@@ -3006,24 +3029,39 @@ function App() {
                       <div
                         className={`cc-pill-tile ${showLan || wifiEnabled ? 'active' : ''}`}
                         style={ccStyle("tiles", "network")}
-                        {...tip(t(showLan ? "cc.tip.ethernet" : "cc.tip.wifi"))}
-                        onClick={(e) => { e.stopPropagation(); if (showLan) invoke('open_ethernet_settings'); else toggleWifi(); }}
                         onContextMenu={handleWifiRightClick}
                       >
-                        <div className="cc-pill-icon-wrapper">
-                          {showLan ? <EthernetIcon /> : <WifiIcon enabled={wifiEnabled} connected={wifiConnected} />}
-                        </div>
-                        <div className="cc-pill-info">
-                          <span className="cc-pill-title">{showLan ? t('cc.ethernet') : t('cc.wifi')}</span>
-                          <span className="cc-pill-status">{showLan ? t('connections.connected') : wifiStatus === null ? '…' : !wifiEnabled ? t('common.off') : wifiConnected ? t('connections.connected') : t('cc.notConnected')}</span>
-                        </div>
+                        <button
+                          type="button"
+                          className="cc-pill-main"
+                          aria-pressed={showLan || wifiEnabled}
+                          {...tip(t(showLan ? "cc.tip.ethernet" : "cc.tip.wifi"))}
+                          onClick={(e) => { e.stopPropagation(); if (showLan) invoke('open_ethernet_settings'); else toggleWifi(); }}
+                        >
+                          <div className="cc-pill-icon-wrapper">
+                            {showLan ? <EthernetIcon /> : <WifiIcon enabled={wifiEnabled} connected={wifiConnected} />}
+                          </div>
+                          <div className="cc-pill-info">
+                            <span className="cc-pill-title">{showLan ? t('cc.ethernet') : t('cc.wifi')}</span>
+                            <span className="cc-pill-status">{showLan ? t('connections.connected') : wifiStatus === null ? '…' : !wifiEnabled ? t('common.off') : wifiConnected ? t('connections.connected') : t('cc.notConnected')}</span>
+                          </div>
+                        </button>
                         {!settingsLegacyMode && !showLan && (
-                          <span className="cc-pill-more" {...tip(t("cc.networks"))} onClick={(e) => { e.stopPropagation(); setCcView('wifi'); }}>›</span>
+                          <button
+                            type="button"
+                            className="cc-pill-more"
+                            aria-label={t("cc.networks")}
+                            {...tip(t("cc.networks"))}
+                            onClick={(e) => { e.stopPropagation(); setCcView('wifi'); }}
+                          >
+                            ›
+                          </button>
                         )}
                       </div>
 
                       {/* Dock Mode Pill */}
-                      <div
+                      <button
+                        type="button"
                         className={`cc-pill-tile ${dockMode === 'fixed' ? 'active' : ''}`}
                         style={ccStyle("tiles", "dock-mode")}
                         {...tip(t("cc.tip.dockMode"))}
@@ -3036,30 +3074,45 @@ function App() {
                           <span className="cc-pill-title">{t("cc.dockMode")}</span>
                           <span className="cc-pill-status">{dockMode === 'fixed' ? t('common.fixed') : dockMode === 'smart' ? t('common.smart') : t('common.peek')}</span>
                         </div>
-                      </div>
+                      </button>
 
                       {/* Bluetooth Pill */}
                       <div
                         className={`cc-pill-tile ${bluetoothEnabled ? 'active' : ''}`}
                         style={ccStyle("tiles", "bluetooth")}
-                        {...tip(t("cc.tip.bluetooth"))}
-                        onClick={(e) => { e.stopPropagation(); toggleBluetooth(); }}
                         onContextMenu={handleBluetoothRightClick}
                       >
-                        <div className="cc-pill-icon-wrapper">
-                          <BluetoothIcon />
-                        </div>
-                        <div className="cc-pill-info">
-                          <span className="cc-pill-title">{t("cc.bluetooth")}</span>
-                          <span className="cc-pill-status">{bluetoothEnabled ? t('common.on') : t('common.off')}</span>
-                        </div>
+                        <button
+                          type="button"
+                          className="cc-pill-main"
+                          aria-pressed={bluetoothEnabled}
+                          {...tip(t("cc.tip.bluetooth"))}
+                          onClick={(e) => { e.stopPropagation(); toggleBluetooth(); }}
+                        >
+                          <div className="cc-pill-icon-wrapper">
+                            <BluetoothIcon />
+                          </div>
+                          <div className="cc-pill-info">
+                            <span className="cc-pill-title">{t("cc.bluetooth")}</span>
+                            <span className="cc-pill-status">{bluetoothEnabled ? t('common.on') : t('common.off')}</span>
+                          </div>
+                        </button>
                         {!settingsLegacyMode && (
-                          <span className="cc-pill-more" {...tip(t("cc.devices"))} onClick={(e) => { e.stopPropagation(); setCcView('bluetooth'); }}>›</span>
+                          <button
+                            type="button"
+                            className="cc-pill-more"
+                            aria-label={t("cc.devices")}
+                            {...tip(t("cc.devices"))}
+                            onClick={(e) => { e.stopPropagation(); setCcView('bluetooth'); }}
+                          >
+                            ›
+                          </button>
                         )}
                       </div>
 
                       {/* Notch Mode Pill */}
-                      <div
+                      <button
+                        type="button"
                         className={`cc-pill-tile ${notchMode === 'fixed' ? 'active' : ''}`}
                         style={ccStyle("tiles", "notch-mode")}
                         {...tip(t("cc.tip.notchMode"))}
@@ -3072,7 +3125,7 @@ function App() {
                           <span className="cc-pill-title">{t("cc.notchMode")}</span>
                           <span className="cc-pill-status">{notchMode === 'fixed' ? t('common.fixed') : notchMode === 'smart' ? t('common.smart') : t('common.peek')}</span>
                         </div>
-                      </div>
+                      </button>
                     </div>
 
                     {/* Circular Actions Row */}
@@ -3131,15 +3184,24 @@ function App() {
                     <div className="cc-classic-sliders-area" style={ccResolved.sliders.length ? undefined : { display: 'none' }}>
                       {/* Volume Slider */}
                       <div className="cc-classic-slider-row" style={ccStyle("sliders", "volume")} onWheel={handleVolumeWheel}>
-                        <div
-                          className={`cc-classic-slider-label${settingsLegacyMode ? '' : ' clickable'}`}
-                          {...(settingsLegacyMode ? {} : tip(t('cc.outputDevice')))}
-                          onClick={settingsLegacyMode ? undefined : (e) => { e.stopPropagation(); setCcView('audio'); }}
-                        >
-                          <VolumeLevelIcon level={displayVolume} style={{ opacity: 0.5 }} />
-                          <span>{t("cc.volume")}</span>
-                          {!settingsLegacyMode && <span className="cc-label-more">›</span>}
-                        </div>
+                        {settingsLegacyMode ? (
+                          <div className="cc-classic-slider-label">
+                            <VolumeLevelIcon level={displayVolume} style={{ opacity: 0.5 }} />
+                            <span>{t("cc.volume")}</span>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className="cc-classic-slider-label clickable"
+                            aria-label={t("cc.outputDevice")}
+                            {...tip(t('cc.outputDevice'))}
+                            onClick={(e) => { e.stopPropagation(); setCcView('audio'); }}
+                          >
+                            <VolumeLevelIcon level={displayVolume} style={{ opacity: 0.5 }} />
+                            <span>{t("cc.volume")}</span>
+                            <span className="cc-label-more" aria-hidden="true">›</span>
+                          </button>
+                        )}
                         <div className="cc-classic-slider-track">
                           <input
                             type="range"

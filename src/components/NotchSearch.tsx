@@ -14,6 +14,7 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { useT } from "../i18n";
+import { setWindowKeyboardFocus, useWindowKeyboardFocus } from "../hooks/useWindowKeyboardFocus";
 import "./panels.css";
 import {
   buildSearchUrl,
@@ -46,15 +47,13 @@ export function NotchSearch({ onClose }: NotchSearchProps) {
   const [files, setFiles] = useState<SearchableFile[]>([]);
   const [selectedIdx, setSelectedIdx] = useState<number>(0);
 
+  useWindowKeyboardFocus(true, { focusRef: inputRef });
+
   useEffect(() => {
-    const setFocus = (enabled: boolean) => invoke("set_window_keyboard_focus", { enabled }).catch(() => {});
-    void setFocus(true).finally(() => inputRef.current?.focus());
     const now = Date.now();
     if (cachedApps.length > 0 && now - cachedAppsAt < APP_CACHE_TTL_MS) {
       setApps(cachedApps);
-      return () => {
-        void setFocus(false);
-      };
+      return;
     }
     let cancelled = false;
     invoke<SearchableApp[]>("get_installed_apps")
@@ -68,7 +67,6 @@ export function NotchSearch({ onClose }: NotchSearchProps) {
       .catch(() => {});
     return () => {
       cancelled = true;
-      void setFocus(false);
     };
   }, []);
 
@@ -196,8 +194,7 @@ export function NotchSearch({ onClose }: NotchSearchProps) {
           type="text"
           className="ns-input"
           value={query}
-          onMouseDown={() => void invoke("set_window_keyboard_focus", { enabled: true }).catch(() => {}).finally(() => inputRef.current?.focus())}
-          onBlur={() => void invoke("set_window_keyboard_focus", { enabled: false }).catch(() => {})}
+          onMouseDown={() => void setWindowKeyboardFocus(true).finally(() => inputRef.current?.focus())}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
             if (e.altKey && e.key === "Enter") {

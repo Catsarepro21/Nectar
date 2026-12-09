@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { ChevronLeft, Lock, X, Bluetooth, Check, Speaker, LogIn } from "lucide-react";
 import { useT } from "../i18n";
 import { setVisibleInterval } from "../hooks/visibleInterval";
+import { useWindowKeyboardFocus } from "../hooks/useWindowKeyboardFocus";
 import "./panels.css";
 
 interface WifiNetwork {
@@ -113,13 +114,7 @@ export function ConnectionsView({ kind, onBack, onOpenWindowsSettings, tip = () 
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [needsSignIn, setNeedsSignIn] = useState(false);
 
-  useEffect(() => {
-    if (passwordFor === null) return;
-    invoke("set_window_keyboard_focus", { enabled: true }).catch(() => {});
-    return () => {
-      invoke("set_window_keyboard_focus", { enabled: false }).catch(() => {});
-    };
-  }, [passwordFor]);
+  useWindowKeyboardFocus(passwordFor !== null);
 
   const refresh = useCallback(async () => {
     try {
@@ -187,11 +182,11 @@ export function ConnectionsView({ kind, onBack, onOpenWindowsSettings, tip = () 
   return (
     <div className="cv-root" onClick={(e) => e.stopPropagation()}>
       <div className="cv-header">
-        <button className="cv-back" onClick={onBack} aria-label={t("common.back")}>
+        <button type="button" className="cv-back" onClick={onBack} aria-label={t("common.back")}>
           <ChevronLeft size={16} />
         </button>
         <span className="cv-title">{title}</span>
-        <button className="cv-link" onClick={onOpenWindowsSettings}>{t("connections.windowsSettings")}</button>
+        <button type="button" className="cv-link" onClick={onOpenWindowsSettings}>{t("connections.windowsSettings")}</button>
       </div>
 
       <div className="cv-list">
@@ -199,44 +194,52 @@ export function ConnectionsView({ kind, onBack, onOpenWindowsSettings, tip = () 
         {!loading && empty && !error && <div className="cv-hint">{emptyText}</div>}
 
         {kind === "audio" && outputs?.map((o) => (
-          <div
+          <button
             key={o.id}
+            type="button"
             className={`cv-row${o.is_default ? " connected" : ""}${busy === o.id ? " busy" : ""}`}
+            aria-pressed={o.is_default}
             onClick={() => { if (!o.is_default) void run(o.id, () => invoke("set_default_audio_device", { id: o.id })); }}
           >
             <Speaker size={13} className="cv-bt-icon" />
             <span className="cv-name">{o.name}</span>
             {o.is_default ? <Check size={14} /> : <span className="cv-status">{busy === o.id ? t("connections.switching") : ""}</span>}
-          </div>
+          </button>
         ))}
 
         {kind === "audio" && <AppVolumes />}
 
         {kind === "wifi" && needsSignIn && (
-          <div className="cv-row" onClick={() => void run("sign-in", () => invoke("wifi_open_sign_in"))}>
+          <button type="button" className="cv-row" onClick={() => void run("sign-in", () => invoke("wifi_open_sign_in"))}>
             <LogIn size={13} className="cv-bt-icon" />
             <span className="cv-name">{t("connections.signIn")}</span>
-          </div>
+          </button>
         )}
 
         {kind === "wifi" && networks?.map((n) => (
           <div key={n.ssid}>
-            <div
-              className={`cv-row${n.connected ? " connected" : ""}${busy === n.ssid ? " busy" : ""}`}
-              onClick={() => joinNetwork(n)}
-            >
-              <SignalBars signal={n.signal} />
-              <span className="cv-name">{n.ssid}</span>
-              {n.secured && <Lock size={11} className="cv-lock" />}
-              <span className="cv-status">{busy === n.ssid ? t("connections.connecting") : n.connected ? t("connections.connected") : n.known ? t("connections.saved") : ""}</span>
+            <div className={`cv-row${n.connected ? " connected" : ""}${busy === n.ssid ? " busy" : ""}`}>
+              <button
+                type="button"
+                className="cv-row-main"
+                aria-pressed={n.connected}
+                onClick={() => joinNetwork(n)}
+              >
+                <SignalBars signal={n.signal} />
+                <span className="cv-name">{n.ssid}</span>
+                {n.secured && <Lock size={11} className="cv-lock" />}
+                <span className="cv-status">{busy === n.ssid ? t("connections.connecting") : n.connected ? t("connections.connected") : n.known ? t("connections.saved") : ""}</span>
+              </button>
               {n.connected && (
-                <button className="cv-action" onClick={(e) => { e.stopPropagation(); void run(n.ssid, () => invoke("wifi_disconnect")); }}>
+                <button type="button" className="cv-action" onClick={(e) => { e.stopPropagation(); void run(n.ssid, () => invoke("wifi_disconnect")); }}>
                   {t("connections.disconnect")}
                 </button>
               )}
               {n.known && !n.connected && (
                 <button
+                  type="button"
                   className="cv-icon-btn"
+                  aria-label={t("connections.forget")}
                   {...tip(t("connections.forget"))}
                   onClick={(e) => { e.stopPropagation(); void run(n.ssid, () => invoke("wifi_forget", { ssid: n.ssid })); }}
                 >
@@ -267,13 +270,14 @@ export function ConnectionsView({ kind, onBack, onOpenWindowsSettings, tip = () 
             <span className="cv-status">{d.connected ? t("connections.connected") : t("connections.paired")}</span>
             {confirmRemove === d.id ? (
               <button
+                type="button"
                 className="cv-action danger"
                 onClick={() => { setConfirmRemove(null); void run(d.id, () => invoke("bluetooth_unpair", { id: d.id })); }}
               >
                 {t("connections.removeConfirm")}
               </button>
             ) : (
-              <button className="cv-icon-btn" {...tip(t("connections.removeDevice"))} onClick={() => setConfirmRemove(d.id)}>
+              <button type="button" className="cv-icon-btn" aria-label={t("connections.removeDevice")} {...tip(t("connections.removeDevice"))} onClick={() => setConfirmRemove(d.id)}>
                 <X size={12} />
               </button>
             )}
