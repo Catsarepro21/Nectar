@@ -5,12 +5,27 @@ export interface GuardedIntervalOptions {
   pauseWhenSurfacePaused?: boolean;
   /** Invoke the handler immediately before scheduling the first delayed tick (default: false). */
   immediate?: boolean;
+  /** Align future ticks to wall-clock minute boundaries. */
+  minuteAligned?: boolean;
 }
 
 let surfacePaused = false;
+const visibilitySubscribers = new Set<() => void>();
+const notifyVisibility = () => { for (const fn of [...visibilitySubscribers]) fn(); };
+
+function subscribeVisibility(fn: () => void): () => void {
+  if (visibilitySubscribers.size === 0 && typeof document !== "undefined") document.addEventListener("visibilitychange", notifyVisibility);
+  visibilitySubscribers.add(fn);
+  return () => {
+    visibilitySubscribers.delete(fn);
+    if (visibilitySubscribers.size === 0 && typeof document !== "undefined") document.removeEventListener("visibilitychange", notifyVisibility);
+  };
+}
 
 export function setSurfacePaused(paused: boolean): void {
+  if (surfacePaused === paused) return;
   surfacePaused = paused;
+  notifyVisibility();
 }
 
 export function isSurfacePaused(): boolean {
@@ -32,63 +47,61 @@ export function setGuardedInterval(
   const pauseWhenHidden = options?.pauseWhenHidden ?? true;
   const pauseWhenSurfacePaused = options?.pauseWhenSurfacePaused ?? true;
   const immediate = options?.immediate ?? false;
-
   let stopped = false;
   let inFlight = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-
+  let resumePending = false;
   const isPaused = () =>
     (pauseWhenHidden && typeof document !== "undefined" && document.hidden) ||
     (pauseWhenSurfacePaused && surfacePaused);
-
+  let wasPaused = isPaused();
+  const clear = () => {
+    if (timer !== undefined) { clearTimeout(timer); timer = undefined; }
+  };
   const schedule = () => {
-    if (stopped) return;
-    timer = setTimeout(run, ms);
+    if (stopped || inFlight || isPaused() || timer !== undefined) return;
+    const delay = options?.minuteAligned ? 60_000 - ((Date.now() % 60_000 + 60_000) % 60_000) : ms;
+    timer = setTimeout(run, delay);
   };
-
-  const run = () => {
-    timer = undefined;
-    if (stopped || inFlight) return;
-    if (isPaused()) {
-      schedule();
-      return;
-    }
-
+  const finish = () => {
+    inFlight = false;
+    if (resumePending && !isPaused() && !stopped) {
+      resumePending = false;
+      run();
+    } else schedule();
+  };
+  function run() {
+    clear();
+    if (stopped || inFlight || isPaused()) return;
     inFlight = true;
-    let result: unknown;
-    try {
-      result = handler();
-    } catch {
-      inFlight = false;
-      schedule();
-      return;
-    }
-
-    Promise.resolve(result).then(
-      () => {
-        inFlight = false;
-        schedule();
-      },
-      () => {
-        inFlight = false;
-        schedule();
-      },
-    );
-  };
-
-  if (immediate) {
-    run();
-  } else {
-    schedule();
+    resumePending = false;
+    try { Promise.resolve(handler()).then(finish, finish); }
+    catch { finish(); }
   }
-
+  const sync = () => {
+    if (stopped) return;
+    const paused = isPaused();
+    if (paused) {
+      clear();
+      resumePending = false;
+    } else if (wasPaused) {
+      if (inFlight) resumePending = true;
+      else run();
+    } else schedule();
+    wasPaused = paused;
+  };
+  const unsubscribe = subscribeVisibility(sync);
+  if (immediate && !wasPaused) run();
+  else schedule();
   return () => {
     stopped = true;
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      timer = undefined;
-    }
+    clear();
+    unsubscribe();
   };
+}
+
+export function scheduleMinuteAligned(handler: () => void, options?: GuardedIntervalOptions): () => void {
+  return setGuardedInterval(handler, 60_000, { immediate: true, ...options, minuteAligned: true });
 }
 
 export function createStartupVisibilityPoller(
