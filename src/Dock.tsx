@@ -8,7 +8,7 @@ import './surfaces.css';
 import './studio.css';
 import { SurfaceShape } from "./components/SurfaceShape";
 import { initTheme } from './theme';
-import { useSettingsSync } from './hooks/useSettingsSync';
+import { loadSettings, useSettingsSync } from './hooks/useSettingsSync';
 import { useT } from './i18n';
 import { PlayIcon, PauseIcon, SkipBackIcon, SkipForwardIcon } from './icons';
 import { setVisibleInterval } from "./hooks/visibleInterval";
@@ -806,7 +806,7 @@ const Dock = memo(function Dock() {
 
   useEffect(() => {
     const init = async () => {
-      const settings: any = await invoke('load_settings').catch(() => ({}));
+      const settings: any = await loadSettings().catch(() => ({}));
       const getVal = (key: string, fallback: string | null = null) => {
         const val = settings[key];
         if (val !== undefined && val !== null) return String(val);
@@ -965,11 +965,21 @@ const Dock = memo(function Dock() {
     }
   );
 
+  const isDraggingRef = useRef(isDragging);
+  isDraggingRef.current = isDragging;
+  const skippedDragPollRef = useRef(false);
+  const pollWindowsRef = useRef<(() => void) | null>(null);
+  const wasDraggingRef = useRef(isDragging);
+
   useEffect(() => {
     let pollSeq = 0;
 
     const poll = async () => {
-      if (isDragging) return;
+      if (isDraggingRef.current) {
+        skippedDragPollRef.current = true;
+        return;
+      }
+      skippedDragPollRef.current = false;
       const seq = ++pollSeq;
       const running = await invoke<AppInfo[]>('get_active_windows');
       // Drop out-of-order responses, an old poll must not bring back closed apps.
@@ -992,6 +1002,7 @@ const Dock = memo(function Dock() {
       running.forEach(app => fetchIcon(app.path, app.name, app.hwnd));
     };
 
+    pollWindowsRef.current = poll;
     poll();
 
     const unlistenWindowChange = listen("windows-changed", () => {
@@ -1017,12 +1028,22 @@ const Dock = memo(function Dock() {
     });
 
     return () => {
+      pollWindowsRef.current = null;
       clearInterval(interval);
       unlistenAttention.then(f => f());
       unlistenWindowChange.then(f => f());
       unlistenSettingsReset.then(f => f());
       unlistenIconCache.then(f => f());
     };
+  }, []);
+
+  useEffect(() => {
+    const wasDragging = wasDraggingRef.current;
+    wasDraggingRef.current = isDragging;
+    if (wasDragging && !isDragging && skippedDragPollRef.current) {
+      skippedDragPollRef.current = false;
+      pollWindowsRef.current?.();
+    }
   }, [isDragging]);
 
   const fetchIcon = async (path: string, name?: string, hwnd?: number, retryCount = 0) => {

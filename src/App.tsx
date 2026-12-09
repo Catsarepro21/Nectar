@@ -11,7 +11,7 @@ import { PlayIcon, PauseIcon, SkipBackIcon, SkipForwardIcon, VolumeLowIcon, Volu
 import { CompactMediaPlayer } from "./CompactMediaPlayer";
 import { artTheme, FALLBACK_THEME, type ArtTheme } from "./music/palette";
 import { useWeather } from "./hooks/useWeather";
-import { useSettingsSync } from "./hooks/useSettingsSync";
+import { loadSettings, useSettingsSync } from "./hooks/useSettingsSync";
 import { useTrailingThrottle } from "./hooks/useTrailingThrottle";
 import { useCaldav } from "./hooks/useCaldav";
 import { NotchCalendar } from "./components/NotchCalendar";
@@ -868,7 +868,7 @@ function App() {
   useEffect(() => {
     if (!windowLabel) return;
 
-    invoke("load_settings").then((settings: any) => {
+    loadSettings().then((settings: any) => {
       const getVal = (key: string, fallback: string | null = null) => {
         const val = settings[key];
         if (val !== undefined && val !== null) return String(val);
@@ -1567,12 +1567,15 @@ function App() {
 
   // Battery API
   useEffect(() => {
+    let cancelled = false;
     let battery: any = null;
+    let updateBattery: (() => void) | null = null;
 
     const initBattery = async () => {
       try {
         if (import.meta.env.DEV) {
-          const saved = (await invoke("load_settings").catch(() => ({}))) as Record<string, unknown>;
+          const saved = (await loadSettings().catch(() => ({}))) as Record<string, unknown>;
+          if (cancelled) return;
           const fake = String(saved["nectar-debug-battery"] ?? "");
           if (fake) {
             const [level, charging] = fake.split(",");
@@ -1583,9 +1586,12 @@ function App() {
             return;
           }
         }
-        battery = await (navigator as any).getBattery();
+        const resolvedBattery = await (navigator as any).getBattery();
+        if (cancelled) return;
 
-        const updateBattery = () => {
+        battery = resolvedBattery;
+        updateBattery = () => {
+          if (cancelled || !battery) return;
           setBatteryLevel(Math.round(battery.level * 100));
           setIsCharging(battery.charging);
           const seconds = battery.charging ? battery.chargingTime : battery.dischargingTime;
@@ -1598,19 +1604,22 @@ function App() {
         battery.addEventListener("chargingchange", updateBattery);
         battery.addEventListener("chargingtimechange", updateBattery);
         battery.addEventListener("dischargingtimechange", updateBattery);
-
-        return () => {
-          battery.removeEventListener("levelchange", updateBattery);
-          battery.removeEventListener("chargingchange", updateBattery);
-          battery.removeEventListener("chargingtimechange", updateBattery);
-          battery.removeEventListener("dischargingtimechange", updateBattery);
-        };
       } catch (e) {
         // Battery API not supported
       }
     };
 
     initBattery();
+
+    return () => {
+      cancelled = true;
+      if (battery && updateBattery) {
+        battery.removeEventListener("levelchange", updateBattery);
+        battery.removeEventListener("chargingchange", updateBattery);
+        battery.removeEventListener("chargingtimechange", updateBattery);
+        battery.removeEventListener("dischargingtimechange", updateBattery);
+      }
+    };
   }, []);
 
   // Listen for Volume Changes

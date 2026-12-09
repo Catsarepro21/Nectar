@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { dateLocale } from "./i18n";
-import { useSettingsSync } from "./hooks/useSettingsSync";
+import { loadSettings, useSettingsSync } from "./hooks/useSettingsSync";
 
 export const WEEK_START_KEY = "nectar-week-start";
 
@@ -23,7 +22,7 @@ export function daysSinceWeekStart(day: Date, weekStart: number): number {
 export function useWeekStart(): number {
   const [value, setValue] = useState(() => resolveWeekStart(localStorage.getItem(WEEK_START_KEY)));
   useEffect(() => {
-    invoke<Record<string, unknown>>("load_settings")
+    loadSettings()
       .then((s) => {
         const raw = s?.[WEEK_START_KEY];
         if (raw != null) setValue(resolveWeekStart(String(raw)));
