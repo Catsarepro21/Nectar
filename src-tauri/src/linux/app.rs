@@ -106,6 +106,7 @@ pub fn run() {
             pointer_over_notch,
             open_settings_window,
             on_demand_window_ready,
+            sync_window_backdrop,
             open_calendar_window,
             open_tray_window,
             open_tray_at_cursor,

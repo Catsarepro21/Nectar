@@ -348,14 +348,18 @@ export async function applyTheme(
     root.classList.remove('theme-light', 'theme-custom', 'theme-adaptive');
   }
 
+  const effectiveStyle = (THEME_STYLES as readonly string[]).includes(style) ? style : "solid";
+  const isDark = !root.classList.contains("light-mode");
+
   await Promise.all([
     applyAccent(
       root,
       surface,
-      style === "material" ? { op, opExpanded, opPanel, fallback: isHex(customColor) ? customColor : DEFAULT_ACCENT_COLOR } : null,
+      effectiveStyle === "material" ? { op, opExpanded, opPanel, fallback: isHex(customColor) ? customColor : DEFAULT_ACCENT_COLOR } : null,
       legacy
     ),
-    applyBackdrop(root, style),
+    applyBackdrop(root, effectiveStyle),
+    invoke("sync_window_backdrop", { dark: isDark, style: effectiveStyle }).catch(() => {}),
   ]);
 }
 

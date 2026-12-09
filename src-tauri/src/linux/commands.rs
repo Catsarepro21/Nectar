@@ -317,6 +317,9 @@ pub fn on_demand_window_ready(app: AppHandle, window: Window) {
     }
 }
 
+#[tauri::command]
+pub fn sync_window_backdrop(_dark: bool, _style: String) {}
+
 // ---------------------------------------------------------------- shell actions
 
 fn open_desktop_menu() {
