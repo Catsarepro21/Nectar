@@ -572,6 +572,7 @@
   "calendar.agenda.empty": "未来 {days} 天没有日程",
   "calendar.tomorrow": "明天",
   "calendar.openFull": "打开完整日历",
+  "calendar.readOnly": "只读",
   "overlay.unmute": "取消静音",
   "overlay.mute": "静音",
   "overlay.mixer": "应用音量混合器",

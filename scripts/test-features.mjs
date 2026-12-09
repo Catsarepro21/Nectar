@@ -663,3 +663,37 @@ test("Orbit is bundled and uses opt-in alternate hotkey with bounded on-demand l
   assert.match(hotkeys, /MOD_CONTROL \| MOD_ALT \| MOD_NOREPEAT, VK_SPACE/);
   assert.match(read("src/orbit-main.tsx"), /PAGE_SIZE = 8/);
 });
+
+test("Desktop settings sync, CalDAV loading state, read-only event popover, and Orbit list scrolling", () => {
+  const dockClock = read("src/components/DockClockAgenda.tsx");
+  assert.doesNotMatch(dockClock, /nectar-clock-24h/);
+  assert.match(dockClock, /nectar-time-format-24h/);
+  assert.match(dockClock, /useSettingsSync/);
+  assert.match(dockClock, /useWeekStart/);
+  assert.match(dockClock, /weekdayNames\("narrow", weekStart\)/);
+
+  const overlay = read("src/Overlay.tsx");
+  assert.match(overlay, /settings\["nectar-volume-edge-enabled"\]/);
+  assert.match(overlay, /settings\["nectar-brightness-edge-enabled"\]/);
+
+  const caldav = read("src/hooks/useCaldav.ts");
+  assert.match(caldav, /loading:\s*boolean/);
+  assert.match(caldav, /loading:\s*true/);
+  assert.match(caldav, /\.catch\([^\n]*loading:\s*false/);
+
+  const calendar = read("src/Calendar.tsx");
+  assert.match(calendar, /useSettingsSync/);
+  assert.match(calendar, /cw-skeleton-row/);
+  assert.doesNotMatch(calendar, /\+\{extra\} more/);
+  assert.match(calendar, /t\("calendar\.more", \{ count: extra \}\)/);
+  assert.match(calendar, /EventDetailPopover/);
+
+  const orbit = read("src/orbit-main.tsx");
+  assert.match(orbit, /scrollIntoView\(\{\s*block:\s*"nearest"\s*\}\)/);
+
+  for (const code of ["en", "ar", "de", "es", "fr", "pl", "tr", "zh"]) {
+    const data = JSON.parse(read(`src/locales/${code}.json`));
+    assert.equal(typeof data["calendar.readOnly"], "string", `Missing calendar.readOnly in ${code}.json`);
+    assert.ok(data["calendar.readOnly"].length > 0, `Empty calendar.readOnly in ${code}.json`);
+  }
+});

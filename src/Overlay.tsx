@@ -754,12 +754,18 @@ function OverlayApp() {
         setScale(parseFloat(settings["nectar-scale"]));
       }
       if (settings && settings["nectar-brightness-overlay-enabled"] !== undefined) {
-        setBrightnessOverlayEnabled(settings["nectar-brightness-overlay-enabled"] === "true");
+        setBrightnessOverlayEnabled(String(settings["nectar-brightness-overlay-enabled"]) === "true");
+      }
+      if (settings && settings["nectar-brightness-edge-enabled"] !== undefined) {
+        setBrightnessEdgeEnabled(String(settings["nectar-brightness-edge-enabled"]) === "true");
       }
       if (settings && settings["nectar-volume-side"] !== undefined) setVolumeSide(asSide(String(settings["nectar-volume-side"]), "left"));
       if (settings && settings["nectar-brightness-side"] !== undefined) setBrightnessSide(asSide(String(settings["nectar-brightness-side"]), "right"));
       if (settings && settings["nectar-volume-overlay-enabled"] !== undefined) {
-        setVolumeOverlayEnabled(settings["nectar-volume-overlay-enabled"] === "true");
+        setVolumeOverlayEnabled(String(settings["nectar-volume-overlay-enabled"]) === "true");
+      }
+      if (settings && settings["nectar-volume-edge-enabled"] !== undefined) {
+        setVolumeEdgeEnabled(String(settings["nectar-volume-edge-enabled"]) === "true");
       }
     }).catch(console.error);
   }, []);

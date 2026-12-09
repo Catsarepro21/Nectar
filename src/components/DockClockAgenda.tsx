@@ -11,7 +11,9 @@ import {
   RotateCcw,
   ExternalLink,
 } from "lucide-react";
-import { useT } from "../i18n";
+import { useT, weekdayNames } from "../i18n";
+import { useSettingsSync } from "../hooks/useSettingsSync";
+import { useWeekStart } from "../weekStart";
 import { setVisibleInterval } from "../hooks/visibleInterval";
 import { PANEL_SPRING, PANEL_EXIT } from "../motion";
 import {
@@ -38,10 +40,11 @@ export function DockClockAgenda({
   onOpenChange,
 }: DockClockAgendaProps) {
   const t = useT();
+  const weekStart = useWeekStart();
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => new Date());
-  const [use24h] = useState(() => localStorage.getItem("nectar-clock-24h") === "true");
-  const [showSeconds] = useState(() => localStorage.getItem("nectar-clock-seconds") === "true");
+  const [use24h, setUse24h] = useState(() => localStorage.getItem("nectar-time-format-24h") === "true");
+  const [showSeconds, setShowSeconds] = useState(() => localStorage.getItem("nectar-clock-seconds") === "true");
   const [viewDate, setViewDate] = useState(() => new Date());
   const [selectedDateKey, setSelectedDateKey] = useState(() => toDateKey(new Date()));
   const [events, setEvents] = useState<AgendaEventLike[]>([]);
@@ -63,6 +66,25 @@ export function DockClockAgenda({
     },
     [onOpenChange],
   );
+
+  // Hydrate clock settings from persisted settings and keep them synced live.
+  useEffect(() => {
+    invoke<Record<string, unknown>>("load_settings")
+      .then((s) => {
+        if (s?.["nectar-time-format-24h"] !== undefined) {
+          setUse24h(String(s["nectar-time-format-24h"]) === "true");
+        }
+        if (s?.["nectar-clock-seconds"] !== undefined) {
+          setShowSeconds(String(s["nectar-clock-seconds"]) === "true");
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useSettingsSync({
+    "nectar-time-format-24h": (v) => setUse24h(v === true || v === "true"),
+    "nectar-clock-seconds": (v) => setShowSeconds(v === true || v === "true"),
+  });
 
   // Auto-dismiss on fullscreen so games/videos are never obstructed.
   useEffect(() => {
@@ -138,8 +160,8 @@ export function DockClockAgenda({
   }, [open]);
 
   const monthCells = useMemo(
-    () => buildMonthGrid(viewDate.getFullYear(), viewDate.getMonth(), 0, now),
-    [viewDate, now],
+    () => buildMonthGrid(viewDate.getFullYear(), viewDate.getMonth(), weekStart, now),
+    [viewDate, weekStart, now],
   );
 
   const eventDateSet = useMemo(() => {
@@ -278,7 +300,7 @@ export function DockClockAgenda({
             </div>
 
             <div className="dock-agenda-weekdays">
-              {["S", "M", "T", "W", "T", "F", "S"].map((w, idx) => (
+              {weekdayNames("narrow", weekStart).map((w, idx) => (
                 <span key={idx} className="dock-agenda-weekday">
                   {w}
                 </span>
