@@ -663,3 +663,252 @@ test("Orbit is bundled and uses opt-in alternate hotkey with bounded on-demand l
   assert.match(hotkeys, /MOD_CONTROL \| MOD_ALT \| MOD_NOREPEAT, VK_SPACE/);
   assert.match(read("src/orbit-main.tsx"), /PAGE_SIZE = 8/);
 });
+
+function loadTsModule(rel, exportNames) {
+  const src = read(rel).replace(/\bexport\s+/g, "");
+  const js = stripTypeScriptTypes(src);
+  return new Function(`${js}; return { ${exportNames.join(", ")} };`)();
+}
+
+test("musicThemeCache (64) and solidIconCache (256) use compact FNV-1a hash keys with LRU eviction", () => {
+  const { hashCacheKey, HashedLruCache } = loadTsModule("src/utils/boundedCache.ts", [
+    "hashCacheKey",
+    "HashedLruCache",
+  ]);
+
+  // musicThemeCache cap = 64
+  const musicCache = new HashedLruCache(64);
+  const base64Prefix = "data:image/png;base64," + "A".repeat(4096);
+  const firstTrack = `${base64Prefix}-track-0`;
+  musicCache.set(firstTrack, { accent: "#111111" });
+  for (let i = 1; i < 64; i++) {
+    musicCache.set(`${base64Prefix}-track-${i}`, { accent: `#0000${i.toString(16).padStart(2, "0")}` });
+  }
+  assert.equal(musicCache.size, 64);
+
+  // Touch track-0 so track-1 becomes least-recently-used.
+  assert.deepEqual(musicCache.get(firstTrack), { accent: "#111111" });
+  musicCache.set(`${base64Prefix}-track-64`, { accent: "#ffffff" });
+  assert.equal(musicCache.size, 64);
+  assert.equal(musicCache.has(firstTrack), true);
+  assert.equal(musicCache.has(`${base64Prefix}-track-1`), false);
+  assert.equal(musicCache.has(`${base64Prefix}-track-64`), true);
+
+  // Keys must be compact hashes (<length>:<16-hex>), never raw base64 payloads.
+  for (const key of musicCache.keys()) {
+    assert.match(key, /^\d+:[0-9a-f]{16}$/);
+    assert.ok(key.length < 32, `Expected compact key, got length ${key.length}`);
+    assert.ok(!key.includes("data:image/"));
+  }
+  assert.equal(hashCacheKey(firstTrack), hashCacheKey(firstTrack));
+
+  // solidIconCache cap = 256
+  const solidCache = new HashedLruCache(256);
+  for (let i = 0; i < 310; i++) {
+    solidCache.set(`${base64Prefix}-icon-${i}`, i % 2 === 0);
+  }
+  assert.equal(solidCache.size, 256);
+  assert.equal(solidCache.has(`${base64Prefix}-icon-0`), false);
+  assert.equal(solidCache.has(`${base64Prefix}-icon-53`), false);
+  assert.equal(solidCache.has(`${base64Prefix}-icon-54`), true);
+  assert.equal(solidCache.has(`${base64Prefix}-icon-309`), true);
+  for (const key of solidCache.keys()) {
+    assert.match(key, /^\d+:[0-9a-f]{16}$/);
+  }
+});
+
+test("Dock poll pruning removes closed window icons and previewOrder entries and caps iconsRef at 256", () => {
+  const { pruneDockCaches, nextPreviewOrder } = loadTsModule("src/utils/boundedCache.ts", [
+    "pruneDockCaches",
+    "nextPreviewOrder",
+  ]);
+  const isHost = (p) => p.toLowerCase().includes("chrome.exe") || p.toLowerCase().includes("msedge.exe");
+
+  const icons = {
+    "C:\\Apps\\pinned.exe": "data:image/png;base64,pinned",
+    "C:\\Apps\\app1.exe": "data:image/png;base64,app1",
+    "C:\\Apps\\app1.exe-1001": "data:image/png;base64,w1001",
+    "C:\\Apps\\app2.exe-1002": "data:image/png;base64,w1002",
+    "C:\\Apps\\app3.exe-1003": "data:image/png;base64,w1003",
+  };
+  const previewOrder = new Map([
+    [1001, 0],
+    [1002, 1],
+    [1003, 2],
+  ]);
+  const pinnedApps = [{ path: "C:\\Apps\\pinned.exe", name: "Pinned" }];
+  const runningApps = [
+    { path: "C:\\Apps\\app1.exe", name: "App 1", hwnd: 1001, all_hwnds: [[1001, "App 1"]] },
+  ];
+
+  // Next poll after windows 1002 and 1003 close.
+  pruneDockCaches(icons, previewOrder, runningApps, pinnedApps, isHost, 256);
+
+  assert.equal(icons["C:\\Apps\\pinned.exe"], "data:image/png;base64,pinned");
+  assert.equal(icons["C:\\Apps\\app1.exe"], "data:image/png;base64,app1");
+  assert.equal(icons["C:\\Apps\\app1.exe-1001"], "data:image/png;base64,w1001");
+  assert.equal("C:\\Apps\\app2.exe-1002" in icons, false);
+  assert.equal("C:\\Apps\\app3.exe-1003" in icons, false);
+  assert.deepEqual([...previewOrder.keys()], [1001]);
+  assert.equal(nextPreviewOrder(previewOrder), 1);
+
+  // Exceed 256 entries in iconsRef and verify cap is enforced while keeping live pinned/active paths.
+  for (let i = 0; i < 320; i++) {
+    icons[`C:\\Temp\\stale_${i}.exe`] = `data:image/png;base64,${i}`;
+  }
+  pruneDockCaches(icons, previewOrder, runningApps, pinnedApps, isHost, 256);
+  assert.equal(Object.keys(icons).length, 256);
+  assert.equal(icons["C:\\Apps\\pinned.exe"], "data:image/png;base64,pinned");
+  assert.equal(icons["C:\\Apps\\app1.exe-1001"], "data:image/png;base64,w1001");
+});
+
+test("timerChime closes AudioContext after playback, clears ref, suspends on pause/reset, and recreates cleanly", () => {
+  const src = read("src/utils/timerChime.ts").replace(/\bexport\s+/g, "");
+  const js = stripTypeScriptTypes(src);
+
+  const createdContexts = [];
+  const timers = new Map();
+  let nextTimerId = 1;
+
+  class MockAudioContext {
+    constructor() {
+      this.state = "running";
+      this.currentTime = 0;
+      this.destination = {};
+      this.suspendCount = 0;
+      this.resumeCount = 0;
+      this.closeCount = 0;
+      this.oscillatorsStarted = 0;
+      createdContexts.push(this);
+    }
+    resume() {
+      this.resumeCount++;
+      this.state = "running";
+      return Promise.resolve();
+    }
+    suspend() {
+      this.suspendCount++;
+      this.state = "suspended";
+      return Promise.resolve();
+    }
+    close() {
+      this.closeCount++;
+      this.state = "closed";
+      return Promise.resolve();
+    }
+    createGain() {
+      return {
+        gain: {
+          value: 0,
+          setValueAtTime() {},
+          exponentialRampToValueAtTime() {},
+        },
+        connect() {},
+      };
+    }
+    createOscillator() {
+      const ctx = this;
+      return {
+        type: "sine",
+        frequency: { value: 0 },
+        connect() {},
+        start() {
+          ctx.oscillatorsStarted++;
+        },
+        stop() {},
+      };
+    }
+  }
+
+  const fakeSetTimeout = (fn, delay) => {
+    const id = nextTimerId++;
+    timers.set(id, { fn, delay });
+    return id;
+  };
+  const fakeClearTimeout = (id) => {
+    timers.delete(id);
+  };
+
+  const mod = new Function(
+    "AudioContext",
+    "setTimeout",
+    "clearTimeout",
+    `${js}; return { getTimerChimeCtx, suspendTimerChimeCtx, closeTimerChimeCtx, playTimerChime, getActiveTimerChimeCtx };`
+  )(MockAudioContext, fakeSetTimeout, fakeClearTimeout);
+
+  // Start unlocks context; Pause suspends it; Resume resumes it.
+  const ctx1 = mod.getTimerChimeCtx();
+  assert.equal(createdContexts.length, 1);
+  assert.equal(ctx1.state, "running");
+
+  mod.suspendTimerChimeCtx();
+  assert.equal(ctx1.state, "suspended");
+  assert.equal(ctx1.suspendCount, 1);
+
+  mod.getTimerChimeCtx();
+  assert.equal(ctx1.state, "running");
+  assert.equal(ctx1.resumeCount, 1);
+
+  // playTimerChime starts oscillators and schedules close after 2000ms.
+  mod.playTimerChime();
+  assert.equal(ctx1.oscillatorsStarted, 6);
+  assert.equal(timers.size, 1);
+  const [firstTimerId, firstTimer] = [...timers.entries()][0];
+  assert.equal(firstTimer.delay, 2000);
+
+  // Re-triggering chime before 2s cancels the pending close and reschedules.
+  mod.playTimerChime();
+  assert.equal(timers.has(firstTimerId), false);
+  assert.equal(timers.size, 1);
+  assert.equal(ctx1.closeCount, 0);
+
+  // Fire the 2s close timer: context closes and module reference is cleared.
+  const [, activeTimer] = [...timers.entries()][0];
+  timers.clear();
+  activeTimer.fn();
+  assert.equal(ctx1.closeCount, 1);
+  assert.equal(ctx1.state, "closed");
+  assert.equal(mod.getActiveTimerChimeCtx(), null);
+
+  // Next timer start creates a brand new AudioContext cleanly.
+  const ctx2 = mod.getTimerChimeCtx();
+  assert.equal(createdContexts.length, 2);
+  assert.notEqual(ctx2, ctx1);
+  assert.equal(ctx2.state, "running");
+
+  // Unmount closes any live context immediately.
+  mod.closeTimerChimeCtx();
+  assert.equal(ctx2.closeCount, 1);
+  assert.equal(ctx2.state, "closed");
+  assert.equal(mod.getActiveTimerChimeCtx(), null);
+});
+
+test("Bounded caches, pruning, and AudioContext cleanup are wired across frontend and backend", () => {
+  const app = read("src/App.tsx");
+  const dock = read("src/Dock.tsx");
+  const stateRs = read("src-tauri/src/state.rs");
+  const utilsRs = read("src-tauri/src/utils.rs");
+  const commandsRs = read("src-tauri/src/commands.rs");
+  const servicesRs = read("src-tauri/src/services.rs");
+  const orbitRs = read("src-tauri/src/orbit.rs");
+  const linuxStateRs = read("src-tauri/src/linux/state.rs");
+
+  assert.match(app, /new HashedLruCache<ArtTheme>\(64\)/);
+  assert.match(app, /suspendTimerChimeCtx\(\)/);
+  assert.match(app, /closeTimerChimeCtx\(\)/);
+  assert.match(dock, /new HashedLruCache<boolean>\(256\)/);
+  assert.match(dock, /pruneDockCaches\(/);
+  assert.match(dock, /capRecordEntries\(iconsRef\.current, 256\)/);
+
+  assert.match(stateRs, /ICON_CACHE: OnceLock<Mutex<HashMap<String, \(String, i64\)>>>/);
+  assert.match(stateRs, /PROCESS_NAME_CACHE: OnceLock<Mutex<HashMap<String, \(Option<String>, i64\)>>>/);
+  assert.doesNotMatch(utilsRs, /static CACHE:/);
+  assert.match(utilsRs, /PROCESS_NAME_CACHE/);
+  assert.match(commandsRs, /icon_cache_to_plain_map/);
+  assert.match(commandsRs, /icon_cache_from_plain_map/);
+  assert.match(commandsRs, /prune_focus_timestamps_with_live_set/);
+  assert.match(servicesRs, /record_focus_timestamp_and_prune/);
+  assert.match(orbitRs, /prune_focus_timestamps_with_live_set/);
+  assert.match(linuxStateRs, /ICON_CACHE: OnceLock<Mutex<HashMap<String, \(String, i64\)>>>/);
+});
+

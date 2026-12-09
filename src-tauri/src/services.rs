@@ -432,11 +432,7 @@ unsafe extern "system" fn focus_event_proc(
     if pid == my_pid { return; }
 
     let hwnd_raw = hwnd.0 as isize;
-    if let Some(map) = crate::state::FOCUS_TIMESTAMPS.get() {
-        if let Ok(mut guard) = map.lock() {
-            guard.insert(hwnd_raw, crate::utils::get_now_ms());
-        }
-    }
+    crate::state::record_focus_timestamp_and_prune(hwnd_raw, crate::utils::get_now_ms());
 
     // Keep the focused window's thumbnail warm so a later minimized one has a cached image.
     std::thread::spawn(move || {
