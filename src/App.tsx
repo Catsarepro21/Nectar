@@ -1041,7 +1041,19 @@ function App() {
       window.location.reload();
     });
 
+    let cancelled = false;
+    Promise.all([
+      unlistenVisibility,
+      unlistenNotchOverlap,
+      unlistenNotchFullscreen,
+    ]).then(() => {
+      if (!cancelled) {
+        invoke("sync_visibility_state").catch(() => {});
+      }
+    });
+
     return () => {
+      cancelled = true;
       unlistenVisibility.then(f => f());
       unlistenNotchOverlap.then(f => f());
       unlistenNotchEdgeHover.then(f => f());
