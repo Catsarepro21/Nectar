@@ -305,44 +305,47 @@ pub fn set_taskbar_visibility(visible: bool, always_on_top: bool) {
 }
 
 pub fn exe_description(path: &str) -> Option<String> {
-    use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
-    static CACHE: OnceLock<std::sync::Mutex<std::collections::HashMap<String, Option<String>>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
-    if let Some(hit) = cache.lock().ok().and_then(|c| c.get(path).cloned()) {
-        return hit;
-    }
+    let cache = crate::state::PROCESS_NAME_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let now = get_now_ms();
+    crate::bounded_cache::cached_exe_description_with(cache, path, now, exe_description_uncached)
+}
 
-    let result = unsafe {
+fn exe_description_uncached(path: &str) -> Option<String> {
+    use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
+
+    unsafe {
         let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() };
         let path_w = wide(path);
         let size = GetFileVersionInfoSizeW(windows::core::PCWSTR(path_w.as_ptr()), None);
         if size == 0 {
-            None
-        } else {
-            let mut buf = vec![0u8; size as usize];
-            if GetFileVersionInfoW(windows::core::PCWSTR(path_w.as_ptr()), None, size, buf.as_mut_ptr() as *mut _).is_err() {
-                None
-            } else {
-                let query = |sub: &str| -> Option<(*mut std::ffi::c_void, u32)> {
-                    let sub_w = wide(sub);
-                    let mut ptr: *mut std::ffi::c_void = std::ptr::null_mut();
-                    let mut len = 0u32;
-                    let ok = VerQueryValueW(buf.as_ptr() as *const _, windows::core::PCWSTR(sub_w.as_ptr()), &mut ptr, &mut len);
-                    if ok.as_bool() && !ptr.is_null() && len > 0 { Some((ptr, len)) } else { None }
-                };
-                query("\\VarFileInfo\\Translation").and_then(|(ptr, _)| {
-                    let lang = *(ptr as *const u16);
-                    let codepage = *(ptr as *const u16).add(1);
-                    let (desc, _) = query(&format!("\\StringFileInfo\\{:04x}{:04x}\\FileDescription", lang, codepage))?;
-                    let s = String::from_utf16_lossy(windows::core::PCWSTR(desc as *const u16).as_wide()).trim().to_string();
-                    if s.is_empty() { None } else { Some(s) }
-                })
-            }
+            return None;
         }
-    };
-
-    if let Ok(mut c) = cache.lock() { c.insert(path.to_string(), result.clone()); }
-    result
+        let mut buf = vec![0u8; size as usize];
+        if GetFileVersionInfoW(windows::core::PCWSTR(path_w.as_ptr()), None, size, buf.as_mut_ptr() as *mut _).is_err() {
+            return None;
+        }
+        let query = |sub: &str| -> Option<(*mut std::ffi::c_void, u32)> {
+            let sub_w = wide(sub);
+            let mut ptr: *mut std::ffi::c_void = std::ptr::null_mut();
+            let mut len = 0u32;
+            let ok = VerQueryValueW(buf.as_ptr() as *const _, windows::core::PCWSTR(sub_w.as_ptr()), &mut ptr, &mut len);
+            if ok.as_bool() && !ptr.is_null() && len > 0 { Some((ptr, len)) } else { None }
+        };
+        let (ptr, trans_len) = query("\\VarFileInfo\\Translation")?;
+        if trans_len < 4 {
+            return None;
+        }
+        let translation = std::slice::from_raw_parts(ptr as *const u8, 4);
+        let lang = u16::from_le_bytes([translation[0], translation[1]]);
+        let codepage = u16::from_le_bytes([translation[2], translation[3]]);
+        let (desc, desc_len) = query(&format!("\\StringFileInfo\\{:04x}{:04x}\\FileDescription", lang, codepage))?;
+        let chars = std::slice::from_raw_parts(desc as *const u16, desc_len as usize);
+        let s = String::from_utf16_lossy(chars)
+            .trim_end_matches('\0')
+            .trim()
+            .to_string();
+        if s.is_empty() { None } else { Some(s) }
+    }
 }
 
 pub unsafe fn icon_from_absolute_pidl(pidl: *const windows::Win32::UI::Shell::Common::ITEMIDLIST) -> Option<String> {

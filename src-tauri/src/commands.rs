@@ -850,6 +850,18 @@ pub async fn get_active_windows() -> Vec<AppInfo> {
             }
         }
 
+        let live_hwnds: std::collections::HashSet<isize> = grouped
+            .values()
+            .flat_map(|app| {
+                app.all_hwnds
+                    .iter()
+                    .flatten()
+                    .map(|(h, _)| *h)
+                    .chain(app.hwnd)
+            })
+            .collect();
+        crate::state::prune_focus_timestamps_with_live_set(&live_hwnds);
+
         let focus_guard = if let Some(map) = crate::state::FOCUS_TIMESTAMPS.get() {
             map.lock().ok()
         } else {
@@ -1442,14 +1454,16 @@ pub fn schedule_icon_cache_save(app: AppHandle) {
             if let Ok(dir) = app.path().app_config_dir() {
                 let cache_path = dir.join("icons_cache.json");
                 if let Some(c) = crate::state::ICON_CACHE.get() {
-                    let snapshot = if let Ok(lock) = c.lock() {
-                        serde_json::to_string(&*lock).unwrap_or_default()
+                    let plain_map = if let Ok(lock) = c.lock() {
+                        Some(crate::bounded_cache::icon_cache_to_plain_map(&lock))
                     } else {
-                        String::new()
+                        None
                     };
-                    if !snapshot.is_empty() {
+                    if let Some(plain_map) = plain_map {
                         let _ = tauri::async_runtime::spawn_blocking(move || {
-                            let _ = std::fs::write(&cache_path, snapshot);
+                            if let Ok(snapshot) = serde_json::to_string(&plain_map) {
+                                let _ = std::fs::write(&cache_path, snapshot);
+                            }
                         }).await;
                     }
                 }
@@ -1589,7 +1603,9 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
         let mut map = std::collections::HashMap::new();
         if let Ok(content) = std::fs::read_to_string(&cache_path) {
             if let Ok(existing) = serde_json::from_str::<std::collections::HashMap<String, String>>(&content) {
-                map = existing;
+                map = crate::bounded_cache::icon_cache_from_plain_map(existing, crate::utils::get_now_ms());
+            } else if let Ok(existing) = serde_json::from_str::<std::collections::HashMap<String, (String, i64)>>(&content) {
+                map = crate::bounded_cache::icon_cache_from_timestamped_map(existing);
             }
         }
         std::sync::Mutex::new(map)
@@ -1625,9 +1641,7 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
             });
             if let Some(scanned) = scanned {
                 let icon = scanned.icon.clone().unwrap();
-                if let Ok(mut c) = cache.lock() {
-                    c.insert(cache_key.clone(), icon.clone());
-                }
+                crate::state::cache_icon(cache_key.clone(), icon.clone());
                 schedule_icon_cache_save(app.clone());
                 return Ok(Some(icon));
             }
@@ -1645,13 +1659,13 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
         }).await.unwrap_or(None);
 
         if let Some(icon) = pin_icon {
-            if let Ok(mut c) = cache.lock() { c.insert(cache_key.clone(), icon.clone()); }
+            crate::state::cache_icon(cache_key.clone(), icon.clone());
             schedule_icon_cache_save(app.clone());
             return Ok(Some(icon));
         }
     }
 
-    let cached = cache.lock().ok().and_then(|c| c.get(&cache_key).cloned());
+    let cached = crate::state::get_cached_icon(&cache_key);
     if let Some(icon) = cached {
         let stale = tauri::async_runtime::spawn_blocking({
             let icon = icon.clone();
@@ -1693,7 +1707,7 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
         }).await.unwrap_or(None);
 
         if let Some(base64) = result {
-            if let Ok(mut c) = cache.lock() { c.insert(cache_key.clone(), base64.clone()); }
+            crate::state::cache_icon(cache_key.clone(), base64.clone());
             schedule_icon_cache_save(app);
             return Ok(Some(base64));
         }
@@ -1737,9 +1751,7 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
         }).await.unwrap_or(None);
 
         if let Some(base64) = result {
-            if let Ok(mut c) = cache.lock() {
-                c.insert(cache_key.clone(), base64.clone());
-            }
+            crate::state::cache_icon(cache_key.clone(), base64.clone());
             schedule_icon_cache_save(app);
             return Ok(Some(base64));
         }
@@ -1783,7 +1795,7 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
             }
 
             if let Some(icon) = icon_data {
-                if let Ok(mut lock) = ICON_CACHE.get().unwrap().lock() { lock.insert(ck_clone, icon.clone()); }
+                crate::state::cache_icon(ck_clone, icon.clone());
                 CoUninitialize();
                 return Some(icon);
             }
@@ -1820,7 +1832,7 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
 
             if actual_path.to_lowercase().starts_with("shell:") {
                 if let Some(icon) = crate::utils::icon_from_parsing_name(&actual_path) {
-                    if let Ok(mut lock) = ICON_CACHE.get().unwrap().lock() { lock.insert(ck_clone, icon.clone()); }
+                    crate::state::cache_icon(ck_clone, icon.clone());
                     CoUninitialize();
                     return Some(icon);
                 }
@@ -1838,7 +1850,7 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
                     base64_icon = icon_from_exe_neighbourhood(&actual_path);
                 }
                 if let Some(ref base64) = base64_icon {
-                    if let Ok(mut lock) = ICON_CACHE.get().unwrap().lock() { lock.insert(ck_clone, base64.clone()); }
+                    crate::state::cache_icon(ck_clone, base64.clone());
                 }
                 Some(base64_icon)
             } else { None }
@@ -2371,97 +2383,10 @@ unsafe fn process_image_path(pid: u32) -> Option<String> {
 }
 
 /// Friendly exe name from version info (FileDescription), else the file stem.
-/// Cached because the mixer polls.
-unsafe fn friendly_process_name(path: &str) -> String {
-    let cache = PROCESS_NAME_CACHE.get_or_init(|| std::sync::Mutex::new(HashMap::new()));
-    if let Ok(guard) = cache.lock() {
-        if let Some(name) = guard.get(path) {
-            return name.clone();
-        }
-    }
-    let name = friendly_process_name_uncached(path);
-    if let Ok(mut guard) = cache.lock() {
-        guard.insert(path.to_string(), name.clone());
-    }
-    name
-}
-
-unsafe fn friendly_process_name_uncached(path: &str) -> String {
-    use windows::Win32::Storage::FileSystem::{
-        GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
-    };
-
-    let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
-    let filename = windows::core::PCWSTR(wide.as_ptr());
-
-    'description: {
-        let size = GetFileVersionInfoSizeW(filename, None);
-        if size == 0 {
-            break 'description;
-        }
-        let mut data = vec![0u8; size as usize];
-        if GetFileVersionInfoW(filename, None, size, data.as_mut_ptr() as *mut _).is_err() {
-            break 'description;
-        }
-
-        // FileDescription is under the first language/codepage pair in the translation table.
-        let mut trans_ptr: *mut core::ffi::c_void = std::ptr::null_mut();
-        let mut trans_len = 0u32;
-        if !VerQueryValueW(
-            data.as_ptr() as *const _,
-            windows::core::w!("\\VarFileInfo\\Translation"),
-            &mut trans_ptr,
-            &mut trans_len,
-        )
-        .as_bool()
-            || trans_len < 4
-            || trans_ptr.is_null()
-        {
-            break 'description;
-        }
-        // Need all four bytes of the (LANGID, codepage) pair, read bytewise to avoid alignment issues.
-        let translation = std::slice::from_raw_parts(trans_ptr as *const u8, 4);
-        let lang = u16::from_le_bytes([translation[0], translation[1]]);
-        let codepage = u16::from_le_bytes([translation[2], translation[3]]);
-
-        let query = format!("\\StringFileInfo\\{lang:04x}{codepage:04x}\\FileDescription");
-        let query_wide: Vec<u16> = query.encode_utf16().chain(std::iter::once(0)).collect();
-        let mut value_ptr: *mut core::ffi::c_void = std::ptr::null_mut();
-        let mut value_len = 0u32;
-        if !VerQueryValueW(
-            data.as_ptr() as *const _,
-            windows::core::PCWSTR(query_wide.as_ptr()),
-            &mut value_ptr,
-            &mut value_len,
-        )
-        .as_bool()
-            || value_len == 0
-            || value_ptr.is_null()
-        {
-            break 'description;
-        }
-
-        let chars = std::slice::from_raw_parts(value_ptr as *const u16, value_len as usize);
-        let description = String::from_utf16_lossy(chars)
-            .trim_end_matches('\0')
-            .trim()
-            .to_string();
-        if !description.is_empty() {
-            return description;
-        }
-    }
-
-    std::path::Path::new(path)
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .map(|stem| {
-            let mut chars = stem.chars();
-            match chars.next() {
-                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-                None => stem.to_string(),
-            }
-        })
-        .unwrap_or_else(|| "Unknown app".to_string())
+/// Shares the bounded PROCESS_NAME_CACHE with `utils::exe_description`.
+fn friendly_process_name(path: &str) -> String {
+    crate::utils::exe_description(path)
+        .unwrap_or_else(|| crate::bounded_cache::format_process_name_fallback(path))
 }
 
 /// Runs f for every audio session on every active output (sets up and tears down COM itself).
