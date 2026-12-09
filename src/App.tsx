@@ -2197,15 +2197,25 @@ function App() {
       if (!over) collapseAfterShelfDrag();
     }, wait);
   };
-  const shelf = useShelf(windowLabel, isNotchWindow && !settingsLegacyMode && panelShelf, settingsShelfPersist, {
+  const [dropStagedPaths, setDropStagedPaths] = useState<string[]>([]);
+  const nectarModeRef = useRef(nectarMode);
+  nectarModeRef.current = nectarMode;
+    const shelf = useShelf(windowLabel, isNotchWindow && !settingsLegacyMode && panelShelf, settingsShelfPersist, {
     onDragEnter: () => {
       setIsHovered(true);
       setIsNotchHovered(true);
-      setNectarMode('shelf');
+      if (nectarModeRef.current !== 'drop') setNectarMode('shelf');
     },
     onDragLeave: collapseAfterShelfDrag,
     onDrop: () => setNectarMode('shelf'),
-  });
+    onDropIntercept: (paths) => {
+      if (nectarModeRef.current === 'drop' && paths && paths.length > 0) {
+        setDropStagedPaths(paths);
+        return true;
+      }
+      return false;
+      },
+    });
 
   const clipboard = useClipboardHistory({
     enabled: isNotchWindow && !settingsLegacyMode && panelClipboard,
@@ -3346,7 +3356,7 @@ function App() {
                 )}
               </AnimatePresence>
 
-              {nectarMode === 'drop' && isHovered && <div className="nectar-panel-frame nectar-panel-drop"><CompanionPanel /></div>}
+              {nectarMode === 'drop' && isHovered && <div className="nectar-panel-frame nectar-panel-drop"><CompanionPanel stagedPaths={dropStagedPaths} onClearStagedPaths={() => setDropStagedPaths([])} /></div>}
 
               <AnimatePresence>
                 {tourActive && (
