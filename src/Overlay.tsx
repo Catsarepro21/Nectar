@@ -743,6 +743,7 @@ function OverlayApp() {
   const mixerExpandedRef = useRef(false);
   const splashDoneRef = useRef(false);
   const splashPlayingRef = useRef(false);
+  const splashCheckRef = useRef<Promise<boolean> | null>(null);
   const updatingRef = useRef(false);
   const pendingUpdateRef = useRef<{ status: string; progress?: number } | null>(null);
   const applyUpdateStatusRef = useRef<(p: { status: string; progress?: number }) => void>(() => {});
@@ -803,10 +804,22 @@ function OverlayApp() {
       await new Promise((r) => setTimeout(r, 200));
       setMode('splash');
     };
-    setTimeout(() => onSplashCompleteRef.current(), 5500);
-
-    showSplash();
+    let cancelled = false;
+    let fallback: ReturnType<typeof setTimeout> | undefined;
+    splashCheckRef.current ??= invoke<boolean>("is_splash_finished").catch(() => false);
+    void splashCheckRef.current.then(finished => {
+      if (cancelled) return;
+      if (finished) {
+        splashDoneRef.current = true;
+        splashActiveRef.current = false;
+        splashPlayingRef.current = false;
+        return;
+      }
+      fallback = setTimeout(() => onSplashCompleteRef.current(), 5500);
+      void showSplash();
+    });
     getVersion().then((v) => localStorage.setItem("nectar-app-version", v)).catch(() => {});
+    return () => { cancelled = true; if (fallback !== undefined) clearTimeout(fallback); };
   }, []);
 
   const onSplashComplete = useCallback(() => {
@@ -904,10 +917,16 @@ function OverlayApp() {
 
     const settingsResetPromise = listen("settings-reset", () => {
       localStorage.clear();
-      window.location.reload();
+      void invoke("overlay_loading").catch(() => {}).finally(() => window.location.reload());
     });
 
+    let listenersDisposed = false;
+    void Promise.all([volPromise, volEdgePromise, brightPromise, brightEdgePromise, autoUpdatePromise]).then(async () => {
+      await splashCheckRef.current;
+      if (!listenersDisposed) await invoke("overlay_ready");
+    }).catch(() => {});
     return () => {
+      listenersDisposed = true;
       volPromise.then(fn => fn());
       volEdgePromise.then(fn => fn());
       brightPromise.then(fn => fn());
@@ -954,7 +973,7 @@ function OverlayApp() {
         if (mode === 'idle') {
           // Wait for exit animation to finish before hiding
           hideWindowTimeoutRef.current = setTimeout(async () => {
-            await appWindow.hide();
+            await invoke('hide_overlay');
           }, 400);
         } else {
           // Position the window first, then show
