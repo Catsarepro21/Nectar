@@ -8,6 +8,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Settings, Palette, PanelTop, Monitor, Layers, Plug, Info, Bug, Gauge, Sparkles } from "lucide-react";
 import { WindowControls } from "./components/WindowControls";
+import { ShellErrorBoundary } from "./components/ShellErrorBoundary";
 import {
   useSettings,
   GeneralTab,
@@ -403,8 +404,10 @@ function SettingsApp() {
 
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
-    <MotionConfig reducedMotion="user">
-      <SettingsApp />
-    </MotionConfig>
+    <ShellErrorBoundary windowLabel="settings" variant="settings">
+      <MotionConfig reducedMotion="user">
+        <SettingsApp />
+      </MotionConfig>
+    </ShellErrorBoundary>
   </StrictMode>
 );

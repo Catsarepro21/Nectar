@@ -1,0 +1,326 @@
+/* Self-contained, zero-dependency crash recovery surfaces.
+ * Respects Nectar theme CSS variables with static dark/light fallbacks. */
+
+.nectar-recovery-root {
+  box-sizing: border-box;
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  pointer-events: none;
+  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  color: var(--nectar-text, #e2e2e7);
+}
+
+.nectar-recovery-root--dock {
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 16px 14px;
+}
+
+.nectar-recovery-root--notch {
+  align-items: flex-start;
+  justify-content: center;
+  padding: 10px 16px 0;
+}
+
+.nectar-recovery-root--overlay {
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.nectar-recovery-root--window {
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  pointer-events: auto;
+  background: var(--window-bg, var(--nectar-bg-panel, rgba(17, 19, 23, 0.92)));
+}
+
+.nectar-recovery-bar {
+  pointer-events: auto;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 680px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 18px;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: var(--nectar-bg-panel, rgba(30, 32, 36, 0.88));
+  border: 1px solid var(--nectar-border, rgba(255, 255, 255, 0.14));
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  color: var(--nectar-text, #e2e2e7);
+}
+
+.light-mode .nectar-recovery-bar {
+  background: var(--nectar-bg-panel, rgba(245, 245, 248, 0.94));
+  border-color: var(--nectar-border, rgba(0, 0, 0, 0.12));
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.16);
+  color: var(--nectar-text, #1c1c1e);
+}
+
+.nectar-recovery-root--notch .nectar-recovery-bar {
+  max-width: 600px;
+  padding: 12px 16px;
+}
+
+.nectar-recovery-info {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.nectar-recovery-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--nectar-group-bg, rgba(255, 255, 255, 0.07));
+  border: 1px solid var(--nectar-border, rgba(255, 255, 255, 0.12));
+  color: var(--nectar-accent, #60a5fa);
+}
+
+.light-mode .nectar-recovery-icon {
+  background: var(--nectar-group-bg, rgba(0, 0, 0, 0.05));
+  border-color: var(--nectar-border, rgba(0, 0, 0, 0.1));
+}
+
+.nectar-recovery-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.nectar-recovery-title {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--nectar-text, #e2e2e7);
+}
+
+.light-mode .nectar-recovery-title {
+  color: var(--nectar-text, #1c1c1e);
+}
+
+.nectar-recovery-subtitle {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+  color: var(--nectar-text-muted, rgba(226, 226, 231, 0.75));
+}
+
+.light-mode .nectar-recovery-subtitle {
+  color: var(--nectar-text-muted, rgba(28, 28, 30, 0.7));
+}
+
+.nectar-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.nectar-recovery-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 6px 13px;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, opacity 0.15s ease, transform 0.12s ease;
+}
+
+.nectar-recovery-btn:active {
+  transform: scale(0.97);
+}
+
+.nectar-recovery-btn:focus-visible {
+  outline: 2px solid var(--nectar-accent, #60a5fa);
+  outline-offset: 2px;
+}
+
+.nectar-recovery-btn--primary {
+  background: var(--nectar-accent, #60a5fa);
+  color: var(--nectar-on-highlight, #061b33);
+  font-weight: 600;
+}
+
+.nectar-recovery-btn--primary:hover {
+  filter: brightness(1.08);
+}
+
+.nectar-recovery-btn--secondary {
+  background: var(--nectar-group-bg, rgba(255, 255, 255, 0.08));
+  border-color: var(--nectar-border, rgba(255, 255, 255, 0.15));
+  color: var(--nectar-text, #e2e2e7);
+}
+
+.nectar-recovery-btn--secondary:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.light-mode .nectar-recovery-btn--secondary {
+  background: var(--nectar-group-bg, rgba(0, 0, 0, 0.05));
+  border-color: var(--nectar-border, rgba(0, 0, 0, 0.12));
+  color: var(--nectar-text, #1c1c1e);
+}
+
+.light-mode .nectar-recovery-btn--secondary:hover {
+  background: rgba(0, 0, 0, 0.1);
+}
+
+.nectar-recovery-btn--ghost {
+  background: transparent;
+  color: var(--nectar-text-muted, rgba(226, 226, 231, 0.78));
+  padding: 6px 10px;
+}
+
+.nectar-recovery-btn--ghost:hover {
+  color: var(--nectar-text, #e2e2e7);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.light-mode .nectar-recovery-btn--ghost {
+  color: var(--nectar-text-muted, rgba(28, 28, 30, 0.72));
+}
+
+.light-mode .nectar-recovery-btn--ghost:hover {
+  color: var(--nectar-text, #1c1c1e);
+  background: rgba(0, 0, 0, 0.06);
+}
+
+/* Inline Dock widget recovery chip (e.g. Clock widget paused + Retry) */
+.nectar-widget-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 9px;
+  border-radius: 8px;
+  background: var(--nectar-group-bg, rgba(255, 255, 255, 0.08));
+  border: 1px solid var(--nectar-border, rgba(255, 255, 255, 0.14));
+  color: var(--nectar-text-muted, rgba(226, 226, 231, 0.85));
+  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+
+.light-mode .nectar-widget-chip {
+  background: var(--nectar-group-bg, rgba(0, 0, 0, 0.05));
+  border-color: var(--nectar-border, rgba(0, 0, 0, 0.12));
+  color: var(--nectar-text-muted, rgba(28, 28, 30, 0.8));
+}
+
+.nectar-widget-chip-icon {
+  color: #fabd34;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+}
+
+.nectar-widget-chip-btn {
+  appearance: none;
+  border: 1px solid var(--nectar-border, rgba(255, 255, 255, 0.16));
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--nectar-text, #e2e2e7);
+  border-radius: 5px;
+  padding: 2px 8px;
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.12s ease;
+}
+
+.nectar-widget-chip-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.nectar-widget-chip-btn:active {
+  transform: scale(0.96);
+}
+
+.light-mode .nectar-widget-chip-btn {
+  background: rgba(0, 0, 0, 0.06);
+  border-color: rgba(0, 0, 0, 0.14);
+  color: var(--nectar-text, #1c1c1e);
+}
+
+.light-mode .nectar-widget-chip-btn:hover {
+  background: rgba(0, 0, 0, 0.12);
+}
+
+/* Notch panel-level widget recovery card */
+.nectar-widget-panel-fallback {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 76px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--nectar-group-bg, rgba(255, 255, 255, 0.06));
+  border: 1px solid var(--nectar-border, rgba(255, 255, 255, 0.12));
+  color: var(--nectar-text, #e2e2e7);
+  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+.light-mode .nectar-widget-panel-fallback {
+  background: var(--nectar-group-bg, rgba(0, 0, 0, 0.04));
+  border-color: var(--nectar-border, rgba(0, 0, 0, 0.1));
+  color: var(--nectar-text, #1c1c1e);
+}
+
+.nectar-widget-panel-copy {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.nectar-widget-panel-title {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--nectar-text, #e2e2e7);
+}
+
+.light-mode .nectar-widget-panel-title {
+  color: var(--nectar-text, #1c1c1e);
+}
+
+.nectar-widget-panel-hint {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--nectar-text-muted, rgba(226, 226, 231, 0.7));
+}
+
+.light-mode .nectar-widget-panel-hint {
+  color: var(--nectar-text-muted, rgba(28, 28, 30, 0.68));
+}

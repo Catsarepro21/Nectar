@@ -2724,6 +2724,62 @@ pub async fn get_diagnostics(app: AppHandle) -> String {
 }
 
 #[tauri::command]
+pub fn report_frontend_crash(
+    window: Window,
+    window_label: Option<String>,
+    message: String,
+    component_stack: Option<String>,
+    is_root: Option<bool>,
+    source: Option<String>,
+) -> crate::crash_bridge::FrontendCrashReport {
+    let label = window_label
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| window.label().to_string());
+    let src = source.as_deref().unwrap_or("frontend");
+    let root = is_root.unwrap_or(false);
+
+    let (logged, rate_limited) = match crate::crash_bridge::check_and_format_crash(
+        &label,
+        src,
+        root,
+        &message,
+        component_stack.as_deref(),
+    ) {
+        Some(entry) => {
+            crate::diagnostics::log(&entry);
+            (true, false)
+        }
+        None => (false, true),
+    };
+
+    let mut taskbar_restored = false;
+    if root && crate::crash_bridge::is_dock_window_label(&label) {
+        set_taskbar_visibility(true, true);
+        NATIVE_TASKBAR_HIDDEN.store(false, Ordering::SeqCst);
+        taskbar_restored = true;
+        if logged {
+            crate::diagnostics::log(&format!(
+                "Restored native Windows taskbar immediately after root Dock crash ({label})"
+            ));
+        }
+    }
+
+    crate::crash_bridge::FrontendCrashReport {
+        logged,
+        rate_limited,
+        taskbar_restored,
+    }
+}
+
+#[tauri::command]
+pub fn restore_taskbar() -> bool {
+    set_taskbar_visibility(true, true);
+    NATIVE_TASKBAR_HIDDEN.store(false, Ordering::SeqCst);
+    crate::diagnostics::log("Restored native Windows taskbar via recovery action");
+    true
+}
+
+#[tauri::command]
 pub fn open_log_folder() -> Result<(), String> {
     let dir = crate::diagnostics::log_dir().ok_or_else(|| "No log folder yet".to_string())?;
     std::process::Command::new("explorer")

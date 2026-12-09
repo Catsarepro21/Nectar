@@ -8,6 +8,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { Check, ChevronLeft, ChevronRight, Plus, RefreshCw, Settings as SettingsIcon } from "lucide-react";
 import { WindowControls } from "./components/WindowControls";
+import { ShellErrorBoundary } from "./components/ShellErrorBoundary";
 import { initTheme } from "./theme";
 import { useCaldav, type CalEvent } from "./hooks/useCaldav";
 import { dateLocale, timeAgo, useT, weekdayNames } from "./i18n";
@@ -539,8 +540,10 @@ function AgendaView({ today, events, time, onOpen }: { today: Date; events: CalE
 
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
-    <MotionConfig reducedMotion="user">
-      <CalendarWindow />
-    </MotionConfig>
+    <ShellErrorBoundary windowLabel="calendar" variant="calendar">
+      <MotionConfig reducedMotion="user">
+        <CalendarWindow />
+      </MotionConfig>
+    </ShellErrorBoundary>
   </StrictMode>,
 );
