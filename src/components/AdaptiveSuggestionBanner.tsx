@@ -5,7 +5,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { Sparkles, X, Lock } from "lucide-react";
 import { useT } from "../i18n";
 import "./panels.css";
-import { setVisibleInterval } from "../hooks/visibleInterval";
+import { setGuardedInterval } from "../hooks/visibleInterval";
 import { buildSignalRgbEffectUrl } from "../integrations/signalrgbUrls";
 import {
   DASHBOARD_TARGETS,
@@ -177,11 +177,8 @@ export function AdaptiveSuggestionBanner({
     }
     let active = true;
     const isCurrent = () => active;
-    void evaluate(isCurrent);
-    const id = setVisibleInterval(() => {
-      void evaluate(isCurrent);
-    }, 30_000);
-    return () => { active = false; window.clearInterval(id); };
+    const stop = setGuardedInterval(() => evaluate(isCurrent), 30_000, { immediate: true });
+    return () => { active = false; stop(); };
   }, [enabled, evaluate]);
 
   if (!visible || !enabled || !suggestion || isFullscreen) return null;
