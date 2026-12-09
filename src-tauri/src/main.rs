@@ -49,6 +49,7 @@ mod performance_inspector;
 #[cfg(windows)] mod agent_api;
 #[cfg(windows)] mod memory_saver;
 #[cfg(windows)] mod webview_args;
+#[cfg(windows)] mod webview_lifecycle;
 #[cfg(windows)] mod on_demand_windows;
 #[cfg(windows)] mod wallpaper;
 #[cfg(windows)] mod live_preview;
