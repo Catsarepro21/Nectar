@@ -100,16 +100,17 @@ Function NectarMinimizeClick
 FunctionEnd
 
 !macro NSIS_HOOK_PREINSTALL
+  Delete "$INSTDIR\.nectar-uninstall.keep"
   ${GetSize} "$INSTDIR" "/M=uninstall.exe /S=0K /G=0" $0 $1 $2
   ${If} $0 > 1024
-    CopyFiles /SILENT "$INSTDIR\uninstall.exe" "$TEMP\nectar-uninstall.keep"
+    CopyFiles /SILENT "$INSTDIR\uninstall.exe" "$INSTDIR\.nectar-uninstall.keep"
   ${EndIf}
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
-  ${If} ${FileExists} "$TEMP\nectar-uninstall.keep"
-    CopyFiles /SILENT "$TEMP\nectar-uninstall.keep" "$INSTDIR\uninstall.exe"
-    Delete "$TEMP\nectar-uninstall.keep"
+  ${If} ${FileExists} "$INSTDIR\.nectar-uninstall.keep"
+    CopyFiles /SILENT "$INSTDIR\.nectar-uninstall.keep" "$INSTDIR\uninstall.exe"
+    Delete "$INSTDIR\.nectar-uninstall.keep"
     WriteRegStr SHCTX "${UNINSTKEY}" "UninstallString" "$\"$INSTDIR\uninstall.exe$\" --uninstall"
   ${Else}
     Delete "$INSTDIR\uninstall.exe"
