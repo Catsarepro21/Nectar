@@ -5899,7 +5899,8 @@ mod tests {
         use super::WINEVENT_HOOK_FLAGS;
         use windows::Win32::UI::WindowsAndMessaging::{WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS};
 
-        assert_ne!(WINEVENT_HOOK_FLAGS & WINEVENT_OUTOFCONTEXT, 0);
+        // WINEVENT_OUTOFCONTEXT is zero, so check the INCONTEXT bit is absent.
+        assert_eq!(WINEVENT_HOOK_FLAGS & windows::Win32::UI::WindowsAndMessaging::WINEVENT_INCONTEXT, WINEVENT_OUTOFCONTEXT);
         assert_ne!(WINEVENT_HOOK_FLAGS & WINEVENT_SKIPOWNPROCESS, 0);
     }
 
