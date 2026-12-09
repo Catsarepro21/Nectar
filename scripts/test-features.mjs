@@ -999,3 +999,62 @@ test("Shared settings bus deduplicates concurrent reads and native keyboard disp
   assert.doesNotMatch(ws, /SetWindowsHookEx/);
   assert.match(services, /if !is_top_level_window_event\(hwnd, id_object, id_child\) \{ return; \}/);
 });
+
+
+test("Guarded surface timers park without wakeups and resume without overlapping work", async () => {
+  const js = stripTypeScriptTypes(read("src/hooks/visibleInterval.ts").replace(/\bexport\s+/g, ""));
+  const timers = new Map();
+  let timerId = 0;
+  const listeners = new Set();
+  const document = { hidden: false, addEventListener: (_event, fn) => listeners.add(fn), removeEventListener: (_event, fn) => listeners.delete(fn) };
+  const setTimeout = (fn, delay) => { const id = ++timerId; timers.set(id, { fn, delay }); return id; };
+  const clearTimeout = (id) => timers.delete(id);
+  const scheduler = new Function("document", "setTimeout", "clearTimeout", js + "; return { setGuardedInterval, setSurfacePaused, scheduleMinuteAligned };")(document, setTimeout, clearTimeout);
+  let calls = 0;
+  let resolveWork;
+  const stop = scheduler.setGuardedInterval(() => { calls++; return new Promise(resolve => { resolveWork = resolve; }); }, 500, { immediate: true });
+  assert.equal(calls, 1);
+  assert.equal(timers.size, 0);
+  scheduler.setSurfacePaused(true);
+  scheduler.setSurfacePaused(false);
+  assert.equal(calls, 1, "resume must not overlap outstanding work");
+  resolveWork();
+  await Promise.resolve();
+  assert.equal(calls, 2, "resume should trigger exactly one follow-up");
+  resolveWork();
+  await Promise.resolve();
+  assert.equal(timers.size, 1);
+  scheduler.setSurfacePaused(true);
+  assert.equal(timers.size, 0, "hidden surface must have no scheduled wakeup");
+  stop();
+  assert.equal(listeners.size, 0, "last interval must remove visibility listener");
+  scheduler.setSurfacePaused(false);
+  let minuteCalls = 0;
+  const stopClock = scheduler.scheduleMinuteAligned(() => { minuteCalls++; });
+  await Promise.resolve();
+  assert.equal(minuteCalls, 1);
+  assert.equal(timers.size, 1);
+  const { delay } = [...timers.values()][0];
+  assert.ok(delay > 0 && delay <= 60000);
+  document.hidden = true;
+  for (const fn of listeners) fn();
+  assert.equal(timers.size, 0);
+  document.hidden = false;
+  for (const fn of listeners) fn();
+  await Promise.resolve();
+  assert.equal(minuteCalls, 2);
+  stopClock();
+  assert.equal(timers.size, 0);
+  assert.equal(listeners.size, 0);
+});
+
+test("Orbit radial view is transparent and shares theme tokens while preserving list mode", () => {
+  const main = read("src/orbit-main.tsx");
+  const css = read("src/orbit.css");
+  assert.match(main, /import "\.\/surfaces\.css"/);
+  assert.match(main, /orbit-radial/);
+  assert.match(main, /setList\(v=>!v\)/);
+  assert.match(css, /\.orbit\.orbit-radial[\s\S]*?background:\s*transparent/);
+  assert.match(css, /\.orbit-radial \.orbit-header, \.orbit-radial \.orbit-footer \{ display: none; \}/);
+  assert.match(css, /--nectar-bg-panel/);
+});
