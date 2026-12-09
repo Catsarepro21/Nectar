@@ -12,6 +12,7 @@ import { PlayIcon, PauseIcon, SkipBackIcon, SkipForwardIcon, VolumeLowIcon, Volu
 import { CompactMediaPlayer } from "./CompactMediaPlayer";
 import { artTheme, FALLBACK_THEME, type ArtTheme } from "./music/palette";
 import { HashedLruCache } from "./utils/boundedCache";
+import { preblurAlbumArt } from "./music/ambientGlow";
 import {
   closeTimerChimeCtx,
   getTimerChimeCtx,
@@ -2247,6 +2248,15 @@ function App() {
 
   // Music mode shows any time we have media info (playing or paused) and music mode setting is enabled
   const isMusicMode = mediaInfo.has_media && nectarMode === 'music' && settingsMusicModeEnabled;
+  const [blurredArtUrl, setBlurredArtUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    setBlurredArtUrl(null);
+    if (isMusicMode && settingsAmbienceEnabled && !settingsArtworkTheme && albumArtUrl && isHovered && !gamingPaused) {
+      void preblurAlbumArt(albumArtUrl).then(url => { if (!cancelled) setBlurredArtUrl(url); });
+    }
+    return () => { cancelled = true; };
+  }, [isMusicMode, settingsAmbienceEnabled, settingsArtworkTheme, albumArtUrl, isHovered, gamingPaused]);
 
   // Second clock beside the time
   const showDualClock = settingsDualClockEnabled && !settingsLegacyMode && dualTime !== "";
@@ -3469,7 +3479,7 @@ function App() {
 
         <SurfaceShape edge="top" flare={isImpacted ? 13 : 0} radius={isCalendarMode ? 28 : 18} edgeRadius={18}>
             <AnimatePresence>
-              {isMusicMode && settingsAmbienceEnabled && !settingsArtworkTheme && albumArtUrl && isHovered && !isCalendarMode && (
+              {isMusicMode && settingsAmbienceEnabled && !settingsArtworkTheme && blurredArtUrl && isHovered && !isCalendarMode && (
                 <motion.div
                   className="notch-ambient-glow"
                   initial={{ opacity: 0 }}
@@ -3479,12 +3489,12 @@ function App() {
                 >
                   <AnimatePresence mode="wait">
                     <motion.img
-                      key={albumArtUrl}
-                      src={albumArtUrl}
+                      key={blurredArtUrl}
+                      src={blurredArtUrl}
                       alt=""
                       draggable={false}
-                      initial={{ opacity: 0, scale: 1.1 }}
-                      animate={{ opacity: 1, scale: 1.8 }}
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
                       exit={{ opacity: 0 }}
                       transition={{ duration: 0.3 }}
                     />
