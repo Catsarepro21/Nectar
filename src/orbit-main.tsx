@@ -4,6 +4,7 @@ import { motion, MotionConfig, AnimatePresence } from "framer-motion";
 import { invoke } from "@tauri-apps/api/core";
 import { ChevronLeft, ChevronRight, X, LayoutGrid, Monitor } from "lucide-react";
 import { initTheme } from "./theme";
+import "./surfaces.css";
 import "./orbit.css";
 
 type Entry = { hwnd:number; name:string; title:string; path:string; icon:string|null; focused_at:number; current:boolean };
@@ -74,6 +75,7 @@ function Orbit() {
   },[selection]);
   useEffect(()=>{
     const key=(e:KeyboardEvent)=>{
+      if(e.key.toLowerCase()==="l" && !e.altKey && !e.ctrlKey && !e.metaKey){e.preventDefault();setList(v=>!v);return;}
       if(e.key==="Escape"){e.preventDefault();close();return;}
       if(e.key==="Enter"){e.preventDefault();void activate(selection);return;}
       if(["Tab","ArrowRight","ArrowDown","ArrowLeft","ArrowUp"].includes(e.key)){
@@ -94,7 +96,7 @@ function Orbit() {
     return src ? <img src={src} width={size} height={size} alt="" draggable={false}/> : <Monitor size={size*0.7} aria-hidden="true"/>;
   };
   return <MotionConfig reducedMotion="user">
-    <motion.main className="orbit" initial={{opacity:0,scale:.96}} animate={{opacity:1,scale:1}} transition={{type:"spring",stiffness:360,damping:32}}
+    <motion.main className={"orbit"+(!list && items.length ? " orbit-radial" : "")} aria-label="Orbit window switcher; press L for list view" aria-keyshortcuts="L" initial={{opacity:0,scale:.96}} animate={{opacity:1,scale:1}} transition={{type:"spring",stiffness:360,damping:32}}
       onWheel={e=>{if(Math.abs(e.deltaY)>0)setSelected(i=>wrap(i+(e.deltaY>0?1:-1),items.length));}}>
       <header className="orbit-header"><span>Nectar <strong>Orbit</strong></span><div><button title="Change layout" aria-label="Change layout" aria-pressed={list} onClick={()=>setList(v=>!v)}><LayoutGrid size={17}/></button><button title="Close" aria-label="Close" onClick={close}><X size={18}/></button></div></header>
       {!items.length ? <div className="orbit-empty"><Monitor size={38}/><strong>{error||"No open windows"}</strong><button onClick={close}>Close</button></div> :
