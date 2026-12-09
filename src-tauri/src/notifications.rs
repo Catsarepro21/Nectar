@@ -185,7 +185,7 @@ mod imp {
                 timestamp_ms,
             });
         }
-        results.sort_by(|a, b| b.timestamp_ms.cmp(&a.timestamp_ms));
+        results.sort_by_key(|n| std::cmp::Reverse(n.timestamp_ms));
         Ok(results)
     }
 

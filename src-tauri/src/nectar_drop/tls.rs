@@ -55,10 +55,7 @@ impl TlsIdentity {
         let cert_der = CertificateDer::from(cert_der_bytes);
         let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key_pair.serialize_der()));
 
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let server_config = ServerConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .map_err(|e| format!("failed to configure TLS versions: {}", e))?
+        let server_config = ServerConfig::builder()
             .with_no_client_auth()
             .with_single_cert(vec![cert_der], key_der)
             .map_err(|e| format!("failed to build TLS server config: {}", e))?;
@@ -157,15 +154,13 @@ pub fn build_pinned_client_config(expected_fingerprint: &str) -> Result<Arc<Clie
         return Err("HTTPS peer fingerprint must be a 64-character SHA-256 hex digest".to_string());
     }
 
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let builder = ClientConfig::builder();
     let verifier = Arc::new(FingerprintCertVerifier {
         expected_fingerprint_hex: normalized,
-        provider: Arc::clone(&provider),
+        provider: Arc::clone(builder.crypto_provider()),
     });
 
-    let config = ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
-        .map_err(|e| format!("failed to configure TLS client versions: {}", e))?
+    let config = builder
         .dangerous()
         .with_custom_certificate_verifier(verifier)
         .with_no_client_auth();

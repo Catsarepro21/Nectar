@@ -2944,7 +2944,7 @@ pub fn app_media_control(app_id: String, action: String) -> Result<(), String> {
         .into_iter()
         .find(|s| {
             s.SourceAppUserModelId()
-                .map(|id| id.to_string() == app_id)
+                .map(|id| id == app_id)
                 .unwrap_or(false)
         })
         .ok_or("No media session for that app")?;
@@ -3509,7 +3509,6 @@ pub async fn restart_nectar(handle: AppHandle) {
         for (_, w) in handle.webview_windows() {
             let _ = w.eval("window.location.reload()");
         }
-        return;
     }
     #[cfg(not(debug_assertions))]
     {
@@ -4490,7 +4489,7 @@ pub fn get_running_processes() -> Result<Vec<ProcessInfo>, String> {
         }
         let _ = CloseHandle(snapshot);
 
-        results.sort_by(|a, b| b.memory_kb.cmp(&a.memory_kb));
+        results.sort_by_key(|p| std::cmp::Reverse(p.memory_kb));
         Ok(results)
     }
 }
@@ -4821,7 +4820,7 @@ pub fn import_settings(app: AppHandle, settings: String) -> Result<(), String> {
         );
     }
 
-    if imported.get("nectar-ram-saver").is_some() {
+    if imported.contains_key("nectar-ram-saver") {
         let enabled = imported
             .get("nectar-ram-saver")
             .and_then(|v| v.as_str().map(|s| s == "true").or_else(|| v.as_bool()))
@@ -4829,7 +4828,7 @@ pub fn import_settings(app: AppHandle, settings: String) -> Result<(), String> {
         crate::memory_saver::set_ram_saver_enabled(enabled);
     }
 
-    if imported.get("nectar-scale").is_some() {
+    if imported.contains_key("nectar-scale") {
         re_register_appbars(&app, &imported);
     }
 
@@ -4886,8 +4885,10 @@ pub fn setup_settings_watcher(app: AppHandle) {
 
             let mut notify_buffer = [0u8; 4096];
             let mut bytes_returned = 0u32;
-            let mut overlapped = OVERLAPPED::default();
-            overlapped.hEvent = h_event;
+            let mut overlapped = OVERLAPPED {
+                hEvent: h_event,
+                ..Default::default()
+            };
 
             loop {
                 let success = ReadDirectoryChangesW(

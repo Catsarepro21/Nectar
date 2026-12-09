@@ -1046,12 +1046,10 @@ pub fn setup_audio_visualization(app_handle: AppHandle) {
                                         {
                                             let mut total_mag = 0.0f32;
                                             let mut count = 0u32;
-                                            for bin in bin_start..bin_end {
-                                                if bin >= FFT_SIZE / 2 {
-                                                    break;
-                                                }
-                                                let mag = fft_input[bin].norm();
-                                                total_mag += mag;
+                                            for sample in
+                                                &fft_input[bin_start..bin_end.min(FFT_SIZE / 2)]
+                                            {
+                                                total_mag += sample.norm();
                                                 count += 1;
                                             }
                                             let avg_mag = total_mag / count.max(1) as f32;
@@ -1075,8 +1073,8 @@ pub fn setup_audio_visualization(app_handle: AppHandle) {
                                             output[band_idx] = output[band_idx].clamp(0.18, 1.0);
                                             prev_values[band_idx] = output[band_idx];
                                         }
-                                        let due = last_emit
-                                            .map_or(true, |t| t.elapsed().as_millis() >= 33);
+                                        let due =
+                                            last_emit.is_none_or(|t| t.elapsed().as_millis() >= 33);
                                         if due {
                                             last_emit = Some(std::time::Instant::now());
                                             for (label, _) in app_handle.webview_windows() {
@@ -1482,7 +1480,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                                             {
                                                 // A track whose artwork failed to load is retried every poll at first, then every 15th poll, the player may not have it ready yet
                                                 let retry_due = art_attempts.1 < 8
-                                                    || (art_attempts.1 - 8) % 15 == 0;
+                                                    || (art_attempts.1 - 8).is_multiple_of(15);
                                                 if last_title == &title
                                                     && last_artist == &artist
                                                     && (last_art.is_some() || !retry_due)
@@ -2491,7 +2489,7 @@ pub fn setup_brightness_worker() {
         let locator: IWbemLocator = match CoCreateInstance(&WbemLocator, None, CLSCTX_ALL) {
             Ok(l) => l,
             Err(_) => {
-                let _ = CoUninitialize();
+                CoUninitialize();
                 external_brightness_only(rx);
                 return;
             }
@@ -2509,7 +2507,7 @@ pub fn setup_brightness_worker() {
         ) {
             Ok(s) => s,
             Err(_) => {
-                let _ = CoUninitialize();
+                CoUninitialize();
                 external_brightness_only(rx);
                 return;
             }
@@ -2630,7 +2628,7 @@ pub fn setup_brightness_worker() {
                 ));
             }
         }
-        let _ = CoUninitialize();
+        CoUninitialize();
     });
 }
 
@@ -3264,7 +3262,7 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                         && crate::state::get_flag(crate::state::dock_hovered(), "dock");
                     let scale = dock_win.scale_factor().unwrap_or(1.0);
                     let over_dock_span = !edge_area_narrow(app_handle, "nectar-dock-edge-area")
-                        || dock_span.map_or(true, |(l, r)| {
+                        || dock_span.is_none_or(|(l, r)| {
                             let pad = (60.0 * scale) as i32;
                             cursor.x >= l - pad && cursor.x <= r + pad
                         });
@@ -3350,7 +3348,7 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                         let scale = main_win.scale_factor().unwrap_or(1.0);
                         let over_notch_span =
                             !edge_area_narrow(app_handle, "nectar-notch-edge-area")
-                                || notch_x_span(scale).map_or(true, |(l, r)| {
+                                || notch_x_span(scale).is_none_or(|(l, r)| {
                                     let pad = (60.0 * scale) as i32;
                                     cursor.x >= l - pad && cursor.x <= r + pad
                                 });
@@ -4942,7 +4940,7 @@ pub unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> B
                     let is_browser_pwa = is_browser_host
                         && window_aumid
                             .as_deref()
-                            .map_or(false, crate::commands::is_browser_pwa_aumid);
+                            .is_some_and(crate::commands::is_browser_pwa_aumid);
 
                     let final_name = if name.eq_ignore_ascii_case("conhost") && !title.is_empty() {
                         title.clone()
@@ -5001,10 +4999,9 @@ pub unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> B
                         };
                         let is_control_panel = window_class == "CabinetWClass"
                             && lowercase_path.ends_with("\\explorer.exe")
-                            && crate::utils::get_window_app_user_model_id(hwnd)
-                                .map_or(false, |id| {
-                                    id.eq_ignore_ascii_case("Microsoft.Windows.ControlPanel")
-                                });
+                            && crate::utils::get_window_app_user_model_id(hwnd).is_some_and(|id| {
+                                id.eq_ignore_ascii_case("Microsoft.Windows.ControlPanel")
+                            });
                         let (final_name, path, exe_name) = if is_control_panel {
                             let control = format!(
                                 r"{}\System32\control.exe",

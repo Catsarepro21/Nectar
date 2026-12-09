@@ -371,7 +371,7 @@ fn read_bounded_line<R: BufRead>(
     let mut overflow = false;
     loop {
         let available = match reader.fill_buf() {
-            Ok(b) if b.is_empty() => return Ok(total),
+            Ok([]) => return Ok(total),
             Ok(b) => b,
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(_) => return Err(LineReadError::Io),
@@ -489,7 +489,7 @@ fn handle_inbound_line(
                     .get("model")
                     .or_else(|| item.get("deviceModel"))
                     .and_then(|v| v.as_str())
-                    .map(|s| sanitize_alias(s));
+                    .map(sanitize_alias);
                 let share_protocol =
                     ShareProtocol::from_nekodrop_tag(item.get("protocol").and_then(|v| v.as_str()));
                 let device_type = infer_device_type(model.as_deref(), &alias);
@@ -598,7 +598,7 @@ fn handle_inbound_line(
                     peer_device_model: val
                         .get("model")
                         .and_then(|v| v.as_str())
-                        .map(|s| sanitize_alias(s)),
+                        .map(sanitize_alias),
                     share_protocol,
                     files: file_progs,
                     total_bytes,
@@ -620,7 +620,7 @@ fn handle_inbound_line(
                 sender_device_model: val
                     .get("model")
                     .and_then(|v| v.as_str())
-                    .map(|s| sanitize_alias(s)),
+                    .map(sanitize_alias),
                 is_trusted: false,
                 peer_authenticated: false,
                 total_bytes,

@@ -527,7 +527,7 @@ impl TrustedDeviceStore {
 
     pub fn list(&self) -> Vec<TrustedDevice> {
         let mut out: Vec<_> = self.devices.values().cloned().collect();
-        out.sort_by(|a, b| b.added_at_ms.cmp(&a.added_at_ms));
+        out.sort_by_key(|d| std::cmp::Reverse(d.added_at_ms));
         out
     }
 

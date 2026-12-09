@@ -61,12 +61,8 @@ fn apply_orbit(app: &AppHandle, registered: &mut bool) {
         {
             return;
         }
-        match RegisterHotKey(
-            None,
-            ORBIT_HOTKEY_ID,
-            MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
-            VK_SPACE.0 as u32,
-        ) {
+        let (mods, vk) = (MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_SPACE.0 as u32);
+        match RegisterHotKey(None, ORBIT_HOTKEY_ID, mods, vk) {
             Ok(()) => *registered = true,
             Err(e) => crate::diagnostics::log(&format!("Orbit shortcut registration failed: {e}")),
         }

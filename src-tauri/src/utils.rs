@@ -858,7 +858,9 @@ pub fn re_assert_topmost(hwnd: HWND) {
 
 fn mostly_painted(pixels: &[u8]) -> bool {
     pixels
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .step_by(7)
         .filter(|c| c[0] != 0 || c[1] != 0 || c[2] != 0)
         .count()
@@ -873,7 +875,7 @@ fn encode_thumbnail(
     max_width: u32,
     max_height: u32,
 ) -> Option<String> {
-    for chunk in pixels.chunks_exact_mut(4) {
+    for chunk in pixels.as_chunks_mut::<4>().0 {
         chunk.swap(0, 2);
         chunk[3] = 255;
     }
@@ -1029,7 +1031,9 @@ fn capture_hwnd_gdi(hwnd: HWND, max_width: u32, max_height: u32) -> Option<Strin
                 DIB_RGB_COLORS,
             ) != 0
                 && pixels
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .step_by(7)
                     .filter(|c| c[0] != 0 || c[1] != 0 || c[2] != 0)
                     .count()
@@ -1070,7 +1074,7 @@ fn capture_hwnd_gdi(hwnd: HWND, max_width: u32, max_height: u32) -> Option<Strin
 
         let mut result = None;
         if captured {
-            for chunk in pixels.chunks_exact_mut(4) {
+            for chunk in pixels.as_chunks_mut::<4>().0 {
                 chunk.swap(0, 2);
                 chunk[3] = 255;
             }

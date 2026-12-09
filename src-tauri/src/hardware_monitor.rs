@@ -32,7 +32,7 @@ pub struct HardwareTelemetry {
 
 /// Converts ACPI tenths-of-Kelvin reading to Celsius, rejecting implausible sensor values.
 pub fn acpi_tenths_kelvin_to_c(raw_tenths_k: u32) -> Option<f32> {
-    if raw_tenths_k < 2500 || raw_tenths_k > 4200 {
+    if !(2500..=4200).contains(&raw_tenths_k) {
         return None;
     }
     let c = (raw_tenths_k as f32 / 10.0) - 273.15;
@@ -98,14 +98,16 @@ mod imp {
             }
             let module = module?;
 
-            let init: FnInit =
-                std::mem::transmute(GetProcAddress(module, PCSTR(b"nvmlInit_v2\0".as_ptr()))?);
+            let init: FnInit = std::mem::transmute(GetProcAddress(
+                module,
+                PCSTR(c"nvmlInit_v2".as_ptr().cast()),
+            )?);
             if init() != 0 {
                 return None;
             }
             let get_handle: FnGetHandle = std::mem::transmute(GetProcAddress(
                 module,
-                PCSTR(b"nvmlDeviceGetHandleByIndex_v2\0".as_ptr()),
+                PCSTR(c"nvmlDeviceGetHandleByIndex_v2".as_ptr().cast()),
             )?);
             let mut dev: *mut c_void = std::ptr::null_mut();
             if get_handle(0, &mut dev) != 0 || dev.is_null() {
@@ -114,21 +116,21 @@ mod imp {
 
             let get_util: FnGetUtil = std::mem::transmute(GetProcAddress(
                 module,
-                PCSTR(b"nvmlDeviceGetUtilizationRates\0".as_ptr()),
+                PCSTR(c"nvmlDeviceGetUtilizationRates".as_ptr().cast()),
             )?);
             let get_temp: FnGetTemp = std::mem::transmute(GetProcAddress(
                 module,
-                PCSTR(b"nvmlDeviceGetTemperature\0".as_ptr()),
+                PCSTR(c"nvmlDeviceGetTemperature".as_ptr().cast()),
             )?);
             let get_mem: FnGetMem = std::mem::transmute(GetProcAddress(
                 module,
-                PCSTR(b"nvmlDeviceGetMemoryInfo\0".as_ptr()),
+                PCSTR(c"nvmlDeviceGetMemoryInfo".as_ptr().cast()),
             )?);
             let get_name: Option<FnGetName> =
-                GetProcAddress(module, PCSTR(b"nvmlDeviceGetName\0".as_ptr()))
+                GetProcAddress(module, PCSTR(c"nvmlDeviceGetName".as_ptr().cast()))
                     .map(|f| std::mem::transmute(f));
             let get_power: Option<FnGetPower> =
-                GetProcAddress(module, PCSTR(b"nvmlDeviceGetPowerUsage\0".as_ptr()))
+                GetProcAddress(module, PCSTR(c"nvmlDeviceGetPowerUsage".as_ptr().cast()))
                     .map(|f| std::mem::transmute(f));
 
             Some(NvmlApi {
