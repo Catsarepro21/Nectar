@@ -45,12 +45,31 @@ public sealed partial class App
         });
     }
 
+    private void TriggerManagedFatalExit(CancellationToken stop)
+    {
+        if (NectarManaged && !stop.IsCancellationRequested)
+            _ = Dispatcher.BeginInvoke(new Action(Quit));
+    }
+
+    private static NamedPipeServerStream CreateNectarBridgePipe() =>
+        new NamedPipeServerStream(
+            NectarBridgePipe,
+            PipeDirection.InOut,
+            2,
+            PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+
     private void StartNectarBridge()
     {
         if (!_startArgs.Contains("--nectar-bridge") || _nectarBridgeTask is not null) return;
         _nectarBridgeLifetime = new CancellationTokenSource();
         var token = _nectarBridgeLifetime.Token;
         _nectarBridgeTask = Task.Run(() => NectarBridgeLoop(token), token);
+        _ = _nectarBridgeTask.ContinueWith(
+            _ => TriggerManagedFatalExit(token),
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted,
+            TaskScheduler.Default);
         WatchNectarParent(token);
     }
 
@@ -71,92 +90,133 @@ public sealed partial class App
 
     private async Task NectarBridgeLoop(CancellationToken stop)
     {
-        while (!stop.IsCancellationRequested)
+        NamedPipeServerStream? pipe = null;
+        try
         {
-            try
+            while (!stop.IsCancellationRequested)
             {
-                // One user-session client at a time. Never expose the privileged radio pipe.
-                using var pipe = new NamedPipeServerStream(NectarBridgePipe, PipeDirection.InOut,
-                    1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-                await pipe.WaitForConnectionAsync(stop);
-                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop);
-                deadline.CancelAfter(TimeSpan.FromSeconds(5));
-                var ct = deadline.Token;
-                var line = await ReadNectarRequest(pipe, ct);
-                if (line is null) continue;
-                object reply;
-                using (var json = JsonDocument.Parse(line))
+                bool recreatePipe = false;
+                try
                 {
-                    var root = json.RootElement;
-                    if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("do", out var op) || op.ValueKind != JsonValueKind.String)
-                        reply = new { ok = false, error = "invalid-request" };
-                    else
+                    // Persistent user-session pipe instance (max 2 instances to avoid disconnect/recreate races).
+                    // Never expose the privileged radio pipe.
+                    pipe ??= CreateNectarBridgePipe();
+                    await pipe.WaitForConnectionAsync(stop);
+                    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop);
+                    deadline.CancelAfter(TimeSpan.FromSeconds(5));
+                    var ct = deadline.Token;
+                    var line = await ReadNectarRequest(pipe, ct);
+                    if (line is not null)
                     {
-                        string? command = op.GetString();
-                        string? peerId = root.TryGetProperty("peer", out var peer) && peer.ValueKind == JsonValueKind.String ? peer.GetString() : null;
-                            List<string>? rawPaths = null;
-                            if (root.TryGetProperty("paths", out var pathsProp) && pathsProp.ValueKind == JsonValueKind.Array)
+                        object reply;
+                        using (var json = JsonDocument.Parse(line))
+                        {
+                            var root = json.RootElement;
+                            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("do", out var op) || op.ValueKind != JsonValueKind.String)
+                                reply = new { ok = false, error = "invalid-request" };
+                            else
                             {
-                                rawPaths = new List<string>();
-                                foreach (var item in pathsProp.EnumerateArray())
+                                string? command = op.GetString();
+                                string? peerId = root.TryGetProperty("peer", out var peer) && peer.ValueKind == JsonValueKind.String ? peer.GetString() : null;
+                                List<string>? rawPaths = null;
+                                if (root.TryGetProperty("paths", out var pathsProp) && pathsProp.ValueKind == JsonValueKind.Array)
                                 {
-                                    if (item.ValueKind != JsonValueKind.String || rawPaths.Count >= NectarMaxHandoffFiles) { rawPaths = null; break; }
-                                    var p = item.GetString();
-                                    if (string.IsNullOrWhiteSpace(p) || p.Length > 1024) { rawPaths = null; break; }
-                                    rawPaths.Add(p);
+                                    rawPaths = new List<string>();
+                                    foreach (var item in pathsProp.EnumerateArray())
+                                    {
+                                        if (item.ValueKind != JsonValueKind.String || rawPaths.Count >= NectarMaxHandoffFiles) { rawPaths = null; break; }
+                                        var p = item.GetString();
+                                        if (string.IsNullOrWhiteSpace(p) || p.Length > 1024) { rawPaths = null; break; }
+                                        rawPaths.Add(p);
+                                    }
                                 }
+                                // Read-only model access or an explicit visible native send window.
+                                // No external file-path execution, acceptance, settings or radio commands.
+                                reply = await Dispatcher.InvokeAsync<object>(() =>
+                                {
+                                    if (_quitting || ct.IsCancellationRequested) return new { ok = false, error = "closing" };
+                                    if (command == "snapshot") return NectarBridgeSnapshot();
+                                    if (command == "open-send")
+                                    {
+                                        ShowSendWindow();
+                                        return new { ok = true, version = 1, opened = true };
+                                    }
+                                    if (command == "open-receive")
+                                    {
+                                        ShowWindow();
+                                        return new { ok = true, version = 1, opened = true };
+                                    }
+                                    if (command == "send-to" && peerId is { Length: > 0 and <= 256 })
+                                    {
+                                        if (_nectarPickerOpen) return new { ok = false, error = "file-picker-busy" };
+                                        var target = Model.Devices.FirstOrDefault(d => d.Id == peerId && !d.ForAsk && !d.Stale && !d.Busy);
+                                        if (target is null) return new { ok = false, error = "device-unavailable" };
+                                        _nectarPickerOpen = true;
+                                        // Native file chooser and native confirmation are required; paths never come from IPC.
+                                        _ = Dispatcher.BeginInvoke(new Action(() => NectarPickAndSend(peerId)));
+                                        return new { ok = true, version = 1, opened = true };
+                                    }
+                                    if (command == "send-files" && peerId is { Length: > 0 and <= 256 } && rawPaths is { Count: > 0 and <= NectarMaxHandoffFiles })
+                                    {
+                                        if (_nectarPickerOpen) return new { ok = false, error = "file-picker-busy" };
+                                        var target = Model.Devices.FirstOrDefault(d => d.Id == peerId && !d.ForAsk && !d.Stale && !d.Busy);
+                                        if (target is null) return new { ok = false, error = "device-unavailable" };
+                                        _nectarPickerOpen = true;
+                                        var handoffPaths = rawPaths.ToList();
+                                        _ = Dispatcher.BeginInvoke(new Action(() => NectarSendFiles(peerId, handoffPaths)));
+                                        return new { ok = true, version = 1, opened = true };
+                                    }
+                                    return new { ok = false, error = "unsupported-command" };
+                                }, System.Windows.Threading.DispatcherPriority.Normal, ct).Task;
                             }
-                        // Read-only model access or an explicit visible native send window.
-                        // No external file-path execution, acceptance, settings or radio commands.
-                        reply = await Dispatcher.InvokeAsync<object>(() =>
-                        {
-                            if (_quitting || ct.IsCancellationRequested) return new { ok = false, error = "closing" };
-                            if (command == "snapshot") return NectarBridgeSnapshot();
-                            if (command == "open-send")
-                            {
-                                ShowSendWindow();
-                                return new { ok = true, version = 1, opened = true };
-                            }
-                            if (command == "open-receive")
-                            {
-                                ShowWindow();
-                                return new { ok = true, version = 1, opened = true };
-                            }
-                            if (command == "send-to" && peerId is { Length: > 0 and <= 256 })
-                            {
-                                if (_nectarPickerOpen) return new { ok = false, error = "file-picker-busy" };
-                                var target = Model.Devices.FirstOrDefault(d => d.Id == peerId && !d.ForAsk && !d.Stale && !d.Busy);
-                                if (target is null) return new { ok = false, error = "device-unavailable" };
-                                _nectarPickerOpen = true;
-                                // Native file chooser and native confirmation are required; paths never come from IPC.
-                                _ = Dispatcher.BeginInvoke(new Action(() => NectarPickAndSend(peerId)));
-                                return new { ok = true, version = 1, opened = true };
-                            }
-                        if (command == "send-files" && peerId is { Length: > 0 and <= 256 } && rawPaths is { Count: > 0 and <= NectarMaxHandoffFiles })
-                        {
-                            if (_nectarPickerOpen) return new { ok = false, error = "file-picker-busy" };
-                            var target = Model.Devices.FirstOrDefault(d => d.Id == peerId && !d.ForAsk && !d.Stale && !d.Busy);
-                            if (target is null) return new { ok = false, error = "device-unavailable" };
-                            _nectarPickerOpen = true;
-                            var handoffPaths = rawPaths.ToList();
-                            _ = Dispatcher.BeginInvoke(new Action(() => NectarSendFiles(peerId, handoffPaths)));
-                            return new { ok = true, version = 1, opened = true };
                         }
-                            return new { ok = false, error = "unsupported-command" };
-                        }, System.Windows.Threading.DispatcherPriority.Normal, ct).Task;
+                        var bytes = JsonSerializer.SerializeToUtf8Bytes(reply);
+                        if (bytes.Length <= NectarResponseLimit - 1)
+                        {
+                            await pipe.WriteAsync(bytes.AsMemory(), ct);
+                            await pipe.WriteAsync(new byte[] { 10 }.AsMemory(), ct);
+                            await pipe.FlushAsync(ct);
+                        }
                     }
                 }
-                var bytes = JsonSerializer.SerializeToUtf8Bytes(reply);
-                if (bytes.Length > NectarResponseLimit - 1) continue;
-                await pipe.WriteAsync(bytes.AsMemory(), ct);
-                await pipe.WriteAsync(new byte[] { 10 }.AsMemory(), ct);
-                await pipe.FlushAsync(ct);
+                catch (OperationCanceledException) when (stop.IsCancellationRequested) { return; }
+                catch (OperationCanceledException) { recreatePipe = true; }
+                catch (JsonException) { }
+                catch (IOException) { recreatePipe = true; }
+                catch (ObjectDisposedException) { recreatePipe = true; }
+                catch (UnauthorizedAccessException)
+                {
+                    TriggerManagedFatalExit(stop);
+                    return;
+                }
+                catch (Exception)
+                {
+                    TriggerManagedFatalExit(stop);
+                    return;
+                }
+                finally
+                {
+                    if (pipe is not null)
+                    {
+                        if (recreatePipe)
+                        {
+                            pipe.Dispose();
+                            pipe = null;
+                        }
+                        else if (pipe.IsConnected)
+                        {
+                            try { pipe.Disconnect(); }
+                            catch (IOException) { pipe.Dispose(); pipe = null; }
+                            catch (InvalidOperationException) { pipe.Dispose(); pipe = null; }
+                            catch (ObjectDisposedException) { pipe = null; }
+                        }
+                    }
+                }
             }
-            catch (OperationCanceledException) when (stop.IsCancellationRequested) { return; }
-            catch (OperationCanceledException) { }
-            catch (JsonException) { }
-            catch (IOException) { if (!stop.IsCancellationRequested) await Task.Delay(250, stop); }
-            catch (UnauthorizedAccessException) { return; }
+        }
+        finally
+        {
+            pipe?.Dispose();
         }
     }
 
