@@ -21,13 +21,44 @@ public sealed partial class App
 
     private bool NectarManaged => _startArgs.Contains("--nectar-managed-parent");
 
+    internal static bool TryParseNectarParentArgs(string[] args, out int pid, out long expectedStartTicks)
+    {
+        pid = 0;
+        expectedStartTicks = 0;
+        int pidIndex = Array.IndexOf(args, "--nectar-managed-parent");
+        int startIndex = Array.IndexOf(args, "--nectar-managed-parent-start");
+        if (pidIndex < 0 || pidIndex + 1 >= args.Length) return false;
+        if (startIndex < 0 || startIndex + 1 >= args.Length) return false;
+        if (!int.TryParse(args[pidIndex + 1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out pid) || pid <= 0)
+            return false;
+        if (!long.TryParse(args[startIndex + 1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out expectedStartTicks) || expectedStartTicks <= 0)
+            return false;
+        return true;
+    }
+
+    internal static bool IsMatchingParentStartTime(long actualStartTicks, long expectedStartTicks) =>
+        expectedStartTicks > 0 && actualStartTicks == expectedStartTicks;
+
+    private void RequestManagedExit(CancellationToken stop)
+    {
+        if (stop.IsCancellationRequested) return;
+        _ = Dispatcher.BeginInvoke(new Action(Quit));
+        // Fallback if a modal dialog (OpenFileDialog / MessageBox) blocks the WPF UI thread.
+        _ = Task.Run(async () =>
+        {
+            try { await Task.Delay(TimeSpan.FromSeconds(3), stop); }
+            catch (OperationCanceledException) { return; }
+            if (!stop.IsCancellationRequested)
+                Environment.Exit(0);
+        });
+    }
+
     private void WatchNectarParent(CancellationToken stop)
     {
         if (!NectarManaged) return;
-        int index = Array.IndexOf(_startArgs, "--nectar-managed-parent");
-        if (index + 1 >= _startArgs.Length || !int.TryParse(_startArgs[index + 1], out int pid) || pid <= 0)
+        if (!TryParseNectarParentArgs(_startArgs, out int pid, out long expectedStartTicks))
         {
-            Dispatcher.BeginInvoke(new Action(Quit));
+            RequestManagedExit(stop);
             return;
         }
         _ = Task.Run(async () =>
@@ -35,13 +66,19 @@ public sealed partial class App
             try
             {
                 using var parent = Process.GetProcessById(pid);
+                long actualStartTicks = parent.StartTime.ToFileTimeUtc();
+                if (!IsMatchingParentStartTime(actualStartTicks, expectedStartTicks))
+                {
+                    RequestManagedExit(stop);
+                    return;
+                }
                 await parent.WaitForExitAsync(stop);
             }
             catch (OperationCanceledException) { return; }
             catch (ArgumentException) { }
             catch (InvalidOperationException) { }
-            if (!stop.IsCancellationRequested)
-                _ = Dispatcher.BeginInvoke(new Action(Quit));
+            catch (System.ComponentModel.Win32Exception) { }
+            RequestManagedExit(stop);
         });
     }
 

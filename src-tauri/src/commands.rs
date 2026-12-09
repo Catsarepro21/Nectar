@@ -2636,6 +2636,7 @@ pub fn clear_volume_mixer_rect() {
 
 pub fn restore_taskbar_and_exit(handle: &AppHandle) {
     SHUTTING_DOWN.store(true, Ordering::Relaxed);
+    crate::nekodrop_companion::stop_managed();
     NATIVE_TASKBAR_HIDDEN.store(false, Ordering::SeqCst);
     for (_, w) in handle.webview_windows() {
         let _ = w.hide();
@@ -2705,6 +2706,8 @@ pub async fn uninstall_nectar(handle: AppHandle) -> Result<(), String> {
             "This copy of Nectar isn't an installed one (it's a portable or development build), so there's nothing to uninstall. Run it from its install folder, or use Windows Settings > Apps.".to_string()
         })?;
     }
+
+    crate::nekodrop_companion::stop_managed();
 
     std::process::Command::new(&uninstaller)
         .arg("--uninstall")
@@ -2776,6 +2779,7 @@ pub async fn restart_nectar(handle: AppHandle) {
 /// Relaunches the process. Also used for webview crashes, reloading pages can't fix those.
 pub fn relaunch_nectar(handle: &AppHandle) {
     SHUTTING_DOWN.store(true, Ordering::Relaxed);
+    crate::nekodrop_companion::stop_managed();
     if let Some(w) = handle.get_webview_window("main") { if let Ok(hwnd) = w.hwnd() { unregister_appbar_native(hwnd); } }
     if let Some(w) = handle.get_webview_window("dock") { if let Ok(hwnd) = w.hwnd() { unregister_appbar_native(hwnd); } }
     if let Some(w) = handle.get_webview_window("settings") { let _ = w.destroy(); }

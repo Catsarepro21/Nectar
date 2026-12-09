@@ -134,14 +134,17 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
   }, [manualDisconnect, paused, refresh]);
 
   const handleDisconnect = () => {
+    manualDisconnectRef.current = true;
     setManualDisconnect(true);
     setStatus("disconnected");
     setSnapshot(null);
     setError("");
     setHint("");
+    void invoke("companion_disconnect").catch(() => {});
   };
 
   const handleConnect = () => {
+    manualDisconnectRef.current = false;
     setManualDisconnect(false);
     setStatus("connecting");
     setError("");
