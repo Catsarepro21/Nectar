@@ -663,3 +663,63 @@ test("Orbit is bundled and uses opt-in alternate hotkey with bounded on-demand l
   assert.match(hotkeys, /MOD_CONTROL \| MOD_ALT \| MOD_NOREPEAT, VK_SPACE/);
   assert.match(read("src/orbit-main.tsx"), /PAGE_SIZE = 8/);
 });
+
+test("Unified Liquid Glass surface stylesheet and native DWM backdrop sync invariants hold", () => {
+  const surfaces = read("src/surfaces.css");
+  const studio = read("src/studio.css");
+  const settings = read("src/Settings.tsx");
+  const calendar = read("src/Calendar.tsx");
+  const orbitMain = read("src/orbit-main.tsx");
+  const orbitCss = read("src/orbit.css");
+  const theme = read("src/theme.ts");
+  const onDemandRs = read("src-tauri/src/on_demand_windows.rs");
+  const mainWinRs = read("src-tauri/src/main_windows.rs");
+
+  // Single authoritative :root.style-liquid .nectar > .surface-fill and .dock > .surface-fill
+  assert.equal(
+    (surfaces.match(/^:root\.style-liquid \.nectar > \.surface-fill\s*\{/gm) || []).length,
+    1,
+    "surfaces.css must declare :root.style-liquid .nectar > .surface-fill exactly once"
+  );
+  assert.equal(
+    (surfaces.match(/^:root\.style-liquid \.dock > \.surface-fill\s*\{/gm) || []).length,
+    1,
+    "surfaces.css must declare :root.style-liquid .dock > .surface-fill exactly once"
+  );
+  assert.match(surfaces, /--liquid-specular-edge:/);
+  assert.match(surfaces, /:root\.style-liquid \.settings-container/);
+  assert.match(surfaces, /:root\.style-liquid \.cw/);
+  assert.match(surfaces, /:root\.style-liquid \.orbit/);
+  assert.match(surfaces, /:root\.style-liquid\.light-mode \.settings-container/);
+  assert.match(surfaces, /:root\.style-liquid\.light-mode \.orbit/);
+  assert.match(surfaces, /:root\.gaming-mode/);
+
+  // studio.css must not overwrite :root.style-liquid bevels
+  assert.doesNotMatch(studio, /:root\.style-liquid/);
+
+  // Secondary windows import surfaces.css and do not force legacy dark Acrylic via setEffects
+  for (const [name, src] of [
+    ["Settings.tsx", settings],
+    ["Calendar.tsx", calendar],
+    ["orbit-main.tsx", orbitMain],
+  ]) {
+    assert.match(src, /import ["']\.\/surfaces\.css["']/, `${name} must import ./surfaces.css`);
+  }
+  assert.doesNotMatch(settings, /setEffects/);
+  assert.doesNotMatch(calendar, /setEffects/);
+  assert.match(settings, /on_demand_window_ready/);
+  assert.match(calendar, /on_demand_window_ready/);
+  assert.match(orbitCss, /:root\.style-liquid \.orbit/);
+  assert.match(orbitCss, /:root\.style-liquid\.light-mode \.orbit/);
+
+  // Native Windows 11 DWM backdrop polarity + type sync with Windows 10 fallback
+  assert.match(onDemandRs, /pub fn sync_window_backdrop/);
+  assert.match(onDemandRs, /DWMWA_USE_IMMERSIVE_DARK_MODE/);
+  assert.match(onDemandRs, /DWMSBT_TRANSIENTWINDOW/);
+  assert.match(onDemandRs, /DWMSBT_NONE/);
+  assert.match(onDemandRs, /window_vibrancy::apply_acrylic/);
+  assert.match(onDemandRs, /window_vibrancy::clear_acrylic/);
+  assert.match(mainWinRs, /on_demand_windows::sync_window_backdrop/);
+  assert.match(theme, /invoke\("sync_window_backdrop"/);
+});
+

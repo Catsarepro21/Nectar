@@ -89,6 +89,7 @@ fn main() {
             pointer_over_notch,
             open_settings_window,
             on_demand_windows::on_demand_window_ready,
+            on_demand_windows::sync_window_backdrop,
             open_calendar_window,
             open_tray_window,
             open_tray_at_cursor,

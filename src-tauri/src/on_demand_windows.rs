@@ -8,6 +8,7 @@ use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder}
 
 pub const SETTINGS: &str = "settings";
 pub const CALENDAR: &str = "calendar";
+pub const ORBIT: &str = "orbit";
 
 static SETTINGS_BUILDING: AtomicBool = AtomicBool::new(false);
 static CALENDAR_BUILDING: AtomicBool = AtomicBool::new(false);
@@ -73,23 +74,36 @@ fn building_flag(label: &str) -> Option<&'static AtomicBool> {
 }
 
 #[cfg(target_os = "windows")]
-fn apply_native_backdrop(window: &WebviewWindow) {
+fn apply_native_backdrop_state(window: &WebviewWindow, dark: bool, glass: bool) {
     use windows::Win32::Graphics::Dwm::{
-        DwmSetWindowAttribute, DWMWCP_ROUND, DWMWA_SYSTEMBACKDROP_TYPE,
-        DWMWA_WINDOW_CORNER_PREFERENCE, DWMSBT_TRANSIENTWINDOW,
+        DwmSetWindowAttribute, DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW, DWMWCP_ROUND,
+        DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
     };
 
     if let Ok(hwnd) = window.hwnd() {
         unsafe {
-            let corner = DWMWCP_ROUND.0;
+            let dark_mode: i32 = if dark { 1 } else { 0 };
             let _ = DwmSetWindowAttribute(
                 hwnd,
-                DWMWA_WINDOW_CORNER_PREFERENCE,
-                &corner as *const _ as *const _,
-                std::mem::size_of_val(&corner) as u32,
+                DWMWA_USE_IMMERSIVE_DARK_MODE,
+                &dark_mode as *const _ as *const _,
+                std::mem::size_of_val(&dark_mode) as u32,
             );
+            if window.label() != ORBIT {
+                let corner = DWMWCP_ROUND.0;
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_WINDOW_CORNER_PREFERENCE,
+                    &corner as *const _ as *const _,
+                    std::mem::size_of_val(&corner) as u32,
+                );
+            }
             // Windows 11 22H2+ native compositor Acrylic without SetWindowCompositionAttribute resize lag.
-            let backdrop = DWMSBT_TRANSIENTWINDOW.0;
+            let backdrop = if glass {
+                DWMSBT_TRANSIENTWINDOW.0
+            } else {
+                DWMSBT_NONE.0
+            };
             if DwmSetWindowAttribute(
                 hwnd,
                 DWMWA_SYSTEMBACKDROP_TYPE,
@@ -102,7 +116,21 @@ fn apply_native_backdrop(window: &WebviewWindow) {
             }
         }
     }
-    let _ = window_vibrancy::apply_acrylic(window, Some((10, 10, 15, 20)));
+    if glass {
+        let tint = if dark {
+            (10, 10, 15, 20)
+        } else {
+            (245, 245, 250, 40)
+        };
+        let _ = window_vibrancy::apply_acrylic(window, Some(tint));
+    } else {
+        let _ = window_vibrancy::clear_acrylic(window);
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn apply_native_backdrop(window: &WebviewWindow) {
+    apply_native_backdrop_state(window, true, true);
 }
 
 fn build(app: &AppHandle, spec: &Spec) -> Option<WebviewWindow> {
@@ -246,4 +274,19 @@ pub fn on_demand_window_ready(app: AppHandle, window: tauri::Window) {
             present(&win);
         }
     }
+}
+
+#[tauri::command]
+pub fn sync_window_backdrop(app: AppHandle, window: tauri::Window, dark: bool, style: String) {
+    let label = window.label();
+    if !matches!(label, SETTINGS | CALENDAR | ORBIT) {
+        return;
+    }
+    let glass = matches!(style.as_str(), "liquid" | "frosted");
+    #[cfg(target_os = "windows")]
+    if let Some(win) = app.get_webview_window(label) {
+        apply_native_backdrop_state(&win, dark, glass);
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = (app, dark, glass);
 }
