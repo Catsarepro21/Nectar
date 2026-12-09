@@ -79,6 +79,15 @@ import {
   Bell,
   RotateCw,
   BatteryCharging,
+  CalendarDays,
+  Music2,
+  Search,
+  ClipboardList,
+  FolderOpen,
+  Radio,
+  Send,
+  SlidersHorizontal,
+  Clock3,
 } from "lucide-react";
 import { setVisibleInterval } from "./hooks/visibleInterval";
 import {
@@ -89,6 +98,22 @@ import {
   CONTROL_SPRING,
   FADE_FAST,
 } from "./motion";
+
+import "./studio.css";
+
+const STUDIO_TAB_ICONS = {
+  status: Clock3,
+  "command-center": SlidersHorizontal,
+  notifications: Bell,
+  music: Music2,
+  calendar: CalendarDays,
+  hardware: Cpu,
+  search: Search,
+  clipboard: ClipboardList,
+  shelf: FolderOpen,
+  integrations: Radio,
+  drop: Send,
+} as const;
 
 // Timer chime, synthesized with Web Audio so there's no asset. The context is made on the
 // Start click so autoplay lets it play when the timer ends.
@@ -2496,10 +2521,13 @@ function App() {
                 <nav className="nectar-tab-bar" aria-label={t("notch.panelOrder")} onClick={e => e.stopPropagation()}>
                   {tabOrder.map(mode => {
                     const available = mode === 'status' || availableTabs.includes(mode);
+                    const TabIcon = STUDIO_TAB_ICONS[mode];
                     return (
                       <button key={mode} type="button"
                         className={nectarMode === mode ? "nectar-tab active" : "nectar-tab"}
                         aria-pressed={nectarMode === mode}
+                        aria-label={t(`panel.${mode}`)}
+                        data-available={available}
                         title={available ? t(`panel.${mode}`) : `${t(`panel.${mode}`)} · ${t("settings.title")}`}
                         onClick={() => {
                           if (!available) { void openSettingsWindow(); return; }
@@ -2507,11 +2535,12 @@ function App() {
                           setNectarMode(mode);
                           tourSignal('panel');
                         }}>
-                        {t(`panel.${mode}`)}{!available && <span className="nectar-tab-disabled-dot" aria-hidden="true" />}
+                        <TabIcon className="studio-tab-icon" aria-hidden="true" />
+                        <span className="studio-tab-label">{t(`panel.${mode}`)}</span>{!available && <span className="nectar-tab-disabled-dot" aria-hidden="true" />}
                       </button>
                     );
                   })}
-                  <button className="nectar-tab nectar-tab-settings" type="button" onClick={() => void openSettingsWindow()}>{t("settings.title")}</button>
+                  <button className="nectar-tab nectar-tab-settings" type="button" aria-label={t("settings.title")} title={t("settings.title")} onClick={() => void openSettingsWindow()}><SettingsLucide className="studio-tab-icon" aria-hidden="true" /><span className="studio-tab-label">{t("settings.title")}</span></button>
                 </nav>
               )}
               <div className="nectar-tab-content" style={{ flex: 1, minHeight: 0, width: '100%', position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
