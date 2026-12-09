@@ -17,7 +17,7 @@ struct WireSnapshot { ok: bool, version: u32, capabilities: Vec<String>, state: 
 pub struct Peer { id: String, name: String, model: String, protocol: String, busy: bool, state: String, progress: f64 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CompanionSnapshot { state: String, looking: bool, devices: Vec<Peer>, pending_incoming_count: u32, send_to_supported: bool pub , send_files_supported: bool
+pub struct CompanionSnapshot { state: String, looking: bool, devices: Vec<Peer>, pending_incoming_count: u32, send_to_supported: bool, send_files_supported: bool }
 async fn exchange(request: Value) -> Result<Value, String> {
     let _guard = tokio::time::timeout(Duration::from_secs(2), IPC_LOCK.lock())
         .await
@@ -28,7 +28,7 @@ async fn exchange(request: Value) -> Result<Value, String> {
             .map_err(|_| "NekoDrop companion is not connected".to_string())?;
         let mut bytes = serde_json::to_vec(&request).map_err(|_| "Invalid request".to_string())?;
         bytes.push(b'\n');
-        if bytes.len() > 4096 { return Err("Request too large".to_string()); }
+        if bytes.len() > MAX_REQUEST { return Err("Request too large".to_string()); }
         pipe.write_all(&bytes).await.map_err(|_| "Companion write failed".to_string())?;
         let mut out = Vec::with_capacity(4096);
         let mut chunk = [0u8; 4096];
@@ -59,7 +59,7 @@ fn parse_snapshot(raw: Value) -> Result<CompanionSnapshot, String> {
         p.progress = if p.progress.is_finite() { p.progress.clamp(0.0,1.0) } else { 0.0 };
         peers.push(p);
     }
-    Ok(CompanionSnapshot { state: clean(&w.state,32), looking: w.looking, devices: peers, pending_incoming_count: w.pending_incoming_count.min(64), send_to_supported: w.capabilities.iter().any(|c| c == "send-to") })
+    Ok(CompanionSnapshot { state: clean(&w.state,32), looking: w.looking, devices: peers, pending_incoming_count: w.pending_incoming_count.min(64), send_to_supported: w.capabilities.iter().any(|c| c == "send-to"), send_files_supported: w.capabilities.iter().any(|c| c == "send-files") })
 }
 #[tauri::command]
 pub async fn companion_snapshot() -> Result<CompanionSnapshot,String> { parse_snapshot(exchange(json!({"do":"snapshot"})).await?) }
@@ -67,10 +67,55 @@ pub async fn companion_snapshot() -> Result<CompanionSnapshot,String> { parse_sn
 pub async fn companion_open_send() -> Result<(),String> { exchange(json!({"do":"open-send"})).await.map(|_| ()) }
 #[tauri::command]
 pub async fn companion_open_receive() -> Result<(),String> { exchange(json!({"do":"open-receive"})).await.map(|_| ()) }
+fn validate_handoff_paths(paths: &[String]) -> Result<Vec<String>, String> {
+    if paths.is_empty() || paths.len() > MAX_HANDOFF_FILES {
+        return Err("Select between 1 and 50 local files".into());
+    }
+    let mut out = Vec::with_capacity(paths.len());
+    let mut seen = std::collections::HashSet::new();
+    for raw in paths {
+        let p = raw.trim();
+        if p.is_empty() || p.len() > 1024 {
+            return Err("Invalid file path".into());
+        }
+        if p.chars().any(|c| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')) {
+            return Err("Invalid file path".into());
+        }
+        if p.starts_with("\\\\") {
+            return Err("Network and device paths are not allowed".into());
+        }
+        let b = p.as_bytes();
+        if b.len() < 3 || !b[0].is_ascii_alphabetic() || b[1] != b':' || (b[2] != b'\\' && b[2] != b'/') {
+            return Err("Only local absolute file paths are allowed".into());
+        }
+        if p.split(['\\', '/']).any(|seg| seg == "..") {
+            return Err("Path traversal is not allowed".into());
+        }
+        if seen.insert(p.to_ascii_lowercase()) {
+            out.push(p.to_string());
+        }
+    }
+    Ok(out)
+}
 #[tauri::command]
 pub async fn companion_send_to(peer: String) -> Result<(),String> {
     if peer.is_empty() || peer.chars().count() > 256 || peer.chars().any(char::is_control) { return Err("Invalid peer".into()); }
     exchange(json!({"do":"send-to","peer":peer})).await.map(|_| ())
+}
+#[tauri::command]
+pub async fn companion_send_files(peer: String, paths: Vec<String>) -> Result<(), String> {
+    if peer.is_empty() || peer.chars().count() > 256 || peer.chars().any(char::is_control) {
+        return Err("Invalid peer".into());
+    }
+    let validated = validate_handoff_paths(&paths)?;
+    #[cfg(windows)]
+    for p in &validated {
+        let meta = std::fs::symlink_metadata(p).map_err(|_| "Dropped file is unavailable".to_string())?;
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return Err("Only regular local files can be sent".into());
+        }
+    }
+    exchange(json!({"do": "send-files", "peer": peer, "paths": validated})).await.map(|_| ())
 }
 #[cfg(test)]
 mod tests {
@@ -93,5 +138,34 @@ mod tests {
         assert_eq!(s.devices[0].name, "MacBook");
         assert_eq!(s.devices[0].progress, 0.0);
         assert!(!s.send_to_supported);
+    }
+    #[test]
+    fn validates_handoff_paths_and_rejects_unsafe_paths() {
+        assert_eq!(
+            validate_handoff_paths(&[
+                "C:\\Users\\demo\\a.txt".into(),
+                "c:\\users\\demo\\a.txt".into(),
+                "D:\\docs\\b.pdf".into(),
+            ])
+            .unwrap()
+            .len(),
+            2
+        );
+        assert!(validate_handoff_paths(&[]).is_err());
+        assert!(validate_handoff_paths(&["\\\\host\\share\\a.txt".into()]).is_err());
+        assert!(validate_handoff_paths(&["C:\\Users\\demo\\..\\other.txt".into()]).is_err());
+        assert!(validate_handoff_paths(&["C:\\Users\\demo\\a\u{0007}.txt".into()]).is_err());
+        assert!(validate_handoff_paths(&["relative\\a.txt".into()]).is_err());
+        let s = parse_snapshot(json!({
+            "ok": true,
+            "version": 1,
+            "capabilities": ["send-to", "send-files"],
+            "state": "ready",
+            "looking": false,
+            "pendingIncomingCount": 0,
+            "devices": []
+        }))
+        .unwrap();
+        assert!(s.send_files_supported);
     }
 }
