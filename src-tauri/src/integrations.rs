@@ -516,8 +516,70 @@ struct BbStreamHandle {
     thread: std::thread::JoinHandle<()>,
 }
 
-static BB_STREAM: std::sync::Mutex<Option<BbStreamHandle>> = std::sync::Mutex::new(None);
+struct BbStreamManager {
+    leases: std::collections::HashSet<String>,
+    handle: Option<BbStreamHandle>,
+    server_url: Option<String>,
+    last_status: String,
+}
+
+impl BbStreamManager {
+    fn new() -> Self {
+        Self {
+            leases: std::collections::HashSet::new(),
+            handle: None,
+            server_url: None,
+            last_status: "disconnected".to_string(),
+        }
+    }
+
+    fn acquire_lease(&mut self, label: &str, base_url: &str) -> (crate::types::LeaseTransition, bool, String) {
+        let was_empty = self.leases.is_empty();
+        let url_changed = self.server_url.as_deref() != Some(base_url);
+        self.leases.insert(label.to_string());
+        if was_empty || self.handle.is_none() {
+            self.server_url = Some(base_url.to_string());
+            self.last_status = "reconnecting".to_string();
+            (crate::types::LeaseTransition::Started, false, self.last_status.clone())
+        } else if url_changed {
+            self.server_url = Some(base_url.to_string());
+            self.last_status = "reconnecting".to_string();
+            (crate::types::LeaseTransition::Started, true, self.last_status.clone())
+        } else {
+            (crate::types::LeaseTransition::Retained, false, self.last_status.clone())
+        }
+    }
+
+    fn release_lease(&mut self, label: &str) -> (crate::types::LeaseTransition, Option<BbStreamHandle>) {
+        let was_empty = self.leases.is_empty();
+        self.leases.remove(label);
+        if !was_empty && self.leases.is_empty() {
+            self.server_url = None;
+            self.last_status = "disconnected".to_string();
+            (crate::types::LeaseTransition::Stopped, self.handle.take())
+        } else if self.leases.is_empty() {
+            (crate::types::LeaseTransition::Idle, None)
+        } else {
+            (crate::types::LeaseTransition::Retained, None)
+        }
+    }
+}
+
+static BB_STREAM: std::sync::OnceLock<std::sync::Mutex<BbStreamManager>> = std::sync::OnceLock::new();
 static BB_STREAM_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn bb_stream_manager() -> &'static std::sync::Mutex<BbStreamManager> {
+    BB_STREAM.get_or_init(|| std::sync::Mutex::new(BbStreamManager::new()))
+}
+
+fn update_bb_stream_status(my_gen: u64, status: &str) {
+    if BB_STREAM_GEN.load(std::sync::atomic::Ordering::Acquire) == my_gen {
+        let mut mgr = bb_stream_manager().lock().unwrap_or_else(|e| e.into_inner());
+        if !mgr.leases.is_empty() {
+            mgr.last_status = status.to_string();
+        }
+    }
+}
 
 fn sleep_interruptible(stop: &std::sync::atomic::AtomicBool, secs: u64) {
     let steps = secs.saturating_mul(4);
@@ -529,20 +591,34 @@ fn sleep_interruptible(stop: &std::sync::atomic::AtomicBool, secs: u64) {
     }
 }
 
-#[tauri::command]
-pub fn bluebubbles_stream_stop() -> Result<(), String> {
-    BB_STREAM_GEN.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-    let mut slot = BB_STREAM.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(handle) = slot.take() {
+pub fn release_bluebubbles_lease(label: &str) {
+    let handle = {
+        let mut mgr = bb_stream_manager().lock().unwrap_or_else(|e| e.into_inner());
+        let (transition, handle) = mgr.release_lease(label);
+        if transition == crate::types::LeaseTransition::Stopped {
+            BB_STREAM_GEN.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        }
+        handle
+    };
+    if let Some(handle) = handle {
         handle.stop.store(true, std::sync::atomic::Ordering::SeqCst);
         // Thread exits promptly once current poll or backoff slice finishes.
         let _ = handle.thread;
     }
+}
+
+#[tauri::command]
+pub fn bluebubbles_stream_stop(window: tauri::WebviewWindow) -> Result<(), String> {
+    release_bluebubbles_lease(window.label());
     Ok(())
 }
 
 #[tauri::command]
-pub fn bluebubbles_stream_start(app: tauri::AppHandle, server_url: String) -> Result<bool, String> {
+pub fn bluebubbles_stream_start(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    server_url: String,
+) -> Result<bool, String> {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
     use tauri::Emitter;
@@ -550,17 +626,26 @@ pub fn bluebubbles_stream_start(app: tauri::AppHandle, server_url: String) -> Re
     let base = normalize_http_base(&server_url)?;
     let pw = read_bluebubbles_password(&base)?;
     let encoded_pw = percent_encode_component(&pw);
+    let label = window.label().to_string();
+
+    let mut mgr = bb_stream_manager().lock().unwrap_or_else(|e| e.into_inner());
+    let had_label = mgr.leases.contains(&label);
+    let (transition, _url_changed, replay_status) = mgr.acquire_lease(&label, &base);
+    if transition == crate::types::LeaseTransition::Retained {
+        drop(mgr);
+        let _ = window.emit("bluebubbles-stream-status", replay_status);
+        return Ok(true);
+    }
 
     let my_gen = BB_STREAM_GEN.fetch_add(1, Ordering::AcqRel) + 1;
-    let mut slot = BB_STREAM.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(prev) = slot.take() {
+    if let Some(prev) = mgr.handle.take() {
         prev.stop.store(true, Ordering::SeqCst);
     }
 
     let stop = Arc::new(AtomicBool::new(false));
     let stop_flag = Arc::clone(&stop);
 
-    let thread = std::thread::Builder::new()
+    let thread = match std::thread::Builder::new()
         .name("nectar-bb-socketio".to_string())
         .spawn(move || {
             let mut backoff_secs: u64 = 2;
@@ -581,6 +666,7 @@ pub fn bluebubbles_stream_start(app: tauri::AppHandle, server_url: String) -> Re
 
                 let Some(sid) = sid else {
                     if BB_STREAM_GEN.load(Ordering::Acquire) == my_gen {
+                        update_bb_stream_status(my_gen, "reconnecting");
                         let _ = app.emit("bluebubbles-stream-status", "reconnecting");
                     }
                     sleep_interruptible(&stop_flag, backoff_secs);
@@ -607,6 +693,7 @@ pub fn bluebubbles_stream_start(app: tauri::AppHandle, server_url: String) -> Re
 
                 backoff_secs = 2;
                 if BB_STREAM_GEN.load(Ordering::Acquire) == my_gen {
+                    update_bb_stream_status(my_gen, "connected");
                     let _ = app.emit("bluebubbles-stream-status", "connected");
                 }
 
@@ -642,6 +729,7 @@ pub fn bluebubbles_stream_start(app: tauri::AppHandle, server_url: String) -> Re
 
                 if !stop_flag.load(Ordering::SeqCst) {
                     if BB_STREAM_GEN.load(Ordering::Acquire) == my_gen {
+                        update_bb_stream_status(my_gen, "reconnecting");
                         let _ = app.emit("bluebubbles-stream-status", "reconnecting");
                     }
                     sleep_interruptible(&stop_flag, backoff_secs);
@@ -649,12 +737,24 @@ pub fn bluebubbles_stream_start(app: tauri::AppHandle, server_url: String) -> Re
                 }
             }
             if BB_STREAM_GEN.load(Ordering::Acquire) == my_gen {
+                update_bb_stream_status(my_gen, "disconnected");
                 let _ = app.emit("bluebubbles-stream-status", "disconnected");
             }
-        })
-        .map_err(|e| e.to_string())?;
+        }) {
+        Ok(t) => t,
+        Err(e) => {
+            if !had_label {
+                mgr.leases.remove(&label);
+                if mgr.leases.is_empty() {
+                    mgr.server_url = None;
+                    mgr.last_status = "disconnected".to_string();
+                }
+            }
+            return Err(e.to_string());
+        }
+    };
 
-    *slot = Some(BbStreamHandle { stop, thread });
+    mgr.handle = Some(BbStreamHandle { stop, thread });
     Ok(true)
 }
 
@@ -1249,5 +1349,77 @@ mod tests {
         assert_eq!(next_backoff_secs(16), 32);
         assert_eq!(next_backoff_secs(40), 60);
         assert_eq!(next_backoff_secs(60), 60);
+    }
+
+    #[test]
+    fn bb_stream_manager_leases_and_status_replay() {
+        use crate::types::LeaseTransition;
+        use std::sync::atomic::AtomicBool;
+        use std::sync::Arc;
+
+        let mut mgr = BbStreamManager::new();
+        let (t1, url_changed1, st1) = mgr.acquire_lease("main", "http://127.0.0.1:1234");
+        assert_eq!(t1, LeaseTransition::Started);
+        assert!(!url_changed1);
+        assert_eq!(st1, "reconnecting");
+        mgr.handle = Some(BbStreamHandle {
+            stop: Arc::new(AtomicBool::new(false)),
+            thread: std::thread::spawn(|| {}),
+        });
+        mgr.last_status = "connected".to_string();
+
+        // Idempotent re-acquire by primary keeps 1 lease and replays status.
+        let (t_idem, _, st_idem) = mgr.acquire_lease("main", "http://127.0.0.1:1234");
+        assert_eq!(t_idem, LeaseTransition::Retained);
+        assert_eq!(st_idem, "connected");
+        assert_eq!(mgr.leases.len(), 1);
+
+        // Secondary window acquires: 1 -> 2, replays "connected".
+        let (t2, _, st2) = mgr.acquire_lease("main-monitor2", "http://127.0.0.1:1234");
+        assert_eq!(t2, LeaseTransition::Retained);
+        assert_eq!(st2, "connected");
+        assert_eq!(mgr.leases.len(), 2);
+
+        // Secondary window stops (e.g. fullscreen or destroy): 2 -> 1, handle kept alive.
+        let (r1, h1) = mgr.release_lease("main-monitor2");
+        assert_eq!(r1, LeaseTransition::Retained);
+        assert!(h1.is_none());
+        assert!(mgr.handle.is_some());
+        assert_eq!(mgr.last_status, "connected");
+
+        // Primary window stops: 1 -> 0, handle taken and status reset.
+        let (r2, h2) = mgr.release_lease("main");
+        assert_eq!(r2, LeaseTransition::Stopped);
+        assert!(h2.is_some());
+        assert!(mgr.leases.is_empty());
+        assert_eq!(mgr.last_status, "disconnected");
+        if let Some(h) = h2 {
+            let _ = h.thread.join();
+        }
+    }
+
+    #[test]
+    fn release_bluebubbles_lease_handles_abrupt_window_destroy() {
+        let mut mgr = bb_stream_manager().lock().unwrap_or_else(|e| e.into_inner());
+        mgr.leases.clear();
+        mgr.leases.insert("main".to_string());
+        mgr.leases.insert("main-monitor2".to_string());
+        mgr.last_status = "connected".to_string();
+        drop(mgr);
+
+        release_bluebubbles_lease("main-monitor2");
+        {
+            let mgr = bb_stream_manager().lock().unwrap_or_else(|e| e.into_inner());
+            assert_eq!(mgr.leases.len(), 1);
+            assert!(mgr.leases.contains("main"));
+            assert_eq!(mgr.last_status, "connected");
+        }
+
+        release_bluebubbles_lease("main");
+        {
+            let mgr = bb_stream_manager().lock().unwrap_or_else(|e| e.into_inner());
+            assert!(mgr.leases.is_empty());
+            assert_eq!(mgr.last_status, "disconnected");
+        }
     }
 }

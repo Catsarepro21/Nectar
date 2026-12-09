@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import type { UnifiedNotification } from "../notifications/verificationCode";
+import {
+  GMAIL_INBOX_REFRESH_EVENT,
+  GMAIL_INBOX_REQUEST_SYNC_EVENT,
+  GMAIL_INBOX_SYNC_EVENT,
+} from "./notchCoordinator";
 
 export interface GmailMessageSummary {
   id: string;
@@ -12,6 +17,11 @@ export interface GmailMessageSummary {
   date_ms: number;
   unread: boolean;
   web_url: string;
+}
+
+export interface GmailInboxSyncPayload {
+  messages: GmailMessageSummary[];
+  error: string | null;
 }
 
 export function gmailPollIntervalMs(value: unknown): number {
@@ -46,37 +56,101 @@ export function gmailNotificationItems(messages: GmailMessageSummary[], dismisse
   }));
 }
 
-export function useGmailInbox(enabled: boolean, paused: boolean, intervalMs: number) {
+export function useGmailInbox(
+  enabled: boolean,
+  paused: boolean,
+  intervalMs: number,
+  isPrimary = true,
+) {
   const [messages, setMessages] = useState<GmailMessageSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
   const [revision, setRevision] = useState(0);
   const inFlight = useRef(false);
-  const refresh = useCallback(() => setRevision((n) => n + 1), []);
+  const latestPayloadRef = useRef<GmailInboxSyncPayload>({ messages: [], error: null });
+
+  const refresh = useCallback(() => {
+    if (isPrimary) {
+      setRevision((n) => n + 1);
+    } else {
+      void emit(GMAIL_INBOX_REFRESH_EVENT).catch(() => {});
+    }
+  }, [isPrimary]);
+
+  const applySyncPayload = useCallback((payload: GmailInboxSyncPayload) => {
+    const next = Array.isArray(payload?.messages) ? payload.messages : [];
+    const nextError = typeof payload?.error === "string" ? payload.error : null;
+    latestPayloadRef.current = { messages: next, error: nextError };
+    setMessages(next);
+    setError(nextError);
+    const validIds = new Set(next.map((m) => m.id));
+    setDismissed((prev) => {
+      if (prev.size === 0) return prev;
+      let changed = false;
+      const pruned = new Set<string>();
+      for (const id of prev) {
+        if (validIds.has(id)) pruned.add(id);
+        else changed = true;
+      }
+      return changed ? pruned : prev;
+    });
+  }, []);
 
   useEffect(() => {
     if (!enabled) {
+      latestPayloadRef.current = { messages: [], error: null };
       setMessages([]);
       setError(null);
       setDismissed(new Set());
+      if (isPrimary) {
+        void emit(GMAIL_INBOX_SYNC_EVENT, latestPayloadRef.current).catch(() => {});
+      }
       return;
     }
     let active = true;
-    const stop = listen("gmail-connection-changed", () => {
+    const stopConn = listen("gmail-connection-changed", () => {
       if (!active) return;
+      latestPayloadRef.current = { messages: [], error: null };
       setMessages([]);
       setError(null);
       setDismissed(new Set());
-      refresh();
+      if (isPrimary) {
+        refresh();
+      }
+    });
+
+    if (!isPrimary) {
+      const stopSync = listen<GmailInboxSyncPayload>(GMAIL_INBOX_SYNC_EVENT, (ev) => {
+        if (!active || !ev.payload) return;
+        applySyncPayload(ev.payload);
+      });
+      void emit(GMAIL_INBOX_REQUEST_SYNC_EVENT).catch(() => {});
+      return () => {
+        active = false;
+        void stopConn.then((unlisten) => unlisten()).catch(() => {});
+        void stopSync.then((unlisten) => unlisten()).catch(() => {});
+      };
+    }
+
+    const stopRefreshReq = listen(GMAIL_INBOX_REFRESH_EVENT, () => {
+      if (active) refresh();
+    });
+    const stopSyncReq = listen(GMAIL_INBOX_REQUEST_SYNC_EVENT, () => {
+      if (active) {
+        void emit(GMAIL_INBOX_SYNC_EVENT, latestPayloadRef.current).catch(() => {});
+      }
     });
     return () => {
       active = false;
-      void stop.then((unlisten) => unlisten()).catch(() => {});
+      void stopConn.then((unlisten) => unlisten()).catch(() => {});
+      void stopRefreshReq.then((unlisten) => unlisten()).catch(() => {});
+      void stopSyncReq.then((unlisten) => unlisten()).catch(() => {});
     };
-  }, [enabled, refresh]);
+  }, [enabled, isPrimary, refresh, applySyncPayload]);
 
   useEffect(() => {
     if (!enabled || paused) return;
+    if (!isPrimary) return;
     let active = true;
     let timer: number | undefined;
     const schedule = (ms: number) => {
@@ -93,30 +167,26 @@ export function useGmailInbox(enabled: boolean, paused: boolean, intervalMs: num
         const connected = await invoke<boolean>("integration_has_secret", { service: "gmail", account: "refresh-token" });
         if (!active) return;
         if (!connected) {
+          const emptyPayload: GmailInboxSyncPayload = { messages: [], error: null };
+          latestPayloadRef.current = emptyPayload;
           setMessages([]);
           setError(null);
+          void emit(GMAIL_INBOX_SYNC_EVENT, emptyPayload).catch(() => {});
           return;
         }
         const list = await invoke<GmailMessageSummary[]>("gmail_recent_messages", { limit: 8 });
         if (active) {
           const next = Array.isArray(list) ? list : [];
-          setMessages(next);
-          setError(null);
-          const validIds = new Set(next.map((m) => m.id));
-          setDismissed((prev) => {
-            if (prev.size === 0) return prev;
-            let changed = false;
-            const pruned = new Set<string>();
-            for (const id of prev) {
-              if (validIds.has(id)) pruned.add(id);
-              else changed = true;
-            }
-            return changed ? pruned : prev;
-          });
+          const payload: GmailInboxSyncPayload = { messages: next, error: null };
+          applySyncPayload(payload);
+          void emit(GMAIL_INBOX_SYNC_EVENT, payload).catch(() => {});
         }
       } catch {
         if (active) {
-          setError("Gmail refresh failed. Check your connection in Settings.");
+          const errMsg = "Gmail refresh failed. Check your connection in Settings.";
+          latestPayloadRef.current = { messages: latestPayloadRef.current.messages, error: errMsg };
+          setError(errMsg);
+          void emit(GMAIL_INBOX_SYNC_EVENT, latestPayloadRef.current).catch(() => {});
         }
       } finally {
         inFlight.current = false;
@@ -136,7 +206,7 @@ export function useGmailInbox(enabled: boolean, paused: boolean, intervalMs: num
       window.removeEventListener("online", onOnline);
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [enabled, paused, intervalMs, revision]);
+  }, [enabled, paused, intervalMs, revision, isPrimary, applySyncPayload]);
 
   const dismiss = useCallback((ids: string[]) => {
     setDismissed((prev) => new Set([...prev, ...ids]));

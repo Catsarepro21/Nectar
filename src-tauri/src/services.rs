@@ -1182,6 +1182,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
         let mut last_dock_overlap: Option<bool> = None;
         let mut last_dock_fullscreen: Option<bool> = None;
         let mut last_notch_fullscreen: Option<bool> = None;
+        let mut last_all_notches_fullscreen: Option<bool> = None;
         let mut last_secondary_dock_fullscreen = std::collections::HashMap::<String, (bool, Instant)>::new();
         let mut last_dock_shell_surface: Option<bool> = None;
         let mut last_secondary_dock_shell_surface = std::collections::HashMap::<String, (bool, Instant)>::new();
@@ -1555,6 +1556,22 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                         let event = if is_dock { "dock-overlap" } else { "notch-overlap" };
                         let _ = handle_visibility.emit_to(label.as_str(), event, overlap);
                     }
+                }
+
+                // Pause primary-window polling during gaming only when every mounted notch window is fullscreen.
+                let mounted_notches: Vec<String> = handle_visibility
+                    .webview_windows()
+                    .keys()
+                    .filter(|l| is_notch_label(l))
+                    .cloned()
+                    .collect();
+                let all_notches_fullscreen = crate::state::notch_fullscreen()
+                    .lock()
+                    .map(|map| crate::types::compute_all_notches_fullscreen(&mounted_notches, &map))
+                    .unwrap_or(fullscreen_on_notch);
+                if Some(all_notches_fullscreen) != last_all_notches_fullscreen || last_emit.elapsed() >= Duration::from_secs(3) {
+                    let _ = handle_visibility.emit_to("main", "notch-all-fullscreen", all_notches_fullscreen);
+                    last_all_notches_fullscreen = Some(all_notches_fullscreen);
                 }
 
                 // Maximized signal for the adaptive dock. Not tied to dock visibility so init_dock can send the current value.

@@ -102,12 +102,14 @@ interface UseClipboardHistoryOptions {
   enabled: boolean;
   persist: boolean;
   isOpen: boolean;
+  paused?: boolean;
 }
 
 export function useClipboardHistory({
   enabled,
   persist,
   isOpen,
+  paused = false,
 }: UseClipboardHistoryOptions) {
   const [items, setItems] = useState<ClipboardEntry[]>(() =>
     enabled && persist ? loadStoredItems() : []
@@ -178,10 +180,12 @@ export function useClipboardHistory({
   }, [enabled, addText]);
 
   // Event-driven OS clipboard listener (Windows WM_CLIPBOARDUPDATE, zero polling).
+  // Releasing the lease while paused (e.g. fullscreen gaming) preserves captured history.
+  const listenerActive = enabled && !paused;
   useEffect(() => {
     let cancelled = false;
-    invoke<boolean>("set_clipboard_listener_enabled", { enabled }).catch(() => {});
-    if (!enabled) return;
+    invoke<boolean>("set_clipboard_listener_enabled", { enabled: listenerActive }).catch(() => {});
+    if (!listenerActive) return;
 
     const unlistenPromise = listen<string>("clipboard-updated", (event) => {
       if (!cancelled && typeof event.payload === "string") {
@@ -194,7 +198,7 @@ export function useClipboardHistory({
       void unlistenPromise.then((unlisten) => unlisten());
       invoke<boolean>("set_clipboard_listener_enabled", { enabled: false }).catch(() => {});
     };
-  }, [enabled, addText]);
+  }, [listenerActive, addText]);
 
   // Fallback on-demand capture when the panel opens (useful on platforms without native listener).
   useEffect(() => {

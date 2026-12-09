@@ -154,6 +154,7 @@ pub fn destroy_monitor_window(app: &AppHandle, label: &str) {
         }
         let _ = win.destroy();
     }
+    release_window_leases(label);
     clear_window_state(label);
     crate::memory_saver::trim_soon();
 }

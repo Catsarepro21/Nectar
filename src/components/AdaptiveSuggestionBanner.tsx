@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Sparkles, X, Lock } from "lucide-react";
 import { useT } from "../i18n";
 import "./panels.css";
 import { setVisibleInterval } from "../hooks/visibleInterval";
+import {
+  ADAPTIVE_SUGGESTION_SYNC_EVENT,
+  NOTCH_SYNC_REQUEST_EVENT,
+} from "../hooks/notchCoordinator";
 import { buildSignalRgbEffectUrl } from "../integrations/signalrgbUrls";
 import {
   DASHBOARD_TARGETS,
@@ -22,6 +26,8 @@ interface AdaptiveSuggestionBannerProps {
   visible?: boolean;
   currentMode: string;
   isFullscreen: boolean;
+  allFullscreen?: boolean;
+  isPrimary?: boolean;
   mediaPlaying: boolean;
   onSelectDashboard: (target: DashboardTarget) => void;
 }
@@ -33,14 +39,23 @@ interface AdaptiveSnapshot {
   manualOverride: ActivityName | null;
 }
 
+interface AdaptiveSuggestionState {
+  activity: ActivityName;
+  target: DashboardTarget;
+  confidence: number;
+}
+
 export function AdaptiveSuggestionBanner({
   visible = true,
   currentMode,
   isFullscreen,
+  allFullscreen,
+  isPrimary = true,
   mediaPlaying,
   onSelectDashboard,
 }: AdaptiveSuggestionBannerProps) {
   const t = useT();
+  const pollingFullscreen = allFullscreen ?? isFullscreen;
   const [enabled, setEnabled] = useState(
     () => localStorage.getItem("nectar-adaptive-enabled") === "true",
   );
@@ -55,17 +70,25 @@ export function AdaptiveSuggestionBanner({
   const [mappings, setMappings] = useState<ActivityMappingMap>(() =>
     parseAdaptiveMappings(localStorage.getItem("nectar-adaptive-mappings")),
   );
-  const [suggestion, setSuggestion] = useState<{
-    activity: ActivityName;
-    target: DashboardTarget;
-    confidence: number;
-  } | null>(null);
+  const [suggestion, setSuggestion] = useState<AdaptiveSuggestionState | null>(null);
 
   const lastSuggestedActRef = useRef<string | null>(null);
   const lastSuggestionAtRef = useRef<number>(0);
   const lastAppliedEffectRef = useRef<string | null>(null);
   const lastEffectAtRef = useRef<number>(0);
+  const latestSuggestionRef = useRef<AdaptiveSuggestionState | null>(null);
   const inFlight = useRef(false);
+
+  const publishSuggestion = useCallback(
+    (next: AdaptiveSuggestionState | null) => {
+      latestSuggestionRef.current = next;
+      setSuggestion(next);
+      if (isPrimary) {
+        void emit(ADAPTIVE_SUGGESTION_SYNC_EVENT, next).catch(() => {});
+      }
+    },
+    [isPrimary],
+  );
 
   useEffect(() => {
     const u1 = listen<{ enabled?: boolean; mode?: string; cooldownSec?: number }>(
@@ -84,18 +107,59 @@ export function AdaptiveSuggestionBanner({
       if (ev.payload) setMappings(ev.payload);
     });
     const u3 = listen<{ activity?: string | null }>("adaptive-override-changed", () => {
-      setSuggestion(null);
+      publishSuggestion(null);
     });
     return () => {
       u1.then((f) => f());
       u2.then((f) => f());
       u3.then((f) => f());
     };
-  }, []);
+  }, [publishSuggestion]);
+
+  // Secondary notch windows receive broadcast suggestions from `main` without polling or triggering SignalRGB.
+  useEffect(() => {
+    if (!enabled) {
+      latestSuggestionRef.current = null;
+      setSuggestion(null);
+      if (isPrimary) {
+        void emit(ADAPTIVE_SUGGESTION_SYNC_EVENT, null).catch(() => {});
+      }
+      return;
+    }
+
+    let active = true;
+    if (!isPrimary) {
+      const unlistenSync = listen<AdaptiveSuggestionState | null>(
+        ADAPTIVE_SUGGESTION_SYNC_EVENT,
+        (ev) => {
+          if (!active) return;
+          const next = ev.payload ?? null;
+          latestSuggestionRef.current = next;
+          setSuggestion(next);
+        },
+      );
+      void emit(NOTCH_SYNC_REQUEST_EVENT).catch(() => {});
+      return () => {
+        active = false;
+        void unlistenSync.then((f) => f()).catch(() => {});
+      };
+    }
+
+    const unlistenReq = listen(NOTCH_SYNC_REQUEST_EVENT, () => {
+      if (active) {
+        void emit(ADAPTIVE_SUGGESTION_SYNC_EVENT, latestSuggestionRef.current).catch(() => {});
+      }
+    });
+    return () => {
+      active = false;
+      void unlistenReq.then((f) => f()).catch(() => {});
+    };
+  }, [enabled, isPrimary]);
 
   const evaluate = useCallback(async (isCurrent: () => boolean) => {
-    if (!enabled || isFullscreen) {
-      setSuggestion(null);
+    if (!isPrimary) return;
+    if (!enabled || pollingFullscreen) {
+      publishSuggestion(null);
       return;
     }
     if (inFlight.current || document.hidden) return;
@@ -103,14 +167,16 @@ export function AdaptiveSuggestionBanner({
     try {
       const snap = await invoke<AdaptiveSnapshot>("evaluate_adaptive_context", {
         mediaPlaying,
-        isFullscreen,
+        isFullscreen: pollingFullscreen,
       });
       if (!isCurrent() || document.hidden) return;
       if (snap.source === "abstain" || snap.manualOverride || !Number.isFinite(snap.confidence) || snap.confidence < 0.8) {
-        setSuggestion(null);
+        publishSuggestion(null);
         return;
       }
-      setSuggestion((prev) => prev && prev.activity !== snap.activity ? null : prev);
+      if (latestSuggestionRef.current && latestSuggestionRef.current.activity !== snap.activity) {
+        publishSuggestion(null);
+      }
       const mapping = mappings[snap.activity];
       if (!mapping) return;
       const now = Date.now();
@@ -128,19 +194,19 @@ export function AdaptiveSuggestionBanner({
           lastSuggestionAtMs: lastSuggestionAtRef.current,
           nowMs: now,
           cooldownSeconds: cooldownSec,
-          isFullscreen,
+          isFullscreen: pollingFullscreen,
         })
       ) {
         lastSuggestedActRef.current = snap.activity;
         lastSuggestionAtRef.current = now;
-        setSuggestion({
+        publishSuggestion({
           activity: snap.activity,
           target: mapping.dashboard,
           confidence: snap.confidence,
         });
       }
 
-      // Optional SignalRGB effect actuation (strictly opted-in, cooldown + dedupe guarded).
+      // Optional SignalRGB effect actuation (strictly opted-in, primary-only, cooldown + dedupe guarded).
       // Automatic fan control is intentionally never invoked.
       if (
         localStorage.getItem("nectar-int-signalrgb-enabled") === "true" &&
@@ -167,12 +233,12 @@ export function AdaptiveSuggestionBanner({
     } finally {
       inFlight.current = false;
     }
-  }, [enabled, isFullscreen, mediaPlaying, mappings, currentMode, cooldownSec, mode]);
+  }, [isPrimary, enabled, pollingFullscreen, mediaPlaying, mappings, currentMode, cooldownSec, mode, publishSuggestion]);
 
-  // Low-overhead evaluation: runs only when opted in, on state changes or every 30s while visible.
+  // Low-overhead evaluation: runs only on primary notch when opted in, on state changes or every 30s while visible.
   useEffect(() => {
-    if (!enabled) {
-      setSuggestion(null);
+    if (!isPrimary || !enabled) {
+      if (isPrimary) publishSuggestion(null);
       return;
     }
     let active = true;
@@ -182,7 +248,7 @@ export function AdaptiveSuggestionBanner({
       void evaluate(isCurrent);
     }, 30_000);
     return () => { active = false; window.clearInterval(id); };
-  }, [enabled, evaluate]);
+  }, [isPrimary, enabled, evaluate, publishSuggestion]);
 
   if (!visible || !enabled || !suggestion || isFullscreen) return null;
 

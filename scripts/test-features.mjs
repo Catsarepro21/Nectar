@@ -663,3 +663,168 @@ test("Orbit is bundled and uses opt-in alternate hotkey with bounded on-demand l
   assert.match(hotkeys, /MOD_CONTROL \| MOD_ALT \| MOD_NOREPEAT, VK_SPACE/);
   assert.match(read("src/orbit-main.tsx"), /PAGE_SIZE = 8/);
 });
+
+test("Multi-monitor polling coordinator restricts timers to main and broadcasts updates to secondary notches", async () => {
+  const mod = await import(pathToFileURL(path.join(ROOT, "src/hooks/notchCoordinator.ts")).href);
+
+  assert.equal(mod.isPrimaryNotchWindow("main"), true);
+  assert.equal(mod.isPrimaryNotchWindow("main-monitor2"), false);
+  assert.equal(mod.isNotchWindowLabel("main"), true);
+  assert.equal(mod.isNotchWindowLabel("main-monitor2"), true);
+  assert.equal(mod.isNotchWindowLabel("dock"), false);
+  assert.equal(mod.shouldPausePrimaryPolling(false, true), false);
+  assert.equal(mod.shouldPausePrimaryPolling(true, false), false);
+  assert.equal(mod.shouldPausePrimaryPolling(true, true), true);
+
+  // Event bus shared between simulated `main` and `main-monitor2` windows.
+  const listeners = new Map();
+  const listen = async (event, handler) => {
+    if (!listeners.has(event)) listeners.set(event, new Set());
+    listeners.get(event).add(handler);
+    return () => listeners.get(event)?.delete(handler);
+  };
+  const emit = async (event, payload) => {
+    for (const fn of listeners.get(event) ?? []) {
+      fn({ payload });
+    }
+  };
+
+  let primaryTimers = 0;
+  let secondaryTimers = 0;
+  let primaryPollCalls = 0;
+  let secondaryPollCalls = 0;
+  const primaryValues = [];
+  const secondaryValues = [];
+
+  const stopPrimary = mod.startNotchPollingCoordinator({
+    windowLabel: "main",
+    enabled: true,
+    primaryPaused: false,
+    intervalMs: 2000,
+    eventName: mod.SYSTEM_METRICS_SYNC_EVENT,
+    poll: async () => {
+      primaryPollCalls += 1;
+      return { cpu: 42, ram: 61, disk_free_gb: 120, net_up: 10, net_down: 50 };
+    },
+    onUpdate: (v) => primaryValues.push(v),
+    emit,
+    listen,
+    setIntervalFn: () => {
+      primaryTimers += 1;
+      return primaryTimers;
+    },
+    clearIntervalFn: () => {},
+  });
+
+  // Flush microtasks for initial primary poll + emit.
+  await new Promise((r) => setImmediate(r));
+
+  // Secondary notch mounts AFTER primary already polled: must not schedule timers or poll,
+  // and must receive the cached snapshot via NOTCH_SYNC_REQUEST_EVENT.
+  const stopSecondary = mod.startNotchPollingCoordinator({
+    windowLabel: "main-monitor2",
+    enabled: true,
+    primaryPaused: false,
+    intervalMs: 2000,
+    eventName: mod.SYSTEM_METRICS_SYNC_EVENT,
+    poll: async () => {
+      secondaryPollCalls += 1;
+      return { cpu: 99, ram: 99, disk_free_gb: 0, net_up: 0, net_down: 0 };
+    },
+    onUpdate: (v) => secondaryValues.push(v),
+    emit,
+    listen,
+    setIntervalFn: () => {
+      secondaryTimers += 1;
+      return secondaryTimers;
+    },
+    clearIntervalFn: () => {},
+  });
+
+  await new Promise((r) => setImmediate(r));
+
+  assert.equal(primaryTimers, 1, "Primary notch should schedule exactly one polling timer");
+  assert.equal(primaryPollCalls, 1, "Primary notch should execute initial poll");
+  assert.equal(secondaryTimers, 0, "Secondary notch main-monitor2 must never schedule polling timers");
+  assert.equal(secondaryPollCalls, 0, "Secondary notch main-monitor2 must never invoke poll");
+  assert.equal(primaryValues.length, 1);
+  assert.equal(secondaryValues.length, 1, "Secondary notch should receive broadcast snapshot");
+  assert.equal(secondaryValues[0].cpu, 42);
+
+  // When primaryPaused is true (all notches fullscreen + adaptiveGaming), primary schedules no timers.
+  let pausedTimers = 0;
+  let pausedPolls = 0;
+  const stopPaused = mod.startNotchPollingCoordinator({
+    windowLabel: "main",
+    enabled: true,
+    primaryPaused: true,
+    intervalMs: 5000,
+    eventName: mod.PING_MS_SYNC_EVENT,
+    poll: async () => {
+      pausedPolls += 1;
+      return 12;
+    },
+    onUpdate: () => {},
+    emit,
+    listen,
+    setIntervalFn: () => {
+      pausedTimers += 1;
+      return pausedTimers;
+    },
+    clearIntervalFn: () => {},
+  });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(pausedTimers, 0, "Primary must pause polling timers when all notches are fullscreen");
+  assert.equal(pausedPolls, 0, "Primary must not poll while paused");
+
+  stopPaused();
+  stopSecondary();
+  stopPrimary();
+});
+
+test("Secondary notch windows never poll Gmail or Adaptive/SignalRGB and backend leases clean up on destroy", () => {
+  const appTsx = read("src/App.tsx");
+  const gmailHook = read("src/hooks/useGmailInbox.ts");
+  const banner = read("src/components/AdaptiveSuggestionBanner.tsx");
+  const clipHook = read("src/hooks/useClipboardHistory.ts");
+
+  // App.tsx wires primary-only coordinator and all-notches-fullscreen pause.
+  assert.match(appTsx, /const isPrimaryNotch = isPrimaryNotchWindow\(windowLabel\);/);
+  assert.match(appTsx, /listen<boolean>\("notch-all-fullscreen"/);
+  assert.match(appTsx, /const primaryGamingPaused = shouldPausePrimaryPolling\(allNotchesFullscreen, adaptiveGaming\);/);
+  assert.match(appTsx, /startNotchPollingCoordinator<SystemMetricsSnapshot>/);
+  assert.match(appTsx, /startNotchPollingCoordinator<number \| null>/);
+  assert.match(appTsx, /isPrimary=\{isPrimaryNotch\}/);
+  assert.match(appTsx, /allFullscreen=\{allNotchesFullscreen\}/);
+  assert.match(appTsx, /paused:\s*gamingPaused/);
+
+  // useGmailInbox restricts polling timer to isPrimary and broadcasts to secondary notches.
+  assert.match(gmailHook, /if \(!isPrimary\) return;/);
+  assert.match(gmailHook, /emit\(GMAIL_INBOX_SYNC_EVENT/);
+  assert.match(gmailHook, /listen<GmailInboxSyncPayload>\(GMAIL_INBOX_SYNC_EVENT/);
+
+  // AdaptiveSuggestionBanner restricts evaluate_adaptive_context and openUrl (SignalRGB) to isPrimary.
+  assert.match(banner, /if \(!isPrimary\) return;/);
+  assert.match(banner, /if \(!isPrimary \|\| !enabled\)/);
+  assert.match(banner, /emit\(ADAPTIVE_SUGGESTION_SYNC_EVENT/);
+  assert.match(banner, /listen<AdaptiveSuggestionState \| null>\(\s*ADAPTIVE_SUGGESTION_SYNC_EVENT/);
+
+  // useClipboardHistory pauses backend listener lease without wiping history.
+  assert.match(clipHook, /const listenerActive = enabled && !paused;/);
+
+  // Rust backend commands extract WebviewWindow and release leases on destroy/clear.
+  const intRs = read("src-tauri/src/integrations.rs");
+  const notifRs = read("src-tauri/src/notifications.rs");
+  const clipRs = read("src-tauri/src/clipboard_listener.rs");
+  const stateRs = read("src-tauri/src/state.rs");
+  const monitorsRs = read("src-tauri/src/monitors.rs");
+  const servicesRs = read("src-tauri/src/services.rs");
+
+  assert.match(intRs, /pub fn bluebubbles_stream_stop\(window:\s*tauri::WebviewWindow\)/);
+  assert.match(intRs, /pub fn bluebubbles_stream_start\(\s*app:\s*tauri::AppHandle,\s*window:\s*tauri::WebviewWindow,/);
+  assert.match(notifRs, /pub fn set_native_notifications_enabled\(\s*app:\s*tauri::AppHandle,\s*window:\s*tauri::WebviewWindow,/);
+  assert.match(clipRs, /pub fn set_clipboard_listener_enabled\(\s*app:\s*tauri::AppHandle,\s*window:\s*tauri::WebviewWindow,/);
+  assert.match(stateRs, /pub fn release_window_leases\(label:\s*&str\)/);
+  assert.match(monitorsRs, /release_window_leases\(label\);/);
+  assert.match(servicesRs, /notch-all-fullscreen/);
+});

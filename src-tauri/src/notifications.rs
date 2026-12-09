@@ -9,7 +9,7 @@
 
 use serde::Serialize;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct NativeNotification {
     pub id: String,
     pub native_id: u32,
@@ -24,6 +24,50 @@ pub struct NativeNotification {
 pub struct NotificationAccessState {
     pub status: String, // "allowed" | "denied" | "unspecified" | "unsupported"
     pub message: Option<String>,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct NotificationLeaseState {
+    leases: std::collections::HashSet<String>,
+    last_snapshot: Option<Vec<NativeNotification>>,
+}
+
+impl NotificationLeaseState {
+    fn acquire(&mut self, label: &str) -> (crate::types::LeaseTransition, Option<Vec<NativeNotification>>) {
+        let was_empty = self.leases.is_empty();
+        self.leases.insert(label.to_string());
+        if was_empty {
+            (crate::types::LeaseTransition::Started, None)
+        } else {
+            (crate::types::LeaseTransition::Retained, self.last_snapshot.clone())
+        }
+    }
+
+    fn release(&mut self, label: &str) -> crate::types::LeaseTransition {
+        let was_empty = self.leases.is_empty();
+        self.leases.remove(label);
+        if !was_empty && self.leases.is_empty() {
+            self.last_snapshot = None;
+            crate::types::LeaseTransition::Stopped
+        } else if self.leases.is_empty() {
+            crate::types::LeaseTransition::Idle
+        } else {
+            crate::types::LeaseTransition::Retained
+        }
+    }
+
+    fn set_snapshot(&mut self, items: Vec<NativeNotification>) {
+        if !self.leases.is_empty() {
+            self.last_snapshot = Some(items);
+        }
+    }
+}
+
+static NOTIF_LEASE_STATE: std::sync::OnceLock<std::sync::Mutex<NotificationLeaseState>> =
+    std::sync::OnceLock::new();
+
+fn lease_state() -> &'static std::sync::Mutex<NotificationLeaseState> {
+    NOTIF_LEASE_STATE.get_or_init(|| std::sync::Mutex::new(NotificationLeaseState::default()))
 }
 
 #[cfg(windows)]
@@ -195,21 +239,28 @@ mod imp {
     }
 
     /// Starts or stops an opt-in, low-overhead event-aware sync loop that only runs
-    /// when Windows notification permission is granted and the user explicitly enabled it.
-    pub fn set_enabled(app: AppHandle, enabled: bool) -> Result<bool, String> {
+    /// when Windows notification permission is granted and at least one window holds a lease.
+    pub fn set_enabled(app: AppHandle, window_label: &str, enabled: bool) -> Result<bool, String> {
+        if !enabled {
+            return Ok(release_lease(window_label));
+        }
+
         let mut slot = LISTENER
             .lock()
             .map_err(|_| "Notification listener lock poisoned".to_string())?;
 
-        if !enabled {
-            if let Some(handle) = slot.take() {
-                handle.stop.store(true, Ordering::SeqCst);
-                let _ = handle.thread.join();
-            }
-            return Ok(false);
-        }
-
         if slot.is_some() {
+            let snapshot = {
+                let mut state = super::lease_state()
+                    .lock()
+                    .map_err(|_| "Notification lease lock poisoned".to_string())?;
+                let (_, snap) = state.acquire(window_label);
+                snap
+            };
+            drop(slot);
+            if let Some(items) = snapshot {
+                let _ = app.emit_to(window_label, "native-notifications-sync", &items);
+            }
             return Ok(true);
         }
 
@@ -232,6 +283,9 @@ mod imp {
                             items.iter().map(|n| n.native_id).collect();
                         if current_ids != seen_ids {
                             seen_ids = current_ids;
+                            if let Ok(mut state) = super::lease_state().lock() {
+                                state.set_snapshot(items.clone());
+                            }
                             let _ = app.emit("native-notifications-sync", &items);
                         }
                     }
@@ -246,8 +300,34 @@ mod imp {
             })
             .map_err(|e| e.to_string())?;
 
+        if let Ok(mut state) = super::lease_state().lock() {
+            let _ = state.acquire(window_label);
+        }
         *slot = Some(ListenerHandle { stop, thread });
         Ok(true)
+    }
+
+    pub fn release_lease(window_label: &str) -> bool {
+        let mut slot = match LISTENER.lock() {
+            Ok(g) => g,
+            Err(e) => e.into_inner(),
+        };
+        let transition = {
+            let mut state = super::lease_state().lock().unwrap_or_else(|e| e.into_inner());
+            state.release(window_label)
+        };
+        let handle_to_stop = if transition == crate::types::LeaseTransition::Stopped {
+            slot.take()
+        } else {
+            None
+        };
+        let still_active = slot.is_some();
+        drop(slot);
+        if let Some(handle) = handle_to_stop {
+            handle.stop.store(true, Ordering::SeqCst);
+            let _ = handle.thread.join();
+        }
+        still_active
     }
 
     pub fn activate(hwnd_raw: isize) -> Result<bool, String> {
@@ -285,12 +365,24 @@ mod imp {
     pub fn dismiss_notification(_native_id: u32) -> Result<(), String> {
         Ok(())
     }
-    pub fn set_enabled(_app: AppHandle, _enabled: bool) -> Result<bool, String> {
+    pub fn set_enabled(_app: AppHandle, window_label: &str, enabled: bool) -> Result<bool, String> {
+        if !enabled {
+            release_lease(window_label);
+        }
         Ok(false)
+    }
+    pub fn release_lease(window_label: &str) -> bool {
+        let mut state = super::lease_state().lock().unwrap_or_else(|e| e.into_inner());
+        state.release(window_label);
+        !state.leases.is_empty()
     }
     pub fn activate(_hwnd_raw: isize) -> Result<bool, String> {
         Ok(false)
     }
+}
+
+pub fn release_window_lease(label: &str) {
+    let _ = imp::release_lease(label);
 }
 
 #[tauri::command]
@@ -314,11 +406,84 @@ pub fn dismiss_native_notification(native_id: u32) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn set_native_notifications_enabled(app: tauri::AppHandle, enabled: bool) -> Result<bool, String> {
-    imp::set_enabled(app, enabled)
+pub fn set_native_notifications_enabled(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    enabled: bool,
+) -> Result<bool, String> {
+    imp::set_enabled(app, window.label(), enabled)
 }
 
 #[tauri::command]
 pub fn activate_notification_source(hwnd: isize) -> Result<bool, String> {
     imp::activate(hwnd)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::LeaseTransition;
+
+    fn sample_notif(id: u32) -> NativeNotification {
+        NativeNotification {
+            id: format!("win-{id}"),
+            native_id: id,
+            app_name: "Outlook".to_string(),
+            app_id: "outlook".to_string(),
+            title: "Code".to_string(),
+            body: "123456".to_string(),
+            timestamp_ms: 1700000000000,
+        }
+    }
+
+    #[test]
+    fn notification_lease_state_tracks_windows_and_replays_snapshot() {
+        let mut state = NotificationLeaseState::default();
+        assert_eq!(state.acquire("main"), (LeaseTransition::Started, None));
+        let snap = vec![sample_notif(42)];
+        state.set_snapshot(snap.clone());
+
+        // Idempotent re-acquire by primary keeps 1 lease and replays snapshot.
+        assert_eq!(state.acquire("main"), (LeaseTransition::Retained, Some(snap.clone())));
+        assert_eq!(state.leases.len(), 1);
+
+        // Secondary acquires: 1 -> 2 and receives snapshot replay.
+        assert_eq!(state.acquire("main-monitor2"), (LeaseTransition::Retained, Some(snap)));
+        assert_eq!(state.leases.len(), 2);
+
+        // Secondary releases: 2 -> 1, snapshot stays cached.
+        assert_eq!(state.release("main-monitor2"), LeaseTransition::Retained);
+        assert!(state.last_snapshot.is_some());
+
+        // Primary releases: 1 -> 0, snapshot cleared.
+        assert_eq!(state.release("main"), LeaseTransition::Stopped);
+        assert!(state.leases.is_empty());
+        assert!(state.last_snapshot.is_none());
+    }
+
+    #[test]
+    fn release_window_lease_handles_abrupt_destroy() {
+        {
+            let mut state = lease_state().lock().unwrap_or_else(|e| e.into_inner());
+            state.leases.clear();
+            let _ = state.acquire("main");
+            let _ = state.acquire("main-monitor2");
+            state.set_snapshot(vec![sample_notif(7)]);
+        }
+
+        release_window_lease("main-monitor2");
+        {
+            let state = lease_state().lock().unwrap_or_else(|e| e.into_inner());
+            assert_eq!(state.leases.len(), 1);
+            assert!(state.leases.contains("main"));
+            assert!(state.last_snapshot.is_some());
+        }
+
+        release_window_lease("main");
+        {
+            let state = lease_state().lock().unwrap_or_else(|e| e.into_inner());
+            assert!(state.leases.is_empty());
+            assert!(state.last_snapshot.is_none());
+        }
+    }
 }

@@ -89,7 +89,14 @@ pub fn set_i64(map: &'static Mutex<HashMap<String, i64>>, label: &str, value: i6
     }
 }
 
+pub fn release_window_leases(label: &str) {
+    crate::integrations::release_bluebubbles_lease(label);
+    crate::notifications::release_window_lease(label);
+    crate::clipboard_listener::release_window_lease(label);
+}
+
 pub fn clear_window_state(label: &str) {
+    release_window_leases(label);
     if let Ok(mut m) = dock_rects().lock() { m.remove(label); }
     if let Ok(mut m) = dock_overlap_rects().lock() { m.remove(label); }
     if let Ok(mut m) = notch_rects().lock() { m.remove(label); }
