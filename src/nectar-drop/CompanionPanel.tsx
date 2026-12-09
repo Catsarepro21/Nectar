@@ -35,6 +35,7 @@ type Snapshot = {
   devices: Peer[];
   pendingIncomingCount: number;
   sendToSupported: boolean;
+  sendFilesSupported?: boolean;
 };
 
 type ConnectionStatus = "connecting" | "connected" | "offline" | "disconnected";
@@ -60,7 +61,7 @@ function DeviceIcon({ model }: { model: string }) {
   return <Laptop size={20} strokeWidth={1.75} />;
 }
 
-export function CompanionPanel() {
+export function CompanionPanel({ stagedPaths = [], onClearStagedPaths }: { stagedPaths?: string[]; onClearStagedPaths?: () => void } = {}) {
   const [status, setStatus] = useState<ConnectionStatus>("connecting");
   const [manualDisconnect, setManualDisconnect] = useState(false);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -164,6 +165,34 @@ export function CompanionPanel() {
     }
   }
 
+  async function runSendFiles(peer: Peer, paths: string[]) {
+    if (inFlight.current || paths.length === 0) return;
+    if (!snapshot?.sendFilesSupported) {
+      setHint("Companion bridge update needed for direct drop handoff; confirm files in the native NekoDrop dialog.");
+      await runAction("companion_send_to", peer.id, true);
+      return;
+    }
+    inFlight.current = true;
+    setBusy(true);
+    setError("");
+    setHint(`Confirm sending ${paths.length} dropped file(s) to ${peer.name} in NekoDrop.`);
+    try {
+      await invoke("companion_send_files", { peer: peer.id, paths });
+      onClearStagedPaths?.();
+    } catch (e) {
+      if (alive.current) {
+        const msg = String(e || "");
+        setError(
+          msg.includes("busy")
+            ? "A NekoDrop confirmation dialog is already open."
+            : msg || "NekoDrop could not hand off the dropped files."
+        );
+      }
+    } finally {
+      inFlight.current = false;
+      if (alive.current) setBusy(false);
+    }
+  }
   const connected = status === "connected";
   const incomingCount = snapshot?.pendingIncomingCount ?? 0;
 
@@ -362,6 +391,18 @@ export function CompanionPanel() {
               <span className="nd-radar-ring nd-radar-ring--1" />
               <span className="nd-radar-ring nd-radar-ring--2" />
             </div>
+          {stagedPaths.length > 0 && (
+            <div className="nd-hint-banner" role="status">
+              <span>
+                {stagedPaths.length} dropped file{stagedPaths.length === 1 ? "" : "s"} ready — select a device to send
+              </span>
+              {onClearStagedPaths && (
+                <button type="button" className="nd-icon-btn" onClick={onClearStagedPaths} title="Clear staged files">
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+          )}
 
             {snapshot?.devices.length ? (
               <div className="nd-peers-grid">
@@ -377,7 +418,13 @@ export function CompanionPanel() {
                       className={`nd-peer-card${isDropTarget ? " nd-peer-card--drop" : ""}`}
                       disabled={busy || peer.busy || !snapshot.sendToSupported}
                       title={`${peer.name || "Nearby device"} (${protoLabel})`}
-                      onClick={() => void runAction("companion_send_to", peer.id)}
+                      onClick={() => {
+                    if (stagedPaths.length > 0) {
+                      void runSendFiles(peer, stagedPaths);
+                    } else {
+                      void runAction("companion_send_to", peer.id);
+                    }
+                  }}
                       onDragOver={(e) => {
                         if (peer.busy || !snapshot.sendToSupported) return;
                         e.preventDefault();
