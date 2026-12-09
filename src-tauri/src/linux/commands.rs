@@ -53,6 +53,9 @@ pub async fn set_dock_dragging(dragging: bool) {
 }
 
 #[tauri::command]
+pub fn sync_visibility_state() {}
+
+#[tauri::command]
 pub async fn update_dock_rect(rect: IntRect, expanded: Option<bool>) {
     if expanded == Some(true) {
         if let Ok(mut r) = DOCK_OVERLAP_RECT.lock() {
