@@ -1,9 +1,36 @@
+import { useState, useEffect } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { isLinux } from "../platform";
-import { Power, Download, Clock, CalendarDays, History, BatteryWarning, RefreshCw, LogOut, Languages, MemoryStick, Zap } from "lucide-react";
+import { Power, Download, Clock, CalendarDays, History, BatteryWarning, RefreshCw, LogOut, Languages, MemoryStick, Zap, LayoutGrid } from "lucide-react";
 import { SettingRow } from "./SettingRow";
 import { SettingSection } from "./SettingSection";
 import { Dropdown } from "./Dropdown";
 import { LANGUAGES, getLanguagePreference, setLanguagePreference, useT } from "../i18n";
+
+function OrbitSettings() {
+  const [enabled,setEnabled] = useState(false);
+  const [loaded,setLoaded] = useState(false);
+  const [error,setError] = useState("");
+  useEffect(() => {
+    let alive = true;
+    invoke<Record<string,unknown>>("load_settings").then(settings => {
+      if (alive) { setEnabled(settings["nectar-orbit-hotkey-enabled"] === true || settings["nectar-orbit-hotkey-enabled"] === "true"); setLoaded(true); }
+    }).catch(() => { if (alive) setError("Could not load Orbit preferences."); });
+    return () => { alive = false; };
+  }, []);
+  return <SettingSection id="general-orbit" title="Nectar Orbit" defaultOpen>
+    <SettingRow icon={LayoutGrid} label="Orbit shortcut" desc="Ctrl+Alt+Space opens the radial window switcher. Windows Alt+Tab stays unchanged.">
+      <label className="toggle-switch"><input aria-label="Enable Orbit shortcut" type="checkbox" checked={enabled} disabled={!loaded} onChange={async e => {
+        const value = e.currentTarget.checked;
+        setLoaded(false);
+        try { await invoke("save_setting", { key:"nectar-orbit-hotkey-enabled",value:String(value) }); setEnabled(value); setError(""); }
+        catch { setError("Could not save Orbit preference."); }
+        finally { setLoaded(true); }
+      }}/><span className="slider"/></label>
+    </SettingRow>
+    <SettingRow icon={LayoutGrid} label="Open Orbit" desc={error || "Preview the integrated window switcher."} action onClick={() => { void invoke("orbit_open").catch(() => setError("Orbit could not open.")); }} divider={false}/>
+  </SettingSection>;
+}
 
 interface GeneralTabProps {
   autostart: boolean;
@@ -135,6 +162,7 @@ export function GeneralTab({
         )}
       </SettingSection>
 
+      {!isLinux && <OrbitSettings />}
       <SettingSection id="general-app" title={t("general.app")}>
         <SettingRow icon={RefreshCw} label={t("general.restart")} desc={t("general.restart.desc")} action onClick={restartNectar} />
         <SettingRow icon={LogOut} label={t("general.quit")} desc={t("general.quit.desc")} action danger onClick={quitNectar} divider={false} />
