@@ -1,5 +1,6 @@
 param(
     [Parameter(Mandatory = $true)][string]$Version,
+    [string]$Repo = "Catsarepro21/Nectar",
     [switch]$DryRun,
     [switch]$Prerelease,
     [string]$NotesFile
@@ -16,7 +17,6 @@ function Invoke-Step([string]$label, [scriptblock]$body) {
     if ($code -ne 0) { throw "$label failed (exit code $code)" }
 }
 
-$repo = "kua8/Nectar"
 $tag = "v$Version"
 $root = Resolve-Path "$PSScriptRoot/.."
 Set-Location $root
@@ -67,7 +67,7 @@ if ($NotesFile) {
 Write-Host "`nRelease notes:`n$notes`n"
 
 Invoke-Step "Installing frontend dependencies" { bun install }
-Invoke-Step "Building Nectar (NSIS update installer)" { bun run tauri build --bundles nsis }
+Invoke-Step "Building Nectar (NSIS update installer)" { bun run tauri build --config src-tauri/tauri.release.conf.json --bundles nsis }
 
 $exe = Join-Path $root "src-tauri/target/release/nectar.exe"
 $setup = Join-Path $root "src-tauri/target/release/bundle/nsis/nectar_${Version}_x64-setup.exe"
