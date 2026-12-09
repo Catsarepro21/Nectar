@@ -519,6 +519,17 @@ pub fn active_windows() -> Vec<AppInfo> {
             }
         }
     }
+    let live_hwnds: std::collections::HashSet<isize> = grouped
+        .iter()
+        .flat_map(|(_, a)| {
+            a.all_hwnds
+                .iter()
+                .flatten()
+                .map(|(h, _)| *h)
+                .chain(a.hwnd)
+        })
+        .collect();
+    crate::state::prune_focus_timestamps_with_live_set(&live_hwnds);
     let ts = focus_timestamps().lock().map(|g| g.clone()).unwrap_or_default();
     grouped
         .into_iter()
@@ -767,16 +778,14 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
         return Ok(Some(c.clone()));
     }
     let key = format!("{path}|{}", hwnd.filter(|_| crate::desktop::by_path(&path).is_none()).unwrap_or(0));
-    if let Some(c) = icon_cache().lock().ok().and_then(|g| g.get(&key).cloned()) {
+    if let Some(c) = crate::state::get_cached_icon(&key) {
         return Ok(Some(c));
     }
     let result = tauri::async_runtime::spawn_blocking(move || icon_for(&path, name.as_deref(), hwnd))
         .await
         .map_err(|e| e.to_string())?;
     if let Some(icon) = &result {
-        if let Ok(mut g) = icon_cache().lock() {
-            g.insert(key, icon.clone());
-        }
+        crate::state::cache_icon(key, icon.clone());
     }
     Ok(result)
 }
