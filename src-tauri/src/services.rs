@@ -242,19 +242,92 @@ use crate::types::*;
 use crate::state::*;
 use crate::utils::*;
 
+const WINEVENT_HOOK_FLAGS: u32 =
+    windows::Win32::UI::WindowsAndMessaging::WINEVENT_OUTOFCONTEXT
+        | windows::Win32::UI::WindowsAndMessaging::WINEVENT_SKIPOWNPROCESS;
+
+#[inline]
+fn is_top_level_window_event(hwnd: HWND, id_object: i32, id_child: i32) -> bool {
+    !hwnd.0.is_null() && id_object == 0 && id_child == 0
+}
+
 pub fn setup_taskbar_hook() {
     unsafe {
         use windows::Win32::UI::Accessibility::SetWinEventHook;
-        use windows::Win32::UI::WindowsAndMessaging::{EVENT_OBJECT_SHOW, EVENT_OBJECT_LOCATIONCHANGE, WINEVENT_OUTOFCONTEXT};
+        use windows::Win32::UI::WindowsAndMessaging::{EVENT_OBJECT_SHOW, EVENT_OBJECT_LOCATIONCHANGE};
 
         // Hook both "Show" and "Location Change" (happen when maximizing/switching apps)
-        let _show_hook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, Some(taskbar_event_proc), 0, 0, WINEVENT_OUTOFCONTEXT);
-        let _loc_hook = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, None, Some(taskbar_event_proc), 0, 0, WINEVENT_OUTOFCONTEXT);
+        let _show_hook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, Some(taskbar_event_proc), 0, 0, WINEVENT_HOOK_FLAGS);
+        let _loc_hook = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, None, Some(taskbar_event_proc), 0, 0, WINEVENT_HOOK_FLAGS);
     }
 }
 
-static WINDOW_CHANGE_APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
-static LAST_WINDOW_CHANGE_MS: AtomicI64 = AtomicI64::new(0);
+struct CoalescingDebouncer {
+    notify: std::sync::Arc<tokio::sync::Notify>,
+    generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    shutdown: std::sync::Arc<AtomicBool>,
+}
+
+impl CoalescingDebouncer {
+    fn new() -> Self {
+        Self {
+            notify: std::sync::Arc::new(tokio::sync::Notify::new()),
+            generation: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            shutdown: std::sync::Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    #[inline]
+    fn trigger(&self) {
+        self.generation.fetch_add(1, Ordering::Release);
+        self.notify.notify_one();
+    }
+
+    fn shutdown(&self) {
+        self.shutdown.store(true, Ordering::Release);
+        self.notify.notify_one();
+    }
+
+    async fn run_loop<F>(
+        notify: std::sync::Arc<tokio::sync::Notify>,
+        generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
+        shutdown: std::sync::Arc<AtomicBool>,
+        debounce: Duration,
+        mut on_fire: F,
+    ) where
+        F: FnMut() + Send + 'static,
+    {
+        loop {
+            notify.notified().await;
+            if shutdown.load(Ordering::Acquire) || SHUTTING_DOWN.load(Ordering::Relaxed) {
+                break;
+            }
+            loop {
+                let seen = generation.load(Ordering::Acquire);
+                match tokio::time::timeout(debounce, notify.notified()).await {
+                    Ok(()) => {
+                        if shutdown.load(Ordering::Acquire) || SHUTTING_DOWN.load(Ordering::Relaxed) {
+                            return;
+                        }
+                        // Newer event arrived before debounce elapsed; wait a fresh window.
+                    }
+                    Err(_) => {
+                        if shutdown.load(Ordering::Acquire) || SHUTTING_DOWN.load(Ordering::Relaxed) {
+                            return;
+                        }
+                        if generation.load(Ordering::Acquire) == seen {
+                            on_fire();
+                            break;
+                        }
+                        // Another event raced right as the timer expired; wait another window.
+                    }
+                }
+            }
+        }
+    }
+}
+
+static WINDOW_CHANGE_DEBOUNCER: OnceLock<CoalescingDebouncer> = OnceLock::new();
 pub static SELECTED_MEDIA_SOURCE: Mutex<Option<String>> = Mutex::new(None);
 static ACTIVE_MEDIA_SOURCE: Mutex<String> = Mutex::new(String::new());
 pub static LAST_MEDIA: Mutex<Option<crate::types::MediaInfo>> = Mutex::new(None);
@@ -290,32 +363,45 @@ fn media_control_session(
 }
 
 pub fn setup_window_change_hook(app_handle: AppHandle) {
-    unsafe {
-        let _ = WINDOW_CHANGE_APP_HANDLE.set(app_handle);
+    let debouncer = CoalescingDebouncer::new();
+    let notify = std::sync::Arc::clone(&debouncer.notify);
+    let generation = std::sync::Arc::clone(&debouncer.generation);
+    let shutdown = std::sync::Arc::clone(&debouncer.shutdown);
+    if WINDOW_CHANGE_DEBOUNCER.set(debouncer).is_ok() {
+        tauri::async_runtime::spawn(CoalescingDebouncer::run_loop(
+            notify,
+            generation,
+            shutdown,
+            Duration::from_millis(200),
+            move || {
+                let _ = app_handle.emit("windows-changed", ());
+            },
+        ));
+    }
 
+    unsafe {
         use windows::Win32::UI::Accessibility::SetWinEventHook;
         use windows::Win32::UI::WindowsAndMessaging::{
-            WINEVENT_OUTOFCONTEXT, EVENT_OBJECT_CREATE, EVENT_OBJECT_DESTROY,
-            EVENT_OBJECT_SHOW, EVENT_OBJECT_HIDE,
+            EVENT_OBJECT_CREATE, EVENT_OBJECT_DESTROY, EVENT_OBJECT_SHOW, EVENT_OBJECT_HIDE,
         };
 
         // Hook create and destroy events for top-level windows
         let _create_hook = SetWinEventHook(
             EVENT_OBJECT_CREATE, EVENT_OBJECT_CREATE,
-            None, Some(window_change_event_proc), 0, 0, WINEVENT_OUTOFCONTEXT,
+            None, Some(window_change_event_proc), 0, 0, WINEVENT_HOOK_FLAGS,
         );
         let _destroy_hook = SetWinEventHook(
             EVENT_OBJECT_DESTROY, EVENT_OBJECT_DESTROY,
-            None, Some(window_change_event_proc), 0, 0, WINEVENT_OUTOFCONTEXT,
+            None, Some(window_change_event_proc), 0, 0, WINEVENT_HOOK_FLAGS,
         );
         // Hook show/hide events (fires when windows become visible/invisible)
         let _show_hook = SetWinEventHook(
             EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW,
-            None, Some(window_change_event_proc), 0, 0, WINEVENT_OUTOFCONTEXT,
+            None, Some(window_change_event_proc), 0, 0, WINEVENT_HOOK_FLAGS,
         );
         let _hide_hook = SetWinEventHook(
             EVENT_OBJECT_HIDE, EVENT_OBJECT_HIDE,
-            None, Some(window_change_event_proc), 0, 0, WINEVENT_OUTOFCONTEXT,
+            None, Some(window_change_event_proc), 0, 0, WINEVENT_HOOK_FLAGS,
         );
 
         // Store hooks to prevent them from being dropped
@@ -332,15 +418,13 @@ unsafe extern "system" fn window_change_event_proc(
     _event_thread: u32,
     _ms_event_time: u32,
 ) {
-    if hwnd.0.is_null() { return; }
+    if !is_top_level_window_event(hwnd, id_object, id_child) { return; }
 
     // A top-level window appeared/disappeared (or focus moved): capture UI
     // state may have changed. Cheap flag; the worker thread does the scan.
     {
         use windows::Win32::UI::WindowsAndMessaging::{EVENT_OBJECT_SHOW, EVENT_OBJECT_HIDE, EVENT_OBJECT_DESTROY};
-        if id_object == 0 && id_child == 0
-            && (event == EVENT_OBJECT_SHOW || event == EVENT_OBJECT_HIDE || event == EVENT_OBJECT_DESTROY)
-        {
+        if event == EVENT_OBJECT_SHOW || event == EVENT_OBJECT_HIDE || event == EVENT_OBJECT_DESTROY {
             CAPTURE_RECHECK.store(true, Ordering::Relaxed);
         }
     }
@@ -362,25 +446,215 @@ unsafe extern "system" fn window_change_event_proc(
     GetWindowThreadProcessId(hwnd, Some(&mut pid));
     if pid == my_pid { return; }
 
-    // Debounce: closing a window (UWP especially) fires several events within ms.
-    // Only the newest scheduled emit runs, so the final state is always what gets sent.
-    let now = crate::utils::get_now_ms();
-    LAST_WINDOW_CHANGE_MS.store(now, Ordering::Relaxed);
+    // Coalesce burst events on the single persistent debouncer task.
+    if let Some(debouncer) = WINDOW_CHANGE_DEBOUNCER.get() {
+        debouncer.trigger();
+    }
+}
 
-    if let Some(app_handle) = WINDOW_CHANGE_APP_HANDLE.get().cloned() {
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
-            if LAST_WINDOW_CHANGE_MS.load(Ordering::Relaxed) == now {
-                let _ = app_handle.emit("windows-changed", ());
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CaptureKind {
+    Focus,
+    Restore,
+}
+
+impl CaptureKind {
+    fn settle_delay(self) -> Duration {
+        match self {
+            CaptureKind::Focus => Duration::from_millis(200),
+            CaptureKind::Restore => Duration::from_millis(150),
+        }
+    }
+
+    fn cache_ttl_ms(self) -> i64 {
+        match self {
+            CaptureKind::Focus => 2000,
+            CaptureKind::Restore => 300,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct CaptureRequest {
+    hwnd: isize,
+    kind: CaptureKind,
+    ready_at: Instant,
+}
+
+struct CaptureSlotState {
+    pending: Option<CaptureRequest>,
+    in_flight: Option<isize>,
+    shutdown: bool,
+}
+
+struct CaptureWorkerQueue {
+    state: Mutex<CaptureSlotState>,
+    condvar: std::sync::Condvar,
+}
+
+impl CaptureWorkerQueue {
+    fn new() -> Self {
+        Self {
+            state: Mutex::new(CaptureSlotState {
+                pending: None,
+                in_flight: None,
+                shutdown: false,
+            }),
+            condvar: std::sync::Condvar::new(),
+        }
+    }
+
+    fn enqueue(&self, hwnd: isize, kind: CaptureKind, now: Instant) {
+        let Ok(mut guard) = self.state.lock() else { return; };
+        if guard.shutdown {
+            return;
+        }
+        // In-flight deduplication: never schedule a duplicate capture for a window currently capturing.
+        if guard.in_flight == Some(hwnd) {
+            return;
+        }
+        let ready_at = now + kind.settle_delay();
+        let merged_kind = match guard.pending {
+            Some(prev) if prev.hwnd == hwnd => {
+                // Preserve the stricter Restore TTL when Focus and Restore coalesce for the same window.
+                if prev.kind == CaptureKind::Restore || kind == CaptureKind::Restore {
+                    CaptureKind::Restore
+                } else {
+                    CaptureKind::Focus
+                }
             }
+            _ => kind,
+        };
+        guard.pending = Some(CaptureRequest {
+            hwnd,
+            kind: merged_kind,
+            ready_at,
         });
+        self.condvar.notify_one();
+    }
+
+    fn shutdown(&self) {
+        if let Ok(mut guard) = self.state.lock() {
+            guard.shutdown = true;
+            guard.pending = None;
+            self.condvar.notify_all();
+        }
+    }
+
+    /// Pops the next ready request once its settle delay has elapsed, marking it in-flight.
+    fn take_ready(&self) -> Option<CaptureRequest> {
+        let mut guard = self.state.lock().ok()?;
+        loop {
+            if guard.shutdown || SHUTTING_DOWN.load(Ordering::Relaxed) {
+                return None;
+            }
+            match guard.pending {
+                None => {
+                    guard = self.condvar.wait(guard).ok()?;
+                }
+                Some(req) => {
+                    let now = Instant::now();
+                    if now < req.ready_at {
+                        let wait = req.ready_at.saturating_duration_since(now);
+                        let (next_guard, _) = self.condvar.wait_timeout(guard, wait).ok()?;
+                        guard = next_guard;
+                    } else {
+                        let req = guard.pending.take()?;
+                        guard.in_flight = Some(req.hwnd);
+                        return Some(req);
+                    }
+                }
+            }
+        }
+    }
+
+    fn finish_in_flight(&self) {
+        if let Ok(mut guard) = self.state.lock() {
+            guard.in_flight = None;
+        }
+    }
+}
+
+struct InFlightGuard<'a>(&'a CaptureWorkerQueue);
+impl Drop for InFlightGuard<'_> {
+    fn drop(&mut self) {
+        self.0.finish_in_flight();
+    }
+}
+
+static THUMBNAIL_CAPTURE_QUEUE: OnceLock<std::sync::Arc<CaptureWorkerQueue>> = OnceLock::new();
+
+fn process_thumbnail_capture_request(req: CaptureRequest) {
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowTextW, IsIconic, IsWindow};
+
+    let hwnd = HWND(req.hwnd as *mut _);
+    unsafe {
+        if !IsWindow(Some(hwnd)).as_bool() || IsIconic(hwnd).as_bool() {
+            return;
+        }
+    }
+
+    if req.kind == CaptureKind::Focus {
+        // Skip fullscreen windows (games, video players): capturing them can hitch.
+        if crate::utils::is_window_fullscreen(hwnd) {
+            return;
+        }
+    }
+
+    let mut text = [0u16; 2];
+    unsafe {
+        if GetWindowTextW(hwnd, &mut text) == 0 {
+            return;
+        }
+    }
+
+    // Enforce THUMBNAIL_CACHE TTL inside the shared capture worker.
+    let ttl_ms = req.kind.cache_ttl_ms();
+    if let Some(cache) = crate::state::THUMBNAIL_CACHE.get() {
+        if let Ok(guard) = cache.lock() {
+            if let Some((_, ts)) = guard.get(&req.hwnd) {
+                if crate::utils::get_now_ms() - ts < ttl_ms {
+                    return;
+                }
+            }
+        }
+    }
+
+    if let Some(img) = crate::utils::capture_hwnd_to_base64(hwnd, 480, 300) {
+        crate::state::cache_thumbnail(req.hwnd, img, crate::utils::get_now_ms());
+    }
+}
+
+pub fn shutdown_background_workers() {
+    if let Some(debouncer) = WINDOW_CHANGE_DEBOUNCER.get() {
+        debouncer.shutdown();
+    }
+    if let Some(queue) = THUMBNAIL_CAPTURE_QUEUE.get() {
+        queue.shutdown();
     }
 }
 
 pub fn setup_thumbnail_capture(_app_handle: AppHandle) {
+    let queue = std::sync::Arc::new(CaptureWorkerQueue::new());
+    if THUMBNAIL_CAPTURE_QUEUE.set(std::sync::Arc::clone(&queue)).is_ok() {
+        let _ = std::thread::Builder::new()
+            .name("nectar-thumbnail-worker".into())
+            .spawn(move || {
+                // Initialize COM once for the lifetime of the persistent capture worker thread.
+                let _com = crate::capture::init_worker_com();
+                while let Some(req) = queue.take_ready() {
+                    let _in_flight = InFlightGuard(&queue);
+                    process_thumbnail_capture_request(req);
+                }
+                crate::capture::shutdown_shared_device();
+            });
+    }
+
     unsafe {
         use windows::Win32::UI::Accessibility::SetWinEventHook;
-        use windows::Win32::UI::WindowsAndMessaging::{WINEVENT_OUTOFCONTEXT, EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_FOREGROUND};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_FOREGROUND,
+        };
 
         let hook = SetWinEventHook(
             EVENT_SYSTEM_MINIMIZESTART,
@@ -389,7 +663,7 @@ pub fn setup_thumbnail_capture(_app_handle: AppHandle) {
             Some(thumbnail_capture_proc),
             0,
             0,
-            WINEVENT_OUTOFCONTEXT,
+            WINEVENT_HOOK_FLAGS,
         );
         Box::leak(Box::new(hook));
 
@@ -400,7 +674,7 @@ pub fn setup_thumbnail_capture(_app_handle: AppHandle) {
             Some(focus_event_proc),
             0,
             0,
-            WINEVENT_OUTOFCONTEXT,
+            WINEVENT_HOOK_FLAGS,
         );
         Box::leak(Box::new(focus_hook));
     }
@@ -438,49 +712,9 @@ unsafe extern "system" fn focus_event_proc(
         }
     }
 
-    // Keep the focused window's thumbnail warm so a later minimized one has a cached image.
-    std::thread::spawn(move || {
-        use windows::Win32::UI::WindowsAndMessaging::{GetWindowTextW, IsIconic, IsWindow};
-
-        std::thread::sleep(std::time::Duration::from_millis(200));
-        let hwnd = HWND(hwnd_raw as *mut _);
-        unsafe {
-            if !IsWindow(Some(hwnd)).as_bool() || IsIconic(hwnd).as_bool() { return; }
-        }
-
-        // Skip fullscreen windows (games, video players): capturing them can hitch.
-        if crate::utils::is_window_fullscreen(hwnd) { return; }
-
-        let mut text = [0u16; 2];
-        unsafe {
-            if GetWindowTextW(hwnd, &mut text) == 0 { return; }
-        }
-
-        // Refresh at most once per window every two seconds
-        if let Some(cache) = crate::state::THUMBNAIL_CACHE.get() {
-            if let Ok(guard) = cache.lock() {
-                if let Some((_, ts)) = guard.get(&hwnd_raw) {
-                    if crate::utils::get_now_ms() - ts < 2000 { return; }
-                }
-            }
-        }
-
-        if THUMB_CAPTURE_IN_FLIGHT.swap(true, Ordering::Relaxed) { return; }
-        let _guard = ThumbnailCaptureGuard;
-
-        if let Some(img) = crate::utils::capture_hwnd_to_base64(hwnd, 480, 300) {
-            crate::state::cache_thumbnail(hwnd_raw, img, crate::utils::get_now_ms());
-        }
-    });
-}
-
-static THUMB_CAPTURE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
-
-struct ThumbnailCaptureGuard;
-
-impl Drop for ThumbnailCaptureGuard {
-    fn drop(&mut self) {
-        THUMB_CAPTURE_IN_FLIGHT.store(false, Ordering::Relaxed);
+    // Keep the focused window's thumbnail warm on the single persistent capture worker.
+    if let Some(queue) = THUMBNAIL_CAPTURE_QUEUE.get() {
+        queue.enqueue(hwnd_raw, CaptureKind::Focus, Instant::now());
     }
 }
 
@@ -510,42 +744,28 @@ unsafe extern "system" fn thumbnail_capture_proc(
     windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(hwnd, Some(&mut pid));
     if pid == my_pid { return; }
 
-    let mut text = [0u16; 512];
+    let mut text = [0u16; 2];
     let len = windows::Win32::UI::WindowsAndMessaging::GetWindowTextW(hwnd, &mut text);
     if len == 0 { return; }
 
     let hwnd_raw = hwnd.0 as isize;
 
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(150));
-
-        // Skip if another capture refreshed this window very recently
-        if let Some(cache) = crate::state::THUMBNAIL_CACHE.get() {
-            if let Ok(guard) = cache.lock() {
-                if let Some((_, ts)) = guard.get(&hwnd_raw) {
-                    if crate::utils::get_now_ms() - ts < 300 {
-                        return;
-                    }
-                }
-            }
-        }
-
-        let hwnd = HWND(hwnd_raw as *mut _);
-        if let Some(img) = crate::utils::capture_hwnd_to_base64(hwnd, 480, 300) {
-            crate::state::cache_thumbnail(hwnd_raw, img, crate::utils::get_now_ms());
-        }
-    });
+    if let Some(queue) = THUMBNAIL_CAPTURE_QUEUE.get() {
+        queue.enqueue(hwnd_raw, CaptureKind::Restore, Instant::now());
+    }
 }
 
 unsafe extern "system" fn taskbar_event_proc(
     _h_win_event_hook: windows::Win32::UI::Accessibility::HWINEVENTHOOK,
     _event: u32,
     hwnd: HWND,
-    _id_object: i32,
-    _id_child: i32,
+    id_object: i32,
+    id_child: i32,
     _dw_event_thread: u32,
     _dwms_event_time: u32,
 ) {
+    if !is_top_level_window_event(hwnd, id_object, id_child) { return; }
+
     if NATIVE_TASKBAR_HIDDEN.load(Ordering::Relaxed) {
         let mut class_name = [0u8; 256];
         let len = windows::Win32::UI::WindowsAndMessaging::GetClassNameA(hwnd, &mut class_name);
@@ -4224,5 +4444,150 @@ mod tests {
         assert!(!is_helper_name("Brave"));
         assert!(!is_launchable_entry("Docs", "https://example.com"));
         assert!(is_launchable_entry("Brave", r"C:\Program Files\Brave\brave.exe"));
+    }
+
+    #[test]
+    fn winevent_hook_flags_include_skip_own_process() {
+        use super::WINEVENT_HOOK_FLAGS;
+        use windows::Win32::UI::WindowsAndMessaging::{WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS};
+
+        assert_ne!(WINEVENT_HOOK_FLAGS & WINEVENT_OUTOFCONTEXT, 0);
+        assert_ne!(WINEVENT_HOOK_FLAGS & WINEVENT_SKIPOWNPROCESS, 0);
+    }
+
+    #[test]
+    fn top_level_window_event_filter_rejects_null_and_child_events() {
+        use super::is_top_level_window_event;
+        use windows::Win32::Foundation::HWND;
+
+        let null_hwnd = HWND(std::ptr::null_mut());
+        let valid_hwnd = HWND(0x1234 as *mut _);
+
+        assert!(!is_top_level_window_event(null_hwnd, 0, 0));
+        assert!(!is_top_level_window_event(valid_hwnd, -4, 0)); // OBJID_CLIENT / child object
+        assert!(!is_top_level_window_event(valid_hwnd, 0, 1));  // non-self child element
+        assert!(!is_top_level_window_event(valid_hwnd, 1, 2));
+        assert!(is_top_level_window_event(valid_hwnd, 0, 0));
+    }
+
+    #[test]
+    fn capture_worker_queue_coalesces_bursts_without_overlapping_captures() {
+        use super::{CaptureKind, CaptureWorkerQueue, InFlightGuard};
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+        use std::time::{Duration, Instant};
+
+        let queue = Arc::new(CaptureWorkerQueue::new());
+        let active = Arc::new(AtomicUsize::new(0));
+        let max_active = Arc::new(AtomicUsize::new(0));
+        let processed = Arc::new(std::sync::Mutex::new(Vec::<isize>::new()));
+
+        let worker_queue = Arc::clone(&queue);
+        let worker_active = Arc::clone(&active);
+        let worker_max_active = Arc::clone(&max_active);
+        let worker_processed = Arc::clone(&processed);
+
+        let worker = std::thread::spawn(move || {
+            while let Some(req) = worker_queue.take_ready() {
+                let _guard = InFlightGuard(&worker_queue);
+                let cur = worker_active.fetch_add(1, Ordering::SeqCst) + 1;
+                worker_max_active.fetch_max(cur, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(15));
+                worker_processed.lock().unwrap().push(req.hwnd);
+                worker_active.fetch_sub(1, Ordering::SeqCst);
+            }
+        });
+
+        // Rapid burst of 20 focus/restore events should coalesce to the latest window
+        let now = Instant::now();
+        for i in 1..=20isize {
+            let kind = if i % 2 == 0 { CaptureKind::Restore } else { CaptureKind::Focus };
+            queue.enqueue(i, kind, now);
+        }
+
+        // Wait for the coalesced request to execute (restore delay is 150ms + 15ms work)
+        std::thread::sleep(Duration::from_millis(260));
+        queue.shutdown();
+        worker.join().unwrap();
+
+        assert_eq!(max_active.load(Ordering::SeqCst), 1);
+        let done = processed.lock().unwrap();
+        assert_eq!(*done, vec![20]);
+    }
+
+    #[test]
+    fn capture_worker_queue_deduplicates_in_flight_and_preserves_restore_ttl() {
+        use super::{CaptureKind, CaptureWorkerQueue};
+        use std::time::Instant;
+
+        let queue = CaptureWorkerQueue::new();
+        let now = Instant::now();
+
+        // Coalescing Restore then Focus for the same HWND preserves Restore's stricter 300ms TTL.
+        queue.enqueue(42, CaptureKind::Restore, now);
+        queue.enqueue(42, CaptureKind::Focus, now);
+        {
+            let guard = queue.state.lock().unwrap();
+            let pending = guard.pending.unwrap();
+            assert_eq!(pending.hwnd, 42);
+            assert_eq!(pending.kind, CaptureKind::Restore);
+            assert_eq!(pending.kind.cache_ttl_ms(), 300);
+        }
+
+        // Mark 42 as in-flight and verify duplicate enqueue for 42 is ignored.
+        {
+            let mut guard = queue.state.lock().unwrap();
+            guard.pending = None;
+            guard.in_flight = Some(42);
+        }
+        queue.enqueue(42, CaptureKind::Focus, now);
+        assert!(queue.state.lock().unwrap().pending.is_none());
+
+        // A different window (99) is still queued as latest-wins while 42 is in-flight.
+        queue.enqueue(99, CaptureKind::Focus, now);
+        assert_eq!(queue.state.lock().unwrap().pending.unwrap().hwnd, 99);
+    }
+
+    #[test]
+    fn coalescing_debouncer_merges_burst_into_single_emit() {
+        use super::CoalescingDebouncer;
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+        use std::time::Duration;
+
+        let debouncer = CoalescingDebouncer::new();
+        let fires = Arc::new(AtomicUsize::new(0));
+        let fires_clone = Arc::clone(&fires);
+
+        let notify = Arc::clone(&debouncer.notify);
+        let generation = Arc::clone(&debouncer.generation);
+        let shutdown = Arc::clone(&debouncer.shutdown);
+
+        tauri::async_runtime::block_on(async move {
+            let handle = tauri::async_runtime::spawn(CoalescingDebouncer::run_loop(
+                notify,
+                generation,
+                shutdown,
+                Duration::from_millis(50),
+                move || {
+                    fires_clone.fetch_add(1, Ordering::SeqCst);
+                },
+            ));
+
+            // Fire a rapid burst of 15 triggers; only one emit should happen after quiet period.
+            for _ in 0..15 {
+                debouncer.trigger();
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            assert_eq!(fires.load(Ordering::SeqCst), 1);
+
+            debouncer.shutdown();
+            let _ = handle.await;
+        });
     }
 }
