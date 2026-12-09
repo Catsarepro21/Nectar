@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { applyBackdrop, enableBackdrop, usesBackdrop } from "./backdrop";
+import { applyBackdrop, enableBackdrop, stopBackdropWatch, usesBackdrop } from "./backdrop";
 
 // Convert a hex color string to rgba with a specified alpha
 function hexToRgba(hex: string, alpha: number): string {
@@ -476,6 +476,7 @@ export function initTheme(options: { backdrop?: boolean } = {}) {
   });
 
   return () => {
+    stopBackdropWatch();
     settingsPromise.then(f => f());
     accentPromise.then(f => f());
     externalPromise.then(f => f());

@@ -15,7 +15,7 @@ import "./Overlay.css";
 import "./surfaces.css";
 import { SurfaceShape } from "./components/SurfaceShape";
 import { initTheme } from "./theme";
-import { setVisibleInterval } from "./hooks/visibleInterval";
+import { setGuardedInterval } from "./hooks/visibleInterval";
 
 // ─── App Volume Mixer ───────────────────────────────────────────────────────
 
@@ -248,7 +248,7 @@ function VolumeNotch({
     };
   }, []);
 
-  const refreshSessions = useCallback(() => {
+  const refreshSessions = useCallback(() =>
     invoke<AudioSession[]>("get_audio_sessions")
       .then((list) => {
         lastKnownSessions = list;
@@ -270,14 +270,12 @@ function VolumeNotch({
       .catch(() => {
         setSessionsLoaded(true);
         setSessionsError(true);
-      });
-  }, []);
+      }),
+  []);
 
   useEffect(() => {
     if (!mixerExpanded) return;
-    refreshSessions();
-    const interval = setVisibleInterval(refreshSessions, 2000);
-    return () => clearInterval(interval);
+    return setGuardedInterval(refreshSessions, 2000, { immediate: true });
   }, [mixerExpanded, refreshSessions]);
 
   const refreshDevices = useCallback(() => {

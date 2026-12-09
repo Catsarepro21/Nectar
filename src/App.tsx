@@ -89,7 +89,12 @@ import {
   SlidersHorizontal,
   Clock3,
 } from "lucide-react";
-import { setVisibleInterval } from "./hooks/visibleInterval";
+import {
+  createStartupVisibilityPoller,
+  setGuardedInterval,
+  setSurfacePaused,
+  setVisibleInterval,
+} from "./hooks/visibleInterval";
 import {
   SHELL_SPRING,
   SHELL_Y_SPRING,
@@ -603,6 +608,8 @@ function App() {
   const [isOverlapped, setIsOverlapped] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [hotkeyHidden, setHotkeyHidden] = useState(false);
+  const [adaptiveGaming, setAdaptiveGaming] = useState(() => localStorage.getItem("nectar-adaptive-gaming-enabled") !== "false");
+  const gamingPaused = isFullscreen && adaptiveGaming;
   const [interactionState, setInteractionState] = useState<'active' | 'grace' | 'none'>('none');
   const nectarRef = useRef<HTMLDivElement>(null);
   const dockEnabledInitial = useRef(true);
@@ -642,7 +649,14 @@ function App() {
     }
   }, [isVisible, isHidden, isNotchWindow]);
 
+  // Sync hidden and fullscreen gaming states to the shared guarded polling gate.
   useEffect(() => {
+    setSurfacePaused(!isVisible || isHidden || gamingPaused);
+    return () => setSurfacePaused(false);
+  }, [isVisible, isHidden, gamingPaused]);
+
+  useEffect(() => {
+    if (isHidden || gamingPaused) return;
     let lastSent = "";
     const updateRect = () => {
       if (nectarRef.current && isNotchWindow) {
@@ -676,7 +690,7 @@ function App() {
       observer.disconnect();
       clearInterval(poll);
     };
-  }, [isExpanded, isHidden, windowLabel, scale, tourActive]);
+  }, [isExpanded, isHidden, gamingPaused, windowLabel, scale, tourActive]);
 
   useEffect(() => {
     if (!windowLabel) return;
@@ -689,45 +703,30 @@ function App() {
       return;
     }
 
-    const proceedWithStartup = () => {
-      const checkVisibility = async () => {
-        try {
-          const win = getCurrentWebviewWindow();
-          const visible = await win.isVisible();
-          if (visible) {
-            setStartupAnimating(true);
-            setIsReady(true);
-            setTimeout(() => {
-              setIsImpacted(true);
-              setIsExpanded(true);
-            }, 240);
-            setTimeout(() => setStartupAnimating(false), 1500);
-            return true;
-          }
-        } catch (e) { }
-        return false;
-      };
-
-      let attempts = 0;
-      const interval = setInterval(async () => {
-        attempts++;
-        if (attempts > 50 && attempts % 10 !== 0) return;
-        if (await checkVisibility()) clearInterval(interval);
-      }, 100);
-
-      checkVisibility();
-      return interval;
-    };
+    const proceedWithStartup = () =>
+      createStartupVisibilityPoller(
+        () => getCurrentWebviewWindow().isVisible(),
+        () => {
+          setStartupAnimating(true);
+          setIsReady(true);
+          setTimeout(() => {
+            setIsImpacted(true);
+            setIsExpanded(true);
+          }, 240);
+          setTimeout(() => setStartupAnimating(false), 1500);
+        },
+        100,
+      );
 
     const DOCK_SYNC_DELAY_MS = 400;
     const waitForSplash = () => {
       let started = false;
-      let interval: any;
+      let stopStartup: (() => void) | undefined;
       let syncTimer: any;
       const begin = () => {
         if (started) return;
         started = true;
-        syncTimer = setTimeout(() => { interval = proceedWithStartup(); }, DOCK_SYNC_DELAY_MS);
+        syncTimer = setTimeout(() => { stopStartup = proceedWithStartup(); }, DOCK_SYNC_DELAY_MS);
       };
       const unlistenSplash = listen("splash-done", () => {
         begin();
@@ -740,7 +739,7 @@ function App() {
       return () => {
         clearTimeout(safetyTimer);
         clearTimeout(syncTimer);
-        if (interval) clearInterval(interval);
+        stopStartup?.();
         unlistenSplash.then(fn => fn());
       };
     };
@@ -787,7 +786,6 @@ function App() {
   const [intSignalRgb, setIntSignalRgb] = useState(() => localStorage.getItem("nectar-int-signalrgb-enabled") === "true");
   const [intSignalRgbUrl, setIntSignalRgbUrl] = useState(() => localStorage.getItem("nectar-int-signalrgb-url") || "http://127.0.0.1:16038");
   const [intSearch, setIntSearch] = useState(() => localStorage.getItem("nectar-int-search-enabled") === "true");
-  const [adaptiveGaming, setAdaptiveGaming] = useState(() => localStorage.getItem("nectar-adaptive-gaming-enabled") !== "false");
   const [intWinNotif, setIntWinNotif] = useState(() => localStorage.getItem("nectar-int-win-notif-enabled") === "true");
   const [intGmail, setIntGmail] = useState(() => localStorage.getItem("nectar-int-gmail-enabled") === "true");
   const [gmailInterval, setGmailInterval] = useState(() => gmailPollIntervalMs(localStorage.getItem("nectar-int-gmail-interval")));
@@ -1654,9 +1652,7 @@ function App() {
   // Keep Wi-Fi fresh while the command center is open (keyboard toggle, Windows quick settings).
   useEffect(() => {
     if (nectarMode !== 'command-center') return;
-    void refreshWifiStatus();
-    const interval = setVisibleInterval(() => void refreshWifiStatus(), 5000);
-    return () => clearInterval(interval);
+    return setGuardedInterval(refreshWifiStatus, 5000, { immediate: true });
   }, [nectarMode, refreshWifiStatus]);
 
   // Load bluetooth/volume/brightness state on mount
@@ -1672,14 +1668,17 @@ function App() {
       .then((state) => { setVolume(state.volume); setIsMuted(state.is_muted); })
       .catch(() => { });
     invoke<number>("get_brightness").then(setCurrentBrightness).catch(() => { });
-
-    const interval = setVisibleInterval(() => {
-      invoke<boolean>("get_battery_saver_state").then(setBatterySaverEnabled).catch(() => { });
-    }, 15000);
-    return () => clearInterval(interval);
   }, []);
 
-  const gamingPaused = isFullscreen && adaptiveGaming;
+  // Poll battery saver state every 15s, paused during fullscreen gaming or when hidden.
+  useEffect(() => {
+    if (gamingPaused) return;
+    return setGuardedInterval(
+      () => invoke<boolean>("get_battery_saver_state").then(setBatterySaverEnabled).catch(() => { }),
+      15000,
+    );
+  }, [gamingPaused]);
+
   const gmail = useGmailInbox(isNotchWindow && intGmail, gamingPaused, gmailInterval);
   const gmailItems = intGmail ? gmailNotificationItems(gmail.messages, gmail.dismissed) : [];
 
@@ -1782,7 +1781,7 @@ function App() {
       net_down: number;
     }
 
-    const fetchMetrics = () => {
+    const fetchMetrics = () =>
       invoke<SystemMetrics>("get_system_metrics").then((m) => {
         setCpuUsage(m.cpu);
         setRamUsage(m.ram);
@@ -1790,19 +1789,14 @@ function App() {
         setNetUpSpeed(m.net_up);
         setNetDownSpeed(m.net_down);
       }).catch((e) => console.warn("metrics:", e));
-    };
-    fetchMetrics();
-    const interval = setVisibleInterval(fetchMetrics, metricsIntervalMs);
-    return () => clearInterval(interval);
+    return setGuardedInterval(fetchMetrics, metricsIntervalMs, { immediate: true });
   }, [metricsActive, metricsIntervalMs]);
 
   const pingActive = !gamingPaused && (statusWidgets.left.includes("ping") || statusWidgets.right.includes("ping"));
   useEffect(() => {
     if (!pingActive) return;
     const measure = () => invoke<number | null>("get_ping_ms").then(setPingMs).catch(() => setPingMs(null));
-    measure();
-    const interval = setVisibleInterval(measure, 5000);
-    return () => clearInterval(interval);
+    return setGuardedInterval(measure, 5000, { immediate: true });
   }, [pingActive]);
 
   // Listen for brightness changes
