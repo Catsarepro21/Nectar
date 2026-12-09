@@ -99,12 +99,23 @@ export function useGmailInbox(enabled: boolean, paused: boolean, intervalMs: num
         }
         const list = await invoke<GmailMessageSummary[]>("gmail_recent_messages", { limit: 8 });
         if (active) {
-          setMessages(Array.isArray(list) ? list : []);
+          const next = Array.isArray(list) ? list : [];
+          setMessages(next);
           setError(null);
+          const validIds = new Set(next.map((m) => m.id));
+          setDismissed((prev) => {
+            if (prev.size === 0) return prev;
+            let changed = false;
+            const pruned = new Set<string>();
+            for (const id of prev) {
+              if (validIds.has(id)) pruned.add(id);
+              else changed = true;
+            }
+            return changed ? pruned : prev;
+          });
         }
       } catch {
         if (active) {
-          setMessages([]);
           setError("Gmail refresh failed. Check your connection in Settings.");
         }
       } finally {
@@ -112,9 +123,17 @@ export function useGmailInbox(enabled: boolean, paused: boolean, intervalMs: num
         schedule(intervalMs);
       }
     };
+    const onOnline = () => {
+      if (active && !inFlight.current) {
+        if (timer !== undefined) window.clearTimeout(timer);
+        void poll();
+      }
+    };
+    window.addEventListener("online", onOnline);
     void poll();
     return () => {
       active = false;
+      window.removeEventListener("online", onOnline);
       if (timer !== undefined) window.clearTimeout(timer);
     };
   }, [enabled, paused, intervalMs, revision]);

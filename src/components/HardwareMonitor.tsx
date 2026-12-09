@@ -43,12 +43,18 @@ export function HardwareMonitor({ paused, intervalMs = 2500 }: HardwareMonitorPr
   useEffect(() => {
     if (paused) return;
     let active = true;
+    let inFlight = false;
     const sample = () => {
+      if (!active || inFlight || document.hidden) return;
+      inFlight = true;
       invoke<HardwareTelemetry>("get_hardware_telemetry")
         .then((res) => {
           if (active) setData(res);
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          inFlight = false;
+        });
     };
     sample();
     const id = window.setInterval(sample, Math.max(1500, intervalMs));

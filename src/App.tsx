@@ -3354,7 +3354,7 @@ function App() {
                 )}
               </AnimatePresence>
 
-              {nectarMode === 'drop' && isHovered && <div className="nectar-panel-frame nectar-panel-drop"><CompanionPanel stagedPaths={dropStagedPaths} onClearStagedPaths={() => setDropStagedPaths([])} /></div>}
+              {nectarMode === 'drop' && isHovered && <div className="nectar-panel-frame nectar-panel-drop"><CompanionPanel stagedPaths={dropStagedPaths} onClearStagedPaths={() => setDropStagedPaths([])} paused={gamingPaused} /></div>}
 
               <AnimatePresence>
                 {tourActive && (

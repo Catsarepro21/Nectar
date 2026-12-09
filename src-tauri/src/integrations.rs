@@ -517,6 +517,7 @@ struct BbStreamHandle {
 }
 
 static BB_STREAM: std::sync::Mutex<Option<BbStreamHandle>> = std::sync::Mutex::new(None);
+static BB_STREAM_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn sleep_interruptible(stop: &std::sync::atomic::AtomicBool, secs: u64) {
     let steps = secs.saturating_mul(4);
@@ -530,7 +531,8 @@ fn sleep_interruptible(stop: &std::sync::atomic::AtomicBool, secs: u64) {
 
 #[tauri::command]
 pub fn bluebubbles_stream_stop() -> Result<(), String> {
-    let mut slot = BB_STREAM.lock().map_err(|_| "Stream lock poisoned".to_string())?;
+    BB_STREAM_GEN.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+    let mut slot = BB_STREAM.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(handle) = slot.take() {
         handle.stop.store(true, std::sync::atomic::Ordering::SeqCst);
         // Thread exits promptly once current poll or backoff slice finishes.
@@ -549,7 +551,8 @@ pub fn bluebubbles_stream_start(app: tauri::AppHandle, server_url: String) -> Re
     let pw = read_bluebubbles_password(&base)?;
     let encoded_pw = percent_encode_component(&pw);
 
-    let mut slot = BB_STREAM.lock().map_err(|_| "Stream lock poisoned".to_string())?;
+    let my_gen = BB_STREAM_GEN.fetch_add(1, Ordering::AcqRel) + 1;
+    let mut slot = BB_STREAM.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(prev) = slot.take() {
         prev.stop.store(true, Ordering::SeqCst);
     }
@@ -577,7 +580,9 @@ pub fn bluebubbles_stream_start(app: tauri::AppHandle, server_url: String) -> Re
                 };
 
                 let Some(sid) = sid else {
-                    let _ = app.emit("bluebubbles-stream-status", "reconnecting");
+                    if BB_STREAM_GEN.load(Ordering::Acquire) == my_gen {
+                        let _ = app.emit("bluebubbles-stream-status", "reconnecting");
+                    }
                     sleep_interruptible(&stop_flag, backoff_secs);
                     backoff_secs = next_backoff_secs(backoff_secs);
                     continue;
@@ -601,7 +606,9 @@ pub fn bluebubbles_stream_start(app: tauri::AppHandle, server_url: String) -> Re
                 }
 
                 backoff_secs = 2;
-                let _ = app.emit("bluebubbles-stream-status", "connected");
+                if BB_STREAM_GEN.load(Ordering::Acquire) == my_gen {
+                    let _ = app.emit("bluebubbles-stream-status", "connected");
+                }
 
                 while !stop_flag.load(Ordering::SeqCst) {
                     let resp = match poll_client.get(&post_url).send() {
@@ -634,12 +641,16 @@ pub fn bluebubbles_stream_start(app: tauri::AppHandle, server_url: String) -> Re
                 }
 
                 if !stop_flag.load(Ordering::SeqCst) {
-                    let _ = app.emit("bluebubbles-stream-status", "reconnecting");
+                    if BB_STREAM_GEN.load(Ordering::Acquire) == my_gen {
+                        let _ = app.emit("bluebubbles-stream-status", "reconnecting");
+                    }
                     sleep_interruptible(&stop_flag, backoff_secs);
                     backoff_secs = next_backoff_secs(backoff_secs);
                 }
             }
-            let _ = app.emit("bluebubbles-stream-status", "disconnected");
+            if BB_STREAM_GEN.load(Ordering::Acquire) == my_gen {
+                let _ = app.emit("bluebubbles-stream-status", "disconnected");
+            }
         })
         .map_err(|e| e.to_string())?;
 
@@ -669,6 +680,22 @@ pub fn signalrgb_open_url(app: tauri::AppHandle, url: String) -> Result<(), Stri
 // Serialize OAuth/token operations so an in-flight poll cannot restore tokens
 // after a disconnect. Blocking network work runs on Tauri's worker pool.
 static GMAIL_OPERATION_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static GMAIL_OAUTH_IN_PROGRESS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+struct GmailOAuthGuard;
+impl GmailOAuthGuard {
+    fn acquire() -> Result<Self, String> {
+        if GMAIL_OAUTH_IN_PROGRESS.swap(true, std::sync::atomic::Ordering::AcqRel) {
+            return Err("Google sign-in is already in progress".into());
+        }
+        Ok(Self)
+    }
+}
+impl Drop for GmailOAuthGuard {
+    fn drop(&mut self) {
+        GMAIL_OAUTH_IN_PROGRESS.store(false, std::sync::atomic::Ordering::Release);
+    }
+}
 
 async fn gmail_worker<T: Send + 'static>(
     task: impl FnOnce() -> Result<T, String> + Send + 'static,
@@ -837,7 +864,9 @@ pub async fn gmail_connect(
     client_id: String,
     client_secret: Option<String>,
 ) -> Result<GmailStatus, String> {
-    gmail_worker(move || gmail_connect_blocking(app, client_id, client_secret)).await
+    tauri::async_runtime::spawn_blocking(move || gmail_connect_blocking(app, client_id, client_secret))
+        .await
+        .map_err(|_| "Gmail worker failed".to_string())?
 }
 
 fn gmail_connect_blocking(
@@ -853,6 +882,7 @@ fn gmail_connect_blocking(
     if cid.is_empty() || cid.len() > 200 || !cid.ends_with(".apps.googleusercontent.com") || !cid.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')) {
         return Err("Enter a valid Google Desktop OAuth Client ID (*.apps.googleusercontent.com)".into());
     }
+    let _oauth_guard = GmailOAuthGuard::acquire()?;
     let verifier = random_urlsafe(48)?;
     let challenge = sha256_urlsafe(verifier.as_bytes())?;
     let state = random_urlsafe(24)?;
@@ -973,10 +1003,11 @@ continue;
     } else {
         None
     };
-    // Do not replace stored account credentials until authorization and profile
-    // verification have completed. Invalidate the previous refresh token first.
+    // Acquire GMAIL_OPERATION_LOCK only for the atomic credential replacement so
+    // the 120s browser OAuth wait never stalls status/poll/disconnect commands.
     let email = email.ok_or("Could not verify the Gmail account")?;
-   gmail_set_secret("client-id", cid)?;
+    let _cred_guard = GMAIL_OPERATION_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gmail_set_secret("client-id", cid)?;
     if let Some(sec) = client_secret.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         gmail_set_secret("client-secret", sec)?;
     } else {
@@ -1058,7 +1089,9 @@ fn gmail_recent_messages_blocking(limit: Option<u32>) -> Result<Vec<GmailMessage
         .bearer_auth(&access)
         .send()
         .map_err(|_| "Gmail request failed".to_string())?;
-    let active_access = if resp.status().as_u16() == 401 {
+    let mut did_refresh = false;
+    let mut active_access = if resp.status().as_u16() == 401 {
+        did_refresh = true;
         let refreshed = gmail_refresh_access_token()?;
         resp = client
             .get(&list_url)
@@ -1090,9 +1123,19 @@ fn gmail_recent_messages_blocking(limit: Option<u32>) -> Result<Vec<GmailMessage
             "https://gmail.googleapis.com/gmail/v1/users/me/messages/{}?format=full&fields=id%2CthreadId%2ClabelIds%2Csnippet%2CinternalDate%2Cpayload%28headers%29",
             percent_encode_component(&id)
         );
-        let Ok(mresp) = client.get(&msg_url).bearer_auth(&active_access).send() else {
+        let Ok(mut mresp) = client.get(&msg_url).bearer_auth(&active_access).send() else {
             continue;
         };
+        if mresp.status().as_u16() == 401 && !did_refresh {
+            did_refresh = true;
+            if let Ok(refreshed) = gmail_refresh_access_token() {
+                active_access = refreshed;
+                let Ok(retry) = client.get(&msg_url).bearer_auth(&active_access).send() else {
+                    continue;
+                };
+                mresp = retry;
+            }
+        }
         if !mresp.status().is_success() {
             continue;
         }
@@ -1177,6 +1220,14 @@ mod tests {
     fn ignores_outgoing_from_me_messages() {
         let pkt = r#"42["new-message",{"guid":"msg-2","text":"Sent by me","isFromMe":true}]"#;
         assert!(parse_socketio_new_message(pkt).is_none());
+    }
+
+    #[test]
+    fn gmail_oauth_guard_blocks_concurrent_and_releases_on_drop() {
+        let g1 = GmailOAuthGuard::acquire().expect("first guard should succeed");
+        assert!(GmailOAuthGuard::acquire().is_err());
+        drop(g1);
+        let _g2 = GmailOAuthGuard::acquire().expect("guard should release on drop");
     }
 
     #[test]

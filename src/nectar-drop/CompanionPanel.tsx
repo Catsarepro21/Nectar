@@ -61,7 +61,7 @@ function DeviceIcon({ model }: { model: string }) {
   return <Laptop size={20} strokeWidth={1.75} />;
 }
 
-export function CompanionPanel({ stagedPaths = [], onClearStagedPaths }: { stagedPaths?: string[]; onClearStagedPaths?: () => void } = {}) {
+export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = false }: { stagedPaths?: string[]; onClearStagedPaths?: () => void; paused?: boolean } = {}) {
   const [status, setStatus] = useState<ConnectionStatus>("connecting");
   const [manualDisconnect, setManualDisconnect] = useState(false);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -106,18 +106,32 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths }: { stage
     }
   }, []);
 
-  // Auto-connect on mount, then poll while connected (2.5s) or gently retry when offline (5s).
+  const statusRef = useRef<ConnectionStatus>(status);
+  statusRef.current = status;
+
+  // Auto-connect on mount, then poll while connected (2.5s) or gently retry when offline (5s),
+  // pausing cleanly during adaptive gaming mode without double-fetching on connect.
   useEffect(() => {
-    if (manualDisconnect) return;
-    void refresh({ silent: true });
-    const intervalMs = status === "connected" ? 2500 : 5000;
-    const timer = window.setInterval(() => {
-      if (!document.hidden && !inFlight.current && !manualDisconnectRef.current) {
-        void refresh({ silent: true });
-      }
-    }, intervalMs);
-    return () => window.clearInterval(timer);
-  }, [manualDisconnect, status, refresh]);
+    if (manualDisconnect || paused) return;
+    let active = true;
+    let timer: number | undefined;
+    const schedule = () => {
+      if (!active) return;
+      const delay = statusRef.current === "connected" ? 2500 : 5000;
+      timer = window.setTimeout(async () => {
+        if (!active) return;
+        if (!document.hidden && !inFlight.current && !manualDisconnectRef.current) {
+          await refresh({ silent: true });
+        }
+        schedule();
+      }, delay);
+    };
+    void refresh({ silent: true }).finally(schedule);
+    return () => {
+      active = false;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [manualDisconnect, paused, refresh]);
 
   const handleDisconnect = () => {
     setManualDisconnect(true);

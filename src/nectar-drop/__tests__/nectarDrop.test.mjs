@@ -202,4 +202,6 @@ test("CompanionPanel enforces explicit confirmation, clean disconnect, and secur
   assert.match(bridgeCs, /NectarSendFiles/);
   assert.match(bridgeCs, /ReparsePoint/);
   assert.match(bridgeCs, /MessageBox\.Show/);
+    assert.match(companionTsx, /paused = false/);
+
 });

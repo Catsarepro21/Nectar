@@ -591,3 +591,17 @@ test("Settings export strips additional sensitive credential key patterns", () =
     assert.ok(body.includes('!low.contains("' + key + '")'), "Missing redaction for " + key);
   }
 });
+
+
+test("Reliability invariants: Gmail non-blocking OAuth, mid-loop 401 retry, BlueBubbles stream gen, HardwareMonitor hidden guard", () => {
+  const integrations = read("src-tauri/src/integrations.rs");
+  const gmailHook = read("src/hooks/useGmailInbox.ts");
+  const hw = read("src/components/HardwareMonitor.tsx");
+  assert.match(integrations, /BB_STREAM_GEN/);
+  assert.match(integrations, /GMAIL_OAUTH_IN_PROGRESS/);
+  assert.match(integrations, /did_refresh/);
+  assert.match(gmailHook, /addEventListener\("online"/);
+  assert.match(gmailHook, /const validIds = new Set/);
+  assert.match(hw, /document\.hidden/);
+  assert.match(hw, /inFlight/);
+});
