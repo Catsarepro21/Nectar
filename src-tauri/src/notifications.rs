@@ -26,6 +26,78 @@ pub struct NotificationAccessState {
     pub message: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct DndState {
+    pub active: bool,
+    pub os_synced: bool,
+    pub hint: Option<String>,
+}
+
+const DND_SETTING_KEY: &str = "nectar-dnd-active";
+const DND_FALLBACK_HINT: &str = "Windows restricted Focus Assist changes. Nectar alerts are muted — open Focus Assist settings to adjust Windows alerts.";
+
+fn resolve_dnd_state(persisted: bool, os_silenced: Option<bool>, os_restricted: bool) -> DndState {
+    match os_silenced {
+        Some(true) => DndState {
+            active: true,
+            os_synced: true,
+            hint: None,
+        },
+        Some(false) if !os_restricted => DndState {
+            active: persisted,
+            os_synced: !persisted,
+            hint: if persisted { Some(DND_FALLBACK_HINT.to_string()) } else { None },
+        },
+        _ => DndState {
+            active: persisted,
+            os_synced: !os_restricted && !persisted,
+            hint: if persisted && os_restricted {
+                Some(DND_FALLBACK_HINT.to_string())
+            } else {
+                None
+            },
+        },
+    }
+}
+
+fn read_persisted_dnd(app: &tauri::AppHandle) -> bool {
+    use tauri::Manager;
+    let Ok(dir) = app.path().app_config_dir() else {
+        return false;
+    };
+    let path = dir.join("settings.json");
+    let Ok(content) = std::fs::read_to_string(path) else {
+        return false;
+    };
+    let Ok(map) = serde_json::from_str::<std::collections::HashMap<String, serde_json::Value>>(&content) else {
+        return false;
+    };
+    match map.get(DND_SETTING_KEY) {
+        Some(serde_json::Value::Bool(b)) => *b,
+        Some(serde_json::Value::String(s)) => s == "true",
+        _ => false,
+    }
+}
+
+fn persist_dnd(app: &tauri::AppHandle, enabled: bool) {
+    use tauri::Manager;
+    let Ok(dir) = app.path().app_config_dir() else {
+        return;
+    };
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("settings.json");
+    let mut map = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|c| serde_json::from_str::<std::collections::HashMap<String, serde_json::Value>>(&c).ok())
+        .unwrap_or_default();
+    map.insert(DND_SETTING_KEY.to_string(), serde_json::Value::Bool(enabled));
+    if let Ok(serialized) = serde_json::to_string(&map) {
+        let _ = std::fs::write(&path, serialized);
+    }
+    #[cfg(windows)]
+    crate::utils::replace_settings_cache(map);
+}
+
 #[cfg(windows)]
 mod imp {
     use super::{NativeNotification, NotificationAccessState};
@@ -263,11 +335,145 @@ mod imp {
         }
         Ok(false)
     }
+
+    const NOTIF_SETTINGS_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Notifications\Settings";
+    const TOASTS_ENABLED_VALUE: &str = "NOC_GLOBAL_SETTING_TOASTS_ENABLED";
+
+    static OS_SYNC_RESTRICTED: AtomicBool = AtomicBool::new(false);
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    fn read_os_dnd() -> Option<bool> {
+        use windows::core::PCWSTR;
+        use windows::Win32::System::Registry::{
+            RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ, REG_DWORD,
+        };
+        use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_PRESENTATION_MODE, QUNS_QUIET_TIME};
+
+        if let Ok(state) = unsafe { SHQueryUserNotificationState() } {
+            if state == QUNS_QUIET_TIME || state == QUNS_PRESENTATION_MODE {
+                return Some(true);
+            }
+        }
+
+        unsafe {
+            let key_w = wide(NOTIF_SETTINGS_KEY);
+            let val_w = wide(TOASTS_ENABLED_VALUE);
+            let mut hkey = HKEY::default();
+            if RegOpenKeyExW(HKEY_CURRENT_USER, PCWSTR(key_w.as_ptr()), Some(0), KEY_READ, &mut hkey).is_err() {
+                return None;
+            }
+            let mut buf = [0u8; 4];
+            let mut size = buf.len() as u32;
+            let mut kind = REG_DWORD;
+            let ok = RegQueryValueExW(
+                hkey,
+                PCWSTR(val_w.as_ptr()),
+                None,
+                Some(&mut kind),
+                Some(buf.as_mut_ptr()),
+                Some(&mut size),
+            )
+            .is_ok();
+            let _ = RegCloseKey(hkey);
+            if ok && size >= 4 {
+                let toasts_enabled = u32::from_le_bytes(buf);
+                Some(toasts_enabled == 0)
+            } else {
+                None
+            }
+        }
+    }
+
+    fn write_os_dnd(enabled: bool) -> bool {
+        use windows::core::PCWSTR;
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::System::Registry::{
+            RegCloseKey, RegCreateKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_DWORD,
+            REG_OPTION_NON_VOLATILE,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SendMessageTimeoutW, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE,
+        };
+
+        let ok = unsafe {
+            let key_w = wide(NOTIF_SETTINGS_KEY);
+            let val_w = wide(TOASTS_ENABLED_VALUE);
+            let mut hkey = HKEY::default();
+            if RegCreateKeyExW(
+                HKEY_CURRENT_USER,
+                PCWSTR(key_w.as_ptr()),
+                Some(0),
+                PCWSTR::null(),
+                REG_OPTION_NON_VOLATILE,
+                KEY_SET_VALUE,
+                None,
+                &mut hkey,
+                None,
+            )
+            .is_err()
+            {
+                return false;
+            }
+            let toasts_enabled: u32 = if enabled { 0 } else { 1 };
+            let wrote = RegSetValueExW(
+                hkey,
+                PCWSTR(val_w.as_ptr()),
+                Some(0),
+                REG_DWORD,
+                Some(&toasts_enabled.to_le_bytes()),
+            )
+            .is_ok();
+            let _ = RegCloseKey(hkey);
+            wrote
+        };
+
+        if ok {
+            let param = wide("Notifications");
+            unsafe {
+                let mut result = 0usize;
+                let _ = SendMessageTimeoutW(
+                    HWND_BROADCAST,
+                    WM_SETTINGCHANGE,
+                    WPARAM(0),
+                    LPARAM(param.as_ptr() as isize),
+                    SMTO_ABORTIFHUNG,
+                    200,
+                    Some(&mut result),
+                );
+            }
+        }
+        ok
+    }
+
+    pub fn get_dnd(app: &AppHandle) -> super::DndState {
+        let persisted = super::read_persisted_dnd(app);
+        let os_silenced = read_os_dnd();
+        let restricted = OS_SYNC_RESTRICTED.load(Ordering::Relaxed);
+        super::resolve_dnd_state(persisted, os_silenced, restricted)
+    }
+
+    pub fn set_dnd(app: &AppHandle, enabled: bool) -> Result<super::DndState, String> {
+        super::persist_dnd(app, enabled);
+        let synced = write_os_dnd(enabled);
+        OS_SYNC_RESTRICTED.store(!synced, Ordering::Relaxed);
+        Ok(super::DndState {
+            active: enabled,
+            os_synced: synced,
+            hint: if enabled && !synced {
+                Some(super::DND_FALLBACK_HINT.to_string())
+            } else {
+                None
+            },
+        })
+    }
 }
 
 #[cfg(not(windows))]
 mod imp {
-    use super::{NativeNotification, NotificationAccessState};
+    use super::{DndState, NativeNotification, NotificationAccessState};
     use tauri::AppHandle;
 
     pub fn get_access_status() -> NotificationAccessState {
@@ -290,6 +496,22 @@ mod imp {
     }
     pub fn activate(_hwnd_raw: isize) -> Result<bool, String> {
         Ok(false)
+    }
+    pub fn get_dnd(app: &AppHandle) -> DndState {
+        let persisted = super::read_persisted_dnd(app);
+        DndState {
+            active: persisted,
+            os_synced: false,
+            hint: None,
+        }
+    }
+    pub fn set_dnd(app: &AppHandle, enabled: bool) -> Result<DndState, String> {
+        super::persist_dnd(app, enabled);
+        Ok(DndState {
+            active: enabled,
+            os_synced: false,
+            hint: None,
+        })
     }
 }
 
@@ -321,4 +543,35 @@ pub fn set_native_notifications_enabled(app: tauri::AppHandle, enabled: bool) ->
 #[tauri::command]
 pub fn activate_notification_source(hwnd: isize) -> Result<bool, String> {
     imp::activate(hwnd)
+}
+
+#[tauri::command]
+pub fn get_dnd_state(app: tauri::AppHandle) -> DndState {
+    imp::get_dnd(&app)
+}
+
+#[tauri::command]
+pub fn set_dnd_state(app: tauri::AppHandle, enabled: bool) -> Result<DndState, String> {
+    imp::set_dnd(&app, enabled)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_dnd_state_reflects_live_os_and_fallback() {
+        assert_eq!(
+            resolve_dnd_state(false, Some(true), false),
+            DndState { active: true, os_synced: true, hint: None }
+        );
+        assert_eq!(
+            resolve_dnd_state(false, Some(false), false),
+            DndState { active: false, os_synced: true, hint: None }
+        );
+        let fallback = resolve_dnd_state(true, Some(false), true);
+        assert!(fallback.active);
+        assert!(!fallback.os_synced);
+        assert!(fallback.hint.is_some());
+    }
 }

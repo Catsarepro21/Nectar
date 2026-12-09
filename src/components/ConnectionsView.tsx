@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ChevronLeft, Lock, X, Bluetooth, Check, Speaker, LogIn } from "lucide-react";
+import { ChevronLeft, Lock, X, Bluetooth, Check, Speaker, Mic, Volume2, VolumeX, LogIn } from "lucide-react";
 import { useT } from "../i18n";
 import { setVisibleInterval } from "../hooks/visibleInterval";
 import "./panels.css";
@@ -19,16 +19,18 @@ interface BluetoothDeviceInfo {
   connected: boolean;
 }
 
-interface OutputDevice {
+interface AudioDevice {
   id: string;
   name: string;
   is_default: boolean;
+  kind?: "output" | "input";
 }
 
 interface Props {
   kind: "wifi" | "bluetooth" | "audio";
   onBack: () => void;
   onOpenWindowsSettings: () => void;
+  onInteractionChange?: (active: boolean) => void;
   tip?: (text: string | undefined) => Record<string, unknown>;
 }
 
@@ -53,7 +55,13 @@ interface AudioSession {
   is_muted: boolean;
 }
 
-function AppVolumes() {
+function AppVolumes({
+  onDraggingChange,
+  tip = () => ({}),
+}: {
+  onDraggingChange?: (dragging: boolean) => void;
+  tip?: (text: string | undefined) => Record<string, unknown>;
+}) {
   const t = useT();
   const [sessions, setSessions] = useState<AudioSession[] | null>(null);
   const dragging = useRef(false);
@@ -65,12 +73,27 @@ function AppVolumes() {
     };
     load();
     const timer = setVisibleInterval(load, 2000);
-    return () => clearInterval(timer);
-  }, []);
+    return () => {
+      clearInterval(timer);
+      onDraggingChange?.(false);
+    };
+  }, [onDraggingChange]);
 
   const setVolume = (pid: number, volume: number) => {
     setSessions((prev) => prev?.map((s) => (s.pid === pid ? { ...s, volume, is_muted: volume === 0 } : s)) ?? prev);
     invoke("set_app_volume", { pid, volume }).catch(() => {});
+  };
+
+  const handleAppMuteToggle = (pid: number) => {
+    const session = sessions?.find((s) => s.pid === pid);
+    const muted = !(session?.is_muted ?? false);
+    setSessions((prev) => prev?.map((s) => (s.pid === pid ? { ...s, is_muted: muted } : s)) ?? prev);
+    invoke("set_app_mute", { pid, muted }).catch(() => {});
+  };
+
+  const setDragState = (active: boolean) => {
+    dragging.current = active;
+    onDraggingChange?.(active);
   };
 
   return (
@@ -78,7 +101,20 @@ function AppVolumes() {
       <div className="cv-section">{t("connections.audio.apps")}</div>
       {sessions?.length === 0 && <div className="cv-hint">{t("overlay.mixer.empty")}</div>}
       {sessions?.map((s) => (
-        <div key={s.pid} className="cv-row cv-app-row">
+        <div key={s.pid} className={`cv-row cv-app-row${s.is_muted ? " muted" : ""}`}>
+          <button
+            type="button"
+            className={`cv-mute-btn${s.is_muted ? " muted" : ""}`}
+            aria-label={s.is_muted ? t("connections.audio.unmute") : t("connections.audio.mute")}
+            aria-pressed={s.is_muted}
+            {...tip(s.is_muted ? t("connections.audio.unmute") : t("connections.audio.mute"))}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleAppMuteToggle(s.pid);
+            }}
+          >
+            {s.is_muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
+          </button>
           <span className="cv-name">{s.name}</span>
           <div className="cc-classic-slider-track">
             <input
@@ -89,9 +125,9 @@ function AppVolumes() {
               value={s.is_muted ? 0 : s.volume}
               className="cc-classic-input"
               onChange={(e) => setVolume(s.pid, parseFloat(e.target.value))}
-              onPointerDown={(e) => { e.stopPropagation(); dragging.current = true; }}
-              onPointerUp={() => { dragging.current = false; }}
-              onPointerCancel={() => { dragging.current = false; }}
+              onPointerDown={(e) => { e.stopPropagation(); setDragState(true); }}
+              onPointerUp={() => setDragState(false)}
+              onPointerCancel={() => setDragState(false)}
               onClick={(e) => e.stopPropagation()}
             />
             <div className="cc-classic-fill" style={{ width: `${(s.is_muted ? 0 : s.volume) * 100}%` }} />
@@ -102,16 +138,36 @@ function AppVolumes() {
   );
 }
 
-export function ConnectionsView({ kind, onBack, onOpenWindowsSettings, tip = () => ({}) }: Props) {
+export function ConnectionsView({
+  kind,
+  onBack,
+  onOpenWindowsSettings,
+  onInteractionChange,
+  tip = () => ({}),
+}: Props) {
   const [networks, setNetworks] = useState<WifiNetwork[] | null>(null);
   const [devices, setDevices] = useState<BluetoothDeviceInfo[] | null>(null);
-  const [outputs, setOutputs] = useState<OutputDevice[] | null>(null);
+  const [audioDevices, setAudioDevices] = useState<AudioDevice[] | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
+  const [busyMode, setBusyMode] = useState<"connect" | "disconnect" | "other">("other");
   const [passwordFor, setPasswordFor] = useState<string | null>(null);
   const [password, setPassword] = useState("");
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [needsSignIn, setNeedsSignIn] = useState(false);
+  const [sliderDragging, setSliderDragging] = useState(false);
+
+  const interactionActive = busy !== "" || passwordFor !== null || confirmRemove !== null || sliderDragging;
+
+  useEffect(() => {
+    onInteractionChange?.(interactionActive);
+  }, [interactionActive, onInteractionChange]);
+
+  useEffect(() => {
+    return () => {
+      onInteractionChange?.(false);
+    };
+  }, [onInteractionChange]);
 
   useEffect(() => {
     if (passwordFor === null) return;
@@ -127,13 +183,13 @@ export function ConnectionsView({ kind, onBack, onOpenWindowsSettings, tip = () 
         invoke<boolean>("wifi_needs_sign_in").then(setNeedsSignIn).catch(() => {});
         setNetworks(await invoke<WifiNetwork[]>("wifi_scan"));
       }
-      else if (kind === "audio") setOutputs(await invoke<OutputDevice[]>("get_audio_devices"));
+      else if (kind === "audio") setAudioDevices(await invoke<AudioDevice[]>("get_audio_devices"));
       else setDevices(await invoke<BluetoothDeviceInfo[]>("bluetooth_devices"));
       setError("");
     } catch (e) {
       setError(String(e));
       if (kind === "wifi") setNetworks((prev) => prev ?? []);
-      else if (kind === "audio") setOutputs((prev) => prev ?? []);
+      else if (kind === "audio") setAudioDevices((prev) => prev ?? []);
       else setDevices((prev) => prev ?? []);
     }
   }, [kind]);
@@ -145,8 +201,13 @@ export function ConnectionsView({ kind, onBack, onOpenWindowsSettings, tip = () 
   }, [refresh]);
 
   const t = useT();
-  const run = async (label: string, action: () => Promise<unknown>) => {
+  const run = async (
+    label: string,
+    action: () => Promise<unknown>,
+    mode: "connect" | "disconnect" | "other" = "other"
+  ) => {
     setBusy(label);
+    setBusyMode(mode);
     setError("");
     try {
       await action();
@@ -154,7 +215,32 @@ export function ConnectionsView({ kind, onBack, onOpenWindowsSettings, tip = () 
       setError(String(e));
     } finally {
       setBusy("");
+      setBusyMode("other");
       setTimeout(() => void refresh(), 1200);
+    }
+  };
+
+  const toggleBluetoothDevice = (device: BluetoothDeviceInfo) => {
+    if (busy === device.id) return;
+    setConfirmRemove(null);
+    if (device.connected) {
+      void run(
+        device.id,
+        async () => {
+          await invoke("bluetooth_disconnect", { id: device.id });
+          setDevices((prev) => prev?.map((d) => (d.id === device.id ? { ...d, connected: false } : d)) ?? prev);
+        },
+        "disconnect"
+      );
+    } else {
+      void run(
+        device.id,
+        async () => {
+          await invoke("bluetooth_connect", { id: device.id });
+          setDevices((prev) => prev?.map((d) => (d.id === device.id ? { ...d, connected: true } : d)) ?? prev);
+        },
+        "connect"
+      );
     }
   };
 
@@ -165,7 +251,7 @@ export function ConnectionsView({ kind, onBack, onOpenWindowsSettings, tip = () 
       setPassword("");
       return;
     }
-    void run(network.ssid, () => invoke("wifi_connect", { ssid: network.ssid, password: null }));
+    void run(network.ssid, () => invoke("wifi_connect", { ssid: network.ssid, password: null }), "connect");
   };
 
   const submitPassword = (e: React.FormEvent) => {
@@ -175,10 +261,13 @@ export function ConnectionsView({ kind, onBack, onOpenWindowsSettings, tip = () 
     const key = password;
     setPasswordFor(null);
     setPassword("");
-    void run(ssid, () => invoke("wifi_connect", { ssid, password: key }));
+    void run(ssid, () => invoke("wifi_connect", { ssid, password: key }), "connect");
   };
 
-  const list = kind === "wifi" ? networks : kind === "audio" ? outputs : devices;
+  const outputs = audioDevices?.filter((d) => d.kind !== "input") ?? [];
+  const inputs = audioDevices?.filter((d) => d.kind === "input") ?? [];
+
+  const list = kind === "wifi" ? networks : kind === "audio" ? audioDevices : devices;
   const loading = list === null;
   const empty = list?.length === 0;
   const title = t(kind === "wifi" ? "connections.wifi.title" : kind === "audio" ? "connections.audio.title" : "connections.bluetooth.title");
@@ -196,21 +285,41 @@ export function ConnectionsView({ kind, onBack, onOpenWindowsSettings, tip = () 
 
       <div className="cv-list">
         {loading && <div className="cv-hint">{kind === "wifi" ? t("connections.scanning") : t("connections.loading")}</div>}
-        {!loading && empty && !error && <div className="cv-hint">{emptyText}</div>}
+        {!loading && empty && !error && kind !== "audio" && <div className="cv-hint">{emptyText}</div>}
 
-        {kind === "audio" && outputs?.map((o) => (
-          <div
-            key={o.id}
-            className={`cv-row${o.is_default ? " connected" : ""}${busy === o.id ? " busy" : ""}`}
-            onClick={() => { if (!o.is_default) void run(o.id, () => invoke("set_default_audio_device", { id: o.id })); }}
-          >
-            <Speaker size={13} className="cv-bt-icon" />
-            <span className="cv-name">{o.name}</span>
-            {o.is_default ? <Check size={14} /> : <span className="cv-status">{busy === o.id ? t("connections.switching") : ""}</span>}
-          </div>
-        ))}
+        {kind === "audio" && !loading && (
+          <>
+            <div className="cv-section">{t("connections.audio.outputs")}</div>
+            {outputs.length === 0 && !error && <div className="cv-hint">{t("connections.audio.empty")}</div>}
+            {outputs.map((o) => (
+              <div
+                key={o.id}
+                className={`cv-row${o.is_default ? " connected" : ""}${busy === o.id ? " busy" : ""}`}
+                onClick={() => { if (!o.is_default) void run(o.id, () => invoke("set_default_audio_device", { id: o.id })); }}
+              >
+                <Speaker size={13} className="cv-bt-icon" />
+                <span className="cv-name">{o.name}</span>
+                {o.is_default ? <Check size={14} /> : <span className="cv-status">{busy === o.id ? t("connections.switching") : ""}</span>}
+              </div>
+            ))}
 
-        {kind === "audio" && <AppVolumes />}
+            <div className="cv-section">{t("connections.audio.inputs")}</div>
+            {inputs.length === 0 && !error && <div className="cv-hint">{t("connections.audio.noInputs")}</div>}
+            {inputs.map((inp) => (
+              <div
+                key={inp.id}
+                className={`cv-row${inp.is_default ? " connected" : ""}${busy === inp.id ? " busy" : ""}`}
+                onClick={() => { if (!inp.is_default) void run(inp.id, () => invoke("set_default_audio_device", { id: inp.id })); }}
+              >
+                <Mic size={13} className="cv-bt-icon" />
+                <span className="cv-name">{inp.name}</span>
+                {inp.is_default ? <Check size={14} /> : <span className="cv-status">{busy === inp.id ? t("connections.switching") : ""}</span>}
+              </div>
+            ))}
+          </>
+        )}
+
+        {kind === "audio" && <AppVolumes onDraggingChange={setSliderDragging} tip={tip} />}
 
         {kind === "wifi" && needsSignIn && (
           <div className="cv-row" onClick={() => void run("sign-in", () => invoke("wifi_open_sign_in"))}>
@@ -230,7 +339,7 @@ export function ConnectionsView({ kind, onBack, onOpenWindowsSettings, tip = () 
               {n.secured && <Lock size={11} className="cv-lock" />}
               <span className="cv-status">{busy === n.ssid ? t("connections.connecting") : n.connected ? t("connections.connected") : n.known ? t("connections.saved") : ""}</span>
               {n.connected && (
-                <button className="cv-action" onClick={(e) => { e.stopPropagation(); void run(n.ssid, () => invoke("wifi_disconnect")); }}>
+                <button className="cv-action" onClick={(e) => { e.stopPropagation(); void run(n.ssid, () => invoke("wifi_disconnect"), "disconnect"); }}>
                   {t("connections.disconnect")}
                 </button>
               )}
@@ -260,25 +369,61 @@ export function ConnectionsView({ kind, onBack, onOpenWindowsSettings, tip = () 
           </div>
         ))}
 
-        {kind === "bluetooth" && devices?.map((d) => (
-          <div key={d.id} className={`cv-row${d.connected ? " connected" : ""}`}>
-            <Bluetooth size={13} className="cv-bt-icon" />
-            <span className="cv-name">{d.name}</span>
-            <span className="cv-status">{d.connected ? t("connections.connected") : t("connections.paired")}</span>
-            {confirmRemove === d.id ? (
-              <button
-                className="cv-action danger"
-                onClick={() => { setConfirmRemove(null); void run(d.id, () => invoke("bluetooth_unpair", { id: d.id })); }}
-              >
-                {t("connections.removeConfirm")}
-              </button>
-            ) : (
-              <button className="cv-icon-btn" {...tip(t("connections.removeDevice"))} onClick={() => setConfirmRemove(d.id)}>
-                <X size={12} />
-              </button>
-            )}
-          </div>
-        ))}
+        {kind === "bluetooth" && devices?.map((d) => {
+          const isBusy = busy === d.id;
+          const statusLabel = isBusy
+            ? t(busyMode === "disconnect" ? "connections.disconnecting" : "connections.connecting")
+            : d.connected
+              ? t("connections.connected")
+              : t("connections.paired");
+          return (
+            <div
+              key={d.id}
+              className={`cv-row${d.connected ? " connected" : ""}${isBusy ? " busy" : ""}`}
+              onClick={() => toggleBluetoothDevice(d)}
+            >
+              <Bluetooth size={13} className="cv-bt-icon" />
+              <span className="cv-name">{d.name}</span>
+              <span className="cv-status">{statusLabel}</span>
+              {confirmRemove === d.id ? (
+                <button
+                  className="cv-action danger"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setConfirmRemove(null);
+                    void run(d.id, () => invoke("bluetooth_unpair", { id: d.id }));
+                  }}
+                >
+                  {t("connections.removeConfirm")}
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className={`cv-bt-pill${d.connected ? " connected" : ""}`}
+                    disabled={isBusy}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleBluetoothDevice(d);
+                    }}
+                  >
+                    {d.connected ? t("connections.disconnect") : t("connections.connect")}
+                  </button>
+                  <button
+                    className="cv-icon-btn"
+                    {...tip(t("connections.removeDevice"))}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setConfirmRemove(d.id);
+                    }}
+                  >
+                    <X size={12} />
+                  </button>
+                </>
+              )}
+            </div>
+          );
+        })}
       </div>
 
       {error && <div className="cv-error">{error}</div>}

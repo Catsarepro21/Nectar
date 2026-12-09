@@ -452,7 +452,9 @@ function App() {
   const [eventPeek, setEventPeek] = useState(false);
   const eventPeekTimeoutRef = useRef<any>(null);
   const updatePulseTimerRef = useRef<any>(null);
+  const dndActiveRef = useRef(false);
   const triggerEventPeek = useCallback((duration = 3000) => {
+    if (dndActiveRef.current) return;
     setEventPeek(true);
     if (eventPeekTimeoutRef.current) clearTimeout(eventPeekTimeoutRef.current);
     eventPeekTimeoutRef.current = setTimeout(() => setEventPeek(false), duration);
@@ -467,12 +469,14 @@ function App() {
 
   useEffect(() => {
     if (hasBattery && isReady && prevChargingRef.current !== null && prevChargingRef.current !== isCharging) {
-      setShowPowerPulse(true);
-      if (notchMode === 'peek') triggerEventPeek(4000);
-      if (powerPulseTimeoutRef.current) clearTimeout(powerPulseTimeoutRef.current);
-      powerPulseTimeoutRef.current = setTimeout(() => {
-        setShowPowerPulse(false);
-      }, 4000);
+      if (!dndActiveRef.current) {
+        setShowPowerPulse(true);
+        if (notchMode === 'peek') triggerEventPeek(4000);
+        if (powerPulseTimeoutRef.current) clearTimeout(powerPulseTimeoutRef.current);
+        powerPulseTimeoutRef.current = setTimeout(() => {
+          setShowPowerPulse(false);
+        }, 4000);
+      }
     }
     prevChargingRef.current = isCharging;
   }, [isCharging, isReady, notchMode, triggerEventPeek, hasBattery]);
@@ -480,10 +484,12 @@ function App() {
   useEffect(() => {
     // Trigger pulse when dropping below threshold while discharging
     if (hasBattery && isReady && batteryLevel <= lowBatteryThreshold && !isCharging && !lowBatteryPulseShownRef.current) {
-      setShowLowBatteryPulse(true);
-      if (notchMode === 'peek') triggerEventPeek(5000);
+      if (!dndActiveRef.current) {
+        setShowLowBatteryPulse(true);
+        if (notchMode === 'peek') triggerEventPeek(5000);
+        setTimeout(() => setShowLowBatteryPulse(false), 5000);
+      }
       lowBatteryPulseShownRef.current = true;
-      setTimeout(() => setShowLowBatteryPulse(false), 5000);
     }
 
     // Reset the "shown" state if battery is charged or threshold is lowered
@@ -517,6 +523,9 @@ function App() {
   const [bluetoothEnabled, setBluetoothEnabled] = useState(true);
   const [settingsLegacyMode, setSettingsLegacyMode] = useState(() => localStorage.getItem("nectar-legacy-mode") === "true");
   const [ccView, setCcView] = useState<'main' | 'wifi' | 'bluetooth' | 'audio'>('main');
+  const [ccSubviewActive, setCcSubviewActive] = useState(false);
+  const [ccPointerOutside, setCcPointerOutside] = useState(false);
+  const ccGraceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const showConnections = !settingsLegacyMode && ccView !== 'main';
   const [lanStatus, setLanStatus] = useState<{ present: boolean; connected: boolean; name: string } | null>(null);
   const showLan = !settingsLegacyMode && !!lanStatus?.connected && !(wifiStatus?.enabled && wifiStatus.connected);
@@ -558,6 +567,7 @@ function App() {
         if (updatePulseTimerRef.current) clearTimeout(updatePulseTimerRef.current);
         return;
       }
+      if (dndActiveRef.current) return;
       setShowUpdatePulse(true);
       if (notchMode === 'peek') triggerEventPeek(6000);
       if (updatePulseTimerRef.current) clearTimeout(updatePulseTimerRef.current);
@@ -590,7 +600,9 @@ function App() {
     if (raw === "auto-hide") return "smart";
     return raw;
   });
-  const [dndActive, setDndActive] = useState(false);
+  const [dndActive, setDndActive] = useState(() => localStorage.getItem("nectar-dnd-active") === "true");
+  const [dndHint, setDndHint] = useState<string | null>(null);
+  dndActiveRef.current = dndActive;
   const [dockEnabled, setDockEnabled] = useState(() => localStorage.getItem("nectar-dock-enabled") !== "false");
   const [isNotchHovered, setIsNotchHovered] = useState(false);
   const [agentActivity, setAgentActivity] = useState<AgentActivity | null>(null);
@@ -1295,9 +1307,41 @@ function App() {
     return () => { unlisten.then(f => f()); };
   }, [windowLabel, startTour]);
 
+  const CC_SUBVIEW_GRACE_MS = 4000;
   useEffect(() => {
-    if (ccView !== 'main' && (!isHovered || nectarMode !== 'command-center')) setCcView('main');
-  }, [ccView, isHovered, nectarMode]);
+    if (ccGraceTimerRef.current) {
+      clearTimeout(ccGraceTimerRef.current);
+      ccGraceTimerRef.current = null;
+    }
+    if (ccView === 'main') {
+      if (ccPointerOutside) setCcPointerOutside(false);
+      return;
+    }
+    if (nectarMode !== 'command-center') {
+      setCcView('main');
+      setCcPointerOutside(false);
+      return;
+    }
+    if ((!isHovered || ccPointerOutside) && !ccSubviewActive) {
+      ccGraceTimerRef.current = setTimeout(() => {
+        ccGraceTimerRef.current = null;
+        setCcView('main');
+        if (ccPointerOutside) {
+          setCcPointerOutside(false);
+          setIsHovered(false);
+          rememberedModeRef.current = 'command-center';
+          const targetMode = mediaInfo.has_media && isPlaying && settingsMusicCompactNotch ? 'music' : 'status';
+          setNectarMode(targetMode);
+        }
+      }, CC_SUBVIEW_GRACE_MS);
+    }
+    return () => {
+      if (ccGraceTimerRef.current) {
+        clearTimeout(ccGraceTimerRef.current);
+        ccGraceTimerRef.current = null;
+      }
+    };
+  }, [ccView, isHovered, ccPointerOutside, ccSubviewActive, nectarMode, mediaInfo.has_media, isPlaying, settingsMusicCompactNotch]);
   const caldav = useCaldav();
 
   // Window height is now kept constant to prevent rendering layout lag and sharp corners
@@ -1446,7 +1490,7 @@ function App() {
   // On finish: chime, and peek the notch.
   const prevTimerFinishedRef = useRef(false);
   useEffect(() => {
-    if (isTimerFinished && !prevTimerFinishedRef.current) {
+    if (isTimerFinished && !prevTimerFinishedRef.current && !dndActiveRef.current) {
       if (settingsTimerSoundEnabled) playTimerChime();
       if (notchMode === 'peek') triggerEventPeek(6000);
     }
@@ -1659,10 +1703,48 @@ function App() {
     return () => clearInterval(interval);
   }, [nectarMode, refreshWifiStatus]);
 
-  // Load bluetooth/volume/brightness state on mount
+  const syncDndState = useCallback(() => {
+    invoke<{ active: boolean; os_synced: boolean; hint: string | null }>("get_dnd_state")
+      .then((st) => {
+        if (!st || typeof st.active !== "boolean") return;
+        setDndActive(st.active);
+        setDndHint(st.active && !st.os_synced ? (st.hint ?? "__fallback__") : null);
+        localStorage.setItem("nectar-dnd-active", String(st.active));
+      })
+      .catch(() => {});
+  }, []);
+
+  const toggleDnd = useCallback(() => {
+    const next = !dndActiveRef.current;
+    setDndActive(next);
+    localStorage.setItem("nectar-dnd-active", String(next));
+    if (next) {
+      setShowPowerPulse(false);
+      setShowLowBatteryPulse(false);
+      setShowUpdatePulse(false);
+      setEventPeek(false);
+    }
+    invoke<{ active: boolean; os_synced: boolean; hint: string | null }>("set_dnd_state", { enabled: next })
+      .then((st) => {
+        if (!st || typeof st.active !== "boolean") return;
+        setDndActive(st.active);
+        setDndHint(st.active && !st.os_synced ? (st.hint ?? "__fallback__") : null);
+        localStorage.setItem("nectar-dnd-active", String(st.active));
+      })
+      .catch(() => {
+        setDndHint(next ? "__fallback__" : null);
+      });
+  }, []);
+
+  useEffect(() => {
+    if (nectarMode === 'command-center') syncDndState();
+  }, [nectarMode, syncDndState]);
+
+  // Load bluetooth/volume/brightness/dnd state on mount
   useEffect(() => {
     invoke<boolean>("get_bluetooth_state").then(setBluetoothEnabled).catch(() => { });
     invoke<boolean>("get_battery_saver_state").then(setBatterySaverEnabled).catch(() => { });
+    syncDndState();
     invoke<boolean>("has_battery").then((present) => {
       if ((window as any).__nectarFakeBattery) return;
       setHasBattery(present);
@@ -1675,9 +1757,10 @@ function App() {
 
     const interval = setVisibleInterval(() => {
       invoke<boolean>("get_battery_saver_state").then(setBatterySaverEnabled).catch(() => { });
+      syncDndState();
     }, 15000);
     return () => clearInterval(interval);
-  }, []);
+  }, [syncDndState]);
 
   const gamingPaused = isFullscreen && adaptiveGaming;
   const gmail = useGmailInbox(isNotchWindow && intGmail, gamingPaused, gmailInterval);
@@ -1825,7 +1908,7 @@ function App() {
       clearTimeout(clear);
       const next = event.payload;
       const key = next ? `${next.state}:${next.ask?.id ?? ""}` : "";
-      if (windowLabelRef.current === 'main' && next && key !== lastAgentKey.current && (next.state === 'needs_input' || next.state === 'done' || next.state === 'error')) {
+      if (!dndActiveRef.current && windowLabelRef.current === 'main' && next && key !== lastAgentKey.current && (next.state === 'needs_input' || next.state === 'done' || next.state === 'error')) {
         playAgentSound(next.state);
       }
       lastAgentKey.current = key;
@@ -2467,6 +2550,11 @@ function App() {
         }}
         onHoverStart={() => {
           clearTimeout(shelfCollapseTimer.current);
+          if (ccGraceTimerRef.current) {
+            clearTimeout(ccGraceTimerRef.current);
+            ccGraceTimerRef.current = null;
+          }
+          setCcPointerOutside(false);
           setIsHovered(true);
           if (nectarMode !== 'shelf') {
             const remembered = settingsRememberMode ? rememberedModeRef.current : null;
@@ -2480,6 +2568,10 @@ function App() {
           if (tourActive) return;
           if (nectarMode === 'shelf' && shelfHoldsOpen()) {
             deferShelfCollapse();
+            return;
+          }
+          if (nectarMode === 'command-center' && ccView !== 'main') {
+            setCcPointerOutside(true);
             return;
           }
           setIsHovered(false);
@@ -2993,8 +3085,9 @@ function App() {
                     {showConnections && (
                       <ConnectionsView
                         kind={ccView}
-                        onBack={() => setCcView('main')}
+                        onBack={() => { setCcPointerOutside(false); setCcView('main'); }}
                         onOpenWindowsSettings={() => { invoke(ccView === 'wifi' ? 'open_wifi_settings' : ccView === 'audio' ? 'open_sound_settings' : 'open_bluetooth_settings'); }}
+                        onInteractionChange={setCcSubviewActive}
                         tip={tip}
                       />
                     )}
@@ -3078,10 +3171,11 @@ function App() {
                     {/* Circular Actions Row */}
                     <div className="cc-circular-actions-row" style={ccResolved.buttons.length ? undefined : { display: 'none' }}>
                       <button
-                        className={`cc-circular-btn ${dndActive ? 'active' : ''}`}
+                        className={`cc-circular-btn cc-dnd-btn ${dndActive ? 'active' : ''}`}
                         style={ccStyle("buttons", "dnd")}
-                        {...tip(t("cc.dnd"))}
-                        onClick={(e) => { e.stopPropagation(); setDndActive(prev => !prev); }}
+                        aria-pressed={dndActive}
+                        {...tip(dndActive ? t("cc.dndActive") : t("cc.dnd"))}
+                        onClick={(e) => { e.stopPropagation(); toggleDnd(); }}
                       >
                         <MoonIcon />
                       </button>
@@ -3126,6 +3220,19 @@ function App() {
                         <ReloadIcon />
                       </button>
                     </div>
+
+                    {dndActive && dndHint && (
+                      <button
+                        type="button"
+                        className="cc-dnd-hint"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          invoke("open_windows_settings_uri", { uri: "ms-settings:quiethours" }).catch(() => {});
+                        }}
+                      >
+                        <span>{dndHint === "__fallback__" ? t("cc.dndFallbackHint") : dndHint}</span>
+                      </button>
+                    )}
 
                     {/* Classic Sliders Area */}
                     <div className="cc-classic-sliders-area" style={ccResolved.sliders.length ? undefined : { display: 'none' }}>
@@ -3186,7 +3293,7 @@ function App() {
               </AnimatePresence>
 
               <AdaptiveSuggestionBanner
-                visible={tabsVisible && nectarMode === 'status'}
+                visible={!dndActive && tabsVisible && nectarMode === 'status'}
                 currentMode={nectarMode}
                 isFullscreen={isFullscreen}
                 mediaPlaying={Boolean(mediaInfo?.is_playing)}

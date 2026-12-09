@@ -342,9 +342,302 @@ fn paired_bluetooth_devices() -> Result<Vec<BluetoothDeviceInfo>, String> {
     Ok(devices)
 }
 
+const BLUETOOTH_SERVICE_DISABLE: u32 = 0x00;
+const BLUETOOTH_SERVICE_ENABLE: u32 = 0x01;
+const IOCTL_BTH_DISCONNECT_DEVICE: u32 = 0x0041_000c;
+
+/// Standard Bluetooth audio profile service GUIDs (A2DP Sink, Handsfree, Headset, AVRC).
+const BT_AUDIO_SERVICE_GUIDS: [GUID; 4] = [
+    GUID::from_u128(0x0000110b_0000_1000_8000_00805f9b34fb),
+    GUID::from_u128(0x0000111e_0000_1000_8000_00805f9b34fb),
+    GUID::from_u128(0x00001108_0000_1000_8000_00805f9b34fb),
+    GUID::from_u128(0x0000110e_0000_1000_8000_00805f9b34fb),
+];
+
+#[repr(C)]
+struct BluetoothFindRadioParams {
+    dw_size: u32,
+}
+
+#[repr(C)]
+struct BluetoothDeviceInfoRaw {
+    dw_size: u32,
+    address: u64,
+    ul_class_of_device: u32,
+    f_connected: i32,
+    f_remembered: i32,
+    f_authenticated: i32,
+    st_last_seen: [u16; 8],
+    st_last_used: [u16; 8],
+    sz_name: [u16; 248],
+}
+
+impl BluetoothDeviceInfoRaw {
+    fn for_address(address: u64) -> Self {
+        Self {
+            dw_size: std::mem::size_of::<Self>() as u32,
+            address,
+            ul_class_of_device: 0,
+            f_connected: 0,
+            f_remembered: 0,
+            f_authenticated: 0,
+            st_last_seen: [0; 8],
+            st_last_used: [0; 8],
+            sz_name: [0; 248],
+        }
+    }
+}
+
+type FnBluetoothFindFirstRadio = unsafe extern "system" fn(*const BluetoothFindRadioParams, *mut HANDLE) -> *mut std::ffi::c_void;
+type FnBluetoothFindNextRadio = unsafe extern "system" fn(*mut std::ffi::c_void, *mut HANDLE) -> i32;
+type FnBluetoothFindRadioClose = unsafe extern "system" fn(*mut std::ffi::c_void) -> i32;
+type FnBluetoothGetDeviceInfo = unsafe extern "system" fn(HANDLE, *mut BluetoothDeviceInfoRaw) -> u32;
+type FnBluetoothEnumerateInstalledServices = unsafe extern "system" fn(HANDLE, *const BluetoothDeviceInfoRaw, *mut u32, *mut GUID) -> u32;
+type FnBluetoothSetServiceState = unsafe extern "system" fn(HANDLE, *const BluetoothDeviceInfoRaw, *const GUID, u32) -> u32;
+
+struct BthProps {
+    module: windows::Win32::Foundation::HMODULE,
+    find_first_radio: FnBluetoothFindFirstRadio,
+    find_next_radio: FnBluetoothFindNextRadio,
+    find_radio_close: FnBluetoothFindRadioClose,
+    get_device_info: FnBluetoothGetDeviceInfo,
+    enumerate_services: FnBluetoothEnumerateInstalledServices,
+    set_service_state: FnBluetoothSetServiceState,
+}
+
+impl BthProps {
+    fn load() -> Result<Self, String> {
+        use windows::core::PCSTR;
+        use windows::Win32::Foundation::FreeLibrary;
+        use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+        unsafe {
+            let dll = wide("bthprops.cpl");
+            let module = LoadLibraryW(PCWSTR(dll.as_ptr()))
+                .map_err(|_| "Bluetooth control library is unavailable on this PC".to_string())?;
+            let load_fn = |name: &[u8]| -> Option<unsafe extern "system" fn() -> isize> {
+                GetProcAddress(module, PCSTR(name.as_ptr()))
+            };
+            let (Some(f1), Some(f2), Some(f3), Some(f4), Some(f5), Some(f6)) = (
+                load_fn(b"BluetoothFindFirstRadio\0"),
+                load_fn(b"BluetoothFindNextRadio\0"),
+                load_fn(b"BluetoothFindRadioClose\0"),
+                load_fn(b"BluetoothGetDeviceInfo\0"),
+                load_fn(b"BluetoothEnumerateInstalledServices\0"),
+                load_fn(b"BluetoothSetServiceState\0"),
+            ) else {
+                let _ = FreeLibrary(module);
+                return Err("Windows Bluetooth APIs are unavailable".into());
+            };
+            Ok(Self {
+                module,
+                find_first_radio: std::mem::transmute(f1),
+                find_next_radio: std::mem::transmute(f2),
+                find_radio_close: std::mem::transmute(f3),
+                get_device_info: std::mem::transmute(f4),
+                enumerate_services: std::mem::transmute(f5),
+                set_service_state: std::mem::transmute(f6),
+            })
+        }
+    }
+
+    fn open_radios(&self) -> Vec<OwnedRadio> {
+        let mut radios = Vec::new();
+        let params = BluetoothFindRadioParams {
+            dw_size: std::mem::size_of::<BluetoothFindRadioParams>() as u32,
+        };
+        unsafe {
+            let mut handle = HANDLE::default();
+            let find = (self.find_first_radio)(&params, &mut handle);
+            if find.is_null() {
+                return radios;
+            }
+            if !handle.is_invalid() {
+                radios.push(OwnedRadio(handle));
+            }
+            loop {
+                let mut next_handle = HANDLE::default();
+                if (self.find_next_radio)(find, &mut next_handle) == 0 {
+                    break;
+                }
+                if !next_handle.is_invalid() {
+                    radios.push(OwnedRadio(next_handle));
+                }
+            }
+            let _ = (self.find_radio_close)(find);
+        }
+        radios
+    }
+
+    fn target_services(&self, radio: HANDLE, info: &BluetoothDeviceInfoRaw) -> Vec<GUID> {
+        let mut count = 0u32;
+        unsafe {
+            let _ = (self.enumerate_services)(radio, info, &mut count, std::ptr::null_mut());
+            if count > 0 {
+                let mut services = vec![GUID::zeroed(); (count as usize).min(32)];
+                let mut actual = services.len() as u32;
+                if (self.enumerate_services)(radio, info, &mut actual, services.as_mut_ptr()) == 0 {
+                    services.truncate(actual as usize);
+                    if !services.is_empty() {
+                        return services;
+                    }
+                }
+            }
+        }
+        BT_AUDIO_SERVICE_GUIDS.to_vec()
+    }
+}
+
+impl Drop for BthProps {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = windows::Win32::Foundation::FreeLibrary(self.module);
+        }
+    }
+}
+
+struct OwnedRadio(HANDLE);
+
+impl Drop for OwnedRadio {
+    fn drop(&mut self) {
+        if !self.0.is_invalid() {
+            unsafe {
+                let _ = windows::Win32::Foundation::CloseHandle(self.0);
+            }
+        }
+    }
+}
+
+fn resolve_bluetooth_address(id: &str) -> Result<(u64, bool), String> {
+    use windows::Devices::Bluetooth::{BluetoothConnectionStatus, BluetoothDevice};
+    unsafe {
+        let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+    }
+    let device = BluetoothDevice::FromIdAsync(&HSTRING::from(id))
+        .and_then(|op| op.get())
+        .map_err(|_| "Could not locate this paired Bluetooth device".to_string())?;
+    let address = device
+        .BluetoothAddress()
+        .map_err(|_| "Could not read Bluetooth device address".to_string())?;
+    let connected = device
+        .ConnectionStatus()
+        .map(|s| s == BluetoothConnectionStatus::Connected)
+        .unwrap_or(false);
+    Ok((address, connected))
+}
+
+fn connect_bluetooth_sync(id: &str) -> Result<(), String> {
+    let (address, already_connected) = resolve_bluetooth_address(id)?;
+    if already_connected {
+        return Ok(());
+    }
+    let bth = BthProps::load()?;
+    let radios = bth.open_radios();
+    if radios.is_empty() {
+        return Err("No active Bluetooth radio found".into());
+    }
+
+    let mut any_activated = false;
+    for radio in &radios {
+        let mut info = BluetoothDeviceInfoRaw::for_address(address);
+        let lookup = unsafe { (bth.get_device_info)(radio.0, &mut info) };
+        if lookup != 0 {
+            continue;
+        }
+        let services = bth.target_services(radio.0, &info);
+        for guid in &services {
+            let status = unsafe { (bth.set_service_state)(radio.0, &info, guid, BLUETOOTH_SERVICE_ENABLE) };
+            if status == 0 {
+                any_activated = true;
+            } else {
+                // If the service is already marked enabled while disconnected, cycle it to trigger profile reconnect.
+                let _ = unsafe { (bth.set_service_state)(radio.0, &info, guid, BLUETOOTH_SERVICE_DISABLE) };
+                let retry = unsafe { (bth.set_service_state)(radio.0, &info, guid, BLUETOOTH_SERVICE_ENABLE) };
+                if retry == 0 {
+                    any_activated = true;
+                }
+            }
+        }
+        if any_activated {
+            break;
+        }
+    }
+
+    if !any_activated {
+        return Err("Could not connect to this device. Make sure it is powered on and in range.".into());
+    }
+    Ok(())
+}
+
+fn disconnect_bluetooth_sync(id: &str) -> Result<(), String> {
+    use windows::Win32::System::IO::DeviceIoControl;
+    let (address, already_connected) = resolve_bluetooth_address(id)?;
+    if !already_connected {
+        return Ok(());
+    }
+    let bth = BthProps::load()?;
+    let radios = bth.open_radios();
+    if radios.is_empty() {
+        return Err("No active Bluetooth radio found".into());
+    }
+
+    let mut disconnected = false;
+    for radio in &radios {
+        let mut bytes_returned = 0u32;
+        let ioctl_ok = unsafe {
+            DeviceIoControl(
+                radio.0,
+                IOCTL_BTH_DISCONNECT_DEVICE,
+                Some(&address as *const u64 as *const std::ffi::c_void),
+                std::mem::size_of::<u64>() as u32,
+                None,
+                0,
+                Some(&mut bytes_returned),
+                None,
+            )
+            .is_ok()
+        };
+        if ioctl_ok {
+            disconnected = true;
+            break;
+        }
+
+        let mut info = BluetoothDeviceInfoRaw::for_address(address);
+        if unsafe { (bth.get_device_info)(radio.0, &mut info) } == 0 {
+            let services = bth.target_services(radio.0, &info);
+            for guid in &services {
+                if unsafe { (bth.set_service_state)(radio.0, &info, guid, BLUETOOTH_SERVICE_DISABLE) } == 0 {
+                    disconnected = true;
+                }
+            }
+            if disconnected {
+                break;
+            }
+        }
+    }
+
+    if !disconnected {
+        return Err("Could not disconnect this device".into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn bluetooth_devices() -> Result<Vec<BluetoothDeviceInfo>, String> {
     tauri::async_runtime::spawn_blocking(paired_bluetooth_devices).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn bluetooth_connect(id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || connect_bluetooth_sync(&id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn bluetooth_disconnect(id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || disconnect_bluetooth_sync(&id))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -369,4 +662,15 @@ pub async fn bluetooth_unpair(id: String) -> Result<(), String> {
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bluetooth_device_info_raw_matches_win32_layout() {
+        assert_eq!(std::mem::size_of::<BluetoothDeviceInfoRaw>(), 560);
+        assert_eq!(std::mem::size_of::<BluetoothFindRadioParams>(), 4);
+    }
 }

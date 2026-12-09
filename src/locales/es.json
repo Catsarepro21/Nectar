@@ -970,5 +970,14 @@
   "fork.update.unknown-build": "This executable has no build ID. An approved release is available to review.",
   "fork.update.download": "View release and download",
   "fork.update.error": "Could not check releases. Try again later.",
-  "panel.drop": "Drop"
+  "panel.drop": "Drop",
+  "connections.connect": "Conectar",
+  "connections.disconnecting": "Desconectando…",
+  "connections.audio.outputs": "Salidas",
+  "connections.audio.inputs": "Entradas",
+  "connections.audio.noInputs": "Sin dispositivos de entrada",
+  "connections.audio.mute": "Silenciar app",
+  "connections.audio.unmute": "Activar sonido de app",
+  "cc.dndActive": "No molestar (Activado)",
+  "cc.dndFallbackHint": "Alertas de Nectar silenciadas. Abrir configuración de Asistente de concentración"
 }

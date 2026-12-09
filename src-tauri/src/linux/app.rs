@@ -274,6 +274,8 @@ pub fn run() {
             crate::notifications::dismiss_native_notification,
             crate::notifications::set_native_notifications_enabled,
             crate::notifications::activate_notification_source,
+            crate::notifications::get_dnd_state,
+            crate::notifications::set_dnd_state,
             crate::hardware_monitor::get_hardware_telemetry,
             crate::quick_actions::list_fancontrol_profiles,
             crate::quick_actions::switch_fancontrol_profile,

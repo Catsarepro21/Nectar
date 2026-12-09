@@ -663,3 +663,74 @@ test("Orbit is bundled and uses opt-in alternate hotkey with bounded on-demand l
   assert.match(hotkeys, /MOD_CONTROL \| MOD_ALT \| MOD_NOREPEAT, VK_SPACE/);
   assert.match(read("src/orbit-main.tsx"), /PAGE_SIZE = 8/);
 });
+
+test("Control Center Windows parity: Bluetooth connect/disconnect, Focus Assist DND, Audio inputs/mute, and 4s subview grace period", () => {
+  const connectionsRs = read("src-tauri/src/connections.rs");
+  const mainWinRs = read("src-tauri/src/main_windows.rs");
+  const notifRs = read("src-tauri/src/notifications.rs");
+  const audioRs = read("src-tauri/src/audio_devices.rs");
+  const cvTsx = read("src/components/ConnectionsView.tsx");
+  const appTsx = read("src/App.tsx");
+  const overlayTsx = read("src/Overlay.tsx");
+
+  // Requirement 1 & 2: Bluetooth connect/disconnect backend & UI
+  assert.match(connectionsRs, /pub async fn bluetooth_connect\(/);
+  assert.match(connectionsRs, /pub async fn bluetooth_disconnect\(/);
+  assert.match(connectionsRs, /BluetoothSetServiceState/);
+  assert.match(connectionsRs, /IOCTL_BTH_DISCONNECT_DEVICE/);
+  assert.match(mainWinRs, /connections::bluetooth_connect/);
+  assert.match(mainWinRs, /connections::bluetooth_disconnect/);
+  assert.match(cvTsx, /invoke\("bluetooth_connect"/);
+  assert.match(cvTsx, /invoke\("bluetooth_disconnect"/);
+  assert.match(cvTsx, /invoke\("bluetooth_unpair"/);
+
+  // Requirement 3 & 4: Do Not Disturb & Focus Assist sync + alert suppression
+  assert.match(notifRs, /pub fn get_dnd_state\(/);
+  assert.match(notifRs, /pub fn set_dnd_state\(/);
+  assert.match(notifRs, /NOC_GLOBAL_SETTING_TOASTS_ENABLED/);
+  assert.match(notifRs, /SHQueryUserNotificationState/);
+  assert.match(mainWinRs, /notifications::get_dnd_state/);
+  assert.match(mainWinRs, /notifications::set_dnd_state/);
+  assert.match(appTsx, /invoke<\{ active: boolean; os_synced: boolean; hint: string \| null \}>\("get_dnd_state"\)/);
+  assert.match(appTsx, /invoke<\{ active: boolean; os_synced: boolean; hint: string \| null \}>\("set_dnd_state"/);
+  assert.match(appTsx, /if \(dndActiveRef\.current\) return;/);
+  assert.match(appTsx, /cc-dnd-hint/);
+
+  // Requirement 5 & 6: Audio outputs + inputs enumeration and switcher
+  assert.match(audioRs, /collect_flow\(&enumerator, eRender, "output"/);
+  assert.match(audioRs, /collect_flow\(&enumerator, eCapture, "input"/);
+  assert.match(cvTsx, /connections\.audio\.outputs/);
+  assert.match(cvTsx, /connections\.audio\.inputs/);
+  assert.match(cvTsx, /d\.kind === "input"/);
+  assert.match(overlayTsx, /d\.kind !== "input"/);
+
+  // Requirement 7: Per-app mute toggle matching Overlay.tsx
+  assert.match(cvTsx, /invoke\("set_app_mute", \{ pid, muted \}\)/);
+  assert.match(cvTsx, /cv-mute-btn/);
+
+  // Requirement 8: 4-second subview grace timer paused during active interaction
+  assert.match(appTsx, /CC_SUBVIEW_GRACE_MS = 4000/);
+  assert.match(appTsx, /if \(\(!isHovered \|\| ccPointerOutside\) && !ccSubviewActive\)/);
+  assert.match(appTsx, /onInteractionChange=\{setCcSubviewActive\}/);
+  assert.match(cvTsx, /busy !== "" \|\| passwordFor !== null \|\| confirmRemove !== null \|\| sliderDragging/);
+
+  // All 8 locales contain the new Control Center parity keys
+  const requiredKeys = [
+    "connections.connect",
+    "connections.disconnecting",
+    "connections.audio.outputs",
+    "connections.audio.inputs",
+    "connections.audio.noInputs",
+    "connections.audio.mute",
+    "connections.audio.unmute",
+    "cc.dndActive",
+    "cc.dndFallbackHint",
+  ];
+  for (const code of ["en", "ar", "de", "es", "fr", "pl", "tr", "zh"]) {
+    const data = JSON.parse(read(`src/locales/${code}.json`));
+    for (const k of requiredKeys) {
+      assert.equal(typeof data[k], "string", `Missing ${k} in ${code}.json`);
+      assert.ok(data[k].length > 0, `Empty ${k} in ${code}.json`);
+    }
+  }
+});

@@ -970,5 +970,14 @@
   "fork.update.unknown-build": "This executable has no build ID. An approved release is available to review.",
   "fork.update.download": "View release and download",
   "fork.update.error": "Could not check releases. Try again later.",
-  "panel.drop": "Drop"
+  "panel.drop": "Drop",
+  "connections.connect": "连接",
+  "connections.disconnecting": "正在断开…",
+  "connections.audio.outputs": "输出",
+  "connections.audio.inputs": "输入",
+  "connections.audio.noInputs": "没有输入设备",
+  "connections.audio.mute": "静音应用",
+  "connections.audio.unmute": "取消应用静音",
+  "cc.dndActive": "勿扰模式（已开启）",
+  "cc.dndFallbackHint": "已静音 Nectar 提醒。打开 Windows 专注助手设置"
 }
