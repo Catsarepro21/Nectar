@@ -8,6 +8,7 @@ import "./panels.css";
 import { setVisibleInterval } from "../hooks/visibleInterval";
 import { buildSignalRgbEffectUrl } from "../integrations/signalrgbUrls";
 import {
+  ACTIVITY_LABEL_KEYS,
   DASHBOARD_TARGETS,
   canTriggerSignalRgbEffect,
   clampCooldownSeconds,
@@ -186,8 +187,9 @@ export function AdaptiveSuggestionBanner({
 
   if (!visible || !enabled || !suggestion || isFullscreen) return null;
 
-  const targetLabel =
-    DASHBOARD_TARGETS.find((d) => d.id === suggestion.target)?.label ?? suggestion.target;
+  const targetEntry = DASHBOARD_TARGETS.find((d) => d.id === suggestion.target);
+  const targetLabel = targetEntry ? t(targetEntry.labelKey) : suggestion.target;
+  const activityLabel = t(ACTIVITY_LABEL_KEYS[suggestion.activity]);
 
   return (
     <div
@@ -197,7 +199,7 @@ export function AdaptiveSuggestionBanner({
     >
       <Sparkles size={12} className="adaptive-island-icon" />
       <span className="adaptive-island-text">
-        <strong>{suggestion.activity}</strong> · {targetLabel}?
+        <strong>{activityLabel}</strong> · {targetLabel}?
       </span>
       <button
         type="button"

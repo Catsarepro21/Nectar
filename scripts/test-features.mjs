@@ -663,3 +663,109 @@ test("Orbit is bundled and uses opt-in alternate hotkey with bounded on-demand l
   assert.match(hotkeys, /MOD_CONTROL \| MOD_ALT \| MOD_NOREPEAT, VK_SPACE/);
   assert.match(read("src/orbit-main.tsx"), /PAGE_SIZE = 8/);
 });
+
+test("locales: 100% key parity, placeholder parity, and zero unapproved untranslated multi-word strings", () => {
+  const en = JSON.parse(read("src/locales/en.json"));
+  const enKeys = Object.keys(en);
+  const locales = ["ar", "de", "es", "fr", "pl", "tr", "zh"];
+
+  // Small allowlist for brand names, proper nouns, format-only templates, and exact cognates
+  const ALLOWLIST_VALUES = new Set([
+    "Nectar Dock",
+    "Nectar Orbit",
+    "Nectar Drop",
+    "Liquid Glass",
+    "Material You",
+    "PowerToys Run",
+    "PowerToys Command Palette",
+    "{state} — {level}%",
+  ]);
+  const ALLOWLIST_BY_LOCALE = {
+    de: new Set(["Version {version}", "Name (optional)", "Handles & Threads", "Handles / Threads"]),
+    es: new Set(["Eco (5s)"]),
+    fr: new Set(["Version {version}", "{count} source", "{count} sources", "{count} threads", "Handles / Threads"]),
+    pl: new Set(["{name} (system)"]),
+  };
+
+  const extractPlaceholders = (str) =>
+    [...str.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(",");
+
+  for (const loc of locales) {
+    const data = JSON.parse(read(`src/locales/${loc}.json`));
+    const locKeys = Object.keys(data);
+
+    const missing = enKeys.filter((k) => !(k in data));
+    assert.deepEqual(missing, [], `${loc}.json is missing keys from en.json`);
+
+    const extra = locKeys.filter((k) => !(k in en));
+    assert.deepEqual(extra, [], `${loc}.json has extra keys not in en.json`);
+
+    const placeholderMismatches = [];
+    const untranslatedMultiWord = [];
+    const localeAllow = ALLOWLIST_BY_LOCALE[loc] ?? new Set();
+
+    for (const k of enKeys) {
+      const enVal = en[k];
+      const locVal = data[k];
+      assert.equal(typeof locVal, "string", `${loc}.json[${k}] must be a string`);
+      assert.ok(locVal.trim().length > 0, `${loc}.json[${k}] must not be empty`);
+
+      const enPh = extractPlaceholders(enVal);
+      const locPh = extractPlaceholders(locVal);
+      if (enPh !== locPh) {
+        placeholderMismatches.push(`${k} (en: [${enPh}] vs ${loc}: [${locPh}])`);
+      }
+
+      if (
+        locVal === enVal &&
+        /\s/.test(enVal.trim()) &&
+        !ALLOWLIST_VALUES.has(enVal) &&
+        !localeAllow.has(enVal)
+      ) {
+        untranslatedMultiWord.push(`${k}=${JSON.stringify(enVal)}`);
+      }
+    }
+
+    assert.deepEqual(placeholderMismatches, [], `${loc}.json has placeholder mismatches`);
+    assert.deepEqual(untranslatedMultiWord, [], `${loc}.json has untranslated multi-word English strings`);
+  }
+});
+
+test("copy: user-facing locales and UI components contain zero developer jargon", () => {
+  const forbidden = [
+    "Naive Bayes",
+    "GetProcessIoCounters",
+    "NVML",
+    "ETW",
+    "OAuth2 PKCE",
+    "gmail.readonly",
+    "Socket.IO",
+    "signalrgb://",
+  ];
+
+  for (const loc of ["en", "ar", "de", "es", "fr", "pl", "tr", "zh"]) {
+    const raw = read(`src/locales/${loc}.json`);
+    for (const term of forbidden) {
+      assert.ok(!raw.includes(term), `Forbidden jargon ${JSON.stringify(term)} found in src/locales/${loc}.json`);
+    }
+  }
+
+  const uiFiles = [
+    "src/settings/PerformanceTab.tsx",
+    "src/settings/AdaptiveTab.tsx",
+    "src/settings/IntegrationsTab.tsx",
+    "src/components/NotchIntegrations.tsx",
+    "src/nectar-drop/CompanionPanel.tsx",
+    "src/orbit-main.tsx",
+    "src/components/AdaptiveSuggestionBanner.tsx",
+    "src/adaptive/adaptiveConfig.ts",
+  ];
+
+  for (const file of uiFiles) {
+    const src = read(file);
+    for (const term of forbidden) {
+      assert.ok(!src.includes(term), `Forbidden jargon ${JSON.stringify(term)} found in ${file}`);
+    }
+  }
+});
+

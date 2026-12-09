@@ -17,6 +17,16 @@ export const ALL_ACTIVITIES: readonly ActivityName[] = [
   "General",
 ] as const;
 
+export const ACTIVITY_LABEL_KEYS: Record<ActivityName, string> = {
+  Idle: "adaptive.activity.idle",
+  Study: "adaptive.activity.study",
+  Development: "adaptive.activity.development",
+  Gaming: "adaptive.activity.gaming",
+  Creative: "adaptive.activity.creative",
+  Media: "adaptive.activity.media",
+  General: "adaptive.activity.general",
+};
+
 export type DashboardTarget =
   | "status"
   | "media"
@@ -26,14 +36,14 @@ export type DashboardTarget =
   | "quick-actions"
   | "search";
 
-export const DASHBOARD_TARGETS: readonly { id: DashboardTarget; label: string }[] = [
-  { id: "status", label: "Compact Status" },
-  { id: "hardware", label: "Hardware Monitor" },
-  { id: "calendar", label: "Calendar & Agenda" },
-  { id: "media", label: "Media Controls" },
-  { id: "notifications", label: "Notification Center" },
-  { id: "quick-actions", label: "Control Center Quick Actions" },
-  { id: "search", label: "Desktop Search" },
+export const DASHBOARD_TARGETS: readonly { id: DashboardTarget; labelKey: string }[] = [
+  { id: "status", labelKey: "adaptive.target.status" },
+  { id: "hardware", labelKey: "adaptive.target.hardware" },
+  { id: "calendar", labelKey: "adaptive.target.calendar" },
+  { id: "media", labelKey: "adaptive.target.media" },
+  { id: "notifications", labelKey: "adaptive.target.notifications" },
+  { id: "quick-actions", labelKey: "adaptive.target.quickActions" },
+  { id: "search", labelKey: "adaptive.target.search" },
 ] as const;
 
 export interface ActivityMapping {

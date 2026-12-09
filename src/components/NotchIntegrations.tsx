@@ -114,16 +114,16 @@ export function NotchIntegrations({
           });
           setChats(Array.isArray(list) ? list : []);
           setBbError(null);
-        } catch (e) {
-          setBbError(String(e));
+        } catch {
+          setBbError(t("integrations.bluebubbles.errorRetry"));
         }
       }
       if (srgbEnabled) {
         try {
           const st = await invoke<SignalRgbStatus>("signalrgb_status", { baseUrl: srgbUrl });
           setSrgbStatus(st);
-        } catch (e) {
-          setSrgbStatus({ state: "offline", message: String(e) });
+        } catch {
+          setSrgbStatus({ state: "offline", message: t("integrations.signalrgb.errorRetry") });
         }
       }
     } finally {
@@ -259,7 +259,14 @@ export function NotchIntegrations({
               BlueBubbles
               <span
                 className={`ni-dot ni-dot--${bbStreamStatus === "connected" ? "connected" : bbStreamStatus === "reconnecting" ? "pro_required" : "offline"}`}
-                title={`Socket.IO: ${bbStreamStatus}`}
+                title={t("integrations.bluebubbles.statusTooltip", {
+                  status:
+                    bbStreamStatus === "connected"
+                      ? t("integrations.connected")
+                      : bbStreamStatus === "reconnecting"
+                        ? t("integrations.reconnecting")
+                        : t("integrations.offline"),
+                })}
               />
             </span>
             {bbUrl.trim() && (
@@ -326,7 +333,7 @@ export function NotchIntegrations({
                   type="button"
                   className="ni-view-chip"
                   onClick={() => openSignalRgb(buildSignalRgbViewUrl(view))}
-                  title={`signalrgb://view/${view}`}
+                  title={t("integrations.signalrgb.openView", { view })}
                 >
                   {view}
                 </button>
@@ -367,7 +374,7 @@ export function NotchIntegrations({
                 type="button"
                 className="ns-chip"
                 onClick={() => applyFavoriteEffect(name)}
-                title={`signalrgb://effect/apply/${name}`}
+                title={t("integrations.signalrgb.applyEffect", { name })}
               >
                 {name}
               </button>
@@ -387,14 +394,14 @@ export function NotchIntegrations({
               type="button"
               className="clip-icon-btn"
               onClick={() => void openUrl("https://mail.google.com/mail/u/0/#inbox").catch(() => {})}
-              title="Open Gmail"
+              title={t("integrations.gmail.open")}
             >
               <ExternalLink size={11} />
             </button>
           </div>
-          {gmailError && <div className="ni-error">{gmailError}</div>}
+          {gmailError && <div className="ni-error">{t("integrations.gmail.errorRetry")}</div>}
           {gmailMessages.length === 0 ? (
-            <div className="ni-muted">No recent inbox messages</div>
+            <div className="ni-muted">{t("integrations.gmail.empty")}</div>
           ) : (
             <div className="ni-chat-list">
               {gmailMessages.slice(0, 4).map((m) => {
@@ -411,7 +418,7 @@ export function NotchIntegrations({
                           e.stopPropagation();
                           void copyGmailCode(m.id, code);
                         }}
-                        title={`Copy code ${code}`}
+                        title={t("integrations.gmail.copyCode", { code })}
                       >
                         {copiedCodeId === m.id ? <Check size={10} /> : <Copy size={10} />}
                         <span>{code}</span>

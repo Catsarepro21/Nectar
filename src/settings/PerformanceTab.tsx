@@ -289,7 +289,9 @@ export function PerformanceTab() {
           <div className="perf-kpi-label"><Cpu size={12} /> {t("perf.kpi.cpu")}</div>
           <div className="perf-kpi-value">{snapshot ? `${snapshot.totalCpuPercent.toFixed(2)}%` : "—"}</div>
           <div className="perf-kpi-sub">
-            {snapshot ? `${snapshot.totalProcesses} procs (${snapshot.webview2Processes} WebView2)` : t("perf.waiting")}
+            {snapshot
+              ? t("perf.kpi.processesSub", { total: snapshot.totalProcesses, webview: snapshot.webview2Processes })
+              : t("perf.waiting")}
           </div>
         </div>
         <div className="perf-kpi-card liquid-glass-panel">
@@ -298,7 +300,9 @@ export function PerformanceTab() {
             {snapshot ? `${bytesToMiB(snapshot.totalPrivateBytes).toFixed(1)} MiB` : "—"}
           </div>
           <div className="perf-kpi-sub">
-            {snapshot ? `WS: ${bytesToMiB(snapshot.totalWorkingSetBytes).toFixed(1)} MiB` : t("perf.noTrimNote")}
+            {snapshot
+              ? t("perf.kpi.activeMemSub", { mib: bytesToMiB(snapshot.totalWorkingSetBytes).toFixed(1) })
+              : t("perf.noTrimNote")}
           </div>
         </div>
         <div className="perf-kpi-card liquid-glass-panel">
@@ -310,7 +314,7 @@ export function PerformanceTab() {
           </div>
           <div className="perf-kpi-sub">
             {snapshot?.gpuScope === "system-nvml"
-              ? `${snapshot.gpuName ?? "NVML"} (system)`
+              ? t("perf.kpi.gpuSystemSub", { name: snapshot.gpuName ?? t("perf.kpi.gpuGeneric") })
               : t("perf.gpuUnavailable")}
           </div>
         </div>
@@ -320,7 +324,9 @@ export function PerformanceTab() {
             {snapshot ? `${(snapshot.totalWriteBps / 1024).toFixed(1)} KB/s` : "—"}
           </div>
           <div className="perf-kpi-sub">
-            {snapshot ? `Read: ${(snapshot.totalReadBps / 1024).toFixed(1)} KB/s` : t("perf.waiting")}
+            {snapshot
+              ? t("perf.kpi.readSub", { rate: (snapshot.totalReadBps / 1024).toFixed(1) })
+              : t("perf.waiting")}
           </div>
         </div>
         <div className="perf-kpi-card liquid-glass-panel">
@@ -329,7 +335,7 @@ export function PerformanceTab() {
             {snapshot ? `${snapshot.totalHandles}` : "—"}
           </div>
           <div className="perf-kpi-sub">
-            {snapshot ? `${snapshot.totalThreads} threads` : t("perf.waiting")}
+            {snapshot ? t("perf.kpi.threadsSub", { count: snapshot.totalThreads }) : t("perf.waiting")}
           </div>
         </div>
       </div>
@@ -341,7 +347,7 @@ export function PerformanceTab() {
           unit="MiB"
           values={privateSeries}
           secondaryValues={wsSeries}
-          secondaryLabel="Dashed: Working Set"
+          secondaryLabel={t("perf.chart.workingSetNote")}
           minCeiling={64}
         />
         <PerformanceChart
@@ -415,10 +421,10 @@ export function PerformanceTab() {
 
         {benchSummary && (
           <div className="perf-bench-summary">
-            <div><span>Avg / P95 CPU</span><strong>{benchSummary.avgCpuPercent.toFixed(2)}% / {benchSummary.p95CpuPercent.toFixed(2)}%</strong></div>
-            <div><span>Private Delta</span><strong>{benchSummary.deltaPrivateMiB >= 0 ? "+" : ""}{benchSummary.deltaPrivateMiB.toFixed(2)} MiB ({benchSummary.privateSlopeMiBPerHour.toFixed(1)} MiB/hr)</strong></div>
-            <div><span>Peak Private / WS</span><strong>{benchSummary.peakPrivateMiB.toFixed(1)} / {benchSummary.peakWorkingSetMiB.toFixed(1)} MiB</strong></div>
-            <div><span>Handles / Threads</span><strong>{benchSummary.peakHandles} ({benchSummary.handleDelta >= 0 ? "+" : ""}{benchSummary.handleDelta}) · {benchSummary.peakThreads}</strong></div>
+            <div><span>{t("perf.bench.avgCpu")}</span><strong>{benchSummary.avgCpuPercent.toFixed(2)}% / {benchSummary.p95CpuPercent.toFixed(2)}%</strong></div>
+            <div><span>{t("perf.bench.memChange")}</span><strong>{benchSummary.deltaPrivateMiB >= 0 ? "+" : ""}{benchSummary.deltaPrivateMiB.toFixed(2)} MiB ({benchSummary.privateSlopeMiBPerHour.toFixed(1)} MiB/hr)</strong></div>
+            <div><span>{t("perf.bench.peakMem")}</span><strong>{benchSummary.peakPrivateMiB.toFixed(1)} / {benchSummary.peakWorkingSetMiB.toFixed(1)} MiB</strong></div>
+            <div><span>{t("perf.bench.handlesThreads")}</span><strong>{benchSummary.peakHandles} ({benchSummary.handleDelta >= 0 ? "+" : ""}{benchSummary.handleDelta}) · {benchSummary.peakThreads}</strong></div>
           </div>
         )}
 
@@ -482,14 +488,14 @@ export function PerformanceTab() {
           <table className="perf-table">
             <thead>
               <tr>
-                <th>Process</th>
-                <th>PID</th>
-                <th>Role</th>
-                <th>Private</th>
-                <th>Working Set</th>
-                <th>CPU</th>
-                <th>Handles</th>
-                <th>Threads</th>
+                <th>{t("perf.table.process")}</th>
+                <th>{t("perf.table.pid")}</th>
+                <th>{t("perf.table.role")}</th>
+                <th>{t("perf.table.private")}</th>
+                <th>{t("perf.table.workingSet")}</th>
+                <th>{t("perf.table.cpu")}</th>
+                <th>{t("perf.table.handles")}</th>
+                <th>{t("perf.table.threads")}</th>
               </tr>
             </thead>
             <tbody>

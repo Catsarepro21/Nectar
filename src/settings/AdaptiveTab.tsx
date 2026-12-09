@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useT } from "../i18n";
 import {
+  ACTIVITY_LABEL_KEYS,
   ALL_ACTIVITIES,
   DASHBOARD_TARGETS,
   clampCooldownSeconds,
@@ -24,6 +25,40 @@ import {
   type ActivityName,
   type DashboardTarget,
 } from "../adaptive/adaptiveConfig";
+
+const SOURCE_LABEL_KEYS: Record<string, string> = {
+  model: "adaptive.source.model",
+  rules: "adaptive.source.rules",
+  "manual-override": "adaptive.source.manualOverride",
+  abstain: "adaptive.source.learning",
+};
+
+const CPU_LOAD_KEYS = [
+  "adaptive.cue.cpu.0",
+  "adaptive.cue.cpu.1",
+  "adaptive.cue.cpu.2",
+  "adaptive.cue.cpu.3",
+  "adaptive.cue.cpu.4",
+] as const;
+
+const GPU_LOAD_KEYS = [
+  "adaptive.cue.gpu.0",
+  "adaptive.cue.gpu.1",
+  "adaptive.cue.gpu.2",
+  "adaptive.cue.gpu.3",
+  "adaptive.cue.gpu.4",
+] as const;
+
+const TIME_OF_DAY_KEYS = [
+  "adaptive.cue.time.0",
+  "adaptive.cue.time.1",
+  "adaptive.cue.time.2",
+  "adaptive.cue.time.3",
+  "adaptive.cue.time.4",
+  "adaptive.cue.time.5",
+  "adaptive.cue.time.6",
+  "adaptive.cue.time.7",
+] as const;
 
 interface CoarseSignals {
   appCategoryBin: number;
@@ -136,7 +171,7 @@ export function AdaptiveTab() {
         confirmTransition: true,
       });
       setState(snap);
-      setFeedbackNotice(t("adaptive.trainedNotice", { activity: label }));
+      setFeedbackNotice(t("adaptive.trainedNotice", { activity: t(ACTIVITY_LABEL_KEYS[label]) }));
       window.setTimeout(() => setFeedbackNotice(null), 2500);
     } catch {
       // ignore
@@ -189,6 +224,11 @@ export function AdaptiveTab() {
   };
 
   const confPct = state ? Math.round(state.confidence * 100) : 0;
+  const currentActivity: ActivityName = state?.activity ?? "General";
+  const sourceBadgeLabel = t(SOURCE_LABEL_KEYS[state?.source ?? "abstain"] ?? "adaptive.source.learning");
+  const cpuCueKey = CPU_LOAD_KEYS[Math.max(0, Math.min(CPU_LOAD_KEYS.length - 1, state?.signals.cpuBand ?? 0))];
+  const gpuCueKey = GPU_LOAD_KEYS[Math.max(0, Math.min(GPU_LOAD_KEYS.length - 1, state?.signals.gpuBand ?? 0))];
+  const timeCueKey = TIME_OF_DAY_KEYS[Math.max(0, Math.min(TIME_OF_DAY_KEYS.length - 1, state?.signals.timeBucket ?? 0))];
 
   return (
     <div className="perf-tab adaptive-tab">
@@ -241,15 +281,15 @@ export function AdaptiveTab() {
         <div className="adaptive-status-top">
           <div>
             <div className="adaptive-activity-row">
-              <span className="adaptive-activity-name">{state?.activity ?? "General"}</span>
+              <span className="adaptive-activity-name">{t(ACTIVITY_LABEL_KEYS[currentActivity])}</span>
               <span className="perf-status-badge perf-status-badge--idle">
-                {state?.source ?? "abstain"}
+                {sourceBadgeLabel}
               </span>
             </div>
             <div className="adaptive-conf-label">
               {t("adaptive.confidenceScore", { pct: String(confPct) })}
               {state?.nextActivity && (
-                <span> · {t("adaptive.nextPredicted", { activity: state.nextActivity })}</span>
+                <span> · {t("adaptive.nextPredicted", { activity: t(ACTIVITY_LABEL_KEYS[state.nextActivity]) })}</span>
               )}
             </div>
           </div>
@@ -291,11 +331,11 @@ export function AdaptiveTab() {
 
         {state && (
           <div className="adaptive-signals-row">
-            <span>CPU band {state.signals.cpuBand}/4</span>
-            <span>GPU band {state.signals.gpuBand}/4</span>
-            <span>{state.signals.fullscreen ? "Fullscreen" : "Windowed"}</span>
-            <span>{state.signals.mediaPlaying ? "Media active" : "No media"}</span>
-            <span>Time bucket {state.signals.timeBucket}/7</span>
+            <span>{t(cpuCueKey)}</span>
+            <span>{t(gpuCueKey)}</span>
+            <span>{state.signals.fullscreen ? t("adaptive.cue.fullscreen") : t("adaptive.cue.windowed")}</span>
+            <span>{state.signals.mediaPlaying ? t("adaptive.cue.mediaPlaying") : t("adaptive.cue.noMedia")}</span>
+            <span>{t(timeCueKey)}</span>
           </div>
         )}
 
@@ -310,7 +350,7 @@ export function AdaptiveTab() {
                 className={`perf-pill-btn${state?.activity === act ? " perf-pill-btn--active" : ""}`}
                 onClick={() => void handleFeedback(act)}
               >
-                {act}
+                {t(ACTIVITY_LABEL_KEYS[act])}
               </button>
             ))}
           </div>
@@ -349,7 +389,7 @@ export function AdaptiveTab() {
           <tbody>
             {ALL_ACTIVITIES.map((act) => (
               <tr key={act}>
-                <td className="perf-td-name">{act}</td>
+                <td className="perf-td-name">{t(ACTIVITY_LABEL_KEYS[act])}</td>
                 <td>
                   <select
                     className="adaptive-select"
@@ -360,7 +400,7 @@ export function AdaptiveTab() {
                   >
                     {DASHBOARD_TARGETS.map((d) => (
                       <option key={d.id} value={d.id}>
-                        {d.label}
+                        {t(d.labelKey)}
                       </option>
                     ))}
                   </select>
