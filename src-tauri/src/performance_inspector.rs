@@ -390,7 +390,7 @@ mod imp {
 
         let (gpu_percent, gpu_name, gpu_vram_used_mb, gpu_vram_total_mb, gpu_scope) = if include_gpu
         {
-            let hw = crate::hardware_monitor::get_hardware_telemetry();
+            let hw = crate::hardware_monitor::sample_gpu_telemetry();
             let scope = if hw.gpu_percent.is_some() {
                 "system-nvml"
             } else {

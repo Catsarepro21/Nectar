@@ -1243,21 +1243,128 @@ fn packaged_exe_icon(path: &str) -> Option<String> {
     icon_from_aumid(&aumid)
 }
 
-/// Process command line via WMI, used to spot PWAs inside browser processes.
+/// Process command line via `NtQueryInformationProcess(ProcessCommandLineInformation)`,
+/// used to spot PWAs inside browser processes without COM or WMI overhead.
 fn process_command_line(pid: u32) -> Option<String> {
-    use serde::Deserialize;
-    #[derive(Deserialize)]
-    #[serde(rename_all = "PascalCase")]
-    struct Win32Process {
-        command_line: Option<String>,
+    use std::ffi::c_void;
+    use std::sync::OnceLock;
+    use windows::core::PCSTR;
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+
+    type FnNtQueryInformationProcess = unsafe extern "system" fn(
+        HANDLE,
+        u32,
+        *mut c_void,
+        u32,
+        *mut u32,
+    ) -> i32;
+
+    #[repr(C)]
+    struct UnicodeString {
+        length: u16,
+        maximum_length: u16,
+        buffer: *mut u16,
     }
 
-    let com = wmi::COMLibrary::new().ok()?;
-    let connection = wmi::WMIConnection::new(com).ok()?;
-    let results: Vec<Win32Process> = connection
-        .raw_query(format!("SELECT CommandLine FROM Win32_Process WHERE ProcessId = {}", pid))
-        .ok()?;
-    results.into_iter().next().and_then(|p| p.command_line)
+    struct HandleGuard(HANDLE);
+    impl Drop for HandleGuard {
+        fn drop(&mut self) {
+            unsafe {
+                let _ = CloseHandle(self.0);
+            }
+        }
+    }
+
+    const PROCESS_COMMAND_LINE_INFORMATION: u32 = 60;
+    const STATUS_INFO_LENGTH_MISMATCH: i32 = 0xC000_0004u32 as i32;
+    const STATUS_BUFFER_OVERFLOW: i32 = 0x8000_0005u32 as i32;
+    const STATUS_BUFFER_TOO_SMALL: i32 = 0xC000_0023u32 as i32;
+    const MAX_COMMAND_LINE_BUFFER_BYTES: usize = 64 * 1024 * 1024;
+
+    static NT_QUERY_INFORMATION_PROCESS: OnceLock<Option<FnNtQueryInformationProcess>> =
+        OnceLock::new();
+
+    if pid == 0 {
+        return None;
+    }
+
+    let nt_query = (*NT_QUERY_INFORMATION_PROCESS.get_or_init(|| unsafe {
+        let module = GetModuleHandleW(windows::core::w!("ntdll.dll")).ok()?;
+        let proc = GetProcAddress(module, PCSTR(b"NtQueryInformationProcess\0".as_ptr()))?;
+        Some(std::mem::transmute::<_, FnNtQueryInformationProcess>(proc))
+    }))?;
+
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let _guard = HandleGuard(handle);
+
+        // Allocate as Vec<u64> to guarantee 8-byte alignment for UNICODE_STRING.
+        let mut buf: Vec<u64> = vec![0u64; 128]; // 1024 bytes initial buffer
+
+        for _ in 0..4 {
+            let mut return_length: u32 = 0;
+            let byte_len = (buf.len() * std::mem::size_of::<u64>()) as u32;
+            let status = nt_query(
+                handle,
+                PROCESS_COMMAND_LINE_INFORMATION,
+                buf.as_mut_ptr() as *mut c_void,
+                byte_len,
+                &mut return_length,
+            );
+
+            if status == STATUS_BUFFER_TOO_SMALL
+                || status == STATUS_INFO_LENGTH_MISMATCH
+                || status == STATUS_BUFFER_OVERFLOW
+            {
+                let needed = return_length as usize;
+                if needed == 0 || needed > MAX_COMMAND_LINE_BUFFER_BYTES {
+                    return None;
+                }
+                let next_words = if needed > buf.len() * std::mem::size_of::<u64>() {
+                    needed.div_ceil(std::mem::size_of::<u64>())
+                } else {
+                    buf.len().saturating_mul(2)
+                };
+                if next_words * std::mem::size_of::<u64>() > MAX_COMMAND_LINE_BUFFER_BYTES {
+                    return None;
+                }
+                buf.resize(next_words, 0);
+                continue;
+            }
+
+            if status < 0 {
+                return None;
+            }
+
+            if buf.len() * std::mem::size_of::<u64>() < std::mem::size_of::<UnicodeString>() {
+                return None;
+            }
+
+            let us = &*(buf.as_ptr() as *const UnicodeString);
+            if us.buffer.is_null() || us.length == 0 || us.length % 2 != 0 {
+                return None;
+            }
+
+            let buf_start = buf.as_ptr() as usize;
+            let buf_end = buf_start + buf.len() * std::mem::size_of::<u64>();
+            let str_ptr = us.buffer as usize;
+            let str_bytes = us.length as usize;
+
+            if str_ptr % std::mem::align_of::<u16>() != 0
+                || str_ptr < buf_start
+                || str_ptr.checked_add(str_bytes).is_none_or(|end| end > buf_end)
+            {
+                return None;
+            }
+
+            let slice = std::slice::from_raw_parts(us.buffer, str_bytes / 2);
+            return Some(String::from_utf16_lossy(slice));
+        }
+
+        None
+    }
 }
 
 fn pwa_icon_from_command_line(process_path: &str, command_line: &str) -> Option<String> {
@@ -3494,8 +3601,7 @@ const PROTECTED_PROCESS_NAMES: &[&str] = &[
     "nectar.exe",
 ];
 
-#[tauri::command]
-pub fn get_running_processes() -> Result<Vec<ProcessInfo>, String> {
+fn collect_running_processes() -> Result<Vec<ProcessInfo>, String> {
     unsafe {
         use windows::Win32::Foundation::CloseHandle;
         use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -3545,6 +3651,13 @@ pub fn get_running_processes() -> Result<Vec<ProcessInfo>, String> {
         results.sort_by(|a, b| b.memory_kb.cmp(&a.memory_kb));
         Ok(results)
     }
+}
+
+#[tauri::command]
+pub async fn get_running_processes() -> Result<Vec<ProcessInfo>, String> {
+    tauri::async_runtime::spawn_blocking(collect_running_processes)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -4404,4 +4517,27 @@ pub fn clear_live_thumbnails() -> Result<(), String> {
 #[tauri::command]
 pub fn is_dwm_composition_enabled() -> Result<bool, String> {
     Ok(crate::live_preview::is_composition_enabled())
+}
+
+#[cfg(test)]
+mod command_line_tests {
+    use super::process_command_line;
+
+    #[test]
+    fn process_command_line_matches_current_executable() {
+        let cmd = process_command_line(std::process::id())
+            .expect("process_command_line should return command line for current process");
+        let exe = std::env::current_exe().expect("current_exe should succeed");
+        let exe_name = exe
+            .file_name()
+            .and_then(|s| s.to_str())
+            .expect("current_exe should have a UTF-8 file name");
+        assert!(
+            cmd.to_ascii_lowercase()
+                .contains(&exe_name.to_ascii_lowercase()),
+            "expected command line {:?} to contain executable {:?}",
+            cmd,
+            exe_name
+        );
+    }
 }

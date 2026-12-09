@@ -30,6 +30,14 @@ pub struct HardwareTelemetry {
     pub net_down_bps: u64,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct GpuTelemetry {
+    pub gpu_name: Option<String>,
+    pub gpu_percent: Option<u32>,
+    pub vram_used_mb: Option<u64>,
+    pub vram_total_mb: Option<u64>,
+}
+
 /// Converts ACPI tenths-of-Kelvin reading to Celsius, rejecting implausible sensor values.
 pub fn acpi_tenths_kelvin_to_c(raw_tenths_k: u32) -> Option<f32> {
     if raw_tenths_k < 2500 || raw_tenths_k > 4200 {
@@ -43,9 +51,132 @@ pub fn acpi_tenths_kelvin_to_c(raw_tenths_k: u32) -> Option<f32> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AcpiQueryError {
+    /// Permanent unsupported / access denied / no valid sensors.
+    Unsupported,
+    /// Transient COM/RPC failure — drop connection and retry once.
+    Transient,
+}
+
+fn query_acpi_with_retry<C, ConnectFn, QueryFn>(
+    conn: &mut Option<C>,
+    unsupported: &mut bool,
+    connect: &mut ConnectFn,
+    query: &mut QueryFn,
+) -> Option<f32>
+where
+    ConnectFn: FnMut() -> Result<C, AcpiQueryError>,
+    QueryFn: FnMut(&C) -> Result<Option<f32>, AcpiQueryError>,
+{
+    for attempt in 0..2 {
+        if conn.is_none() {
+            match connect() {
+                Ok(c) => *conn = Some(c),
+                Err(AcpiQueryError::Unsupported) => {
+                    *unsupported = true;
+                    return None;
+                }
+                Err(AcpiQueryError::Transient) => {
+                    if attempt == 0 {
+                        continue;
+                    }
+                    return None;
+                }
+            }
+        }
+
+        let Some(active_conn) = conn.as_ref() else {
+            return None;
+        };
+
+        match query(active_conn) {
+            Ok(Some(temp)) => return Some(temp),
+            Ok(None) | Err(AcpiQueryError::Unsupported) => {
+                *unsupported = true;
+                *conn = None;
+                return None;
+            }
+            Err(AcpiQueryError::Transient) => {
+                *conn = None;
+                if attempt == 0 {
+                    continue;
+                }
+                return None;
+            }
+        }
+    }
+    None
+}
+
+struct AcpiWorkerClient {
+    tx: Option<std::sync::mpsc::Sender<std::sync::mpsc::Sender<Option<f32>>>>,
+    unsupported: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl AcpiWorkerClient {
+    fn spawn<C, ConnectFn, QueryFn>(mut connect: ConnectFn, mut query: QueryFn) -> Self
+    where
+        ConnectFn: FnMut() -> Result<C, AcpiQueryError> + Send + 'static,
+        QueryFn: FnMut(&C) -> Result<Option<f32>, AcpiQueryError> + Send + 'static,
+    {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::{mpsc, Arc};
+
+        let (tx, rx) = mpsc::channel::<mpsc::Sender<Option<f32>>>();
+        let unsupported = Arc::new(AtomicBool::new(false));
+        let worker_unsupported = Arc::clone(&unsupported);
+
+        let spawned = std::thread::Builder::new()
+            .name("nectar-acpi-wmi".into())
+            .spawn(move || {
+                let mut conn: Option<C> = None;
+                let mut is_unsupported = false;
+
+                while let Ok(reply) = rx.recv() {
+                    let temp = if is_unsupported {
+                        None
+                    } else {
+                        let res = query_acpi_with_retry(
+                            &mut conn,
+                            &mut is_unsupported,
+                            &mut connect,
+                            &mut query,
+                        );
+                        if is_unsupported {
+                            worker_unsupported.store(true, Ordering::Release);
+                        }
+                        res
+                    };
+                    let _ = reply.send(temp);
+                }
+            });
+
+        Self {
+            tx: spawned.ok().map(|_| tx),
+            unsupported,
+        }
+    }
+
+    fn read(&self) -> Option<f32> {
+        use std::sync::atomic::Ordering;
+
+        if self.unsupported.load(Ordering::Acquire) {
+            return None;
+        }
+        let tx = self.tx.as_ref()?;
+        let (reply_tx, reply_rx) = std::sync::mpsc::channel();
+        tx.send(reply_tx).ok()?;
+        reply_rx.recv().ok().flatten()
+    }
+}
+
 #[cfg(windows)]
 mod imp {
-    use super::{acpi_tenths_kelvin_to_c, HardwareTelemetry};
+    use super::{
+        acpi_tenths_kelvin_to_c, AcpiQueryError, AcpiWorkerClient, GpuTelemetry, HardwareTelemetry,
+    };
+    use std::cell::RefCell;
     use std::ffi::{c_char, c_void};
     use std::sync::OnceLock;
     use windows::core::{PCSTR, PCWSTR};
@@ -151,21 +282,81 @@ mod imp {
         (0.0, 0, 0)
     }
 
+    fn classify_wmi_error(err: &wmi::WMIError) -> AcpiQueryError {
+        const WBEM_E_NOT_FOUND: i32 = 0x8004_1002u32 as i32;
+        const WBEM_E_ACCESS_DENIED: i32 = 0x8004_1003u32 as i32;
+        const WBEM_E_NOT_SUPPORTED: i32 = 0x8004_100Cu32 as i32;
+        const WBEM_E_INVALID_NAMESPACE: i32 = 0x8004_100Eu32 as i32;
+        const WBEM_E_INVALID_CLASS: i32 = 0x8004_1010u32 as i32;
+        const WBEM_E_PROVIDER_LOAD_FAILURE: i32 = 0x8004_1013u32 as i32;
+        const WBEM_E_INVALID_QUERY: i32 = 0x8004_1017u32 as i32;
+        const E_NOTIMPL: i32 = 0x8000_4001u32 as i32;
+        const E_ACCESSDENIED: i32 = 0x8007_0005u32 as i32;
+
+        match err {
+            wmi::WMIError::ResultEmpty => AcpiQueryError::Unsupported,
+            wmi::WMIError::HResultError { hres }
+                if matches!(
+                    *hres,
+                    WBEM_E_NOT_FOUND
+                        | WBEM_E_ACCESS_DENIED
+                        | WBEM_E_NOT_SUPPORTED
+                        | WBEM_E_INVALID_NAMESPACE
+                        | WBEM_E_INVALID_CLASS
+                        | WBEM_E_PROVIDER_LOAD_FAILURE
+                        | WBEM_E_INVALID_QUERY
+                        | E_NOTIMPL
+                        | E_ACCESSDENIED
+                ) =>
+            {
+                AcpiQueryError::Unsupported
+            }
+            _ => AcpiQueryError::Transient,
+        }
+    }
+
+    static ACPI_WORKER: OnceLock<AcpiWorkerClient> = OnceLock::new();
+
     fn read_acpi_cpu_temp() -> Option<f32> {
         #[derive(serde::Deserialize)]
         #[serde(rename_all = "PascalCase")]
         struct ThermalZone {
             current_temperature: u32,
         }
-        let com = wmi::COMLibrary::without_security().ok()?;
-        let conn = wmi::WMIConnection::with_namespace_path("ROOT\\WMI", com).ok()?;
-        let zones: Vec<ThermalZone> = conn
-            .raw_query("SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature")
-            .ok()?;
-        zones
-            .into_iter()
-            .filter_map(|z| acpi_tenths_kelvin_to_c(z.current_temperature))
-            .max_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
+
+        thread_local! {
+            static WORKER_COM: RefCell<Option<wmi::COMLibrary>> = const { RefCell::new(None) };
+        }
+
+        let worker = ACPI_WORKER.get_or_init(|| {
+            AcpiWorkerClient::spawn(
+                || {
+                    let com = WORKER_COM.with(|cell| {
+                        let mut slot = cell.borrow_mut();
+                        if let Some(existing) = *slot {
+                            return Ok(existing);
+                        }
+                        let initialized =
+                            wmi::COMLibrary::without_security().map_err(|e| classify_wmi_error(&e))?;
+                        *slot = Some(initialized);
+                        Ok(initialized)
+                    })?;
+                    wmi::WMIConnection::with_namespace_path("ROOT\\WMI", com)
+                        .map_err(|e| classify_wmi_error(&e))
+                },
+                |conn| {
+                    let zones: Vec<ThermalZone> = conn
+                        .raw_query("SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature")
+                        .map_err(|e| classify_wmi_error(&e))?;
+                    Ok(zones
+                        .into_iter()
+                        .filter_map(|z| acpi_tenths_kelvin_to_c(z.current_temperature))
+                        .max_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)))
+                },
+            )
+        });
+
+        worker.read()
     }
 
     // Adaptive classification needs only utilization, not WMI, disk or network queries.
@@ -179,6 +370,38 @@ mod imp {
         (cpu, gpu)
     }
 
+    pub fn sample_gpu() -> GpuTelemetry {
+        let mut gpu = GpuTelemetry::default();
+        if let Some(api) = nvml() {
+            let dev = api.device as *mut c_void;
+            unsafe {
+                if let Some(get_name) = api.get_name {
+                    let mut buf = [0u8; 96];
+                    if get_name(dev, buf.as_mut_ptr() as *mut c_char, buf.len() as u32) == 0 {
+                        if let Ok(s) = std::str::from_utf8(
+                            &buf[..buf.iter().position(|&b| b == 0).unwrap_or(buf.len())],
+                        ) {
+                            let clean = s.trim();
+                            if !clean.is_empty() {
+                                gpu.gpu_name = Some(clean.to_string());
+                            }
+                        }
+                    }
+                }
+                let mut util = NvmlUtilization::default();
+                if (api.get_util)(dev, &mut util) == 0 {
+                    gpu.gpu_percent = Some(util.gpu.min(100));
+                }
+                let mut mem = NvmlMemory::default();
+                if (api.get_mem)(dev, &mut mem) == 0 && mem.total > 0 {
+                    gpu.vram_used_mb = Some(mem.used / (1024 * 1024));
+                    gpu.vram_total_mb = Some(mem.total / (1024 * 1024));
+                }
+            }
+        }
+        gpu
+    }
+
     pub fn sample() -> HardwareTelemetry {
         let cpu_percent = crate::commands::get_cpu_usage().unwrap_or(0);
         let (ram_percent, ram_used_mb, ram_total_mb) = read_ram_mb();
@@ -186,39 +409,16 @@ mod imp {
         let (net_up_bps, net_down_bps) = crate::commands::get_network_speed().unwrap_or((0, 0));
         let cpu_temp_c = read_acpi_cpu_temp();
 
-        let mut gpu_name = None;
-        let mut gpu_percent = None;
+        let gpu = sample_gpu();
         let mut gpu_temp_c = None;
         let mut gpu_power_w = None;
-        let mut vram_used_mb = None;
-        let mut vram_total_mb = None;
 
         if let Some(api) = nvml() {
             let dev = api.device as *mut c_void;
             unsafe {
-                if let Some(get_name) = api.get_name {
-                    let mut buf = [0u8; 96];
-                    if get_name(dev, buf.as_mut_ptr() as *mut c_char, buf.len() as u32) == 0 {
-                        if let Ok(s) = std::str::from_utf8(&buf[..buf.iter().position(|&b| b == 0).unwrap_or(buf.len())]) {
-                            let clean = s.trim();
-                            if !clean.is_empty() {
-                                gpu_name = Some(clean.to_string());
-                            }
-                        }
-                    }
-                }
-                let mut util = NvmlUtilization::default();
-                if (api.get_util)(dev, &mut util) == 0 {
-                    gpu_percent = Some(util.gpu.min(100));
-                }
                 let mut temp: u32 = 0;
                 if (api.get_temp)(dev, 0, &mut temp) == 0 {
                     gpu_temp_c = Some(temp);
-                }
-                let mut mem = NvmlMemory::default();
-                if (api.get_mem)(dev, &mut mem) == 0 && mem.total > 0 {
-                    vram_used_mb = Some(mem.used / (1024 * 1024));
-                    vram_total_mb = Some(mem.total / (1024 * 1024));
                 }
                 if let Some(get_power) = api.get_power {
                     let mut mw: u32 = 0;
@@ -235,12 +435,12 @@ mod imp {
             ram_percent,
             ram_used_mb,
             ram_total_mb,
-            gpu_name,
-            gpu_percent,
+            gpu_name: gpu.gpu_name,
+            gpu_percent: gpu.gpu_percent,
             gpu_temp_c,
             gpu_power_w,
-            vram_used_mb,
-            vram_total_mb,
+            vram_used_mb: gpu.vram_used_mb,
+            vram_total_mb: gpu.vram_total_mb,
             disk_free_gb,
             net_up_bps,
             net_down_bps,
@@ -250,7 +450,10 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
-    use super::HardwareTelemetry;
+    use super::{GpuTelemetry, HardwareTelemetry};
+    pub fn sample_gpu() -> GpuTelemetry {
+        GpuTelemetry::default()
+    }
     pub fn sample() -> HardwareTelemetry {
         HardwareTelemetry {
             cpu_percent: 0,
@@ -278,14 +481,23 @@ pub fn adaptive_utilization() -> (Option<u32>, Option<u32>) {
     { (None, None) }
 }
 
+/// Samples NVML GPU fields only, skipping WMI, disk, and network queries.
+pub fn sample_gpu_telemetry() -> GpuTelemetry {
+    imp::sample_gpu()
+}
+
 #[tauri::command]
-pub fn get_hardware_telemetry() -> HardwareTelemetry {
-    imp::sample()
+pub async fn get_hardware_telemetry() -> Result<HardwareTelemetry, String> {
+    tauri::async_runtime::spawn_blocking(imp::sample)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
 
     #[test]
     fn converts_valid_acpi_temperature() {
@@ -297,5 +509,130 @@ mod tests {
     fn rejects_implausible_acpi_readings() {
         assert_eq!(acpi_tenths_kelvin_to_c(0), None);
         assert_eq!(acpi_tenths_kelvin_to_c(9999), None);
+    }
+
+    #[test]
+    fn acpi_worker_initializes_once_and_reuses_connection() {
+        let connects = Arc::new(AtomicUsize::new(0));
+        let queries = Arc::new(AtomicUsize::new(0));
+        let c = Arc::clone(&connects);
+        let q = Arc::clone(&queries);
+
+        let worker = AcpiWorkerClient::spawn(
+            move || {
+                let id = c.fetch_add(1, Ordering::SeqCst) + 1;
+                Ok(id)
+            },
+            move |conn_id| {
+                let n = q.fetch_add(1, Ordering::SeqCst);
+                assert_eq!(*conn_id, 1);
+                Ok(Some(50.0 + n as f32))
+            },
+        );
+
+        for i in 0..50 {
+            assert_eq!(worker.read(), Some(50.0 + i as f32));
+        }
+        assert_eq!(connects.load(Ordering::SeqCst), 1);
+        assert_eq!(queries.load(Ordering::SeqCst), 50);
+    }
+
+    #[test]
+    fn acpi_worker_caches_unsupported_error() {
+        let connects = Arc::new(AtomicUsize::new(0));
+        let queries = Arc::new(AtomicUsize::new(0));
+        let c = Arc::clone(&connects);
+        let q = Arc::clone(&queries);
+
+        let worker = AcpiWorkerClient::spawn(
+            move || {
+                c.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            },
+            move |_| {
+                q.fetch_add(1, Ordering::SeqCst);
+                Err(AcpiQueryError::Unsupported)
+            },
+        );
+
+        assert_eq!(worker.read(), None);
+        assert_eq!(worker.read(), None);
+        assert_eq!(worker.read(), None);
+        assert_eq!(connects.load(Ordering::SeqCst), 1);
+        assert_eq!(queries.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn acpi_worker_caches_empty_sensor_response() {
+        let connects = Arc::new(AtomicUsize::new(0));
+        let queries = Arc::new(AtomicUsize::new(0));
+        let c = Arc::clone(&connects);
+        let q = Arc::clone(&queries);
+
+        let worker = AcpiWorkerClient::spawn(
+            move || {
+                c.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            },
+            move |_| {
+                q.fetch_add(1, Ordering::SeqCst);
+                Ok(None)
+            },
+        );
+
+        assert_eq!(worker.read(), None);
+        assert_eq!(worker.read(), None);
+        assert_eq!(connects.load(Ordering::SeqCst), 1);
+        assert_eq!(queries.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn acpi_worker_retries_once_on_transient_error() {
+        let connects = Arc::new(AtomicUsize::new(0));
+        let queries = Arc::new(AtomicUsize::new(0));
+        let c = Arc::clone(&connects);
+        let q = Arc::clone(&queries);
+
+        let worker = AcpiWorkerClient::spawn(
+            move || {
+                let id = c.fetch_add(1, Ordering::SeqCst) + 1;
+                Ok(id)
+            },
+            move |conn_id| {
+                let attempt = q.fetch_add(1, Ordering::SeqCst);
+                match attempt {
+                    // First poll succeeds on conn 1
+                    0 => Ok(Some(48.0)),
+                    // Second poll hits a transient error on conn 1, triggering reconnect to conn 2
+                    1 => {
+                        assert_eq!(*conn_id, 1);
+                        Err(AcpiQueryError::Transient)
+                    }
+                    // Single retry succeeds on conn 2
+                    2 => {
+                        assert_eq!(*conn_id, 2);
+                        Ok(Some(49.5))
+                    }
+                    // Third poll fails transiently twice -> returns None without looping forever
+                    3 | 4 => Err(AcpiQueryError::Transient),
+                    // Fourth poll can still recover
+                    _ => Ok(Some(50.5)),
+                }
+            },
+        );
+
+        assert_eq!(worker.read(), Some(48.0));
+        assert_eq!(worker.read(), Some(49.5));
+        assert_eq!(connects.load(Ordering::SeqCst), 2);
+        assert_eq!(queries.load(Ordering::SeqCst), 3);
+
+        // Two consecutive transient failures return None after a single retry
+        assert_eq!(worker.read(), None);
+        assert_eq!(connects.load(Ordering::SeqCst), 3);
+        assert_eq!(queries.load(Ordering::SeqCst), 5);
+
+        // Not permanently cached as unsupported — next poll recovers
+        assert_eq!(worker.read(), Some(50.5));
+        assert_eq!(connects.load(Ordering::SeqCst), 4);
     }
 }
