@@ -100,7 +100,7 @@ export function PerformanceChart({
           <path
             d={secondaryPath}
             fill="none"
-            stroke="rgba(255,255,255,0.35)"
+            stroke="var(--nectar-chart-secondary, rgba(255, 255, 255, 0.35))"
             strokeWidth="1.2"
             strokeDasharray="3 2"
           />

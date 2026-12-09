@@ -80,7 +80,7 @@ body {
   flex: 1;
   width: 100%;
   min-height: 0;
-  background: rgba(0, 0, 0, 0.1);
+  background: transparent;
   overflow: hidden;
 }
 
@@ -2843,23 +2843,23 @@ input:checked + .slider:before {
 }
 
 .perf-status-badge--active {
-  background: rgba(52, 211, 153, 0.22);
-  color: #6ee7b7;
+  background: var(--nectar-status-active-bg, rgba(52, 211, 153, 0.22));
+  color: var(--nectar-status-active-fg, #6ee7b7);
 }
 
 .perf-status-badge--idle {
-  background: rgba(167, 139, 250, 0.22);
-  color: #ddd6fe;
+  background: var(--nectar-status-idle-bg, rgba(167, 139, 250, 0.22));
+  color: var(--nectar-status-idle-fg, #ddd6fe);
 }
 
 .perf-status-badge--stopped {
-  background: rgba(255, 255, 255, 0.1);
-  opacity: 0.7;
+  background: var(--nectar-status-stopped-bg, rgba(255, 255, 255, 0.1));
+  color: var(--nectar-status-stopped-fg, var(--nectar-text-muted, rgba(255, 255, 255, 0.72)));
 }
 
 .perf-status-badge--permission-required {
-  background: rgba(251, 191, 36, 0.22);
-  color: #fde68a;
+  background: var(--nectar-status-warn-bg, rgba(251, 191, 36, 0.22));
+  color: var(--nectar-status-warn-fg, #fde68a);
 }
 
 .perf-table-header {

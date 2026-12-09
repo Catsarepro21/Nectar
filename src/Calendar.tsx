@@ -2,8 +2,6 @@ import './platform';
 import { StrictMode, createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MotionConfig } from "framer-motion";
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { Effect, EffectState } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { Check, ChevronLeft, ChevronRight, Plus, RefreshCw, Settings as SettingsIcon } from "lucide-react";
@@ -30,7 +28,6 @@ const VIEWS: { id: View; labelKey: string }[] = [
 
 const VIEW_KEY = "nectar-calendar-window-view";
 const HIDDEN_KEY = "nectar-calendar-hidden";
-const appWindow = getCurrentWebviewWindow();
 
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
@@ -90,13 +87,10 @@ function CalendarWindow() {
   const hasRemote = !!state.account || state.links.length > 0;
   const hour12 = localStorage.getItem("nectar-time-format-24h") !== "true";
 
-  useEffect(() => initTheme(), []);
+  useEffect(() => initTheme({ acrylic: true }), []);
 
   useEffect(() => {
-    appWindow.setEffects({ effects: [Effect.Acrylic], state: EffectState.Active, color: [10, 10, 15, 20] }).catch(() => {})
-      .finally(() => {
-      requestAnimationFrame(() => requestAnimationFrame(() => invoke("on_demand_window_ready").catch(() => {})));
-    });
+    requestAnimationFrame(() => requestAnimationFrame(() => invoke("on_demand_window_ready").catch(() => {})));
     const preventContext = (e: MouseEvent) => e.preventDefault();
     document.addEventListener("contextmenu", preventContext);
     return () => document.removeEventListener("contextmenu", preventContext);

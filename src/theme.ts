@@ -1,5 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { Effect, EffectState } from "@tauri-apps/api/window";
 import { applyBackdrop, enableBackdrop, usesBackdrop } from "./backdrop";
 
 // Convert a hex color string to rgba with a specified alpha
@@ -137,7 +139,7 @@ function resolveMode(mode: string): string {
 }
 
 // Black or white, whichever reads better on the given color.
-function contrastText(hex: string): string {
+export function contrastText(hex: string): string {
   const h = hex.replace("#", "");
   const full = h.length === 3 ? h.split("").map((c) => c + c).join("") : h;
   const channel = (i: number) => {
@@ -146,6 +148,104 @@ function contrastText(hex: string): string {
   };
   const luminance = 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
   return luminance > 0.4 ? "#000000" : "#ffffff";
+}
+
+export function resolveAcrylicColor(isLight: boolean): [number, number, number, number] {
+  return isLight ? [245, 245, 248, 28] : [10, 10, 15, 20];
+}
+
+export function getSemanticTokens(isLight: boolean): Record<string, string> {
+  if (isLight) {
+    return {
+      "--nectar-popover-bg": "rgba(250, 250, 254, 0.9)",
+      "--nectar-popover-border": "rgba(15, 23, 42, 0.14)",
+      "--nectar-popover-shadow": "0 12px 32px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.85)",
+      "--nectar-toast-bg": "rgba(252, 252, 255, 0.94)",
+      "--nectar-toast-border": "rgba(15, 23, 42, 0.14)",
+      "--nectar-toast-text": "#b91c1c",
+      "--nectar-toast-shadow": "0 8px 24px rgba(15, 23, 42, 0.12)",
+      "--nectar-subtle-bg": "rgba(15, 23, 42, 0.05)",
+      "--nectar-subtle-bg-hover": "rgba(15, 23, 42, 0.1)",
+      "--nectar-subtle-bg-active": "rgba(15, 23, 42, 0.15)",
+      "--nectar-border-subtle": "rgba(15, 23, 42, 0.12)",
+      "--nectar-border-strong": "rgba(15, 23, 42, 0.26)",
+      "--nectar-status-active-bg": "rgba(16, 185, 129, 0.18)",
+      "--nectar-status-active-fg": "#047857",
+      "--nectar-status-idle-bg": "rgba(124, 58, 237, 0.14)",
+      "--nectar-status-idle-fg": "#5b21b6",
+      "--nectar-status-stopped-bg": "rgba(15, 23, 42, 0.08)",
+      "--nectar-status-stopped-fg": "rgba(28, 28, 30, 0.72)",
+      "--nectar-status-warn-bg": "rgba(217, 119, 6, 0.16)",
+      "--nectar-status-warn-fg": "#92400e",
+      "--nectar-status-danger-bg": "rgba(254, 226, 226, 0.94)",
+      "--nectar-status-danger-border": "rgba(220, 38, 38, 0.35)",
+      "--nectar-status-danger-fg": "#991b1b",
+      "--nectar-otp-bg": "rgba(124, 58, 237, 0.14)",
+      "--nectar-otp-border": "rgba(124, 58, 237, 0.32)",
+      "--nectar-otp-fg": "#5b21b6",
+      "--nectar-chart-secondary": "rgba(28, 28, 30, 0.45)",
+      "--nectar-thumb-shadow": "0 4px 12px rgba(15, 23, 42, 0.1)",
+      "--nectar-thumb-shadow-hover": "0 8px 18px rgba(15, 23, 42, 0.16)",
+    };
+  }
+  return {
+    "--nectar-popover-bg": "rgba(22, 22, 26, 0.82)",
+    "--nectar-popover-border": "rgba(255, 255, 255, 0.12)",
+    "--nectar-popover-shadow": "inset 0 1px 0 rgba(255, 255, 255, 0.06)",
+    "--nectar-toast-bg": "rgba(40, 40, 40, 0.95)",
+    "--nectar-toast-border": "rgba(255, 255, 255, 0.1)",
+    "--nectar-toast-text": "#f87171",
+    "--nectar-toast-shadow": "0 4px 16px rgba(0, 0, 0, 0.4)",
+    "--nectar-subtle-bg": "rgba(255, 255, 255, 0.07)",
+    "--nectar-subtle-bg-hover": "rgba(255, 255, 255, 0.15)",
+    "--nectar-subtle-bg-active": "rgba(255, 255, 255, 0.22)",
+    "--nectar-border-subtle": "rgba(255, 255, 255, 0.1)",
+    "--nectar-border-strong": "rgba(255, 255, 255, 0.24)",
+    "--nectar-status-active-bg": "rgba(52, 211, 153, 0.22)",
+    "--nectar-status-active-fg": "#6ee7b7",
+    "--nectar-status-idle-bg": "rgba(167, 139, 250, 0.22)",
+    "--nectar-status-idle-fg": "#ddd6fe",
+    "--nectar-status-stopped-bg": "rgba(255, 255, 255, 0.1)",
+    "--nectar-status-stopped-fg": "rgba(255, 255, 255, 0.72)",
+    "--nectar-status-warn-bg": "rgba(251, 191, 36, 0.22)",
+    "--nectar-status-warn-fg": "#fde68a",
+    "--nectar-status-danger-bg": "#493034",
+    "--nectar-status-danger-border": "#a86a70",
+    "--nectar-status-danger-fg": "#fecaca",
+    "--nectar-otp-bg": "rgba(124, 58, 237, 0.28)",
+    "--nectar-otp-border": "rgba(167, 139, 250, 0.5)",
+    "--nectar-otp-fg": "#f3e8ff",
+    "--nectar-chart-secondary": "rgba(255, 255, 255, 0.35)",
+    "--nectar-thumb-shadow": "0 4px 14px rgba(0, 0, 0, 0.35)",
+    "--nectar-thumb-shadow-hover": "0 8px 18px rgba(0, 0, 0, 0.4)",
+  };
+}
+
+function applySemanticTokens(root: HTMLElement, isLight: boolean) {
+  const tokens = getSemanticTokens(isLight);
+  for (const [name, value] of Object.entries(tokens)) {
+    root.style.setProperty(name, value);
+  }
+}
+
+let acrylicEnabled = false;
+let lastAcrylicKey: string | null = null;
+
+async function syncAcrylic(isLight: boolean): Promise<void> {
+  if (!acrylicEnabled) return;
+  const color = resolveAcrylicColor(isLight);
+  const key = color.join(",");
+  if (key === lastAcrylicKey) return;
+  lastAcrylicKey = key;
+  try {
+    await getCurrentWebviewWindow().setEffects({
+      effects: [Effect.Acrylic],
+      state: EffectState.Active,
+      color,
+    });
+  } catch {
+    // Ignore when running outside Tauri or on platforms without Acrylic support
+  }
 }
 
 function isHex(color: string | null): color is string {
@@ -181,6 +281,8 @@ function applyMaterialPalette(root: HTMLElement, seed: string, light: boolean, o
     set("--nectar-on-highlight", hsla(h, 55, 16));
   }
   set("--nectar-accent", seed);
+  set("--nectar-on-accent", contrastText(seed));
+  applySemanticTokens(root, light);
 }
 
 let accentGeneration = 0;
@@ -215,6 +317,7 @@ async function applyAccent(
     return;
   }
   root.style.setProperty("--nectar-accent", color);
+  root.style.setProperty("--nectar-on-accent", contrastText(color));
   root.style.setProperty("--nectar-highlight", color);
   root.style.setProperty("--nectar-on-highlight", contrastText(color));
 }
@@ -255,10 +358,12 @@ export async function applyTheme(
   // Large panels (calendar, command center) need a denser fill than the pill to stay readable on glass.
   const opPanel = Math.max(opExpanded, 0.82);
   let surface = '#000000';
+  let isLightMode = false;
   root.style.setProperty('--nectar-opacity', String(op));
   root.style.setProperty('--nectar-opacity-expanded', String(opExpanded));
 
   if (mode === 'light') {
+    isLightMode = true;
     surface = '#f5f5f7';
     root.style.setProperty('--nectar-bg', `rgba(250, 250, 252, ${op})`);
     root.style.setProperty('--nectar-bg-expanded', `rgba(245, 245, 248, ${opExpanded})`);
@@ -268,6 +373,7 @@ export async function applyTheme(
     root.style.setProperty('--nectar-border', 'rgba(0, 0, 0, 0.12)');
     root.style.setProperty('--nectar-group-bg', 'rgba(0, 0, 0, 0.05)');
     root.style.setProperty('--nectar-accent', '#007aff');
+    root.style.setProperty('--nectar-on-accent', contrastText('#007aff'));
     root.style.setProperty('--nectar-scrollbar-thumb', 'rgba(0, 0, 0, 0.15)');
     root.classList.add('light-mode');
     root.classList.remove('dark-mode');
@@ -279,6 +385,7 @@ export async function applyTheme(
     hsl.l = brightness * 100;
     const finalBgColor = hslToHex(hsl.h, hsl.s, hsl.l);
     const isLight = brightness > 0.55;
+    isLightMode = isLight;
     surface = finalBgColor;
 
     root.style.setProperty('--nectar-bg', hexToRgba(finalBgColor, op));
@@ -289,6 +396,7 @@ export async function applyTheme(
     root.style.setProperty('--nectar-border', isLight ? 'rgba(0, 0, 0, 0.12)' : 'rgba(255, 255, 255, 0.12)');
     root.style.setProperty('--nectar-group-bg', isLight ? 'rgba(0, 0, 0, 0.04)' : 'rgba(255, 255, 255, 0.04)');
     root.style.setProperty('--nectar-accent', customColor);
+    root.style.setProperty('--nectar-on-accent', contrastText(isHex(customColor) ? customColor : DEFAULT_ACCENT_COLOR));
     root.style.setProperty('--nectar-scrollbar-thumb', isLight ? 'rgba(0, 0, 0, 0.15)' : 'rgba(255, 255, 255, 0.15)');
     root.classList.add('theme-custom');
     root.classList.remove('theme-light', 'theme-dark', 'theme-adaptive');
@@ -307,6 +415,7 @@ export async function applyTheme(
       hsl.l = brightness * 100;
       const finalBgColor = hslToHex(hsl.h, hsl.s, hsl.l);
       const isLight = brightness > 0.55;
+      isLightMode = isLight;
       surface = finalBgColor;
 
       root.style.setProperty('--nectar-bg', hexToRgba(finalBgColor, op));
@@ -317,6 +426,7 @@ export async function applyTheme(
       root.style.setProperty('--nectar-border', isLight ? 'rgba(0, 0, 0, 0.12)' : 'rgba(255, 255, 255, 0.12)');
       root.style.setProperty('--nectar-group-bg', isLight ? 'rgba(0, 0, 0, 0.04)' : 'rgba(255, 255, 255, 0.04)');
       root.style.setProperty('--nectar-accent', accentHex);
+      root.style.setProperty('--nectar-on-accent', contrastText(isHex(accentHex) ? accentHex : DEFAULT_ACCENT_COLOR));
       root.style.setProperty('--nectar-scrollbar-thumb', isLight ? 'rgba(0, 0, 0, 0.15)' : 'rgba(255, 255, 255, 0.15)');
       root.classList.add('theme-adaptive');
       root.classList.remove('theme-light', 'theme-dark', 'theme-custom');
@@ -333,6 +443,7 @@ export async function applyTheme(
     }
   } else {
     // default/dark
+    isLightMode = false;
     root.style.setProperty('--nectar-bg', `rgba(0, 0, 0, ${op})`);
     root.style.setProperty('--nectar-bg-expanded', `rgba(0, 0, 0, ${opExpanded})`);
     root.style.setProperty('--nectar-bg-panel', `rgba(0, 0, 0, ${opPanel})`);
@@ -341,12 +452,15 @@ export async function applyTheme(
     root.style.setProperty('--nectar-border', 'rgba(255, 255, 255, 0.1)');
     root.style.setProperty('--nectar-group-bg', 'rgba(255, 255, 255, 0.04)');
     root.style.setProperty('--nectar-accent', '#007aff');
+    root.style.setProperty('--nectar-on-accent', contrastText('#007aff'));
     root.style.setProperty('--nectar-scrollbar-thumb', 'rgba(255, 255, 255, 0.1)');
     root.classList.add('dark-mode');
     root.classList.remove('light-mode');
     root.classList.add('theme-dark');
     root.classList.remove('theme-light', 'theme-custom', 'theme-adaptive');
   }
+
+  applySemanticTokens(root, isLightMode);
 
   await Promise.all([
     applyAccent(
@@ -356,12 +470,15 @@ export async function applyTheme(
       legacy
     ),
     applyBackdrop(root, style),
+    syncAcrylic(isLightMode),
   ]);
 }
 
 // `backdrop`: this window draws the notch or dock, which show the wallpaper in the glass styles.
-export function initTheme(options: { backdrop?: boolean } = {}) {
+// `acrylic`: this window uses native Tauri Acrylic and should sync its tint with light/dark mode.
+export function initTheme(options: { backdrop?: boolean; acrylic?: boolean } = {}) {
   if (options.backdrop) enableBackdrop();
+  if (options.acrylic) acrylicEnabled = true;
   const syncMode = localStorage.getItem('nectar-theme-mode') || 'dark';
   const syncColor = localStorage.getItem('nectar-theme-color') || '#007aff';
   const syncOpacityVal = localStorage.getItem('nectar-theme-opacity');
