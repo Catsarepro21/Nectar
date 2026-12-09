@@ -1,0 +1,49 @@
+name: Installer app CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, dev, next, portable-safety, integration, integration-review, reliability, adaptive-engine, alpha-validation, alpha-control, alpha-desktop, alpha-performance, alpha-adaptive, verification, ui-polish, fork-updater, nekodrop-companion, layout-repair, antigravity-visual-overhaul, nectar-studio-ui, nectar-security-audit, nectar-orbit, nectar-release-candidate, nectar-bundled-companion]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installer-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: installer-app/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: installer-app/src-tauri
+          key: installer-app
+      - name: Install installer-app dependencies
+        working-directory: installer-app
+        run: npm ci
+      - name: Typecheck and build installer frontend
+        working-directory: installer-app
+        run: npm run build
+      - name: Compile installer binary
+        working-directory: installer-app
+        run: npm run tauri build -- --no-bundle
+      - name: Verify installer executable exists
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = 'installer-app/src-tauri/target/release/nectar-installer.exe'
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+            throw "Expected compiled installer executable at $exe"
+          }
+          Get-Item -LiteralPath $exe | Select-Object FullName, Length
