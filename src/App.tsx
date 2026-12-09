@@ -2553,7 +2553,7 @@ function App() {
                     initial={{ opacity: 0, scale: 0.98 }}
                     animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.1 } }}
-                    transition={{ type: "spring", stiffness: 500, damping: 30 }}
+                    transition={PANEL_SPRING}
                   >
                     {mediaLayout === 'compact' ? (
                       <CompactMediaPlayer
@@ -2583,7 +2583,10 @@ function App() {
                     ) : (
                     <div className="compact-premium-layout">
                       <div className="album-art-section">
-                        <motion.div
+                        <motion.button
+                          type="button"
+                          aria-label={t("media.switchLayout")}
+                          title={t("media.switchLayout")}
                           className="premium-album-art"
                           whileHover={{ scale: 1.05 }}
                           whileTap={{ scale: 0.95 }}
@@ -2601,26 +2604,26 @@ function App() {
                                 key={`art-${albumArtKey}`}
                                 src={albumArtUrl}
                                 alt={t("media.art")}
-                                initial={{ rotateY: 90, opacity: 0 }}
-                                animate={{ rotateY: 0, opacity: 1 }}
-                                exit={{ rotateY: -90, opacity: 0 }}
-                                transition={{ duration: 0.3, ease: "easeInOut" }}
+                                initial={{ scale: 0.94, opacity: 0 }}
+                                animate={{ scale: 1, opacity: 1 }}
+                                exit={{ scale: 0.97, opacity: 0 }}
+                                transition={FADE_FAST}
                                 style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                               />
                             ) : (
                               <motion.div
                                 key="placeholder"
                                 className="art-placeholder-mini"
-                                initial={{ rotateY: 90, opacity: 0 }}
-                                animate={{ rotateY: 0, opacity: 1 }}
-                                exit={{ rotateY: -90, opacity: 0 }}
-                                transition={{ duration: 0.3, ease: "easeInOut" }}
+                                initial={{ scale: 0.94, opacity: 0 }}
+                                animate={{ scale: 1, opacity: 1 }}
+                                exit={{ scale: 0.97, opacity: 0 }}
+                                transition={FADE_FAST}
                               >
                                 <MusicNoteIcon size={32} className="music-placeholder-svg" />
                               </motion.div>
                             )}
                           </AnimatePresence>
-                        </motion.div>
+                        </motion.button>
                       </div>
 
                       <div className="metadata-controls-section-middle">
@@ -2643,6 +2646,7 @@ function App() {
                         <div className="controls-row-sleek">
                           <motion.button
                             className="sleek-btn previous-btn"
+                            aria-label={t("media.previous")}
                             onClick={(e) => { e.stopPropagation(); animatePrev(); }}
                             whileHover={{ scale: 1.16 }}
                             whileTap={{ scale: 0.9 }}
@@ -2660,6 +2664,7 @@ function App() {
 
                           <motion.button
                             className="sleek-btn play-pause-btn-floating"
+                            aria-label={t(isPlaying ? "media.pause" : "media.play")}
                             onClick={(e) => { e.stopPropagation(); togglePlayPause(); }}
                             whileHover={{ scale: 1.16 }}
                             whileTap={{ scale: 0.92 }}
@@ -2681,6 +2686,7 @@ function App() {
 
                           <motion.button
                             className="sleek-btn next-btn"
+                            aria-label={t("media.next")}
                             onClick={(e) => { e.stopPropagation(); animateNext(); }}
                             whileHover={{ scale: 1.16 }}
                             whileTap={{ scale: 0.9 }}
