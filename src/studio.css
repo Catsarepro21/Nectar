@@ -296,14 +296,13 @@
  * The existing drag state, shell dimensions and native hit-test bounds stay authoritative.
  */
 :root .dock-magnify .dock-icon-wrapper {
-  translate: 0 var(--mag-lift, 0px);
+  translate: var(--mag-shift, 0px) var(--mag-lift, 0px);
   scale: var(--mag-scale, 1);
   transform-origin: bottom center;
-  transition: translate 125ms var(--studio-ease), scale 125ms var(--studio-ease),
-    margin-inline 125ms var(--studio-ease);
+  transition: translate 125ms var(--studio-ease), scale 125ms var(--studio-ease);
 }
 :root .dock-container.dragging .dock-magnify .dock-icon-wrapper {
-  translate: none; scale: none; margin-inline:0; transition:none;
+  translate: none; scale: none; transition:none;
 }
 :root .dock .dock-icon-wrapper:hover { z-index:3; }
 :root .dock .dock-icon-wrapper:has(.preview-tooltip) { z-index:5; }
@@ -406,9 +405,9 @@
 :root .nectar .nc-card-actions > button { min-height:23px; }
 :root .nectar .nc-otp-btn { font-variant-numeric:tabular-nums; }
 @media(prefers-reduced-motion:reduce) {
-  :root .dock-magnify .dock-icon-wrapper { translate:none!important; scale:none!important; margin-inline:0!important; transition:none!important; }
+  :root .dock-magnify .dock-icon-wrapper { translate:none!important; scale:none!important; transition:none!important; }
   :root .nectar :is(.cmp-marquee,.premium-title.marquee) { animation:none!important; }
   :root .nectar :is(.cmp-track-fill,.cmp-volume-fill) { transition:none!important; }
 }
-:root.gaming-mode .dock-magnify .dock-icon-wrapper { translate:none!important; scale:none!important; margin-inline:0!important; transition:none!important; }
+:root.gaming-mode .dock-magnify .dock-icon-wrapper { translate:none!important; scale:none!important; transition:none!important; }
 :root.gaming-mode .nectar :is(.cmp-marquee,.premium-title.marquee) { animation:none!important; }

@@ -194,6 +194,12 @@ const ICON_VARIANTS = {
   drag: { y: -10, scale: 1.1, opacity: 0.8, transition: ICON_SPRING },
   tap: { scale: 0.95, transition: ICON_SPRING }
 };
+const ICON_VARIANTS_MAGNIFIED = {
+  idle: { y: 0, scale: 1, transition: ICON_SPRING },
+  hover: { y: 0, scale: 1, transition: ICON_SPRING },
+  drag: { y: -10, scale: 1.1, opacity: 0.8, transition: ICON_SPRING },
+  tap: { scale: 0.95, transition: ICON_SPRING }
+};
 
 function SearchIcon() {
   return (
@@ -1661,7 +1667,7 @@ const Dock = memo(function Dock() {
     container.querySelectorAll<HTMLElement>('.dock-icon-wrapper').forEach((el) => {
       el.style.removeProperty('--mag-scale');
       el.style.removeProperty('--mag-lift');
-      el.style.removeProperty('--mag-spread');
+      el.style.removeProperty('--mag-shift');
     });
   };
 
@@ -1682,28 +1688,49 @@ const Dock = memo(function Dock() {
       magRafRef.current = null;
       const container = reorderContainerRef.current;
       if (!container) return;
-      const radius = dockIconSize * 2.35 * (scale || 1);
-      // Read every icon's geometry before writing CSS variables, avoiding a
-      // forced layout for each icon when spread changes the flex layout.
+      const zoomScale = scale || 1;
+      const radius = dockIconSize * 2.35 * zoomScale;
+      const containerRect = container.getBoundingClientRect();
+      const getOffsetLeftWithin = (el: HTMLElement): number => {
+        let x = 0;
+        let node: HTMLElement | null = el;
+        while (node && node !== container) {
+          x += node.offsetLeft;
+          node = node.offsetParent as HTMLElement | null;
+        }
+        if (node !== container) {
+          let ax = 0;
+          let aNode: HTMLElement | null = container;
+          while (aNode) {
+            ax += aNode.offsetLeft;
+            aNode = aNode.offsetParent as HTMLElement | null;
+          }
+          return x - ax;
+        }
+        return x;
+      };
+      // Read every icon's resting layout center before writing compositor-only CSS variables.
+      // Because only translate/scale are mutated, no layout reflow is triggered per frame.
       const items = Array.from(container.querySelectorAll<HTMLElement>('.dock-icon-wrapper'), (el) => {
-        const rect = el.getBoundingClientRect();
-        return { el, centerX: rect.left + rect.width / 2 };
-      });
-      items.forEach(({ el, centerX }) => {
+        const centerX = containerRect.left + (getOffsetLeftWithin(el) + el.offsetWidth / 2) * zoomScale;
         const dist = Math.abs(clientX - centerX);
         if (dist >= radius) {
-          el.style.setProperty('--mag-scale', '1');
-          el.style.setProperty('--mag-lift', '0px');
-          el.style.setProperty('--mag-spread', '0px');
-          return;
+          return { el, centerX, mag: 1, lift: 0, extra: 0 };
         }
         const t = Math.cos((dist / radius) * (Math.PI / 2));
         const mag = 1 + (dockMagnificationScale - 1) * t * t;
         const lift = -Math.round((mag - 1) * dockIconSize * 0.42);
-        const spread = Math.round((mag - 1) * dockIconSize * 0.34);
+        const extra = (mag - 1) * dockIconSize * 0.56;
+        return { el, centerX, mag, lift, extra };
+      });
+      const totalExtra = items.reduce((sum, item) => sum + item.extra, 0);
+      let cumulative = 0;
+      items.forEach(({ el, mag, lift, extra }) => {
+        const shift = totalExtra > 0 ? Math.round(cumulative + extra / 2 - totalExtra / 2) : 0;
+        cumulative += extra;
         el.style.setProperty('--mag-scale', mag.toFixed(3));
         el.style.setProperty('--mag-lift', `${lift}px`);
-        el.style.setProperty('--mag-spread', `${spread}px`);
+        el.style.setProperty('--mag-shift', `${shift}px`);
       });
     });
   };
@@ -1882,6 +1909,8 @@ const Dock = memo(function Dock() {
     );
   };
 
+  const iconVariants = dockMagnification ? ICON_VARIANTS_MAGNIFIED : ICON_VARIANTS;
+
   const renderShortcut = (id: string, label: string, delay: number, onClick: (rect: DOMRect, e: React.MouseEvent) => void, icon: React.ReactNode) => (
     <motion.div
       key={id}
@@ -1895,8 +1924,8 @@ const Dock = memo(function Dock() {
       {(!dockPreviewEnabled || hoveredApp === id) && <div className="tooltip">{label}</div>}
       <motion.div
         className="dock-icon"
-        variants={ICON_VARIANTS}
-        animate={pressedApp === id ? "tap" : (hoveredApp === id ? "hover" : "idle")}
+        variants={iconVariants}
+        animate={pressedApp === id ? "tap" : (!dockMagnification && hoveredApp === id ? "hover" : "idle")}
         onPointerDown={() => setPressedApp(id)}
         onPointerUp={() => setPressedApp(null)}
         onPointerCancel={() => setPressedApp(null)}
@@ -1993,8 +2022,8 @@ const Dock = memo(function Dock() {
                   )}
                   <motion.div 
                     className="dock-icon"
-                    variants={ICON_VARIANTS}
-                    animate={pressedApp === itemKey(startItem) ? "tap" : (hoveredApp === itemKey(startItem) ? "hover" : "idle")}
+                    variants={iconVariants}
+                    animate={pressedApp === itemKey(startItem) ? "tap" : (!dockMagnification && hoveredApp === itemKey(startItem) ? "hover" : "idle")}
                     onPointerDown={() => setPressedApp(itemKey(startItem))}
                     onPointerUp={() => setPressedApp(null)}
                     onPointerCancel={() => setPressedApp(null)}
@@ -2024,8 +2053,8 @@ const Dock = memo(function Dock() {
                   )}
                   <motion.div
                     className="dock-icon"
-                    variants={ICON_VARIANTS}
-                    animate={pressedApp === 'search' ? "tap" : (hoveredApp === 'search' ? "hover" : "idle")}
+                    variants={iconVariants}
+                    animate={pressedApp === 'search' ? "tap" : (!dockMagnification && hoveredApp === 'search' ? "hover" : "idle")}
                     onPointerDown={() => setPressedApp('search')}
                     onPointerUp={() => setPressedApp(null)}
                     onPointerCancel={() => setPressedApp(null)}
@@ -2053,8 +2082,8 @@ const Dock = memo(function Dock() {
                   )}
                   <motion.div
                     className="dock-icon"
-                    variants={ICON_VARIANTS}
-                    animate={pressedApp === 'calendar' ? "tap" : (hoveredApp === 'calendar' ? "hover" : "idle")}
+                    variants={iconVariants}
+                    animate={pressedApp === 'calendar' ? "tap" : (!dockMagnification && hoveredApp === 'calendar' ? "hover" : "idle")}
                     onPointerDown={() => setPressedApp('calendar')}
                     onPointerUp={() => setPressedApp(null)}
                     onPointerCancel={() => setPressedApp(null)}
@@ -2151,8 +2180,8 @@ const Dock = memo(function Dock() {
                 )}
                 <motion.div 
                   className="dock-icon"
-                  variants={ICON_VARIANTS}
-                  animate={pressedApp === itemKey(app) ? "tap" : (isDragging && !app.is_pinned ? "idle" : (hoveredApp === itemKey(app) && !isDragging ? "hover" : "idle"))}
+                  variants={iconVariants}
+                  animate={pressedApp === itemKey(app) ? "tap" : (isDragging && !app.is_pinned ? "idle" : (!dockMagnification && hoveredApp === itemKey(app) && !isDragging ? "hover" : "idle"))}
                   whileDrag="drag"
                   onPointerDown={() => setPressedApp(itemKey(app))}
                   onPointerUp={() => setPressedApp(null)}
@@ -2236,8 +2265,8 @@ const Dock = memo(function Dock() {
                       )}
                       <motion.div
                         className="dock-icon"
-                        variants={ICON_VARIANTS}
-                        animate={pressedApp === itemKey(app) ? "tap" : (isDragging && app.is_pinned ? "idle" : (hoveredApp === itemKey(app) && !isDragging ? "hover" : "idle"))}
+                        variants={iconVariants}
+                        animate={pressedApp === itemKey(app) ? "tap" : (isDragging && app.is_pinned ? "idle" : (!dockMagnification && hoveredApp === itemKey(app) && !isDragging ? "hover" : "idle"))}
                         whileDrag="drag"
                         onPointerDown={() => setPressedApp(itemKey(app))}
                         onPointerUp={() => setPressedApp(null)}
@@ -2317,8 +2346,8 @@ const Dock = memo(function Dock() {
                       )}
                       <motion.div
                         className="dock-icon"
-                        variants={ICON_VARIANTS}
-                        animate={pressedApp === itemKey(app) ? "tap" : (hoveredApp === itemKey(app) && !isDragging ? "hover" : "idle")}
+                        variants={iconVariants}
+                        animate={pressedApp === itemKey(app) ? "tap" : (!dockMagnification && hoveredApp === itemKey(app) && !isDragging ? "hover" : "idle")}
                         whileDrag="drag"
                         onPointerDown={() => setPressedApp(itemKey(app))}
                         onPointerUp={() => setPressedApp(null)}
@@ -2368,9 +2397,9 @@ const Dock = memo(function Dock() {
                           title={folder.name}
                           aria-label={folder.name}
                           aria-expanded={isOpen}
-                          variants={ICON_VARIANTS}
+                          variants={iconVariants}
                           initial="idle"
-                          whileHover="hover"
+                          whileHover={dockMagnification ? undefined : "hover"}
                           whileTap="tap"
                           onClick={(e) => {
                             e.stopPropagation();

@@ -10,6 +10,7 @@ import { initTheme } from "./theme";
 import { PlayIcon, PauseIcon, SkipBackIcon, SkipForwardIcon, VolumeLowIcon, VolumeHighIcon, VolumeLevelIcon, MusicNoteIcon } from "./icons";
 import { CompactMediaPlayer } from "./CompactMediaPlayer";
 import { artTheme, FALLBACK_THEME, type ArtTheme } from "./music/palette";
+import { getCachedAlbumGlow, preblurAlbumArt } from "./music/ambientGlow";
 import { useWeather } from "./hooks/useWeather";
 import { useSettingsSync } from "./hooks/useSettingsSync";
 import { useTrailingThrottle } from "./hooks/useTrailingThrottle";
@@ -322,8 +323,9 @@ function UpdateActivity() {
     <div className="update-activity">
       <motion.div
         className="update-activity-glow"
-        animate={{ opacity: [0.5, 1, 0.5], scale: [0.9, 1, 0.9] }}
-        transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}
+        initial={{ opacity: 0.5, scale: 0.9 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 0.35, ease: "easeOut" }}
       >
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#32D74B" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
           <path d="M12 5v11" />
@@ -848,6 +850,28 @@ function App() {
       cancelled = true;
     };
   }, [albumArtUrl, settingsArtworkTheme]);
+
+  // Pre-blur album artwork once per albumArtUrl onto a small offscreen canvas
+  // so .notch-ambient-glow animates only opacity with zero live CSS blur filter.
+  const [blurredArtUrl, setBlurredArtUrl] = useState<string | null>(() => getCachedAlbumGlow(albumArtUrl));
+  useEffect(() => {
+    if (!albumArtUrl) {
+      setBlurredArtUrl(null);
+      return;
+    }
+    const cached = getCachedAlbumGlow(albumArtUrl);
+    if (cached) {
+      setBlurredArtUrl(cached);
+      return;
+    }
+    let cancelled = false;
+    preblurAlbumArt(albumArtUrl).then((url) => {
+      if (!cancelled) setBlurredArtUrl(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [albumArtUrl]);
 
   // Weather hook
   const { temperature, weatherCondition, weatherIcon: WeatherIcon, cityName, tempUnit } = useWeather(settingsWeatherEnabled);
@@ -2414,8 +2438,42 @@ function App() {
     }
   }, [isHovered, mediaLayout, nectarMode]);
 
+  // Track active notch morphs so SurfaceShape hides its outline while the shell resizes
+  // (matching Dock's settling pattern) and reveals it once the spring finishes.
+  const [notchSettling, setNotchSettling] = useState(false);
+  const notchSettlingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevNotchShapeRef = useRef<string | null>(null);
+  const notchTargetWidth = !isReady ? 34 : (isExpanded && !isHidden ? (tabsVisible ? Math.min(Math.max(getDynamicWidth(), 570), Math.max(300, window.innerWidth / scale - 32)) : getDynamicWidth()) : (isImpacted ? 39.1 : 30.6));
+  const notchTargetHeight = !isReady ? 34 : Math.min(desiredNotchHeight, Math.max(44, window.innerHeight / Math.max(scale, 0.1) - 4));
+  const notchShapeKey = `${Math.round(notchTargetWidth)}x${Math.round(notchTargetHeight)}:${isImpacted ? 1 : 0}:${isCalendarMode ? 1 : 0}`;
 
+  useEffect(() => {
+    const prev = prevNotchShapeRef.current;
+    prevNotchShapeRef.current = notchShapeKey;
+    if (!isReady || prev === null || prev === notchShapeKey) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || gamingPaused) {
+      setNotchSettling(false);
+      return;
+    }
+    setNotchSettling(true);
+    if (notchSettlingTimerRef.current) clearTimeout(notchSettlingTimerRef.current);
+    notchSettlingTimerRef.current = setTimeout(() => {
+      notchSettlingTimerRef.current = null;
+      setNotchSettling(false);
+    }, 650);
+  }, [notchShapeKey, isReady, gamingPaused]);
 
+  useEffect(() => () => {
+    if (notchSettlingTimerRef.current) clearTimeout(notchSettlingTimerRef.current);
+  }, []);
+
+  const handleNotchAnimationComplete = useCallback(() => {
+    if (notchSettlingTimerRef.current) {
+      clearTimeout(notchSettlingTimerRef.current);
+      notchSettlingTimerRef.current = null;
+    }
+    setNotchSettling(false);
+  }, []);
 
   return (
     <MotionConfig reducedMotion={gamingPaused ? "always" : "user"}>
@@ -2452,8 +2510,8 @@ function App() {
         initial={{ y: 250, width: 30.6, height: 44.2, borderTopLeftRadius: 18, borderTopRightRadius: 18, borderBottomLeftRadius: 18, borderBottomRightRadius: 18, scaleX: 1, scaleY: 1, opacity: 0 }}
         animate={{
           y: !isReady ? 250 : (isHidden ? -100 : 0),
-          width: !isReady ? 34 : (isExpanded && !isHidden ? (tabsVisible ? Math.min(Math.max(getDynamicWidth(), 570), Math.max(300, window.innerWidth / scale - 32)) : getDynamicWidth()) : (isImpacted ? 39.1 : 30.6)),
-          height: !isReady ? 34 : Math.min(desiredNotchHeight, Math.max(44, window.innerHeight / Math.max(scale, 0.1) - 4)),
+          width: notchTargetWidth,
+          height: notchTargetHeight,
           opacity: isReady ? 1 : 0,
           scaleX: 1,
           scaleY: 1,
@@ -2462,6 +2520,7 @@ function App() {
           borderBottomLeftRadius: isCalendarMode ? 28 : 18,
           borderBottomRightRadius: isCalendarMode ? 28 : 18,
         }}
+        onAnimationComplete={handleNotchAnimationComplete}
         onClick={(e) => {
           e.stopPropagation();
         }}
@@ -3482,9 +3541,9 @@ function App() {
           )}
         </AnimatePresence>
 
-        <SurfaceShape edge="top" flare={isImpacted ? 13 : 0} radius={isCalendarMode ? 28 : 18} edgeRadius={18}>
+        <SurfaceShape edge="top" flare={isImpacted ? 13 : 0} radius={isCalendarMode ? 28 : 18} edgeRadius={18} settling={notchSettling}>
             <AnimatePresence>
-              {isMusicMode && settingsAmbienceEnabled && !settingsArtworkTheme && albumArtUrl && isHovered && !isCalendarMode && (
+              {isMusicMode && settingsAmbienceEnabled && !settingsArtworkTheme && blurredArtUrl && isHovered && !isCalendarMode && (
                 <motion.div
                   className="notch-ambient-glow"
                   initial={{ opacity: 0 }}
@@ -3494,12 +3553,12 @@ function App() {
                 >
                   <AnimatePresence mode="wait">
                     <motion.img
-                      key={albumArtUrl}
-                      src={albumArtUrl}
+                      key={blurredArtUrl}
+                      src={blurredArtUrl}
                       alt=""
                       draggable={false}
-                      initial={{ opacity: 0, scale: 1.1 }}
-                      animate={{ opacity: 1, scale: 1.8 }}
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
                       exit={{ opacity: 0 }}
                       transition={{ duration: 0.3 }}
                     />
