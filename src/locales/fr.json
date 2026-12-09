@@ -970,5 +970,14 @@
   "fork.update.unknown-build": "This executable has no build ID. An approved release is available to review.",
   "fork.update.download": "View release and download",
   "fork.update.error": "Could not check releases. Try again later.",
-  "panel.drop": "Drop"
+  "panel.drop": "Drop",
+  "connections.connect": "Connecter",
+  "connections.disconnecting": "Déconnexion…",
+  "connections.audio.outputs": "Sorties",
+  "connections.audio.inputs": "Entrées",
+  "connections.audio.noInputs": "Aucun périphérique d’entrée",
+  "connections.audio.mute": "Couper le son",
+  "connections.audio.unmute": "Rétablir le son",
+  "cc.dndActive": "Ne pas déranger (Activé)",
+  "cc.dndFallbackHint": "Alertes Nectar coupées. Ouvrir les paramètres d’Assistant de concentration"
 }

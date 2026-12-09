@@ -970,5 +970,14 @@
   "fork.update.unknown-build": "This executable has no build ID. An approved release is available to review.",
   "fork.update.download": "View release and download",
   "fork.update.error": "Could not check releases. Try again later.",
-  "panel.drop": "Drop"
+  "panel.drop": "Drop",
+  "connections.connect": "Połącz",
+  "connections.disconnecting": "Rozłączanie…",
+  "connections.audio.outputs": "Wyjścia",
+  "connections.audio.inputs": "Wejścia",
+  "connections.audio.noInputs": "Brak urządzeń wejściowych",
+  "connections.audio.mute": "Wycisz aplikację",
+  "connections.audio.unmute": "Wyłącz wyciszenie aplikacji",
+  "cc.dndActive": "Nie przeszkadzać (Wł.)",
+  "cc.dndFallbackHint": "Alerty Nectar wyciszone. Otwórz ustawienia Skupienia Windows"
 }

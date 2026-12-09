@@ -985,5 +985,14 @@
   "fork.update.unknown-build": "This executable has no build ID. An approved release is available to review.",
   "fork.update.download": "View release and download",
   "fork.update.error": "Could not check releases. Try again later.",
-  "panel.drop": "Drop"
+  "panel.drop": "Drop",
+  "connections.connect": "Connect",
+  "connections.disconnecting": "Disconnecting…",
+  "connections.audio.outputs": "Outputs",
+  "connections.audio.inputs": "Inputs",
+  "connections.audio.noInputs": "No input devices",
+  "connections.audio.mute": "Mute app",
+  "connections.audio.unmute": "Unmute app",
+  "cc.dndActive": "Do Not Disturb (On)",
+  "cc.dndFallbackHint": "Nectar alerts muted. Open Windows Focus Assist settings"
 }

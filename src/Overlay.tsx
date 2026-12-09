@@ -281,10 +281,11 @@ function VolumeNotch({
   }, [mixerExpanded, refreshSessions]);
 
   const refreshDevices = useCallback(() => {
-    invoke<OutputDevice[]>("get_audio_devices")
+    invoke<(OutputDevice & { kind?: "output" | "input" })[]>("get_audio_devices")
       .then((list) => {
-        lastKnownDevices = list;
-        setDevices(list);
+        const outputs = list.filter((d) => d.kind !== "input");
+        lastKnownDevices = outputs;
+        setDevices(outputs);
         setDevicesLoaded(true);
         setDevicesError(false);
       })

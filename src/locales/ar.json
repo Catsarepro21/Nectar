@@ -970,5 +970,14 @@
   "fork.update.unknown-build": "This executable has no build ID. An approved release is available to review.",
   "fork.update.download": "View release and download",
   "fork.update.error": "Could not check releases. Try again later.",
-  "panel.drop": "Drop"
+  "panel.drop": "Drop",
+  "connections.connect": "اتصال",
+  "connections.disconnecting": "جارٍ قطع الاتصال…",
+  "connections.audio.outputs": "المخرجات",
+  "connections.audio.inputs": "المدخلات",
+  "connections.audio.noInputs": "لا توجد أجهزة إدخال",
+  "connections.audio.mute": "كتم التطبيق",
+  "connections.audio.unmute": "إلغاء كتم التطبيق",
+  "cc.dndActive": "عدم الإزعاج (مفعّل)",
+  "cc.dndFallbackHint": "تم كتم تنبيهات Nectar. افتح إعدادات مساعد التركيز في Windows"
 }

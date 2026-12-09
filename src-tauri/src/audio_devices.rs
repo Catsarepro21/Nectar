@@ -2,8 +2,8 @@ use serde::Serialize;
 use windows::core::{IUnknown, Interface, GUID, HRESULT, PCWSTR};
 use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::Media::Audio::{
-    eCommunications, eConsole, eMultimedia, eRender, ERole, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator,
-    DEVICE_STATE_ACTIVE,
+    eCapture, eCommunications, eConsole, eMultimedia, eRender, EDataFlow, ERole, IMMDevice, IMMDeviceEnumerator,
+    MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
 };
 use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToStringAlloc};
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ};
@@ -20,6 +20,7 @@ pub struct AudioDevice {
     id: String,
     name: String,
     is_default: bool,
+    kind: String,
 }
 
 unsafe fn device_id(device: &IMMDevice) -> Option<String> {
@@ -40,26 +41,40 @@ unsafe fn device_name(device: &IMMDevice) -> String {
     name
 }
 
+unsafe fn collect_flow(enumerator: &IMMDeviceEnumerator, flow: EDataFlow, kind: &str, out: &mut Vec<AudioDevice>) {
+    let default = enumerator
+        .GetDefaultAudioEndpoint(flow, eConsole)
+        .ok()
+        .and_then(|d| device_id(&d));
+    let Ok(devices) = enumerator.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE) else { return };
+    let Ok(count) = devices.GetCount() else { return };
+    for i in 0..count {
+        let Ok(device) = devices.Item(i) else { continue };
+        let Some(id) = device_id(&device) else { continue };
+        out.push(AudioDevice {
+            is_default: default.as_deref() == Some(id.as_str()),
+            name: device_name(&device),
+            id,
+            kind: kind.to_string(),
+        });
+    }
+}
+
 fn list_devices() -> Result<Vec<AudioDevice>, String> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
-        let default = enumerator
-            .GetDefaultAudioEndpoint(eRender, eConsole)
-            .ok()
-            .and_then(|d| device_id(&d));
-        let devices = enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE).map_err(|e| e.to_string())?;
         let mut out = Vec::new();
-        for i in 0..devices.GetCount().map_err(|e| e.to_string())? {
-            let Ok(device) = devices.Item(i) else { continue };
-            let Some(id) = device_id(&device) else { continue };
-            out.push(AudioDevice { is_default: default.as_deref() == Some(id.as_str()), name: device_name(&device), id });
-        }
+        collect_flow(&enumerator, eRender, "output", &mut out);
+        collect_flow(&enumerator, eCapture, "input", &mut out);
         Ok(out)
     }
 }
 
 fn set_default(id: &str) -> Result<(), String> {
+    if id.trim().is_empty() {
+        return Err("Invalid audio device ID".into());
+    }
     type SetDefaultEndpoint = unsafe extern "system" fn(*mut std::ffi::c_void, PCWSTR, ERole) -> HRESULT;
     type Release = unsafe extern "system" fn(*mut std::ffi::c_void) -> u32;
     unsafe {

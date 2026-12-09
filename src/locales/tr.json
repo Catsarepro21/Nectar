@@ -970,5 +970,14 @@
   "fork.update.unknown-build": "This executable has no build ID. An approved release is available to review.",
   "fork.update.download": "View release and download",
   "fork.update.error": "Could not check releases. Try again later.",
-  "panel.drop": "Drop"
+  "panel.drop": "Drop",
+  "connections.connect": "Bağlan",
+  "connections.disconnecting": "Bağlantı kesiliyor…",
+  "connections.audio.outputs": "Çıkışlar",
+  "connections.audio.inputs": "Girişler",
+  "connections.audio.noInputs": "Giriş cihazı yok",
+  "connections.audio.mute": "Uygulamayı sessize al",
+  "connections.audio.unmute": "Uygulamanın sesini aç",
+  "cc.dndActive": "Rahatsız Etme (Açık)",
+  "cc.dndFallbackHint": "Nectar uyarıları sessize alındı. Windows Odaklanma Yardımı ayarlarını aç"
 }
