@@ -1,14 +1,19 @@
 //! Bounded, one-shot IPC to the opt-in user-session companion only.
-//! Never connects to the privileged radio service and never passes file paths or approvals.
+//! Never connects directly to the privileged radio service. File handoff requires native confirmation.
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+use std::process::{Child, Command};
+use std::sync::Mutex;
+use std::path::PathBuf;
+use std::os::windows::process::CommandExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::windows::named_pipe::ClientOptions;
 const PIPE: &str = r"\\.\pipe\nekodrop-nectar-v1";
 const MAX_RESPONSE: usize = 65536;
 const MAX_REQUEST: usize = 32 * 1024;
 const MAX_HANDOFF_FILES: usize = 50;
+static MANAGED: Mutex<(Option<Child>, Option<Instant>)> = Mutex::new((None, None));
 static IPC_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -18,6 +23,43 @@ pub struct Peer { id: String, name: String, model: String, protocol: String, bus
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CompanionSnapshot { state: String, looking: bool, devices: Vec<Peer>, pending_incoming_count: u32, send_to_supported: bool, send_files_supported: bool }
+fn bundled_executable() -> Result<PathBuf, String> {
+    let base = std::env::current_exe().map_err(|_| "Cannot locate Nectar")?;
+    let directory = base.parent().ok_or("Cannot locate Nectar directory")?.join("companion");
+    let executable = directory.join("nekodrop.exe");
+    // Only the explicitly packaged adjacent executable, never PATH, downloads or a user-supplied path.
+    if !executable.is_file() { return Err("Bundled NekoDrop is missing. Extract the complete Nectar package.".into()); }
+    Ok(executable)
+}
+
+fn ensure_managed_started() -> Result<(), String> {
+    if crate::state::SHUTTING_DOWN.load(std::sync::atomic::Ordering::Relaxed) { return Err("Nectar is shutting down".into()); }
+    let mut state = MANAGED.lock().map_err(|_| "NekoDrop launcher unavailable")?;
+    if let Some(child) = state.0.as_mut() {
+        match child.try_wait() {
+            Ok(None) => return Ok(()),
+            Ok(Some(_)) => {},
+            Err(_) => return Err("Cannot check NekoDrop process".into()),
+        }
+    }
+    state.0 = None;
+    if state.1.is_some_and(|last| last.elapsed() < Duration::from_secs(30)) {
+        return Err("NekoDrop is starting or another instance is running. Retry shortly.".into());
+    }
+    let executable = bundled_executable()?;
+    state.1 = Some(Instant::now());
+    let child = Command::new(&executable)
+        .arg("--nectar-bridge")
+        .arg("--background")
+        .arg("--nectar-managed-parent")
+        .arg(std::process::id().to_string())
+        .current_dir(executable.parent().ok_or("Missing companion directory")?)
+        .creation_flags(0x0800_0000)
+        .spawn().map_err(|_| "Could not start bundled NekoDrop".to_string())?;
+    state.0 = Some(child);
+    Ok(())
+}
+
 async fn exchange(request: Value) -> Result<Value, String> {
     let _guard = tokio::time::timeout(Duration::from_secs(2), IPC_LOCK.lock())
         .await
@@ -62,7 +104,18 @@ fn parse_snapshot(raw: Value) -> Result<CompanionSnapshot, String> {
     Ok(CompanionSnapshot { state: clean(&w.state,32), looking: w.looking, devices: peers, pending_incoming_count: w.pending_incoming_count.min(64), send_to_supported: w.capabilities.iter().any(|c| c == "send-to"), send_files_supported: w.capabilities.iter().any(|c| c == "send-files") })
 }
 #[tauri::command]
-pub async fn companion_snapshot() -> Result<CompanionSnapshot,String> { parse_snapshot(exchange(json!({"do":"snapshot"})).await?) }
+pub async fn companion_snapshot() -> Result<CompanionSnapshot,String> {
+    match exchange(json!({"do":"snapshot"})).await {
+        Ok(raw) => parse_snapshot(raw),
+        Err(first) => {
+            // Don't start a second client on protocol failures or a busy bridge.
+            if first != "NekoDrop companion is not connected" { return Err(first); }
+            ensure_managed_started()?;
+            // The existing panel retry schedule handles cold startup; no new idle polling loop.
+            Err("NekoDrop is starting. Reconnecting automatically.".into())
+        }
+    }
+}
 #[tauri::command]
 pub async fn companion_open_send() -> Result<(),String> { exchange(json!({"do":"open-send"})).await.map(|_| ()) }
 #[tauri::command]
