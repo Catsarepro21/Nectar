@@ -37,7 +37,8 @@ export function TrustedDevicesDrawer({
 
       {devices.length === 0 ? (
         <div className="nd-trusted-empty">
-          No trusted devices yet. Trust a device from the radar or when accepting a transfer.
+          No trusted devices yet. Trust a device from the radar or when
+          accepting a transfer.
         </div>
       ) : (
         <ul className="nd-trusted-list">
@@ -46,7 +47,8 @@ export function TrustedDevicesDrawer({
               <div className="nd-trusted-info">
                 <div className="nd-trusted-name">{dev.alias}</div>
                 <div className="nd-trusted-meta">
-                  {dev.deviceModel ?? "LocalSend"} · ID {shortFingerprint(dev.fingerprint)}
+                  {dev.deviceModel ?? "LocalSend"} · ID{" "}
+                  {shortFingerprint(dev.fingerprint)}
                 </div>
               </div>
 

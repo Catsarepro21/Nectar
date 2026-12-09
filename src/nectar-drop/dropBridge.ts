@@ -148,7 +148,9 @@ export async function trustDevice(params: {
   });
 }
 
-export async function untrustDevice(fingerprint: string): Promise<TrustedDevice[]> {
+export async function untrustDevice(
+  fingerprint: string,
+): Promise<TrustedDevice[]> {
   return invoke<TrustedDevice[]>("nectar_drop_untrust_device", { fingerprint });
 }
 
@@ -179,7 +181,7 @@ export function subscribeDropEvents(handlers: DropEventHandlers): () => void {
   let disposed = false;
   const unlisteners: UnlistenFn[] = [];
 
-  const register = <T,>(event: string, cb?: (payload: T) => void) => {
+  const register = <T>(event: string, cb?: (payload: T) => void) => {
     if (!cb) return;
     listen<T>(event, (ev) => {
       if (!disposed) cb(ev.payload);

@@ -1,9 +1,9 @@
-import { Volume2, Sun, ArrowLeftToLine, ArrowRightToLine } from "lucide-react";
-import { SettingRow } from "./SettingRow";
-import { SettingSection } from "./SettingSection";
+import { ArrowLeftToLine, ArrowRightToLine, Sun, Volume2 } from "lucide-react";
+import { useT } from "../i18n";
 import { EdgeDelay } from "./EdgeDelay";
 import { EdgeSides } from "./EdgeSides";
-import { useT } from "../i18n";
+import { SettingRow } from "./SettingRow";
+import { SettingSection } from "./SettingSection";
 
 interface OverlaysTabProps {
   volumeOverlayEnabled: boolean;
@@ -29,34 +29,70 @@ export function OverlaysTab({
   const t = useT();
   return (
     <>
-      <SettingSection id="overlays-main" title={t("overlays.group")} defaultOpen>
-        <SettingRow icon={Volume2} label={t("overlays.volume")} desc={t("overlays.volume.desc")}>
+      <SettingSection
+        id="overlays-main"
+        title={t("overlays.group")}
+        defaultOpen
+      >
+        <SettingRow
+          icon={Volume2}
+          label={t("overlays.volume")}
+          desc={t("overlays.volume.desc")}
+        >
           <label className="toggle-switch">
-            <input type="checkbox" checked={volumeOverlayEnabled} onChange={toggleVolumeOverlay} />
+            <input
+              type="checkbox"
+              checked={volumeOverlayEnabled}
+              onChange={toggleVolumeOverlay}
+            />
             <span className="slider"></span>
           </label>
         </SettingRow>
 
         {volumeOverlayEnabled && (
-          <SettingRow icon={ArrowLeftToLine} label={t("overlays.edgeHover")} desc={t("overlays.edgeHover.left")}>
+          <SettingRow
+            icon={ArrowLeftToLine}
+            label={t("overlays.edgeHover")}
+            desc={t("overlays.edgeHover.left")}
+          >
             <label className="toggle-switch">
-              <input type="checkbox" checked={volumeEdgeEnabled} onChange={toggleVolumeEdge} />
+              <input
+                type="checkbox"
+                checked={volumeEdgeEnabled}
+                onChange={toggleVolumeEdge}
+              />
               <span className="slider"></span>
             </label>
           </SettingRow>
         )}
 
-        <SettingRow icon={Sun} label={t("overlays.brightness")} desc={t("overlays.brightness.desc")}>
+        <SettingRow
+          icon={Sun}
+          label={t("overlays.brightness")}
+          desc={t("overlays.brightness.desc")}
+        >
           <label className="toggle-switch">
-            <input type="checkbox" checked={brightnessOverlayEnabled} onChange={toggleBrightnessOverlay} />
+            <input
+              type="checkbox"
+              checked={brightnessOverlayEnabled}
+              onChange={toggleBrightnessOverlay}
+            />
             <span className="slider"></span>
           </label>
         </SettingRow>
 
         {brightnessOverlayEnabled && (
-          <SettingRow icon={ArrowRightToLine} label={t("overlays.edgeHover")} desc={t("overlays.edgeHover.right")}>
+          <SettingRow
+            icon={ArrowRightToLine}
+            label={t("overlays.edgeHover")}
+            desc={t("overlays.edgeHover.right")}
+          >
             <label className="toggle-switch">
-              <input type="checkbox" checked={brightnessEdgeEnabled} onChange={toggleBrightnessEdge} />
+              <input
+                type="checkbox"
+                checked={brightnessEdgeEnabled}
+                onChange={toggleBrightnessEdge}
+              />
               <span className="slider"></span>
             </label>
           </SettingRow>

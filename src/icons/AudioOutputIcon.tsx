@@ -1,4 +1,4 @@
-import AudioOutputSvg from './sf/headphones.svg?react';
+import AudioOutputSvg from "./sf/headphones.svg?react";
 
 interface AudioOutputIconProps {
   size?: number;
@@ -6,6 +6,17 @@ interface AudioOutputIconProps {
   style?: React.CSSProperties;
 }
 
-export function AudioOutputIcon({ size = 24, className, style }: AudioOutputIconProps) {
-  return <AudioOutputSvg width={size} height={size} className={className} style={style} />;
+export function AudioOutputIcon({
+  size = 24,
+  className,
+  style,
+}: AudioOutputIconProps) {
+  return (
+    <AudioOutputSvg
+      width={size}
+      height={size}
+      className={className}
+      style={style}
+    />
+  );
 }

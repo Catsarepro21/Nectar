@@ -7,5 +7,12 @@ interface MixerIconProps {
 }
 
 export function MixerIcon({ size = 16, className, style }: MixerIconProps) {
-  return <SliderHorizontal3Svg width={size} height={size} className={className} style={style} />;
+  return (
+    <SliderHorizontal3Svg
+      width={size}
+      height={size}
+      className={className}
+      style={style}
+    />
+  );
 }

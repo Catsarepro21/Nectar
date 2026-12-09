@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
 import { Palette } from "lucide-react";
-import { SettingRow } from "./SettingRow";
+import { useEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
+import { SettingRow } from "./SettingRow";
 
 const SEEN = "nectar-agent-intro-seen";
 
@@ -33,20 +33,32 @@ export function AgentIntro({ enabled }: { enabled: boolean }) {
 
   const toggle = () => {
     setOpen(!open);
-    try { localStorage.setItem(SEEN, "true"); } catch { }
+    try {
+      localStorage.setItem(SEEN, "true");
+    } catch {}
   };
 
   if (!enabled) return null;
   return (
     <>
-      <SettingRow icon={Palette} label={t("agent.intro.title")} desc={t("agent.intro.desc")} divider={!open}>
-        <button className="agent-sound-btn" onClick={toggle}>{open ? t("agent.intro.hide") : t("agent.intro.show")}</button>
+      <SettingRow
+        icon={Palette}
+        label={t("agent.intro.title")}
+        desc={t("agent.intro.desc")}
+        divider={!open}
+      >
+        <button type="button" className="agent-sound-btn" onClick={toggle}>
+          {open ? t("agent.intro.hide") : t("agent.intro.show")}
+        </button>
       </SettingRow>
       {open && (
         <div className="agent-legend">
           {COLORS.map(({ color, key }) => (
             <div className="agent-legend-item" key={key}>
-              <span className="agent-legend-dot" style={{ background: color, boxShadow: `0 0 8px ${color}` }} />
+              <span
+                className="agent-legend-dot"
+                style={{ background: color, boxShadow: `0 0 8px ${color}` }}
+              />
               <div>
                 <b>{t(`agent.intro.${key}.title`)}</b>
                 <span>{t(`agent.intro.${key}.desc`)}</span>

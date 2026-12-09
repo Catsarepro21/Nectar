@@ -1,24 +1,24 @@
-import {
-  useState,
-  useEffect,
-  useRef,
-  useCallback,
-  type ComponentType,
-} from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
-  Sun,
-  Moon,
   Cloud,
+  CloudDrizzle,
+  CloudFog,
+  CloudLightning,
   CloudRain,
   CloudSnow,
-  CloudLightning,
-  CloudFog,
-  CloudDrizzle,
-  Thermometer,
   type LucideProps,
+  Moon,
+  Sun,
+  Thermometer,
 } from "lucide-react";
+import {
+  type ComponentType,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { setVisibleInterval } from "./visibleInterval";
 
 // WMO weather interpretation codes
@@ -142,7 +142,9 @@ function rememberIpLocation(location: ResolvedLocation): ResolvedLocation {
 function lastIpLocation(): ResolvedLocation | null {
   try {
     const saved = JSON.parse(localStorage.getItem(IP_LOCATION_KEY) ?? "null");
-    return typeof saved?.lat === "number" && typeof saved?.lon === "number" ? saved : null;
+    return typeof saved?.lat === "number" && typeof saved?.lon === "number"
+      ? saved
+      : null;
   } catch {
     return null;
   }
@@ -151,16 +153,18 @@ function lastIpLocation(): ResolvedLocation | null {
 async function resolveLocation(): Promise<ResolvedLocation | null> {
   // 1. Check saved coordinates from settings or localStorage
   try {
-    const settings = (await invoke("load_settings").catch(() => ({}))) as Record<
-      string,
-      any
-    >;
+    const settings = (await invoke("load_settings").catch(
+      () => ({}),
+    )) as Record<string, any>;
     const savedLat =
-      settings["nectar-weather-lat"] || localStorage.getItem("nectar-weather-lat");
+      settings["nectar-weather-lat"] ||
+      localStorage.getItem("nectar-weather-lat");
     const savedLon =
-      settings["nectar-weather-lon"] || localStorage.getItem("nectar-weather-lon");
+      settings["nectar-weather-lon"] ||
+      localStorage.getItem("nectar-weather-lon");
     const savedCity =
-      settings["nectar-weather-city"] || localStorage.getItem("nectar-weather-city");
+      settings["nectar-weather-city"] ||
+      localStorage.getItem("nectar-weather-city");
 
     if (savedLat && savedLon) {
       return {
@@ -194,7 +198,11 @@ async function resolveLocation(): Promise<ResolvedLocation | null> {
     if (res.ok) {
       const data = await res.json();
       if (data.latitude && data.longitude) {
-        return rememberIpLocation({ lat: data.latitude, lon: data.longitude, city: data.cityName || undefined });
+        return rememberIpLocation({
+          lat: data.latitude,
+          lon: data.longitude,
+          city: data.cityName || undefined,
+        });
       }
     }
   } catch {
@@ -213,7 +221,11 @@ async function resolveLocation(): Promise<ResolvedLocation | null> {
       const lat = parseFloat(data.latitude);
       const lon = parseFloat(data.longitude);
       if (Number.isFinite(lat) && Number.isFinite(lon)) {
-        return rememberIpLocation({ lat, lon, city: data[provider.city] || undefined });
+        return rememberIpLocation({
+          lat,
+          lon,
+          city: data[provider.city] || undefined,
+        });
       }
     } catch {
       // try the next one
@@ -267,11 +279,17 @@ export function useWeather(enabled: boolean) {
 
   // Core fetch + refresh logic
   const doFetch = useCallback(
-    async (showStaleOnError = true, coords?: { lat: number; lon: number }, city?: string) => {
+    async (
+      showStaleOnError = true,
+      coords?: { lat: number; lon: number },
+      city?: string,
+    ) => {
       if (!enabledRef.current) return;
 
       try {
-        const location = coords ? { ...coords, city: city } : await resolveLocation();
+        const location = coords
+          ? { ...coords, city: city }
+          : await resolveLocation();
         if (!location) return;
         const result = await fetchWeatherForCoords(
           location.lat,
@@ -320,7 +338,8 @@ export function useWeather(enabled: boolean) {
           setWeatherIcon(() => getWeatherIcon(String(cachedCond)));
         }
         const savedUnit =
-          settings["nectar-temp-unit"] ?? localStorage.getItem("nectar-temp-unit");
+          settings["nectar-temp-unit"] ??
+          localStorage.getItem("nectar-temp-unit");
         if (savedUnit) {
           setTempUnit(String(savedUnit));
         }
@@ -374,7 +393,11 @@ export function useWeather(enabled: boolean) {
           "lat" in payload &&
           "lon" in payload
         ) {
-          doFetch(false, { lat: (payload as any).lat, lon: (payload as any).lon }, (payload as any).city);
+          doFetch(
+            false,
+            { lat: (payload as any).lat, lon: (payload as any).lon },
+            (payload as any).city,
+          );
         } else {
           doFetch(false);
         }
@@ -395,7 +418,11 @@ export function useWeather(enabled: boolean) {
         if (key === "nectar-weather-city") {
           setCityName(String(value || ""));
         }
-        if (key === "nectar-weather-city" || key === "nectar-weather-lat" || key === "nectar-weather-lon") {
+        if (
+          key === "nectar-weather-city" ||
+          key === "nectar-weather-lat" ||
+          key === "nectar-weather-lon"
+        ) {
           clearTimeout(timer);
           timer = setTimeout(() => doFetch(false), 250);
         }
@@ -413,12 +440,16 @@ export function useWeather(enabled: boolean) {
 
     doFetch(false);
 
-    const interval = setVisibleInterval(() => doFetch(false), REFRESH_INTERVAL_MS);
+    const interval = setVisibleInterval(
+      () => doFetch(false),
+      REFRESH_INTERVAL_MS,
+    );
     return () => clearInterval(interval);
   }, [enabled, doFetch]);
 
   // Re-fetch when temperature unit changes (without resetting interval)
   useEffect(() => {
+    void tempUnit;
     if (!enabled) return;
     doFetch(true);
   }, [tempUnit, enabled, doFetch]);

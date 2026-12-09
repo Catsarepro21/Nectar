@@ -1,0 +1,16 @@
+pre-commit:
+  parallel: true
+  commands:
+    biome-check:
+      glob: "*.{ts,tsx,js,mjs,json,css}"
+      run: bun run biome check --no-errors-on-unmatched {staged_files}
+    typecheck-root:
+      glob:
+        - "src/*.{ts,tsx}"
+        - "src/**/*.{ts,tsx}"
+      run: bun run typecheck
+    typecheck-installer:
+      glob:
+        - "installer-app/src/*.{ts,tsx}"
+        - "installer-app/src/**/*.{ts,tsx}"
+      run: bun run --cwd installer-app typecheck

@@ -22,7 +22,18 @@ export function SettingRow({
 
   return (
     <>
-      <div className={className} onClick={onClick}>
+      <div
+        role="menuitem"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            e.currentTarget.click();
+          }
+        }}
+        className={className}
+        onClick={onClick}
+      >
         <div className="setting-icon-bg">
           <Icon size={14} strokeWidth={1.5} />
         </div>

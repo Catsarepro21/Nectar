@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import type { Stopwatch } from "../hooks/useStopwatch";
+import { useEffect, useRef, useState } from "react";
 import { formatStopwatch, parseDuration } from "../clockFormat";
-import { useT } from "../i18n";
+import type { Stopwatch } from "../hooks/useStopwatch";
 import { setVisibleInterval } from "../hooks/visibleInterval";
+import { useT } from "../i18n";
 import "./panels.css";
 
 type Tab = "timer" | "stopwatch";
@@ -11,7 +11,15 @@ type Tab = "timer" | "stopwatch";
 const TAB_KEY = "nectar-clock-tab";
 const PRESETS = [5, 15, 25, 50];
 
-export function StopwatchReadout({ base, startedAt, precise }: { base: number; startedAt: number | null; precise: boolean }) {
+export function StopwatchReadout({
+  base,
+  startedAt,
+  precise,
+}: {
+  base: number;
+  startedAt: number | null;
+  precise: boolean;
+}) {
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -20,7 +28,11 @@ export function StopwatchReadout({ base, startedAt, precise }: { base: number; s
     return () => clearInterval(id);
   }, [startedAt, precise]);
 
-  const ms = base + (startedAt === null ? 0 : Math.max(0, Math.max(now, startedAt) - startedAt));
+  const ms =
+    base +
+    (startedAt === null
+      ? 0
+      : Math.max(0, Math.max(now, startedAt) - startedAt));
   return <>{formatStopwatch(ms, precise)}</>;
 }
 
@@ -34,7 +46,9 @@ function remember(key: string, value: string) {
 
 function readTab(): Tab {
   try {
-    return localStorage.getItem(TAB_KEY) === "stopwatch" ? "stopwatch" : "timer";
+    return localStorage.getItem(TAB_KEY) === "stopwatch"
+      ? "stopwatch"
+      : "timer";
   } catch {
     return "timer";
   }
@@ -52,6 +66,9 @@ interface Props {
   onResetTimer: () => void;
   stopwatch: Stopwatch;
 }
+
+const setKeyboardFocus = (enabled: boolean) =>
+  invoke("set_window_keyboard_focus", { enabled }).catch(() => {});
 
 export function NotchClock({
   timerEnabled,
@@ -71,10 +88,14 @@ export function NotchClock({
   const [invalid, setInvalid] = useState(false);
   const customRef = useRef<HTMLInputElement>(null);
 
-  const setKeyboardFocus = (enabled: boolean) => invoke("set_window_keyboard_focus", { enabled }).catch(() => {});
   useEffect(() => () => void setKeyboardFocus(false), []);
 
-  const tab: Tab = savedTab === "stopwatch" && stopwatchEnabled ? "stopwatch" : timerEnabled ? "timer" : "stopwatch";
+  const tab: Tab =
+    savedTab === "stopwatch" && stopwatchEnabled
+      ? "stopwatch"
+      : timerEnabled
+        ? "timer"
+        : "stopwatch";
 
   const pickTab = (next: Tab) => {
     setSavedTab(next);
@@ -104,10 +125,17 @@ export function NotchClock({
       <div className="timer-section-new">
         {timerEnabled && stopwatchEnabled && (
           <div className="clock-tabs" role="tablist">
-            <button role="tab" aria-selected={tab === "timer"} className={tab === "timer" ? "active" : ""} onClick={() => pickTab("timer")}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "timer"}
+              className={tab === "timer" ? "active" : ""}
+              onClick={() => pickTab("timer")}
+            >
               {t("clock.timer")}
             </button>
             <button
+              type="button"
               role="tab"
               aria-selected={tab === "stopwatch"}
               className={tab === "stopwatch" ? "active" : ""}
@@ -121,30 +149,52 @@ export function NotchClock({
         {tab === "timer" ? (
           <>
             <div className="timer-display-large">
-              <span className="timer-time-large">{formatTimerTime(timerSeconds)}</span>
+              <span className="timer-time-large">
+                {formatTimerTime(timerSeconds)}
+              </span>
             </div>
 
             <div className="timer-controls-new">
-              <button onClick={onToggleTimer} className="timer-btn primary">
+              <button
+                type="button"
+                onClick={onToggleTimer}
+                className="timer-btn primary"
+              >
                 {isTimerRunning ? t("clock.pause") : t("clock.start")}
               </button>
-              <button onClick={onResetTimer} className="timer-btn secondary">
+              <button
+                type="button"
+                onClick={onResetTimer}
+                className="timer-btn secondary"
+              >
                 {t("clock.reset")}
               </button>
             </div>
 
             <div className="timer-presets-new">
               {PRESETS.map((mins) => (
-                <button key={mins} onClick={() => onStartTimer(mins * 60)} className="preset-btn-small">
+                <button
+                  type="button"
+                  key={mins}
+                  onClick={() => onStartTimer(mins * 60)}
+                  className="preset-btn-small"
+                >
                   {mins}m
                 </button>
               ))}
             </div>
 
-            <form className={`timer-custom${invalid ? " invalid" : ""}`} onSubmit={submitCustom}>
+            <form
+              className={`timer-custom${invalid ? " invalid" : ""}`}
+              onSubmit={submitCustom}
+            >
               <input
                 ref={customRef}
-                onMouseDown={() => setKeyboardFocus(true).finally(() => customRef.current?.focus())}
+                onMouseDown={() =>
+                  setKeyboardFocus(true).finally(() =>
+                    customRef.current?.focus(),
+                  )
+                }
                 onBlur={() => setKeyboardFocus(false)}
                 value={custom}
                 onChange={(e) => {
@@ -165,24 +215,43 @@ export function NotchClock({
           <>
             <div className="timer-display-large">
               <span className="timer-time-large timer-time-precise">
-                <StopwatchReadout base={stopwatch.base} startedAt={stopwatch.startedAt} precise />
+                <StopwatchReadout
+                  base={stopwatch.base}
+                  startedAt={stopwatch.startedAt}
+                  precise
+                />
               </span>
             </div>
 
             <div className="timer-controls-new">
-              <button onClick={stopwatch.toggle} className="timer-btn primary">
+              <button
+                type="button"
+                onClick={stopwatch.toggle}
+                className="timer-btn primary"
+              >
                 {stopwatch.running ? t("clock.pause") : t("clock.start")}
               </button>
-              <button onClick={stopwatch.lap} className="timer-btn secondary" disabled={!stopwatch.running && stopwatch.base === 0}>
+              <button
+                type="button"
+                onClick={stopwatch.lap}
+                className="timer-btn secondary"
+                disabled={!stopwatch.running && stopwatch.base === 0}
+              >
                 {t("clock.lap")}
               </button>
-              <button onClick={stopwatch.reset} className="timer-btn secondary">
+              <button
+                type="button"
+                onClick={stopwatch.reset}
+                className="timer-btn secondary"
+              >
                 {t("clock.reset")}
               </button>
             </div>
 
             <div className="sw-laps">
-              {recentLaps.length === 0 && <span className="sw-hint">{t("clock.laps.empty")}</span>}
+              {recentLaps.length === 0 && (
+                <span className="sw-hint">{t("clock.laps.empty")}</span>
+              )}
               {recentLaps.map((lap) => (
                 <div key={lap.number} className="sw-lap">
                   <span>{t("clock.lapNumber", { number: lap.number })}</span>

@@ -1,5 +1,11 @@
 import en from "../locales/en.json";
-import { KEYWORDS, SEARCH_ENTRIES, TAB_ENTRIES, TAB_KEYS, type SearchEntry } from "./searchIndex";
+import {
+  KEYWORDS,
+  SEARCH_ENTRIES,
+  type SearchEntry,
+  TAB_ENTRIES,
+  TAB_KEYS,
+} from "./searchIndex";
 
 type Messages = Record<string, string>;
 
@@ -15,9 +21,11 @@ let catalogs: Promise<Record<string, Messages>> | null = null;
 
 export function loadCatalogs(): Promise<Record<string, Messages>> {
   if (!catalogs) {
-    catalogs = Promise.all(Object.entries(LOADERS).map(async ([lang, load]) => [lang, (await load()).default] as const)).then(
-      (pairs) => ({ en: en as Messages, ...Object.fromEntries(pairs) })
-    );
+    catalogs = Promise.all(
+      Object.entries(LOADERS).map(
+        async ([lang, load]) => [lang, (await load()).default] as const,
+      ),
+    ).then((pairs) => ({ en: en as Messages, ...Object.fromEntries(pairs) }));
   }
   return catalogs;
 }
@@ -45,7 +53,11 @@ function distance(a: string, b: string, max: number): number {
     const row = [i];
     let best = row[0];
     for (let j = 1; j <= b.length; j++) {
-      row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      row[j] = Math.min(
+        prev[j] + 1,
+        row[j - 1] + 1,
+        prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
       if (row[j] < best) best = row[j];
     }
     if (best > max) return max + 1;
@@ -61,7 +73,8 @@ function tokenScore(token: string, text: string): number {
   for (const word of words) {
     if (word === token) best = Math.max(best, 1);
     else if (word.startsWith(token)) best = Math.max(best, 0.85);
-    else if (token.length >= 3 && word.includes(token)) best = Math.max(best, 0.55);
+    else if (token.length >= 3 && word.includes(token))
+      best = Math.max(best, 0.55);
     else if (token.length >= 4 && word.length >= 4) {
       const allowed = token.length >= 8 ? 2 : 1;
       const d = distance(token, word.slice(0, token.length + 1), allowed);
@@ -91,10 +104,12 @@ function prepare(cats: Record<string, Messages>, lang: string): Prepared[] {
       const langWeight = code === lang ? 1 : code === "en" ? 0.85 : 0.75;
       const label = messages[entry.key];
       const desc = messages[`${entry.key}.desc`];
-      if (label) fields.push({ text: normalize(label), weight: 3 * langWeight });
+      if (label)
+        fields.push({ text: normalize(label), weight: 3 * langWeight });
       if (desc) fields.push({ text: normalize(desc), weight: 1 * langWeight });
       const tabLabel = messages[TAB_KEYS[entry.tab]];
-      if (tabLabel && !entry.key.startsWith("tabs.")) fields.push({ text: normalize(tabLabel), weight: 0.5 * langWeight });
+      if (tabLabel && !entry.key.startsWith("tabs."))
+        fields.push({ text: normalize(tabLabel), weight: 0.5 * langWeight });
     }
     const extra = KEYWORDS[entry.key];
     if (extra) fields.push({ text: normalize(extra), weight: 1.4 });
@@ -104,7 +119,11 @@ function prepare(cats: Record<string, Messages>, lang: string): Prepared[] {
   return items;
 }
 
-export function runSearch(cats: Record<string, Messages>, lang: string, query: string): SearchHit[] {
+export function runSearch(
+  cats: Record<string, Messages>,
+  lang: string,
+  query: string,
+): SearchHit[] {
   const tokens = normalize(query).split(" ").filter(Boolean);
   if (tokens.length === 0) return [];
   const hits: SearchHit[] = [];

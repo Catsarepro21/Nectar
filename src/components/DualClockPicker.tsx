@@ -1,6 +1,11 @@
-import { useEffect, useState } from "react";
 import { X } from "lucide-react";
-import { isValidZone, searchZones, zoneOffsetLabel, type ZoneOption } from "../dualClock";
+import { useEffect, useState } from "react";
+import {
+  isValidZone,
+  searchZones,
+  type ZoneOption,
+  zoneOffsetLabel,
+} from "../dualClock";
 import { useT } from "../i18n";
 
 interface Props {
@@ -25,14 +30,21 @@ export function DualClockPicker({ onSelect }: Props) {
     const timeout = setTimeout(async () => {
       try {
         const res = await fetch(
-          `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=5&language=en&format=json`
+          `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=5&language=en&format=json`,
         );
         const data = await res.json();
         if (cancelled) return;
         setCities(
           (data.results ?? [])
-            .filter((r: any) => typeof r.timezone === "string" && isValidZone(r.timezone))
-            .map((r: any) => ({ label: r.name, zone: r.timezone, detail: r.country || "" }))
+            .filter(
+              (r: any) =>
+                typeof r.timezone === "string" && isValidZone(r.timezone),
+            )
+            .map((r: any) => ({
+              label: r.name,
+              zone: r.timezone,
+              detail: r.country || "",
+            })),
         );
       } catch {
         if (!cancelled) setCities([]);
@@ -44,7 +56,9 @@ export function DualClockPicker({ onSelect }: Props) {
     };
   }, [query]);
 
-  const zones = searchZones(query).filter((z) => !cities.some((c) => c.zone === z.zone && c.label === z.label));
+  const zones = searchZones(query).filter(
+    (z) => !cities.some((c) => c.zone === z.zone && c.label === z.label),
+  );
   const results = [...cities, ...zones].slice(0, MAX_RESULTS);
 
   const pick = (option: ZoneOption) => {
@@ -80,6 +94,7 @@ export function DualClockPicker({ onSelect }: Props) {
         />
         {query && (
           <button
+            type="button"
             className="city-clear-btn"
             onMouseDown={(e) => {
               e.preventDefault();
@@ -95,6 +110,7 @@ export function DualClockPicker({ onSelect }: Props) {
         <div className="city-dropdown">
           {results.map((option) => (
             <button
+              type="button"
               key={`${option.label}-${option.zone}-${option.detail}`}
               className="city-dropdown-item"
               onMouseDown={(e) => {
@@ -104,7 +120,9 @@ export function DualClockPicker({ onSelect }: Props) {
             >
               <span className="city-dropdown-name">{option.label}</span>
               <span className="city-dropdown-country">
-                {[option.detail, zoneOffsetLabel(option.zone)].filter(Boolean).join(" · ")}
+                {[option.detail, zoneOffsetLabel(option.zone)]
+                  .filter(Boolean)
+                  .join(" · ")}
               </span>
             </button>
           ))}

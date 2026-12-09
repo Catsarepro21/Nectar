@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef } from "react";
  */
 export function useTrailingThrottle<Args extends unknown[]>(
   callback: (...args: Args) => void,
-  intervalMs: number
+  intervalMs: number,
 ) {
   const callbackRef = useRef(callback);
   callbackRef.current = callback;
@@ -20,7 +20,7 @@ export function useTrailingThrottle<Args extends unknown[]>(
     () => () => {
       if (timerRef.current) clearTimeout(timerRef.current);
     },
-    []
+    [],
   );
 
   return useCallback(
@@ -43,6 +43,6 @@ export function useTrailingThrottle<Args extends unknown[]>(
         }
       }, intervalMs - elapsed);
     },
-    [intervalMs]
+    [intervalMs],
   );
 }

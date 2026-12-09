@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { useCallback, useEffect, useState } from "react";
 
 export interface ClipboardEntry {
   id: string;
@@ -49,14 +49,16 @@ export function detectSensitiveText(raw: string): SensitiveReason | null {
   }
 
   if (
-    /\b(Bearer\s+[A-Za-z0-9._\-]{16,}|ak_[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9\-_]{16,}|sk_(?:live|test)_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z\-_]{30,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9\-]{10,})\b/.test(
-      text
+    /\b(Bearer\s+[A-Za-z0-9._-]{16,}|ak_[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9\-_]{16,}|sk_(?:live|test)_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z\-_]{30,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b/.test(
+      text,
     )
   ) {
     return "auth-token";
   }
 
-  if (/^eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}$/.test(text)) {
+  if (
+    /^eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}$/.test(text)
+  ) {
     return "jwt";
   }
 
@@ -89,9 +91,13 @@ function loadStoredItems(): ClipboardEntry[] {
           typeof x.id === "string" &&
           typeof x.text === "string" &&
           typeof x.pinned === "boolean" &&
-          typeof x.createdAt === "number"
+          typeof x.createdAt === "number",
       )
-      .filter((x) => x.text.length <= MAX_TEXT_LENGTH && detectSensitiveText(x.text) === null)
+      .filter(
+        (x) =>
+          x.text.length <= MAX_TEXT_LENGTH &&
+          detectSensitiveText(x.text) === null,
+      )
       .slice(0, MAX_ENTRIES);
   } catch {
     return [];
@@ -110,7 +116,7 @@ export function useClipboardHistory({
   isOpen,
 }: UseClipboardHistoryOptions) {
   const [items, setItems] = useState<ClipboardEntry[]>(() =>
-    enabled && persist ? loadStoredItems() : []
+    enabled && persist ? loadStoredItems() : [],
   );
   const [skippedSensitiveCount, setSkippedSensitiveCount] = useState(0);
 
@@ -131,7 +137,10 @@ export function useClipboardHistory({
       return;
     }
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(items.slice(0, MAX_ENTRIES)));
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify(items.slice(0, MAX_ENTRIES)),
+      );
     } catch {}
   }, [enabled, persist, items]);
 
@@ -151,7 +160,9 @@ export function useClipboardHistory({
         const pinned = existing?.pinned ?? false;
         const without = prev.filter((e) => e.text !== bounded);
         const next: ClipboardEntry = {
-          id: existing?.id ?? `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          id:
+            existing?.id ??
+            `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           text: bounded,
           pinned,
           createdAt: Date.now(),
@@ -163,12 +174,17 @@ export function useClipboardHistory({
       });
       return true;
     },
-    [enabled]
+    [enabled],
   );
 
   // On-demand capture: reads system clipboard only when panel opens or user triggers capture.
   const captureNow = useCallback(async () => {
-    if (!enabled || typeof navigator === "undefined" || !navigator.clipboard?.readText) return;
+    if (
+      !enabled ||
+      typeof navigator === "undefined" ||
+      !navigator.clipboard?.readText
+    )
+      return;
     try {
       const text = await navigator.clipboard.readText();
       if (text) addText(text);
@@ -180,7 +196,9 @@ export function useClipboardHistory({
   // Event-driven OS clipboard listener (Windows WM_CLIPBOARDUPDATE, zero polling).
   useEffect(() => {
     let cancelled = false;
-    invoke<boolean>("set_clipboard_listener_enabled", { enabled }).catch(() => {});
+    invoke<boolean>("set_clipboard_listener_enabled", { enabled }).catch(
+      () => {},
+    );
     if (!enabled) return;
 
     const unlistenPromise = listen<string>("clipboard-updated", (event) => {
@@ -192,7 +210,9 @@ export function useClipboardHistory({
     return () => {
       cancelled = true;
       void unlistenPromise.then((unlisten) => unlisten());
-      invoke<boolean>("set_clipboard_listener_enabled", { enabled: false }).catch(() => {});
+      invoke<boolean>("set_clipboard_listener_enabled", {
+        enabled: false,
+      }).catch(() => {});
     };
   }, [enabled, addText]);
 
@@ -202,20 +222,25 @@ export function useClipboardHistory({
     void captureNow();
   }, [enabled, isOpen, captureNow]);
 
-  const copyItem = useCallback(async (id: string) => {
-    const found = items.find((e) => e.id === id);
-    if (!found || !navigator.clipboard?.writeText) return false;
-    try {
-      await navigator.clipboard.writeText(found.text);
-      return true;
-    } catch {
-      return false;
-    }
-  }, [items]);
+  const copyItem = useCallback(
+    async (id: string) => {
+      const found = items.find((e) => e.id === id);
+      if (!found || !navigator.clipboard?.writeText) return false;
+      try {
+        await navigator.clipboard.writeText(found.text);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [items],
+  );
 
   const togglePin = useCallback((id: string) => {
     setItems((prev) => {
-      const updated = prev.map((e) => (e.id === id ? { ...e, pinned: !e.pinned } : e));
+      const updated = prev.map((e) =>
+        e.id === id ? { ...e, pinned: !e.pinned } : e,
+      );
       const pinned = updated.filter((e) => e.pinned);
       const unpinned = updated.filter((e) => !e.pinned);
       return [...pinned, ...unpinned];

@@ -1,7 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
-import { setVisibleInterval } from "./hooks/visibleInterval";
 import { classifyWallpaperContrast } from "./dockClockUtils";
-
+import { setVisibleInterval } from "./hooks/visibleInterval";
 
 interface WallpaperBackdrop {
   image: string;
@@ -22,7 +21,14 @@ interface WallpaperBackdrop {
 // Blur of the 640px copy per glass style; on screen it is about three times larger.
 const STYLE_BLUR: Record<string, number> = { frosted: 9, liquid: 3 };
 
-const VARS = ["--backdrop-image", "--backdrop-size", "--backdrop-x", "--backdrop-top", "--backdrop-bottom", "--glass-adaptive-scrim"];
+const VARS = [
+  "--backdrop-image",
+  "--backdrop-size",
+  "--backdrop-x",
+  "--backdrop-top",
+  "--backdrop-bottom",
+  "--glass-adaptive-scrim",
+];
 
 let enabled = false;
 let generation = 0;
@@ -50,7 +56,10 @@ function wallpaperRect(d: WallpaperBackdrop) {
     h = d.imageHeight / d.monitorScale;
   } else if (d.fit !== "stretch") {
     // fill (and tile/span, approximated) covers the screen; fit letterboxes
-    const ratio = d.fit === "fit" ? Math.min(mw / d.imageWidth, mh / d.imageHeight) : Math.max(mw / d.imageWidth, mh / d.imageHeight);
+    const ratio =
+      d.fit === "fit"
+        ? Math.min(mw / d.imageWidth, mh / d.imageHeight)
+        : Math.max(mw / d.imageWidth, mh / d.imageHeight);
     w = d.imageWidth * ratio;
     h = d.imageHeight * ratio;
   }
@@ -63,10 +72,14 @@ function showBackdrop(root: HTMLElement) {
 
 // Asks whether an app window is behind the notch or dock, whichever this window draws.
 async function checkCovered(root: HTMLElement) {
-  const r = document.querySelector<HTMLElement>(".nectar, .dock")?.getBoundingClientRect();
+  const r = document
+    .querySelector<HTMLElement>(".nectar, .dock")
+    ?.getBoundingClientRect();
   if (!r || r.width < 1 || r.height < 1) return;
   const rect = { x: r.x, y: r.y, width: r.width, height: r.height };
-  const next = await invoke<boolean>("is_backdrop_covered", { rect }).catch(() => covered);
+  const next = await invoke<boolean>("is_backdrop_covered", { rect }).catch(
+    () => covered,
+  );
   if (!loaded || next === covered) return;
   covered = next;
   showBackdrop(root);
@@ -83,11 +96,17 @@ function clearBackdrop(root: HTMLElement) {
 
 export async function applyBackdrop(root: HTMLElement, style: string) {
   const current = ++generation;
-  if (!enabled || !usesBackdrop(style) || localStorage.getItem("nectar-glass-wallpaper") !== "true") {
+  if (
+    !enabled ||
+    !usesBackdrop(style) ||
+    localStorage.getItem("nectar-glass-wallpaper") !== "true"
+  ) {
     clearBackdrop(root);
     return;
   }
-  const d = await invoke<WallpaperBackdrop | null>("get_wallpaper_backdrop", { blur: STYLE_BLUR[style] }).catch(() => null);
+  const d = await invoke<WallpaperBackdrop | null>("get_wallpaper_backdrop", {
+    blur: STYLE_BLUR[style],
+  }).catch(() => null);
   if (current !== generation) return;
   if (!d) {
     clearBackdrop(root);
@@ -106,12 +125,20 @@ export async function applyBackdrop(root: HTMLElement, style: string) {
   root.style.setProperty("--backdrop-x", `calc(50% + ${px(dx)})`);
   // The notch hangs from the top of its window; the dock sits on the bottom of its window.
   root.style.setProperty("--backdrop-top", px(r.y - d.windowY));
-  root.style.setProperty("--backdrop-bottom", `calc(100% + ${px(r.y + r.h - d.windowY - d.windowHeight)})`);
+  root.style.setProperty(
+    "--backdrop-bottom",
+    `calc(100% + ${px(r.y + r.h - d.windowY - d.windowHeight)})`,
+  );
   const isDockWindow = !!document.querySelector(".dock");
-  const sampleLum = isDockWindow ? (d.luminanceBottom ?? 0.25) : (d.luminanceTop ?? 0.25);
+  const sampleLum = isDockWindow
+    ? (d.luminanceBottom ?? 0.25)
+    : (d.luminanceTop ?? 0.25);
   const contrast = classifyWallpaperContrast(sampleLum);
   root.setAttribute("data-wallpaper-tone", contrast.tone);
-  root.style.setProperty("--glass-adaptive-scrim", `${Math.round(contrast.scrimAlpha * 100)}%`);
+  root.style.setProperty(
+    "--glass-adaptive-scrim",
+    `${Math.round(contrast.scrimAlpha * 100)}%`,
+  );
   loaded = true;
   showBackdrop(root);
   watch ??= setVisibleInterval(() => checkCovered(root), 600);

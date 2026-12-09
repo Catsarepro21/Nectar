@@ -15,7 +15,8 @@ export function useStopwatch(): Stopwatch {
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [laps, setLaps] = useState<number[]>([]);
 
-  const elapsed = () => base + (startedAt === null ? 0 : Date.now() - startedAt);
+  const elapsed = () =>
+    base + (startedAt === null ? 0 : Date.now() - startedAt);
 
   return {
     base,

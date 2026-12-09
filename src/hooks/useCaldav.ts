@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { useEffect, useState } from "react";
 
 export interface CalEvent {
   uid: string;
@@ -38,7 +38,14 @@ export interface CaldavState {
   events: CalEvent[];
 }
 
-const EMPTY: CaldavState = { connected: false, syncedAt: null, account: null, links: [], calendars: [], events: [] };
+const EMPTY: CaldavState = {
+  connected: false,
+  syncedAt: null,
+  account: null,
+  links: [],
+  calendars: [],
+  events: [],
+};
 
 export function useCaldav(): CaldavState {
   const [state, setState] = useState<CaldavState>(EMPTY);
@@ -48,7 +55,9 @@ export function useCaldav(): CaldavState {
     invoke<CaldavState>("caldav_get_cache")
       .then((s) => alive && setState(s))
       .catch(() => {});
-    const unlisten = listen<CaldavState>("caldav-updated", (e) => setState(e.payload));
+    const unlisten = listen<CaldavState>("caldav-updated", (e) =>
+      setState(e.payload),
+    );
     return () => {
       alive = false;
       unlisten.then((fn) => fn());

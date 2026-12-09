@@ -3,12 +3,12 @@
  * Run with: node --test src/nectar-drop/__tests__/nectarDrop.test.mjs
  */
 
-import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import vm from "node:vm";
+import test from "node:test";
 import { fileURLToPath } from "node:url";
+import vm from "node:vm";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const dropRoot = path.resolve(__dirname, "..");
@@ -32,7 +32,7 @@ function loadTransferMath() {
     .replace(/\):\s*[A-Za-z0-9_|\s]+\{/g, ") {")
     .replace(
       /(\w+)\??:\s*(string|number|boolean|DeviceType|DevicePlatform|TransferSnapshot)(\s*\|\s*null)?/g,
-      "$1"
+      "$1",
     );
 
   const wrapped = `${src}\nmodule.exports = { ${exportedNames.join(", ")} };`;
@@ -68,24 +68,31 @@ test("validateFilenameClient rejects path traversal, reserved Windows names, and
   for (const name of malicious) {
     assert.equal(math.validateFilenameClient(name).valid, false);
   }
-  for (const name of ["IMG_2048.HEIC", "Quarterly Report (Final).pdf", "archive.tar.gz"]) {
+  for (const name of [
+    "IMG_2048.HEIC",
+    "Quarterly Report (Final).pdf",
+    "archive.tar.gz",
+  ]) {
     assert.equal(math.validateFilenameClient(name).valid, true);
   }
 });
 
 test("validateTransferBatch enforces file count, single-file size, and total session size caps", () => {
   assert.equal(math.validateTransferBatch([]).valid, false);
-  const tooMany = Array.from({ length: 501 }, (_, i) => ({ name: `f${i}.txt`, size: 10 }));
+  const tooMany = Array.from({ length: 501 }, (_, i) => ({
+    name: `f${i}.txt`,
+    size: 10,
+  }));
   assert.equal(math.validateTransferBatch(tooMany).valid, false);
   assert.equal(
     math.validateTransferBatch([
       { name: "huge.iso", size: math.DEFAULT_MAX_SINGLE_FILE_BYTES + 1 },
     ]).valid,
-    false
+    false,
   );
   assert.equal(
     math.validateTransferBatch([{ name: "photo.heic", size: 2_400_000 }]).valid,
-    true
+    true,
   );
 });
 
@@ -93,10 +100,22 @@ test("EWMA speed, ETA, platform inference, and Dynamic Island projection work ac
   assert.equal(math.updateEwmaSpeed(0, 10_000_000), 10_000_000);
   assert.equal(math.updateEwmaSpeed(10_000_000, 20_000_000, 0.25), 12_500_000);
   assert.equal(math.computeEtaSeconds(2_000_000, 10_000_000, 2_000_000), 4);
-  assert.equal(math.inferDevicePlatform("iPhone 16 Pro", "mobile", "Rehan's iPhone"), "iphone");
-  assert.equal(math.inferDevicePlatform("MacBook Air", "desktop", "MacBook"), "macos");
-  assert.equal(math.inferDevicePlatform("Pixel 9 Pro", "mobile", "Pixel"), "android");
-  assert.equal(math.inferDevicePlatform("Windows 11", "desktop", "Workstation"), "windows");
+  assert.equal(
+    math.inferDevicePlatform("iPhone 16 Pro", "mobile", "Rehan's iPhone"),
+    "iphone",
+  );
+  assert.equal(
+    math.inferDevicePlatform("MacBook Air", "desktop", "MacBook"),
+    "macos",
+  );
+  assert.equal(
+    math.inferDevicePlatform("Pixel 9 Pro", "mobile", "Pixel"),
+    "android",
+  );
+  assert.equal(
+    math.inferDevicePlatform("Windows 11", "desktop", "Workstation"),
+    "windows",
+  );
 });
 
 test("NekoDrop primary integration invariants: local-only pipe, anti-impersonation, disabled by default, zero driver install", () => {
@@ -104,12 +123,21 @@ test("NekoDrop primary integration invariants: local-only pipe, anti-impersonati
   const modRs = fs.readFileSync(path.join(rustDir, "mod.rs"), "utf8");
   const nekoRs = fs.readFileSync(path.join(rustDir, "nekodrop.rs"), "utf8");
   const protoRs = fs.readFileSync(path.join(rustDir, "protocol.rs"), "utf8");
-  const nekoTestsRs = fs.readFileSync(path.join(rustDir, "nekodrop_tests.rs"), "utf8");
-  const panelTsx = fs.readFileSync(path.join(dropRoot, "NectarDropPanel.tsx"), "utf8");
-  const radarTsx = fs.readFileSync(path.join(dropRoot, "components/DeviceRadar.tsx"), "utf8");
+  const nekoTestsRs = fs.readFileSync(
+    path.join(rustDir, "nekodrop_tests.rs"),
+    "utf8",
+  );
+  const panelTsx = fs.readFileSync(
+    path.join(dropRoot, "NectarDropPanel.tsx"),
+    "utf8",
+  );
+  const radarTsx = fs.readFileSync(
+    path.join(dropRoot, "components/DeviceRadar.tsx"),
+    "utf8",
+  );
   const integrationDoc = fs.readFileSync(
     path.join(repoRoot, "docs/nectar-drop/NEKODROP_INTEGRATION.md"),
-    "utf8"
+    "utf8",
   );
 
   // 1. All providers strictly disabled by default
@@ -119,7 +147,10 @@ test("NekoDrop primary integration invariants: local-only pipe, anti-impersonati
   assert.match(modRs, /http_server:\s*None/);
 
   // 2. Local-only named-pipe validation & anti-impersonation flags
-  assert.match(nekoRs, /pub const NEKODROP_PIPE_PATH:\s*&str\s*=\s*r"\\\\\.\\pipe\\nekodrop"/);
+  assert.match(
+    nekoRs,
+    /pub const NEKODROP_PIPE_PATH:\s*&str\s*=\s*r"\\\\\.\\pipe\\nekodrop"/,
+  );
   assert.match(nekoRs, /pub fn validate_local_pipe_path/);
   assert.match(nekoRs, /SECURITY_SQOS_PRESENT/);
   assert.match(nekoRs, /SECURITY_IDENTIFICATION/);
@@ -137,7 +168,7 @@ test("NekoDrop primary integration invariants: local-only pipe, anti-impersonati
   ]) {
     assert.ok(
       !combinedRust.toLowerCase().includes(forbidden.toLowerCase()),
-      `Rust backend must NEVER invoke or bundle system/driver command: ${forbidden}`
+      `Rust backend must NEVER invoke or bundle system/driver command: ${forbidden}`,
     );
   }
 
@@ -150,7 +181,10 @@ test("NekoDrop primary integration invariants: local-only pipe, anti-impersonati
     "HuaweiShare",
     "LocalSend",
   ]) {
-    assert.ok(protoRs.includes(variant), `Missing ShareProtocol variant: ${variant}`);
+    assert.ok(
+      protoRs.includes(variant),
+      `Missing ShareProtocol variant: ${variant}`,
+    );
   }
   assert.match(radarTsx, /AirDrop/);
   assert.match(radarTsx, /Quick Share/);
@@ -177,15 +211,27 @@ test("NekoDrop primary integration invariants: local-only pipe, anti-impersonati
     "nekodrop_discards_oversized_pipe_line_and_recovers",
     "all_providers_start_disabled_with_zero_background_services",
   ]) {
-    assert.ok(nekoTestsRs.includes(`fn ${fnName}()`), `Missing Rust NekoDrop test: ${fnName}`);
+    assert.ok(
+      nekoTestsRs.includes(`fn ${fnName}()`),
+      `Missing Rust NekoDrop test: ${fnName}`,
+    );
   }
 });
 
 test("CompanionPanel enforces explicit confirmation, clean disconnect, and secure file handoff", () => {
-  const companionTsx = fs.readFileSync(path.join(dropRoot, "CompanionPanel.tsx"), "utf8");
-  const companionRs = fs.readFileSync(path.join(repoRoot, "src-tauri/src/nekodrop_companion.rs"), "utf8");
-  const bridgeCs = fs.readFileSync(path.join(repoRoot, "companions/nekodrop/App.NectarBridge.cs"), "utf8");
-  
+  const companionTsx = fs.readFileSync(
+    path.join(dropRoot, "CompanionPanel.tsx"),
+    "utf8",
+  );
+  const companionRs = fs.readFileSync(
+    path.join(repoRoot, "src-tauri/src/nekodrop_companion.rs"),
+    "utf8",
+  );
+  const bridgeCs = fs.readFileSync(
+    path.join(repoRoot, "companions/nekodrop/App.NectarBridge.cs"),
+    "utf8",
+  );
+
   assert.match(companionTsx, /companion_snapshot/);
   assert.match(companionTsx, /companion_open_send/);
   assert.match(companionTsx, /companion_open_receive/);
@@ -202,15 +248,22 @@ test("CompanionPanel enforces explicit confirmation, clean disconnect, and secur
   assert.match(bridgeCs, /NectarSendFiles/);
   assert.match(bridgeCs, /ReparsePoint/);
   assert.match(bridgeCs, /MessageBox\.Show/);
-    assert.match(companionTsx, /paused = false/);
-
+  assert.match(companionTsx, /paused = false/);
 });
 
-
 test("Bundled companion is launched only on demand from the application directory", () => {
-  const native = fs.readFileSync(path.join(repoRoot, "src-tauri/src/nekodrop_companion.rs"), "utf8");
-  const bridge = fs.readFileSync(path.join(repoRoot, "companions/nekodrop/App.NectarBridge.cs"), "utf8");
-  const patch = fs.readFileSync(path.join(repoRoot, "companions/nekodrop/Apply-Bridge.ps1"), "utf8");
+  const native = fs.readFileSync(
+    path.join(repoRoot, "src-tauri/src/nekodrop_companion.rs"),
+    "utf8",
+  );
+  const bridge = fs.readFileSync(
+    path.join(repoRoot, "companions/nekodrop/App.NectarBridge.cs"),
+    "utf8",
+  );
+  const patch = fs.readFileSync(
+    path.join(repoRoot, "companions/nekodrop/Apply-Bridge.ps1"),
+    "utf8",
+  );
   assert.match(native, /std::env::current_exe\(\)/);
   assert.match(native, /join\("companion"\)/);
   assert.match(native, /join\("nekodrop.exe"\)/);

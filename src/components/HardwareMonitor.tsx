@@ -1,6 +1,13 @@
-import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Cpu, Gauge, HardDrive, MemoryStick, ArrowUpDown, Thermometer } from "lucide-react";
+import {
+  ArrowUpDown,
+  Cpu,
+  Gauge,
+  HardDrive,
+  MemoryStick,
+  Thermometer,
+} from "lucide-react";
+import { useEffect, useState } from "react";
 import { useT } from "../i18n";
 import "./panels.css";
 
@@ -36,7 +43,10 @@ interface HardwareMonitorProps {
   intervalMs?: number;
 }
 
-export function HardwareMonitor({ paused, intervalMs = 2500 }: HardwareMonitorProps) {
+export function HardwareMonitor({
+  paused,
+  intervalMs = 2500,
+}: HardwareMonitorProps) {
   const t = useT();
   const [data, setData] = useState<HardwareTelemetry | null>(null);
 
@@ -70,41 +80,69 @@ export function HardwareMonitor({ paused, intervalMs = 2500 }: HardwareMonitorPr
 
   const vramPct =
     data.vram_used_mb !== null && data.vram_total_mb
-      ? Math.min(100, Math.round((data.vram_used_mb / data.vram_total_mb) * 100))
+      ? Math.min(
+          100,
+          Math.round((data.vram_used_mb / data.vram_total_mb) * 100),
+        )
       : null;
 
   return (
-    <div className="hw-grid" onClick={(e) => e.stopPropagation()}>
+    <div
+      role="application"
+      onKeyDown={(e) => e.stopPropagation()}
+      className="hw-grid"
+      onClick={(e) => e.stopPropagation()}
+    >
       <div className="hw-card">
         <div className="hw-card-top">
-          <span className="hw-label"><Cpu size={12} /> CPU</span>
+          <span className="hw-label">
+            <Cpu size={12} /> CPU
+          </span>
           <span className="hw-val">{data.cpu_percent}%</span>
         </div>
-        <div className="hw-bar"><span style={{ width: `${Math.min(100, data.cpu_percent)}%` }} /></div>
+        <div className="hw-bar">
+          <span style={{ width: `${Math.min(100, data.cpu_percent)}%` }} />
+        </div>
         <div className="hw-sub">
           <Thermometer size={10} />
-          {data.cpu_temp_c !== null ? `${data.cpu_temp_c.toFixed(0)}°C` : t("hw.na")}
+          {data.cpu_temp_c !== null
+            ? `${data.cpu_temp_c.toFixed(0)}°C`
+            : t("hw.na")}
         </div>
       </div>
 
       <div className="hw-card">
         <div className="hw-card-top">
-          <span className="hw-label"><Gauge size={12} /> GPU</span>
-          <span className="hw-val">{data.gpu_percent !== null ? `${data.gpu_percent}%` : t("hw.na")}</span>
+          <span className="hw-label">
+            <Gauge size={12} /> GPU
+          </span>
+          <span className="hw-val">
+            {data.gpu_percent !== null ? `${data.gpu_percent}%` : t("hw.na")}
+          </span>
         </div>
-        <div className="hw-bar"><span style={{ width: `${data.gpu_percent ?? 0}%` }} /></div>
+        <div className="hw-bar">
+          <span style={{ width: `${data.gpu_percent ?? 0}%` }} />
+        </div>
         <div className="hw-sub">
           {data.gpu_temp_c !== null ? `${data.gpu_temp_c}°C` : t("hw.na")}
-          {data.gpu_power_w !== null ? ` · ${data.gpu_power_w.toFixed(0)}W` : ""}
+          {data.gpu_power_w !== null
+            ? ` · ${data.gpu_power_w.toFixed(0)}W`
+            : ""}
         </div>
       </div>
 
       <div className="hw-card">
         <div className="hw-card-top">
-          <span className="hw-label"><MemoryStick size={12} /> RAM</span>
+          <span className="hw-label">
+            <MemoryStick size={12} /> RAM
+          </span>
           <span className="hw-val">{Math.round(data.ram_percent)}%</span>
         </div>
-        <div className="hw-bar"><span style={{ width: `${Math.min(100, Math.round(data.ram_percent))}%` }} /></div>
+        <div className="hw-bar">
+          <span
+            style={{ width: `${Math.min(100, Math.round(data.ram_percent))}%` }}
+          />
+        </div>
         <div className="hw-sub">
           {fmtGb(data.ram_used_mb)} / {fmtGb(data.ram_total_mb)}
         </div>
@@ -112,10 +150,16 @@ export function HardwareMonitor({ paused, intervalMs = 2500 }: HardwareMonitorPr
 
       <div className="hw-card">
         <div className="hw-card-top">
-          <span className="hw-label"><HardDrive size={12} /> VRAM</span>
-          <span className="hw-val">{vramPct !== null ? `${vramPct}%` : t("hw.na")}</span>
+          <span className="hw-label">
+            <HardDrive size={12} /> VRAM
+          </span>
+          <span className="hw-val">
+            {vramPct !== null ? `${vramPct}%` : t("hw.na")}
+          </span>
         </div>
-        <div className="hw-bar"><span style={{ width: `${vramPct ?? 0}%` }} /></div>
+        <div className="hw-bar">
+          <span style={{ width: `${vramPct ?? 0}%` }} />
+        </div>
         <div className="hw-sub">
           {data.vram_used_mb !== null && data.vram_total_mb
             ? `${fmtGb(data.vram_used_mb)} / ${fmtGb(data.vram_total_mb)}`
@@ -124,8 +168,13 @@ export function HardwareMonitor({ paused, intervalMs = 2500 }: HardwareMonitorPr
       </div>
 
       <div className="hw-footer">
-        <span><HardDrive size={10} /> {data.disk_free_gb} GB {t("hw.diskFree")}</span>
-        <span><ArrowUpDown size={10} /> ↑{fmtSpeed(data.net_up_bps)} ↓{fmtSpeed(data.net_down_bps)}</span>
+        <span>
+          <HardDrive size={10} /> {data.disk_free_gb} GB {t("hw.diskFree")}
+        </span>
+        <span>
+          <ArrowUpDown size={10} /> ↑{fmtSpeed(data.net_up_bps)} ↓
+          {fmtSpeed(data.net_down_bps)}
+        </span>
       </div>
     </div>
   );

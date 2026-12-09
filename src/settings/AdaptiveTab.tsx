@@ -1,29 +1,29 @@
-import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import {
-  Sparkles,
-  RefreshCw,
+  Check,
+  Copy,
+  Database,
   Lock,
-  Unlock,
+  RefreshCw,
+  RotateCcw,
   ShieldAlert,
   ShieldCheck,
-  RotateCcw,
-  Copy,
-  Check,
-  Database,
   Sliders,
+  Sparkles,
+  Unlock,
 } from "lucide-react";
-import { useT } from "../i18n";
+import { useCallback, useEffect, useState } from "react";
 import {
-  ALL_ACTIVITIES,
-  DASHBOARD_TARGETS,
-  clampCooldownSeconds,
-  parseAdaptiveMappings,
   type ActivityMappingMap,
   type ActivityName,
+  ALL_ACTIVITIES,
+  clampCooldownSeconds,
+  DASHBOARD_TARGETS,
   type DashboardTarget,
+  parseAdaptiveMappings,
 } from "../adaptive/adaptiveConfig";
+import { useT } from "../i18n";
 
 interface CoarseSignals {
   appCategoryBin: number;
@@ -55,13 +55,16 @@ export function AdaptiveTab() {
   const [enabled, setEnabled] = useState(
     () => localStorage.getItem("nectar-adaptive-enabled") === "true",
   );
-  const [mode, setMode] = useState<"suggestion-only" | "assisted-lighting">(() =>
-    localStorage.getItem("nectar-adaptive-mode") === "assisted-lighting"
-      ? "assisted-lighting"
-      : "suggestion-only",
+  const [mode, setMode] = useState<"suggestion-only" | "assisted-lighting">(
+    () =>
+      localStorage.getItem("nectar-adaptive-mode") === "assisted-lighting"
+        ? "assisted-lighting"
+        : "suggestion-only",
   );
   const [cooldownSec, setCooldownSec] = useState(() =>
-    clampCooldownSeconds(Number(localStorage.getItem("nectar-adaptive-cooldown") || 45)),
+    clampCooldownSeconds(
+      Number(localStorage.getItem("nectar-adaptive-cooldown") || 45),
+    ),
   );
   const [mappings, setMappings] = useState<ActivityMappingMap>(() =>
     parseAdaptiveMappings(localStorage.getItem("nectar-adaptive-mappings")),
@@ -96,27 +99,47 @@ export function AdaptiveTab() {
     const next = !enabled;
     setEnabled(next);
     localStorage.setItem("nectar-adaptive-enabled", String(next));
-    invoke("save_setting", { key: "nectar-adaptive-enabled", value: String(next) }).catch(() => {});
-    emit("adaptive-config-changed", { enabled: next, mode, cooldownSec }).catch(() => {});
+    invoke("save_setting", {
+      key: "nectar-adaptive-enabled",
+      value: String(next),
+    }).catch(() => {});
+    emit("adaptive-config-changed", { enabled: next, mode, cooldownSec }).catch(
+      () => {},
+    );
   };
 
   const changeMode = (next: "suggestion-only" | "assisted-lighting") => {
     setMode(next);
     localStorage.setItem("nectar-adaptive-mode", next);
-    invoke("save_setting", { key: "nectar-adaptive-mode", value: next }).catch(() => {});
-    emit("adaptive-config-changed", { enabled, mode: next, cooldownSec }).catch(() => {});
+    invoke("save_setting", { key: "nectar-adaptive-mode", value: next }).catch(
+      () => {},
+    );
+    emit("adaptive-config-changed", { enabled, mode: next, cooldownSec }).catch(
+      () => {},
+    );
   };
 
   const changeCooldown = (raw: number) => {
     const clamped = clampCooldownSeconds(raw);
     setCooldownSec(clamped);
-    if (localStorage.getItem("nectar-adaptive-cooldown") === String(clamped)) return;
+    if (localStorage.getItem("nectar-adaptive-cooldown") === String(clamped))
+      return;
     localStorage.setItem("nectar-adaptive-cooldown", String(clamped));
-    invoke("save_setting", { key: "nectar-adaptive-cooldown", value: String(clamped) }).catch(() => {});
-    emit("adaptive-config-changed", { enabled, mode, cooldownSec: clamped }).catch(() => {});
+    invoke("save_setting", {
+      key: "nectar-adaptive-cooldown",
+      value: String(clamped),
+    }).catch(() => {});
+    emit("adaptive-config-changed", {
+      enabled,
+      mode,
+      cooldownSec: clamped,
+    }).catch(() => {});
   };
 
-  const updateMapping = (act: ActivityName, patch: Partial<{ dashboard: DashboardTarget; signalRgbEffect: string }>) => {
+  const updateMapping = (
+    act: ActivityName,
+    patch: Partial<{ dashboard: DashboardTarget; signalRgbEffect: string }>,
+  ) => {
     const next: ActivityMappingMap = {
       ...mappings,
       [act]: { ...mappings[act], ...patch },
@@ -125,16 +148,22 @@ export function AdaptiveTab() {
     const serialized = JSON.stringify(next);
     if (localStorage.getItem("nectar-adaptive-mappings") === serialized) return;
     localStorage.setItem("nectar-adaptive-mappings", serialized);
-    invoke("save_setting", { key: "nectar-adaptive-mappings", value: serialized }).catch(() => {});
+    invoke("save_setting", {
+      key: "nectar-adaptive-mappings",
+      value: serialized,
+    }).catch(() => {});
     emit("adaptive-mappings-changed", next).catch(() => {});
   };
 
   const handleFeedback = async (label: ActivityName) => {
     try {
-      const snap = await invoke<AdaptiveStateSnapshot>("submit_adaptive_feedback", {
-        label,
-        confirmTransition: true,
-      });
+      const snap = await invoke<AdaptiveStateSnapshot>(
+        "submit_adaptive_feedback",
+        {
+          label,
+          confirmTransition: true,
+        },
+      );
       setState(snap);
       setFeedbackNotice(t("adaptive.trainedNotice", { activity: label }));
       window.setTimeout(() => setFeedbackNotice(null), 2500);
@@ -145,7 +174,10 @@ export function AdaptiveTab() {
 
   const handleOverride = async (activity: ActivityName | null) => {
     try {
-      const snap = await invoke<AdaptiveStateSnapshot>("set_adaptive_override", { activity });
+      const snap = await invoke<AdaptiveStateSnapshot>(
+        "set_adaptive_override",
+        { activity },
+      );
       setState(snap);
       emit("adaptive-override-changed", { activity }).catch(() => {});
     } catch {
@@ -157,9 +189,15 @@ export function AdaptiveTab() {
     if (!state) return;
     const next = !state.persistenceEnabled;
     localStorage.setItem("nectar-adaptive-persist-model", String(next));
-    invoke("save_setting", { key: "nectar-adaptive-persist-model", value: String(next) }).catch(() => {});
+    invoke("save_setting", {
+      key: "nectar-adaptive-persist-model",
+      value: String(next),
+    }).catch(() => {});
     try {
-      const snap = await invoke<AdaptiveStateSnapshot>("set_adaptive_persistence", { enabled: next });
+      const snap = await invoke<AdaptiveStateSnapshot>(
+        "set_adaptive_persistence",
+        { enabled: next },
+      );
       setState(snap);
     } catch {
       // ignore
@@ -214,16 +252,24 @@ export function AdaptiveTab() {
           className={`perf-profile-card liquid-glass-panel${mode === "suggestion-only" ? " perf-profile-card--active" : ""}`}
           onClick={() => changeMode("suggestion-only")}
         >
-          <div className="perf-profile-name">{t("adaptive.mode.suggestionOnly")}</div>
-          <div className="perf-profile-desc">{t("adaptive.mode.suggestionOnlyDesc")}</div>
+          <div className="perf-profile-name">
+            {t("adaptive.mode.suggestionOnly")}
+          </div>
+          <div className="perf-profile-desc">
+            {t("adaptive.mode.suggestionOnlyDesc")}
+          </div>
         </button>
         <button
           type="button"
           className={`perf-profile-card liquid-glass-panel${mode === "assisted-lighting" ? " perf-profile-card--active" : ""}`}
           onClick={() => changeMode("assisted-lighting")}
         >
-          <div className="perf-profile-name">{t("adaptive.mode.assistedLighting")}</div>
-          <div className="perf-profile-desc">{t("adaptive.mode.assistedLightingDesc")}</div>
+          <div className="perf-profile-name">
+            {t("adaptive.mode.assistedLighting")}
+          </div>
+          <div className="perf-profile-desc">
+            {t("adaptive.mode.assistedLightingDesc")}
+          </div>
         </button>
       </div>
 
@@ -241,7 +287,9 @@ export function AdaptiveTab() {
         <div className="adaptive-status-top">
           <div>
             <div className="adaptive-activity-row">
-              <span className="adaptive-activity-name">{state?.activity ?? "General"}</span>
+              <span className="adaptive-activity-name">
+                {state?.activity ?? "General"}
+              </span>
               <span className="perf-status-badge perf-status-badge--idle">
                 {state?.source ?? "abstain"}
               </span>
@@ -249,7 +297,13 @@ export function AdaptiveTab() {
             <div className="adaptive-conf-label">
               {t("adaptive.confidenceScore", { pct: String(confPct) })}
               {state?.nextActivity && (
-                <span> · {t("adaptive.nextPredicted", { activity: state.nextActivity })}</span>
+                <span>
+                  {" "}
+                  ·{" "}
+                  {t("adaptive.nextPredicted", {
+                    activity: state.nextActivity,
+                  })}
+                </span>
               )}
             </div>
           </div>
@@ -276,7 +330,9 @@ export function AdaptiveTab() {
               <button
                 type="button"
                 className="perf-pill-btn"
-                onClick={() => void handleOverride(state?.activity ?? "General")}
+                onClick={() =>
+                  void handleOverride(state?.activity ?? "General")
+                }
               >
                 <Lock size={12} />
                 <span>{t("adaptive.lockOverride")}</span>
@@ -286,7 +342,10 @@ export function AdaptiveTab() {
         </div>
 
         <div className="perf-progress-track">
-          <div className="perf-progress-fill" style={{ width: `${confPct}%` }} />
+          <div
+            className="perf-progress-fill"
+            style={{ width: `${confPct}%` }}
+          />
         </div>
 
         {state && (
@@ -294,14 +353,18 @@ export function AdaptiveTab() {
             <span>CPU band {state.signals.cpuBand}/4</span>
             <span>GPU band {state.signals.gpuBand}/4</span>
             <span>{state.signals.fullscreen ? "Fullscreen" : "Windowed"}</span>
-            <span>{state.signals.mediaPlaying ? "Media active" : "No media"}</span>
+            <span>
+              {state.signals.mediaPlaying ? "Media active" : "No media"}
+            </span>
             <span>Time bucket {state.signals.timeBucket}/7</span>
           </div>
         )}
 
         {/* 1-Click Manual Correction & Incremental Local Training */}
         <div className="adaptive-train-block">
-          <div className="adaptive-train-label">{t("adaptive.correctPrompt")}</div>
+          <div className="adaptive-train-label">
+            {t("adaptive.correctPrompt")}
+          </div>
           <div className="adaptive-chip-row">
             {ALL_ACTIVITIES.map((act) => (
               <button
@@ -314,12 +377,16 @@ export function AdaptiveTab() {
               </button>
             ))}
           </div>
-          {feedbackNotice && <div className="adaptive-feedback-toast">{feedbackNotice}</div>}
+          {feedbackNotice && (
+            <div className="adaptive-feedback-toast">{feedbackNotice}</div>
+          )}
         </div>
       </div>
 
       {/* Custom Activity-to-Dashboard & SignalRGB Mappings */}
-      <div className="setting-group-label setting-group-label--spaced">{t("adaptive.mappingsTitle")}</div>
+      <div className="setting-group-label setting-group-label--spaced">
+        {t("adaptive.mappingsTitle")}
+      </div>
       <div className="perf-table-wrap liquid-glass-panel">
         <div className="adaptive-cooldown-row">
           <span className="adaptive-cooldown-label">
@@ -332,7 +399,9 @@ export function AdaptiveTab() {
             max={300}
             step={5}
             value={cooldownSec}
-            onChange={(e) => setCooldownSec(clampCooldownSeconds(Number(e.target.value)))}
+            onChange={(e) =>
+              setCooldownSec(clampCooldownSeconds(Number(e.target.value)))
+            }
             onBlur={(e) => changeCooldown(Number(e.target.value))}
             onPointerUp={(e) => changeCooldown(Number(e.currentTarget.value))}
             onKeyUp={(e) => changeCooldown(Number(e.currentTarget.value))}
@@ -355,7 +424,9 @@ export function AdaptiveTab() {
                     className="adaptive-select"
                     value={mappings[act].dashboard}
                     onChange={(e) =>
-                      updateMapping(act, { dashboard: e.target.value as DashboardTarget })
+                      updateMapping(act, {
+                        dashboard: e.target.value as DashboardTarget,
+                      })
                     }
                   >
                     {DASHBOARD_TARGETS.map((d) => (
@@ -372,8 +443,18 @@ export function AdaptiveTab() {
                     value={mappings[act].signalRgbEffect}
                     placeholder={t("adaptive.effectPlaceholder")}
                     maxLength={64}
-                    onChange={(e) => { const value = e.target.value; setMappings((prev) => ({ ...prev, [act]: { ...prev[act], signalRgbEffect: value } })); }}
-                    onBlur={(e) => updateMapping(act, { signalRgbEffect: e.target.value.trim() })}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      setMappings((prev) => ({
+                        ...prev,
+                        [act]: { ...prev[act], signalRgbEffect: value },
+                      }));
+                    }}
+                    onBlur={(e) =>
+                      updateMapping(act, {
+                        signalRgbEffect: e.target.value.trim(),
+                      })
+                    }
                   />
                 </td>
               </tr>
@@ -383,7 +464,9 @@ export function AdaptiveTab() {
       </div>
 
       {/* Bounded Local Model Persistence & Privacy */}
-      <div className="setting-group-label setting-group-label--spaced">{t("adaptive.modelTitle")}</div>
+      <div className="setting-group-label setting-group-label--spaced">
+        {t("adaptive.modelTitle")}
+      </div>
       <div className="perf-bench-card liquid-glass-panel">
         <div className="perf-bench-controls">
           <div className="perf-header-info">
@@ -392,7 +475,9 @@ export function AdaptiveTab() {
               <span>{t("adaptive.persistLabel")}</span>
             </div>
             <div className="perf-worker-detail">
-              {t("adaptive.persistDesc", { samples: String(state?.totalSamples ?? 0) })}
+              {t("adaptive.persistDesc", {
+                samples: String(state?.totalSamples ?? 0),
+              })}
             </div>
           </div>
           <label className="toggle-switch">
@@ -406,11 +491,21 @@ export function AdaptiveTab() {
         </div>
 
         <div className="perf-header-actions">
-          <button type="button" className="perf-pill-btn" onClick={() => void handleExportModel()}>
+          <button
+            type="button"
+            className="perf-pill-btn"
+            onClick={() => void handleExportModel()}
+          >
             {copiedModel ? <Check size={12} /> : <Copy size={12} />}
-            <span>{copiedModel ? t("perf.copied") : t("adaptive.exportModel")}</span>
+            <span>
+              {copiedModel ? t("perf.copied") : t("adaptive.exportModel")}
+            </span>
           </button>
-          <button type="button" className="perf-pill-btn perf-pill-btn--danger" onClick={() => void handleResetModel()}>
+          <button
+            type="button"
+            className="perf-pill-btn perf-pill-btn--danger"
+            onClick={() => void handleResetModel()}
+          >
             <RotateCcw size={12} />
             <span>{t("adaptive.resetModel")}</span>
           </button>

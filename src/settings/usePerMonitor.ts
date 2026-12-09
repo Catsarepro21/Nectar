@@ -9,7 +9,9 @@ export function usePerMonitor(
   replaceModes: (next: Record<string, string>) => void,
   monitors: MonitorInfo[],
 ) {
-  const [enabled, setEnabled] = useState(() => Object.keys(modeByMonitor).length > 0);
+  const [enabled, setEnabled] = useState(
+    () => Object.keys(modeByMonitor).length > 0,
+  );
 
   // The overrides load after the first render.
   useEffect(() => {
@@ -23,7 +25,11 @@ export function usePerMonitor(
       replaceModes({});
     } else {
       setEnabled(true);
-      replaceModes(Object.fromEntries(monitors.map((m) => [m.id, modeByMonitor[m.id] || globalMode])));
+      replaceModes(
+        Object.fromEntries(
+          monitors.map((m) => [m.id, modeByMonitor[m.id] || globalMode]),
+        ),
+      );
     }
   };
 

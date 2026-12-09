@@ -10,4 +10,8 @@ createRoot(document.getElementById("root")!).render(
   </StrictMode>,
 );
 
-requestAnimationFrame(() => requestAnimationFrame(() => { uiReady().catch(() => {}); }));
+requestAnimationFrame(() =>
+  requestAnimationFrame(() => {
+    uiReady().catch(() => {});
+  }),
+);

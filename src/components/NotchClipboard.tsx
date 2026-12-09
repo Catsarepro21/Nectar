@@ -1,8 +1,15 @@
+import { invoke } from "@tauri-apps/api/core";
+import {
+  Check,
+  Clipboard,
+  Pin,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Clipboard, Check, Pin, Trash2, ShieldCheck, RefreshCw } from "lucide-react";
 import type { ClipboardEntry } from "../hooks/useClipboardHistory";
 import { useT } from "../i18n";
-import { invoke } from "@tauri-apps/api/core";
 import "./panels.css";
 
 interface NotchClipboardProps {
@@ -37,7 +44,9 @@ export function NotchClipboard({
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
       }
-      void invoke("set_window_keyboard_focus", { enabled: false }).catch(() => {});
+      void invoke("set_window_keyboard_focus", { enabled: false }).catch(
+        () => {},
+      );
     };
   }, []);
 
@@ -50,7 +59,8 @@ export function NotchClipboard({
     const ok = await onCopy(id);
     if (ok) {
       setCopiedId(id);
-      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      if (copyTimerRef.current !== null)
+        window.clearTimeout(copyTimerRef.current);
       copyTimerRef.current = window.setTimeout(() => {
         copyTimerRef.current = null;
         setCopiedId((cur) => (cur === id ? null : cur));
@@ -59,7 +69,12 @@ export function NotchClipboard({
   };
 
   return (
-    <div className="clip-panel" onClick={(e) => e.stopPropagation()}>
+    <div
+      role="application"
+      onKeyDown={(e) => e.stopPropagation()}
+      className="clip-panel"
+      onClick={(e) => e.stopPropagation()}
+    >
       <div className="clip-header">
         <div className="clip-title-group">
           <Clipboard size={13} strokeWidth={2} />
@@ -74,7 +89,9 @@ export function NotchClipboard({
               }
             >
               <ShieldCheck size={11} />
-              {skippedSensitiveCount > 0 && <span>{skippedSensitiveCount}</span>}
+              {skippedSensitiveCount > 0 && (
+                <span>{skippedSensitiveCount}</span>
+              )}
             </span>
           )}
         </div>
@@ -108,8 +125,16 @@ export function NotchClipboard({
           type="text"
           className="clip-search"
           value={query}
-          onMouseDown={() => void invoke("set_window_keyboard_focus", { enabled: true }).catch(() => {}).finally(() => searchRef.current?.focus())}
-          onBlur={() => void invoke("set_window_keyboard_focus", { enabled: false }).catch(() => {})}
+          onMouseDown={() =>
+            void invoke("set_window_keyboard_focus", { enabled: true })
+              .catch(() => {})
+              .finally(() => searchRef.current?.focus())
+          }
+          onBlur={() =>
+            void invoke("set_window_keyboard_focus", { enabled: false }).catch(
+              () => {},
+            )
+          }
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t("clipboard.search")}
           aria-label={t("clipboard.search")}
@@ -123,14 +148,19 @@ export function NotchClipboard({
       ) : (
         <div className="clip-list">
           {visible.map((item) => (
-            <div key={item.id} className={`clip-row${item.pinned ? " clip-row--pinned" : ""}`}>
+            <div
+              key={item.id}
+              className={`clip-row${item.pinned ? " clip-row--pinned" : ""}`}
+            >
               <button
                 type="button"
                 className="clip-row-main"
                 onClick={() => void handleCopy(item.id)}
                 title={item.text}
               >
-                <span className="clip-row-text">{item.text.replace(/\s+/g, " ")}</span>
+                <span className="clip-row-text">
+                  {item.text.replace(/\s+/g, " ")}
+                </span>
                 {copiedId === item.id && (
                   <span className="clip-copied">
                     <Check size={11} />
@@ -142,8 +172,12 @@ export function NotchClipboard({
                   type="button"
                   className={`clip-icon-btn${item.pinned ? " active" : ""}`}
                   onClick={() => onTogglePin(item.id)}
-                  title={item.pinned ? t("clipboard.unpin") : t("clipboard.pin")}
-                  aria-label={item.pinned ? t("clipboard.unpin") : t("clipboard.pin")}
+                  title={
+                    item.pinned ? t("clipboard.unpin") : t("clipboard.pin")
+                  }
+                  aria-label={
+                    item.pinned ? t("clipboard.unpin") : t("clipboard.pin")
+                  }
                 >
                   <Pin size={10} />
                 </button>

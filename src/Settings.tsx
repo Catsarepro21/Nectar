@@ -1,32 +1,47 @@
-import './platform';
-import { StrictMode, useState, useEffect } from "react";
-import { createRoot } from "react-dom/client";
-import { MotionConfig } from "framer-motion";
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { Effect, EffectState } from "@tauri-apps/api/window";
+import "./platform";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Settings, Palette, PanelTop, Monitor, Layers, Plug, Info, Bug, Gauge, Sparkles } from "lucide-react";
-import { WindowControls } from "./components/WindowControls";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { Effect, EffectState } from "@tauri-apps/api/window";
+import { MotionConfig } from "framer-motion";
 import {
-  useSettings,
-  GeneralTab,
-  AppearanceTab,
-  NotchTab,
-  CalendarSyncPage,
-  DockTab,
-  OverlaysTab,
-  IntegrationsTab,
+  Bug,
+  Gauge,
+  Info,
+  Layers,
+  Monitor,
+  Palette,
+  PanelTop,
+  Plug,
+  Settings,
+  Sparkles,
+} from "lucide-react";
+import { StrictMode, useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { WindowControls } from "./components/WindowControls";
+import { useT } from "./i18n";
+import type { SettingsTab } from "./settings/index";
+import {
   AboutTab,
   AdaptiveTab,
-  PerformanceTab,
+  AppearanceTab,
+  CalendarSyncPage,
   DiagnosticsTab,
+  DockTab,
+  GeneralTab,
+  IntegrationsTab,
+  NotchTab,
+  OverlaysTab,
+  PerformanceTab,
+  useSettings,
 } from "./settings/index";
-import type { SettingsTab } from "./settings/index";
-import { initTheme } from "./theme";
-import { useT } from "./i18n";
-import { SettingsSearchBox, SearchResults, useSearchHits } from "./settings/SettingsSearch";
+import {
+  SearchResults,
+  SettingsSearchBox,
+  useSearchHits,
+} from "./settings/SettingsSearch";
 import type { SearchEntry } from "./settings/searchIndex";
+import { initTheme } from "./theme";
 import "./Settings.css";
 import "./studio.css";
 
@@ -52,7 +67,9 @@ function SettingsApp() {
   const [pending, setPending] = useState<string | null>(null);
   const settings = useSettings();
   const hits = useSearchHits(query);
-  const section = TABS.find(({ id }) => id === (activeTab === "calendar-sync" ? "notch" : activeTab));
+  const section = TABS.find(
+    ({ id }) => id === (activeTab === "calendar-sync" ? "notch" : activeTab),
+  );
   const SectionIcon = section?.icon ?? Settings;
 
   const pick = (entry: SearchEntry) => {
@@ -62,14 +79,22 @@ function SettingsApp() {
   };
 
   useEffect(() => {
+    void activeTab;
     if (!pending) return;
     const label = t(pending);
     let tries = 0;
     const timer = setInterval(() => {
       tries++;
       window.dispatchEvent(new Event("nectar-settings-reveal"));
-      const row = Array.from(document.querySelectorAll<HTMLElement>(".setting-item, .setting-section-header")).find(
-        (el) => (el.querySelector(".setting-label") ?? el.querySelector("span"))?.textContent?.trim() === label
+      const row = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          ".setting-item, .setting-section-header",
+        ),
+      ).find(
+        (el) =>
+          (
+            el.querySelector(".setting-label") ?? el.querySelector("span")
+          )?.textContent?.trim() === label,
       );
       if (row) {
         clearInterval(timer);
@@ -83,7 +108,7 @@ function SettingsApp() {
       }
     }, 80);
     return () => clearInterval(timer);
-  }, [pending, activeTab]);
+  }, [pending, activeTab, t]);
 
   useEffect(() => {
     return initTheme();
@@ -102,10 +127,20 @@ function SettingsApp() {
     const preventContext = (e: MouseEvent) => e.preventDefault();
     document.addEventListener("contextmenu", preventContext as any);
 
-    appWindow.setEffects({ effects: [Effect.Acrylic], state: EffectState.Active, color: [10, 10, 15, 20] }).catch(() => {})
+    appWindow
+      .setEffects({
+        effects: [Effect.Acrylic],
+        state: EffectState.Active,
+        color: [10, 10, 15, 20],
+      })
+      .catch(() => {})
       .finally(() => {
-      requestAnimationFrame(() => requestAnimationFrame(() => invoke("on_demand_window_ready").catch(() => {})));
-    });
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() =>
+            invoke("on_demand_window_ready").catch(() => {}),
+          ),
+        );
+      });
 
     return () => {
       document.removeEventListener("contextmenu", preventContext as any);
@@ -130,13 +165,26 @@ function SettingsApp() {
 
       <div className="settings-body">
         <div className="settings-sidebar">
-          <SettingsSearchBox query={query} setQuery={setQuery} onEnter={() => hits[0] && pick(hits[0])} />
+          <SettingsSearchBox
+            query={query}
+            setQuery={setQuery}
+            onEnter={() => hits[0] && pick(hits[0])}
+          />
           {TABS.map(({ id, labelKey, icon: Icon }) => (
             <button
+              type="button"
               key={id}
               className={`sidebar-tab ${activeTab === id || (id === "notch" && activeTab === "calendar-sync") ? "active" : ""}`}
-              aria-current={activeTab === id || (id === "notch" && activeTab === "calendar-sync") ? "page" : undefined}
-              onClick={() => { setQuery(""); setActiveTab(id); }}
+              aria-current={
+                activeTab === id ||
+                (id === "notch" && activeTab === "calendar-sync")
+                  ? "page"
+                  : undefined
+              }
+              onClick={() => {
+                setQuery("");
+                setActiveTab(id);
+              }}
             >
               <div className="sidebar-tab-icon">
                 <Icon size={14} strokeWidth={1.5} />
@@ -149,11 +197,15 @@ function SettingsApp() {
         <div className="settings-content">
           {!query.trim() && section && activeTab !== "calendar-sync" && (
             <header className="studio-settings-header">
-              <span className="studio-settings-emblem"><SectionIcon size={19} strokeWidth={1.7} aria-hidden="true" /></span>
+              <span className="studio-settings-emblem">
+                <SectionIcon size={19} strokeWidth={1.7} aria-hidden="true" />
+              </span>
               <h1>{t(section.labelKey)}</h1>
             </header>
           )}
-          {query.trim() && <SearchResults hits={hits} query={query} onPick={pick} />}
+          {query.trim() && (
+            <SearchResults hits={hits} query={query} onPick={pick} />
+          )}
           {!query.trim() && activeTab === "general" && (
             <GeneralTab
               autostart={settings.autostart}
@@ -203,7 +255,9 @@ function SettingsApp() {
               handleScaleChange={settings.handleScaleChange}
             />
           )}
-          {!query.trim() && activeTab === "calendar-sync" && <CalendarSyncPage onBack={() => setActiveTab("notch")} />}
+          {!query.trim() && activeTab === "calendar-sync" && (
+            <CalendarSyncPage onBack={() => setActiveTab("notch")} />
+          )}
           {!query.trim() && activeTab === "notch" && (
             <NotchTab
               onOpenCalendarSync={() => setActiveTab("calendar-sync")}
@@ -307,9 +361,13 @@ function SettingsApp() {
               dockSearchEnabled={settings.dockSearchEnabled}
               toggleDockSearch={settings.toggleDockSearch}
               dockSearchProvider={settings.dockSearchProvider}
-              handleDockSearchProviderChange={settings.handleDockSearchProviderChange}
+              handleDockSearchProviderChange={
+                settings.handleDockSearchProviderChange
+              }
               dockSearchShortcut={settings.dockSearchShortcut}
-              handleDockSearchShortcutChange={settings.handleDockSearchShortcutChange}
+              handleDockSearchShortcutChange={
+                settings.handleDockSearchShortcutChange
+              }
               dockCalendarEnabled={settings.dockCalendarEnabled}
               toggleDockCalendar={settings.toggleDockCalendar}
               legacyMode={settings.legacyMode}
@@ -336,7 +394,9 @@ function SettingsApp() {
               dockMagnification={settings.dockMagnification}
               toggleDockMagnification={settings.toggleDockMagnification}
               dockMagnificationScale={settings.dockMagnificationScale}
-              changeDockMagnificationScale={settings.changeDockMagnificationScale}
+              changeDockMagnificationScale={
+                settings.changeDockMagnificationScale
+              }
               dockAdaptive={settings.dockAdaptive}
               toggleDockAdaptive={settings.toggleDockAdaptive}
               dockFloatGap={settings.dockFloatGap}
@@ -406,5 +466,5 @@ createRoot(document.getElementById("root") as HTMLElement).render(
     <MotionConfig reducedMotion="user">
       <SettingsApp />
     </MotionConfig>
-  </StrictMode>
+  </StrictMode>,
 );

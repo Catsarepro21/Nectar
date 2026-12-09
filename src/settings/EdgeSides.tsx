@@ -1,9 +1,9 @@
-import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ArrowLeftRight } from "lucide-react";
-import { SettingRow } from "./SettingRow";
-import { Dropdown } from "./Dropdown";
+import { useState } from "react";
 import { useT } from "../i18n";
+import { Dropdown } from "./Dropdown";
+import { SettingRow } from "./SettingRow";
 
 type Side = "left" | "right";
 
@@ -14,13 +14,17 @@ const read = (key: string, fallback: Side): Side => {
 
 const save = (key: string, value: Side) => {
   localStorage.setItem(key, value);
-  invoke("save_setting", { key, value }).catch(() => { });
+  invoke("save_setting", { key, value }).catch(() => {});
 };
 
 export function EdgeSides() {
   const t = useT();
-  const [volume, setVolume] = useState<Side>(() => read("nectar-volume-side", "left"));
-  const [brightness, setBrightness] = useState<Side>(() => read("nectar-brightness-side", "right"));
+  const [volume, setVolume] = useState<Side>(() =>
+    read("nectar-volume-side", "left"),
+  );
+  const [brightness, setBrightness] = useState<Side>(() =>
+    read("nectar-brightness-side", "right"),
+  );
   const opposite = (side: Side): Side => (side === "left" ? "right" : "left");
   const options = [
     { value: "left", label: t("overlays.side.left") },
@@ -49,11 +53,23 @@ export function EdgeSides() {
 
   return (
     <>
-      <SettingRow icon={ArrowLeftRight} label={t("overlays.volumeSide")} desc={t("overlays.side.desc")}>
+      <SettingRow
+        icon={ArrowLeftRight}
+        label={t("overlays.volumeSide")}
+        desc={t("overlays.side.desc")}
+      >
         <Dropdown value={volume} onChange={changeVolume} options={options} />
       </SettingRow>
-      <SettingRow icon={ArrowLeftRight} label={t("overlays.brightnessSide")} desc={t("overlays.side.desc")}>
-        <Dropdown value={brightness} onChange={changeBrightness} options={options} />
+      <SettingRow
+        icon={ArrowLeftRight}
+        label={t("overlays.brightnessSide")}
+        desc={t("overlays.side.desc")}
+      >
+        <Dropdown
+          value={brightness}
+          onChange={changeBrightness}
+          options={options}
+        />
       </SettingRow>
     </>
   );

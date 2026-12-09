@@ -1,55 +1,66 @@
-import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
-import { AgentSounds } from "./AgentSounds";
-import { AgentIntro } from "./AgentIntro";
-import { NotchEdgeDelay } from "./NotchEdgeDelay";
-import { EdgeArea } from "./EdgeArea";
-import { NetWidgetMode } from "./NetWidgetMode";
-import { NotchHotkey } from "./NotchHotkey";
 import {
-  PanelTop,
-  Calendar,
-  Music,
-  Pin,
-  Sparkle,
   Activity,
-  Bot,
-  CalendarDays,
-  Inbox,
-  History,
-  ListOrdered,
   ArrowDownUp,
-  SlidersHorizontal,
-  Minimize2,
-  LayoutList,
-  Palette,
-  Sparkles,
+  ArrowLeftRight,
+  BellRing,
+  Bot,
+  Calendar,
+  CalendarClock,
+  CalendarDays,
+  ChevronRight,
   Circle,
+  Clipboard,
+  CloudCog,
   CloudSun,
-  X,
+  Database,
+  Globe,
+  History,
+  Hourglass,
+  Inbox,
+  LayoutList,
+  ListOrdered,
+  Minimize2,
   Monitor,
   MonitorCheck,
-  CloudCog,
-  ChevronRight,
-  Hourglass,
-  Timer,
-  BellRing,
-  Globe,
-  Volume2,
-  CalendarClock,
-  ArrowLeftRight,
-  Clipboard,
+  Music,
+  Palette,
+  PanelTop,
+  Pin,
   ShieldCheck,
-  Database,
+  SlidersHorizontal,
+  Sparkle,
+  Sparkles,
+  Timer,
+  Volume2,
+  X,
 } from "lucide-react";
-import { formatNotchDate, type NotchDateFormat, type NotchDatePosition } from "../notchDate";
-import { DEFAULT_PANEL_ORDER, type CcLayout, type PanelId } from "../panelOrder";
-import { ControlCenterConfig } from "../components/ControlCenterConfig";
-import { OrderList } from "./OrderList";
 import type { ComponentType } from "react";
+import { useState } from "react";
+import { ControlCenterConfig } from "../components/ControlCenterConfig";
+import {
+  formatNotchDate,
+  type NotchDateFormat,
+  type NotchDatePosition,
+} from "../notchDate";
+import {
+  type CcLayout,
+  DEFAULT_PANEL_ORDER,
+  type PanelId,
+} from "../panelOrder";
+import { AgentIntro } from "./AgentIntro";
+import { AgentSounds } from "./AgentSounds";
+import { EdgeArea } from "./EdgeArea";
+import { NetWidgetMode } from "./NetWidgetMode";
+import { NotchEdgeDelay } from "./NotchEdgeDelay";
+import { NotchHotkey } from "./NotchHotkey";
+import { OrderList } from "./OrderList";
 
-const PANEL_ICONS: Record<string, ComponentType<{ size?: number; strokeWidth?: number }>> = {
+const PANEL_ICONS: Record<
+  string,
+  ComponentType<{ size?: number; strokeWidth?: number }>
+> = {
   "command-center": SlidersHorizontal,
   status: Activity,
   music: Music,
@@ -57,16 +68,17 @@ const PANEL_ICONS: Record<string, ComponentType<{ size?: number; strokeWidth?: n
   shelf: Inbox,
   clipboard: Clipboard,
 };
+
+import { DualClockPicker } from "../components/DualClockPicker";
+import { StatusWidgetConfig } from "../components/StatusWidgetConfig";
+import { zoneOffsetLabel } from "../dualClock";
+import { useCaldav } from "../hooks/useCaldav";
+import { useT } from "../i18n";
+import { Dropdown } from "./Dropdown";
 import { SettingRow } from "./SettingRow";
 import { SettingSection } from "./SettingSection";
-import { Dropdown } from "./Dropdown";
-import { useCaldav } from "../hooks/useCaldav";
-import { StatusWidgetConfig } from "../components/StatusWidgetConfig";
-import { DualClockPicker } from "../components/DualClockPicker";
-import { zoneOffsetLabel } from "../dualClock";
-import type { WidgetConfig, MonitorInfo, MonitorMode } from "./types";
+import type { MonitorInfo, MonitorMode, WidgetConfig } from "./types";
 import { usePerMonitor } from "./usePerMonitor";
-import { useT } from "../i18n";
 
 interface NotchTabProps {
   notchEnabled: boolean;
@@ -144,10 +156,20 @@ interface NotchTabProps {
   cityName: string;
   cityQuery: string;
   setCityQuery: (query: string) => void;
-  citySearchResults: Array<{ name: string; country: string; latitude: number; longitude: number }>;
+  citySearchResults: Array<{
+    name: string;
+    country: string;
+    latitude: number;
+    longitude: number;
+  }>;
   showCityDropdown: boolean;
   setShowCityDropdown: (show: boolean) => void;
-  selectCity: (city: { name: string; country: string; latitude: number; longitude: number }) => void;
+  selectCity: (city: {
+    name: string;
+    country: string;
+    latitude: number;
+    longitude: number;
+  }) => void;
   handleCityClear: () => void;
   statusWidgets: WidgetConfig;
   handleWidgetsChange: (config: WidgetConfig) => void;
@@ -243,10 +265,10 @@ export function NotchTab({
 }: NotchTabProps) {
   const t = useT();
   const [clipboardEnabled, setClipboardEnabled] = useState(
-    () => localStorage.getItem("nectar-clipboard-enabled") === "true"
+    () => localStorage.getItem("nectar-clipboard-enabled") === "true",
   );
   const [clipboardPersist, setClipboardPersist] = useState(
-    () => localStorage.getItem("nectar-clipboard-persist") === "true"
+    () => localStorage.getItem("nectar-clipboard-persist") === "true",
   );
 
   const saveClipboardFlag = (key: string, next: boolean) => {
@@ -261,26 +283,49 @@ export function NotchTab({
     setClipboardEnabled(next);
     saveClipboardFlag("nectar-clipboard-enabled", next);
     if (!next) {
-      try { localStorage.removeItem("nectar-clipboard-items"); } catch {}
+      try {
+        localStorage.removeItem("nectar-clipboard-items");
+      } catch {}
     }
   };
   const caldav = useCaldav();
   const sources = (caldav.account ? 1 : 0) + caldav.links.length;
-  const perMonitor = usePerMonitor(notchMode, notchModeByMonitor, replaceNotchModes, monitors);
+  const perMonitor = usePerMonitor(
+    notchMode,
+    notchModeByMonitor,
+    replaceNotchModes,
+    monitors,
+  );
   const multiMonitor = notchMonitorMode === "all" && monitors.length > 1;
   const showPerMonitor = multiMonitor && perMonitor.enabled;
   return (
     <>
-      <SettingSection id="notch-display" title={t("notch.section.display")} defaultOpen>
-        <SettingRow icon={PanelTop} label={t("notch.enabled")} desc={t("notch.enabled.desc")}>
+      <SettingSection
+        id="notch-display"
+        title={t("notch.section.display")}
+        defaultOpen
+      >
+        <SettingRow
+          icon={PanelTop}
+          label={t("notch.enabled")}
+          desc={t("notch.enabled.desc")}
+        >
           <label className="toggle-switch">
-            <input type="checkbox" checked={notchEnabled} onChange={toggleNotchEnabled} />
+            <input
+              type="checkbox"
+              checked={notchEnabled}
+              onChange={toggleNotchEnabled}
+            />
             <span className="slider"></span>
           </label>
         </SettingRow>
 
         {!showPerMonitor && (
-          <SettingRow icon={PanelTop} label={t("notch.behavior")} desc={t("notch.behavior.desc")}>
+          <SettingRow
+            icon={PanelTop}
+            label={t("notch.behavior")}
+            desc={t("notch.behavior.desc")}
+          >
             <Dropdown
               value={notchMode}
               onChange={setNotchModeValue}
@@ -294,9 +339,15 @@ export function NotchTab({
         )}
 
         {notchMode !== "fixed" && <NotchEdgeDelay />}
-        {notchMode !== "fixed" && <EdgeArea settingKey="nectar-notch-edge-area" />}
+        {notchMode !== "fixed" && (
+          <EdgeArea settingKey="nectar-notch-edge-area" />
+        )}
 
-        <SettingRow icon={MonitorCheck} label={t("common.showOn")} desc={t("notch.showOn.desc")}>
+        <SettingRow
+          icon={MonitorCheck}
+          label={t("common.showOn")}
+          desc={t("notch.showOn.desc")}
+        >
           <Dropdown
             value={notchMonitorMode}
             onChange={(v) => setNotchMonitorModeValue(v as MonitorMode)}
@@ -309,11 +360,17 @@ export function NotchTab({
         </SettingRow>
 
         {notchMonitorMode === "specific" && (
-          <SettingRow icon={Monitor} label={t("common.monitor")} desc={t("notch.monitor.desc")}>
+          <SettingRow
+            icon={Monitor}
+            label={t("common.monitor")}
+            desc={t("notch.monitor.desc")}
+          >
             <Dropdown
               value={notchMonitorId}
               onChange={setNotchMonitorIdValue}
-              placeholder={monitors.length === 0 ? t("common.loading") : undefined}
+              placeholder={
+                monitors.length === 0 ? t("common.loading") : undefined
+              }
               options={monitors.map((m) => ({
                 value: m.id,
                 label: `${m.label}${m.is_primary ? ` (${t("common.primary")})` : ""}`,
@@ -323,34 +380,55 @@ export function NotchTab({
         )}
 
         {multiMonitor && (
-          <SettingRow icon={Monitor} label={t("common.perMonitor")} desc={t("common.perMonitor.desc")}>
+          <SettingRow
+            icon={Monitor}
+            label={t("common.perMonitor")}
+            desc={t("common.perMonitor.desc")}
+          >
             <label className="toggle-switch">
-              <input type="checkbox" checked={perMonitor.enabled} onChange={perMonitor.toggle} />
+              <input
+                type="checkbox"
+                checked={perMonitor.enabled}
+                onChange={perMonitor.toggle}
+              />
               <span className="slider"></span>
             </label>
           </SettingRow>
         )}
 
-        {showPerMonitor && monitors.map((m) => (
-          <SettingRow key={m.id} icon={Monitor} label={t("common.monitorBehavior", { name: m.label })} desc={m.is_primary ? t("common.primaryMonitor") : undefined}>
-            <Dropdown
-              value={notchModeByMonitor[m.id] || notchMode}
-              onChange={(v) => setNotchModeForMonitor(m.id, v)}
-              options={[
-                { value: "fixed", label: t("common.fixed") },
-                { value: "smart", label: t("common.smart") },
-                { value: "peek", label: t("common.peek") },
-              ]}
-            />
-          </SettingRow>
-        ))}
-
+        {showPerMonitor &&
+          monitors.map((m) => (
+            <SettingRow
+              key={m.id}
+              icon={Monitor}
+              label={t("common.monitorBehavior", { name: m.label })}
+              desc={m.is_primary ? t("common.primaryMonitor") : undefined}
+            >
+              <Dropdown
+                value={notchModeByMonitor[m.id] || notchMode}
+                onChange={(v) => setNotchModeForMonitor(m.id, v)}
+                options={[
+                  { value: "fixed", label: t("common.fixed") },
+                  { value: "smart", label: t("common.smart") },
+                  { value: "peek", label: t("common.peek") },
+                ]}
+              />
+            </SettingRow>
+          ))}
       </SettingSection>
 
       <SettingSection id="notch-calendar" title={t("notch.section.calendar")}>
-        <SettingRow icon={Calendar} label={t("notch.calendar")} desc={t("notch.calendar.desc")}>
+        <SettingRow
+          icon={Calendar}
+          label={t("notch.calendar")}
+          desc={t("notch.calendar.desc")}
+        >
           <label className="toggle-switch">
-            <input type="checkbox" checked={calendarEnabled} onChange={toggleCalendar} />
+            <input
+              type="checkbox"
+              checked={calendarEnabled}
+              onChange={toggleCalendar}
+            />
             <span className="slider"></span>
           </label>
         </SettingRow>
@@ -359,7 +437,16 @@ export function NotchTab({
           <SettingRow
             icon={CloudCog}
             label={t("notch.calendarSync")}
-            desc={sources ? t(sources === 1 ? "notch.calendarSync.connectedOne" : "notch.calendarSync.connectedMany", { count: sources }) : t("notch.calendarSync.desc")}
+            desc={
+              sources
+                ? t(
+                    sources === 1
+                      ? "notch.calendarSync.connectedOne"
+                      : "notch.calendarSync.connectedMany",
+                    { count: sources },
+                  )
+                : t("notch.calendarSync.desc")
+            }
             action
             onClick={onOpenCalendarSync}
           >
@@ -367,34 +454,66 @@ export function NotchTab({
           </SettingRow>
         )}
 
-        <SettingRow icon={Hourglass} label={t("notch.timer")} desc={t("notch.timer.desc")}>
+        <SettingRow
+          icon={Hourglass}
+          label={t("notch.timer")}
+          desc={t("notch.timer.desc")}
+        >
           <label className="toggle-switch">
-            <input type="checkbox" checked={timerEnabled} onChange={toggleTimerEnabled} />
+            <input
+              type="checkbox"
+              checked={timerEnabled}
+              onChange={toggleTimerEnabled}
+            />
             <span className="slider"></span>
           </label>
         </SettingRow>
 
         {timerEnabled && (
-          <SettingRow icon={BellRing} label={t("notch.timerSound")} desc={t("notch.timerSound.desc")}>
+          <SettingRow
+            icon={BellRing}
+            label={t("notch.timerSound")}
+            desc={t("notch.timerSound.desc")}
+          >
             <label className="toggle-switch">
-              <input type="checkbox" checked={timerSoundEnabled} onChange={toggleTimerSound} />
+              <input
+                type="checkbox"
+                checked={timerSoundEnabled}
+                onChange={toggleTimerSound}
+              />
               <span className="slider"></span>
             </label>
           </SettingRow>
         )}
 
         {timerEnabled && (
-          <SettingRow icon={Timer} label={t("notch.timerProgress")} desc={t("notch.timerProgress.desc")}>
+          <SettingRow
+            icon={Timer}
+            label={t("notch.timerProgress")}
+            desc={t("notch.timerProgress.desc")}
+          >
             <label className="toggle-switch">
-              <input type="checkbox" checked={notchTimerProgress} onChange={toggleNotchTimerProgress} />
+              <input
+                type="checkbox"
+                checked={notchTimerProgress}
+                onChange={toggleNotchTimerProgress}
+              />
               <span className="slider"></span>
             </label>
           </SettingRow>
         )}
 
-        <SettingRow icon={Timer} label={t("notch.stopwatch")} desc={t("notch.stopwatch.desc")}>
+        <SettingRow
+          icon={Timer}
+          label={t("notch.stopwatch")}
+          desc={t("notch.stopwatch.desc")}
+        >
           <label className="toggle-switch">
-            <input type="checkbox" checked={stopwatchEnabled} onChange={toggleStopwatchEnabled} />
+            <input
+              type="checkbox"
+              checked={stopwatchEnabled}
+              onChange={toggleStopwatchEnabled}
+            />
             <span className="slider"></span>
           </label>
         </SettingRow>
@@ -404,10 +523,20 @@ export function NotchTab({
             <SettingRow
               icon={Globe}
               label={t("notch.dualClock")}
-              desc={dualClockEnabled ? [dualClockLabel, zoneOffsetLabel(dualClockZone)].filter(Boolean).join(" · ") : t("notch.dualClock.desc")}
+              desc={
+                dualClockEnabled
+                  ? [dualClockLabel, zoneOffsetLabel(dualClockZone)]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : t("notch.dualClock.desc")
+              }
             >
               <label className="toggle-switch">
-                <input type="checkbox" checked={dualClockEnabled} onChange={toggleDualClock} />
+                <input
+                  type="checkbox"
+                  checked={dualClockEnabled}
+                  onChange={toggleDualClock}
+                />
                 <span className="slider"></span>
               </label>
             </SettingRow>
@@ -422,33 +551,93 @@ export function NotchTab({
             <SettingRow
               icon={CalendarDays}
               label={t("notch.date")}
-              desc={dateEnabled ? formatNotchDate(new Date(), dateFormat) : t("notch.date.desc")}
+              desc={
+                dateEnabled
+                  ? formatNotchDate(new Date(), dateFormat)
+                  : t("notch.date.desc")
+              }
             >
               <label className="toggle-switch">
-                <input type="checkbox" checked={dateEnabled} onChange={toggleDate} />
+                <input
+                  type="checkbox"
+                  checked={dateEnabled}
+                  onChange={toggleDate}
+                />
                 <span className="slider"></span>
               </label>
             </SettingRow>
 
             {dateEnabled && (
               <>
-                <SettingRow icon={CalendarClock} label={t("notch.dateFormat")} desc={t("notch.dateFormat.desc")}>
+                <SettingRow
+                  icon={CalendarClock}
+                  label={t("notch.dateFormat")}
+                  desc={t("notch.dateFormat.desc")}
+                >
                   <div className="unit-toggle-minimal wide">
-                    <span className={dateFormat === "weekday" ? "active" : ""} onClick={() => selectDateFormat("weekday")}>
+                    <span
+                      role="menuitem"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          e.currentTarget.click();
+                        }
+                      }}
+                      className={dateFormat === "weekday" ? "active" : ""}
+                      onClick={() => selectDateFormat("weekday")}
+                    >
                       {formatNotchDate(new Date(), "weekday")}
                     </span>
-                    <span className={dateFormat === "date" ? "active" : ""} onClick={() => selectDateFormat("date")}>
+                    <span
+                      role="menuitem"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          e.currentTarget.click();
+                        }
+                      }}
+                      className={dateFormat === "date" ? "active" : ""}
+                      onClick={() => selectDateFormat("date")}
+                    >
                       {formatNotchDate(new Date(), "date")}
                     </span>
                   </div>
                 </SettingRow>
 
-                <SettingRow icon={ArrowLeftRight} label={t("notch.datePosition")} desc={t("notch.datePosition.desc")}>
+                <SettingRow
+                  icon={ArrowLeftRight}
+                  label={t("notch.datePosition")}
+                  desc={t("notch.datePosition.desc")}
+                >
                   <div className="unit-toggle-minimal wide">
-                    <span className={datePosition === "left" ? "active" : ""} onClick={() => selectDatePosition("left")}>
+                    <span
+                      role="menuitem"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          e.currentTarget.click();
+                        }
+                      }}
+                      className={datePosition === "left" ? "active" : ""}
+                      onClick={() => selectDatePosition("left")}
+                    >
                       {t("notch.datePosition.left")}
                     </span>
-                    <span className={datePosition === "right" ? "active" : ""} onClick={() => selectDatePosition("right")}>
+                    <span
+                      role="menuitem"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          e.currentTarget.click();
+                        }
+                      }}
+                      className={datePosition === "right" ? "active" : ""}
+                      onClick={() => selectDatePosition("right")}
+                    >
                       {t("notch.datePosition.right")}
                     </span>
                   </div>
@@ -457,54 +646,119 @@ export function NotchTab({
             )}
           </>
         )}
-
       </SettingSection>
 
       <SettingSection id="notch-music" title={t("notch.section.music")}>
-        <SettingRow icon={Music} label={t("notch.musicMode")} desc={t("notch.musicMode.desc")}>
+        <SettingRow
+          icon={Music}
+          label={t("notch.musicMode")}
+          desc={t("notch.musicMode.desc")}
+        >
           <label className="toggle-switch">
-            <input type="checkbox" checked={musicModeEnabled} onChange={toggleMusicMode} />
+            <input
+              type="checkbox"
+              checked={musicModeEnabled}
+              onChange={toggleMusicMode}
+            />
             <span className="slider"></span>
           </label>
         </SettingRow>
 
         {musicModeEnabled && (
           <>
-            <SettingRow icon={Minimize2} label={t("notch.compactMode")} desc={t("notch.compactMode.desc")}>
+            <SettingRow
+              icon={Minimize2}
+              label={t("notch.compactMode")}
+              desc={t("notch.compactMode.desc")}
+            >
               <label className="toggle-switch">
-                <input type="checkbox" checked={musicCompactNotch} onChange={toggleMusicCompactNotch} />
+                <input
+                  type="checkbox"
+                  checked={musicCompactNotch}
+                  onChange={toggleMusicCompactNotch}
+                />
                 <span className="slider"></span>
               </label>
             </SettingRow>
 
-            <SettingRow icon={LayoutList} label={t("notch.mediaLayout")} desc={t("notch.mediaLayout.desc")}>
+            <SettingRow
+              icon={LayoutList}
+              label={t("notch.mediaLayout")}
+              desc={t("notch.mediaLayout.desc")}
+            >
               <div className="unit-toggle-minimal wide">
-                <span className={mediaLayout === "classic" ? "active" : ""} onClick={() => toggleMediaLayout("classic")}>
+                <span
+                  role="menuitem"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      e.currentTarget.click();
+                    }
+                  }}
+                  className={mediaLayout === "classic" ? "active" : ""}
+                  onClick={() => toggleMediaLayout("classic")}
+                >
                   {t("notch.mediaLayout.classic")}
                 </span>
-                <span className={mediaLayout === "compact" ? "active" : ""} onClick={() => toggleMediaLayout("compact")}>
+                <span
+                  role="menuitem"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      e.currentTarget.click();
+                    }
+                  }}
+                  className={mediaLayout === "compact" ? "active" : ""}
+                  onClick={() => toggleMediaLayout("compact")}
+                >
                   {t("notch.mediaLayout.compact")}
                 </span>
               </div>
             </SettingRow>
 
-            <SettingRow icon={Palette} label={t("notch.artworkTheme")} desc={t("notch.artworkTheme.desc")}>
+            <SettingRow
+              icon={Palette}
+              label={t("notch.artworkTheme")}
+              desc={t("notch.artworkTheme.desc")}
+            >
               <label className="toggle-switch">
-                <input type="checkbox" checked={artworkThemeEnabled} onChange={toggleArtworkTheme} />
+                <input
+                  type="checkbox"
+                  checked={artworkThemeEnabled}
+                  onChange={toggleArtworkTheme}
+                />
                 <span className="slider"></span>
               </label>
             </SettingRow>
 
-            <SettingRow icon={Sparkles} label={t("notch.ambientGlow")} desc={t("notch.ambientGlow.desc")}>
+            <SettingRow
+              icon={Sparkles}
+              label={t("notch.ambientGlow")}
+              desc={t("notch.ambientGlow.desc")}
+            >
               <label className="toggle-switch">
-                <input type="checkbox" checked={mediaAmbienceEnabled} onChange={toggleAmbience} />
+                <input
+                  type="checkbox"
+                  checked={mediaAmbienceEnabled}
+                  onChange={toggleAmbience}
+                />
                 <span className="slider"></span>
               </label>
             </SettingRow>
 
-            <SettingRow icon={Sparkle} label={t("notch.compactGlow")} desc={t("notch.compactGlow.desc")}>
+            <SettingRow
+              icon={Sparkle}
+              label={t("notch.compactGlow")}
+              desc={t("notch.compactGlow.desc")}
+            >
               <label className="toggle-switch">
-                <input type="checkbox" checked={mediaCompactGlowEnabled} onChange={toggleCompactGlow} />
+                <input
+                  type="checkbox"
+                  checked={mediaCompactGlowEnabled}
+                  onChange={toggleCompactGlow}
+                />
                 <span className="slider"></span>
               </label>
             </SettingRow>
@@ -513,14 +767,26 @@ export function NotchTab({
       </SettingSection>
 
       <SettingSection id="notch-panels" title={t("notch.section.panels")}>
-        <SettingRow icon={History} label={t("notch.rememberMode")} desc={t("notch.rememberMode.desc")}>
-              <label className="toggle-switch">
-                <input type="checkbox" checked={rememberMode} onChange={toggleRememberMode} />
-                <span className="slider"></span>
-              </label>
-            </SettingRow>
+        <SettingRow
+          icon={History}
+          label={t("notch.rememberMode")}
+          desc={t("notch.rememberMode.desc")}
+        >
+          <label className="toggle-switch">
+            <input
+              type="checkbox"
+              checked={rememberMode}
+              onChange={toggleRememberMode}
+            />
+            <span className="slider"></span>
+          </label>
+        </SettingRow>
 
-        <SettingRow icon={ArrowDownUp} label={t("notch.scrollDirection")} desc={t("notch.scrollDirection.desc")}>
+        <SettingRow
+          icon={ArrowDownUp}
+          label={t("notch.scrollDirection")}
+          desc={t("notch.scrollDirection.desc")}
+        >
           <Dropdown
             value={panelScrollDirection}
             options={[
@@ -531,7 +797,13 @@ export function NotchTab({
           />
         </SettingRow>
 
-        <SettingRow icon={ListOrdered} label={t("notch.panelOrder")} desc={t("notch.panelOrder.desc")} divider={false} stacked>
+        <SettingRow
+          icon={ListOrdered}
+          label={t("notch.panelOrder")}
+          desc={t("notch.panelOrder.desc")}
+          divider={false}
+          stacked
+        >
           <OrderList
             ids={panelOrder ?? DEFAULT_PANEL_ORDER}
             label={(id) => t(`panel.${id}`)}
@@ -540,8 +812,30 @@ export function NotchTab({
               return <Icon size={14} strokeWidth={2} />;
             }}
             onReorder={(order) => reorderPanels(order as PanelId[])}
-            enabled={(id) => ({ "command-center": panelControlCenter, status: panelStatus, shelf: panelShelf, clipboard: clipboardEnabled, music: musicModeEnabled, calendar: calendarEnabled } as Record<string, boolean>)[id] ?? true}
-            onToggle={(id) => ({ "command-center": togglePanelControlCenter, status: togglePanelStatus, shelf: togglePanelShelf, clipboard: toggleClipboardEnabled, music: toggleMusicMode, calendar: toggleCalendar } as Record<string, () => void>)[id]?.()}
+            enabled={(id) =>
+              (
+                ({
+                  "command-center": panelControlCenter,
+                  status: panelStatus,
+                  shelf: panelShelf,
+                  clipboard: clipboardEnabled,
+                  music: musicModeEnabled,
+                  calendar: calendarEnabled,
+                }) as Record<string, boolean>
+              )[id] ?? true
+            }
+            onToggle={(id) =>
+              (
+                ({
+                  "command-center": togglePanelControlCenter,
+                  status: togglePanelStatus,
+                  shelf: togglePanelShelf,
+                  clipboard: toggleClipboardEnabled,
+                  music: toggleMusicMode,
+                  calendar: toggleCalendar,
+                }) as Record<string, () => void>
+              )[id]?.()
+            }
             onReset={panelOrder ? resetPanelOrder : undefined}
             resetLabel={t("notch.panelOrder.reset")}
           />
@@ -549,18 +843,35 @@ export function NotchTab({
       </SettingSection>
 
       <SettingSection id="notch-clipboard" title={t("clipboard.section")}>
-        <SettingRow icon={Clipboard} label={t("clipboard.enable")} desc={t("clipboard.enable.desc")}>
+        <SettingRow
+          icon={Clipboard}
+          label={t("clipboard.enable")}
+          desc={t("clipboard.enable.desc")}
+        >
           <label className="toggle-switch">
-            <input type="checkbox" checked={clipboardEnabled} onChange={toggleClipboardEnabled} />
+            <input
+              type="checkbox"
+              checked={clipboardEnabled}
+              onChange={toggleClipboardEnabled}
+            />
             <span className="slider"></span>
           </label>
         </SettingRow>
 
         {clipboardEnabled && (
           <>
-            <SettingRow icon={ShieldCheck} label={t("clipboard.filter")} desc={t("clipboard.filter.desc")} />
+            <SettingRow
+              icon={ShieldCheck}
+              label={t("clipboard.filter")}
+              desc={t("clipboard.filter.desc")}
+            />
 
-            <SettingRow icon={Database} label={t("clipboard.persist")} desc={t("clipboard.persist.desc")} divider={false}>
+            <SettingRow
+              icon={Database}
+              label={t("clipboard.persist")}
+              desc={t("clipboard.persist.desc")}
+              divider={false}
+            >
               <label className="toggle-switch">
                 <input
                   type="checkbox"
@@ -570,7 +881,9 @@ export function NotchTab({
                     setClipboardPersist(next);
                     saveClipboardFlag("nectar-clipboard-persist", next);
                     if (!next) {
-                      try { localStorage.removeItem("nectar-clipboard-items"); } catch {}
+                      try {
+                        localStorage.removeItem("nectar-clipboard-items");
+                      } catch {}
                     }
                   }}
                 />
@@ -586,14 +899,25 @@ export function NotchTab({
           value={ccLayout}
           onChange={changeCcLayout}
           onReset={resetCcLayout}
-          customized={Boolean(ccLayout.tiles || ccLayout.buttons || ccLayout.sliders)}
+          customized={Boolean(
+            ccLayout.tiles || ccLayout.buttons || ccLayout.sliders,
+          )}
         />
       </SettingSection>
 
       <SettingSection id="notch-agents" title={t("notch.section.agents")}>
-        <SettingRow icon={Bot} label={t("notch.agentApi")} desc={t("notch.agentApi.desc")} divider={false}>
+        <SettingRow
+          icon={Bot}
+          label={t("notch.agentApi")}
+          desc={t("notch.agentApi.desc")}
+          divider={false}
+        >
           <label className="toggle-switch">
-            <input type="checkbox" checked={agentApi} onChange={toggleAgentApi} />
+            <input
+              type="checkbox"
+              checked={agentApi}
+              onChange={toggleAgentApi}
+            />
             <span className="slider"></span>
           </label>
         </SettingRow>
@@ -602,30 +926,66 @@ export function NotchTab({
       </SettingSection>
 
       <SettingSection id="notch-controls" title={t("notch.section.controls")}>
-        <SettingRow icon={Volume2} label={t("notch.scrollVolume")} desc={t("notch.scrollVolume.desc")}>
-              <label className="toggle-switch">
-                <input type="checkbox" checked={notchScrollVolume} onChange={toggleNotchScrollVolume} />
-                <span className="slider"></span>
-              </label>
-            </SettingRow>
+        <SettingRow
+          icon={Volume2}
+          label={t("notch.scrollVolume")}
+          desc={t("notch.scrollVolume.desc")}
+        >
+          <label className="toggle-switch">
+            <input
+              type="checkbox"
+              checked={notchScrollVolume}
+              onChange={toggleNotchScrollVolume}
+            />
+            <span className="slider"></span>
+          </label>
+        </SettingRow>
 
-        <SettingRow icon={Pin} label={t("notch.shelfPersist")} desc={t("notch.shelfPersist.desc")} divider={false}>
-              <label className="toggle-switch">
-                <input type="checkbox" checked={shelfPersist} onChange={toggleShelfPersist} />
-                <span className="slider"></span>
-              </label>
-            </SettingRow>
+        <SettingRow
+          icon={Pin}
+          label={t("notch.shelfPersist")}
+          desc={t("notch.shelfPersist.desc")}
+          divider={false}
+        >
+          <label className="toggle-switch">
+            <input
+              type="checkbox"
+              checked={shelfPersist}
+              onChange={toggleShelfPersist}
+            />
+            <span className="slider"></span>
+          </label>
+        </SettingRow>
       </SettingSection>
 
       <SettingSection id="notch-weather" title={t("notch.weather.group")}>
-        <SettingRow icon={CloudSun} label={t("notch.weather")} desc={cityName || t("notch.weather.auto")}>
+        <SettingRow
+          icon={CloudSun}
+          label={t("notch.weather")}
+          desc={cityName || t("notch.weather.auto")}
+        >
           <div className="weather-controls">
-            <div className="unit-toggle-minimal" onClick={toggleTempUnit}>
+            <div
+              role="menuitem"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  e.currentTarget.click();
+                }
+              }}
+              className="unit-toggle-minimal"
+              onClick={toggleTempUnit}
+            >
               <span className={!tempUnitFahrenheit ? "active" : ""}>C</span>
               <span className={tempUnitFahrenheit ? "active" : ""}>F</span>
             </div>
             <label className="toggle-switch">
-              <input type="checkbox" checked={weatherEnabled} onChange={toggleWeather} />
+              <input
+                type="checkbox"
+                checked={weatherEnabled}
+                onChange={toggleWeather}
+              />
               <span className="slider"></span>
             </label>
           </div>
@@ -639,7 +999,9 @@ export function NotchTab({
                 placeholder={t("notch.weather.search")}
                 value={cityQuery}
                 onChange={(e) => setCityQuery(e.target.value)}
-                onFocus={() => citySearchResults.length > 0 && setShowCityDropdown(true)}
+                onFocus={() =>
+                  citySearchResults.length > 0 && setShowCityDropdown(true)
+                }
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && citySearchResults.length > 0) {
                     e.preventDefault();
@@ -649,13 +1011,17 @@ export function NotchTab({
                     setShowCityDropdown(false);
                   }
                 }}
-                onBlur={() => setTimeout(() => {
-                  setShowCityDropdown(false);
-                  if (cityQuery !== cityName && citySearchResults.length > 0) selectCity(citySearchResults[0]);
-                }, 150)}
+                onBlur={() =>
+                  setTimeout(() => {
+                    setShowCityDropdown(false);
+                    if (cityQuery !== cityName && citySearchResults.length > 0)
+                      selectCity(citySearchResults[0]);
+                  }, 150)
+                }
               />
               {(cityName || cityQuery) && (
                 <button
+                  type="button"
                   className="city-clear-btn"
                   onMouseDown={(e) => {
                     e.preventDefault();
@@ -671,6 +1037,7 @@ export function NotchTab({
               <div className="city-dropdown">
                 {citySearchResults.map((city) => (
                   <button
+                    type="button"
                     key={`${city.name}-${city.latitude}`}
                     className="city-dropdown-item"
                     onMouseDown={(e) => {
@@ -679,7 +1046,9 @@ export function NotchTab({
                     }}
                   >
                     <span className="city-dropdown-name">{city.name}</span>
-                    <span className="city-dropdown-country">{city.country}</span>
+                    <span className="city-dropdown-country">
+                      {city.country}
+                    </span>
                   </button>
                 ))}
               </div>
@@ -693,7 +1062,11 @@ export function NotchTab({
       </SettingSection>
 
       <SettingSection id="notch-widgets" title={t("notch.widgets.group")}>
-        <StatusWidgetConfig value={statusWidgets} onChange={handleWidgetsChange} hasBattery={hasBattery} />
+        <StatusWidgetConfig
+          value={statusWidgets}
+          onChange={handleWidgetsChange}
+          hasBattery={hasBattery}
+        />
         <NetWidgetMode />
       </SettingSection>
     </>

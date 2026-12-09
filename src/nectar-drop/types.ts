@@ -17,7 +17,13 @@ export type ShareProtocol =
 
 export type DeviceType = "mobile" | "desktop" | "web" | "headless" | "server";
 
-export type DevicePlatform = "windows" | "iphone" | "android" | "macos" | "linux" | "unknown";
+export type DevicePlatform =
+  | "windows"
+  | "iphone"
+  | "android"
+  | "macos"
+  | "linux"
+  | "unknown";
 
 export type TransportProtocol = "http" | "https";
 

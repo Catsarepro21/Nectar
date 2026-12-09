@@ -46,8 +46,15 @@ export const PERF_PROFILES: PerfProfileSpec[] = [
   },
 ];
 
-export function normalizePerfProfile(raw: string | null | undefined): PerfProfileId {
-  if (raw === "eco" || raw === "balanced" || raw === "smooth" || raw === "adaptive") {
+export function normalizePerfProfile(
+  raw: string | null | undefined,
+): PerfProfileId {
+  if (
+    raw === "eco" ||
+    raw === "balanced" ||
+    raw === "smooth" ||
+    raw === "adaptive"
+  ) {
     return raw;
   }
   return "balanced";
@@ -162,7 +169,9 @@ export function appendBoundedSample<T>(
  * Computes ordinary least-squares slope of `privateMiB` in MiB/hour.
  * Explicitly operates on Private Committed Memory (never Working Set).
  */
-export function computePrivateMemorySlopeMiBPerHour(samples: readonly PerfSamplePoint[]): number {
+export function computePrivateMemorySlopeMiBPerHour(
+  samples: readonly PerfSamplePoint[],
+): number {
   if (samples.length < 3) return 0;
   const t0 = samples[0].timestampMs;
   const spanMs = samples[samples.length - 1].timestampMs - t0;
@@ -191,20 +200,26 @@ export function computePrivateMemorySlopeMiBPerHour(samples: readonly PerfSample
 export function percentile(values: readonly number[], p: number): number {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a - b);
-  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
+  const idx = Math.min(
+    sorted.length - 1,
+    Math.max(0, Math.ceil((p / 100) * sorted.length) - 1),
+  );
   return sorted[idx];
 }
 
 /**
  * Identifies sustained Private Committed Memory growth and excessive CPU / handle / I/O usage.
  */
-export function analyzePerformanceHealth(samples: readonly PerfSamplePoint[]): HealthAlert[] {
+export function analyzePerformanceHealth(
+  samples: readonly PerfSamplePoint[],
+): HealthAlert[] {
   if (samples.length < 2) return [];
   const alerts: HealthAlert[] = [];
 
   const first = samples[0];
   const last = samples[samples.length - 1];
-  const deltaPrivate = Math.round((last.privateMiB - first.privateMiB) * 100) / 100;
+  const deltaPrivate =
+    Math.round((last.privateMiB - first.privateMiB) * 100) / 100;
   const slopePerHour = computePrivateMemorySlopeMiBPerHour(samples);
 
   let nonDecreasingSteps = 0;
@@ -217,7 +232,8 @@ export function analyzePerformanceHealth(samples: readonly PerfSamplePoint[]): H
 
   if (
     samples.length >= 6 &&
-    ((deltaPrivate >= 4 && slopePerHour >= 6 && monotonicRatio >= 0.7) || deltaPrivate >= 16)
+    ((deltaPrivate >= 4 && slopePerHour >= 6 && monotonicRatio >= 0.7) ||
+      deltaPrivate >= 16)
   ) {
     alerts.push({
       id: "memory-growth",
@@ -252,7 +268,8 @@ export function analyzePerformanceHealth(samples: readonly PerfSamplePoint[]): H
   }
 
   const avgWriteKBps =
-    samples.slice(1).reduce((a, b) => a + b.writeKBps, 0) / Math.max(1, samples.length - 1);
+    samples.slice(1).reduce((a, b) => a + b.writeKBps, 0) /
+    Math.max(1, samples.length - 1);
   if (samples.length >= 4 && avgWriteKBps > 50) {
     alerts.push({
       id: "high-io",
@@ -265,7 +282,9 @@ export function analyzePerformanceHealth(samples: readonly PerfSamplePoint[]): H
   return alerts;
 }
 
-export function summarizeBenchmarkSession(samples: readonly PerfSamplePoint[]): BenchmarkSummary {
+export function summarizeBenchmarkSession(
+  samples: readonly PerfSamplePoint[],
+): BenchmarkSummary {
   if (samples.length === 0) {
     return {
       sampleCount: 0,
@@ -290,7 +309,10 @@ export function summarizeBenchmarkSession(samples: readonly PerfSamplePoint[]): 
 
   const first = samples[0];
   const last = samples[samples.length - 1];
-  const durationSeconds = Math.max(0, Math.round(((last.timestampMs - first.timestampMs) / 1000) * 10) / 10);
+  const durationSeconds = Math.max(
+    0,
+    Math.round(((last.timestampMs - first.timestampMs) / 1000) * 10) / 10,
+  );
   const cpus = samples.map((s) => s.cpuPercent);
   const avgCpu = cpus.reduce((a, b) => a + b, 0) / cpus.length;
   const maxCpu = Math.max(...cpus);
@@ -301,7 +323,8 @@ export function summarizeBenchmarkSession(samples: readonly PerfSamplePoint[]): 
   const handles = samples.map((s) => s.handles);
   const threads = samples.map((s) => s.threads);
   const avgRead = samples.reduce((a, b) => a + b.readKBps, 0) / samples.length;
-  const avgWrite = samples.reduce((a, b) => a + b.writeKBps, 0) / samples.length;
+  const avgWrite =
+    samples.reduce((a, b) => a + b.writeKBps, 0) / samples.length;
 
   return {
     sampleCount: samples.length,
@@ -311,7 +334,8 @@ export function summarizeBenchmarkSession(samples: readonly PerfSamplePoint[]): 
     maxCpuPercent: Math.round(maxCpu * 1000) / 1000,
     startPrivateMiB: first.privateMiB,
     endPrivateMiB: last.privateMiB,
-    deltaPrivateMiB: Math.round((last.privateMiB - first.privateMiB) * 100) / 100,
+    deltaPrivateMiB:
+      Math.round((last.privateMiB - first.privateMiB) * 100) / 100,
     peakPrivateMiB: Math.max(...privates),
     privateSlopeMiBPerHour: computePrivateMemorySlopeMiBPerHour(samples),
     peakWorkingSetMiB: Math.max(...ws),

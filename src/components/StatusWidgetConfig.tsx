@@ -1,39 +1,39 @@
-import { useState, useEffect, useCallback, useRef } from "react";
 import {
   DndContext,
+  type DragEndEvent,
   DragOverlay,
+  type DragStartEvent,
   PointerSensor,
+  rectIntersection,
+  useDraggable,
+  useDroppable,
   useSensor,
   useSensors,
-  useDroppable,
-  useDraggable,
-  rectIntersection,
-  type DragEndEvent,
-  type DragStartEvent,
 } from "@dnd-kit/core";
 import {
-  SortableContext,
-  horizontalListSortingStrategy,
-  useSortable,
   arrayMove,
+  horizontalListSortingStrategy,
+  SortableContext,
+  useSortable,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import {
-  CloudSun,
-  BatteryFull,
-  Cpu,
-  MemoryStick,
-  Activity,
-  HardDrive,
-  ArrowUpDown,
-  X,
-  ArrowLeftRight,
-  ChevronUp,
-  ChevronDown,
-} from "lucide-react";
-import type { ComponentType, SVGProps } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
+import {
+  Activity,
+  ArrowLeftRight,
+  ArrowUpDown,
+  BatteryFull,
+  ChevronDown,
+  ChevronUp,
+  CloudSun,
+  Cpu,
+  HardDrive,
+  MemoryStick,
+  X,
+} from "lucide-react";
+import type { ComponentType, SVGProps } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
 
 export interface WidgetConfig {
@@ -43,7 +43,9 @@ export interface WidgetConfig {
 
 interface WidgetDef {
   id: string;
-  icon: ComponentType<SVGProps<SVGSVGElement> & { size?: number; strokeWidth?: number }>;
+  icon: ComponentType<
+    SVGProps<SVGSVGElement> & { size?: number; strokeWidth?: number }
+  >;
   color: string;
 }
 
@@ -66,7 +68,10 @@ const MAX_PER_ZONE = 2;
 
 const WIDGET_LAYOUT_PRESETS: { id: string; config: WidgetConfig }[] = [
   { id: "default", config: { left: ["weather"], right: ["battery"] } },
-  { id: "balanced", config: { left: ["weather", "cpu"], right: ["ram", "battery"] } },
+  {
+    id: "balanced",
+    config: { left: ["weather", "cpu"], right: ["ram", "battery"] },
+  },
   { id: "system", config: { left: ["cpu", "ram"], right: ["net", "disk"] } },
 ];
 
@@ -98,7 +103,9 @@ function PoolChip({
 }) {
   const t = useT();
   const def = WIDGET_DEFS.find((w) => w.id === id)!;
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id });
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id,
+  });
   const Icon = def.icon;
   return (
     <div
@@ -174,26 +181,48 @@ function SortablePlacedChip({
   const Icon = def.icon;
 
   return (
-    <div ref={setNodeRef} style={style} className={`widget-pill widget-pill--placed ${isDragging ? "dragging" : ""}`}>
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={`widget-pill widget-pill--placed ${isDragging ? "dragging" : ""}`}
+    >
       <div {...attributes} {...listeners} className="widget-pill-drag-handle">
         <Icon size={12} strokeWidth={2} style={{ color: def.color }} />
         <span>{t(`widgets.${def.id}`)}</span>
       </div>
       <div className="widget-pill-btns">
         {idx > 0 && (
-          <button className="widget-pill-btn" onClick={() => onMove(id, -1)}>
+          <button
+            type="button"
+            className="widget-pill-btn"
+            onClick={() => onMove(id, -1)}
+          >
             <ChevronUp size={9} />
           </button>
         )}
         {idx < total - 1 && (
-          <button className="widget-pill-btn" onClick={() => onMove(id, 1)}>
+          <button
+            type="button"
+            className="widget-pill-btn"
+            onClick={() => onMove(id, 1)}
+          >
             <ChevronDown size={9} />
           </button>
         )}
-        <button className="widget-pill-btn" title={t("widgets.swap")} onClick={() => onSwap(id)}>
+        <button
+          type="button"
+          className="widget-pill-btn"
+          title={t("widgets.swap")}
+          onClick={() => onSwap(id)}
+        >
           <ArrowLeftRight size={9} />
         </button>
-        <button className="widget-pill-btn widget-pill-btn--x" title={t("widgets.remove")} onClick={() => onRemove(id)}>
+        <button
+          type="button"
+          className="widget-pill-btn widget-pill-btn--x"
+          title={t("widgets.remove")}
+          onClick={() => onRemove(id)}
+        >
           <X size={10} />
         </button>
       </div>
@@ -224,22 +253,26 @@ function DropZone({
       ref={setNodeRef}
       className={`widget-config-zone ${isOver ? "widget-config-zone--over" : ""}`}
     >
-      <span className="widget-config-side">{side === "left" ? t("widgets.left") : t("widgets.right")}</span>
+      <span className="widget-config-side">
+        {side === "left" ? t("widgets.left") : t("widgets.right")}
+      </span>
       <div className="widget-config-chips">
         <SortableContext items={items} strategy={horizontalListSortingStrategy}>
-          {items.length > 0
-            ? items.map((itemId, i) => (
-                <SortablePlacedChip
-                  key={itemId}
-                  id={itemId}
-                  idx={i}
-                  total={items.length}
-                  onSwap={onSwap}
-                  onRemove={onRemove}
-                  onMove={onMove}
-                />
-              ))
-            : <span className="widget-config-empty">{t("widgets.drop")}</span>}
+          {items.length > 0 ? (
+            items.map((itemId, i) => (
+              <SortablePlacedChip
+                key={itemId}
+                id={itemId}
+                idx={i}
+                total={items.length}
+                onSwap={onSwap}
+                onRemove={onRemove}
+                onMove={onMove}
+              />
+            ))
+          ) : (
+            <span className="widget-config-empty">{t("widgets.drop")}</span>
+          )}
         </SortableContext>
       </div>
     </div>
@@ -253,16 +286,27 @@ interface StatusWidgetConfigProps {
   hasBattery?: boolean;
 }
 
-export function StatusWidgetConfig({ value, onChange, hasBattery = true }: StatusWidgetConfigProps) {
+export function StatusWidgetConfig({
+  value,
+  onChange,
+  hasBattery = true,
+}: StatusWidgetConfigProps) {
   const t = useT();
-  const availableDefs = hasBattery ? WIDGET_DEFS : WIDGET_DEFS.filter((w) => w.id !== "battery");
+  const availableDefs = hasBattery
+    ? WIDGET_DEFS
+    : WIDGET_DEFS.filter((w) => w.id !== "battery");
 
   const sanitize = (cfg: WidgetConfig): WidgetConfig =>
     hasBattery
       ? cfg
-      : { left: cfg.left.filter((id) => id !== "battery"), right: cfg.right.filter((id) => id !== "battery") };
+      : {
+          left: cfg.left.filter((id) => id !== "battery"),
+          right: cfg.right.filter((id) => id !== "battery"),
+        };
 
-  const [config, setConfig] = useState<WidgetConfig>(() => sanitize(value || DEFAULT_CONFIG));
+  const [config, setConfig] = useState<WidgetConfig>(() =>
+    sanitize(value || DEFAULT_CONFIG),
+  );
   const [activeId, setActiveId] = useState<string | null>(null);
   const draggedFromZone = useRef<"left" | "right" | null>(null);
   const [metricInterval, setMetricInterval] = useState<number>(() => {
@@ -274,29 +318,39 @@ export function StatusWidgetConfig({ value, onChange, hasBattery = true }: Statu
     return Number.isFinite(raw) && raw >= 50 && raw <= 95 ? raw : 80;
   });
   const [metricBars, setMetricBars] = useState<boolean>(
-    () => localStorage.getItem("nectar-metrics-bars") !== "false"
+    () => localStorage.getItem("nectar-metrics-bars") !== "false",
   );
 
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  const sanitizeRef = useRef(sanitize);
+  sanitizeRef.current = sanitize;
+
   useEffect(() => {
-    const next = sanitize(value || DEFAULT_CONFIG);
+    const next = sanitizeRef.current(value || DEFAULT_CONFIG);
     setConfig(next);
-    if (!hasBattery && value && (value.left.includes("battery") || value.right.includes("battery"))) {
-      onChange(next);
+    if (
+      !hasBattery &&
+      value &&
+      (value.left.includes("battery") || value.right.includes("battery"))
+    ) {
+      onChangeRef.current(next);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, hasBattery]);
 
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } })
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
   );
 
   const allPlaced = new Set([...config.left, ...config.right]);
-  const pool = availableDefs.filter((w) => !allPlaced.has(w.id)).map((w) => w.id);
+  const pool = availableDefs
+    .filter((w) => !allPlaced.has(w.id))
+    .map((w) => w.id);
 
-  const emit = (next: WidgetConfig) => {
+  const emit = useCallback((next: WidgetConfig) => {
     setConfig(next);
-    onChange(next);
-  };
+    onChangeRef.current(next);
+  }, []);
 
   const addToSide = (id: string, side: "left" | "right") => {
     if (config[side].length >= MAX_PER_ZONE || allPlaced.has(id)) return;
@@ -317,10 +371,16 @@ export function StatusWidgetConfig({ value, onChange, hasBattery = true }: Statu
   const swapSide = (id: string) => {
     if (config.left.includes(id)) {
       if (config.right.length >= MAX_PER_ZONE) return;
-      emit({ left: config.left.filter((x) => x !== id), right: [...config.right, id] });
+      emit({
+        left: config.left.filter((x) => x !== id),
+        right: [...config.right, id],
+      });
     } else {
       if (config.left.length >= MAX_PER_ZONE) return;
-      emit({ right: config.right.filter((x) => x !== id), left: [...config.left, id] });
+      emit({
+        right: config.right.filter((x) => x !== id),
+        left: [...config.left, id],
+      });
     }
   };
 
@@ -336,19 +396,26 @@ export function StatusWidgetConfig({ value, onChange, hasBattery = true }: Statu
     }
   };
 
-  const getZoneOf = (itemId: string): "left" | "right" | "pool" | null => {
-    if (config.left.includes(itemId)) return "left";
-    if (config.right.includes(itemId)) return "right";
-    if (pool.includes(itemId)) return "pool";
-    return null;
-  };
+  const getZoneOf = useCallback(
+    (itemId: string): "left" | "right" | "pool" | null => {
+      if (config.left.includes(itemId)) return "left";
+      if (config.right.includes(itemId)) return "right";
+      if (pool.includes(itemId)) return "pool";
+      return null;
+    },
+    [config.left, config.right, pool],
+  );
 
-  const handleDragStart = useCallback((event: DragStartEvent) => {
-    const id = event.active.id as string;
-    setActiveId(id);
-    const zone = getZoneOf(id);
-    draggedFromZone.current = zone === "pool" ? null : (zone as "left" | "right" | null);
-  }, [config, pool]);
+  const handleDragStart = useCallback(
+    (event: DragStartEvent) => {
+      const id = event.active.id as string;
+      setActiveId(id);
+      const zone = getZoneOf(id);
+      draggedFromZone.current =
+        zone === "pool" ? null : (zone as "left" | "right" | null);
+    },
+    [getZoneOf],
+  );
 
   const handleDragEnd = useCallback(
     (event: DragEndEvent) => {
@@ -423,10 +490,12 @@ export function StatusWidgetConfig({ value, onChange, hasBattery = true }: Statu
         }
       }
     },
-    [config, pool]
+    [config, pool, emit],
   );
 
-  const activeDef = activeId ? WIDGET_DEFS.find((w) => w.id === activeId) : null;
+  const activeDef = activeId
+    ? WIDGET_DEFS.find((w) => w.id === activeId)
+    : null;
 
   return (
     <DndContext
@@ -437,7 +506,9 @@ export function StatusWidgetConfig({ value, onChange, hasBattery = true }: Statu
     >
       <div className="widget-config">
         <div className="widget-presets-bar">
-          <span className="widget-presets-label">{t("widgets.presets.label")}</span>
+          <span className="widget-presets-label">
+            {t("widgets.presets.label")}
+          </span>
           <div className="widget-presets-chips">
             {WIDGET_LAYOUT_PRESETS.map((preset) => (
               <button
@@ -487,7 +558,9 @@ export function StatusWidgetConfig({ value, onChange, hasBattery = true }: Statu
 
         <div className="widget-metrics-opts">
           <div className="widget-metrics-row">
-            <span className="widget-metrics-label">{t("widgets.metrics.interval")}</span>
+            <span className="widget-metrics-label">
+              {t("widgets.metrics.interval")}
+            </span>
             <div className="widget-metrics-seg">
               {METRIC_INTERVALS.map((opt) => (
                 <button
@@ -496,7 +569,10 @@ export function StatusWidgetConfig({ value, onChange, hasBattery = true }: Statu
                   className={`widget-preset-btn${metricInterval === opt.value ? " active" : ""}`}
                   onClick={() => {
                     setMetricInterval(opt.value);
-                    persistMetricSetting("nectar-metrics-interval", String(opt.value));
+                    persistMetricSetting(
+                      "nectar-metrics-interval",
+                      String(opt.value),
+                    );
                   }}
                 >
                   {t(opt.key)}
@@ -506,7 +582,9 @@ export function StatusWidgetConfig({ value, onChange, hasBattery = true }: Statu
           </div>
 
           <div className="widget-metrics-row">
-            <span className="widget-metrics-label">{t("widgets.metrics.threshold")}</span>
+            <span className="widget-metrics-label">
+              {t("widgets.metrics.threshold")}
+            </span>
             <div className="widget-metrics-seg">
               {METRIC_THRESHOLDS.map((thr) => (
                 <button
@@ -515,7 +593,10 @@ export function StatusWidgetConfig({ value, onChange, hasBattery = true }: Statu
                   className={`widget-preset-btn${metricThreshold === thr ? " active" : ""}`}
                   onClick={() => {
                     setMetricThreshold(thr);
-                    persistMetricSetting("nectar-metrics-warn-threshold", String(thr));
+                    persistMetricSetting(
+                      "nectar-metrics-warn-threshold",
+                      String(thr),
+                    );
                   }}
                 >
                   {thr}%
@@ -525,7 +606,9 @@ export function StatusWidgetConfig({ value, onChange, hasBattery = true }: Statu
           </div>
 
           <div className="widget-metrics-row">
-            <span className="widget-metrics-label">{t("widgets.metrics.bars")}</span>
+            <span className="widget-metrics-label">
+              {t("widgets.metrics.bars")}
+            </span>
             <button
               type="button"
               role="switch"
@@ -546,7 +629,11 @@ export function StatusWidgetConfig({ value, onChange, hasBattery = true }: Statu
       <DragOverlay>
         {activeDef ? (
           <div className="widget-pill widget-pill--dragging">
-            <activeDef.icon size={12} strokeWidth={2} style={{ color: activeDef.color }} />
+            <activeDef.icon
+              size={12}
+              strokeWidth={2}
+              style={{ color: activeDef.color }}
+            />
             <span>{t(`widgets.${activeDef.id}`)}</span>
           </div>
         ) : null}

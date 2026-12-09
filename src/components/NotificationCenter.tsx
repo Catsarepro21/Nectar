@@ -1,28 +1,28 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Bell,
-  Mail,
-  MessageSquare,
+  Check,
   ChevronDown,
   ChevronRight,
   Copy,
-  Check,
-  X,
-  ShieldAlert,
   ExternalLink,
+  Mail,
+  MessageSquare,
+  ShieldAlert,
   Trash2,
+  X,
 } from "lucide-react";
-import { PANEL_SPRING, PANEL_EXIT } from "../motion";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { safeGmailUrl } from "../hooks/useGmailInbox";
+import { dateLocale, useT } from "../i18n";
+import { PANEL_EXIT, PANEL_SPRING } from "../motion";
 import {
   getEphemeralCode,
   groupNotificationsByApp,
   type UnifiedNotification,
 } from "../notifications/verificationCode";
-import { useT, dateLocale } from "../i18n";
-import { safeGmailUrl } from "../hooks/useGmailInbox";
 import "./panels.css";
 
 type FilterMode = "all" | "windows" | "bluebubbles" | "gmail" | "codes";
@@ -33,14 +33,20 @@ interface NotificationCenterProps {
   bbUrl: string;
   onRequestWinAccess: () => void;
   onDismiss: (item: UnifiedNotification) => void;
-  onDismissGroup: (appName: string, source: "windows" | "bluebubbles" | "gmail") => void;
+  onDismissGroup: (
+    appName: string,
+    source: "windows" | "bluebubbles" | "gmail",
+  ) => void;
   onClearAll: () => void;
 }
 
 function isSafeHttpOrigin(url: string): boolean {
   try {
     const u = new URL(url.trim());
-    const loopback = u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname === "[::1]";
+    const loopback =
+      u.hostname === "localhost" ||
+      u.hostname === "127.0.0.1" ||
+      u.hostname === "[::1]";
     return u.protocol === "https:" || (u.protocol === "http:" && loopback);
   } catch {
     return false;
@@ -74,26 +80,40 @@ export function NotificationCenter({
         item,
         code: getEphemeralCode(item),
       })),
-    [items]
+    [items],
   );
 
-  const codeCount = useMemo(() => enriched.filter((e) => e.code !== null).length, [enriched]);
-  const counts = useMemo(() => ({
-    all: items.length,
-    windows: items.filter((item) => item.source === "windows").length,
-    bluebubbles: items.filter((item) => item.source === "bluebubbles").length,
-    gmail: items.filter((item) => item.source === "gmail").length,
-    codes: codeCount,
-  }), [items, codeCount]);
+  const codeCount = useMemo(
+    () => enriched.filter((e) => e.code !== null).length,
+    [enriched],
+  );
+  const counts = useMemo(
+    () => ({
+      all: items.length,
+      windows: items.filter((item) => item.source === "windows").length,
+      bluebubbles: items.filter((item) => item.source === "bluebubbles").length,
+      gmail: items.filter((item) => item.source === "gmail").length,
+      codes: codeCount,
+    }),
+    [items, codeCount],
+  );
   const locale = dateLocale();
-  const timeFormatter = useMemo(() => new Intl.DateTimeFormat(locale, {
-    hour: "numeric", minute: "2-digit",
-  }), [locale]);
+  const timeFormatter = useMemo(
+    () =>
+      new Intl.DateTimeFormat(locale, {
+        hour: "numeric",
+        minute: "2-digit",
+      }),
+    [locale],
+  );
 
   const filteredItems = useMemo(() => {
-    if (filter === "windows") return enriched.filter((e) => e.item.source === "windows");
-    if (filter === "bluebubbles") return enriched.filter((e) => e.item.source === "bluebubbles");
-    if (filter === "gmail") return enriched.filter((e) => e.item.source === "gmail");
+    if (filter === "windows")
+      return enriched.filter((e) => e.item.source === "windows");
+    if (filter === "bluebubbles")
+      return enriched.filter((e) => e.item.source === "bluebubbles");
+    if (filter === "gmail")
+      return enriched.filter((e) => e.item.source === "gmail");
     if (filter === "codes") return enriched.filter((e) => e.code !== null);
     return enriched;
   }, [enriched, filter]);
@@ -108,7 +128,7 @@ export function NotificationCenter({
 
   const groups = useMemo(
     () => groupNotificationsByApp(filteredItems.map((e) => e.item)),
-    [filteredItems]
+    [filteredItems],
   );
 
   const copyCode = async (id: string, code: string) => {
@@ -132,37 +152,58 @@ export function NotificationCenter({
     if (item.source === "bluebubbles") {
       if (!isSafeHttpOrigin(bbUrl)) return;
       const base = bbUrl.trim().replace(/\/+$/, "");
-      const target = item.chatGuid ? `${base}/?chat=${encodeURIComponent(item.chatGuid)}` : base;
+      const target = item.chatGuid
+        ? `${base}/?chat=${encodeURIComponent(item.chatGuid)}`
+        : base;
       void openUrl(target).catch(() => {});
       return;
     }
     void invoke("open_notification_center").catch(() => {});
   };
 
-  const renderAppIcon = (appName: string, source: "windows" | "bluebubbles" | "gmail") => {
+  const renderAppIcon = (
+    appName: string,
+    source: "windows" | "bluebubbles" | "gmail",
+  ) => {
     if (source === "bluebubbles") return <MessageSquare size={12} />;
-    if (source === "gmail" || appName.toLowerCase().includes("outlook")) return <Mail size={12} />;
+    if (source === "gmail" || appName.toLowerCase().includes("outlook"))
+      return <Mail size={12} />;
     return <Bell size={12} />;
   };
 
   return (
-    <div className="nc-panel" onClick={(e) => e.stopPropagation()}>
-      <div className="studio-nc-heading"><Bell size={14} aria-hidden="true" /><span>{t("nc.title")}</span><span className="studio-nc-total">{items.length}</span></div>
+    <div
+      role="application"
+      onKeyDown={(e) => e.stopPropagation()}
+      className="nc-panel"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className="studio-nc-heading">
+        <Bell size={14} aria-hidden="true" />
+        <span>{t("nc.title")}</span>
+        <span className="studio-nc-total">{items.length}</span>
+      </div>
       <div className="nc-header">
-        <div className="nc-filters" role="group" aria-label={t("nc.title")}>
-          {(["all", "windows", "bluebubbles", "gmail", "codes"] as const).map((f) => (
-            <button
-              key={f}
-              type="button"
-              aria-pressed={filter === f}
-              className={`nc-filter-chip${filter === f ? " active" : ""}`}
-              onClick={() => setFilter(f)}
-            >
-              {t(`nc.filter.${f}`)}
-              {counts[f] > 0 && <span className="nc-count">{counts[f]}</span>}
-            </button>
-          ))}
-        </div>
+        <fieldset
+          className="nc-filters"
+          aria-label={t("nc.title")}
+          style={{ border: 0, margin: 0, padding: 0 }}
+        >
+          {(["all", "windows", "bluebubbles", "gmail", "codes"] as const).map(
+            (f) => (
+              <button
+                key={f}
+                type="button"
+                aria-pressed={filter === f}
+                className={`nc-filter-chip${filter === f ? " active" : ""}`}
+                onClick={() => setFilter(f)}
+              >
+                {t(`nc.filter.${f}`)}
+                {counts[f] > 0 && <span className="nc-count">{counts[f]}</span>}
+              </button>
+            ),
+          )}
+        </fieldset>
         {items.length > 0 && (
           <button
             type="button"
@@ -182,14 +223,23 @@ export function NotificationCenter({
             <ShieldAlert size={12} />
             {t("nc.permissionNeeded")}
           </span>
-          <button type="button" className="nc-perm-btn" onClick={onRequestWinAccess}>
+          <button
+            type="button"
+            className="nc-perm-btn"
+            onClick={onRequestWinAccess}
+          >
             {t("nc.grantPermission")}
           </button>
         </div>
       )}
 
       {groups.length === 0 ? (
-        <div className="nc-empty studio-nc-empty"><span className="studio-nc-empty-icon"><Bell size={22} strokeWidth={1.5} aria-hidden="true" /></span><span>{t("nc.empty")}</span></div>
+        <div className="nc-empty studio-nc-empty">
+          <span className="studio-nc-empty-icon">
+            <Bell size={22} strokeWidth={1.5} aria-hidden="true" />
+          </span>
+          <span>{t("nc.empty")}</span>
+        </div>
       ) : (
         <div className="nc-groups">
           {groups.map((group) => {
@@ -201,11 +251,22 @@ export function NotificationCenter({
                   <button
                     type="button"
                     className="nc-group-toggle"
-                    onClick={() => setCollapsed((prev) => ({ ...prev, [groupKey]: !prev[groupKey] }))}
+                    onClick={() =>
+                      setCollapsed((prev) => ({
+                        ...prev,
+                        [groupKey]: !prev[groupKey],
+                      }))
+                    }
                     aria-expanded={!isCollapsed}
                   >
-                    {isCollapsed ? <ChevronRight size={11} /> : <ChevronDown size={11} />}
-                    <span className="nc-app-badge">{renderAppIcon(group.appName, group.source)}</span>
+                    {isCollapsed ? (
+                      <ChevronRight size={11} />
+                    ) : (
+                      <ChevronDown size={11} />
+                    )}
+                    <span className="nc-app-badge">
+                      {renderAppIcon(group.appName, group.source)}
+                    </span>
                     <span className="nc-app-name">{group.appName}</span>
                     <span className="nc-count">{group.items.length}</span>
                   </button>
@@ -229,54 +290,91 @@ export function NotificationCenter({
                       exit={{ opacity: 0, height: 0, transition: PANEL_EXIT }}
                       transition={PANEL_SPRING}
                     >
-                      {group.items.slice().sort((a, b) => b.timestampMs - a.timestampMs).map((item) => {
-                        const code = codeMap.get(item.id);
-                        return (
-                          <motion.div key={item.id} className="nc-card" initial={{opacity: 0, y: 3}} animate={{opacity: 1, y: 0}} transition={{duration: 0.16}}>
-                            <button
-                              type="button"
-                              className="nc-card-main"
-                              onClick={() => openNotificationApp(item)}
-                              title={t("nc.openApp")}
+                      {group.items
+                        .slice()
+                        .sort((a, b) => b.timestampMs - a.timestampMs)
+                        .map((item) => {
+                          const code = codeMap.get(item.id);
+                          return (
+                            <motion.div
+                              key={item.id}
+                              className="nc-card"
+                              initial={{ opacity: 0, y: 3 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              transition={{ duration: 0.16 }}
                             >
-                              <span className="studio-nc-title-row"><span className="nc-card-title">{item.title}</span>{Number.isFinite(item.timestampMs) && item.timestampMs > 0 && item.timestampMs <= 8640000000000000 && <time className="studio-nc-time" dateTime={new Date(item.timestampMs).toISOString()}>{timeFormatter.format(item.timestampMs)}</time>}</span>
-                              {item.body && <span className="nc-card-body">{item.body}</span>}
-                            </button>
-                            <div className="nc-card-actions">
-                              {code && (
-                                <button
-                                  type="button"
-                                  className="nc-otp-btn"
-                                  onClick={() => void copyCode(item.id, code)}
-                                  title={t("nc.copyCode")}
-                                  aria-label={t("nc.copyCode")}
-                                >
-                                  {copiedId === item.id ? <Check size={10} /> : <Copy size={10} />}
-                                  <span>{copiedId === item.id ? t("nc.copied") : code}</span>
-                                </button>
-                              )}
                               <button
                                 type="button"
-                                className="clip-icon-btn"
+                                className="nc-card-main"
                                 onClick={() => openNotificationApp(item)}
                                 title={t("nc.openApp")}
-                                aria-label={t("nc.openApp")}
                               >
-                                <ExternalLink size={10} />
+                                <span className="studio-nc-title-row">
+                                  <span className="nc-card-title">
+                                    {item.title}
+                                  </span>
+                                  {Number.isFinite(item.timestampMs) &&
+                                    item.timestampMs > 0 &&
+                                    item.timestampMs <= 8640000000000000 && (
+                                      <time
+                                        className="studio-nc-time"
+                                        dateTime={new Date(
+                                          item.timestampMs,
+                                        ).toISOString()}
+                                      >
+                                        {timeFormatter.format(item.timestampMs)}
+                                      </time>
+                                    )}
+                                </span>
+                                {item.body && (
+                                  <span className="nc-card-body">
+                                    {item.body}
+                                  </span>
+                                )}
                               </button>
-                              <button
-                                type="button"
-                                className="clip-icon-btn"
-                                onClick={() => onDismiss(item)}
-                                title={t("nc.dismiss")}
-                                aria-label={t("nc.dismiss")}
-                              >
-                                <X size={10} />
-                              </button>
-                            </div>
-                          </motion.div>
-                        );
-                      })}
+                              <div className="nc-card-actions">
+                                {code && (
+                                  <button
+                                    type="button"
+                                    className="nc-otp-btn"
+                                    onClick={() => void copyCode(item.id, code)}
+                                    title={t("nc.copyCode")}
+                                    aria-label={t("nc.copyCode")}
+                                  >
+                                    {copiedId === item.id ? (
+                                      <Check size={10} />
+                                    ) : (
+                                      <Copy size={10} />
+                                    )}
+                                    <span>
+                                      {copiedId === item.id
+                                        ? t("nc.copied")
+                                        : code}
+                                    </span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  className="clip-icon-btn"
+                                  onClick={() => openNotificationApp(item)}
+                                  title={t("nc.openApp")}
+                                  aria-label={t("nc.openApp")}
+                                >
+                                  <ExternalLink size={10} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="clip-icon-btn"
+                                  onClick={() => onDismiss(item)}
+                                  title={t("nc.dismiss")}
+                                  aria-label={t("nc.dismiss")}
+                                >
+                                  <X size={10} />
+                                </button>
+                              </div>
+                            </motion.div>
+                          );
+                        })}
                     </motion.div>
                   )}
                 </AnimatePresence>

@@ -1,22 +1,29 @@
-import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Minus, X, FolderOpen, CheckCircle2, AlertTriangle, MessageSquareText } from "lucide-react";
 import {
-  type InitialState,
-  type ProgressPayload,
-  getInitialState,
-  pickInstallDir,
-  needsElevation,
-  relaunchElevated,
-  startInstall,
-  launchApp,
-  openInstallFolder,
-  startUninstall,
-  openUrl,
-  minimizeWindow,
+  AlertTriangle,
+  CheckCircle2,
+  FolderOpen,
+  MessageSquareText,
+  Minus,
+  X,
+} from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
   closeWindow,
+  getInitialState,
+  type InitialState,
+  launchApp,
+  minimizeWindow,
+  needsElevation,
   onInstallProgress,
   onUninstallProgress,
+  openInstallFolder,
+  openUrl,
+  type ProgressPayload,
+  pickInstallDir,
+  relaunchElevated,
+  startInstall,
+  startUninstall,
 } from "./lib/api";
 
 type Screen =
@@ -48,12 +55,24 @@ const screenVariants = {
 function TitleBar({ title }: { title: string }) {
   return (
     <div className="title-bar" data-tauri-drag-region>
-      <span className="title-text" data-tauri-drag-region>{title}</span>
+      <span className="title-text" data-tauri-drag-region>
+        {title}
+      </span>
       <div className="title-bar-buttons">
-        <button className="chrome-btn" onClick={() => minimizeWindow()} title="Minimize">
+        <button
+          type="button"
+          className="chrome-btn"
+          onClick={() => minimizeWindow()}
+          title="Minimize"
+        >
           <Minus size={13} strokeWidth={1.75} />
         </button>
-        <button className="chrome-btn chrome-btn-close" onClick={() => closeWindow()} title="Close">
+        <button
+          type="button"
+          className="chrome-btn chrome-btn-close"
+          onClick={() => closeWindow()}
+          title="Close"
+        >
           <X size={13} strokeWidth={1.75} />
         </button>
       </div>
@@ -78,7 +97,12 @@ function Logo({ size = 64, idle = false }: { size?: number; idle?: boolean }) {
       animate={{ opacity: 1, scale: 1 }}
       transition={{ type: "spring", stiffness: 220, damping: 18 }}
     >
-      <img src="/nectar.svg" alt="Nectar" width={size * 0.55} height={size * 0.55} />
+      <img
+        src="/nectar.svg"
+        alt="Nectar"
+        width={size * 0.55}
+        height={size * 0.55}
+      />
     </motion.div>
   );
 }
@@ -131,7 +155,7 @@ function Toggle({
   label: string;
 }) {
   return (
-    <label className="toggle-row">
+    <div className="toggle-row">
       <span>{label}</span>
       <span
         className={`toggle-track ${checked ? "on" : ""}`}
@@ -152,11 +176,15 @@ function Toggle({
           transition={{ type: "spring", stiffness: 500, damping: 32 }}
         />
       </span>
-    </label>
+    </div>
   );
 }
 
-function buildFeedbackUrl(reason: string, comment: string, appVersion: string): string {
+function buildFeedbackUrl(
+  reason: string,
+  comment: string,
+  appVersion: string,
+): string {
   const params = new URLSearchParams({
     template: "uninstall_feedback.yml",
     title: `Uninstall feedback: ${reason}`,
@@ -174,7 +202,11 @@ export default function App() {
   const [allUsers, setAllUsers] = useState(false);
   const [desktopShortcut, setDesktopShortcut] = useState(true);
   const [dirTouched, setDirTouched] = useState(false);
-  const [progress, setProgress] = useState<ProgressPayload>({ stage: "", percent: 0, message: "" });
+  const [progress, setProgress] = useState<ProgressPayload>({
+    stage: "",
+    percent: 0,
+    message: "",
+  });
   const [exePath, setExePath] = useState("");
   const [launchNow, setLaunchNow] = useState(true);
   const [errorMsg, setErrorMsg] = useState("");
@@ -183,38 +215,73 @@ export default function App() {
   const [feedbackSent, setFeedbackSent] = useState(false);
   const autoStarted = useRef(false);
 
-  useEffect(() => {
-    getInitialState().then((s) => {
-      setState(s);
-      if (s.uninstallMode) {
-        if (s.autoUninstall) {
-          handleConfirmUninstall();
-        } else {
-          setScreen("uninstall-confirm");
-        }
-        return;
+  const runInstall = useCallback(
+    async (dir: string, forAllUsers: boolean, withDesktopShortcut: boolean) => {
+      const unlisten = await onInstallProgress((p) => setProgress(p));
+      try {
+        const exe = await startInstall(dir, forAllUsers, withDesktopShortcut);
+        setExePath(exe);
+        setScreen("finish");
+      } catch (err) {
+        setErrorMsg(String(err));
+        setScreen("error");
+      } finally {
+        unlisten();
       }
-      const dir = s.prefillInstallDir ?? s.defaultInstallDirUser;
-      setInstallDir(dir);
-      setAllUsers(s.prefillAllUsers);
-      setDesktopShortcut(s.prefillDesktopShortcut);
-      if (s.autoInstall && !autoStarted.current) {
-        autoStarted.current = true;
-        setScreen("installing");
-        runInstall(dir, s.prefillAllUsers, s.prefillDesktopShortcut);
-      } else {
-        setScreen("welcome");
-      }
-    }).catch((e) => {
-      setErrorMsg(String(e));
+    },
+    [],
+  );
+
+  const handleConfirmUninstall = useCallback(async () => {
+    setScreen("uninstalling");
+    const unlisten = await onUninstallProgress((p) => setProgress(p));
+    try {
+      await startUninstall();
+      setScreen("uninstall-done");
+    } catch (err) {
+      setErrorMsg(String(err));
       setScreen("error");
-    });
+    } finally {
+      unlisten();
+    }
   }, []);
+
+  useEffect(() => {
+    getInitialState()
+      .then((s) => {
+        setState(s);
+        if (s.uninstallMode) {
+          if (s.autoUninstall) {
+            handleConfirmUninstall();
+          } else {
+            setScreen("uninstall-confirm");
+          }
+          return;
+        }
+        const dir = s.prefillInstallDir ?? s.defaultInstallDirUser;
+        setInstallDir(dir);
+        setAllUsers(s.prefillAllUsers);
+        setDesktopShortcut(s.prefillDesktopShortcut);
+        if (s.autoInstall && !autoStarted.current) {
+          autoStarted.current = true;
+          setScreen("installing");
+          runInstall(dir, s.prefillAllUsers, s.prefillDesktopShortcut);
+        } else {
+          setScreen("welcome");
+        }
+      })
+      .catch((e) => {
+        setErrorMsg(String(e));
+        setScreen("error");
+      });
+  }, [handleConfirmUninstall, runInstall]);
 
   const handleToggleAllUsers = (next: boolean) => {
     setAllUsers(next);
     if (!dirTouched && state) {
-      setInstallDir(next ? state.defaultInstallDirAllUsers : state.defaultInstallDirUser);
+      setInstallDir(
+        next ? state.defaultInstallDirAllUsers : state.defaultInstallDirUser,
+      );
     }
   };
 
@@ -226,20 +293,6 @@ export default function App() {
     }
   };
 
-  const runInstall = async (dir: string, forAllUsers: boolean, withDesktopShortcut: boolean) => {
-    const unlisten = await onInstallProgress((p) => setProgress(p));
-    try {
-      const exe = await startInstall(dir, forAllUsers, withDesktopShortcut);
-      setExePath(exe);
-      setScreen("finish");
-    } catch (err) {
-      setErrorMsg(String(err));
-      setScreen("error");
-    } finally {
-      unlisten();
-    }
-  };
-
   const handleInstallClick = async () => {
     if (allUsers) {
       const elevationNeeded = await needsElevation(true).catch(() => false);
@@ -247,7 +300,9 @@ export default function App() {
         try {
           await relaunchElevated(installDir, allUsers, desktopShortcut);
         } catch (err) {
-          setErrorMsg("Admin permission was not granted, so an all-users install can't continue.");
+          setErrorMsg(
+            "Admin permission was not granted, so an all-users install can't continue.",
+          );
           setScreen("error");
         }
         return;
@@ -265,23 +320,13 @@ export default function App() {
     closeWindow();
   };
 
-  const handleConfirmUninstall = async () => {
-    setScreen("uninstalling");
-    const unlisten = await onUninstallProgress((p) => setProgress(p));
-    try {
-      await startUninstall();
-      setScreen("uninstall-done");
-    } catch (err) {
-      setErrorMsg(String(err));
-      setScreen("error");
-    } finally {
-      unlisten();
-    }
-  };
-
   const handleSendFeedback = async () => {
     if (!feedbackReason) return;
-    const url = buildFeedbackUrl(feedbackReason, feedbackComment, state?.appVersion ?? "");
+    const url = buildFeedbackUrl(
+      feedbackReason,
+      feedbackComment,
+      state?.appVersion ?? "",
+    );
     await openUrl(url).catch(() => {});
     setFeedbackSent(true);
   };
@@ -289,27 +334,44 @@ export default function App() {
   return (
     <div className="installer-window">
       <Background />
-      <TitleBar title={screen.startsWith("uninstall") ? "Uninstall Nectar" : "Nectar Setup"} />
+      <TitleBar
+        title={
+          screen.startsWith("uninstall") ? "Uninstall Nectar" : "Nectar Setup"
+        }
+      />
       <div className="content">
         <AnimatePresence mode="wait">
           {screen === "loading" && (
-            <motion.div key="loading" className="centered muted" {...screenVariants}>
+            <motion.div
+              key="loading"
+              className="centered muted"
+              {...screenVariants}
+            >
               Loading...
             </motion.div>
           )}
 
           {screen === "welcome" && (
-            <motion.div key="welcome" className="screen welcome-screen" {...screenVariants}>
+            <motion.div
+              key="welcome"
+              className="screen welcome-screen"
+              {...screenVariants}
+            >
               <Logo size={92} idle />
               <h1>Welcome to Nectar</h1>
               <p className="muted">
-                This will install Nectar {state?.appVersion ? `v${state.appVersion}` : ""} on your
+                This will install Nectar{" "}
+                {state?.appVersion ? `v${state.appVersion}` : ""} on your
                 computer.
               </p>
               <div className="spacer" />
               <div className="actions">
-                <SecondaryButton onClick={() => closeWindow()}>Cancel</SecondaryButton>
-                <PrimaryButton onClick={() => setScreen("options")}>Continue</PrimaryButton>
+                <SecondaryButton onClick={() => closeWindow()}>
+                  Cancel
+                </SecondaryButton>
+                <PrimaryButton onClick={() => setScreen("options")}>
+                  Continue
+                </PrimaryButton>
               </div>
             </motion.div>
           )}
@@ -318,31 +380,56 @@ export default function App() {
             <motion.div key="options" className="screen" {...screenVariants}>
               <h2>Install options</h2>
 
-              <label className="field-label">Install location</label>
+              <label className="field-label" htmlFor="install-location-input">
+                Install location
+              </label>
               <div className="path-row">
                 <input
+                  id="install-location-input"
                   className="path-input"
                   value={installDir}
-                  onChange={(e) => { setInstallDir(e.target.value); setDirTouched(true); }}
+                  onChange={(e) => {
+                    setInstallDir(e.target.value);
+                    setDirTouched(true);
+                  }}
                 />
-                <button className="btn btn-icon" onClick={handleBrowse} title="Browse">
+                <button
+                  type="button"
+                  className="btn btn-icon"
+                  onClick={handleBrowse}
+                  title="Browse"
+                >
                   <FolderOpen size={16} strokeWidth={1.75} />
                 </button>
               </div>
 
               <div className="radio-group">
-                <label className={`radio-option ${!allUsers ? "selected" : ""}`}>
-                  <input type="radio" checked={!allUsers} onChange={() => handleToggleAllUsers(false)} />
+                <label
+                  className={`radio-option ${!allUsers ? "selected" : ""}`}
+                >
+                  <input
+                    type="radio"
+                    checked={!allUsers}
+                    onChange={() => handleToggleAllUsers(false)}
+                  />
                   <div>
                     <div className="radio-title">Just me</div>
-                    <div className="radio-sub muted">Installs for your account only, no admin needed</div>
+                    <div className="radio-sub muted">
+                      Installs for your account only, no admin needed
+                    </div>
                   </div>
                 </label>
                 <label className={`radio-option ${allUsers ? "selected" : ""}`}>
-                  <input type="radio" checked={allUsers} onChange={() => handleToggleAllUsers(true)} />
+                  <input
+                    type="radio"
+                    checked={allUsers}
+                    onChange={() => handleToggleAllUsers(true)}
+                  />
                   <div>
                     <div className="radio-title">All users</div>
-                    <div className="radio-sub muted">Available to everyone on this PC, requires admin</div>
+                    <div className="radio-sub muted">
+                      Available to everyone on this PC, requires admin
+                    </div>
                   </div>
                 </label>
               </div>
@@ -355,23 +442,37 @@ export default function App() {
 
               <div className="spacer" />
               <div className="actions">
-                <SecondaryButton onClick={() => setScreen("welcome")}>Back</SecondaryButton>
-                <PrimaryButton onClick={handleInstallClick}>Install</PrimaryButton>
+                <SecondaryButton onClick={() => setScreen("welcome")}>
+                  Back
+                </SecondaryButton>
+                <PrimaryButton onClick={handleInstallClick}>
+                  Install
+                </PrimaryButton>
               </div>
             </motion.div>
           )}
 
           {screen === "installing" && (
-            <motion.div key="installing" className="screen centered-screen" {...screenVariants}>
+            <motion.div
+              key="installing"
+              className="screen centered-screen"
+              {...screenVariants}
+            >
               <Logo size={64} />
               <div className="spacer-sm" />
               <ProgressBar percent={progress.percent} />
-              <p className="muted progress-message">{progress.message || "Installing..."}</p>
+              <p className="muted progress-message">
+                {progress.message || "Installing..."}
+              </p>
             </motion.div>
           )}
 
           {screen === "finish" && (
-            <motion.div key="finish" className="screen welcome-screen" {...screenVariants}>
+            <motion.div
+              key="finish"
+              className="screen welcome-screen"
+              {...screenVariants}
+            >
               <motion.div
                 className="success-icon"
                 initial={{ scale: 0.5, opacity: 0 }}
@@ -382,7 +483,11 @@ export default function App() {
               </motion.div>
               <h1>Nectar is installed</h1>
               <p className="muted">Setup finished successfully.</p>
-              <Toggle checked={launchNow} onChange={setLaunchNow} label="Launch Nectar now" />
+              <Toggle
+                checked={launchNow}
+                onChange={setLaunchNow}
+                label="Launch Nectar now"
+              />
               <div className="spacer" />
               <div className="actions">
                 <SecondaryButton onClick={() => openInstallFolder(installDir)}>
@@ -396,29 +501,49 @@ export default function App() {
           )}
 
           {screen === "uninstall-confirm" && (
-            <motion.div key="uninstall-confirm" className="screen welcome-screen" {...screenVariants}>
+            <motion.div
+              key="uninstall-confirm"
+              className="screen welcome-screen"
+              {...screenVariants}
+            >
               <Logo size={92} idle />
               <h1>Uninstall Nectar</h1>
-              <p className="muted">This will remove Nectar and its shortcuts from this computer.</p>
+              <p className="muted">
+                This will remove Nectar and its shortcuts from this computer.
+              </p>
               <div className="spacer" />
               <div className="actions">
-                <SecondaryButton onClick={() => closeWindow()}>Cancel</SecondaryButton>
-                <PrimaryButton onClick={handleConfirmUninstall}>Uninstall</PrimaryButton>
+                <SecondaryButton onClick={() => closeWindow()}>
+                  Cancel
+                </SecondaryButton>
+                <PrimaryButton onClick={handleConfirmUninstall}>
+                  Uninstall
+                </PrimaryButton>
               </div>
             </motion.div>
           )}
 
           {screen === "uninstalling" && (
-            <motion.div key="uninstalling" className="screen centered-screen" {...screenVariants}>
+            <motion.div
+              key="uninstalling"
+              className="screen centered-screen"
+              {...screenVariants}
+            >
               <Logo size={64} />
               <div className="spacer-sm" />
               <ProgressBar percent={progress.percent} />
-              <p className="muted progress-message">{progress.message || "Uninstalling..."}</p>
+              <p className="muted progress-message">
+                {progress.message || "Uninstalling..."}
+              </p>
             </motion.div>
           )}
 
           {screen === "uninstall-done" && (
-            <motion.div key="uninstall-done" className="screen feedback-screen" {...screenVariants}>
+            <motion.div
+              key="uninstall-done"
+              className="screen feedback-screen"
+              {...screenVariants}
+            >
               <motion.div
                 className="success-icon"
                 initial={{ scale: 0.5, opacity: 0 }}
@@ -432,11 +557,13 @@ export default function App() {
               {!feedbackSent ? (
                 <>
                   <p className="muted feedback-prompt">
-                    <MessageSquareText size={14} strokeWidth={1.75} /> Mind telling us why? Totally optional.
+                    <MessageSquareText size={14} strokeWidth={1.75} /> Mind
+                    telling us why? Totally optional.
                   </p>
                   <div className="reason-chips">
                     {FEEDBACK_REASONS.map((r) => (
                       <button
+                        type="button"
                         key={r}
                         className={`chip ${feedbackReason === r ? "chip-selected" : ""}`}
                         onClick={() => setFeedbackReason(r)}
@@ -445,7 +572,9 @@ export default function App() {
                       </button>
                     ))}
                   </div>
-                  <div className={`feedback-textarea-reveal ${feedbackReason ? "open" : ""}`}>
+                  <div
+                    className={`feedback-textarea-reveal ${feedbackReason ? "open" : ""}`}
+                  >
                     <div className="feedback-textarea-wrap">
                       <textarea
                         className="feedback-textarea"
@@ -456,23 +585,37 @@ export default function App() {
                     </div>
                   </div>
                   <p className="muted feedback-note">
-                    Clicking "Send feedback" opens a pre-filled GitHub issue in your browser — you'll see
-                    exactly what's submitted before it sends. Nothing is sent automatically.
+                    Clicking "Send feedback" opens a pre-filled GitHub issue in
+                    your browser — you'll see exactly what's submitted before it
+                    sends. Nothing is sent automatically.
                   </p>
                   <div className="spacer" />
                   <div className="actions">
-                    <SecondaryButton onClick={() => closeWindow()}>Skip</SecondaryButton>
-                    <PrimaryButton disabled={!feedbackReason || feedbackComment.trim().length < MIN_FEEDBACK_CHARS} onClick={handleSendFeedback}>
+                    <SecondaryButton onClick={() => closeWindow()}>
+                      Skip
+                    </SecondaryButton>
+                    <PrimaryButton
+                      disabled={
+                        !feedbackReason ||
+                        feedbackComment.trim().length < MIN_FEEDBACK_CHARS
+                      }
+                      onClick={handleSendFeedback}
+                    >
                       Send feedback
                     </PrimaryButton>
                   </div>
                 </>
               ) : (
                 <>
-                  <p className="muted">Thanks — your browser should have opened to finish sending it.</p>
+                  <p className="muted">
+                    Thanks — your browser should have opened to finish sending
+                    it.
+                  </p>
                   <div className="spacer" />
                   <div className="actions">
-                    <PrimaryButton onClick={() => closeWindow()}>Close</PrimaryButton>
+                    <PrimaryButton onClick={() => closeWindow()}>
+                      Close
+                    </PrimaryButton>
                   </div>
                 </>
               )}
@@ -480,13 +623,21 @@ export default function App() {
           )}
 
           {screen === "error" && (
-            <motion.div key="error" className="screen welcome-screen" {...screenVariants}>
-              <div className="error-icon"><AlertTriangle size={56} strokeWidth={1.5} /></div>
+            <motion.div
+              key="error"
+              className="screen welcome-screen"
+              {...screenVariants}
+            >
+              <div className="error-icon">
+                <AlertTriangle size={56} strokeWidth={1.5} />
+              </div>
               <h1>Something went wrong</h1>
               <p className="muted">{errorMsg}</p>
               <div className="spacer" />
               <div className="actions">
-                <PrimaryButton onClick={() => closeWindow()}>Close</PrimaryButton>
+                <PrimaryButton onClick={() => closeWindow()}>
+                  Close
+                </PrimaryButton>
               </div>
             </motion.div>
           )}

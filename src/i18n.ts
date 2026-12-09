@@ -1,5 +1,5 @@
-import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useSyncExternalStore } from "react";
 import en from "./locales/en.json";
 
 type Messages = Record<string, string>;
@@ -21,7 +21,9 @@ const MIRRORED_PAGES = ["settings", "calendar"];
 function applyDirection(lang: string) {
   const root = document.documentElement;
   root.lang = lang;
-  const mirrored = RTL_LANGUAGES.has(lang) && MIRRORED_PAGES.some((p) => location.pathname.includes(p));
+  const mirrored =
+    RTL_LANGUAGES.has(lang) &&
+    MIRRORED_PAGES.some((p) => location.pathname.includes(p));
   root.dir = mirrored ? "rtl" : "ltr";
 }
 
@@ -46,10 +48,9 @@ function loadIfNeeded(lang: string) {
     .then((mod) => {
       loaded[lang] = mod.default as Messages;
       loadedVersion++;
-      listeners.forEach((l) => l());
+      for (const l of listeners) l();
     })
-    .catch(() => {
-    });
+    .catch(() => {});
 }
 
 const STORAGE_KEY = "nectar-language";
@@ -77,16 +78,21 @@ export function setLanguagePreference(value: string) {
   localStorage.setItem(STORAGE_KEY, value);
   invoke("save_setting", { key: STORAGE_KEY, value }).catch(console.error);
   loadIfNeeded(resolve(value));
-  listeners.forEach((l) => l());
+  for (const l of listeners) l();
 }
 
-export function t(key: string, params?: Record<string, string | number>): string {
+export function t(
+  key: string,
+  params?: Record<string, string | number>,
+): string {
   const lang = resolve(readPreference());
   if (lang !== "en") loadIfNeeded(lang);
   const messages = loaded[lang];
   const text = messages?.[key] ?? (en as Messages)[key] ?? key;
   if (!params) return text;
-  return text.replace(/\{(\w+)\}/g, (m, name) => (name in params ? String(params[name]) : m));
+  return text.replace(/\{(\w+)\}/g, (m, name) =>
+    name in params ? String(params[name]) : m,
+  );
 }
 
 /** Locale for dates and times, so they match the chosen UI language. */
@@ -95,11 +101,22 @@ export function dateLocale(): string {
 }
 
 /** Weekday names starting on the given day (0 is Sunday). */
-export function weekdayNames(width: "short" | "narrow", weekStart = 0): string[] {
-  return Array.from({ length: 7 }, (_, i) => new Date(2023, 0, 1 + ((i + weekStart) % 7)).toLocaleDateString(dateLocale(), { weekday: width }));
+export function weekdayNames(
+  width: "short" | "narrow",
+  weekStart = 0,
+): string[] {
+  return Array.from({ length: 7 }, (_, i) =>
+    new Date(2023, 0, 1 + ((i + weekStart) % 7)).toLocaleDateString(
+      dateLocale(),
+      { weekday: width },
+    ),
+  );
 }
 
-export function timeAgo(ms: number | null, translate: (key: string, params?: Record<string, string | number>) => string): string {
+export function timeAgo(
+  ms: number | null,
+  translate: (key: string, params?: Record<string, string | number>) => string,
+): string {
   if (!ms) return translate("common.ago.never");
   const mins = Math.round((Date.now() - ms) / 60000);
   if (mins < 1) return translate("common.ago.now");

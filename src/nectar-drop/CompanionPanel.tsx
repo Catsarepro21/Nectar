@@ -1,21 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
+  AlertCircle,
+  CheckCircle2,
+  Download,
+  Inbox,
   Laptop,
   Monitor,
+  PlugZap,
   Radio,
+  RefreshCw,
   Smartphone,
   Tablet,
-  RefreshCw,
-  Upload,
-  Download,
-  PlugZap,
   Unplug,
-  Inbox,
-  CheckCircle2,
-  AlertCircle,
+  Upload,
   X,
 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { TransferProgressRing } from "./components/TransferProgressRing";
 import "./nectarDrop.css";
 
@@ -57,11 +57,20 @@ function DeviceIcon({ model }: { model: string }) {
   if (/iphone|phone|pixel|galaxy|android|mobile/.test(m)) {
     return <Smartphone size={20} strokeWidth={1.75} />;
   }
-  if (/imac|studio|desktop|pc/.test(m)) return <Monitor size={20} strokeWidth={1.75} />;
+  if (/imac|studio|desktop|pc/.test(m))
+    return <Monitor size={20} strokeWidth={1.75} />;
   return <Laptop size={20} strokeWidth={1.75} />;
 }
 
-export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = false }: { stagedPaths?: string[]; onClearStagedPaths?: () => void; paused?: boolean } = {}) {
+export function CompanionPanel({
+  stagedPaths = [],
+  onClearStagedPaths,
+  paused = false,
+}: {
+  stagedPaths?: string[];
+  onClearStagedPaths?: () => void;
+  paused?: boolean;
+} = {}) {
   const [status, setStatus] = useState<ConnectionStatus>("connecting");
   const [manualDisconnect, setManualDisconnect] = useState(false);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -98,7 +107,11 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
       setSnapshot(null);
       setStatus("offline");
       if (!opts?.silent) {
-        setError(typeof cause === "string" ? cause : "Nectar Drop is unavailable. Check the bundled files and existing NekoDrop radio setup.");
+        setError(
+          typeof cause === "string"
+            ? cause
+            : "Nectar Drop is unavailable. Check the bundled files and existing NekoDrop radio setup.",
+        );
       }
     } finally {
       inFlight.current = false;
@@ -120,7 +133,11 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
       const delay = statusRef.current === "connected" ? 2500 : 5000;
       timer = window.setTimeout(async () => {
         if (!active) return;
-        if (!document.hidden && !inFlight.current && !manualDisconnectRef.current) {
+        if (
+          !document.hidden &&
+          !inFlight.current &&
+          !manualDisconnectRef.current
+        ) {
           await refresh({ silent: true });
         }
         schedule();
@@ -149,16 +166,21 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
   };
 
   async function runAction(
-    command: "companion_open_send" | "companion_open_receive" | "companion_send_to",
+    command:
+      | "companion_open_send"
+      | "companion_open_receive"
+      | "companion_send_to",
     peer?: string,
-    fromDrop?: boolean
+    fromDrop?: boolean,
   ) {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
     setError("");
     if (fromDrop) {
-      setHint("Confirm your files in the native NekoDrop dialog to send securely.");
+      setHint(
+        "Confirm your files in the native NekoDrop dialog to send securely.",
+      );
     } else {
       setHint("");
     }
@@ -170,7 +192,7 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
         setError(
           msg.includes("busy")
             ? "A NekoDrop file picker is already open."
-            : "NekoDrop could not open the dialog. Refresh and try again."
+            : "NekoDrop could not open the dialog. Refresh and try again.",
         );
       }
     } finally {
@@ -182,14 +204,18 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
   async function runSendFiles(peer: Peer, paths: string[]) {
     if (inFlight.current || paths.length === 0) return;
     if (!snapshot?.sendFilesSupported) {
-      setHint("Companion bridge update needed for direct drop handoff; confirm files in the native NekoDrop dialog.");
+      setHint(
+        "Companion bridge update needed for direct drop handoff; confirm files in the native NekoDrop dialog.",
+      );
       await runAction("companion_send_to", peer.id, true);
       return;
     }
     inFlight.current = true;
     setBusy(true);
     setError("");
-    setHint(`Confirm sending ${paths.length} dropped file(s) to ${peer.name} in NekoDrop.`);
+    setHint(
+      `Confirm sending ${paths.length} dropped file(s) to ${peer.name} in NekoDrop.`,
+    );
     try {
       await invoke("companion_send_files", { peer: peer.id, paths });
       onClearStagedPaths?.();
@@ -199,7 +225,7 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
         setError(
           msg.includes("busy")
             ? "A NekoDrop confirmation dialog is already open."
-            : msg || "NekoDrop could not hand off the dropped files."
+            : msg || "NekoDrop could not hand off the dropped files.",
         );
       }
     } finally {
@@ -223,13 +249,16 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
 
   return (
     <section
+      onKeyDown={(e) => e.stopPropagation()}
       className="nd-shell nd-companion"
       aria-label="Nectar Drop"
       onClick={(e) => e.stopPropagation()}
     >
       <header className="nd-header">
         <div className="nd-brand">
-          <div className={`nd-brand-orb${connected ? " nd-brand-orb--on" : ""}`}>
+          <div
+            className={`nd-brand-orb${connected ? " nd-brand-orb--on" : ""}`}
+          >
             <Radio size={16} strokeWidth={2} />
           </div>
           <div className="nd-brand-text">
@@ -240,7 +269,9 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
                 {statusLabel}
               </span>
             </div>
-            <p className="nd-subtitle">AirDrop &amp; Nearby Sharing via NekoDrop</p>
+            <p className="nd-subtitle">
+              AirDrop &amp; Nearby Sharing via NekoDrop
+            </p>
           </div>
         </div>
 
@@ -288,7 +319,11 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
             <AlertCircle size={13} />
             <span>{error}</span>
           </span>
-          <button type="button" aria-label="Dismiss error" onClick={() => setError("")}>
+          <button
+            type="button"
+            aria-label="Dismiss error"
+            onClick={() => setError("")}
+          >
             <X size={12} />
           </button>
         </div>
@@ -298,7 +333,11 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
         <div className="nd-hint-banner" role="status">
           <CheckCircle2 size={12} />
           <span>{hint}</span>
-          <button type="button" aria-label="Dismiss hint" onClick={() => setHint("")}>
+          <button
+            type="button"
+            aria-label="Dismiss hint"
+            onClick={() => setHint("")}
+          >
             <X size={11} />
           </button>
         </div>
@@ -373,7 +412,8 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
               <Download size={13} />
               <span>Incoming ({incomingCount})</span>
             </button>
-            <div
+            <button
+              type="button"
               className={`nd-dropzone nd-dropzone--compact${dropzoneActive ? " nd-dropzone--active" : ""}`}
               onDragOver={(e) => {
                 e.preventDefault();
@@ -386,44 +426,46 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
                 void runAction("companion_open_send", undefined, true);
               }}
               onClick={() => void runAction("companion_open_send")}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  void runAction("companion_open_send");
-                }
-              }}
             >
               <Upload size={12} />
               <span>Drop files here or click to choose</span>
-            </div>
+            </button>
           </div>
 
-          <div className={`nd-radar nd-companion-radar${snapshot?.looking ? " nd-radar--scanning" : ""}`}>
+          <div
+            className={`nd-radar nd-companion-radar${snapshot?.looking ? " nd-radar--scanning" : ""}`}
+          >
             <div className="nd-radar-rings" aria-hidden="true">
               <span className="nd-radar-ring nd-radar-ring--1" />
               <span className="nd-radar-ring nd-radar-ring--2" />
             </div>
-          {stagedPaths.length > 0 && (
-            <div className="nd-hint-banner" role="status">
-              <span>
-                {stagedPaths.length} dropped file{stagedPaths.length === 1 ? "" : "s"} ready — select a device to send
-              </span>
-              {onClearStagedPaths && (
-                <button type="button" className="nd-icon-btn" onClick={onClearStagedPaths} title="Clear staged files">
-                  <X size={13} />
-                </button>
-              )}
-            </div>
-          )}
+            {stagedPaths.length > 0 && (
+              <div className="nd-hint-banner" role="status">
+                <span>
+                  {stagedPaths.length} dropped file
+                  {stagedPaths.length === 1 ? "" : "s"} ready — select a device
+                  to send
+                </span>
+                {onClearStagedPaths && (
+                  <button
+                    type="button"
+                    className="nd-icon-btn"
+                    onClick={onClearStagedPaths}
+                    title="Clear staged files"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+            )}
 
             {snapshot?.devices.length ? (
               <div className="nd-peers-grid">
                 {snapshot.devices.map((peer) => {
                   const pct = Math.round(peer.progress * 100);
                   const protoLabel =
-                    PROTOCOL_LABELS[peer.protocol.toLowerCase()] ?? (peer.protocol || "Nearby");
+                    PROTOCOL_LABELS[peer.protocol.toLowerCase()] ??
+                    (peer.protocol || "Nearby");
                   const isDropTarget = dropTargetId === peer.id;
                   return (
                     <button
@@ -433,19 +475,21 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
                       disabled={busy || peer.busy || !snapshot.sendToSupported}
                       title={`${peer.name || "Nearby device"} (${protoLabel})`}
                       onClick={() => {
-                    if (stagedPaths.length > 0) {
-                      void runSendFiles(peer, stagedPaths);
-                    } else {
-                      void runAction("companion_send_to", peer.id);
-                    }
-                  }}
+                        if (stagedPaths.length > 0) {
+                          void runSendFiles(peer, stagedPaths);
+                        } else {
+                          void runAction("companion_send_to", peer.id);
+                        }
+                      }}
                       onDragOver={(e) => {
                         if (peer.busy || !snapshot.sendToSupported) return;
                         e.preventDefault();
                         setDropTargetId(peer.id);
                       }}
                       onDragLeave={() => {
-                        setDropTargetId((cur) => (cur === peer.id ? null : cur));
+                        setDropTargetId((cur) =>
+                          cur === peer.id ? null : cur,
+                        );
                       }}
                       onDrop={(e) => {
                         e.preventDefault();
@@ -468,7 +512,9 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
                           />
                         )}
                       </div>
-                      <div className="nd-peer-name">{peer.name || "Nearby device"}</div>
+                      <div className="nd-peer-name">
+                        {peer.name || "Nearby device"}
+                      </div>
                       <span className="nd-peer-meta">{protoLabel}</span>
                       <span className="nd-peer-state">
                         {peer.busy ? `${pct}%` : peer.state || "Ready"}
@@ -479,7 +525,9 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
               </div>
             ) : (
               <div className="nd-radar-empty">
-                <span className="nd-radar-self-name">This PC · {snapshot?.state || "Ready"}</span>
+                <span className="nd-radar-self-name">
+                  This PC · {snapshot?.state || "Ready"}
+                </span>
                 <p>
                   {snapshot?.looking
                     ? "Scanning for nearby Apple & Android devices…"

@@ -1,27 +1,27 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { motion, AnimatePresence } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import {
+  Calendar as CalendarIcon,
   ChevronLeft,
   ChevronRight,
-  Calendar as CalendarIcon,
-  Timer,
-  Play,
-  Pause,
-  RotateCcw,
   ExternalLink,
+  Pause,
+  Play,
+  RotateCcw,
+  Timer,
 } from "lucide-react";
-import { useT } from "../i18n";
-import { setVisibleInterval } from "../hooks/visibleInterval";
-import { PANEL_SPRING, PANEL_EXIT } from "../motion";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  type AgendaEventLike,
   buildMonthGrid,
   eventDateKey,
   filterEventsForDate,
   formatCountdown,
   toDateKey,
-  type AgendaEventLike,
 } from "../dockClockUtils";
+import { setVisibleInterval } from "../hooks/visibleInterval";
+import { useT } from "../i18n";
+import { PANEL_EXIT, PANEL_SPRING } from "../motion";
 
 interface DockClockAgendaProps {
   isFullscreen: boolean;
@@ -40,10 +40,16 @@ export function DockClockAgenda({
   const t = useT();
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => new Date());
-  const [use24h] = useState(() => localStorage.getItem("nectar-clock-24h") === "true");
-  const [showSeconds] = useState(() => localStorage.getItem("nectar-clock-seconds") === "true");
+  const [use24h] = useState(
+    () => localStorage.getItem("nectar-clock-24h") === "true",
+  );
+  const [showSeconds] = useState(
+    () => localStorage.getItem("nectar-clock-seconds") === "true",
+  );
   const [viewDate, setViewDate] = useState(() => new Date());
-  const [selectedDateKey, setSelectedDateKey] = useState(() => toDateKey(new Date()));
+  const [selectedDateKey, setSelectedDateKey] = useState(() =>
+    toDateKey(new Date()),
+  );
   const [events, setEvents] = useState<AgendaEventLike[]>([]);
   const [loadingEvents, setLoadingEvents] = useState(false);
 
@@ -97,7 +103,10 @@ export function DockClockAgenda({
       setNow(new Date());
       const deadline = deadlineRef.current;
       if (timerRunning && deadline !== null) {
-        const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+        const remaining = Math.max(
+          0,
+          Math.ceil((deadline - Date.now()) / 1000),
+        );
         setTimerRemainingSec(remaining);
         if (remaining === 0) {
           deadlineRef.current = null;
@@ -120,10 +129,16 @@ export function DockClockAgenda({
     if (!open) return;
     let cancelled = false;
     setLoadingEvents(true);
-    invoke<{ events?: AgendaEventLike[] } | AgendaEventLike[]>("caldav_get_cache")
+    invoke<{ events?: AgendaEventLike[] } | AgendaEventLike[]>(
+      "caldav_get_cache",
+    )
       .then((res) => {
         if (cancelled) return;
-        const list = Array.isArray(res) ? res : Array.isArray(res?.events) ? res.events : [];
+        const list = Array.isArray(res)
+          ? res
+          : Array.isArray(res?.events)
+            ? res.events
+            : [];
         setEvents(list.slice(0, 200));
       })
       .catch(() => {
@@ -188,7 +203,9 @@ export function DockClockAgenda({
   };
 
   const timerProgress =
-    timerTotalSec > 0 ? Math.max(0, Math.min(1, timerRemainingSec / timerTotalSec)) : 0;
+    timerTotalSec > 0
+      ? Math.max(0, Math.min(1, timerRemainingSec / timerTotalSec))
+      : 0;
 
   return (
     <div ref={rootRef} className="dock-clock-root">
@@ -208,7 +225,11 @@ export function DockClockAgenda({
         {(timerRunning || timerRemainingSec > 0 || timerDone) && (
           <span className="dock-clock-timer-chip">
             <Timer size={10} />
-            <span>{timerDone ? t("dock.timerDone") : formatCountdown(timerRemainingSec)}</span>
+            <span>
+              {timerDone
+                ? t("dock.timerDone")
+                : formatCountdown(timerRemainingSec)}
+            </span>
           </span>
         )}
       </button>
@@ -232,7 +253,9 @@ export function DockClockAgenda({
                   type="button"
                   className="dock-agenda-icon-btn"
                   onClick={() =>
-                    setViewDate((d) => new Date(d.getFullYear(), d.getMonth() - 1, 1))
+                    setViewDate(
+                      (d) => new Date(d.getFullYear(), d.getMonth() - 1, 1),
+                    )
                   }
                   aria-label={t("dock.prevMonth")}
                 >
@@ -243,7 +266,9 @@ export function DockClockAgenda({
                   type="button"
                   className="dock-agenda-icon-btn"
                   onClick={() =>
-                    setViewDate((d) => new Date(d.getFullYear(), d.getMonth() + 1, 1))
+                    setViewDate(
+                      (d) => new Date(d.getFullYear(), d.getMonth() + 1, 1),
+                    )
                   }
                   aria-label={t("dock.nextMonth")}
                 >
@@ -278,9 +303,17 @@ export function DockClockAgenda({
             </div>
 
             <div className="dock-agenda-weekdays">
-              {["S", "M", "T", "W", "T", "F", "S"].map((w, idx) => (
-                <span key={idx} className="dock-agenda-weekday">
-                  {w}
+              {[
+                { id: "sun", label: "S" },
+                { id: "mon", label: "M" },
+                { id: "tue", label: "T" },
+                { id: "wed", label: "W" },
+                { id: "thu", label: "T" },
+                { id: "fri", label: "F" },
+                { id: "sat", label: "S" },
+              ].map((w) => (
+                <span key={w.id} className="dock-agenda-weekday">
+                  {w.label}
                 </span>
               ))}
             </div>
@@ -309,31 +342,44 @@ export function DockClockAgenda({
                 <span>{t("dock.upcomingEvents")}</span>
               </div>
               {loadingEvents ? (
-                <div className="dock-agenda-empty">{t("dock.loadingEvents")}</div>
+                <div className="dock-agenda-empty">
+                  {t("dock.loadingEvents")}
+                </div>
               ) : dayEvents.length === 0 ? (
-                <div className="dock-agenda-empty">{t("dock.noEventsForDay")}</div>
+                <div className="dock-agenda-empty">
+                  {t("dock.noEventsForDay")}
+                </div>
               ) : (
                 <div className="dock-agenda-list">
                   {dayEvents.map((ev, idx) => {
-                    const startLabel = ev.all_day || ev.allDay
-                      ? t("dock.allDay")
-                      : ev.start
-                        ? new Date(ev.start).toLocaleTimeString([], {
-                            hour: "numeric",
-                            minute: "2-digit",
-                            hour12: !use24h,
-                          })
-                        : "";
+                    const startLabel =
+                      ev.all_day || ev.allDay
+                        ? t("dock.allDay")
+                        : ev.start
+                          ? new Date(ev.start).toLocaleTimeString([], {
+                              hour: "numeric",
+                              minute: "2-digit",
+                              hour12: !use24h,
+                            })
+                          : "";
                     return (
-                      <div key={ev.id ?? `${ev.start}-${idx}`} className="dock-agenda-event">
+                      <div
+                        key={ev.id ?? `${ev.start}-${idx}`}
+                        className="dock-agenda-event"
+                      >
                         <span
                           className="dock-agenda-event-bar"
-                          style={{ background: ev.color || "var(--nectar-accent, #a78bfa)" }}
+                          style={{
+                            background:
+                              ev.color || "var(--nectar-accent, #a78bfa)",
+                          }}
                         />
                         <span className="dock-agenda-event-title">
                           {ev.title || ev.summary || t("dock.untitledEvent")}
                         </span>
-                        <span className="dock-agenda-event-time">{startLabel}</span>
+                        <span className="dock-agenda-event-time">
+                          {startLabel}
+                        </span>
                       </div>
                     );
                   })}
@@ -347,7 +393,9 @@ export function DockClockAgenda({
                 <span>{t("dock.timers")}</span>
                 {timerTotalSec > 0 && (
                   <span className="dock-timer-readout">
-                    {timerDone ? t("dock.timerDone") : formatCountdown(timerRemainingSec)}
+                    {timerDone
+                      ? t("dock.timerDone")
+                      : formatCountdown(timerRemainingSec)}
                   </span>
                 )}
               </div>
@@ -404,13 +452,21 @@ export function DockClockAgenda({
                     className="dock-agenda-mini-btn"
                     onClick={() => {
                       if (timerRunning) {
-                        const remaining = Math.max(0, Math.ceil(((deadlineRef.current ?? Date.now()) - Date.now()) / 1000));
+                        const remaining = Math.max(
+                          0,
+                          Math.ceil(
+                            ((deadlineRef.current ?? Date.now()) - Date.now()) /
+                              1000,
+                          ),
+                        );
                         deadlineRef.current = null;
                         setTimerRemainingSec(remaining);
                         setTimerRunning(false);
                         setTimerDone(remaining === 0);
                       } else {
-                        const remaining = timerDone ? timerTotalSec : timerRemainingSec;
+                        const remaining = timerDone
+                          ? timerTotalSec
+                          : timerRemainingSec;
                         deadlineRef.current = Date.now() + remaining * 1000;
                         setTimerRemainingSec(remaining);
                         setTimerDone(false);
@@ -419,7 +475,11 @@ export function DockClockAgenda({
                     }}
                   >
                     {timerRunning ? <Pause size={11} /> : <Play size={11} />}
-                    <span>{timerRunning ? t("dock.pauseTimer") : t("dock.resumeTimer")}</span>
+                    <span>
+                      {timerRunning
+                        ? t("dock.pauseTimer")
+                        : t("dock.resumeTimer")}
+                    </span>
                   </button>
                   <button
                     type="button"

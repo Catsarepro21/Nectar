@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { useEffect, useRef } from "react";
 
 function convertSettingValue(value: any): any {
   if (value === "true") return true;
@@ -25,12 +25,15 @@ function convertSettingValue(value: any): any {
  */
 export function useSettingsSync(
   handlers: Record<string, (value: any) => void>,
-  deps?: React.DependencyList
+  deps?: React.DependencyList,
 ) {
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
 
+  const depsKey = deps ? deps.map((d) => String(d)).join("\u0000") : "";
+
   useEffect(() => {
+    void depsKey;
     const unlistenSC = listen<{ key: string; value: any }>(
       "settings-changed",
       (event) => {
@@ -39,7 +42,7 @@ export function useSettingsSync(
         if (handler && value !== null && value !== undefined) {
           handler(convertSettingValue(value));
         }
-      }
+      },
     );
 
     const unlistenSEC = listen<{ key: string; value: any }>(
@@ -57,13 +60,12 @@ export function useSettingsSync(
         if (handler && value !== null && value !== undefined) {
           handler(convertSettingValue(value));
         }
-      }
+      },
     );
 
     return () => {
       unlistenSC.then((fn) => fn());
       unlistenSEC.then((fn) => fn());
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps ?? []);
+  }, [depsKey]);
 }

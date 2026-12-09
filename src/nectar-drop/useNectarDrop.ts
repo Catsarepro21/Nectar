@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  DEFAULT_DISABLED_STATUS,
   cancelTransfer,
+  DEFAULT_DISABLED_STATUS,
   disableDropService,
   disableLocalSendFallback,
   disableNekoDrop,
@@ -40,13 +40,16 @@ export interface UseNectarDropOptions {
 export function useNectarDrop(options: UseNectarDropOptions = {}) {
   const { stopDiscoveryOnUnmount = true } = options;
 
-  const [status, setStatus] = useState<NectarDropStatus>(DEFAULT_DISABLED_STATUS);
+  const [status, setStatus] = useState<NectarDropStatus>(
+    DEFAULT_DISABLED_STATUS,
+  );
   const [nekoDropAvailable, setNekoDropAvailable] = useState<boolean>(false);
   const [peers, setPeers] = useState<DiscoveredPeer[]>([]);
   const [trustedDevices, setTrustedDevices] = useState<TrustedDevice[]>([]);
   const [stagedFiles, setStagedFiles] = useState<StagedFile[]>([]);
   const [transfers, setTransfers] = useState<TransferSnapshot[]>([]);
-  const [incomingPrompt, setIncomingPrompt] = useState<IncomingTransferPrompt | null>(null);
+  const [incomingPrompt, setIncomingPrompt] =
+    useState<IncomingTransferPrompt | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -55,7 +58,12 @@ export function useNectarDrop(options: UseNectarDropOptions = {}) {
 
   useEffect(() => {
     let active = true;
-    Promise.all([fetchDropStatus(), fetchDropPeers(), listTrustedDevices(), probeNekoDrop()])
+    Promise.all([
+      fetchDropStatus(),
+      fetchDropPeers(),
+      listTrustedDevices(),
+      probeNekoDrop(),
+    ])
       .then(([s, p, t, nkAvail]) => {
         if (!active) return;
         setStatus(s);
@@ -90,7 +98,9 @@ export function useNectarDrop(options: UseNectarDropOptions = {}) {
     setBusy(true);
     setErrorMessage(null);
     try {
-      const next = nextEnabled ? await enableNekoDrop() : await disableNekoDrop();
+      const next = nextEnabled
+        ? await enableNekoDrop()
+        : await disableNekoDrop();
       setStatus(next);
       if (nextEnabled) {
         const disc = await startDropDiscovery();
@@ -136,7 +146,7 @@ export function useNectarDrop(options: UseNectarDropOptions = {}) {
           setStatus(disc);
         } else {
           setErrorMessage(
-            "NekoDrop service is not running. Start NekoDrop for native AirDrop & Android sharing, or explicitly enable LocalSend fallback below."
+            "NekoDrop service is not running. Start NekoDrop for native AirDrop & Android sharing, or explicitly enable LocalSend fallback below.",
           );
         }
       } else {
@@ -155,7 +165,9 @@ export function useNectarDrop(options: UseNectarDropOptions = {}) {
   const toggleDiscovery = useCallback(async (active: boolean) => {
     setErrorMessage(null);
     try {
-      const next = active ? await startDropDiscovery() : await stopDropDiscovery();
+      const next = active
+        ? await startDropDiscovery()
+        : await stopDropDiscovery();
       setStatus(next);
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err));
@@ -192,7 +204,11 @@ export function useNectarDrop(options: UseNectarDropOptions = {}) {
   }, []);
 
   const sendToPeer = useCallback(
-    async (peer: DiscoveredPeer, filesOverride?: StagedFile[], pin?: string) => {
+    async (
+      peer: DiscoveredPeer,
+      filesOverride?: StagedFile[],
+      pin?: string,
+    ) => {
       const files = filesOverride ?? stagedFiles;
       const validation = validateTransferBatch(files);
       if (!validation.valid) {
@@ -215,7 +231,7 @@ export function useNectarDrop(options: UseNectarDropOptions = {}) {
         return false;
       }
     },
-    [stagedFiles]
+    [stagedFiles],
   );
 
   const respondToIncoming = useCallback(
@@ -244,7 +260,7 @@ export function useNectarDrop(options: UseNectarDropOptions = {}) {
         setErrorMessage(err instanceof Error ? err.message : String(err));
       }
     },
-    [incomingPrompt]
+    [incomingPrompt],
   );
 
   const cancelSession = useCallback(async (sessionId: string) => {
@@ -256,7 +272,10 @@ export function useNectarDrop(options: UseNectarDropOptions = {}) {
   }, []);
 
   const setDeviceTrust = useCallback(
-    async (peer: { fingerprint: string; alias: string; deviceModel?: string | null }, _autoAccept: boolean) => {
+    async (
+      peer: { fingerprint: string; alias: string; deviceModel?: string | null },
+      _autoAccept: boolean,
+    ) => {
       try {
         const updated = await trustDevice({
           fingerprint: peer.fingerprint,
@@ -269,7 +288,7 @@ export function useNectarDrop(options: UseNectarDropOptions = {}) {
         setErrorMessage(err instanceof Error ? err.message : String(err));
       }
     },
-    []
+    [],
   );
 
   const revokeDeviceTrust = useCallback(async (fingerprint: string) => {
@@ -282,7 +301,11 @@ export function useNectarDrop(options: UseNectarDropOptions = {}) {
   }, []);
 
   const saveConfig = useCallback(
-    async (params: { alias?: string; downloadDir?: string; pin?: string | null }) => {
+    async (params: {
+      alias?: string;
+      downloadDir?: string;
+      pin?: string | null;
+    }) => {
       try {
         const next = await updateDropConfig(params);
         setStatus(next);
@@ -290,7 +313,7 @@ export function useNectarDrop(options: UseNectarDropOptions = {}) {
         setErrorMessage(err instanceof Error ? err.message : String(err));
       }
     },
-    []
+    [],
   );
 
   const activeTransfer = useMemo(
@@ -299,9 +322,9 @@ export function useNectarDrop(options: UseNectarDropOptions = {}) {
         (t) =>
           t.status === "transferring" ||
           t.status === "connecting" ||
-          t.status === "pending_confirmation"
+          t.status === "pending_confirmation",
       ) ?? null,
-    [transfers]
+    [transfers],
   );
 
   const dynamicIslandState: DynamicIslandTransferState | null = useMemo(() => {

@@ -4,7 +4,8 @@ export const isTauri = () =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 const previewUninstallMode =
-  typeof window !== "undefined" && new URLSearchParams(window.location.search).get("uninstall") === "1";
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).get("uninstall") === "1";
 
 export const mockInitialState: InitialState = {
   uninstallMode: previewUninstallMode,
@@ -33,8 +34,14 @@ function runProgress(
         return;
       }
       const s = stages[i];
-      const payload: ProgressPayload = { stage: s.stage, percent: (i + 1) / stages.length, message: s.message };
-      progressTarget.dispatchEvent(new CustomEvent(channel, { detail: payload }));
+      const payload: ProgressPayload = {
+        stage: s.stage,
+        percent: (i + 1) / stages.length,
+        message: s.message,
+      };
+      progressTarget.dispatchEvent(
+        new CustomEvent(channel, { detail: payload }),
+      );
       i++;
       setTimeout(step, 450);
     };
@@ -49,7 +56,9 @@ export function mockRunInstall(): Promise<string> {
     { stage: "shortcuts", message: "Creating shortcuts..." },
     { stage: "registry", message: "Registering with Windows..." },
     { stage: "done", message: "Done" },
-  ]).then(() => String.raw`C:\Users\Preview\AppData\Local\Programs\Nectar\nectar.exe`);
+  ]).then(
+    () => String.raw`C:\Users\Preview\AppData\Local\Programs\Nectar\nectar.exe`,
+  );
 }
 
 export function mockRunUninstall(): Promise<void> {
