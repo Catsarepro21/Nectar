@@ -22,9 +22,12 @@ import { NotchTour, TOUR_STEPS } from "./components/NotchTour";
 import { useStopwatch } from "./hooks/useStopwatch";
 import { t as translate, useT } from "./i18n";
 import { NotchShelf, useShelf } from "./components/NotchShelf";
+import { useNotchDragDrop } from "./hooks/useNotchDragDrop";
 import { NotchClipboard } from "./components/NotchClipboard";
 import { NotchSearch } from "./components/NotchSearch";
-import { CompanionPanel } from "./nectar-drop/CompanionPanel";
+import { CompanionPanel, type NativeDropEvent } from "./nectar-drop/CompanionPanel";
+import { mergeStagedPaths } from "./nectar-drop/companionHelpers";
+import { isLinux } from "./platform";
 import {
   NotchIntegrations,
   type BlueBubblesNotification,
@@ -1330,7 +1333,7 @@ function App() {
       if (m === 'notifications' && (!isNotchWindow || settingsLegacyMode || !notifPanelActive)) return false;
       if (m === 'hardware' && (!isNotchWindow || settingsLegacyMode || !intHardware)) return false;
       if (m === 'integrations' && (!isNotchWindow || settingsLegacyMode || !anyIntegration)) return false;
-      if (m === 'drop' && (!isNotchWindow || settingsLegacyMode)) return false;
+      if (m === 'drop' && (isLinux || !isNotchWindow || settingsLegacyMode)) return false;
       if (m === 'command-center' && !panelControlCenter) return false;
       return true;
     });
@@ -2223,22 +2226,51 @@ function App() {
     }, wait);
   };
   const [dropStagedPaths, setDropStagedPaths] = useState<string[]>([]);
-    const shelf = useShelf(windowLabel, isNotchWindow && !settingsLegacyMode && panelShelf, settingsShelfPersist, {
-    onDragEnter: () => {
-      setIsHovered(true);
-      setIsNotchHovered(true);
-      if (nectarModeRef.current !== 'drop') setNectarMode('shelf');
-    },
-    onDragLeave: collapseAfterShelfDrag,
-    onDrop: () => setNectarMode('shelf'),
-    onDropIntercept: (paths) => {
-      if (nectarModeRef.current === 'drop' && paths && paths.length > 0) {
-        setDropStagedPaths(paths);
-        return true;
-      }
-      return false;
+  const [nativeDropEvent, setNativeDropEvent] = useState<NativeDropEvent | null>(null);
+  const nativeDropSeqRef = useRef(0);
+  const stageDropPaths = useCallback((incoming: string[]) => {
+    setDropStagedPaths((prev) => mergeStagedPaths(prev, incoming));
+  }, []);
+  const removeStagedDropPath = useCallback((target: string) => {
+    setDropStagedPaths((prev) => prev.filter((p) => p !== target));
+  }, []);
+  const shelf = useShelf(settingsShelfPersist);
+  const notchDragDrop = useNotchDragDrop(
+    windowLabel,
+    isNotchWindow && !settingsLegacyMode && (panelShelf || !isLinux),
+    {
+      onDragEnter: () => {
+        setIsHovered(true);
+        setIsNotchHovered(true);
+        if (nectarModeRef.current !== 'drop') {
+          if (panelShelf) {
+            setNectarMode('shelf');
+          } else if (!isLinux) {
+            setNectarMode('drop');
+          }
+        }
       },
-    });
+      onDragLeave: collapseAfterShelfDrag,
+      onDrop: ({ paths, text, position }) => {
+        if (!isLinux && (nectarModeRef.current === 'drop' || !panelShelf)) {
+          if (paths && paths.length > 0) {
+            if (nectarModeRef.current === 'drop') {
+              nativeDropSeqRef.current += 1;
+              setNativeDropEvent({ id: nativeDropSeqRef.current, paths, position });
+            } else {
+              setNectarMode('drop');
+              stageDropPaths(paths);
+            }
+          }
+          return;
+        }
+        if (panelShelf) {
+          shelf.add(paths, text);
+          setNectarMode('shelf');
+        }
+      },
+    }
+  );
 
   const clipboard = useClipboardHistory({
     enabled: isNotchWindow && !settingsLegacyMode && panelClipboard,
@@ -2250,7 +2282,8 @@ function App() {
     if (
       (nectarMode === 'command-center' && !panelControlCenter) ||
       (nectarMode === 'shelf' && !panelShelf) ||
-      (nectarMode === 'clipboard' && !panelClipboard)
+      (nectarMode === 'clipboard' && !panelClipboard) ||
+      (nectarMode === 'drop' && isLinux)
     ) {
       setNectarMode('status');
     }
@@ -2285,7 +2318,8 @@ function App() {
 
   const tabsVisible = isHovered && isExpanded && !isHidden && isNotchWindow && !settingsLegacyMode && !tourActive && nectarMode !== 'agent';
   const tabHeaderHeight = 64;
-  const tabOrder = panelOrder ?? (['status', 'command-center', 'notifications', 'music', 'calendar', 'hardware', 'search', 'clipboard', 'shelf', 'integrations', 'drop'] as const);
+  const rawTabOrder = panelOrder ?? (['status', 'command-center', 'notifications', 'music', 'calendar', 'hardware', 'search', 'clipboard', 'shelf', 'integrations', 'drop'] as const);
+  const tabOrder = isLinux ? rawTabOrder.filter((mode) => mode !== 'drop') : rawTabOrder;
   const availableTabs = availableNotchModes();
 
   const getDynamicWidth = () => {
@@ -3213,7 +3247,7 @@ function App() {
                   >
                     <NotchShelf
                       items={shelf.items}
-                      dropActive={shelf.dropActive}
+                      dropActive={notchDragDrop.dropActive}
                       onReorder={shelf.reorder}
                       onRemove={shelf.remove}
                       onClear={shelf.clear}
@@ -3389,7 +3423,20 @@ function App() {
                 )}
               </AnimatePresence>
 
-              {nectarMode === 'drop' && isHovered && <div className="nectar-panel-frame nectar-panel-drop"><CompanionPanel stagedPaths={dropStagedPaths} onClearStagedPaths={() => setDropStagedPaths([])} paused={gamingPaused} /></div>}
+              {!isLinux && nectarMode === 'drop' && isHovered && (
+                <div className="nectar-panel-frame nectar-panel-drop">
+                  <CompanionPanel
+                    stagedPaths={dropStagedPaths}
+                    onStagePaths={stageDropPaths}
+                    onRemoveStagedPath={removeStagedDropPath}
+                    onClearStagedPaths={() => setDropStagedPaths([])}
+                    nativeDrop={nativeDropEvent}
+                    nativeDragPosition={notchDragDrop.dragPosition}
+                    nativeDragCount={notchDragDrop.dragFileCount}
+                    paused={gamingPaused}
+                  />
+                </div>
+              )}
 
               <AnimatePresence>
                 {tourActive && (
