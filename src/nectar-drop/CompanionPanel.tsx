@@ -93,12 +93,12 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
       setSnapshot(next);
       setStatus("connected");
       setError("");
-    } catch {
+    } catch (cause) {
       if (!alive.current || manualDisconnectRef.current) return;
       setSnapshot(null);
       setStatus("offline");
       if (!opts?.silent) {
-        setError("NekoDrop companion is offline. Start NekoDrop with --nectar-bridge to share.");
+        setError(typeof cause === "string" ? cause : "Nectar Drop is unavailable. Check the bundled files and existing NekoDrop radio setup.");
       }
     } finally {
       inFlight.current = false;
@@ -263,7 +263,7 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
               className="nd-chip-btn"
               type="button"
               onClick={handleDisconnect}
-              title="Disconnect from NekoDrop companion"
+              title="Disconnect from Nectar Drop"
             >
               <Unplug size={12} />
               <span>Disconnect</span>
@@ -318,7 +318,7 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
           </h3>
           <p>
             {status === "offline"
-              ? "Launch NekoDrop with --nectar-bridge enabled. Nectar will automatically reconnect when available."
+              ? "Nectar starts its bundled transfer helper automatically. Close any conflicting standalone NekoDrop client and retry. Native AirDrop requires the existing compatible radio setup."
               : "Connect to discover nearby Apple & Android devices. Transfers always require your explicit confirmation."}
           </p>
           <button
