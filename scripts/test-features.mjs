@@ -663,3 +663,54 @@ test("Orbit is bundled and uses opt-in alternate hotkey with bounded on-demand l
   assert.match(hotkeys, /MOD_CONTROL \| MOD_ALT \| MOD_NOREPEAT, VK_SPACE/);
   assert.match(read("src/orbit-main.tsx"), /PAGE_SIZE = 8/);
 });
+
+test("Semantic theme tokens, ToggleSwitch, and surfaces.css cover Settings, Dock, and Orbit", () => {
+  const toggleComponent = read("src/components/ToggleSwitch.tsx");
+  assert.match(toggleComponent, /className=.*toggle-switch/);
+  assert.match(toggleComponent, /<span className="slider" \/>/);
+
+  const adaptiveTab = read("src/settings/AdaptiveTab.tsx");
+  assert.match(adaptiveTab, /<ToggleSwitch\b/);
+  assert.doesNotMatch(adaptiveTab, /toggle-slider/);
+
+  const settingsTsx = read("src/Settings.tsx");
+  assert.match(settingsTsx, /import ["']\.\/surfaces\.css["']/);
+
+  const settingsCss = read("src/Settings.css");
+  assert.doesNotMatch(settingsCss, /\.3scubic-bezier/);
+  assert.match(settingsCss, /transition:\s*0\.3s cubic-bezier\(0\.4,\s*0\.0,\s*0\.2,\s*1\)/);
+  assert.match(settingsCss, /var\(--nectar-status-success-text/);
+  assert.match(settingsCss, /var\(--nectar-status-info-text/);
+  assert.match(settingsCss, /var\(--nectar-status-warn-text/);
+  assert.match(settingsCss, /var\(--nectar-input-bg/);
+  assert.match(settingsCss, /var\(--nectar-border-subtle/);
+
+  const dockCss = read("src/Dock.css");
+  assert.match(dockCss, /var\(--nectar-tooltip-bg/);
+  assert.match(dockCss, /var\(--nectar-tooltip-text/);
+  assert.match(dockCss, /var\(--nectar-toast-bg/);
+  assert.match(dockCss, /var\(--nectar-toast-text/);
+
+  const orbitCss = read("src/orbit.css");
+  assert.match(orbitCss, /var\(--nectar-selected-row-bg/);
+  assert.match(orbitCss, /var\(--nectar-status-error-surface/);
+  assert.match(orbitCss, /var\(--nectar-status-error-text/);
+
+  const themeTs = read("src/theme.ts");
+  assert.match(themeTs, /function applySemanticTokens\(/);
+  assert.match(themeTs, /applySemanticTokens\(root, resolvedLight\)/);
+  for (const token of [
+    "--nectar-surface-subtle",
+    "--nectar-border-subtle",
+    "--nectar-input-bg",
+    "--nectar-tooltip-bg",
+    "--nectar-toast-bg",
+    "--nectar-selected-row-bg",
+    "--nectar-status-success-text",
+    "--nectar-status-info-text",
+    "--nectar-status-warn-text",
+    "--nectar-status-error-surface",
+  ]) {
+    assert.ok(themeTs.includes(token), `Missing semantic token ${token} in src/theme.ts`);
+  }
+});

@@ -15,6 +15,7 @@ import {
   Sliders,
 } from "lucide-react";
 import { useT } from "../i18n";
+import { ToggleSwitch } from "../components/ToggleSwitch";
 import {
   ALL_ACTIVITIES,
   DASHBOARD_TARGETS,
@@ -201,10 +202,11 @@ export function AdaptiveTab() {
           </div>
           <div className="perf-header-sub">{t("adaptive.subtitle")}</div>
         </div>
-        <label className="toggle-switch">
-          <input type="checkbox" checked={enabled} onChange={toggleEnabled} />
-          <span className="toggle-slider" />
-        </label>
+        <ToggleSwitch
+          checked={enabled}
+          onChange={toggleEnabled}
+          ariaLabel={t("adaptive.title")}
+        />
       </div>
 
       {/* Mode Selection + Thermal Safety Lock */}
@@ -395,14 +397,11 @@ export function AdaptiveTab() {
               {t("adaptive.persistDesc", { samples: String(state?.totalSamples ?? 0) })}
             </div>
           </div>
-          <label className="toggle-switch">
-            <input
-              type="checkbox"
-              checked={state?.persistenceEnabled ?? false}
-              onChange={() => void togglePersistence()}
-            />
-            <span className="toggle-slider" />
-          </label>
+          <ToggleSwitch
+            checked={state?.persistenceEnabled ?? false}
+            onChange={() => void togglePersistence()}
+            ariaLabel={t("adaptive.persistLabel")}
+          />
         </div>
 
         <div className="perf-header-actions">
