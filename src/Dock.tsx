@@ -921,7 +921,20 @@ const Dock = memo(function Dock() {
       setIsMaximized(event.payload);
     });
 
+    let cancelled = false;
+    Promise.all([
+      unlistenOverlap,
+      unlistenFullscreen,
+      unlistenShellSurface,
+      unlistenMaximized,
+    ]).then(() => {
+      if (!cancelled) {
+        invoke("sync_visibility_state").catch(() => {});
+      }
+    });
+
     return () => {
+      cancelled = true;
       unlistenMaximized.then(f => f());
       unlistenOverlap.then(f => f());
       unlistenEdgeHover.then(f => f());
