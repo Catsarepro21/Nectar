@@ -634,11 +634,55 @@ test("Dock magnification composes with motion transforms and batches layout read
   const dockCss = read("src/Dock.css");
   const dock = read("src/Dock.tsx");
   const studio = read("src/studio.css");
-  assert.match(dockCss, /translate: 0 var\(--mag-lift, 0px\)/);
+  assert.match(dockCss, /translate: var\(--mag-shift, 0px\) var\(--mag-lift, 0px\)/);
   assert.match(dockCss, /scale: var\(--mag-scale, 1\)/);
   assert.doesNotMatch(dockCss, /transform: translateY\(var\(--mag-lift/);
-  assert.match(dock, /items\.forEach\(\(\{ el, centerX \}\)/);
+  assert.doesNotMatch(dockCss, /margin-inline:\s*var\(--mag-spread/);
+  assert.doesNotMatch(studio, /dock-magnify[\s\S]*?margin-inline(?:\s*:|\s+\d)/);
+  assert.match(dock, /items\.forEach\(\(\{ el, mag, lift, extra \}\)/);
+  assert.match(dock, /ICON_VARIANTS_MAGNIFIED/);
   assert.match(studio, /gaming-mode \.dock-magnify/);
+});
+
+test("Compositor-only animations: finite UpdateActivity, pre-blurred glow, direct-ref SurfaceShape, and NotificationCenter", () => {
+  const app = read("src/App.tsx");
+  const appCss = read("src/App.css");
+  const surfacesCss = read("src/surfaces.css");
+  const shape = read("src/components/SurfaceShape.tsx");
+  const nc = read("src/components/NotificationCenter.tsx");
+
+  // Requirement 1: UpdateActivity has no infinite Framer Motion loop
+  const uaStart = app.indexOf("function UpdateActivity()");
+  const uaEnd = app.indexOf("interface WifiStatus", uaStart);
+  assert.ok(uaStart >= 0 && uaEnd > uaStart);
+  const uaBody = app.slice(uaStart, uaEnd);
+  assert.doesNotMatch(uaBody, /repeat:\s*Infinity/);
+  assert.match(app, /showUpdateIndicator/);
+
+  // Requirement 2: .shelf-panel.drop-active pulses via pseudo-element opacity, not box-shadow
+  assert.match(appCss, /\.shelf-panel\.drop-active::after/);
+  const dropKeyframesStart = appCss.indexOf("@keyframes shelf-drop-pulse");
+  const dropKeyframesEnd = appCss.indexOf("}", dropKeyframesStart + 1);
+  const dropKeyframes = appCss.slice(dropKeyframesStart, appCss.indexOf("}", dropKeyframesEnd + 1));
+  assert.doesNotMatch(dropKeyframes, /box-shadow/);
+  assert.match(dropKeyframes, /opacity/);
+
+  // Requirement 3: Pre-blurred canvas album glow with zero live CSS blur(52px)
+  assert.match(app, /preblurAlbumArt/);
+  assert.doesNotMatch(appCss, /\.notch-ambient-glow img\s*\{[^}]*filter:\s*blur/);
+  assert.doesNotMatch(surfacesCss, /\.light-mode \.notch-ambient-glow img\s*\{[^}]*filter:\s*blur/);
+
+  // Requirement 4: SurfaceShape updates DOM refs directly (no useState) and Notch passes settling
+  assert.doesNotMatch(shape, /\buseState\b/);
+  assert.match(shape, /fillEl\.style\.clipPath/);
+  assert.match(shape, /pathEl\.setAttribute\("d"/);
+  assert.match(app, /<SurfaceShape[^>]*settling=\{notchSettling\}/);
+
+  // Requirement 7: NotificationCenter accordion animates opacity + y, not height
+  const ncListStart = nc.indexOf('className="nc-group-list"');
+  const ncListSnippet = nc.slice(ncListStart, ncListStart + 260);
+  assert.doesNotMatch(ncListSnippet, /\bheight:/);
+  assert.match(ncListSnippet, /\by:\s*-6/);
 });
 
 test("Notification timeline retains controls, source counts and chronological ordering", () => {

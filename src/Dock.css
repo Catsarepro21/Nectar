@@ -471,17 +471,15 @@ body {
 }
 
 .dock-magnify .dock-icon-wrapper {
-  translate: 0 var(--mag-lift, 0px);
+  translate: var(--mag-shift, 0px) var(--mag-lift, 0px);
   scale: var(--mag-scale, 1);
   transform-origin: bottom center;
-  margin-inline: var(--mag-spread, 0px);
-  transition: translate 130ms cubic-bezier(0.22, 1, 0.36, 1), scale 130ms cubic-bezier(0.22, 1, 0.36, 1), margin-inline 130ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: translate 130ms cubic-bezier(0.22, 1, 0.36, 1), scale 130ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .dock-container.dragging .dock-magnify .dock-icon-wrapper {
   translate: none;
   scale: none;
-  margin-inline: 0;
   transition: none;
 }
 
