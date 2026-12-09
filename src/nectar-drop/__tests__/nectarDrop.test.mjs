@@ -240,6 +240,15 @@ test("CompanionPanel handleDisconnect invokes companion_disconnect and sets disc
 
   const sandbox = {
     manualDisconnectRef,
+    sessionStorage: { setItem: () => {} },
+    connectionGenerationRef: { current: 0 },
+    manualConnectPendingRef: { current: false },
+    hasValidSnapshotRef: { current: true },
+    consecutiveFailuresRef: { current: 0 },
+    offlineRetriesRef: { current: 0 },
+    conflictPausedRef: { current: false },
+    statusRef: { current: "connected" },
+    disconnectPendingRef: { current: null },
     setManualDisconnect: (v) => { state.manualDisconnect = v; },
     setStatus: (v) => { state.status = v; },
     setSnapshot: (v) => { state.snapshot = v; },
@@ -300,4 +309,19 @@ test("Managed companion uses Windows Job Object, explicit shutdown hooks, parent
   assert.match(bridge, /StartTime\.ToFileTimeUtc\(\)/);
   assert.match(bridge, /TimeSpan\.FromSeconds\(3\)/);
   assert.match(bridge, /Environment\.Exit\(0\)/);
+});
+
+
+test("Companion pipe retries preserve managed job isolation and explicit disconnect", () => {
+  const native = fs.readFileSync(path.join(repoRoot, "src-tauri/src/nekodrop_companion.rs"), "utf8");
+  const bridge = fs.readFileSync(path.join(repoRoot, "companions/nekodrop/App.NectarBridge.cs"), "utf8");
+  const panel = fs.readFileSync(path.join(dropRoot, "CompanionPanel.tsx"), "utf8");
+  assert.match(native, /PIPE_OPEN_RETRY_BUDGET/);
+  assert.match(native, /MANUAL_DISCONNECTED/);
+  assert.match(native, /AssignProcessToJobObject/);
+  assert.match(native, /ExchangeError::Busy/);
+  assert.match(bridge, /PipeOptions.CurrentUserOnly/);
+  assert.match(bridge, /pipe\.Disconnect\(\)/);
+  assert.match(panel, /connectionGenerationRef/);
+  assert.match(panel, /shouldContinueOfflinePolling/);
 });
