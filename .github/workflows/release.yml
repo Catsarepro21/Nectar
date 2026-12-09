@@ -3,20 +3,16 @@ name: Release
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  release:
-    strategy:
-      fail-fast: false
-      matrix:
-        platform: [windows-latest]
-
-    concurrency:
-      group: release-${{ github.ref }}
-      cancel-in-progress: false
-
-    runs-on: ${{ matrix.platform }}
-    permissions:
-      contents: write
+  build:
+    runs-on: windows-latest
 
     steps:
       - uses: actions/checkout@v4
@@ -72,12 +68,14 @@ jobs:
             exit 1
           fi
 
+          echo "RELEASE_VERSION=$VERSION" >> "$GITHUB_ENV"
+
       - name: Generate release notes
-        id: notes
         shell: bash
         run: |
+          mkdir -p release-stage/assets
           TAG="${GITHUB_REF_NAME}"
-          VERSION="${TAG#v}"
+          VERSION="${RELEASE_VERSION}"
           PREV_TAG=$(git tag --sort=-version:refname | grep '^v' | sed -n '2p')
           if [ -n "$PREV_TAG" ]; then
             RANGE="${PREV_TAG}..HEAD"
@@ -99,9 +97,7 @@ jobs:
             fi
             BODY=$(printf "%s" "$BODY" | sed -E "s/^(What's New|Improvements|Changed|Bug Fixes|Other):?$/### \1/")
             NOTES=$(printf "%s%s\n" "$BODY" "$COMPARE")
-            echo "body<<EOF" >> "$GITHUB_OUTPUT"
-            echo "$NOTES" >> "$GITHUB_OUTPUT"
-            echo "EOF" >> "$GITHUB_OUTPUT"
+            printf "%s\n" "$NOTES" > release-stage/release-notes.md
             exit 0
           fi
 
@@ -132,44 +128,72 @@ jobs:
             NOTES+=$(printf "\n\n### Other%s\n" "$OTHER")
           fi
           NOTES=$(printf "%s%s\n" "$NOTES" "$COMPARE" | sed '/./,$!d')
-          echo "body<<EOF" >> "$GITHUB_OUTPUT"
-          echo "$NOTES" >> "$GITHUB_OUTPUT"
-          echo "EOF" >> "$GITHUB_OUTPUT"
+          printf "%s\n" "$NOTES" > release-stage/release-notes.md
 
       - name: Install frontend dependencies
-        run: bun install
+        run: bun install --frozen-lockfile
 
-      - name: Build Tauri App
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
-          tagName: ${{ github.ref_name }}
-          releaseName: "Nectar ${{ github.ref_name }}"
-          releaseBody: ${{ steps.notes.outputs.body }}
-          releaseDraft: false
-          prerelease: false
-          includeUpdaterJson: true
-          updaterJsonPreferNsis: true
-
-      # The NSIS installer only feeds the updater, so it gets a name that does not look like the installer
-      - name: Rename the updater installer
+      - name: Build signed NSIS updater installer
         shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          OLD="nectar_${VERSION}_x64-setup.exe"
-          NEW="nectar_${VERSION}_x64-updater.exe"
-          mkdir -p updater-rename
-          gh release download "${{ github.ref_name }}" -p "$OLD" -p latest.json -D updater-rename --clobber
-          mv "updater-rename/$OLD" "updater-rename/$NEW"
-          sed -i "s|$OLD|$NEW|g" updater-rename/latest.json
-          grep -q "$NEW" updater-rename/latest.json
-          gh release upload "${{ github.ref_name }}" "updater-rename/$NEW" updater-rename/latest.json --clobber
-          gh release delete-asset "${{ github.ref_name }}" "$OLD" -y
+          set -euo pipefail
+          UPDATER_CONFIG="$RUNNER_TEMP/tauri-updater.json"
+          printf '{"bundle":{"createUpdaterArtifacts":true}}\n' > "$UPDATER_CONFIG"
+          bun run tauri build --bundles nsis --config "$UPDATER_CONFIG"
+
+      # The NSIS installer only feeds the updater, so it gets a name that does not look like the installer
+      - name: Stage updater installer and generate latest.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${RELEASE_VERSION}"
+          SETUP_PATH="src-tauri/target/release/bundle/nsis/nectar_${VERSION}_x64-setup.exe"
+          SIG_PATH="${SETUP_PATH}.sig"
+          UPDATER_NAME="nectar_${VERSION}_x64-updater.exe"
+
+          for required in "$SETUP_PATH" "$SIG_PATH"; do
+            if [ ! -f "$required" ]; then
+              echo "::error::Expected updater build output not found: $required"
+              exit 1
+            fi
+          done
+
+          mkdir -p release-stage/assets
+          cp "$SETUP_PATH" "release-stage/assets/${UPDATER_NAME}"
+
+          SIG_PATH="$SIG_PATH" UPDATER_NAME="$UPDATER_NAME" node -e '
+            const fs = require("fs");
+            const version = process.env.RELEASE_VERSION;
+            const repo = process.env.GITHUB_REPOSITORY;
+            const tag = process.env.GITHUB_REF_NAME;
+            const updaterName = process.env.UPDATER_NAME;
+            const signature = fs.readFileSync(process.env.SIG_PATH, "utf8").trim();
+            if (!signature) {
+              throw new Error("Updater signature file is empty");
+            }
+            const notes = fs.readFileSync("release-stage/release-notes.md", "utf8").trim();
+            const url = `https://github.com/${repo}/releases/download/${tag}/${updaterName}`;
+            const platform = { signature, url };
+            const manifest = {
+              version,
+              notes,
+              pub_date: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+              platforms: {
+                "windows-x86_64": platform,
+                "windows-x86_64-nsis": platform,
+              },
+            };
+            fs.writeFileSync(
+              "release-stage/assets/latest.json",
+              JSON.stringify(manifest, null, 2) + "\n",
+              "utf8"
+            );
+          '
+
+          grep -q "$UPDATER_NAME" release-stage/assets/latest.json
 
       # tauri-action only uploads the NSIS installer (which now offers a
       # "just me" / "all users" choice via installMode: "both" in
@@ -179,18 +203,12 @@ jobs:
       - name: Package portable build
         shell: bash
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          set -euo pipefail
+          VERSION="${RELEASE_VERSION}"
+          mkdir -p "$GITHUB_WORKSPACE/release-stage/assets"
           cd src-tauri/target/release
           7z a "nectar-${VERSION}-portable-windows-x64.zip" nectar.exe
-          mv "nectar-${VERSION}-portable-windows-x64.zip" "$GITHUB_WORKSPACE/"
-
-      - name: Upload portable build to release
-        shell: bash
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          gh release upload "${{ github.ref_name }}" "nectar-${VERSION}-portable-windows-x64.zip" --clobber
+          mv "nectar-${VERSION}-portable-windows-x64.zip" "$GITHUB_WORKSPACE/release-stage/assets/"
 
       # The NSIS installer above exists only to feed the silent auto-updater
       # (tauri-plugin-updater only recognizes NSIS/MSI artifacts). This custom
@@ -203,18 +221,97 @@ jobs:
 
       - name: Install installer-app dependencies
         working-directory: installer-app
-        run: npm install
+        run: npm ci
 
       - name: Build custom installer
         working-directory: installer-app
         run: npm run tauri build -- --no-bundle
 
-      - name: Rename and upload custom installer
+      - name: Stage custom installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${RELEASE_VERSION}"
+          OUT="release-stage/assets/Nectar-Setup-${VERSION}.exe"
+          cp "installer-app/src-tauri/target/release/nectar-installer.exe" "$OUT"
+
+          for required in \
+            "release-stage/assets/nectar_${VERSION}_x64-updater.exe" \
+            "release-stage/assets/latest.json" \
+            "release-stage/assets/nectar-${VERSION}-portable-windows-x64.zip" \
+            "release-stage/assets/Nectar-Setup-${VERSION}.exe" \
+            "release-stage/release-notes.md"; do
+            if [ ! -f "$required" ]; then
+              echo "::error::Missing staged release file: $required"
+              exit 1
+            fi
+          done
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-x64-${{ github.ref_name }}
+          path: release-stage/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-windows-x64-${{ github.ref_name }}
+          path: release-stage
+
+      - name: Publish GitHub Release
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
+
           VERSION="${GITHUB_REF_NAME#v}"
-          OUT="Nectar-Setup-${VERSION}.exe"
-          cp "installer-app/src-tauri/target/release/nectar-installer.exe" "$OUT"
-          gh release upload "${{ github.ref_name }}" "$OUT" --clobber
+          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+$ ]]; then
+            VERSION="${VERSION}.0"
+          fi
+
+          ASSETS=(
+            "release-stage/assets/nectar_${VERSION}_x64-updater.exe"
+            "release-stage/assets/latest.json"
+            "release-stage/assets/nectar-${VERSION}-portable-windows-x64.zip"
+            "release-stage/assets/Nectar-Setup-${VERSION}.exe"
+          )
+
+          for asset in "${ASSETS[@]}"; do
+            if [ ! -f "$asset" ]; then
+              echo "::error::Missing staged release asset: $asset"
+              exit 1
+            fi
+          done
+
+          if [ ! -f "release-stage/release-notes.md" ]; then
+            echo "::error::Missing staged release notes: release-stage/release-notes.md"
+            exit 1
+          fi
+
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Nectar $GITHUB_REF_NAME" \
+              --notes-file "release-stage/release-notes.md"
+            gh release upload "$GITHUB_REF_NAME" \
+              --repo "$GITHUB_REPOSITORY" \
+              --clobber \
+              "${ASSETS[@]}"
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Nectar $GITHUB_REF_NAME" \
+              --notes-file "release-stage/release-notes.md" \
+              "${ASSETS[@]}"
+          fi
