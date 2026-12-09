@@ -2,7 +2,7 @@ name: Windows development build
 
 on:
   push:
-    branches: [dev, next, portable-safety, integration, integration-review, reliability, adaptive-engine, alpha-validation, alpha-control, alpha-desktop, alpha-performance, alpha-adaptive, verification, ui-polish, fork-updater, nekodrop-companion, layout-repair, antigravity-visual-overhaul, nectar-studio-ui, nectar-security-audit, nectar-orbit, nectar-release-candidate]
+    branches: [dev, next, portable-safety, integration, integration-review, reliability, adaptive-engine, alpha-validation, alpha-control, alpha-desktop, alpha-performance, alpha-adaptive, verification, ui-polish, fork-updater, nekodrop-companion, layout-repair, antigravity-visual-overhaul, nectar-studio-ui, nectar-security-audit, nectar-orbit, nectar-release-candidate, nectar-bundled-companion]
   workflow_dispatch:
 
 permissions:
@@ -33,17 +33,17 @@ jobs:
       - name: Run frontend feature tests
         run: node --test scripts/test-features.mjs
       - name: Run Nectar Drop frontend tests
-        if: github.ref_name == 'verification' || github.ref_name == 'ui-polish' || github.ref_name == 'fork-updater' || github.ref_name == 'nekodrop-companion' || github.ref_name == 'layout-repair' || github.ref_name == 'antigravity-visual-overhaul' || github.ref_name == 'nectar-studio-ui' || github.ref_name == 'nectar-security-audit' || github.ref_name == 'nectar-orbit' || github.ref_name == 'nectar-release-candidate'
+        if: github.ref_name == 'verification' || github.ref_name == 'ui-polish' || github.ref_name == 'fork-updater' || github.ref_name == 'nekodrop-companion' || github.ref_name == 'layout-repair' || github.ref_name == 'antigravity-visual-overhaul' || github.ref_name == 'nectar-studio-ui' || github.ref_name == 'nectar-security-audit' || github.ref_name == 'nectar-orbit' || github.ref_name == 'nectar-release-candidate' || github.ref_name == 'nectar-bundled-companion'
         run: node --test src/nectar-drop/__tests__/nectarDrop.test.mjs
       - name: Resolve experimental test dependencies
-        if: github.ref_name == 'verification' || github.ref_name == 'ui-polish' || github.ref_name == 'fork-updater' || github.ref_name == 'nekodrop-companion' || github.ref_name == 'layout-repair' || github.ref_name == 'antigravity-visual-overhaul' || github.ref_name == 'nectar-studio-ui' || github.ref_name == 'nectar-security-audit' || github.ref_name == 'nectar-orbit' || github.ref_name == 'nectar-release-candidate'
+        if: github.ref_name == 'verification' || github.ref_name == 'ui-polish' || github.ref_name == 'fork-updater' || github.ref_name == 'nekodrop-companion' || github.ref_name == 'layout-repair' || github.ref_name == 'antigravity-visual-overhaul' || github.ref_name == 'nectar-studio-ui' || github.ref_name == 'nectar-security-audit' || github.ref_name == 'nectar-orbit' || github.ref_name == 'nectar-release-candidate' || github.ref_name == 'nectar-bundled-companion'
         working-directory: src-tauri
         shell: pwsh
         run: |
           cargo metadata --format-version 1 | Out-Null
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v7
-        if: github.ref_name == 'verification' || github.ref_name == 'ui-polish' || github.ref_name == 'fork-updater' || github.ref_name == 'nekodrop-companion' || github.ref_name == 'layout-repair' || github.ref_name == 'antigravity-visual-overhaul' || github.ref_name == 'nectar-studio-ui' || github.ref_name == 'nectar-security-audit' || github.ref_name == 'nectar-orbit' || github.ref_name == 'nectar-release-candidate'
+        if: github.ref_name == 'verification' || github.ref_name == 'ui-polish' || github.ref_name == 'fork-updater' || github.ref_name == 'nekodrop-companion' || github.ref_name == 'layout-repair' || github.ref_name == 'antigravity-visual-overhaul' || github.ref_name == 'nectar-studio-ui' || github.ref_name == 'nectar-security-audit' || github.ref_name == 'nectar-orbit' || github.ref_name == 'nectar-release-candidate' || github.ref_name == 'nectar-bundled-companion'
         with:
           name: candidate-Cargo-lock
           path: src-tauri/Cargo.lock
@@ -70,6 +70,44 @@ jobs:
           Copy-Item src-tauri/target/release/nectar.exe dev-artifact/Nectar-Dev.exe
           Copy-Item LICENSE dev-artifact/LICENSE
           (Get-FileHash dev-artifact/Nectar-Dev.exe -Algorithm SHA256).Hash + "  Nectar-Dev.exe" | Set-Content dev-artifact/SHA256SUMS.txt
+      - name: Check out pinned companion source
+        if: github.ref_name == 'nectar-bundled-companion'
+        uses: actions/checkout@v7
+        with:
+          repository: zheznanohana/nekodrop
+          ref: d37d6bf3bba450afc4d8e314bdbd2ed65b9605ee
+          path: upstream-nekodrop
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        if: github.ref_name == 'nectar-bundled-companion'
+        with:
+          dotnet-version: 8.0.x
+      - name: Package managed user-mode companion
+        if: github.ref_name == 'nectar-bundled-companion'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $output = Join-Path $PWD 'dev-artifact/companion'
+          $source = Join-Path $PWD 'dev-artifact/companion-source'
+          New-Item -ItemType Directory -Path $output, $source -Force | Out-Null
+          git -C upstream-nekodrop archive --format=zip --output="$source/upstream-source.zip" HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
+          Copy-Item upstream-nekodrop/LICENSE "$output/LICENSE-GPL-2.0.txt"
+          Copy-Item companions/nekodrop/Apply-Bridge.ps1,companions/nekodrop/App.NectarBridge.cs $source
+          ./companions/nekodrop/Apply-Bridge.ps1 -Checkout ./upstream-nekodrop
+          dotnet publish upstream-nekodrop/app/client/NekoDrop.csproj -c Release -r win-x64 --self-contained true -o $output
+          if ($LASTEXITCODE -ne 0) { throw 'Companion publish failed' }
+          if (-not (Test-Path "$output/nekodrop.exe")) { throw 'Missing companion executable' }
+          @"
+          Extract this complete ZIP and launch Nectar-Dev.exe only.
+          Nectar starts the bundled helper when Nectar Drop opens; do not launch companion/nekodrop.exe yourself.
+          Native AirDrop still needs an already installed compatible NekoDrop radio service and drivers.
+          No driver or service installer is included. Close a conflicting standalone client first.
+          NekoDrop is a separate GPL-2.0 user-mode program. Corresponding upstream source and adapter are in companion-source.
+          "@ | Set-Content -Encoding UTF8 dev-artifact/START-HERE.txt
+          Get-ChildItem dev-artifact -File -Recurse | Where-Object Name -ne 'SHA256SUMS.txt' | ForEach-Object {
+            (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash + '  ' + [IO.Path]::GetRelativePath((Join-Path $PWD 'dev-artifact'), $_.FullName)
+          } | Set-Content -Encoding UTF8 dev-artifact/SHA256SUMS.txt
       - uses: actions/upload-artifact@v7
         with:
           name: Nectar-Windows-${{ github.ref_name }}
@@ -77,7 +115,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Run experimental network tests separately after packaging desktop
-        if: github.ref_name == 'ui-polish' || github.ref_name == 'fork-updater' || github.ref_name == 'nekodrop-companion' || github.ref_name == 'layout-repair' || github.ref_name == 'antigravity-visual-overhaul' || github.ref_name == 'nectar-studio-ui' || github.ref_name == 'verification' || github.ref_name == 'nectar-security-audit' || github.ref_name == 'nectar-orbit' || github.ref_name == 'nectar-release-candidate'
+        if: github.ref_name == 'ui-polish' || github.ref_name == 'fork-updater' || github.ref_name == 'nekodrop-companion' || github.ref_name == 'layout-repair' || github.ref_name == 'antigravity-visual-overhaul' || github.ref_name == 'nectar-studio-ui' || github.ref_name == 'verification' || github.ref_name == 'nectar-security-audit' || github.ref_name == 'nectar-orbit' || github.ref_name == 'nectar-release-candidate' || github.ref_name == 'nectar-bundled-companion'
         timeout-minutes: 5
         working-directory: src-tauri
         run: 'cargo test --locked --bin nectar nectar_drop:: -- --test-threads=1'
