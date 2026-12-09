@@ -276,8 +276,11 @@ export function useSettings() {
     () => localStorage.getItem("nectar-theme-accent-color") || DEFAULT_ACCENT_COLOR
   );
   const [exportStatus, setExportStatus] = useState<"idle" | "exporting" | "success" | "error">("idle");
+  const [exportError, setExportError] = useState("");
   const [importStatus, setImportStatus] = useState<"idle" | "importing" | "success" | "error">("idle");
-  const [resetStatus, setResetStatus] = useState<"idle" | "confirm" | "resetting">("idle");
+  const [importError, setImportError] = useState("");
+  const [resetStatus, setResetStatus] = useState<"idle" | "confirm" | "resetting" | "error">("idle");
+  const [resetError, setResetError] = useState("");
   const [uninstallStatus, setUninstallStatus] = useState<"idle" | "confirm" | "uninstalling" | "error">("idle");
   const [uninstallError, setUninstallError] = useState("");
 
@@ -1274,48 +1277,52 @@ export function useSettings() {
 
   // ── Export / Import ──
   const handleExportSettings = async () => {
+    setExportError("");
     setExportStatus("exporting");
     try {
       const saved = await invoke<boolean>("export_settings_dialog");
       if (saved) {
         setExportStatus("success");
-        setTimeout(() => setExportStatus("idle"), 2000);
+        setTimeout(() => setExportStatus((s) => (s === "success" ? "idle" : s)), 2000);
       } else {
         setExportStatus("idle");
       }
     } catch (e) {
       console.error("Export failed:", e);
+      setExportError(typeof e === "string" ? e : String((e as Error)?.message ?? e));
       setExportStatus("error");
-      setTimeout(() => setExportStatus("idle"), 3000);
     }
   };
 
   const handleImportSettings = async () => {
+    setImportError("");
     setImportStatus("importing");
     try {
       const imported = await invoke<boolean>("import_settings_dialog");
       if (imported) {
         await loadAllSettings();
         setImportStatus("success");
-        setTimeout(() => setImportStatus("idle"), 2000);
+        setTimeout(() => setImportStatus((s) => (s === "success" ? "idle" : s)), 2000);
       } else {
         setImportStatus("idle");
       }
     } catch (e) {
       console.error("Import failed:", e);
+      setImportError(typeof e === "string" ? e : String((e as Error)?.message ?? e));
       setImportStatus("error");
-      setTimeout(() => setImportStatus("idle"), 3000);
     }
   };
 
   const handleResetSettings = async () => {
-    if (resetStatus === "idle") {
+    if (resetStatus === "idle" || resetStatus === "error") {
+      setResetError("");
       setResetStatus("confirm");
       setTimeout(() => setResetStatus((s) => (s === "confirm" ? "idle" : s)), 4000);
       return;
     }
     if (resetStatus !== "confirm") return;
 
+    setResetError("");
     setResetStatus("resetting");
     try {
       await invoke("reset_settings");
@@ -1323,7 +1330,8 @@ export function useSettings() {
       await invoke("restart_nectar");
     } catch (e) {
       console.error("Reset failed:", e);
-      setResetStatus("idle");
+      setResetError(typeof e === "string" ? e : String((e as Error)?.message ?? e));
+      setResetStatus("error");
     }
   };
 
@@ -1560,10 +1568,13 @@ export function useSettings() {
     installUpdate,
 
     exportStatus,
+    exportError,
     importStatus,
+    importError,
     handleExportSettings,
     handleImportSettings,
     resetStatus,
+    resetError,
     handleResetSettings,
     uninstallStatus,
     uninstallError,

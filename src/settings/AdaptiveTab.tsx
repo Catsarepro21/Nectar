@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import {
+  AlertTriangle,
   Sparkles,
   RefreshCw,
   Lock,
@@ -13,6 +14,7 @@ import {
   Check,
   Database,
   Sliders,
+  X,
 } from "lucide-react";
 import { useT } from "../i18n";
 import {
@@ -70,9 +72,14 @@ export function AdaptiveTab() {
   const [busy, setBusy] = useState(false);
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
   const [copiedModel, setCopiedModel] = useState(false);
+  const [configError, setConfigError] = useState<{ message: string; retry?: () => void } | null>(null);
+  const [detectionError, setDetectionError] = useState<{ message: string; retry?: () => void } | null>(null);
+  const [mappingsError, setMappingsError] = useState<{ message: string; retry?: () => void } | null>(null);
+  const [modelError, setModelError] = useState<{ message: string; retry?: () => void } | null>(null);
 
   const loadState = useCallback(async (evaluateNow: boolean) => {
     setBusy(true);
+    setDetectionError(null);
     try {
       const snap = evaluateNow
         ? await invoke<AdaptiveStateSnapshot>("evaluate_adaptive_context", {
@@ -82,28 +89,53 @@ export function AdaptiveTab() {
         : await invoke<AdaptiveStateSnapshot>("get_adaptive_state");
       setState(snap);
     } catch {
-      // Non-fatal
+      setDetectionError({
+        message: t("adaptive.error.load"),
+        retry: () => void loadState(evaluateNow),
+      });
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void loadState(enabled);
   }, [enabled, loadState]);
 
+  const persistSetting = (
+    key: string,
+    value: string,
+    setErr: (err: { message: string; retry?: () => void } | null) => void,
+    retry: () => void,
+  ) => {
+    setErr(null);
+    invoke("save_setting", { key, value }).catch(() => {
+      setErr({ message: t("adaptive.error.save"), retry });
+    });
+  };
+
   const toggleEnabled = () => {
     const next = !enabled;
     setEnabled(next);
     localStorage.setItem("nectar-adaptive-enabled", String(next));
-    invoke("save_setting", { key: "nectar-adaptive-enabled", value: String(next) }).catch(() => {});
+    persistSetting(
+      "nectar-adaptive-enabled",
+      String(next),
+      setConfigError,
+      () => persistSetting("nectar-adaptive-enabled", String(next), setConfigError, () => {}),
+    );
     emit("adaptive-config-changed", { enabled: next, mode, cooldownSec }).catch(() => {});
   };
 
   const changeMode = (next: "suggestion-only" | "assisted-lighting") => {
     setMode(next);
     localStorage.setItem("nectar-adaptive-mode", next);
-    invoke("save_setting", { key: "nectar-adaptive-mode", value: next }).catch(() => {});
+    persistSetting(
+      "nectar-adaptive-mode",
+      next,
+      setConfigError,
+      () => persistSetting("nectar-adaptive-mode", next, setConfigError, () => {}),
+    );
     emit("adaptive-config-changed", { enabled, mode: next, cooldownSec }).catch(() => {});
   };
 
@@ -112,7 +144,12 @@ export function AdaptiveTab() {
     setCooldownSec(clamped);
     if (localStorage.getItem("nectar-adaptive-cooldown") === String(clamped)) return;
     localStorage.setItem("nectar-adaptive-cooldown", String(clamped));
-    invoke("save_setting", { key: "nectar-adaptive-cooldown", value: String(clamped) }).catch(() => {});
+    persistSetting(
+      "nectar-adaptive-cooldown",
+      String(clamped),
+      setMappingsError,
+      () => persistSetting("nectar-adaptive-cooldown", String(clamped), setMappingsError, () => {}),
+    );
     emit("adaptive-config-changed", { enabled, mode, cooldownSec: clamped }).catch(() => {});
   };
 
@@ -125,11 +162,17 @@ export function AdaptiveTab() {
     const serialized = JSON.stringify(next);
     if (localStorage.getItem("nectar-adaptive-mappings") === serialized) return;
     localStorage.setItem("nectar-adaptive-mappings", serialized);
-    invoke("save_setting", { key: "nectar-adaptive-mappings", value: serialized }).catch(() => {});
+    persistSetting(
+      "nectar-adaptive-mappings",
+      serialized,
+      setMappingsError,
+      () => persistSetting("nectar-adaptive-mappings", serialized, setMappingsError, () => {}),
+    );
     emit("adaptive-mappings-changed", next).catch(() => {});
   };
 
   const handleFeedback = async (label: ActivityName) => {
+    setDetectionError(null);
     try {
       const snap = await invoke<AdaptiveStateSnapshot>("submit_adaptive_feedback", {
         label,
@@ -139,52 +182,71 @@ export function AdaptiveTab() {
       setFeedbackNotice(t("adaptive.trainedNotice", { activity: label }));
       window.setTimeout(() => setFeedbackNotice(null), 2500);
     } catch {
-      // ignore
+      setDetectionError({
+        message: t("adaptive.error.feedback"),
+        retry: () => void handleFeedback(label),
+      });
     }
   };
 
   const handleOverride = async (activity: ActivityName | null) => {
+    setDetectionError(null);
     try {
       const snap = await invoke<AdaptiveStateSnapshot>("set_adaptive_override", { activity });
       setState(snap);
       emit("adaptive-override-changed", { activity }).catch(() => {});
     } catch {
-      // ignore
+      setDetectionError({
+        message: t("adaptive.error.override"),
+        retry: () => void handleOverride(activity),
+      });
     }
   };
 
   const togglePersistence = async () => {
     if (!state) return;
     const next = !state.persistenceEnabled;
+    setModelError(null);
     localStorage.setItem("nectar-adaptive-persist-model", String(next));
-    invoke("save_setting", { key: "nectar-adaptive-persist-model", value: String(next) }).catch(() => {});
     try {
+      await invoke("save_setting", { key: "nectar-adaptive-persist-model", value: String(next) });
       const snap = await invoke<AdaptiveStateSnapshot>("set_adaptive_persistence", { enabled: next });
       setState(snap);
     } catch {
-      // ignore
+      setModelError({
+        message: t("adaptive.error.persistence"),
+        retry: () => void togglePersistence(),
+      });
     }
   };
 
   const handleResetModel = async () => {
+    setModelError(null);
     try {
       const snap = await invoke<AdaptiveStateSnapshot>("reset_adaptive_model");
       setState(snap);
       setFeedbackNotice(t("adaptive.modelResetNotice"));
       window.setTimeout(() => setFeedbackNotice(null), 2500);
     } catch {
-      // ignore
+      setModelError({
+        message: t("adaptive.error.resetModel"),
+        retry: () => void handleResetModel(),
+      });
     }
   };
 
   const handleExportModel = async () => {
+    setModelError(null);
     try {
       const json = await invoke<string>("export_adaptive_model");
       await navigator.clipboard.writeText(json);
       setCopiedModel(true);
       window.setTimeout(() => setCopiedModel(false), 2000);
     } catch {
-      // ignore
+      setModelError({
+        message: t("adaptive.error.exportModel"),
+        retry: () => void handleExportModel(),
+      });
     }
   };
 
@@ -226,6 +288,30 @@ export function AdaptiveTab() {
           <div className="perf-profile-desc">{t("adaptive.mode.assistedLightingDesc")}</div>
         </button>
       </div>
+
+      {configError && (
+        <div className="settings-inline-alert" role="alert">
+          <div className="settings-inline-alert-body">
+            <AlertTriangle size={13} aria-hidden="true" />
+            <span>{configError.message}</span>
+          </div>
+          <div className="settings-inline-alert-actions">
+            {configError.retry && (
+              <button type="button" className="settings-inline-retry-btn" onClick={configError.retry}>
+                {t("common.retry")}
+              </button>
+            )}
+            <button
+              type="button"
+              className="settings-inline-dismiss-btn"
+              onClick={() => setConfigError(null)}
+              aria-label={t("common.dismiss")}
+            >
+              <X size={11} />
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="perf-alert-card liquid-glass-panel perf-alert-card--warn">
         <ShieldAlert size={15} />
@@ -316,6 +402,30 @@ export function AdaptiveTab() {
           </div>
           {feedbackNotice && <div className="adaptive-feedback-toast">{feedbackNotice}</div>}
         </div>
+
+        {detectionError && (
+          <div className="settings-inline-alert" role="alert">
+            <div className="settings-inline-alert-body">
+              <AlertTriangle size={13} aria-hidden="true" />
+              <span>{detectionError.message}</span>
+            </div>
+            <div className="settings-inline-alert-actions">
+              {detectionError.retry && (
+                <button type="button" className="settings-inline-retry-btn" onClick={detectionError.retry}>
+                  {t("common.retry")}
+                </button>
+              )}
+              <button
+                type="button"
+                className="settings-inline-dismiss-btn"
+                onClick={() => setDetectionError(null)}
+                aria-label={t("common.dismiss")}
+              >
+                <X size={11} />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Custom Activity-to-Dashboard & SignalRGB Mappings */}
@@ -382,6 +492,30 @@ export function AdaptiveTab() {
         </table>
       </div>
 
+      {mappingsError && (
+        <div className="settings-inline-alert" role="alert">
+          <div className="settings-inline-alert-body">
+            <AlertTriangle size={13} aria-hidden="true" />
+            <span>{mappingsError.message}</span>
+          </div>
+          <div className="settings-inline-alert-actions">
+            {mappingsError.retry && (
+              <button type="button" className="settings-inline-retry-btn" onClick={mappingsError.retry}>
+                {t("common.retry")}
+              </button>
+            )}
+            <button
+              type="button"
+              className="settings-inline-dismiss-btn"
+              onClick={() => setMappingsError(null)}
+              aria-label={t("common.dismiss")}
+            >
+              <X size={11} />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Bounded Local Model Persistence & Privacy */}
       <div className="setting-group-label setting-group-label--spaced">{t("adaptive.modelTitle")}</div>
       <div className="perf-bench-card liquid-glass-panel">
@@ -415,6 +549,30 @@ export function AdaptiveTab() {
             <span>{t("adaptive.resetModel")}</span>
           </button>
         </div>
+
+        {modelError && (
+          <div className="settings-inline-alert" role="alert">
+            <div className="settings-inline-alert-body">
+              <AlertTriangle size={13} aria-hidden="true" />
+              <span>{modelError.message}</span>
+            </div>
+            <div className="settings-inline-alert-actions">
+              {modelError.retry && (
+                <button type="button" className="settings-inline-retry-btn" onClick={modelError.retry}>
+                  {t("common.retry")}
+                </button>
+              )}
+              <button
+                type="button"
+                className="settings-inline-dismiss-btn"
+                onClick={() => setModelError(null)}
+                aria-label={t("common.dismiss")}
+              >
+                <X size={11} />
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="perf-healthy-banner" style={{ padding: "8px 10px" }}>
           <ShieldCheck size={14} />

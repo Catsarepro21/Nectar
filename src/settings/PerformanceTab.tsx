@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   Plug,
   Terminal,
+  X,
 } from "lucide-react";
 import { useT } from "../i18n";
 import { setVisibleInterval } from "../hooks/visibleInterval";
@@ -63,6 +64,10 @@ export function PerformanceTab() {
   const [benchCommands, setBenchCommands] = useState<BenchmarkCommands | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showProcesses, setShowProcesses] = useState(true);
+  const [profileError, setProfileError] = useState<{ message: string; retry: () => void } | null>(null);
+  const [sampleError, setSampleError] = useState<{ message: string; retry: () => void } | null>(null);
+  const [benchError, setBenchError] = useState<{ message: string; retry?: () => void } | null>(null);
+  const [workersError, setWorkersError] = useState<{ message: string; retry: () => void } | null>(null);
 
   // Optional bounded benchmarking session (in-memory only, zero automatic disk writes)
   const [benchDurationSec, setBenchDurationSec] = useState(60);
@@ -91,10 +96,17 @@ export function PerformanceTab() {
 
   const selectProfile = useCallback((next: PerfProfileId) => {
     setProfile(next);
+    setProfileError(null);
     localStorage.setItem("nectar-performance-profile", next);
     document.documentElement.setAttribute("data-perf-profile", next);
-    invoke("save_setting", { key: "nectar-performance-profile", value: next }).catch(() => {});
-  }, []);
+    invoke("save_setting", { key: "nectar-performance-profile", value: next }).catch(() => {
+      if (!mounted.current) return;
+      setProfileError({
+        message: t("perf.error.saveProfile"),
+        retry: () => selectProfile(next),
+      });
+    });
+  }, [t]);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-perf-profile", profile);
@@ -108,6 +120,7 @@ export function PerformanceTab() {
         includeGpu: profile !== "eco",
       });
       if (!mounted.current) return;
+      setSampleError(null);
       setSnapshot(snap);
       const pt = snapshotToSample(snap);
       setHistory((prev) => appendBoundedSample(prev, pt, MAX_HISTORY_SAMPLES));
@@ -124,26 +137,54 @@ export function PerformanceTab() {
         });
       }
     } catch {
-      // Non-fatal: keep last valid snapshot
+      if (!mounted.current) return;
+      setSampleError({
+        message: t("perf.error.sample"),
+        retry: () => void sampleOnce(),
+      });
     } finally {
       sampleInFlight.current = false;
     }
-  }, [profile]);
+  }, [profile, t]);
 
   const refreshWorkers = useCallback(() => {
     invoke<IntegrationWorkerState[]>("get_integration_worker_states")
       .then((list) => {
-        if (mounted.current && Array.isArray(list)) setWorkers(list);
+        if (mounted.current && Array.isArray(list)) {
+          setWorkers(list);
+          setWorkersError(null);
+        }
       })
-      .catch(() => {});
-  }, []);
+      .catch(() => {
+        if (!mounted.current) return;
+        setWorkersError({
+          message: t("perf.error.workers"),
+          retry: () => refreshWorkers(),
+        });
+      });
+  }, [t]);
+
+  const loadBenchCommands = useCallback(() => {
+    invoke<BenchmarkCommands>("get_benchmark_commands")
+      .then((commands) => {
+        if (mounted.current) {
+          setBenchCommands(commands);
+          setBenchError(null);
+        }
+      })
+      .catch(() => {
+        if (!mounted.current) return;
+        setBenchError({
+          message: t("perf.error.benchCommands"),
+          retry: () => loadBenchCommands(),
+        });
+      });
+  }, [t]);
 
   // Demand-driven lifecycle: samples ONLY while PerformanceTab is mounted & visible.
   useEffect(() => {
     refreshWorkers();
-    invoke<BenchmarkCommands>("get_benchmark_commands")
-      .then((commands) => { if (mounted.current) setBenchCommands(commands); })
-      .catch(() => {});
+    loadBenchCommands();
 
     if (!liveEnabled && !benchRunning) return;
     void sampleOnce();
@@ -153,7 +194,7 @@ export function PerformanceTab() {
     return () => {
       window.clearInterval(id);
     };
-  }, [liveEnabled, benchRunning, activeProfileSpec.sampleIntervalMs, sampleOnce, refreshWorkers]);
+  }, [liveEnabled, benchRunning, activeProfileSpec.sampleIntervalMs, sampleOnce, refreshWorkers, loadBenchCommands]);
 
   const startBenchmark = () => {
     const now = Date.now();
@@ -162,9 +203,21 @@ export function PerformanceTab() {
     setBenchStartedAt(now);
     setBenchSamples([]);
     setBenchSummary(null);
+    setBenchError(null);
     setBenchRunning(true);
     setLiveEnabled(true);
-    invoke("reset_performance_baseline").catch(() => {});
+    invoke("reset_performance_baseline").catch(() => {
+      if (!mounted.current) return;
+      setBenchError({
+        message: t("perf.error.resetBaseline"),
+        retry: () => {
+          setBenchError(null);
+          invoke("reset_performance_baseline").catch(() => {
+            if (mounted.current) setBenchError({ message: t("perf.error.resetBaseline") });
+          });
+        },
+      });
+    });
   };
 
   const stopBenchmark = () => {
@@ -174,12 +227,19 @@ export function PerformanceTab() {
   };
 
   const copyText = (key: string, text: string) => {
+    setBenchError(null);
     navigator.clipboard.writeText(text).then(() => {
       if (!mounted.current) return;
       setCopiedKey(key);
       if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
       copyTimer.current = window.setTimeout(() => { setCopiedKey(null); copyTimer.current = null; }, 2000);
-    }).catch(() => {});
+    }).catch(() => {
+      if (!mounted.current) return;
+      setBenchError({
+        message: t("perf.error.copy"),
+        retry: () => copyText(key, text),
+      });
+    });
   };
 
   const healthAlerts = useMemo(() => analyzePerformanceHealth(history), [history]);
@@ -222,7 +282,24 @@ export function PerformanceTab() {
             className="perf-pill-btn"
             onClick={() => {
               setHistory([]);
-              invoke("reset_performance_baseline").catch(() => {});
+              setSampleError(null);
+              invoke("reset_performance_baseline").catch(() => {
+                if (!mounted.current) return;
+                setSampleError({
+                  message: t("perf.error.resetBaseline"),
+                  retry: () => {
+                    setSampleError(null);
+                    invoke("reset_performance_baseline").catch(() => {
+                      if (mounted.current) {
+                        setSampleError({
+                          message: t("perf.error.resetBaseline"),
+                          retry: () => void sampleOnce(),
+                        });
+                      }
+                    });
+                  },
+                });
+              });
               void sampleOnce();
               refreshWorkers();
             }}
@@ -256,6 +333,50 @@ export function PerformanceTab() {
           );
         })}
       </div>
+
+      {profileError && (
+        <div className="settings-inline-alert" role="alert">
+          <div className="settings-inline-alert-body">
+            <AlertTriangle size={13} aria-hidden="true" />
+            <span>{profileError.message}</span>
+          </div>
+          <div className="settings-inline-alert-actions">
+            <button type="button" className="settings-inline-retry-btn" onClick={profileError.retry}>
+              {t("common.retry")}
+            </button>
+            <button
+              type="button"
+              className="settings-inline-dismiss-btn"
+              onClick={() => setProfileError(null)}
+              aria-label={t("common.dismiss")}
+            >
+              <X size={11} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {sampleError && (
+        <div className="settings-inline-alert" role="alert">
+          <div className="settings-inline-alert-body">
+            <AlertTriangle size={13} aria-hidden="true" />
+            <span>{sampleError.message}</span>
+          </div>
+          <div className="settings-inline-alert-actions">
+            <button type="button" className="settings-inline-retry-btn" onClick={sampleError.retry}>
+              {t("common.retry")}
+            </button>
+            <button
+              type="button"
+              className="settings-inline-dismiss-btn"
+              onClick={() => setSampleError(null)}
+              aria-label={t("common.dismiss")}
+            >
+              <X size={11} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Health & Sustained Memory Growth Banner */}
       {healthAlerts.length > 0 ? (
@@ -450,10 +571,55 @@ export function PerformanceTab() {
             </div>
           </div>
         )}
+
+        {benchError && (
+          <div className="settings-inline-alert" role="alert">
+            <div className="settings-inline-alert-body">
+              <AlertTriangle size={13} aria-hidden="true" />
+              <span>{benchError.message}</span>
+            </div>
+            <div className="settings-inline-alert-actions">
+              {benchError.retry && (
+                <button type="button" className="settings-inline-retry-btn" onClick={benchError.retry}>
+                  {t("common.retry")}
+                </button>
+              )}
+              <button
+                type="button"
+                className="settings-inline-dismiss-btn"
+                onClick={() => setBenchError(null)}
+                aria-label={t("common.dismiss")}
+              >
+                <X size={11} />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Integration Workers */}
       <div className="setting-group-label setting-group-label--spaced">{t("perf.workersTitle")}</div>
+      {workersError && (
+        <div className="settings-inline-alert" role="alert">
+          <div className="settings-inline-alert-body">
+            <AlertTriangle size={13} aria-hidden="true" />
+            <span>{workersError.message}</span>
+          </div>
+          <div className="settings-inline-alert-actions">
+            <button type="button" className="settings-inline-retry-btn" onClick={workersError.retry}>
+              {t("common.retry")}
+            </button>
+            <button
+              type="button"
+              className="settings-inline-dismiss-btn"
+              onClick={() => setWorkersError(null)}
+              aria-label={t("common.dismiss")}
+            >
+              <X size={11} />
+            </button>
+          </div>
+        </div>
+      )}
       <div className="perf-workers-grid">
         {workers.map((w) => (
           <div key={w.id} className="perf-worker-card liquid-glass-panel">

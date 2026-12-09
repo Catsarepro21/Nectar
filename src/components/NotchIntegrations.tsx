@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
+  AlertTriangle,
   MessageSquare,
   Sparkles,
   RefreshCw,
@@ -98,6 +99,7 @@ export function NotchIntegrations({
   const [chats, setChats] = useState<BlueBubblesChat[]>([]);
   const [bbError, setBbError] = useState<string | null>(null);
   const [srgbStatus, setSrgbStatus] = useState<SignalRgbStatus | null>(null);
+  const [srgbError, setSrgbError] = useState<{ message: string; retry: () => void } | null>(null);
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const favorites = parseSignalRgbFavorites(localStorage.getItem(SIGNALRGB_FAVORITES_KEY));
@@ -156,23 +158,41 @@ export function NotchIntegrations({
   };
 
   const runSrgbAction = async (action: "previous" | "next" | "shuffle") => {
+    setSrgbError(null);
     try {
       await invoke("signalrgb_action", { baseUrl: srgbUrl, action });
       await refresh();
-    } catch {}
+    } catch {
+      setSrgbError({
+        message: t("integrations.signalrgb.error.action"),
+        retry: () => void runSrgbAction(action),
+      });
+    }
   };
 
   const toggleSrgbCanvas = async () => {
     const next = !(srgbStatus?.enabled ?? true);
+    setSrgbError(null);
     try {
       await invoke("signalrgb_set_enabled", { baseUrl: srgbUrl, enabled: next });
       setSrgbStatus((prev) => (prev ? { ...prev, enabled: next } : prev));
-    } catch {}
+    } catch {
+      setSrgbError({
+        message: t("integrations.signalrgb.error.toggle"),
+        retry: () => void toggleSrgbCanvas(),
+      });
+    }
   };
 
   const openSignalRgb = (url: string) => {
+    setSrgbError(null);
     invoke("signalrgb_open_url", { url }).catch(() => {
-      void openUrl(url).catch(() => {});
+      void openUrl(url).catch(() => {
+        setSrgbError({
+          message: t("integrations.signalrgb.error.open"),
+          retry: () => openSignalRgb(url),
+        });
+      });
     });
   };
 
@@ -373,6 +393,32 @@ export function NotchIntegrations({
               </button>
             ))}
           </div>
+
+          {srgbError && (
+            <div className="ni-inline-alert" role="alert">
+              <div className="ni-inline-alert-body">
+                <AlertTriangle size={12} aria-hidden="true" />
+                <span>{srgbError.message}</span>
+              </div>
+              <div className="ni-inline-alert-actions">
+                <button
+                  type="button"
+                  className="ni-inline-retry-btn"
+                  onClick={srgbError.retry}
+                >
+                  {t("common.retry")}
+                </button>
+                <button
+                  type="button"
+                  className="clip-icon-btn"
+                  onClick={() => setSrgbError(null)}
+                  aria-label={t("common.dismiss")}
+                >
+                  <X size={10} />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

@@ -663,3 +663,78 @@ test("Orbit is bundled and uses opt-in alternate hotkey with bounded on-demand l
   assert.match(hotkeys, /MOD_CONTROL \| MOD_ALT \| MOD_NOREPEAT, VK_SPACE/);
   assert.match(read("src/orbit-main.tsx"), /PAGE_SIZE = 8/);
 });
+
+test("Unified DND state syncs Control Center and Search and suppresses peeks and native notifications", () => {
+  const dndHook = read("src/hooks/useDndState.ts");
+  const app = read("src/App.tsx");
+  const search = read("src/components/NotchSearch.tsx");
+  assert.match(dndHook, /nectar-dnd/);
+  assert.match(dndHook, /nectar-dnd-changed/);
+  assert.match(app, /useDndState/);
+  assert.match(app, /if \(dndActiveRef\.current\) return;/);
+  assert.match(app, /isNotchWindow && intWinNotif && !gamingPaused && !dndActive/);
+  assert.match(app, /onClick=\{\(e\) => \{ e\.stopPropagation\(\); toggleDnd\(\); \}\}/);
+  assert.match(search, /useDndState/);
+  assert.match(search, /toggleDnd\(\)/);
+});
+
+test("HardwareMonitor, Calendar, Settings, and SignalRGB render accessible inline error feedback", () => {
+  const hw = read("src/components/HardwareMonitor.tsx");
+  const calHook = read("src/hooks/useCaldav.ts");
+  const calendar = read("src/Calendar.tsx");
+  const useSettings = read("src/settings/useSettings.ts");
+  const about = read("src/settings/AboutTab.tsx");
+  const adaptive = read("src/settings/AdaptiveTab.tsx");
+  const perf = read("src/settings/PerformanceTab.tsx");
+  const integrations = read("src/components/NotchIntegrations.tsx");
+  const en = JSON.parse(read("src/locales/en.json"));
+
+  assert.match(hw, /role="alert"/);
+  assert.match(hw, /hw\.retry/);
+  assert.match(hw, /hw\.staleError/);
+
+  assert.match(calHook, /cacheError/);
+  assert.match(calendar, /state\.account\?\.error/);
+  assert.match(calendar, /state\.links/);
+  assert.match(calendar, /role="alert"/);
+  assert.match(calendar, /calendar\.cacheError/);
+
+  assert.match(useSettings, /setExportError/);
+  assert.match(useSettings, /setImportError/);
+  assert.match(useSettings, /setResetError/);
+  assert.match(useSettings, /setResetStatus\("error"\)/);
+  assert.match(about, /about\.export\.error/);
+  assert.match(about, /about\.import\.error/);
+  assert.match(about, /about\.reset\.error/);
+  assert.match(about, /role="alert"/);
+
+  assert.match(adaptive, /role="alert"/);
+  assert.match(adaptive, /adaptive\.error\.load/);
+  assert.match(adaptive, /adaptive\.error\.save/);
+
+  assert.match(perf, /role="alert"/);
+  assert.match(perf, /perf\.error\.sample/);
+  assert.match(perf, /perf\.error\.workers/);
+
+  assert.match(integrations, /role="alert"/);
+  assert.match(integrations, /integrations\.signalrgb\.error\.action/);
+  assert.match(integrations, /integrations\.signalrgb\.error\.toggle/);
+  assert.match(integrations, /integrations\.signalrgb\.error\.open/);
+
+  for (const key of [
+    "common.retry",
+    "common.dismiss",
+    "hw.error",
+    "hw.staleError",
+    "calendar.cacheError",
+    "about.export.error",
+    "about.import.error",
+    "about.reset.error",
+    "adaptive.error.save",
+    "perf.error.sample",
+    "integrations.signalrgb.error.action",
+  ]) {
+    assert.ok(typeof en[key] === "string" && en[key].length > 0, `Missing en.json key: ${key}`);
+  }
+});
+
