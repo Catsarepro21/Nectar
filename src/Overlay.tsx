@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { motion, AnimatePresence, MotionConfig } from "framer-motion";
 import { listen, emit } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
-import { useSettingsSync } from "./hooks/useSettingsSync";
+import { loadSettings, useSettingsSync } from "./hooks/useSettingsSync";
 import { useTrailingThrottle } from "./hooks/useTrailingThrottle";
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -759,7 +759,7 @@ function OverlayApp() {
 
   // Load scale from settings
   useEffect(() => {
-    invoke("load_settings").then((settings: any) => {
+    loadSettings().then((settings: any) => {
       if (settings && settings["nectar-notch-scroll-volume"] !== undefined) {
         localStorage.setItem("nectar-notch-scroll-volume", String(settings["nectar-notch-scroll-volume"]));
       }
