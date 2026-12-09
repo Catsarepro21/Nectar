@@ -538,6 +538,7 @@ pub fn replace_settings_cache(new_settings: std::collections::HashMap<String, se
     if let Ok(mut cache) = settings_cache().lock() {
         *cache = new_settings;
     }
+    crate::services::notify_audio_visualizer();
 }
 
 pub fn get_nectar_scale(_app: &tauri::AppHandle) -> f64 {
@@ -586,6 +587,7 @@ pub fn re_assert_topmost(hwnd: HWND) {
         let new_ex = ex | noactivate | WS_EX_TOOLWINDOW.0 as usize;
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new_ex as isize);
     }
+    crate::services::trigger_window_style_reconcile();
 }
 
 fn mostly_painted(pixels: &[u8]) -> bool {
