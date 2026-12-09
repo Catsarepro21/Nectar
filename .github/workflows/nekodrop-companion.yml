@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: nekodrop-companion-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   compile:
     runs-on: windows-latest
@@ -24,6 +28,14 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 8.0.x
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-d37d6bf3bba450afc4d8e314bdbd2ed65b9605ee-${{ hashFiles('upstream-nekodrop/app/client/NekoDrop.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-d37d6bf3bba450afc4d8e314bdbd2ed65b9605ee-
+            ${{ runner.os }}-nuget-
       - name: Apply adapter to clean upstream checkout
         shell: pwsh
         run: ./companions/nekodrop/Apply-Bridge.ps1 -Checkout ./upstream-nekodrop
