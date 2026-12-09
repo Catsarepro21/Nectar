@@ -15,9 +15,9 @@
 use crate::nectar_drop::discovery::now_ms;
 use crate::nectar_drop::metrics::TransferMetrics;
 use crate::nectar_drop::protocol::{
-    guess_mime_type, DiscoveredPeer, DropProviderKind, ShareProtocol, FileMetadata, FileTransferProgress, PrepareUploadRequest,
-    PrepareUploadResponse, RegisterRequest, TransferDirection, TransferSnapshot, TransferStatus,
-    TransportProtocol,
+    guess_mime_type, DiscoveredPeer, DropProviderKind, FileMetadata, FileTransferProgress,
+    PrepareUploadRequest, PrepareUploadResponse, RegisterRequest, ShareProtocol, TransferDirection,
+    TransferSnapshot, TransferStatus, TransportProtocol,
 };
 use crate::nectar_drop::security::{
     generate_random_hex, validate_peer_destination, Sha256, TransferLimits,
@@ -179,11 +179,7 @@ pub fn send_register_request(
 }
 
 /// Sends `POST /api/localsend/v2/cancel?sessionId=...` to a peer.
-pub fn send_cancel_request(
-    peer: &DiscoveredPeer,
-    remote_session_id: &str,
-    allow_loopback: bool,
-) {
+pub fn send_cancel_request(peer: &DiscoveredPeer, remote_session_id: &str, allow_loopback: bool) {
     let path = format!("/api/localsend/v2/cancel?sessionId={}", remote_session_id);
     let _ = post_json_no_redirect(
         peer,
@@ -234,8 +230,7 @@ where
         if cancel_flag.load(Ordering::Relaxed) {
             return Err("Transfer cancelled".to_string());
         }
-        let meta = std::fs::metadata(path)
-            .map_err(|e| format!("cannot read {:?}: {}", path, e))?;
+        let meta = std::fs::metadata(path).map_err(|e| format!("cannot read {:?}: {}", path, e))?;
         if !meta.is_file() {
             return Err(format!("{:?} is not a regular file", path));
         }
@@ -312,7 +307,14 @@ where
         snap
     };
 
-    emit(None, TransferStatus::Connecting, &progress_list, 0.0, None, None);
+    emit(
+        None,
+        TransferStatus::Connecting,
+        &progress_list,
+        0.0,
+        None,
+        None,
+    );
 
     // 2. POST /api/localsend/v2/prepare-upload (direct, pinned TLS, zero redirects)
     let prepare_req = PrepareUploadRequest {
@@ -362,27 +364,62 @@ where
         }
         401 => {
             let err = "PIN required or invalid PIN".to_string();
-            emit(None, TransferStatus::Failed, &progress_list, 0.0, None, Some(err.clone()));
+            emit(
+                None,
+                TransferStatus::Failed,
+                &progress_list,
+                0.0,
+                None,
+                Some(err.clone()),
+            );
             return Err(err);
         }
         403 => {
             let err = "Transfer rejected by recipient".to_string();
-            emit(None, TransferStatus::Rejected, &progress_list, 0.0, None, Some(err.clone()));
+            emit(
+                None,
+                TransferStatus::Rejected,
+                &progress_list,
+                0.0,
+                None,
+                Some(err.clone()),
+            );
             return Err(err);
         }
         409 => {
             let err = "Recipient is busy with another transfer".to_string();
-            emit(None, TransferStatus::Failed, &progress_list, 0.0, None, Some(err.clone()));
+            emit(
+                None,
+                TransferStatus::Failed,
+                &progress_list,
+                0.0,
+                None,
+                Some(err.clone()),
+            );
             return Err(err);
         }
         429 => {
             let err = "Too many requests — please wait before retrying".to_string();
-            emit(None, TransferStatus::Failed, &progress_list, 0.0, None, Some(err.clone()));
+            emit(
+                None,
+                TransferStatus::Failed,
+                &progress_list,
+                0.0,
+                None,
+                Some(err.clone()),
+            );
             return Err(err);
         }
         code if !(200..300).contains(&code) => {
             let err = format!("Recipient returned HTTP {}", code);
-            emit(None, TransferStatus::Failed, &progress_list, 0.0, None, Some(err.clone()));
+            emit(
+                None,
+                TransferStatus::Failed,
+                &progress_list,
+                0.0,
+                None,
+                Some(err.clone()),
+            );
             return Err(err);
         }
         _ => {}
@@ -522,8 +559,7 @@ fn stream_single_file<F>(
 where
     F: FnMut(u64),
 {
-    let (mut stream, ip) =
-        connect_peer(peer, allow_loopback).map_err(StreamError::Message)?;
+    let (mut stream, ip) = connect_peer(peer, allow_loopback).map_err(StreamError::Message)?;
     let host_header = match ip {
         IpAddr::V4(_) => format!("{}:{}", ip, peer.port),
         IpAddr::V6(_) => format!("[{}]:{}", ip, peer.port),
@@ -551,8 +587,8 @@ where
         }
     })?;
 
-    let file = File::open(path)
-        .map_err(|e| StreamError::Message(format!("open file failed: {}", e)))?;
+    let file =
+        File::open(path).map_err(|e| StreamError::Message(format!("open file failed: {}", e)))?;
     let mut reader = BufReader::with_capacity(buffer_size, file);
     let mut buf = vec![0u8; buffer_size];
 
@@ -620,7 +656,10 @@ fn write_all_cancellable<W: Write>(
 ) -> Result<(), String> {
     let deadline = Instant::now() + timeout;
     while !data.is_empty() {
-        if cancel_flag.map(|f| f.load(Ordering::Relaxed)).unwrap_or(false) {
+        if cancel_flag
+            .map(|f| f.load(Ordering::Relaxed))
+            .unwrap_or(false)
+        {
             return Err("Transfer cancelled".to_string());
         }
         if Instant::now() >= deadline {
@@ -653,7 +692,10 @@ fn read_http_response<R: Read>(
     let header_end;
 
     loop {
-        if cancel_flag.map(|f| f.load(Ordering::Relaxed)).unwrap_or(false) {
+        if cancel_flag
+            .map(|f| f.load(Ordering::Relaxed))
+            .unwrap_or(false)
+        {
             return Err("Transfer cancelled".to_string());
         }
         if Instant::now() >= deadline {
@@ -682,7 +724,9 @@ fn read_http_response<R: Read>(
 
     let head_text = String::from_utf8_lossy(&buf[..header_end]);
     let mut lines = head_text.split("\r\n");
-    let status_line = lines.next().ok_or_else(|| "Empty HTTP response".to_string())?;
+    let status_line = lines
+        .next()
+        .ok_or_else(|| "Empty HTTP response".to_string())?;
     let status = status_line
         .split_whitespace()
         .nth(1)
@@ -706,7 +750,10 @@ fn read_http_response<R: Read>(
     let mut body = buf[(header_end + 4)..].to_vec();
     if let Some(expected_len) = content_length {
         while body.len() < expected_len {
-            if cancel_flag.map(|f| f.load(Ordering::Relaxed)).unwrap_or(false) {
+            if cancel_flag
+                .map(|f| f.load(Ordering::Relaxed))
+                .unwrap_or(false)
+            {
                 return Err("Transfer cancelled".to_string());
             }
             if Instant::now() >= deadline {

@@ -197,8 +197,12 @@ fn nekodrop_send_progress_and_finished_emits_dynamic_island_snapshots() {
     thread::sleep(Duration::from_millis(100));
 
     let snaps = sink.transfers.lock().unwrap();
-    assert!(snaps.iter().any(|t| t.status == TransferStatus::Transferring && t.transferred_bytes == 50_000));
-    assert!(snaps.iter().any(|t| t.status == TransferStatus::Completed && t.share_protocol == ShareProtocol::AirDrop));
+    assert!(snaps
+        .iter()
+        .any(|t| t.status == TransferStatus::Transferring && t.transferred_bytes == 50_000));
+    assert!(snaps.iter().any(
+        |t| t.status == TransferStatus::Completed && t.share_protocol == ShareProtocol::AirDrop
+    ));
 
     client.stop();
     let _ = server.join();

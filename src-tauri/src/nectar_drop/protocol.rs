@@ -41,7 +41,12 @@ pub enum ShareProtocol {
 
 impl ShareProtocol {
     pub fn from_nekodrop_tag(raw: Option<&str>) -> Self {
-        match raw.unwrap_or("airdrop").trim().to_ascii_lowercase().as_str() {
+        match raw
+            .unwrap_or("airdrop")
+            .trim()
+            .to_ascii_lowercase()
+            .as_str()
+        {
             "airdrop" | "awdl" | "apple" => Self::AirDrop,
             "quickshare" | "quick_share" | "quick-share" | "nearby" => Self::QuickShare,
             "mta" | "android_mta" | "android-mta" | "android" => Self::AndroidMta,

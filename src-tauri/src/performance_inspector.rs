@@ -462,7 +462,9 @@ mod imp {
 }
 
 #[tauri::command]
-pub async fn sample_nectar_performance(include_gpu: Option<bool>) -> Result<ProcessTreeSnapshot, String> {
+pub async fn sample_nectar_performance(
+    include_gpu: Option<bool>,
+) -> Result<ProcessTreeSnapshot, String> {
     let gpu = include_gpu.unwrap_or(true);
     tauri::async_runtime::spawn_blocking(move || imp::sample_tree(gpu))
         .await
@@ -500,7 +502,11 @@ pub fn get_integration_worker_states(app: AppHandle) -> Vec<IntegrationWorkerSta
     let clip_enabled = setting_enabled(&app, "nectar-clipboard-enabled");
     let notif_enabled = setting_enabled(&app, "nectar-int-win-notif-enabled");
     let hw_enabled = setting_enabled(&app, "nectar-int-hardware-enabled");
-    let notif_access = if notif_enabled { crate::notifications::get_notification_access_status().status } else { "disabled".to_string() };
+    let notif_access = if notif_enabled {
+        crate::notifications::get_notification_access_status().status
+    } else {
+        "disabled".to_string()
+    };
 
     vec![
         IntegrationWorkerState {

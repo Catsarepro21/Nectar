@@ -1,8 +1,8 @@
-
 use std::sync::OnceLock;
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
-    self, Atom, AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, ImageFormat, PropMode, Window,
+    self, Atom, AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, ImageFormat, PropMode,
+    Window,
 };
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
@@ -94,9 +94,18 @@ fn connect() -> Option<X> {
     };
     {
         use x11rb::protocol::randr::ConnectionExt as _;
-        let _ = conn.randr_query_version(1, 5).ok().and_then(|c| c.reply().ok());
+        let _ = conn
+            .randr_query_version(1, 5)
+            .ok()
+            .and_then(|c| c.reply().ok());
     }
-    Some(X { conn, root: screen.root, atoms, width: screen.width_in_pixels, height: screen.height_in_pixels })
+    Some(X {
+        conn,
+        root: screen.root,
+        atoms,
+        width: screen.width_in_pixels,
+        height: screen.height_in_pixels,
+    })
 }
 
 pub fn x() -> Option<&'static X> {
@@ -108,11 +117,21 @@ pub fn available() -> bool {
     x().is_some()
 }
 
-fn get_property(x: &X, win: Window, prop: Atom, ty: impl Into<Atom>, long_len: u32) -> Option<xproto::GetPropertyReply> {
+fn get_property(
+    x: &X,
+    win: Window,
+    prop: Atom,
+    ty: impl Into<Atom>,
+    long_len: u32,
+) -> Option<xproto::GetPropertyReply> {
     if prop == 0 {
         return None;
     }
-    x.conn.get_property(false, win, prop, ty, 0, long_len).ok()?.reply().ok()
+    x.conn
+        .get_property(false, win, prop, ty, 0, long_len)
+        .ok()?
+        .reply()
+        .ok()
 }
 
 fn prop_u32s(x: &X, win: Window, prop: Atom, ty: impl Into<Atom>) -> Vec<u32> {
@@ -128,17 +147,27 @@ pub fn client_list() -> Vec<Window> {
 
 pub fn client_list_stacking() -> Vec<Window> {
     let Some(x) = x() else { return Vec::new() };
-    prop_u32s(x, x.root, x.atoms.net_client_list_stacking, AtomEnum::WINDOW)
+    prop_u32s(
+        x,
+        x.root,
+        x.atoms.net_client_list_stacking,
+        AtomEnum::WINDOW,
+    )
 }
 
 pub fn active_window() -> Option<Window> {
     let x = x()?;
-    prop_u32s(x, x.root, x.atoms.net_active_window, AtomEnum::WINDOW).first().copied().filter(|&w| w != 0)
+    prop_u32s(x, x.root, x.atoms.net_active_window, AtomEnum::WINDOW)
+        .first()
+        .copied()
+        .filter(|&w| w != 0)
 }
 
 pub fn window_pid(win: Window) -> Option<u32> {
     let x = x()?;
-    prop_u32s(x, win, x.atoms.net_wm_pid, AtomEnum::CARDINAL).first().copied()
+    prop_u32s(x, win, x.atoms.net_wm_pid, AtomEnum::CARDINAL)
+        .first()
+        .copied()
 }
 
 pub fn window_title(win: Window) -> String {
@@ -154,9 +183,16 @@ pub fn window_title(win: Window) -> String {
 }
 
 pub fn wm_class(win: Window) -> (String, String) {
-    let Some(x) = x() else { return Default::default() };
-    let Some(r) = get_property(x, win, AtomEnum::WM_CLASS.into(), AtomEnum::STRING, 256) else { return Default::default() };
-    let mut parts = r.value.split(|&b| b == 0).map(|s| String::from_utf8_lossy(s).to_string());
+    let Some(x) = x() else {
+        return Default::default();
+    };
+    let Some(r) = get_property(x, win, AtomEnum::WM_CLASS.into(), AtomEnum::STRING, 256) else {
+        return Default::default();
+    };
+    let mut parts = r
+        .value
+        .split(|&b| b == 0)
+        .map(|s| String::from_utf8_lossy(s).to_string());
     let instance = parts.next().unwrap_or_default();
     let class = parts.next().unwrap_or_default();
     (instance, class)
@@ -189,8 +225,11 @@ pub fn is_taskbar_window(win: Window) -> bool {
     if types.is_empty() {
         return !transient;
     }
-    types.iter().any(|&t| t == a.net_wm_window_type_normal || (t == a.net_wm_window_type_dialog && !transient))
-        && !types.iter().any(|&t| t == a.net_wm_window_type_dock || t == a.net_wm_window_type_desktop)
+    types.iter().any(|&t| {
+        t == a.net_wm_window_type_normal || (t == a.net_wm_window_type_dialog && !transient)
+    }) && !types
+        .iter()
+        .any(|&t| t == a.net_wm_window_type_dock || t == a.net_wm_window_type_desktop)
 }
 
 pub fn is_minimized(win: Window) -> bool {
@@ -211,14 +250,34 @@ pub fn is_maximized(win: Window) -> bool {
 pub fn window_rect(win: Window) -> Option<(i32, i32, i32, i32)> {
     let x = x()?;
     let geo = x.conn.get_geometry(win).ok()?.reply().ok()?;
-    let tr = x.conn.translate_coordinates(win, x.root, 0, 0).ok()?.reply().ok()?;
+    let tr = x
+        .conn
+        .translate_coordinates(win, x.root, 0, 0)
+        .ok()?
+        .reply()
+        .ok()?;
     let ext = prop_u32s(x, win, x.atoms.net_frame_extents, AtomEnum::CARDINAL);
-    let (l, r, t, b) = if ext.len() == 4 { (ext[0] as i32, ext[1] as i32, ext[2] as i32, ext[3] as i32) } else { (0, 0, 0, 0) };
-    Some((tr.dst_x as i32 - l, tr.dst_y as i32 - t, geo.width as i32 + l + r, geo.height as i32 + t + b))
+    let (l, r, t, b) = if ext.len() == 4 {
+        (ext[0] as i32, ext[1] as i32, ext[2] as i32, ext[3] as i32)
+    } else {
+        (0, 0, 0, 0)
+    };
+    Some((
+        tr.dst_x as i32 - l,
+        tr.dst_y as i32 - t,
+        geo.width as i32 + l + r,
+        geo.height as i32 + t + b,
+    ))
 }
 
 pub fn window_exists(win: Window) -> bool {
-    x().is_some_and(|x| x.conn.get_window_attributes(win).ok().and_then(|c| c.reply().ok()).is_some())
+    x().is_some_and(|x| {
+        x.conn
+            .get_window_attributes(win)
+            .ok()
+            .and_then(|c| c.reply().ok())
+            .is_some()
+    })
 }
 
 fn send_root_message(x: &X, win: Window, ty: Atom, data: [u32; 5]) {
@@ -252,8 +311,16 @@ pub fn close(win: Window) {
 
 pub fn toggle_showing_desktop() {
     let Some(x) = x() else { return };
-    let showing = prop_u32s(x, x.root, x.atoms.net_showing_desktop, AtomEnum::CARDINAL).first().copied().unwrap_or(0);
-    send_root_message(x, x.root, x.atoms.net_showing_desktop, [if showing == 0 { 1 } else { 0 }, 0, 0, 0, 0]);
+    let showing = prop_u32s(x, x.root, x.atoms.net_showing_desktop, AtomEnum::CARDINAL)
+        .first()
+        .copied()
+        .unwrap_or(0);
+    send_root_message(
+        x,
+        x.root,
+        x.atoms.net_showing_desktop,
+        [if showing == 0 { 1 } else { 0 }, 0, 0, 0, 0],
+    );
 }
 
 pub fn window_icon(win: Window, want: u32) -> Option<image::RgbaImage> {
@@ -283,10 +350,20 @@ pub fn window_icon(win: Window, want: u32) -> Option<image::RgbaImage> {
     let mut img = image::RgbaImage::new(w, h);
     for (idx, px) in img.pixels_mut().enumerate() {
         let argb = data[off + idx];
-        *px = image::Rgba([(argb >> 16) as u8, (argb >> 8) as u8, argb as u8, (argb >> 24) as u8]);
+        *px = image::Rgba([
+            (argb >> 16) as u8,
+            (argb >> 8) as u8,
+            argb as u8,
+            (argb >> 24) as u8,
+        ]);
     }
     if w > want * 2 {
-        img = image::imageops::resize(&img, want, want * h / w.max(1), image::imageops::FilterType::Lanczos3);
+        img = image::imageops::resize(
+            &img,
+            want,
+            want * h / w.max(1),
+            image::imageops::FilterType::Lanczos3,
+        );
     }
     Some(img)
 }
@@ -317,11 +394,19 @@ pub fn capture_window(win: Window, max_w: u32, max_h: u32) -> Option<image::Rgba
         *px = image::Rgba([data[o + 2], data[o + 1], data[o], 255]);
     }
     // A window that hasn't painted comes back black.
-    let painted = img.pixels().step_by(97).filter(|p| p[0] != 0 || p[1] != 0 || p[2] != 0).count();
+    let painted = img
+        .pixels()
+        .step_by(97)
+        .filter(|p| p[0] != 0 || p[1] != 0 || p[2] != 0)
+        .count();
     if painted * 20 < (w * h / 97) as usize {
         return None;
     }
-    Some(image::imageops::thumbnail(&img, max_w.min(w).max(1), (max_w.min(w) * h / w).min(max_h).max(1)))
+    Some(image::imageops::thumbnail(
+        &img,
+        max_w.min(w).max(1),
+        (max_w.min(w) * h / w).min(max_h).max(1),
+    ))
 }
 
 pub fn query_pointer() -> Option<(i32, i32, u16)> {
@@ -337,7 +422,12 @@ pub fn left_button_held(mask: u16) -> bool {
 fn keysym_to_keycode(x: &X, keysym: u32) -> Option<u8> {
     let setup = x.conn.setup();
     let (min, max) = (setup.min_keycode, setup.max_keycode);
-    let map = x.conn.get_keyboard_mapping(min, max - min + 1).ok()?.reply().ok()?;
+    let map = x
+        .conn
+        .get_keyboard_mapping(min, max - min + 1)
+        .ok()?
+        .reply()
+        .ok()?;
     let per = map.keysyms_per_keycode as usize;
     map.keysyms
         .chunks(per.max(1))
@@ -348,15 +438,22 @@ fn keysym_to_keycode(x: &X, keysym: u32) -> Option<u8> {
 pub fn send_key_chord(keysyms: &[u32]) {
     use x11rb::protocol::xtest::ConnectionExt as _;
     let Some(x) = x() else { return };
-    let codes: Vec<u8> = keysyms.iter().filter_map(|&k| keysym_to_keycode(x, k)).collect();
+    let codes: Vec<u8> = keysyms
+        .iter()
+        .filter_map(|&k| keysym_to_keycode(x, k))
+        .collect();
     if codes.len() != keysyms.len() {
         return;
     }
     for &c in &codes {
-        let _ = x.conn.xtest_fake_input(xproto::KEY_PRESS_EVENT, c, 0, x.root, 0, 0, 0);
+        let _ = x
+            .conn
+            .xtest_fake_input(xproto::KEY_PRESS_EVENT, c, 0, x.root, 0, 0, 0);
     }
     for &c in codes.iter().rev() {
-        let _ = x.conn.xtest_fake_input(xproto::KEY_RELEASE_EVENT, c, 0, x.root, 0, 0, 0);
+        let _ = x
+            .conn
+            .xtest_fake_input(xproto::KEY_RELEASE_EVENT, c, 0, x.root, 0, 0, 0);
     }
     let _ = x.conn.flush();
 }
@@ -382,7 +479,8 @@ pub struct Monitor {
 
 pub fn monitors() -> Vec<Monitor> {
     use x11rb::protocol::randr::ConnectionExt as _;
-    static CACHE: std::sync::Mutex<Option<(std::time::Instant, Vec<Monitor>)>> = std::sync::Mutex::new(None);
+    static CACHE: std::sync::Mutex<Option<(std::time::Instant, Vec<Monitor>)>> =
+        std::sync::Mutex::new(None);
     if let Ok(g) = CACHE.lock() {
         if let Some((at, list)) = g.as_ref() {
             if at.elapsed() < std::time::Duration::from_millis(1000) {
@@ -417,7 +515,14 @@ pub fn monitors() -> Vec<Monitor> {
         })
         .unwrap_or_default();
     if list.is_empty() {
-        list.push(Monitor { name: "screen".into(), x: 0, y: 0, width: x.width as u32, height: x.height as u32, primary: true });
+        list.push(Monitor {
+            name: "screen".into(),
+            x: 0,
+            y: 0,
+            width: x.width as u32,
+            height: x.height as u32,
+            primary: true,
+        });
     }
     if !list.iter().any(|m| m.primary) {
         // No primary set: the one at the origin acts as primary.
@@ -441,19 +546,41 @@ pub fn find_own_window(title: &str) -> Option<Window> {
             candidates.extend(t.children);
         }
     }
-    candidates.into_iter().find(|&w| window_pid(w) == Some(pid) && window_title(w) == title)
+    candidates
+        .into_iter()
+        .find(|&w| window_pid(w) == Some(pid) && window_title(w) == title)
 }
 
 pub fn set_strut(win: Window, top: u32, bottom: u32, start_x: u32, end_x: u32) {
     let Some(x) = x() else { return };
     let partial: [u32; 12] = [
-        0, 0, top, bottom,
-        0, 0, 0, 0,
-        if top > 0 { start_x } else { 0 }, if top > 0 { end_x } else { 0 },
-        if bottom > 0 { start_x } else { 0 }, if bottom > 0 { end_x } else { 0 },
+        0,
+        0,
+        top,
+        bottom,
+        0,
+        0,
+        0,
+        0,
+        if top > 0 { start_x } else { 0 },
+        if top > 0 { end_x } else { 0 },
+        if bottom > 0 { start_x } else { 0 },
+        if bottom > 0 { end_x } else { 0 },
     ];
-    let _ = x.conn.change_property32(PropMode::REPLACE, win, x.atoms.net_wm_strut_partial, AtomEnum::CARDINAL, &partial);
-    let _ = x.conn.change_property32(PropMode::REPLACE, win, x.atoms.net_wm_strut, AtomEnum::CARDINAL, &[0, 0, top, bottom]);
+    let _ = x.conn.change_property32(
+        PropMode::REPLACE,
+        win,
+        x.atoms.net_wm_strut_partial,
+        AtomEnum::CARDINAL,
+        &partial,
+    );
+    let _ = x.conn.change_property32(
+        PropMode::REPLACE,
+        win,
+        x.atoms.net_wm_strut,
+        AtomEnum::CARDINAL,
+        &[0, 0, top, bottom],
+    );
     let _ = x.conn.flush();
 }
 
@@ -473,7 +600,9 @@ pub fn watch_root(on_change: impl Fn(bool) + Send + 'static) {
         }
         let _ = own.conn.flush();
         loop {
-            let Ok(event) = own.conn.wait_for_event() else { return };
+            let Ok(event) = own.conn.wait_for_event() else {
+                return;
+            };
             if let x11rb::protocol::Event::PropertyNotify(ev) = event {
                 if ev.atom == own.atoms.net_active_window {
                     on_change(true);

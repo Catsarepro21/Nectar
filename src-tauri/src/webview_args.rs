@@ -1,4 +1,3 @@
-
 const BASE_ARGS: &str = concat!(
     "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,",
     "SpareRendererForSitePerProcess,",

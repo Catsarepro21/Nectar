@@ -61,7 +61,10 @@ pub fn relaunch_elevated(
     all_users: bool,
     desktop_shortcut: bool,
 ) -> Result<(), String> {
-    let mut args = vec![format!("--install-dir=\"{}\"", install_dir), "--auto-install".to_string()];
+    let mut args = vec![
+        format!("--install-dir=\"{}\"", install_dir),
+        "--auto-install".to_string(),
+    ];
     if all_users {
         args.push("--all-users".to_string());
     }
@@ -115,7 +118,11 @@ pub async fn start_install(
         crate::payload::extract(&install_path_extract, |p, msg| {
             let _ = app_extract.emit(
                 "install-progress",
-                ProgressEvent { stage: "extracting".into(), percent: p * 0.7, message: msg.to_string() },
+                ProgressEvent {
+                    stage: "extracting".into(),
+                    percent: p * 0.7,
+                    message: msg.to_string(),
+                },
             );
         })
     })
@@ -124,7 +131,11 @@ pub async fn start_install(
 
     let _ = app.emit(
         "install-progress",
-        ProgressEvent { stage: "shortcuts".into(), percent: 0.75, message: "Creating shortcuts...".into() },
+        ProgressEvent {
+            stage: "shortcuts".into(),
+            percent: 0.75,
+            message: "Creating shortcuts...".into(),
+        },
     );
 
     let exe_path = crate::payload::app_exe_path(&install_path);
@@ -143,7 +154,11 @@ pub async fn start_install(
 
     let _ = app.emit(
         "install-progress",
-        ProgressEvent { stage: "registry".into(), percent: 0.88, message: "Registering with Windows...".into() },
+        ProgressEvent {
+            stage: "registry".into(),
+            percent: 0.88,
+            message: "Registering with Windows...".into(),
+        },
     );
 
     let self_exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -174,7 +189,11 @@ pub async fn start_install(
 
     let _ = app.emit(
         "install-progress",
-        ProgressEvent { stage: "done".into(), percent: 1.0, message: "Done".into() },
+        ProgressEvent {
+            stage: "done".into(),
+            percent: 1.0,
+            message: "Done".into(),
+        },
     );
 
     Ok(exe_path.to_string_lossy().to_string())
@@ -191,25 +210,33 @@ pub fn run_agent_hooks(exe: &std::path::Path, action: &str) {
 #[tauri::command]
 pub fn launch_app(exe_path: String) -> Result<(), String> {
     if crate::elevate::is_elevated() {
-        std::process::Command::new("explorer.exe").arg(&exe_path).spawn().map_err(|e| e.to_string())?;
+        std::process::Command::new("explorer.exe")
+            .arg(&exe_path)
+            .spawn()
+            .map_err(|e| e.to_string())?;
     } else {
-        std::process::Command::new(&exe_path).spawn().map_err(|e| e.to_string())?;
+        std::process::Command::new(&exe_path)
+            .spawn()
+            .map_err(|e| e.to_string())?;
     }
     Ok(())
 }
 
 #[tauri::command]
 pub fn open_install_folder(path: String) -> Result<(), String> {
-    std::process::Command::new("explorer").arg(&path).spawn().map_err(|e| e.to_string())?;
+    std::process::Command::new("explorer")
+        .arg(&path)
+        .spawn()
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
 #[tauri::command]
 pub fn open_url(url: String) -> Result<(), String> {
     unsafe {
+        use windows::core::PCWSTR;
         use windows::Win32::UI::Shell::ShellExecuteW;
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-        use windows::core::PCWSTR;
 
         let open_w: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
         let url_w: Vec<u16> = url.encode_utf16().chain(std::iter::once(0)).collect();
@@ -224,7 +251,10 @@ pub fn open_url(url: String) -> Result<(), String> {
         );
 
         if (result.0 as isize) <= 32 {
-            return Err(format!("Could not open browser (error {})", result.0 as isize));
+            return Err(format!(
+                "Could not open browser (error {})",
+                result.0 as isize
+            ));
         }
     }
     Ok(())
@@ -235,7 +265,10 @@ fn install_is_all_users(install_dir: &std::path::Path) -> bool {
         return scope.trim() == "all-users";
     }
     crate::known_folders::program_files_dir().is_some_and(|pf| {
-        install_dir.to_string_lossy().to_lowercase().starts_with(&pf.to_string_lossy().to_lowercase())
+        install_dir
+            .to_string_lossy()
+            .to_lowercase()
+            .starts_with(&pf.to_string_lossy().to_lowercase())
     })
 }
 
@@ -246,15 +279,24 @@ pub async fn start_uninstall(app: tauri::AppHandle) -> Result<(), String> {
 
     let all_users_install = install_is_all_users(&install_dir);
     if all_users_install && !crate::elevate::is_elevated() {
-        crate::elevate::relaunch_elevated(&["--uninstall".to_string(), "--auto-uninstall".to_string()])
-            .map_err(|_| "Uninstalling an all-users install needs administrator permission.".to_string())?;
+        crate::elevate::relaunch_elevated(&[
+            "--uninstall".to_string(),
+            "--auto-uninstall".to_string(),
+        ])
+        .map_err(|_| {
+            "Uninstalling an all-users install needs administrator permission.".to_string()
+        })?;
         app.exit(0);
         return Ok(());
     }
 
     let _ = app.emit(
         "uninstall-progress",
-        ProgressEvent { stage: "removing".into(), percent: 0.3, message: "Removing shortcuts...".into() },
+        ProgressEvent {
+            stage: "removing".into(),
+            percent: 0.3,
+            message: "Removing shortcuts...".into(),
+        },
     );
 
     let mut shortcuts = Vec::new();
@@ -272,14 +314,22 @@ pub async fn start_uninstall(app: tauri::AppHandle) -> Result<(), String> {
 
     let _ = app.emit(
         "uninstall-progress",
-        ProgressEvent { stage: "removing".into(), percent: 0.6, message: "Removing registry entries...".into() },
+        ProgressEvent {
+            stage: "removing".into(),
+            percent: 0.6,
+            message: "Removing registry entries...".into(),
+        },
     );
 
     crate::uninstall::uninstall(&install_dir, all_users_install, &shortcuts)?;
 
     let _ = app.emit(
         "uninstall-progress",
-        ProgressEvent { stage: "done".into(), percent: 1.0, message: "Done".into() },
+        ProgressEvent {
+            stage: "done".into(),
+            percent: 1.0,
+            message: "Done".into(),
+        },
     );
 
     Ok(())

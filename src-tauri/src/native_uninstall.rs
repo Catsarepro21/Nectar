@@ -1,7 +1,7 @@
-
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
+use windows::core::PCWSTR;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
 use windows::Win32::System::Registry::{
@@ -10,9 +10,9 @@ use windows::Win32::System::Registry::{
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    MessageBoxW, IDYES, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_TOPMOST, MB_YESNO, SW_SHOWNORMAL,
+    MessageBoxW, IDYES, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_TOPMOST, MB_YESNO,
+    SW_SHOWNORMAL,
 };
-use windows::core::PCWSTR;
 
 use crate::uninstall_registry::{
     desktop_dir, legacy_start_menu_dir, start_menu_programs_dir, wide, UNINSTALL_SUBKEY,
@@ -30,10 +30,20 @@ pub fn requested() -> bool {
     by_arg || by_name
 }
 
-fn message(text: &str, flags: windows::Win32::UI::WindowsAndMessaging::MESSAGEBOX_STYLE) -> windows::Win32::UI::WindowsAndMessaging::MESSAGEBOX_RESULT {
+fn message(
+    text: &str,
+    flags: windows::Win32::UI::WindowsAndMessaging::MESSAGEBOX_STYLE,
+) -> windows::Win32::UI::WindowsAndMessaging::MESSAGEBOX_RESULT {
     let text_w = wide(text);
     let title_w = wide(TITLE);
-    unsafe { MessageBoxW(None, PCWSTR(text_w.as_ptr()), PCWSTR(title_w.as_ptr()), flags | MB_TOPMOST) }
+    unsafe {
+        MessageBoxW(
+            None,
+            PCWSTR(text_w.as_ptr()),
+            PCWSTR(title_w.as_ptr()),
+            flags | MB_TOPMOST,
+        )
+    }
 }
 
 pub fn is_elevated() -> bool {
@@ -58,11 +68,22 @@ pub fn is_elevated() -> bool {
 }
 
 fn relaunch_elevated(exe: &Path) -> bool {
-    let exe_w: Vec<u16> = exe.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let exe_w: Vec<u16> = exe
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
     let verb_w = wide("runas");
     let args_w = wide("--uninstall");
     let result = unsafe {
-        ShellExecuteW(None, PCWSTR(verb_w.as_ptr()), PCWSTR(exe_w.as_ptr()), PCWSTR(args_w.as_ptr()), None, SW_SHOWNORMAL)
+        ShellExecuteW(
+            None,
+            PCWSTR(verb_w.as_ptr()),
+            PCWSTR(exe_w.as_ptr()),
+            PCWSTR(args_w.as_ptr()),
+            None,
+            SW_SHOWNORMAL,
+        )
     };
     (result.0 as isize) > 32
 }
@@ -85,12 +106,15 @@ fn stop_running_nectar() {
     let filters = ["/FI", "IMAGENAME eq nectar.exe", "/FI", not_self.as_str()];
 
     let still_running = || {
-        run_hidden("tasklist", &filters).is_some_and(|out| out.to_lowercase().contains("nectar.exe"))
+        run_hidden("tasklist", &filters)
+            .is_some_and(|out| out.to_lowercase().contains("nectar.exe"))
     };
 
     let _ = run_hidden("taskkill", &filters);
     for _ in 0..16 {
-        if !still_running() { return; }
+        if !still_running() {
+            return;
+        }
         std::thread::sleep(std::time::Duration::from_millis(250));
     }
 
@@ -98,14 +122,20 @@ fn stop_running_nectar() {
     forced.extend_from_slice(&filters);
     let _ = run_hidden("taskkill", &forced);
     for _ in 0..8 {
-        if !still_running() { return; }
+        if !still_running() {
+            return;
+        }
         std::thread::sleep(std::time::Duration::from_millis(250));
     }
 }
 
 fn restore_taskbar_if_left_hidden() {
-    let Ok(appdata) = std::env::var("APPDATA") else { return };
-    let flag: PathBuf = Path::new(&appdata).join("com.kua8.nectar").join("taskbar_hidden.flag");
+    let Ok(appdata) = std::env::var("APPDATA") else {
+        return;
+    };
+    let flag: PathBuf = Path::new(&appdata)
+        .join("com.kua8.nectar")
+        .join("taskbar_hidden.flag");
     if flag.exists() {
         crate::utils::set_taskbar_visibility(true, true);
         let _ = std::fs::remove_file(&flag);
@@ -114,9 +144,15 @@ fn restore_taskbar_if_left_hidden() {
 
 fn remove_shortcuts(all_users: bool) {
     let mut lnks = Vec::new();
-    if let Some(d) = start_menu_programs_dir(all_users) { lnks.push(d.join("Nectar.lnk")); }
-    if let Some(d) = legacy_start_menu_dir(all_users) { lnks.push(d.join("Nectar.lnk")); }
-    if let Some(d) = desktop_dir(all_users) { lnks.push(d.join("Nectar.lnk")); }
+    if let Some(d) = start_menu_programs_dir(all_users) {
+        lnks.push(d.join("Nectar.lnk"));
+    }
+    if let Some(d) = legacy_start_menu_dir(all_users) {
+        lnks.push(d.join("Nectar.lnk"));
+    }
+    if let Some(d) = desktop_dir(all_users) {
+        lnks.push(d.join("Nectar.lnk"));
+    }
     for lnk in lnks {
         let _ = std::fs::remove_file(lnk);
     }
@@ -124,17 +160,30 @@ fn remove_shortcuts(all_users: bool) {
 
 fn remove_registry(all_users: bool) {
     unsafe {
-        let root = if all_users { HKEY_LOCAL_MACHINE } else { HKEY_CURRENT_USER };
+        let root = if all_users {
+            HKEY_LOCAL_MACHINE
+        } else {
+            HKEY_CURRENT_USER
+        };
         let subkey_w = wide(UNINSTALL_SUBKEY);
         let _ = RegDeleteTreeW(root, PCWSTR(subkey_w.as_ptr()));
         let install_key = wide(r"Software\kua8\nectar");
         let _ = RegDeleteTreeW(root, PCWSTR(install_key.as_ptr()));
 
         let run_key = wide(r"Software\Microsoft\Windows\CurrentVersion\Run");
-        let approved_key = wide(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run");
+        let approved_key =
+            wide(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run");
         let value = wide("nectar");
-        let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, PCWSTR(run_key.as_ptr()), PCWSTR(value.as_ptr()));
-        let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, PCWSTR(approved_key.as_ptr()), PCWSTR(value.as_ptr()));
+        let _ = RegDeleteKeyValueW(
+            HKEY_CURRENT_USER,
+            PCWSTR(run_key.as_ptr()),
+            PCWSTR(value.as_ptr()),
+        );
+        let _ = RegDeleteKeyValueW(
+            HKEY_CURRENT_USER,
+            PCWSTR(approved_key.as_ptr()),
+            PCWSTR(value.as_ptr()),
+        );
     }
 }
 
@@ -160,7 +209,10 @@ fn is_dedicated_install_dir(dir: &Path) -> bool {
     // Never the user profile, Desktop or Downloads
     if let Ok(userprofile) = std::env::var("USERPROFILE") {
         let user_path = Path::new(&userprofile);
-        if dir == user_path || dir == user_path.join("Desktop") || dir == user_path.join("Downloads") {
+        if dir == user_path
+            || dir == user_path.join("Desktop")
+            || dir == user_path.join("Downloads")
+        {
             return false;
         }
     }
@@ -190,8 +242,16 @@ fn remove_app_files_command(install_dir: &Path, run_once: &str) -> String {
         .iter()
         .map(|f| install_dir.join(f).to_string_lossy().replace('\'', "''"))
         .collect();
-    let files = paths.iter().map(|p| format!("'{p}'")).collect::<Vec<_>>().join(", ");
-    let del_args = paths.iter().map(|p| format!("\"{p}\"")).collect::<Vec<_>>().join(" ");
+    let files = paths
+        .iter()
+        .map(|p| format!("'{p}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let del_args = paths
+        .iter()
+        .map(|p| format!("\"{p}\""))
+        .collect::<Vec<_>>()
+        .join(" ");
     format!(
         "Wait-Process -Id {pid} -ErrorAction SilentlyContinue; \
          $files = @({files}); \
@@ -209,8 +269,12 @@ fn remove_app_files_command(install_dir: &Path, run_once: &str) -> String {
 }
 
 pub fn run() {
-    let Ok(exe) = std::env::current_exe() else { return };
-    let Some(install_dir) = exe.parent().map(Path::to_path_buf) else { return };
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let Some(install_dir) = exe.parent().map(Path::to_path_buf) else {
+        return;
+    };
 
     let all_users = crate::uninstall_registry::install_scope(&install_dir).unwrap_or(false);
 
@@ -249,7 +313,13 @@ pub fn run() {
     };
     let spawn = |flags: u32| {
         std::process::Command::new("powershell")
-            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps_command])
+            .args([
+                "-NoProfile",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                &ps_command,
+            ])
             .current_dir(std::env::temp_dir())
             .creation_flags(flags)
             .spawn()
@@ -274,7 +344,9 @@ mod tests {
 
     #[test]
     fn dedicated_dir_needs_nectar_in_its_name() {
-        assert!(is_dedicated_install_dir(Path::new(r"C:\Users\u\AppData\Local\Programs\Nectar")));
+        assert!(is_dedicated_install_dir(Path::new(
+            r"C:\Users\u\AppData\Local\Programs\Nectar"
+        )));
         assert!(is_dedicated_install_dir(Path::new(r"D:\Apps\nectar-beta")));
         assert!(!is_dedicated_install_dir(Path::new(r"D:\Apps")));
     }

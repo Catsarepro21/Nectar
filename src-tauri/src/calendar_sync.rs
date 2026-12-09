@@ -142,9 +142,16 @@ fn state_from(app: &AppHandle, store: &Store) -> CalendarState {
     let links = crate::ics::list_links(app)
         .into_iter()
         .map(|meta| {
-            let data = store.sources.get(&link_key(&meta.id)).cloned().unwrap_or_default();
+            let data = store
+                .sources
+                .get(&link_key(&meta.id))
+                .cloned()
+                .unwrap_or_default();
             events.extend(data.events.iter().cloned());
-            calendars.push(CalInfo { name: meta.name.clone(), color: Some(crate::ics::color_for(&meta.id)) });
+            calendars.push(CalInfo {
+                name: meta.name.clone(),
+                color: Some(crate::ics::color_for(&meta.id)),
+            });
             note(data.synced_at);
             LinkView {
                 id: meta.id,
@@ -237,7 +244,9 @@ async fn sync(app: &AppHandle, background: bool) -> Result<CalendarState, String
     }
 
     for link in &links {
-        let result = crate::ics::fetch_link(app, link).await.map(|events| (Vec::new(), events));
+        let result = crate::ics::fetch_link(app, link)
+            .await
+            .map(|events| (Vec::new(), events));
         record(&mut store, link_key(&link.id), result);
     }
 
@@ -265,7 +274,8 @@ pub fn start_background_sync(app: AppHandle) {
         if crate::state::RELAUNCHED.load(Ordering::Relaxed) {
             tokio::time::sleep(Duration::from_secs(5)).await;
             for _ in 0..6 {
-                let has_source = crate::caldav::is_connected(&app) || !crate::ics::list_links(&app).is_empty();
+                let has_source =
+                    crate::caldav::is_connected(&app) || !crate::ics::list_links(&app).is_empty();
                 if !has_source {
                     break;
                 }
@@ -278,7 +288,8 @@ pub fn start_background_sync(app: AppHandle) {
         }
         tokio::time::sleep(Duration::from_secs(20)).await;
         loop {
-            let has_source = crate::caldav::is_connected(&app) || !crate::ics::list_links(&app).is_empty();
+            let has_source =
+                crate::caldav::is_connected(&app) || !crate::ics::list_links(&app).is_empty();
             if has_source {
                 let store = read_store(&app);
                 let last = store

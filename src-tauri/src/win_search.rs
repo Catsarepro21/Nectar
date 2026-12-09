@@ -120,13 +120,13 @@ mod imp {
     use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
-        KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT,
+        GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
+        VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, GetMessageW, PeekMessageW, PostThreadMessageW, SetWindowsHookExW,
-        UnhookWindowsHookEx, HHOOK, KBDLLHOOKSTRUCT, MSG, PM_NOREMOVE, WH_KEYBOARD_LL,
-        WM_KEYDOWN, WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_USER,
+        UnhookWindowsHookEx, HHOOK, KBDLLHOOKSTRUCT, MSG, PM_NOREMOVE, WH_KEYBOARD_LL, WM_KEYDOWN,
+        WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_USER,
     };
 
     const LLKHF_INJECTED: u32 = 0x0000_0010;
@@ -268,7 +268,9 @@ mod imp {
         if ready_rx.recv() != Ok(true) {
             let _ = handle.join();
             ENABLED.store(false, Ordering::SeqCst);
-            if let Ok(mut slot) = app_slot().lock() { *slot = None; }
+            if let Ok(mut slot) = app_slot().lock() {
+                *slot = None;
+            }
             return Err("Windows-key search hook could not start".into());
         }
         rt.thread = Some(handle);
@@ -276,7 +278,9 @@ mod imp {
     }
 
     pub fn stop_hook() {
-        let Ok(mut rt) = runtime().lock() else { return; };
+        let Ok(mut rt) = runtime().lock() else {
+            return;
+        };
         ENABLED.store(false, Ordering::SeqCst);
         let thread = rt.thread.take();
         let tid = HOOK_THREAD_ID.load(Ordering::SeqCst);
@@ -292,7 +296,9 @@ mod imp {
             det.reset();
         }
         HOOK_ACTIVE.store(false, Ordering::SeqCst);
-        if let Ok(mut slot) = app_slot().lock() { *slot = None; }
+        if let Ok(mut slot) = app_slot().lock() {
+            *slot = None;
+        }
     }
 
     pub fn open_settings_uri(uri: &str) -> Result<(), String> {
@@ -340,7 +346,10 @@ pub fn stop() {
 }
 
 #[tauri::command]
-pub fn set_win_key_search_enabled(app: AppHandle, enabled: bool) -> Result<WinKeySearchStatus, String> {
+pub fn set_win_key_search_enabled(
+    app: AppHandle,
+    enabled: bool,
+) -> Result<WinKeySearchStatus, String> {
     if enabled {
         imp::start_hook(app)?;
     } else {
@@ -487,7 +496,16 @@ pub async fn search_local_files(
         let mut visited = 0usize;
         let mut results = Vec::new();
         for (label, root) in user_search_roots() {
-            walk_bounded(&root, label, &needle, 0, deadline, &mut visited, &mut results, cap);
+            walk_bounded(
+                &root,
+                label,
+                &needle,
+                0,
+                deadline,
+                &mut visited,
+                &mut results,
+                cap,
+            );
             if results.len() >= cap || Instant::now() >= deadline {
                 break;
             }

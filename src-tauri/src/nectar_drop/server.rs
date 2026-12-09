@@ -19,9 +19,10 @@
 use crate::nectar_drop::discovery::{now_ms, sanitize_alias, PeerRegistry};
 use crate::nectar_drop::metrics::TransferMetrics;
 use crate::nectar_drop::protocol::{
-    DeviceType, DiscoveredPeer, DropProviderKind, ShareProtocol, FileMetadata, FileTransferProgress, IncomingTransferPrompt,
-    InfoResponse, PrepareUploadRequest, PrepareUploadResponse, RegisterRequest, TransferDirection,
-    TransferSnapshot, TransferStatus, DEFAULT_PORT, PROTOCOL_VERSION,
+    DeviceType, DiscoveredPeer, DropProviderKind, FileMetadata, FileTransferProgress,
+    IncomingTransferPrompt, InfoResponse, PrepareUploadRequest, PrepareUploadResponse,
+    RegisterRequest, ShareProtocol, TransferDirection, TransferSnapshot, TransferStatus,
+    DEFAULT_PORT, PROTOCOL_VERSION,
 };
 use crate::nectar_drop::security::{
     atomic_finalize_without_overwrite, constant_time_eq, generate_random_hex,
@@ -80,7 +81,9 @@ impl ActiveReceiveSession {
         files.sort_by(|a, b| a.file_name.cmp(&b.file_name));
         let transferred_bytes: u64 = files.iter().map(|f| f.transferred_bytes).sum();
         let bps = self.metrics.bytes_per_second();
-        let eta = self.metrics.eta_seconds(transferred_bytes, self.total_bytes);
+        let eta = self
+            .metrics
+            .eta_seconds(transferred_bytes, self.total_bytes);
         TransferSnapshot {
             session_id: self.session_id.clone(),
             remote_session_id: Some(self.session_id.clone()),
@@ -223,8 +226,12 @@ impl DropHttpServer {
         shared: Arc<ServerSharedState>,
         sink: Arc<dyn ServerEventSink>,
     ) -> Result<Self, String> {
-        let listener = TcpListener::bind((bind_host, bind_port))
-            .map_err(|e| format!("failed to bind LocalSend server on {}:{}: {}", bind_host, bind_port, e))?;
+        let listener = TcpListener::bind((bind_host, bind_port)).map_err(|e| {
+            format!(
+                "failed to bind LocalSend server on {}:{}: {}",
+                bind_host, bind_port, e
+            )
+        })?;
         let bound_addr = listener
             .local_addr()
             .map_err(|e| format!("failed to read bound addr: {}", e))?;
@@ -281,11 +288,15 @@ impl DropHttpServer {
                                     struct ConnGuard(Arc<ServerSharedState>);
                                     impl Drop for ConnGuard {
                                         fn drop(&mut self) {
-                                            self.0.active_connections.fetch_sub(1, Ordering::SeqCst);
+                                            self.0
+                                                .active_connections
+                                                .fetch_sub(1, Ordering::SeqCst);
                                         }
                                     }
                                     let _conn_guard = ConnGuard(Arc::clone(&shared_c));
-                                    handle_connection(stream, peer_addr, tls_c, shared_c, sink_c, stop_c);
+                                    handle_connection(
+                                        stream, peer_addr, tls_c, shared_c, sink_c, stop_c,
+                                    );
                                 }) {
                                 Ok(h) => {
                                     workers_clone.lock().unwrap().push(h);
@@ -506,7 +517,11 @@ fn handle_connection(
                 device_model: req.device_model,
                 device_type: req.device_type.unwrap_or(DeviceType::Desktop).normalized(),
                 ip: peer_addr.ip().to_string(),
-                port: if req.port == 0 { DEFAULT_PORT } else { req.port },
+                port: if req.port == 0 {
+                    DEFAULT_PORT
+                } else {
+                    req.port
+                },
                 protocol: req.protocol,
                 download: req.download,
                 trusted: false,
@@ -699,7 +714,12 @@ fn handle_prepare_upload(
     let mut total_bytes: u64 = 0;
     for (file_id, meta) in &req.files {
         if file_id.is_empty() || file_id.len() > 128 {
-            let _ = write_json_response(stream, 400, "Bad Request", r#"{"message":"Invalid fileId"}"#);
+            let _ = write_json_response(
+                stream,
+                400,
+                "Bad Request",
+                r#"{"message":"Invalid fileId"}"#,
+            );
             return;
         }
         if validate_filename(&meta.file_name).is_err() {
@@ -736,7 +756,11 @@ fn handle_prepare_upload(
 
     let session_id = generate_random_hex(16);
     let sender_alias = sanitize_alias(&req.info.alias);
-    let sender_device_type = req.info.device_type.unwrap_or(DeviceType::Desktop).normalized();
+    let sender_device_type = req
+        .info
+        .device_type
+        .unwrap_or(DeviceType::Desktop)
+        .normalized();
 
     // CRITICAL SECURITY INVARIANT: Never auto-accept based on unauthenticated JSON fingerprints.
     let (is_trusted, auto_accept) = {
@@ -926,11 +950,21 @@ fn handle_upload(
     stop_flag: &Arc<AtomicBool>,
 ) {
     let Some(session_id) = head.query.get("sessionId") else {
-        let _ = write_json_response(stream, 400, "Bad Request", r#"{"message":"Missing sessionId"}"#);
+        let _ = write_json_response(
+            stream,
+            400,
+            "Bad Request",
+            r#"{"message":"Missing sessionId"}"#,
+        );
         return;
     };
     let Some(file_id) = head.query.get("fileId") else {
-        let _ = write_json_response(stream, 400, "Bad Request", r#"{"message":"Missing fileId"}"#);
+        let _ = write_json_response(
+            stream,
+            400,
+            "Bad Request",
+            r#"{"message":"Missing fileId"}"#,
+        );
         return;
     };
     let Some(token) = head.query.get("token") else {
@@ -960,7 +994,12 @@ fn handle_upload(
     let (file_meta, cancelled_flag) = {
         let mut guard = shared.active_session.lock().unwrap();
         let Some(sess) = guard.as_mut() else {
-            let _ = write_json_response(stream, 403, "Forbidden", r#"{"message":"No active session"}"#);
+            let _ = write_json_response(
+                stream,
+                403,
+                "Forbidden",
+                r#"{"message":"No active session"}"#,
+            );
             return;
         };
         if sess.session_id != *session_id || sess.peer_ip != peer_ip {
@@ -973,7 +1012,8 @@ fn handle_upload(
             return;
         }
         let Some(expected_token) = sess.file_tokens.get(file_id) else {
-            let _ = write_json_response(stream, 403, "Forbidden", r#"{"message":"Unknown fileId"}"#);
+            let _ =
+                write_json_response(stream, 403, "Forbidden", r#"{"message":"Unknown fileId"}"#);
             return;
         };
         if !constant_time_eq(expected_token.as_bytes(), token.as_bytes()) {
@@ -981,7 +1021,12 @@ fn handle_upload(
             return;
         }
         let Some(meta) = sess.files_meta.get(file_id).cloned() else {
-            let _ = write_json_response(stream, 403, "Forbidden", r#"{"message":"Missing file metadata"}"#);
+            let _ = write_json_response(
+                stream,
+                403,
+                "Forbidden",
+                r#"{"message":"Missing file metadata"}"#,
+            );
             return;
         };
         if let Some(cl) = head.content_length {
@@ -1028,9 +1073,7 @@ fn handle_upload(
         &cancelled_flag,
         stop_flag,
         |chunk| {
-            writer
-                .write_all(chunk)
-                .map_err(|_| UploadStreamError::Io)?;
+            writer.write_all(chunk).map_err(|_| UploadStreamError::Io)?;
             hasher.update(chunk);
             received += chunk.len() as u64;
 
@@ -1132,23 +1175,25 @@ fn handle_upload(
         }
     }
 
-    let final_path =
-        match atomic_finalize_without_overwrite(&download_dir, &file_meta.file_name, part_guard.path())
-        {
-            Ok(p) => {
-                part_guard.disarm();
-                p
-            }
-            Err(_) => {
-                let _ = write_json_response(
-                    stream,
-                    500,
-                    "Internal Server Error",
-                    r#"{"message":"Failed to save file safely"}"#,
-                );
-                return;
-            }
-        };
+    let final_path = match atomic_finalize_without_overwrite(
+        &download_dir,
+        &file_meta.file_name,
+        part_guard.path(),
+    ) {
+        Ok(p) => {
+            part_guard.disarm();
+            p
+        }
+        Err(_) => {
+            let _ = write_json_response(
+                stream,
+                500,
+                "Internal Server Error",
+                r#"{"message":"Failed to save file safely"}"#,
+            );
+            return;
+        }
+    };
 
     let final_snap = {
         let mut guard = shared.active_session.lock().unwrap();
@@ -1207,7 +1252,14 @@ where
     F: FnMut(&[u8]) -> Result<(), UploadStreamError>,
 {
     if head.is_chunked {
-        return stream_chunked_body(stream, &head.leftover, max_allowed, cancelled, stop_flag, on_chunk);
+        return stream_chunked_body(
+            stream,
+            &head.leftover,
+            max_allowed,
+            cancelled,
+            stop_flag,
+            on_chunk,
+        );
     }
 
     let expected_len = head.content_length.ok_or(UploadStreamError::Malformed)?;
@@ -1301,8 +1353,8 @@ where
 
         let size_line = String::from_utf8_lossy(&pending[..line_end]);
         let hex_part = size_line.split(';').next().unwrap_or("").trim();
-        let chunk_len = usize::from_str_radix(hex_part, 16)
-            .map_err(|_| UploadStreamError::Malformed)?;
+        let chunk_len =
+            usize::from_str_radix(hex_part, 16).map_err(|_| UploadStreamError::Malformed)?;
         pending.drain(..line_end + 2);
 
         if chunk_len == 0 {

@@ -17,7 +17,10 @@ fn keyring_entry(service: &str, account: &str) -> Result<keyring::Entry, String>
             keyring::Entry::new(&svc, &acct).map_err(|_| "Credential storage unavailable".into())
         }
         "gmail" => {
-            if !matches!(account, "client-id" | "client-secret" | "refresh-token" | "access-token" | "email") {
+            if !matches!(
+                account,
+                "client-id" | "client-secret" | "refresh-token" | "access-token" | "email"
+            ) {
                 return Err("Unsupported Gmail credential key".into());
             }
             let svc = format!("{KEYRING_PREFIX}:gmail");
@@ -43,10 +46,17 @@ fn normalize_http_base(url: &str) -> Result<String, String> {
     let parsed = reqwest::Url::parse(url.trim()).map_err(|_| "Invalid server URL".to_string())?;
     let loopback = matches!(parsed.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
     if !(parsed.scheme() == "https" || (parsed.scheme() == "http" && loopback))
-        || parsed.host_str().is_none() || !parsed.username().is_empty() || parsed.password().is_some()
-        || parsed.query().is_some() || parsed.fragment().is_some()
-        || parsed.path() != "/" {
-        return Err("Use an HTTPS server origin, or HTTP on localhost only, without a path or credentials".into());
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+        || parsed.path() != "/"
+    {
+        return Err(
+            "Use an HTTPS server origin, or HTTP on localhost only, without a path or credentials"
+                .into(),
+        );
     }
     Ok(parsed.origin().ascii_serialization())
 }
@@ -63,7 +73,11 @@ fn http_client(timeout_secs: u64) -> Result<reqwest::blocking::Client, String> {
 // ── OS Credential Storage Commands ──
 
 #[tauri::command]
-pub fn integration_set_secret(service: String, account: String, secret: String) -> Result<(), String> {
+pub fn integration_set_secret(
+    service: String,
+    account: String,
+    secret: String,
+) -> Result<(), String> {
     let trimmed = secret.trim();
     if trimmed.is_empty() {
         return Err("Secret cannot be empty".to_string());
@@ -111,18 +125,24 @@ pub struct BlueBubblesChat {
 
 fn read_bluebubbles_password(base: &str) -> Result<String, String> {
     let entry = keyring_entry("bluebubbles", base)?;
-    entry
-        .get_password()
-        .map_err(|_| "BlueBubbles server password is not saved in OS Credential Manager".to_string())
+    entry.get_password().map_err(|_| {
+        "BlueBubbles server password is not saved in OS Credential Manager".to_string()
+    })
 }
 
 #[tauri::command]
 pub fn bluebubbles_ping(server_url: String) -> Result<BlueBubblesPingResult, String> {
     let base = normalize_http_base(&server_url)?;
     let pw = read_bluebubbles_password(&base)?;
-    let url = format!("{base}/api/v1/ping?password={}", percent_encode_component(&pw));
+    let url = format!(
+        "{base}/api/v1/ping?password={}",
+        percent_encode_component(&pw)
+    );
     let client = http_client(5)?;
-    let resp = client.get(&url).send().map_err(|_| "Integration request failed".to_string())?;
+    let resp = client
+        .get(&url)
+        .send()
+        .map_err(|_| "Integration request failed".to_string())?;
     let status = resp.status();
     let body = resp.text().unwrap_or_default();
     if !status.is_success() {
@@ -144,11 +164,17 @@ pub fn bluebubbles_ping(server_url: String) -> Result<BlueBubblesPingResult, Str
 }
 
 #[tauri::command]
-pub fn bluebubbles_recent_chats(server_url: String, limit: Option<u32>) -> Result<Vec<BlueBubblesChat>, String> {
+pub fn bluebubbles_recent_chats(
+    server_url: String,
+    limit: Option<u32>,
+) -> Result<Vec<BlueBubblesChat>, String> {
     let base = normalize_http_base(&server_url)?;
     let pw = read_bluebubbles_password(&base)?;
     let capped = limit.unwrap_or(8).clamp(1, 20);
-    let url = format!("{base}/api/v1/chat/query?password={}", percent_encode_component(&pw));
+    let url = format!(
+        "{base}/api/v1/chat/query?password={}",
+        percent_encode_component(&pw)
+    );
     let payload = serde_json::json!({
         "with": ["lastMessage", "participants"],
         "limit": capped,
@@ -163,9 +189,14 @@ pub fn bluebubbles_recent_chats(server_url: String, limit: Option<u32>) -> Resul
         .send()
         .map_err(|_| "Integration request failed".to_string())?;
     if !resp.status().is_success() {
-        return Err(format!("BlueBubbles API returned HTTP {}", resp.status().as_u16()));
+        return Err(format!(
+            "BlueBubbles API returned HTTP {}",
+            resp.status().as_u16()
+        ));
     }
-    let body = resp.text().map_err(|_| "Could not read integration response".to_string())?;
+    let body = resp
+        .text()
+        .map_err(|_| "Could not read integration response".to_string())?;
     let root: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
     let arr = root
         .get("data")
@@ -175,7 +206,11 @@ pub fn bluebubbles_recent_chats(server_url: String, limit: Option<u32>) -> Resul
 
     let mut chats = Vec::with_capacity(arr.len());
     for item in arr {
-        let guid = item.get("guid").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let guid = item
+            .get("guid")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
         if guid.is_empty() {
             continue;
         }
@@ -312,7 +347,9 @@ pub fn signalrgb_status(base_url: Option<String>) -> Result<SignalRgbStatus, Str
         .and_then(|d| d.get("id"))
         .and_then(|v| v.as_str())
         .map(|s| s.to_string());
-    let enabled = attrs.and_then(|a| a.get("enabled")).and_then(|v| v.as_bool());
+    let enabled = attrs
+        .and_then(|a| a.get("enabled"))
+        .and_then(|v| v.as_bool());
     let brightness = attrs
         .and_then(|a| a.get("global_brightness"))
         .and_then(|v| v.as_u64())
@@ -340,7 +377,10 @@ pub fn signalrgb_set_enabled(base_url: Option<String>, enabled: bool) -> Result<
         .send()
         .map_err(|_| "Integration request failed".to_string())?;
     if !resp.status().is_success() {
-        return Err(format!("SignalRGB returned HTTP {}", resp.status().as_u16()));
+        return Err(format!(
+            "SignalRGB returned HTTP {}",
+            resp.status().as_u16()
+        ));
     }
     Ok(())
 }
@@ -357,7 +397,10 @@ pub fn signalrgb_set_brightness(base_url: Option<String>, brightness: u8) -> Res
         .send()
         .map_err(|_| "Integration request failed".to_string())?;
     if !resp.status().is_success() {
-        return Err(format!("SignalRGB returned HTTP {}", resp.status().as_u16()));
+        return Err(format!(
+            "SignalRGB returned HTTP {}",
+            resp.status().as_u16()
+        ));
     }
     Ok(())
 }
@@ -377,7 +420,10 @@ pub fn signalrgb_action(base_url: Option<String>, action: String) -> Result<(), 
         .send()
         .map_err(|_| "Integration request failed".to_string())?;
     if !resp.status().is_success() {
-        return Err(format!("SignalRGB returned HTTP {}", resp.status().as_u16()));
+        return Err(format!(
+            "SignalRGB returned HTTP {}",
+            resp.status().as_u16()
+        ));
     }
     Ok(())
 }
@@ -391,9 +437,14 @@ pub fn signalrgb_list_effects(base_url: Option<String>) -> Result<Vec<SignalRgbE
         .send()
         .map_err(|_| "Integration request failed".to_string())?;
     if !resp.status().is_success() {
-        return Err(format!("SignalRGB returned HTTP {}", resp.status().as_u16()));
+        return Err(format!(
+            "SignalRGB returned HTTP {}",
+            resp.status().as_u16()
+        ));
     }
-    let body = resp.text().map_err(|_| "Could not read integration response".to_string())?;
+    let body = resp
+        .text()
+        .map_err(|_| "Could not read integration response".to_string())?;
     let root: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
     let items = root
         .get("data")
@@ -434,7 +485,10 @@ pub fn signalrgb_apply_effect(base_url: Option<String>, effect_id: String) -> Re
         .send()
         .map_err(|_| "Integration request failed".to_string())?;
     if !resp.status().is_success() {
-        return Err(format!("SignalRGB returned HTTP {}", resp.status().as_u16()));
+        return Err(format!(
+            "SignalRGB returned HTTP {}",
+            resp.status().as_u16()
+        ));
     }
     Ok(())
 }
@@ -461,10 +515,19 @@ pub fn parse_socketio_new_message(packet: &str) -> Option<BlueBubblesNotificatio
         return None;
     }
     let msg = items.get(1)?;
-    if msg.get("isFromMe").and_then(|v| v.as_bool()).unwrap_or(false) {
+    if msg
+        .get("isFromMe")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+    {
         return None;
     }
-    let guid = msg.get("guid").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let guid = msg
+        .get("guid")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
     if guid.is_empty() {
         return None;
     }
@@ -502,7 +565,11 @@ pub fn parse_socketio_new_message(packet: &str) -> Option<BlueBubblesNotificatio
         guid,
         chat_guid,
         sender,
-        text: if text.is_empty() { "New attachment".to_string() } else { text },
+        text: if text.is_empty() {
+            "New attachment".to_string()
+        } else {
+            text
+        },
         date_ms,
     })
 }
@@ -570,8 +637,13 @@ pub fn bluebubbles_stream_start(app: tauri::AppHandle, server_url: String) -> Re
             };
 
             while !stop_flag.load(Ordering::SeqCst) {
-                let handshake_url = format!("{base}/socket.io/?EIO=4&transport=polling&guid={encoded_pw}");
-                let sid = match poll_client.get(&handshake_url).send().and_then(|r| r.text()) {
+                let handshake_url =
+                    format!("{base}/socket.io/?EIO=4&transport=polling&guid={encoded_pw}");
+                let sid = match poll_client
+                    .get(&handshake_url)
+                    .send()
+                    .and_then(|r| r.text())
+                {
                     Ok(body) => body
                         .strip_prefix('0')
                         .and_then(|j| serde_json::from_str::<serde_json::Value>(j).ok())
@@ -665,7 +737,9 @@ pub fn signalrgb_open_url(app: tauri::AppHandle, url: String) -> Result<(), Stri
     let trimmed = url.trim();
     if !trimmed.starts_with("signalrgb://")
         || trimmed.len() > 200
-        || trimmed.chars().any(|c| c.is_control() || matches!(c, '"' | '\'' | '`' | '&' | '|' | ';' | '<' | '>'))
+        || trimmed
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '"' | '\'' | '`' | '&' | '|' | ';' | '<' | '>'))
     {
         return Err("Invalid SignalRGB URL".into());
     }
@@ -680,7 +754,8 @@ pub fn signalrgb_open_url(app: tauri::AppHandle, url: String) -> Result<(), Stri
 // Serialize OAuth/token operations so an in-flight poll cannot restore tokens
 // after a disconnect. Blocking network work runs on Tauri's worker pool.
 static GMAIL_OPERATION_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-static GMAIL_OAUTH_IN_PROGRESS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static GMAIL_OAUTH_IN_PROGRESS: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 struct GmailOAuthGuard;
 impl GmailOAuthGuard {
@@ -701,13 +776,14 @@ async fn gmail_worker<T: Send + 'static>(
     task: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let _guard = GMAIL_OPERATION_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = GMAIL_OPERATION_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         task()
     })
     .await
     .map_err(|_| "Gmail worker failed".to_string())?
 }
-
 
 #[derive(Debug, Serialize, Clone)]
 pub struct GmailStatus {
@@ -749,7 +825,9 @@ fn gmail_delete_secret(key: &str) {
 #[cfg(windows)]
 fn random_urlsafe(len_bytes: usize) -> Result<String, String> {
     use base64::Engine;
-    use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
+    use windows::Win32::Security::Cryptography::{
+        BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+    };
     let mut buf = vec![0u8; len_bytes];
     unsafe {
         BCryptGenRandom(None, &mut buf, BCRYPT_USE_SYSTEM_PREFERRED_RNG)
@@ -768,8 +846,8 @@ fn random_urlsafe(_len_bytes: usize) -> Result<String, String> {
 fn sha256_urlsafe(input: &[u8]) -> Result<String, String> {
     use base64::Engine;
     use windows::Win32::Security::Cryptography::{
-        BCryptCloseAlgorithmProvider, BCryptHash, BCryptOpenAlgorithmProvider,
-        BCRYPT_ALG_HANDLE, BCRYPT_SHA256_ALGORITHM,
+        BCryptCloseAlgorithmProvider, BCryptHash, BCryptOpenAlgorithmProvider, BCRYPT_ALG_HANDLE,
+        BCRYPT_SHA256_ALGORITHM,
     };
     let mut alg = BCRYPT_ALG_HANDLE::default();
     let mut digest = [0u8; 32];
@@ -790,12 +868,12 @@ fn sha256_urlsafe(_input: &[u8]) -> Result<String, String> {
 }
 fn extract_oauth_callback_query(req: &str) -> Option<&str> {
     let first_line = req.lines().next()?;
-let path = first_line.split_whitespace().nth(1)?;
-let mut parts = path.splitn(2, '?');
-let route = parts.next()?;
-if route != "/callback" {
-    return None;
-}
+    let path = first_line.split_whitespace().nth(1)?;
+    let mut parts = path.splitn(2, '?');
+    let route = parts.next()?;
+    if route != "/callback" {
+        return None;
+    }
     Some(parts.next().unwrap_or(""))
 }
 
@@ -815,7 +893,8 @@ fn parse_query_param(query: &str, key: &str) -> Option<String> {
 }
 
 fn gmail_refresh_access_token() -> Result<String, String> {
-    let client_id = gmail_get_secret("client-id").ok_or("Gmail OAuth Client ID is not configured")?;
+    let client_id =
+        gmail_get_secret("client-id").ok_or("Gmail OAuth Client ID is not configured")?;
     let refresh_token = gmail_get_secret("refresh-token").ok_or("Gmail is not connected")?;
     let client_secret = gmail_get_secret("client-secret");
 
@@ -841,10 +920,14 @@ fn gmail_refresh_access_token() -> Result<String, String> {
         .send()
         .map_err(|_| "Could not reach Google OAuth endpoint".to_string())?;
     if !resp.status().is_success() {
-        return Err(format!("Google token refresh failed (HTTP {})", resp.status().as_u16()));
+        return Err(format!(
+            "Google token refresh failed (HTTP {})",
+            resp.status().as_u16()
+        ));
     }
     let body_text = resp.text().unwrap_or_default();
-    let json: serde_json::Value = serde_json::from_str(&body_text).map_err(|_| "Invalid token response".to_string())?;
+    let json: serde_json::Value =
+        serde_json::from_str(&body_text).map_err(|_| "Invalid token response".to_string())?;
     let access = json
         .get("access_token")
         .and_then(|v| v.as_str())
@@ -852,7 +935,11 @@ fn gmail_refresh_access_token() -> Result<String, String> {
         .ok_or("Missing access_token in Google response")?
         .to_string();
     let _ = gmail_set_secret("access-token", &access);
-    if let Some(rotated_refresh) = json.get("refresh_token").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+    if let Some(rotated_refresh) = json
+        .get("refresh_token")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+    {
         let _ = gmail_set_secret("refresh-token", rotated_refresh);
     }
     Ok(access)
@@ -864,9 +951,11 @@ pub async fn gmail_connect(
     client_id: String,
     client_secret: Option<String>,
 ) -> Result<GmailStatus, String> {
-    tauri::async_runtime::spawn_blocking(move || gmail_connect_blocking(app, client_id, client_secret))
-        .await
-        .map_err(|_| "Gmail worker failed".to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        gmail_connect_blocking(app, client_id, client_secret)
+    })
+    .await
+    .map_err(|_| "Gmail worker failed".to_string())?
 }
 
 fn gmail_connect_blocking(
@@ -879,15 +968,24 @@ fn gmail_connect_blocking(
     use tauri_plugin_opener::OpenerExt;
 
     let cid = client_id.trim();
-    if cid.is_empty() || cid.len() > 200 || !cid.ends_with(".apps.googleusercontent.com") || !cid.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')) {
-        return Err("Enter a valid Google Desktop OAuth Client ID (*.apps.googleusercontent.com)".into());
+    if cid.is_empty()
+        || cid.len() > 200
+        || !cid.ends_with(".apps.googleusercontent.com")
+        || !cid
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    {
+        return Err(
+            "Enter a valid Google Desktop OAuth Client ID (*.apps.googleusercontent.com)".into(),
+        );
     }
     let _oauth_guard = GmailOAuthGuard::acquire()?;
     let verifier = random_urlsafe(48)?;
     let challenge = sha256_urlsafe(verifier.as_bytes())?;
     let state = random_urlsafe(24)?;
 
-    let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| format!("Loopback listener failed: {e}"))?;
+    let listener =
+        TcpListener::bind("127.0.0.1:0").map_err(|e| format!("Loopback listener failed: {e}"))?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let redirect_uri = format!("http://127.0.0.1:{port}/callback");
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
@@ -911,15 +1009,19 @@ fn gmail_connect_blocking(
         match listener.accept() {
             Ok((mut stream, _)) => {
                 let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-              let mut buf = [0u8; 4096];
-let n = stream.read(&mut buf).unwrap_or(0);
-if n == 0 {
-let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-continue;
-}
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                if n == 0 {
+                    let _ = stream.write_all(
+                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    );
+                    continue;
+                }
                 let req = String::from_utf8_lossy(&buf[..n]);
                 let Some(query) = extract_oauth_callback_query(&req) else {
-                    let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    let _ = stream.write_all(
+                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    );
                     continue;
                 };
                 let got_state = parse_query_param(query, "state");
@@ -961,7 +1063,11 @@ continue;
         ("code_verifier", verifier),
         ("grant_type", "authorization_code".to_string()),
     ];
-    if let Some(sec) = client_secret.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(sec) = client_secret
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         form.push(("client_secret", sec.to_string()));
     }
     let body: String = form
@@ -978,15 +1084,22 @@ continue;
         .send()
         .map_err(|_| "Token exchange request failed".to_string())?;
     if !resp.status().is_success() {
-        return Err(format!("Google token exchange failed (HTTP {})", resp.status().as_u16()));
+        return Err(format!(
+            "Google token exchange failed (HTTP {})",
+            resp.status().as_u16()
+        ));
     }
     let body_text = resp.text().unwrap_or_default();
-    let json: serde_json::Value = serde_json::from_str(&body_text).map_err(|_| "Invalid token response".to_string())?;
+    let json: serde_json::Value =
+        serde_json::from_str(&body_text).map_err(|_| "Invalid token response".to_string())?;
     let access = json
         .get("access_token")
         .and_then(|v| v.as_str())
         .ok_or("Missing access_token")?;
-    let refresh = json.get("refresh_token").and_then(|v| v.as_str()).filter(|s| !s.is_empty())
+    let refresh = json
+        .get("refresh_token")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
         .ok_or("Google did not return an offline refresh token; please reconnect")?;
 
     let profile_resp = client
@@ -999,16 +1112,26 @@ continue;
             .text()
             .ok()
             .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-            .and_then(|v| v.get("emailAddress").and_then(|e| e.as_str()).map(|s| s.to_string()))
+            .and_then(|v| {
+                v.get("emailAddress")
+                    .and_then(|e| e.as_str())
+                    .map(|s| s.to_string())
+            })
     } else {
         None
     };
     // Acquire GMAIL_OPERATION_LOCK only for the atomic credential replacement so
     // the 120s browser OAuth wait never stalls status/poll/disconnect commands.
     let email = email.ok_or("Could not verify the Gmail account")?;
-    let _cred_guard = GMAIL_OPERATION_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _cred_guard = GMAIL_OPERATION_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     gmail_set_secret("client-id", cid)?;
-    if let Some(sec) = client_secret.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(sec) = client_secret
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         gmail_set_secret("client-secret", sec)?;
     } else {
         gmail_delete_secret("client-secret");
@@ -1056,14 +1179,21 @@ fn gmail_status_blocking() -> GmailStatus {
 #[tauri::command]
 pub async fn gmail_disconnect() -> Result<(), String> {
     gmail_worker(|| {
-        for k in ["refresh-token", "access-token", "email", "client-id", "client-secret"] {
+        for k in [
+            "refresh-token",
+            "access-token",
+            "email",
+            "client-id",
+            "client-secret",
+        ] {
             match keyring_entry("gmail", k)?.delete_credential() {
                 Ok(()) | Err(keyring::Error::NoEntry) => {}
                 Err(_) => return Err("Could not remove Gmail credentials".into()),
             }
         }
         Ok(())
-    }).await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1103,16 +1233,24 @@ fn gmail_recent_messages_blocking(limit: Option<u32>) -> Result<Vec<GmailMessage
         access
     };
     if !resp.status().is_success() {
-        return Err(format!("Gmail API returned HTTP {}", resp.status().as_u16()));
+        return Err(format!(
+            "Gmail API returned HTTP {}",
+            resp.status().as_u16()
+        ));
     }
     let list_text = resp.text().unwrap_or_default();
-    let list_json: serde_json::Value = serde_json::from_str(&list_text).map_err(|_| "Invalid Gmail list response".to_string())?;
+    let list_json: serde_json::Value =
+        serde_json::from_str(&list_text).map_err(|_| "Invalid Gmail list response".to_string())?;
     let ids: Vec<String> = list_json
         .get("messages")
         .and_then(|m| m.as_array())
         .map(|arr| {
             arr.iter()
-                .filter_map(|item| item.get("id").and_then(|v| v.as_str()).map(|s| s.to_string()))
+                .filter_map(|item| {
+                    item.get("id")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string())
+                })
                 .collect()
         })
         .unwrap_or_default();
@@ -1145,8 +1283,16 @@ fn gmail_recent_messages_blocking(limit: Option<u32>) -> Result<Vec<GmailMessage
         let Ok(msg) = serde_json::from_str::<serde_json::Value>(&mtext) else {
             continue;
         };
-        let thread_id = msg.get("threadId").and_then(|v| v.as_str()).unwrap_or(&id).to_string();
-        let snippet = msg.get("snippet").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let thread_id = msg
+            .get("threadId")
+            .and_then(|v| v.as_str())
+            .unwrap_or(&id)
+            .to_string();
+        let snippet = msg
+            .get("snippet")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
         let date_ms = msg
             .get("internalDate")
             .and_then(|v| v.as_str())
@@ -1166,10 +1312,18 @@ fn gmail_recent_messages_blocking(limit: Option<u32>) -> Result<Vec<GmailMessage
             for h in hdrs {
                 match h.get("name").and_then(|v| v.as_str()) {
                     Some(n) if n.eq_ignore_ascii_case("From") => {
-                        from = h.get("value").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                        from = h
+                            .get("value")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
                     }
                     Some(n) if n.eq_ignore_ascii_case("Subject") => {
-                        subject = h.get("value").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                        subject = h
+                            .get("value")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
                     }
                     _ => {}
                 }
@@ -1195,9 +1349,15 @@ mod tests {
 
     #[test]
     fn parses_oauth_query_values() {
-        assert_eq!(parse_query_param("state=abc&code=a%2Bb%3D", "code").as_deref(), Some("a+b="));
+        assert_eq!(
+            parse_query_param("state=abc&code=a%2Bb%3D", "code").as_deref(),
+            Some("a+b=")
+        );
         assert_eq!(parse_query_param("error=access_denied", "state"), None);
-        assert_eq!(parse_query_param("state=hello+world", "state").as_deref(), Some("hello world"));
+        assert_eq!(
+            parse_query_param("state=hello+world", "state").as_deref(),
+            Some("hello world")
+        );
     }
 
     #[test]
@@ -1242,7 +1402,7 @@ mod tests {
         );
         assert_eq!(extract_oauth_callback_query(""), None);
     }
-    
+
     #[test]
     fn backoff_doubles_and_caps_at_60s() {
         assert_eq!(next_backoff_secs(2), 4);

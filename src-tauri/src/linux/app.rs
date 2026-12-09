@@ -1,4 +1,3 @@
-
 use std::io::{Read, Write};
 use std::sync::atomic::Ordering;
 use tauri::Manager;
@@ -6,7 +5,9 @@ use tauri::Manager;
 use crate::commands::*;
 
 fn socket_path() -> std::path::PathBuf {
-    let dir = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
     dir.join("nectar.sock")
 }
 
@@ -14,7 +15,11 @@ fn claim_single_instance() -> Option<std::os::unix::net::UnixListener> {
     use std::os::unix::net::{UnixListener, UnixStream};
     let path = socket_path();
     // After a restart the old process can hold the socket for a moment, so wait it out.
-    let attempts = if std::env::var_os("NECTAR_WAS_RESTARTED").is_some() { 20 } else { 1 };
+    let attempts = if std::env::var_os("NECTAR_WAS_RESTARTED").is_some() {
+        20
+    } else {
+        1
+    };
     for attempt in 0..attempts {
         match UnixStream::connect(&path) {
             Ok(mut stream) if attempt + 1 == attempts => {
@@ -74,7 +79,9 @@ pub fn run() {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
     }
     // Window management uses X11/EWMH; under Wayland run through XWayland.
-    if std::env::var("XDG_SESSION_TYPE").is_ok_and(|s| s == "wayland") && std::env::var_os("GDK_BACKEND").is_none() {
+    if std::env::var("XDG_SESSION_TYPE").is_ok_and(|s| s == "wayland")
+        && std::env::var_os("GDK_BACKEND").is_none()
+    {
         std::env::set_var("GDK_BACKEND", "x11");
     }
 
@@ -93,7 +100,10 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_drag::init())
-        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![])))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![]),
+        ))
         .invoke_handler(tauri::generate_handler![
             hide_native_osd,
             setup_shelf_drop,
@@ -285,9 +295,14 @@ pub fn run() {
             if let Ok(dir) = app.path().app_log_dir() {
                 crate::diagnostics::init(dir);
             }
-            crate::diagnostics::log(&format!("Nectar {} starting on Linux", app.package_info().version));
+            crate::diagnostics::log(&format!(
+                "Nectar {} starting on Linux",
+                app.package_info().version
+            ));
             if !crate::x11::available() {
-                crate::diagnostics::log("no X11 display: window list, focus and click-through need X11 or XWayland");
+                crate::diagnostics::log(
+                    "no X11 display: window list, focus and click-through need X11 or XWayland",
+                );
             }
             crate::utils::init_settings_cache(&handle);
             if let Ok(dir) = app.path().app_config_dir() {
@@ -337,7 +352,13 @@ pub fn run() {
                 use tauri::menu::{Menu, MenuItem};
                 use tauri::tray::TrayIconBuilder;
                 let make = |id: &str, key: &'static str| -> tauri::Result<MenuItem<tauri::Wry>> {
-                    let item = MenuItem::with_id(app, id, crate::i18n::tr(&handle, key), true, None::<&str>)?;
+                    let item = MenuItem::with_id(
+                        app,
+                        id,
+                        crate::i18n::tr(&handle, key),
+                        true,
+                        None::<&str>,
+                    )?;
                     crate::i18n::register_tray_item(item.clone(), key);
                     Ok(item)
                 };
@@ -351,17 +372,20 @@ pub fn run() {
                     ],
                 )?;
                 let ah = handle.clone();
-                let mut tray = TrayIconBuilder::new().tooltip("Nectar").menu(&menu).on_menu_event(move |_, event| match event.id().as_ref() {
-                    "quit" => crate::commands::restore_and_exit(&ah),
-                    "restart" => {
-                        crate::state::SHUTTING_DOWN.store(true, Ordering::Relaxed);
-                        std::env::set_var("NECTAR_RESTARTING", "1");
-                        ah.restart();
-                    }
-                    "settings" => crate::commands::open_settings_window(ah.clone()),
-                    "calendar" => crate::commands::open_calendar_window(ah.clone()),
-                    _ => {}
-                });
+                let mut tray = TrayIconBuilder::new()
+                    .tooltip("Nectar")
+                    .menu(&menu)
+                    .on_menu_event(move |_, event| match event.id().as_ref() {
+                        "quit" => crate::commands::restore_and_exit(&ah),
+                        "restart" => {
+                            crate::state::SHUTTING_DOWN.store(true, Ordering::Relaxed);
+                            std::env::set_var("NECTAR_RESTARTING", "1");
+                            ah.restart();
+                        }
+                        "settings" => crate::commands::open_settings_window(ah.clone()),
+                        "calendar" => crate::commands::open_calendar_window(ah.clone()),
+                        _ => {}
+                    });
                 if let Some(icon) = app.default_window_icon() {
                     tray = tray.icon(icon.clone());
                 }

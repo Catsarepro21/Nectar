@@ -88,9 +88,7 @@ mod imp {
 
     fn nvml() -> Option<&'static NvmlApi> {
         NVML.get_or_init(|| unsafe {
-            let candidates = [
-                windows::core::w!("C:\\Windows\\System32\\nvml.dll"),
-            ];
+            let candidates = [windows::core::w!("C:\\Windows\\System32\\nvml.dll")];
             let mut module = None;
             for path in candidates {
                 if let Ok(m) = LoadLibraryW(PCWSTR(path.as_ptr())) {
@@ -100,27 +98,38 @@ mod imp {
             }
             let module = module?;
 
-            let init: FnInit = std::mem::transmute(GetProcAddress(module, PCSTR(b"nvmlInit_v2\0".as_ptr()))?);
+            let init: FnInit =
+                std::mem::transmute(GetProcAddress(module, PCSTR(b"nvmlInit_v2\0".as_ptr()))?);
             if init() != 0 {
                 return None;
             }
-            let get_handle: FnGetHandle =
-                std::mem::transmute(GetProcAddress(module, PCSTR(b"nvmlDeviceGetHandleByIndex_v2\0".as_ptr()))?);
+            let get_handle: FnGetHandle = std::mem::transmute(GetProcAddress(
+                module,
+                PCSTR(b"nvmlDeviceGetHandleByIndex_v2\0".as_ptr()),
+            )?);
             let mut dev: *mut c_void = std::ptr::null_mut();
             if get_handle(0, &mut dev) != 0 || dev.is_null() {
                 return None;
             }
 
-            let get_util: FnGetUtil =
-                std::mem::transmute(GetProcAddress(module, PCSTR(b"nvmlDeviceGetUtilizationRates\0".as_ptr()))?);
-            let get_temp: FnGetTemp =
-                std::mem::transmute(GetProcAddress(module, PCSTR(b"nvmlDeviceGetTemperature\0".as_ptr()))?);
-            let get_mem: FnGetMem =
-                std::mem::transmute(GetProcAddress(module, PCSTR(b"nvmlDeviceGetMemoryInfo\0".as_ptr()))?);
+            let get_util: FnGetUtil = std::mem::transmute(GetProcAddress(
+                module,
+                PCSTR(b"nvmlDeviceGetUtilizationRates\0".as_ptr()),
+            )?);
+            let get_temp: FnGetTemp = std::mem::transmute(GetProcAddress(
+                module,
+                PCSTR(b"nvmlDeviceGetTemperature\0".as_ptr()),
+            )?);
+            let get_mem: FnGetMem = std::mem::transmute(GetProcAddress(
+                module,
+                PCSTR(b"nvmlDeviceGetMemoryInfo\0".as_ptr()),
+            )?);
             let get_name: Option<FnGetName> =
-                GetProcAddress(module, PCSTR(b"nvmlDeviceGetName\0".as_ptr())).map(|f| std::mem::transmute(f));
+                GetProcAddress(module, PCSTR(b"nvmlDeviceGetName\0".as_ptr()))
+                    .map(|f| std::mem::transmute(f));
             let get_power: Option<FnGetPower> =
-                GetProcAddress(module, PCSTR(b"nvmlDeviceGetPowerUsage\0".as_ptr())).map(|f| std::mem::transmute(f));
+                GetProcAddress(module, PCSTR(b"nvmlDeviceGetPowerUsage\0".as_ptr()))
+                    .map(|f| std::mem::transmute(f));
 
             Some(NvmlApi {
                 device: dev as usize,
@@ -199,7 +208,9 @@ mod imp {
                 if let Some(get_name) = api.get_name {
                     let mut buf = [0u8; 96];
                     if get_name(dev, buf.as_mut_ptr() as *mut c_char, buf.len() as u32) == 0 {
-                        if let Ok(s) = std::str::from_utf8(&buf[..buf.iter().position(|&b| b == 0).unwrap_or(buf.len())]) {
+                        if let Ok(s) = std::str::from_utf8(
+                            &buf[..buf.iter().position(|&b| b == 0).unwrap_or(buf.len())],
+                        ) {
                             let clean = s.trim();
                             if !clean.is_empty() {
                                 gpu_name = Some(clean.to_string());
@@ -273,9 +284,13 @@ mod imp {
 
 pub fn adaptive_utilization() -> (Option<u32>, Option<u32>) {
     #[cfg(windows)]
-    { imp::utilization() }
+    {
+        imp::utilization()
+    }
     #[cfg(not(windows))]
-    { (None, None) }
+    {
+        (None, None)
+    }
 }
 
 #[tauri::command]

@@ -1,4 +1,3 @@
-
 use crate::utils::run;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -24,14 +23,22 @@ fn backup_path() -> Option<std::path::PathBuf> {
 }
 
 fn gset(key: &str, value: &str) {
-    let _ = std::process::Command::new("gsettings").args(["set", "org.cinnamon", key, value]).status();
+    let _ = std::process::Command::new("gsettings")
+        .args(["set", "org.cinnamon", key, value])
+        .status();
 }
 
 pub fn restore_after_crash() -> bool {
-    let Some(path) = backup_path() else { return false };
-    let Ok(content) = std::fs::read_to_string(&path) else { return false };
+    let Some(path) = backup_path() else {
+        return false;
+    };
+    let Ok(content) = std::fs::read_to_string(&path) else {
+        return false;
+    };
     if is_cinnamon() {
-        if let Ok(saved) = serde_json::from_str::<std::collections::HashMap<String, String>>(&content) {
+        if let Ok(saved) =
+            serde_json::from_str::<std::collections::HashMap<String, String>>(&content)
+        {
             for key in KEYS {
                 if let Some(v) = saved.get(key).filter(|v| !v.trim().is_empty()) {
                     gset(key, v.trim());
@@ -47,13 +54,25 @@ fn panel_ids(value: &str) -> Vec<String> {
     value
         .trim_matches(|c| c == '[' || c == ']')
         .split(',')
-        .filter_map(|e| e.trim().trim_matches('\'').split(':').next().map(String::from))
+        .filter_map(|e| {
+            e.trim()
+                .trim_matches('\'')
+                .split(':')
+                .next()
+                .map(String::from)
+        })
         .filter(|id| !id.is_empty() && !id.starts_with('@'))
         .collect()
 }
 
 fn per_panel(ids: &[String], value: &str) -> String {
-    format!("[{}]", ids.iter().map(|id| format!("'{id}:{value}'")).collect::<Vec<_>>().join(", "))
+    format!(
+        "[{}]",
+        ids.iter()
+            .map(|id| format!("'{id}:{value}'"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
 }
 
 pub fn set_visible(visible: bool) {
@@ -73,7 +92,13 @@ pub fn set_visible(visible: bool) {
                 saved.insert(key.to_string(), v);
             }
         }
-        let Some(ids) = saved.get("panels-autohide").map(|v| panel_ids(v)).filter(|ids| !ids.is_empty()) else { return };
+        let Some(ids) = saved
+            .get("panels-autohide")
+            .map(|v| panel_ids(v))
+            .filter(|ids| !ids.is_empty())
+        else {
+            return;
+        };
         if let Some(path) = backup_path() {
             // Keep the oldest backup: it holds the user's own values, not ours.
             if !path.exists() {

@@ -13,7 +13,10 @@ fn settings_cache() -> &'static std::sync::Mutex<HashMap<String, serde_json::Val
 }
 
 pub fn settings_path(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
-    app.path().app_config_dir().ok().map(|p| p.join("settings.json"))
+    app.path()
+        .app_config_dir()
+        .ok()
+        .map(|p| p.join("settings.json"))
 }
 
 pub fn read_settings_file(app: &tauri::AppHandle) -> HashMap<String, serde_json::Value> {
@@ -55,7 +58,10 @@ pub fn get_nectar_scale(app: &tauri::AppHandle) -> f64 {
 
 pub fn png_data_url(bytes: &[u8]) -> String {
     use base64::Engine;
-    format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))
+    format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    )
 }
 
 pub fn rgba_to_png_data_url(img: image::RgbaImage) -> Option<String> {
@@ -71,12 +77,18 @@ pub fn image_file_to_data_url(path: &std::path::Path, max: u32) -> Option<String
     if bytes.len() > 8 * 1024 * 1024 {
         return None;
     }
-    let is_svg = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg") || e.eq_ignore_ascii_case("svgz"));
+    let is_svg = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("svg") || e.eq_ignore_ascii_case("svgz"));
     if is_svg {
         return svg_to_png_data_url(&bytes, max);
     }
     let img = image::load_from_memory(&bytes).ok()?;
-    let img = if img.width() > max || img.height() > max { img.thumbnail(max, max) } else { img };
+    let img = if img.width() > max || img.height() > max {
+        img.thumbnail(max, max)
+    } else {
+        img
+    };
     rgba_to_png_data_url(img.to_rgba8())
 }
 
@@ -88,13 +100,19 @@ pub fn svg_to_png_data_url(bytes: &[u8], size: u32) -> Option<String> {
     let w = ((ts.width() * scale).ceil() as u32).max(1);
     let h = ((ts.height() * scale).ceil() as u32).max(1);
     let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h)?;
-    resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::from_scale(scale, scale),
+        &mut pixmap.as_mut(),
+    );
     pixmap.encode_png().ok().map(|png| png_data_url(&png))
 }
 
 pub fn run(cmd: &str, args: &[&str]) -> Option<String> {
     let out = std::process::Command::new(cmd).args(args).output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 pub fn run_ok(cmd: &str, args: &[&str]) -> bool {

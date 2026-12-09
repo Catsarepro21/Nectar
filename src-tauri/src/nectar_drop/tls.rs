@@ -154,9 +154,7 @@ impl ServerCertVerifier for FingerprintCertVerifier {
 pub fn build_pinned_client_config(expected_fingerprint: &str) -> Result<Arc<ClientConfig>, String> {
     let normalized = expected_fingerprint.trim().to_ascii_lowercase();
     if normalized.len() != 64 || !normalized.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(
-            "HTTPS peer fingerprint must be a 64-character SHA-256 hex digest".to_string(),
-        );
+        return Err("HTTPS peer fingerprint must be a 64-character SHA-256 hex digest".to_string());
     }
 
     let provider = Arc::new(rustls::crypto::ring::default_provider());
