@@ -79,16 +79,15 @@ fn mode_setting_keys(kind: WindowKind) -> (&'static str, &'static str) {
 /// a monitor without an entry falls back to the plain global mode setting.
 pub fn resolve_mode_for_label(app: &AppHandle, kind: WindowKind, label: &str) -> String {
     let (default_key, map_key) = mode_setting_keys(kind);
-    let normalize = |m: String| if m == "auto-hide" { "smart".to_string() } else { m };
-    // Fresh installs: smart dock, fixed notch.
-    let fallback = if matches!(kind, WindowKind::Dock) { "smart" } else { "fixed" };
-    let default_mode = normalize(get_setting_str(app, default_key).unwrap_or_else(|| fallback.to_string()));
-
-    let Some(monitor) = monitor_for_window_label(app, kind, label) else { return default_mode };
-    let Some(monitor_id) = monitor.name().cloned() else { return default_mode };
-    let Some(map_json) = get_setting_str(app, map_key) else { return default_mode };
-    let Ok(map) = serde_json::from_str::<HashMap<String, String>>(&map_json) else { return default_mode };
-    map.get(&monitor_id).cloned().map(normalize).unwrap_or(default_mode)
+    let global_mode = get_setting_str(app, default_key);
+    let overrides_json = get_setting_str(app, map_key);
+    let monitor_id = monitor_for_window_label(app, kind, label).and_then(|m| m.name().cloned());
+    crate::panel_geometry::resolve_panel_mode(
+        kind,
+        global_mode.as_deref(),
+        overrides_json.as_deref(),
+        monitor_id.as_deref(),
+    )
 }
 
 /// Sets the mode override for whichever monitor a window is currently on,
