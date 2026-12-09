@@ -650,16 +650,91 @@ test("Notification timeline retains controls, source counts and chronological or
   assert.match(panel, /copyCode\(item\.id, code\)/);
 });
 
-test("Orbit is bundled and uses opt-in alternate hotkey with bounded on-demand lifecycle", () => {
+test("Orbit is bundled with reusable suspended lifecycle, active monitor, actions, previews, and custom hotkey", () => {
   const native = read("src-tauri/src/orbit.rs");
   const hotkeys = read("src-tauri/src/hotkeys.rs");
+  const commands = read("src-tauri/src/commands.rs");
+  const generalTab = read("src/settings/GeneralTab.tsx");
+  const orbitUi = read("src/orbit-main.tsx");
+
   assert.match(read("vite.config.ts"), /orbit: "orbit.html"/);
   assert.match(read("src-tauri/src/main_windows.rs"), /orbit::orbit_select/);
+  assert.match(read("src-tauri/src/main_windows.rs"), /orbit::orbit_close_window/);
+  assert.match(read("src-tauri/src/main_windows.rs"), /orbit::orbit_minimize_window/);
+  assert.match(read("src-tauri/src/main_windows.rs"), /orbit::orbit_quit_window/);
+  assert.match(read("src-tauri/src/main_windows.rs"), /hotkeys::get_orbit_hotkey_status/);
+
   assert.match(native, /get_active_windows\(\)\.await/);
   assert.match(native, /CURRENT_FOREGROUND_FULLSCREEN/);
   assert.match(native, /pid_for\(hwnd\) == Some\(\*p\)/);
-  assert.match(native, /window\.destroy\(\)/);
+  assert.match(native, /set_suspended\(&?win, true\)/);
+  assert.match(native, /set_memory_level\(&?win, true\)/);
+  assert.match(native, /orbit-refresh/);
+  assert.match(native, /orbit-hidden/);
+  assert.match(native, /monitor_id: String/);
+  assert.match(native, /MonitorFromWindow/);
+  assert.match(native, /MonitorFromPoint/);
+  assert.match(native, /SW_MINIMIZE/);
+  assert.match(native, /capture_window_thumbnail/);
+
   assert.match(hotkeys, /nectar-orbit-hotkey-enabled/);
-  assert.match(hotkeys, /MOD_CONTROL \| MOD_ALT \| MOD_NOREPEAT, VK_SPACE/);
-  assert.match(read("src/orbit-main.tsx"), /PAGE_SIZE = 8/);
+  assert.match(hotkeys, /nectar-orbit-hotkey/);
+  assert.match(hotkeys, /parse_shortcut/);
+  assert.match(hotkeys, /Ctrl\+Alt\+Space/);
+  assert.match(hotkeys, /orbit-hotkey-status/);
+  assert.match(commands, /key == "nectar-orbit-hotkey"/);
+
+  assert.match(generalTab, /ShortcutRecorder/);
+  assert.match(generalTab, /nectar-orbit-hotkey/);
+  assert.match(generalTab, /nectar-orbit-layout/);
+  assert.match(generalTab, /nectar-orbit-display-scope/);
+  assert.match(generalTab, /orbit-hotkey-status/);
+
+  assert.match(orbitUi, /PAGE_SIZE = 8/);
+  assert.match(orbitUi, /orbit_minimize_window/);
+  assert.match(orbitUi, /orbit_close_window/);
+  assert.match(orbitUi, /orbit_quit_window/);
+});
+
+test("Orbit filtering, display scope, and digit shortcut helpers behave accurately", () => {
+  const filterOrbitEntries = loadTsFunction(
+    "src/orbit-main.tsx",
+    "export function filterOrbitEntries",
+    "export function resolveDigitShortcut",
+    "filterOrbitEntries"
+  );
+  const resolveDigitShortcut = loadTsFunction(
+    "src/orbit-main.tsx",
+    "export function resolveDigitShortcut",
+    "function Orbit()",
+    "resolveDigitShortcut"
+  );
+
+  const sample = [
+    { hwnd: 1, name: "Visual Studio Code", title: "orbit.rs — Nectar", path: "", icon: null, focused_at: 300, current: true, monitor_id: "\\\\.\\DISPLAY1" },
+    { hwnd: 2, name: "Google Chrome", title: "Nectar PR #142 - GitHub", path: "", icon: null, focused_at: 200, current: false, monitor_id: "\\\\.\\DISPLAY1" },
+    { hwnd: 3, name: "Windows Terminal", title: "pwsh — bun run dev", path: "", icon: null, focused_at: 100, current: false, monitor_id: "\\\\.\\DISPLAY2" },
+  ];
+
+  assert.equal(filterOrbitEntries(sample, "all", "\\\\.\\DISPLAY1", "").length, 3);
+  assert.equal(filterOrbitEntries(sample, "current", "\\\\.\\DISPLAY1", "").length, 2);
+  assert.equal(filterOrbitEntries(sample, "current", "\\\\.\\DISPLAY2", "").length, 1);
+
+  const byTitle = filterOrbitEntries(sample, "all", "\\\\.\\DISPLAY1", "pr #142");
+  assert.equal(byTitle.length, 1);
+  assert.equal(byTitle[0].hwnd, 2);
+
+  const byApp = filterOrbitEntries(sample, "all", "\\\\.\\DISPLAY1", "terminal");
+  assert.equal(byApp.length, 1);
+  assert.equal(byApp[0].hwnd, 3);
+
+  // Plain 1-8 selects when search query is empty
+  assert.equal(resolveDigitShortcut("1", "Digit1", false, false, false, false, ""), 0);
+  assert.equal(resolveDigitShortcut("8", "Digit8", false, false, false, false, ""), 7);
+  assert.equal(resolveDigitShortcut("9", "Digit9", false, false, false, false, ""), null);
+
+  // Plain 1-8 does not hijack typing when search query is non-empty, while Alt+1-8 still jumps
+  assert.equal(resolveDigitShortcut("2", "Digit2", false, false, false, false, "pr"), null);
+  assert.equal(resolveDigitShortcut("2", "Digit2", true, false, false, false, "pr"), 1);
+  assert.equal(resolveDigitShortcut("2", "Digit2", false, true, false, false, ""), null);
 });
