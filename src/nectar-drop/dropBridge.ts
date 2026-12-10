@@ -46,55 +46,120 @@ export const DEFAULT_DISABLED_STATUS: NectarDropStatus = {
   trustedCount: 0,
 };
 
+export const DROP_BACKEND_UNAVAILABLE_MESSAGE =
+  "Direct Nectar Drop / LocalSend backend commands are not enabled in this build. Use the NekoDrop companion panel for native sharing.";
+
+export class DropBackendUnavailableError extends Error {
+  readonly code = "DROP_BACKEND_UNAVAILABLE";
+  readonly command: string;
+
+  constructor(command: string) {
+    super(DROP_BACKEND_UNAVAILABLE_MESSAGE);
+    this.name = "DropBackendUnavailableError";
+    this.command = command;
+  }
+}
+
+let dropBackendUnavailable = false;
+
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
+export function isDropBackendUnavailable(): boolean {
+  return dropBackendUnavailable;
+}
+
+export function resetDropBackendAvailabilityForTest(): void {
+  dropBackendUnavailable = false;
+}
+
+export function isUnregisteredCommandError(err: unknown): boolean {
+  const msg = (err instanceof Error ? err.message : String(err ?? "")).toLowerCase();
+  return (
+    (msg.includes("command") && msg.includes("not found")) ||
+    msg.includes("unknown command") ||
+    msg.includes("not registered")
+  );
+}
+
+async function invokeDropRead<T>(
+  command: string,
+  fallback: T,
+  args?: Record<string, unknown>
+): Promise<T> {
+  if (!isTauriRuntime() || dropBackendUnavailable) return fallback;
+  try {
+    return await invoke<T>(command, args);
+  } catch (err) {
+    if (isUnregisteredCommandError(err)) {
+      dropBackendUnavailable = true;
+      return fallback;
+    }
+    throw err;
+  }
+}
+
+async function invokeDropMutation<T>(
+  command: string,
+  args?: Record<string, unknown>
+): Promise<T> {
+  if (!isTauriRuntime() || dropBackendUnavailable) {
+    throw new DropBackendUnavailableError(command);
+  }
+  try {
+    return await invoke<T>(command, args);
+  } catch (err) {
+    if (isUnregisteredCommandError(err)) {
+      dropBackendUnavailable = true;
+      throw new DropBackendUnavailableError(command);
+    }
+    throw err;
+  }
+}
+
 export async function fetchDropStatus(): Promise<NectarDropStatus> {
-  if (!isTauriRuntime()) return DEFAULT_DISABLED_STATUS;
-  return invoke<NectarDropStatus>("nectar_drop_status");
+  return invokeDropRead<NectarDropStatus>("nectar_drop_status", DEFAULT_DISABLED_STATUS);
 }
 
 export async function probeNekoDrop(): Promise<boolean> {
-  if (!isTauriRuntime()) return false;
-  return invoke<boolean>("nectar_drop_probe_nekodrop");
+  return invokeDropRead<boolean>("nectar_drop_probe_nekodrop", false);
 }
 
 export async function enableNekoDrop(): Promise<NectarDropStatus> {
-  return invoke<NectarDropStatus>("nectar_drop_enable_nekodrop");
+  return invokeDropMutation<NectarDropStatus>("nectar_drop_enable_nekodrop");
 }
 
 export async function disableNekoDrop(): Promise<NectarDropStatus> {
-  return invoke<NectarDropStatus>("nectar_drop_disable_nekodrop");
+  return invokeDropMutation<NectarDropStatus>("nectar_drop_disable_nekodrop");
 }
 
 export async function enableLocalSendFallback(): Promise<NectarDropStatus> {
-  return invoke<NectarDropStatus>("nectar_drop_enable_localsend");
+  return invokeDropMutation<NectarDropStatus>("nectar_drop_enable_localsend");
 }
 
 export async function disableLocalSendFallback(): Promise<NectarDropStatus> {
-  return invoke<NectarDropStatus>("nectar_drop_disable_localsend");
+  return invokeDropMutation<NectarDropStatus>("nectar_drop_disable_localsend");
 }
 
 export async function enableDropService(): Promise<NectarDropStatus> {
-  return invoke<NectarDropStatus>("nectar_drop_enable");
+  return invokeDropMutation<NectarDropStatus>("nectar_drop_enable");
 }
 
 export async function disableDropService(): Promise<NectarDropStatus> {
-  return invoke<NectarDropStatus>("nectar_drop_disable");
+  return invokeDropMutation<NectarDropStatus>("nectar_drop_disable");
 }
 
 export async function startDropDiscovery(): Promise<NectarDropStatus> {
-  return invoke<NectarDropStatus>("nectar_drop_start_discovery");
+  return invokeDropMutation<NectarDropStatus>("nectar_drop_start_discovery");
 }
 
 export async function stopDropDiscovery(): Promise<NectarDropStatus> {
-  return invoke<NectarDropStatus>("nectar_drop_stop_discovery");
+  return invokeDropRead<NectarDropStatus>("nectar_drop_stop_discovery", DEFAULT_DISABLED_STATUS);
 }
 
 export async function fetchDropPeers(): Promise<DiscoveredPeer[]> {
-  if (!isTauriRuntime()) return [];
-  return invoke<DiscoveredPeer[]>("nectar_drop_get_peers");
+  return invokeDropRead<DiscoveredPeer[]>("nectar_drop_get_peers", []);
 }
 
 export async function sendFilesToPeer(params: {
@@ -102,7 +167,7 @@ export async function sendFilesToPeer(params: {
   filePaths: string[];
   pin?: string;
 }): Promise<string> {
-  return invoke<string>("nectar_drop_send_files", {
+  return invokeDropMutation<string>("nectar_drop_send_files", {
     peerFingerprint: params.peerFingerprint,
     filePaths: params.filePaths,
     pin: params.pin ?? null,
@@ -116,7 +181,7 @@ export async function respondIncomingTransfer(params: {
   trustDevice?: boolean;
   autoAcceptFuture?: boolean;
 }): Promise<boolean> {
-  return invoke<boolean>("nectar_drop_respond_incoming", {
+  return invokeDropMutation<boolean>("nectar_drop_respond_incoming", {
     sessionId: params.sessionId,
     accepted: params.accepted,
     acceptedFileIds: params.acceptedFileIds ?? null,
@@ -126,12 +191,11 @@ export async function respondIncomingTransfer(params: {
 }
 
 export async function cancelTransfer(sessionId: string): Promise<boolean> {
-  return invoke<boolean>("nectar_drop_cancel_transfer", { sessionId });
+  return invokeDropMutation<boolean>("nectar_drop_cancel_transfer", { sessionId });
 }
 
 export async function listTrustedDevices(): Promise<TrustedDevice[]> {
-  if (!isTauriRuntime()) return [];
-  return invoke<TrustedDevice[]>("nectar_drop_list_trusted");
+  return invokeDropRead<TrustedDevice[]>("nectar_drop_list_trusted", []);
 }
 
 export async function trustDevice(params: {
@@ -140,7 +204,7 @@ export async function trustDevice(params: {
   deviceModel?: string | null;
   autoAccept: boolean;
 }): Promise<TrustedDevice[]> {
-  return invoke<TrustedDevice[]>("nectar_drop_trust_device", {
+  return invokeDropMutation<TrustedDevice[]>("nectar_drop_trust_device", {
     fingerprint: params.fingerprint,
     alias: params.alias,
     deviceModel: params.deviceModel ?? null,
@@ -149,7 +213,7 @@ export async function trustDevice(params: {
 }
 
 export async function untrustDevice(fingerprint: string): Promise<TrustedDevice[]> {
-  return invoke<TrustedDevice[]>("nectar_drop_untrust_device", { fingerprint });
+  return invokeDropMutation<TrustedDevice[]>("nectar_drop_untrust_device", { fingerprint });
 }
 
 export async function updateDropConfig(params: {
@@ -157,7 +221,7 @@ export async function updateDropConfig(params: {
   downloadDir?: string;
   pin?: string | null;
 }): Promise<NectarDropStatus> {
-  return invoke<NectarDropStatus>("nectar_drop_set_config", {
+  return invokeDropMutation<NectarDropStatus>("nectar_drop_set_config", {
     alias: params.alias ?? null,
     downloadDir: params.downloadDir ?? null,
     pin: params.pin ?? null,
@@ -172,7 +236,7 @@ export interface DropEventHandlers {
 }
 
 export function subscribeDropEvents(handlers: DropEventHandlers): () => void {
-  if (!isTauriRuntime()) {
+  if (!isTauriRuntime() || dropBackendUnavailable) {
     return () => {};
   }
 

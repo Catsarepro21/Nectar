@@ -325,3 +325,35 @@ test("Companion pipe retries preserve managed job isolation and explicit disconn
   assert.match(panel, /connectionGenerationRef/);
   assert.match(panel, /shouldContinueOfflinePolling/);
 });
+
+test("dropBridge handles unregistered nectar_drop_* backend commands gracefully without breaking LocalSend or companion wiring", () => {
+  const bridge = fs.readFileSync(path.join(dropRoot, "dropBridge.ts"), "utf8");
+  assert.match(bridge, /class DropBackendUnavailableError/);
+  assert.match(bridge, /function isUnregisteredCommandError/);
+  assert.match(bridge, /function invokeDropRead/);
+  assert.match(bridge, /function invokeDropMutation/);
+  // All 18 commands remain wired through the guarded helpers (no raw invoke("nectar_drop_...") bypasses)
+  assert.doesNotMatch(bridge, /return\s+invoke<[^>]+>\("nectar_drop_/);
+  for (const cmd of [
+    "nectar_drop_status",
+    "nectar_drop_probe_nekodrop",
+    "nectar_drop_enable_nekodrop",
+    "nectar_drop_disable_nekodrop",
+    "nectar_drop_enable_localsend",
+    "nectar_drop_disable_localsend",
+    "nectar_drop_enable",
+    "nectar_drop_disable",
+    "nectar_drop_start_discovery",
+    "nectar_drop_stop_discovery",
+    "nectar_drop_get_peers",
+    "nectar_drop_send_files",
+    "nectar_drop_respond_incoming",
+    "nectar_drop_cancel_transfer",
+    "nectar_drop_list_trusted",
+    "nectar_drop_trust_device",
+    "nectar_drop_untrust_device",
+    "nectar_drop_set_config",
+  ]) {
+    assert.ok(bridge.includes(`"${cmd}"`), `dropBridge.ts missing guarded command: ${cmd}`);
+  }
+});

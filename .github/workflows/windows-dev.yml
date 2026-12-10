@@ -2,7 +2,7 @@ name: Windows development build
 
 on:
   push:
-    branches: [dev, next, portable-safety, integration, integration-review, reliability, adaptive-engine, alpha-validation, alpha-control, alpha-desktop, alpha-performance, alpha-adaptive, verification, ui-polish, fork-updater, nekodrop-companion, layout-repair, antigravity-visual-overhaul, nectar-studio-ui, nectar-security-audit, nectar-orbit, nectar-release-candidate, nectar-bundled-companion, nectar-stitch-review, nectar-stitch-review-2, nectar-stitch-review-3, nectar-stitch-review-4, nectar-stitch-review-5, nectar-stitch-review-6, nectar-stitch-review-7, nectar-stitch-review-8, nectar-stitch-review-9, nectar-rc-integration]
+    branches: [dev, next, portable-safety, integration, integration-review, reliability, adaptive-engine, alpha-validation, alpha-control, alpha-desktop, alpha-performance, alpha-adaptive, verification, ui-polish, fork-updater, nekodrop-companion, layout-repair, antigravity-visual-overhaul, nectar-studio-ui, nectar-security-audit, nectar-orbit, nectar-release-candidate, nectar-bundled-companion, nectar-stitch-review, nectar-stitch-review-2, nectar-stitch-review-3, nectar-stitch-review-4, nectar-stitch-review-5, nectar-stitch-review-6, nectar-stitch-review-7, nectar-stitch-review-8, nectar-stitch-review-9, nectar-rc-integration, gemini-final-audit]
   workflow_dispatch:
 
 permissions:
@@ -14,9 +14,9 @@ concurrency:
 
 env:
   NECTAR_EXTENDED_TESTS: >-
-    ${{ contains(fromJSON('["verification","ui-polish","fork-updater","nekodrop-companion","layout-repair","antigravity-visual-overhaul","nectar-studio-ui","nectar-security-audit","nectar-orbit","nectar-release-candidate","nectar-bundled-companion","nectar-stitch-review","nectar-stitch-review-2","nectar-stitch-review-3","nectar-stitch-review-4","nectar-stitch-review-5","nectar-stitch-review-6","nectar-stitch-review-7","nectar-stitch-review-8","nectar-stitch-review-9","nectar-rc-integration"]'), github.ref_name) }}
+    ${{ contains(fromJSON('["verification","ui-polish","fork-updater","nekodrop-companion","layout-repair","antigravity-visual-overhaul","nectar-studio-ui","nectar-security-audit","nectar-orbit","nectar-release-candidate","nectar-bundled-companion","nectar-stitch-review","nectar-stitch-review-2","nectar-stitch-review-3","nectar-stitch-review-4","nectar-stitch-review-5","nectar-stitch-review-6","nectar-stitch-review-7","nectar-stitch-review-8","nectar-stitch-review-9","nectar-rc-integration","gemini-final-audit"]'), github.ref_name) }}
   NECTAR_COMPANION_BUNDLE: >-
-    ${{ contains(fromJSON('["nectar-bundled-companion","nectar-stitch-review","nectar-stitch-review-2","nectar-stitch-review-3","nectar-stitch-review-4","nectar-stitch-review-5","nectar-stitch-review-6","nectar-stitch-review-7","nectar-stitch-review-8","nectar-stitch-review-9","nectar-rc-integration"]'), github.ref_name) }}
+    ${{ contains(fromJSON('["nectar-bundled-companion","nectar-stitch-review","nectar-stitch-review-2","nectar-stitch-review-3","nectar-stitch-review-4","nectar-stitch-review-5","nectar-stitch-review-6","nectar-stitch-review-7","nectar-stitch-review-8","nectar-stitch-review-9","nectar-rc-integration","gemini-final-audit"]'), github.ref_name) }}
 
 jobs:
   build:
