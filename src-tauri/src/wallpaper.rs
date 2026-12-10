@@ -65,14 +65,12 @@ fn non_empty(path: String) -> Option<PathBuf> {
 // Windows can show a different picture on each monitor, so ask for the one at (left, top).
 fn monitor_wallpaper(left: i32, top: i32) -> Option<Wallpaper> {
     use windows::core::PCWSTR;
-    use windows::Win32::System::Com::{
-        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
-    };
+    let _com = crate::com_guard::ComGuard::init_mta();
+    use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL};
     use windows::Win32::UI::Shell::{
         DesktopWallpaper, IDesktopWallpaper, DWPOS_CENTER, DWPOS_FIT, DWPOS_SPAN, DWPOS_STRETCH, DWPOS_TILE,
     };
     unsafe {
-        let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
         let found = (|| {
             let desktop: IDesktopWallpaper = CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL).ok()?;
             let mut path = None;
@@ -104,9 +102,6 @@ fn monitor_wallpaper(left: i32, top: i32) -> Option<Wallpaper> {
                 color: colorref_rgb(desktop.GetBackgroundColor().ok()?.0),
             })
         })();
-        if com {
-            CoUninitialize();
-        }
         found
     }
 }

@@ -321,7 +321,7 @@ fn paired_bluetooth_devices() -> Result<Vec<BluetoothDeviceInfo>, String> {
     use windows::Devices::Bluetooth::{BluetoothConnectionStatus, BluetoothDevice};
     use windows::Devices::Enumeration::DeviceInformation;
     unsafe {
-        let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+        let _com = crate::com_guard::ComGuard::init_mta();
     }
     let selector = BluetoothDevice::GetDeviceSelectorFromPairingState(true).map_err(|e| e.to_string())?;
     let infos = DeviceInformation::FindAllAsyncAqsFilter(&selector)
@@ -352,7 +352,7 @@ pub async fn bluetooth_unpair(id: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         use windows::Devices::Enumeration::{DeviceInformation, DeviceUnpairingResultStatus};
         unsafe {
-            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+            let _com = crate::com_guard::ComGuard::init_mta();
         }
         let info = DeviceInformation::CreateFromIdAsync(&HSTRING::from(id))
             .and_then(|op| op.get())
