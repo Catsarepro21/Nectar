@@ -1,11 +1,18 @@
-# Fork updates
+# Private Windows builds
 
-The original upstream installation path remains disabled. The new About page performs a manual HTTPS request to the public Catsarepro21/Nectar release API only. It accepts non-draft releases with canonical tags nectar-dev-<GitHub Actions run ID> and an asset named Nectar-Dev.zip. CI embeds its run ID in the executable. No automatic network checks, disk writes, downloads, driver changes, elevation, or executable replacement are introduced.
+Settings → About → Browse Windows builds opens the successful candidate runs in your browser. Sign in to GitHub with an account that has access to Catsarepro21/Nectar. About displays the current build’s Actions run ID when the build embeds one.
 
-## Promote a release
-After reviewing the Windows CI results and intended commit, obtain the desktop artifact from that run. Verify the executable SHA256 against SHA256SUMS.txt. Create a draft release on Catsarepro21/Nectar at the exact built commit, tagged nectar-dev-<run ID>. Upload the original desktop ZIP as Nectar-Dev.zip (including the executable, license and checksum). Document known limitations and test results. Publish only after explicit review. The app will then discover it via Settings > About > Check for Updates.
+1. Open the intended successful Windows development build. Confirm its branch and commit against the release notes.
+2. Download the `Nectar-Windows-nectar-rc-integration` artifact from the run. Extract the entire ZIP into a new folder.
+3. Compare the SHA-256 of `Nectar-Dev.exe` and the companion files with `SHA256SUMS.txt`. `BUILD-INFO.txt` records the source commit and Actions run. Keep the manifest with the files.
+4. Quit Nectar from its tray menu. Keep the old build directory, then start the new `Nectar-Dev.exe`. Keep the companion subdirectory alongside the executable. An installed copy can stay in place while you evaluate the portable build.
+5. If the new build fails, quit it and start your previous executable with its original companion folder. If you use the same Nectar settings profile for both builds, take a separate backup before testing. The Settings export contains portable preferences and excludes accounts and credentials.
 
-Quit Nectar cleanly before replacing its portable executable; retain the previous executable for rollback. Verify the checksum of the replacement. Do not run both shells at once.
+```powershell
+Get-FileHash -LiteralPath .\Nectar-Dev.exe -Algorithm SHA256
+Get-Content -LiteralPath .\SHA256SUMS.txt
+```
 
-## Future signed installation
-Full in-app download/install requires fork-owned signing keys, an authenticated update manifest, reproducible signed packages, verified recovery and portable vs installed lifecycle. The current checker does not authenticate an executable signature or install anything. SHA256 alone is not publisher authentication. Do not enable FORK_UPDATES_ENABLED with the upstream key/endpoint. Do not share signing private keys in chat or commit them to Git. No release has yet been published.
+## Automatic installation
+
+Automatic installation stays disabled while the fork lacks its own signed update feed and installer recovery path. The private artifact flow uses the browser’s existing GitHub session. A future automatic updater needs an authenticated distribution endpoint, a fork-controlled signing key, replacement and rollback tests for installed and portable builds, and a manifest the client can verify before installation.

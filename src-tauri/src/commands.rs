@@ -3813,24 +3813,10 @@ pub fn windows_accent_backup_exists(app: AppHandle) -> bool {
 pub fn export_settings(app: AppHandle) -> Result<String, String> {
     let path = app.path().app_config_dir().map_err(|e| e.to_string())?.join("settings.json");
     if let Ok(content) = std::fs::read_to_string(&path) {
-        let mut settings: HashMap<String, serde_json::Value> =
+        let settings: HashMap<String, serde_json::Value> =
             serde_json::from_str(&content).map_err(|e| format!("Invalid settings file: {}", e))?;
-        settings.retain(|k, _| {
-            let low = k.to_ascii_lowercase();
-            !low.contains("secret")
-                && !low.contains("password")
-                && !low.contains("token")
-                && !low.contains("credential")
-                && !low.contains("auth-code")
-                && !low.contains("api-key")
-                && !low.contains("api_key")
-                && !low.contains("apikey")
-                && !low.contains("client-id")
-                && !low.contains("client_id")
-                && !low.contains("cookie")
-                && !low.contains("bearer")
-        });
-        serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())
+        let filtered = crate::settings_policy::filter_for_export(settings);
+        serde_json::to_string_pretty(&filtered).map_err(|e| e.to_string())
     } else {
         Err("No settings file found".into())
     }
@@ -3897,27 +3883,33 @@ pub fn import_settings(app: AppHandle, settings: String) -> Result<(), String> {
         let _ = std::fs::create_dir_all(parent);
     }
 
-    let content = serde_json::to_string_pretty(&imported).map_err(|e| e.to_string())?;
+    let existing = match std::fs::read_to_string(&path) {
+        Ok(content) => serde_json::from_str(&content).map_err(|e| format!("Invalid local settings: {e}"))?,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => HashMap::new(),
+        Err(err) => return Err(err.to_string()),
+    };
+    let (merged, applied) = crate::settings_policy::merge_imported(existing, imported);
+    if applied.is_empty() { return Ok(()); }
+    let content = serde_json::to_string_pretty(&merged).map_err(|e| e.to_string())?;
     std::fs::write(&path, content).map_err(|e| e.to_string())?;
 
-    crate::utils::replace_settings_cache(imported.clone());
+    crate::utils::replace_settings_cache(merged.clone());
     drop(write_guard);
 
-    // Broadcast changes for every imported key so all windows re-sync
-    for (key, value) in &imported {
+    for (key, value) in &applied {
         let _ = app.emit("settings-changed", serde_json::json!({ "key": key, "value": value }));
     }
 
-    if imported.get("nectar-ram-saver").is_some() {
-        let enabled = imported
+    if applied.contains_key("nectar-ram-saver") {
+        let enabled = applied
             .get("nectar-ram-saver")
             .and_then(|v| v.as_str().map(|s| s == "true").or_else(|| v.as_bool()))
             .unwrap_or(false);
         crate::memory_saver::set_ram_saver_enabled(enabled);
     }
 
-    if imported.get("nectar-scale").is_some() {
-        re_register_appbars(&app, &imported);
+    if applied.contains_key("nectar-scale") {
+        re_register_appbars(&app, &merged);
     }
 
     Ok(())

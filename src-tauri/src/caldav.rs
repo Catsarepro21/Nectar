@@ -18,12 +18,21 @@ pub struct Creds {
     pub password: String,
 }
 
-fn entry(username: &str) -> Result<keyring::Entry, String> {
+fn keyring_account(url: &str, username: &str) -> Result<String, String> {
+    let origin = normalize_base(url)?.origin().ascii_serialization();
+    Ok(format!("{origin}|{username}"))
+}
+
+fn entry(url: &str, username: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new(KEYRING_SERVICE, &keyring_account(url, username)?).map_err(|e| e.to_string())
+}
+
+fn legacy_entry(username: &str) -> Result<keyring::Entry, String> {
     keyring::Entry::new(KEYRING_SERVICE, username).map_err(|e| e.to_string())
 }
 
-fn load_password(username: &str) -> Option<String> {
-    entry(username).ok()?.get_password().ok()
+fn load_password(url: &str, username: &str) -> Option<String> {
+    entry(url, username).ok()?.get_password().ok()
 }
 
 fn configured(app: &AppHandle) -> Option<(String, String)> {
@@ -35,12 +44,12 @@ fn configured(app: &AppHandle) -> Option<(String, String)> {
 
 pub fn stored_credentials(app: &AppHandle) -> Option<Creds> {
     let (url, username) = configured(app)?;
-    let password = load_password(&username)?;
+    let password = load_password(&url, &username)?;
     Some(Creds { url, username, password })
 }
 
 pub fn is_connected(app: &AppHandle) -> bool {
-    configured(app).map(|(_, user)| load_password(&user).is_some()).unwrap_or(false)
+    configured(app).is_some_and(|(url, user)| load_password(&url, &user).is_some())
 }
 
 pub fn error_chain(e: &dyn std::error::Error) -> String {
@@ -53,14 +62,24 @@ pub fn error_chain(e: &dyn std::error::Error) -> String {
     parts.join(": ")
 }
 
+fn is_loopback_host(url: &Url) -> bool {
+    url.host_str().is_some_and(|host| {
+        host.eq_ignore_ascii_case("localhost")
+            || host.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+    })
+}
+
 fn normalize_base(raw: &str) -> Result<Url, String> {
     let mut s = raw.trim().to_string();
     if !s.contains("://") {
         s = format!("https://{}", s);
     }
     let mut url = Url::parse(&s).map_err(|_| "That server address isn't valid.".to_string())?;
-    if !matches!(url.scheme(), "http" | "https") || !url.origin().is_tuple() {
+    if !url.origin().is_tuple() || !url.username().is_empty() || url.password().is_some() {
         return Err("That server address isn't valid.".to_string());
+    }
+    if url.scheme() != "https" && !(url.scheme() == "http" && is_loopback_host(&url)) {
+        return Err("Use HTTPS for CalDAV servers outside localhost.".to_string());
     }
     if url.path().is_empty() || url.path() == "/" {
         url.set_path("/remote.php/dav/");
@@ -447,16 +466,13 @@ pub async fn caldav_connect(
     })
     .await?;
 
-    if let Some(previous) = crate::utils::get_setting_str(&app, "nectar-caldav-username") {
-        if previous != username {
-            if let Ok(old) = entry(&previous) {
-                let _ = old.delete_credential();
-            }
-        }
-    }
-    entry(&username)?
+    let previous_url = crate::utils::get_setting_str(&app, "nectar-caldav-url");
+    let previous_user = crate::utils::get_setting_str(&app, "nectar-caldav-username");
+    let next_account = keyring_account(&url, &username)?;
+    entry(&url, &username)?
         .set_password(&password)
         .map_err(|e| format!("Couldn't save the password to Windows Credential Manager: {}", e))?;
+    let current_user = username.clone();
 
     for (key, value) in [
         ("nectar-caldav-url", url),
@@ -464,6 +480,24 @@ pub async fn caldav_connect(
         ("nectar-caldav-enabled", "true".to_string()),
     ] {
         crate::commands::save_setting(app.clone(), key.to_string(), serde_json::Value::String(value))?;
+    }
+
+    if let Some(previous_user) = previous_user.as_deref() {
+        if let Some(previous_url) = previous_url.as_deref() {
+            if keyring_account(previous_url, previous_user).is_ok_and(|previous| previous != next_account) {
+                if let Ok(old) = entry(previous_url, previous_user) {
+                    let _ = old.delete_credential();
+                }
+            }
+        }
+        if previous_user != current_user {
+            if let Ok(old) = legacy_entry(previous_user) {
+                let _ = old.delete_credential();
+            }
+        }
+    }
+    if let Ok(old) = legacy_entry(&current_user) {
+        let _ = old.delete_credential();
     }
 
     calendar_sync::put_source(
@@ -482,7 +516,12 @@ pub async fn caldav_connect(
 #[tauri::command]
 pub fn caldav_disconnect(app: AppHandle) -> Result<calendar_sync::CalendarState, String> {
     if let Some(username) = crate::utils::get_setting_str(&app, "nectar-caldav-username") {
-        if let Ok(e) = entry(&username) {
+        if let Some(url) = crate::utils::get_setting_str(&app, "nectar-caldav-url") {
+            if let Ok(e) = entry(&url, &username) {
+                let _ = e.delete_credential();
+            }
+        }
+        if let Ok(e) = legacy_entry(&username) {
             let _ = e.delete_credential();
         }
     }
@@ -525,6 +564,17 @@ mod tests {
             normalize_base(" https://cloud.example.com/remote.php/dav ").unwrap().as_str(),
             "https://cloud.example.com/remote.php/dav"
         );
+    }
+
+    #[test]
+    fn binds_credentials_to_origin_and_protects_cleartext() {
+        let account = keyring_account("https://cloud.example.com/dav", "alice").unwrap();
+        assert_eq!(account, keyring_account("https://Cloud.Example.com:443/", "alice").unwrap());
+        assert_ne!(account, keyring_account("https://cloud.example.com:8443/", "alice").unwrap());
+        assert_ne!(account, keyring_account("https://calendar.example.com/", "alice").unwrap());
+        assert!(normalize_base("http://192.168.1.50/dav/").is_err());
+        assert!(normalize_base("http://[::1]:5232/dav/").is_ok());
+        assert!(normalize_base("https://user@cloud.example.com/").is_err());
     }
 
     const LIST_XML: &str = r##"<?xml version="1.0"?>
