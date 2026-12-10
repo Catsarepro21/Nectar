@@ -46,9 +46,17 @@ jobs:
           cargo update -p url --precise 2.5.9 || failed=1
           cargo update -p webpki-root-certs --precise 1.0.10 || failed=1
           cargo update -p plist --precise 1.10.1 || failed=1
-          cargo update -p tauri-plugin-updater || failed=1
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("Cargo.toml")
+          manifest = path.read_text()
+          original = 'tauri-plugin-updater = "2"'
+          assert manifest.count(original) == 1
+          path.write_text(manifest.replace(original, 'tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "system-proxy"] }'))
+          PY
+          cargo update -p tauri-plugin-updater --precise 2.12.0 || failed=1
           cargo tree --locked --target all -i quick-xml || failed=1
-          cargo tree --locked --target all -i zip || failed=1
+          if grep -q '^name = "zip"
           exit "$failed"
       - name: Resolve patched versions in installer Rust
         if: ${{ !cancelled() }}
@@ -67,3 +75,40 @@ jobs:
           git --no-pager diff --no-color --no-ext-diff -- package.json bun.lock src-tauri/Cargo.toml src-tauri/Cargo.lock installer-app/src-tauri/Cargo.toml installer-app/src-tauri/Cargo.lock
           echo NECTAR_LOCK_DIFF_END
           git diff --check -- package.json bun.lock src-tauri/Cargo.toml src-tauri/Cargo.lock installer-app/src-tauri/Cargo.toml installer-app/src-tauri/Cargo.lock
+ Cargo.lock; then
+            cargo tree --locked --target all -i zip || true
+            failed=1
+          fi
+          exit "$failed"
+      - name: Resolve patched versions in installer Rust
+        if: ${{ !cancelled() }}
+        shell: bash
+        working-directory: installer-app/src-tauri
+        run: |
+          failed=0
+          cargo update -p url --precise 2.5.9 || failed=1
+          cargo update -p serde_json --precise 1.0.157 || failed=1
+          exit "$failed"
+      - name: Print generated manifest and lockfile diff
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          echo NECTAR_LOCK_DIFF_BEGIN
+          git --no-pager diff --no-color --no-ext-diff -- package.json bun.lock src-tauri/Cargo.toml src-tauri/Cargo.lock installer-app/src-tauri/Cargo.toml installer-app/src-tauri/Cargo.lock
+          echo NECTAR_LOCK_DIFF_END
+          git diff --check -- package.json bun.lock src-tauri/Cargo.toml src-tauri/Cargo.lock installer-app/src-tauri/Cargo.toml installer-app/src-tauri/Cargo.lock
+      - name: Audit both generated Rust locks
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          release=cargo-audit-x86_64-unknown-linux-gnu-v0.23.0
+          download="$(mktemp -d)"
+          curl --fail --silent --show-error --location --proto '=https' \
+            "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/$release.tgz" \
+            -o "$download/$release.tgz"
+          printf '%s  %s\n' b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59 "$download/$release.tgz" | sha256sum --check
+          tar -xzf "$download/$release.tgz" -C "$download"
+          failed=0
+          "$download/$release/cargo-audit" audit --file src-tauri/Cargo.lock || failed=1
+          "$download/$release/cargo-audit" audit --file installer-app/src-tauri/Cargo.lock || failed=1
+          exit "$failed"
