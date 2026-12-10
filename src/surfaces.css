@@ -61,6 +61,20 @@
     --surface-outline: var(--nectar-border, rgba(255, 255, 255, 0.16));
 }
 
+/* Chromatic specular rim light for glass surfaces: blends a subtle touch of the active theme
+   accent into the hairline contour (static CSS, zero continuous repaint overhead). */
+:root.style-frosted:not(.light-mode) {
+    --surface-outline: color-mix(in srgb, var(--nectar-accent, #a78bfa) 16%, rgba(255, 255, 255, 0.26));
+}
+
+:root.style-liquid:not(.light-mode) {
+    --surface-outline: color-mix(in srgb, var(--nectar-accent, #a78bfa) 24%, rgba(255, 255, 255, 0.32));
+}
+
+:root.style-liquid.light-mode {
+    --surface-outline: color-mix(in srgb, var(--nectar-accent, #7c3aed) 18%, rgba(255, 255, 255, 0.65));
+}
+
 :root:is(.style-frosted, .style-liquid, .style-material, .light-mode) .edge-outline {
     display: block;
 }
@@ -166,24 +180,30 @@
     box-shadow: inset 0 0 0 999px rgba(255, 255, 255, 0.33);
 }
 
-/* Liquid: clear body, sheen and depth. The notch hangs from the top edge and the dock sits on the
-   bottom edge, so each catches the light on the side facing away from the screen. */
+/* Liquid: optical glass depth with directional caustic sheen and subtle accent rim dispersion.
+   The notch hangs from the top edge and the dock sits on the bottom edge, so each catches light
+   along the edge facing into the desktop. Static multi-layer gradients keep idle GPU cost near zero. */
 :root.style-liquid .surface-fill {
     background-image:
-        radial-gradient(120% 140% at 50% 115%, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 55%),
-        linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 45%);
+        radial-gradient(120% 140% at 50% 115%, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 55%),
+        radial-gradient(90% 110% at 50% 0%, color-mix(in srgb, var(--nectar-accent, #a78bfa) 14%, transparent), transparent 62%),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0) 45%);
+    box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 :root.style-liquid .nectar > .surface-fill {
     background-image:
-        linear-gradient(0deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 22px),
-        linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 40px);
+        linear-gradient(0deg, rgba(255, 255, 255, 0.16), color-mix(in srgb, var(--nectar-accent, #a78bfa) 10%, transparent) 12px, rgba(255, 255, 255, 0) 26px),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 40px);
+    box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--nectar-accent, #a78bfa) 22%, rgba(255, 255, 255, 0.24));
 }
 
 :root.style-liquid .dock > .surface-fill {
     background-image:
-        radial-gradient(120% 140% at 50% -15%, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 55%),
-        linear-gradient(0deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 45%);
+        radial-gradient(120% 140% at 50% -15%, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 55%),
+        radial-gradient(85% 110% at 50% 100%, color-mix(in srgb, var(--nectar-accent, #a78bfa) 14%, transparent), transparent 65%),
+        linear-gradient(0deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 45%);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nectar-accent, #a78bfa) 22%, rgba(255, 255, 255, 0.26));
 }
 
 /* ── Wallpaper backdrop (Frosted and Liquid on the notch and dock) ──
@@ -226,18 +246,25 @@
 
 :root.has-backdrop.style-liquid .nectar > .surface-fill {
     background-image:
-        linear-gradient(0deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 22px),
-        linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 40px),
+        linear-gradient(0deg, rgba(255, 255, 255, 0.17), color-mix(in srgb, var(--nectar-accent, #a78bfa) 10%, transparent) 12px, rgba(255, 255, 255, 0) 26px),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 40px),
         linear-gradient(var(--glass-tint), var(--glass-tint)),
         var(--backdrop-image);
 }
 
 :root.has-backdrop.style-liquid .dock > .surface-fill {
     background-image:
-        linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 22px),
-        linear-gradient(0deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 30px),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.17), color-mix(in srgb, var(--nectar-accent, #a78bfa) 10%, transparent) 12px, rgba(255, 255, 255, 0) 26px),
+        linear-gradient(0deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 32px),
         linear-gradient(var(--glass-tint), var(--glass-tint)),
         var(--backdrop-image);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .edge-outline,
+    :root:not(.style-frosted, .style-liquid) .nectar > .surface-fill {
+        transition: none !important;
+    }
 }
 
 /* The album glow fades into the glass instead of into a solid dark edge */
@@ -264,7 +291,6 @@
 }
 
 .light-mode .notch-ambient-glow img {
-    filter: blur(52px) saturate(1.7) brightness(1.08);
     opacity: 0.5;
 }
 
@@ -280,3 +306,187 @@
 :root:is(.style-frosted, .style-liquid) .dock:not(.dock-icon-only) .dock-icon {
     background: rgba(255, 255, 255, 0.1);
 }
+
+
+/* ── Premium Liquid Glass Overhaul (Wallpaper-Aware Contrast & Optical Depth) ──
+   Static multi-stop specular bevels and Fresnel rim gradients provide physical glass depth
+   without continuous refraction shaders or animated filter repaints. */
+:root.style-liquid {
+    --liquid-specular-top: rgba(255, 255, 255, 0.34);
+    --liquid-specular-edge: color-mix(in srgb, var(--nectar-accent, #a78bfa) 28%, rgba(255, 255, 255, 0.36));
+    --liquid-depth-shadow: 0 14px 36px rgba(0, 0, 0, 0.38), 0 2px 8px rgba(0, 0, 0, 0.24);
+}
+
+:root.style-liquid.has-backdrop :is(.nectar, .dock) {
+    --glass-tint: color-mix(
+        in srgb,
+        var(--notch-bg, var(--nectar-bg, rgba(12, 10, 22, 0.82))) var(--glass-adaptive-scrim, 62%),
+        transparent
+    );
+}
+
+/* Bright wallpaper adaptation: deepen scrim & boost foreground crispness automatically */
+:root[data-wallpaper-tone="light"].style-liquid:not(.light-mode) :is(.nectar, .dock) {
+    --glass-tint: color-mix(
+        in srgb,
+        var(--notch-bg, var(--nectar-bg, rgba(10, 10, 18, 0.88))) 76%,
+        rgba(8, 8, 16, 0.24)
+    );
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+:root[data-wallpaper-tone="dark"].style-liquid:not(.light-mode) :is(.nectar, .dock) {
+    --surface-outline: color-mix(in srgb, var(--nectar-accent, #a78bfa) 28%, rgba(255, 255, 255, 0.38));
+}
+
+:root.style-liquid .nectar > .surface-fill {
+    box-shadow:
+        inset 0 -1px 0 var(--liquid-specular-edge),
+        inset 0 -2px 10px color-mix(in srgb, var(--nectar-accent, #a78bfa) 10%, transparent),
+        inset 1px 0 0 rgba(255, 255, 255, 0.08),
+        inset -1px 0 0 rgba(255, 255, 255, 0.08);
+}
+
+:root.style-liquid .dock > .surface-fill {
+    box-shadow:
+        inset 0 1px 0 var(--liquid-specular-top),
+        inset 0 2px 12px color-mix(in srgb, var(--nectar-accent, #a78bfa) 12%, transparent),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.28),
+        inset 1px 0 0 rgba(255, 255, 255, 0.09),
+        inset -1px 0 0 rgba(255, 255, 255, 0.09);
+}
+
+/* Shared Liquid Glass card/popover treatment for Dock Agenda, Notification Center, Control Center & Settings */
+.liquid-glass-panel {
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.02) 38%, rgba(0, 0, 0, 0.08) 100%),
+        color-mix(in srgb, var(--nectar-bg, rgba(16, 13, 28, 0.86)) 88%, transparent);
+    border: 1px solid color-mix(in srgb, var(--nectar-accent, #a78bfa) 26%, rgba(255, 255, 255, 0.22));
+    box-shadow:
+        0 18px 42px rgba(0, 0, 0, 0.44),
+        inset 0 1px 0 rgba(255, 255, 255, 0.28),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+    backdrop-filter: blur(22px) saturate(1.45);
+    -webkit-backdrop-filter: blur(22px) saturate(1.45);
+}
+
+:root.light-mode .liquid-glass-panel {
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0.56) 100%),
+        rgba(248, 248, 252, 0.88);
+    border-color: rgba(0, 0, 0, 0.12);
+    box-shadow:
+        0 14px 34px rgba(0, 0, 0, 0.14),
+        inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+/* Flatten redundant nested blur passes inside already-blurred Settings and Calendar shells */
+.settings-container .liquid-glass-panel,
+.cw .liquid-glass-panel {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+/* Eco performance profile: disable backdrop-filter and raise surface opacity for legibility */
+:root[data-perf-profile="eco"] .liquid-glass-panel {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.02) 38%, rgba(0, 0, 0, 0.06) 100%),
+        color-mix(in srgb, var(--nectar-bg, rgba(16, 13, 28, 0.96)) 96%, rgb(16, 13, 28));
+}
+
+:root[data-perf-profile="eco"].light-mode .liquid-glass-panel {
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(255, 255, 255, 0.88) 100%),
+        rgba(248, 248, 252, 0.96);
+}
+
+:root[data-perf-profile="eco"]:is(.style-frosted, .style-liquid) .dock:not(.dock-icon-only) .dock-icon {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+/* Static crystal treatment. Keep the current opacity/tint preferences and backdrop positioning. */
+:root.style-liquid:not(.light-mode) :is(.nectar,.dock) {
+  --surface-outline: color-mix(in srgb, var(--nectar-accent,#a78bfa) 12%, rgba(255,255,255,.34));
+}
+:root.style-liquid.light-mode :is(.nectar,.dock) {
+  --surface-outline: rgba(15, 23, 42, 0.16);
+}
+:root.style-liquid .nectar > .surface-fill {
+  background-image:
+    linear-gradient(0deg, rgba(255, 255, 255, 0.16), color-mix(in srgb, var(--nectar-accent, #a78bfa) 8%, transparent) 10px, rgba(255, 255, 255, 0) 28px),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 36px);
+  box-shadow:
+    inset 0 -1px 0 rgba(255, 255, 255, 0.34),
+    inset 0 -6px 14px rgba(255, 255, 255, 0.04),
+    inset 1px 0 0 rgba(255, 255, 255, 0.12),
+    inset -1px 0 0 rgba(255, 255, 255, 0.12);
+}
+:root.style-liquid.light-mode .nectar > .surface-fill {
+  background-image:
+    linear-gradient(0deg, rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0) 24px),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0) 40px);
+  box-shadow:
+    inset 0 -1px 0 rgba(255, 255, 255, 0.85),
+    inset 0 -6px 14px rgba(255, 255, 255, 0.25),
+    inset 1px 0 0 rgba(255, 255, 255, 0.65),
+    inset -1px 0 0 rgba(255, 255, 255, 0.65);
+}
+:root.style-liquid .nectar.expanded > .surface-fill {
+  box-shadow: inset 0 -1px 0 rgba(255,255,255,.42),
+    inset 0 -8px 18px rgba(255,255,255,.05),
+    inset 1px 0 0 rgba(255,255,255,.14), inset -1px 0 0 rgba(255,255,255,.14);
+}
+:root.style-liquid.light-mode .nectar.expanded > .surface-fill {
+  box-shadow: inset 0 -1px 0 rgba(255,255,255,.9),
+    inset 0 -8px 18px rgba(255,255,255,.3),
+    inset 1px 0 0 rgba(255,255,255,.7), inset -1px 0 0 rgba(255,255,255,.7);
+}
+:root.style-liquid .dock > .surface-fill {
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.42), inset 0 5px 14px rgba(255,255,255,.045),
+    inset 0 -1px 0 rgba(0,0,0,.24);
+}
+:root.style-liquid:not(.light-mode) .nectar-tabbed {
+  --notch-bg: color-mix(in srgb, var(--nectar-bg-expanded,rgba(15,18,28,.84)) 84%, rgba(13,15,23,.65));
+}
+:root.style-liquid .nectar-tabbed .cc-pill-tile:not(.active) { 
+  background: linear-gradient(150deg,rgba(255,255,255,.10),rgba(255,255,255,.02));
+  border-color: rgba(255,255,255,.14);
+}
+:root.style-liquid .nectar-tabbed .cc-pill-tile:not(.active):hover { background: var(--nectar-group-bg,rgba(255,255,255,.12)); }
+:root.style-liquid.light-mode .nectar-tabbed .cc-pill-tile:not(.active) { background: rgba(255,255,255,.62); border-color: rgba(0,0,0,.09); }
+
+/* The wallpaper cache is not a live window blur. Enforce a high-contrast scrim floor
+   on BOTH collapsed and expanded notch states whenever an app window is behind the glass
+   (or wallpaper backdrop is off), and over high-contrast wallpapers. */
+:root:is(.style-liquid,.style-frosted) .nectar > .surface-fill {
+    transition: background-color 0.22s ease;
+}
+:root:not(.has-backdrop):is(.style-liquid,.style-frosted):not(.light-mode) .nectar > .surface-fill {
+    background-color: color-mix(in srgb, var(--notch-bg,rgba(12,14,20,.92)) 22%, rgb(12,14,20) 78%);
+}
+:root:not(.has-backdrop):is(.style-liquid,.style-frosted).light-mode .nectar > .surface-fill {
+    background-color: color-mix(in srgb, var(--notch-bg,rgba(244,246,250,.92)) 22%, rgb(242,245,250) 78%);
+}
+:root:is(.style-liquid,.style-frosted):not(.light-mode) .nectar:is(.expanded,.nectar-contained-panel) > .surface-fill {
+    background-color: color-mix(in srgb, var(--notch-bg,rgba(14,17,24,.94)) 18%, rgb(14,17,24) 82%);
+}
+:root:is(.style-liquid,.style-frosted).light-mode .nectar:is(.expanded,.nectar-contained-panel) > .surface-fill {
+    background-color: color-mix(in srgb, var(--notch-bg,rgba(244,246,250,.94)) 18%, rgb(244,246,250) 82%);
+}
+:root.has-backdrop:is(.style-liquid,.style-frosted):not(.light-mode) .nectar:is(.expanded,.nectar-contained-panel) {
+    --glass-tint: color-mix(in srgb, rgb(14,17,24) 80%, var(--notch-bg,rgba(14,17,24,.88)) 20%);
+}
+:root.has-backdrop:is(.style-liquid,.style-frosted).light-mode .nectar:is(.expanded,.nectar-contained-panel) {
+    --glass-tint: color-mix(in srgb, rgb(242,245,250) 80%, var(--notch-bg,rgba(242,245,250,.88)) 20%);
+}
+:root.has-backdrop[data-wallpaper-tone="light"]:is(.style-liquid,.style-frosted):not(.light-mode) .nectar {
+    --glass-tint: color-mix(in srgb, rgb(10,12,18) 82%, var(--notch-bg,rgba(10,12,18,.9)) 18%);
+}
+:root.has-backdrop[data-wallpaper-tone="dark"]:is(.style-liquid,.style-frosted).light-mode .nectar {
+    --glass-tint: color-mix(in srgb, rgb(242,245,250) 82%, var(--notch-bg,rgba(242,245,250,.9)) 18%);
+}
+:root.style-liquid:not(.light-mode) .nectar:is(.expanded,.nectar-contained-panel) { --surface-outline: rgba(210,224,245,.26); }
+:root.style-liquid.light-mode .nectar:is(.expanded,.nectar-contained-panel) { --surface-outline: rgba(15,23,42,.18); }

@@ -42,6 +42,7 @@ pub fn set_window_keyboard_focus(window: Window, enabled: bool) {
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex | noactivate) as isize);
         }
     }
+    crate::services::trigger_window_style_reconcile();
 }
 
 #[tauri::command]
@@ -66,23 +67,29 @@ pub async fn set_dock_dragging(dragging: bool) {
     crate::state::DOCK_IS_DRAGGING.store(dragging, Ordering::Relaxed);
 }
 
+fn panel_rect_changed(previous: Option<IntRect>, next: IntRect) -> bool {
+    previous.is_none_or(|p| p.x != next.x || p.y != next.y || p.width != next.width || p.height != next.height)
+}
+
 #[tauri::command]
 pub async fn update_dock_rect(window: Window, rect: IntRect, expanded: Option<bool>) {
+    let mut changed = false;
     if expanded == Some(true) {
         if let Ok(mut m) = crate::state::dock_overlap_rects().lock() {
-            m.insert(window.label().to_string(), rect);
+            changed |= panel_rect_changed(m.insert(window.label().to_string(), rect), rect);
         }
     }
     if let Ok(mut m) = crate::state::dock_rects().lock() {
-        m.insert(window.label().to_string(), rect);
+        changed |= panel_rect_changed(m.insert(window.label().to_string(), rect), rect);
     }
+    if changed { crate::services::wake_visibility_worker(false); }
 }
 
 #[tauri::command]
 pub async fn update_notch_rect(window: Window, rect: IntRect) {
-    if let Ok(mut m) = crate::state::notch_rects().lock() {
-        m.insert(window.label().to_string(), rect);
-    }
+    let changed = crate::state::notch_rects().lock().ok()
+        .is_some_and(|mut m| panel_rect_changed(m.insert(window.label().to_string(), rect), rect));
+    if changed { crate::services::wake_visibility_worker(false); }
 }
 
 #[tauri::command]
@@ -190,6 +197,7 @@ pub async fn init_dock_window(app: &AppHandle, dock_win: tauri::WebviewWindow, m
                         if let Ok(hwnd) = dock_clone.hwnd() { re_assert_topmost(hwnd); }
                         // Ensure visible after positioning
                         let _ = dock_clone.show();
+                        crate::services::request_visibility_resync();
                         break;
                     }
                 }
@@ -212,6 +220,12 @@ pub async fn init_dock_window(app: &AppHandle, dock_win: tauri::WebviewWindow, m
     if label == "dock" {
         let _ = app.emit_to(label.as_str(), "dock-maximized", CURRENT_FOREGROUND_MAXIMIZED.load(Ordering::Relaxed));
     }
+    crate::services::request_visibility_resync();
+}
+
+#[tauri::command]
+pub fn sync_visibility_state() {
+    crate::services::request_visibility_resync();
 }
 
 #[tauri::command]
@@ -351,6 +365,7 @@ async fn change_dock_mode_for_window(app: &AppHandle, dock_win: tauri::WebviewWi
     if label == "dock" {
         let _ = app.emit_to(label.as_str(), "dock-maximized", CURRENT_FOREGROUND_MAXIMIZED.load(Ordering::Relaxed));
     }
+    crate::services::request_visibility_resync();
 
     // Double sync after a short delay to catch any layout changes
     let dock_clone = dock_win.clone();
@@ -375,6 +390,7 @@ pub async fn change_notch_mode(app: AppHandle, mode: String) {
             init_notch_window(&app, main_win, &mode).await;
         }
     }
+    crate::services::request_visibility_resync();
 }
 
 pub async fn init_notch_window(app: &AppHandle, main_win: tauri::WebviewWindow, mode: &str) {
@@ -850,6 +866,18 @@ pub async fn get_active_windows() -> Vec<AppInfo> {
             }
         }
 
+        let live_hwnds: std::collections::HashSet<isize> = grouped
+            .values()
+            .flat_map(|app| {
+                app.all_hwnds
+                    .iter()
+                    .flatten()
+                    .map(|(h, _)| *h)
+                    .chain(app.hwnd)
+            })
+            .collect();
+        crate::state::prune_focus_timestamps_with_live_set(&live_hwnds);
+
         let focus_guard = if let Some(map) = crate::state::FOCUS_TIMESTAMPS.get() {
             map.lock().ok()
         } else {
@@ -1243,21 +1271,128 @@ fn packaged_exe_icon(path: &str) -> Option<String> {
     icon_from_aumid(&aumid)
 }
 
-/// Process command line via WMI, used to spot PWAs inside browser processes.
+/// Process command line via `NtQueryInformationProcess(ProcessCommandLineInformation)`,
+/// used to spot PWAs inside browser processes without COM or WMI overhead.
 fn process_command_line(pid: u32) -> Option<String> {
-    use serde::Deserialize;
-    #[derive(Deserialize)]
-    #[serde(rename_all = "PascalCase")]
-    struct Win32Process {
-        command_line: Option<String>,
+    use std::ffi::c_void;
+    use std::sync::OnceLock;
+    use windows::core::PCSTR;
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+
+    type FnNtQueryInformationProcess = unsafe extern "system" fn(
+        HANDLE,
+        u32,
+        *mut c_void,
+        u32,
+        *mut u32,
+    ) -> i32;
+
+    #[repr(C)]
+    struct UnicodeString {
+        length: u16,
+        maximum_length: u16,
+        buffer: *mut u16,
     }
 
-    let com = wmi::COMLibrary::new().ok()?;
-    let connection = wmi::WMIConnection::new(com).ok()?;
-    let results: Vec<Win32Process> = connection
-        .raw_query(format!("SELECT CommandLine FROM Win32_Process WHERE ProcessId = {}", pid))
-        .ok()?;
-    results.into_iter().next().and_then(|p| p.command_line)
+    struct HandleGuard(HANDLE);
+    impl Drop for HandleGuard {
+        fn drop(&mut self) {
+            unsafe {
+                let _ = CloseHandle(self.0);
+            }
+        }
+    }
+
+    const PROCESS_COMMAND_LINE_INFORMATION: u32 = 60;
+    const STATUS_INFO_LENGTH_MISMATCH: i32 = 0xC000_0004u32 as i32;
+    const STATUS_BUFFER_OVERFLOW: i32 = 0x8000_0005u32 as i32;
+    const STATUS_BUFFER_TOO_SMALL: i32 = 0xC000_0023u32 as i32;
+    const MAX_COMMAND_LINE_BUFFER_BYTES: usize = 64 * 1024 * 1024;
+
+    static NT_QUERY_INFORMATION_PROCESS: OnceLock<Option<FnNtQueryInformationProcess>> =
+        OnceLock::new();
+
+    if pid == 0 {
+        return None;
+    }
+
+    let nt_query = (*NT_QUERY_INFORMATION_PROCESS.get_or_init(|| unsafe {
+        let module = GetModuleHandleW(windows::core::w!("ntdll.dll")).ok()?;
+        let proc = GetProcAddress(module, PCSTR(b"NtQueryInformationProcess\0".as_ptr()))?;
+        Some(std::mem::transmute::<_, FnNtQueryInformationProcess>(proc))
+    }))?;
+
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let _guard = HandleGuard(handle);
+
+        // Allocate as Vec<u64> to guarantee 8-byte alignment for UNICODE_STRING.
+        let mut buf: Vec<u64> = vec![0u64; 128]; // 1024 bytes initial buffer
+
+        for _ in 0..4 {
+            let mut return_length: u32 = 0;
+            let byte_len = (buf.len() * std::mem::size_of::<u64>()) as u32;
+            let status = nt_query(
+                handle,
+                PROCESS_COMMAND_LINE_INFORMATION,
+                buf.as_mut_ptr() as *mut c_void,
+                byte_len,
+                &mut return_length,
+            );
+
+            if status == STATUS_BUFFER_TOO_SMALL
+                || status == STATUS_INFO_LENGTH_MISMATCH
+                || status == STATUS_BUFFER_OVERFLOW
+            {
+                let needed = return_length as usize;
+                if needed == 0 || needed > MAX_COMMAND_LINE_BUFFER_BYTES {
+                    return None;
+                }
+                let next_words = if needed > buf.len() * std::mem::size_of::<u64>() {
+                    needed.div_ceil(std::mem::size_of::<u64>())
+                } else {
+                    buf.len().saturating_mul(2)
+                };
+                if next_words * std::mem::size_of::<u64>() > MAX_COMMAND_LINE_BUFFER_BYTES {
+                    return None;
+                }
+                buf.resize(next_words, 0);
+                continue;
+            }
+
+            if status < 0 {
+                return None;
+            }
+
+            if buf.len() * std::mem::size_of::<u64>() < std::mem::size_of::<UnicodeString>() {
+                return None;
+            }
+
+            let us = &*(buf.as_ptr() as *const UnicodeString);
+            if us.buffer.is_null() || us.length == 0 || us.length % 2 != 0 {
+                return None;
+            }
+
+            let buf_start = buf.as_ptr() as usize;
+            let buf_end = buf_start + buf.len() * std::mem::size_of::<u64>();
+            let str_ptr = us.buffer as usize;
+            let str_bytes = us.length as usize;
+
+            if str_ptr % std::mem::align_of::<u16>() != 0
+                || str_ptr < buf_start
+                || str_ptr.checked_add(str_bytes).is_none_or(|end| end > buf_end)
+            {
+                return None;
+            }
+
+            let slice = std::slice::from_raw_parts(us.buffer, str_bytes / 2);
+            return Some(String::from_utf16_lossy(slice));
+        }
+
+        None
+    }
 }
 
 fn pwa_icon_from_command_line(process_path: &str, command_line: &str) -> Option<String> {
@@ -1442,14 +1577,16 @@ pub fn schedule_icon_cache_save(app: AppHandle) {
             if let Ok(dir) = app.path().app_config_dir() {
                 let cache_path = dir.join("icons_cache.json");
                 if let Some(c) = crate::state::ICON_CACHE.get() {
-                    let snapshot = if let Ok(lock) = c.lock() {
-                        serde_json::to_string(&*lock).unwrap_or_default()
+                    let plain_map = if let Ok(lock) = c.lock() {
+                        Some(crate::bounded_cache::icon_cache_to_plain_map(&lock))
                     } else {
-                        String::new()
+                        None
                     };
-                    if !snapshot.is_empty() {
+                    if let Some(plain_map) = plain_map {
                         let _ = tauri::async_runtime::spawn_blocking(move || {
-                            let _ = std::fs::write(&cache_path, snapshot);
+                            if let Ok(snapshot) = serde_json::to_string(&plain_map) {
+                                let _ = std::fs::write(&cache_path, snapshot);
+                            }
                         }).await;
                     }
                 }
@@ -1589,7 +1726,9 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
         let mut map = std::collections::HashMap::new();
         if let Ok(content) = std::fs::read_to_string(&cache_path) {
             if let Ok(existing) = serde_json::from_str::<std::collections::HashMap<String, String>>(&content) {
-                map = existing;
+                map = crate::bounded_cache::icon_cache_from_plain_map(existing, crate::utils::get_now_ms());
+            } else if let Ok(existing) = serde_json::from_str::<std::collections::HashMap<String, (String, i64)>>(&content) {
+                map = crate::bounded_cache::icon_cache_from_timestamped_map(existing);
             }
         }
         std::sync::Mutex::new(map)
@@ -1625,9 +1764,7 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
             });
             if let Some(scanned) = scanned {
                 let icon = scanned.icon.clone().unwrap();
-                if let Ok(mut c) = cache.lock() {
-                    c.insert(cache_key.clone(), icon.clone());
-                }
+                crate::state::cache_icon(cache_key.clone(), icon.clone());
                 schedule_icon_cache_save(app.clone());
                 return Ok(Some(icon));
             }
@@ -1645,13 +1782,13 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
         }).await.unwrap_or(None);
 
         if let Some(icon) = pin_icon {
-            if let Ok(mut c) = cache.lock() { c.insert(cache_key.clone(), icon.clone()); }
+            crate::state::cache_icon(cache_key.clone(), icon.clone());
             schedule_icon_cache_save(app.clone());
             return Ok(Some(icon));
         }
     }
 
-    let cached = cache.lock().ok().and_then(|c| c.get(&cache_key).cloned());
+    let cached = crate::state::get_cached_icon(&cache_key);
     if let Some(icon) = cached {
         let stale = tauri::async_runtime::spawn_blocking({
             let icon = icon.clone();
@@ -1693,7 +1830,7 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
         }).await.unwrap_or(None);
 
         if let Some(base64) = result {
-            if let Ok(mut c) = cache.lock() { c.insert(cache_key.clone(), base64.clone()); }
+            crate::state::cache_icon(cache_key.clone(), base64.clone());
             schedule_icon_cache_save(app);
             return Ok(Some(base64));
         }
@@ -1737,9 +1874,7 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
         }).await.unwrap_or(None);
 
         if let Some(base64) = result {
-            if let Ok(mut c) = cache.lock() {
-                c.insert(cache_key.clone(), base64.clone());
-            }
+            crate::state::cache_icon(cache_key.clone(), base64.clone());
             schedule_icon_cache_save(app);
             return Ok(Some(base64));
         }
@@ -1783,7 +1918,7 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
             }
 
             if let Some(icon) = icon_data {
-                if let Ok(mut lock) = ICON_CACHE.get().unwrap().lock() { lock.insert(ck_clone, icon.clone()); }
+                crate::state::cache_icon(ck_clone, icon.clone());
                 CoUninitialize();
                 return Some(icon);
             }
@@ -1820,7 +1955,7 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
 
             if actual_path.to_lowercase().starts_with("shell:") {
                 if let Some(icon) = crate::utils::icon_from_parsing_name(&actual_path) {
-                    if let Ok(mut lock) = ICON_CACHE.get().unwrap().lock() { lock.insert(ck_clone, icon.clone()); }
+                    crate::state::cache_icon(ck_clone, icon.clone());
                     CoUninitialize();
                     return Some(icon);
                 }
@@ -1838,7 +1973,7 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
                     base64_icon = icon_from_exe_neighbourhood(&actual_path);
                 }
                 if let Some(ref base64) = base64_icon {
-                    if let Ok(mut lock) = ICON_CACHE.get().unwrap().lock() { lock.insert(ck_clone, base64.clone()); }
+                    crate::state::cache_icon(ck_clone, base64.clone());
                 }
                 Some(base64_icon)
             } else { None }
@@ -2119,8 +2254,16 @@ fn notch_anchor(app: &AppHandle) -> Option<(i32, i32)> {
 
 #[tauri::command]
 pub fn hide_overlay(app: AppHandle) {
-    if let Some(win) = app.get_webview_window("overlay") { let _ = win.hide(); }
+    if let Some(win) = app.get_webview_window("overlay") {
+        let _ = win.hide();
+        crate::webview_lifecycle::set_memory_level(&win, true);
+    }
     crate::memory_saver::trim_soon();
+}
+
+#[tauri::command]
+pub fn is_splash_finished() -> bool {
+    crate::state::SPLASH_FINISHED.load(Ordering::Relaxed)
 }
 
 #[tauri::command]
@@ -2188,6 +2331,7 @@ pub fn select_media_session(id: Option<String>) {
         *selected = id.filter(|s| !s.is_empty());
     }
     crate::services::MEDIA_REFRESH.store(true, Ordering::Relaxed);
+    crate::services::notify_media_refresh();
 }
 
 #[tauri::command]
@@ -2371,97 +2515,10 @@ unsafe fn process_image_path(pid: u32) -> Option<String> {
 }
 
 /// Friendly exe name from version info (FileDescription), else the file stem.
-/// Cached because the mixer polls.
-unsafe fn friendly_process_name(path: &str) -> String {
-    let cache = PROCESS_NAME_CACHE.get_or_init(|| std::sync::Mutex::new(HashMap::new()));
-    if let Ok(guard) = cache.lock() {
-        if let Some(name) = guard.get(path) {
-            return name.clone();
-        }
-    }
-    let name = friendly_process_name_uncached(path);
-    if let Ok(mut guard) = cache.lock() {
-        guard.insert(path.to_string(), name.clone());
-    }
-    name
-}
-
-unsafe fn friendly_process_name_uncached(path: &str) -> String {
-    use windows::Win32::Storage::FileSystem::{
-        GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
-    };
-
-    let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
-    let filename = windows::core::PCWSTR(wide.as_ptr());
-
-    'description: {
-        let size = GetFileVersionInfoSizeW(filename, None);
-        if size == 0 {
-            break 'description;
-        }
-        let mut data = vec![0u8; size as usize];
-        if GetFileVersionInfoW(filename, None, size, data.as_mut_ptr() as *mut _).is_err() {
-            break 'description;
-        }
-
-        // FileDescription is under the first language/codepage pair in the translation table.
-        let mut trans_ptr: *mut core::ffi::c_void = std::ptr::null_mut();
-        let mut trans_len = 0u32;
-        if !VerQueryValueW(
-            data.as_ptr() as *const _,
-            windows::core::w!("\\VarFileInfo\\Translation"),
-            &mut trans_ptr,
-            &mut trans_len,
-        )
-        .as_bool()
-            || trans_len < 4
-            || trans_ptr.is_null()
-        {
-            break 'description;
-        }
-        // Need all four bytes of the (LANGID, codepage) pair, read bytewise to avoid alignment issues.
-        let translation = std::slice::from_raw_parts(trans_ptr as *const u8, 4);
-        let lang = u16::from_le_bytes([translation[0], translation[1]]);
-        let codepage = u16::from_le_bytes([translation[2], translation[3]]);
-
-        let query = format!("\\StringFileInfo\\{lang:04x}{codepage:04x}\\FileDescription");
-        let query_wide: Vec<u16> = query.encode_utf16().chain(std::iter::once(0)).collect();
-        let mut value_ptr: *mut core::ffi::c_void = std::ptr::null_mut();
-        let mut value_len = 0u32;
-        if !VerQueryValueW(
-            data.as_ptr() as *const _,
-            windows::core::PCWSTR(query_wide.as_ptr()),
-            &mut value_ptr,
-            &mut value_len,
-        )
-        .as_bool()
-            || value_len == 0
-            || value_ptr.is_null()
-        {
-            break 'description;
-        }
-
-        let chars = std::slice::from_raw_parts(value_ptr as *const u16, value_len as usize);
-        let description = String::from_utf16_lossy(chars)
-            .trim_end_matches('\0')
-            .trim()
-            .to_string();
-        if !description.is_empty() {
-            return description;
-        }
-    }
-
-    std::path::Path::new(path)
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .map(|stem| {
-            let mut chars = stem.chars();
-            match chars.next() {
-                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-                None => stem.to_string(),
-            }
-        })
-        .unwrap_or_else(|| "Unknown app".to_string())
+/// Shares the bounded PROCESS_NAME_CACHE with `utils::exe_description`.
+fn friendly_process_name(path: &str) -> String {
+    crate::utils::exe_description(path)
+        .unwrap_or_else(|| crate::bounded_cache::format_process_name_fallback(path))
 }
 
 /// Runs f for every audio session on every active output (sets up and tears down COM itself).
@@ -2625,6 +2682,7 @@ pub fn set_volume_mixer_rect(x: f64, y: f64, width: f64, height: f64) {
     if let Ok(mut rect) = VOLUME_MIXER_RECT.lock() {
         *rect = Some((x, y, width, height));
     }
+    crate::services::notify_volume_mixer_watchdog();
 }
 
 #[tauri::command]
@@ -2632,10 +2690,14 @@ pub fn clear_volume_mixer_rect() {
     if let Ok(mut rect) = VOLUME_MIXER_RECT.lock() {
         *rect = None;
     }
+    crate::services::notify_volume_mixer_watchdog();
 }
 
 pub fn restore_taskbar_and_exit(handle: &AppHandle) {
     SHUTTING_DOWN.store(true, Ordering::Relaxed);
+    crate::services::notify_services_shutdown();
+    crate::services::shutdown_background_workers();
+    crate::nekodrop_companion::stop_managed();
     NATIVE_TASKBAR_HIDDEN.store(false, Ordering::SeqCst);
     for (_, w) in handle.webview_windows() {
         let _ = w.hide();
@@ -2691,6 +2753,7 @@ fn registered_uninstaller() -> Option<std::path::PathBuf> {
 
 #[tauri::command]
 pub async fn uninstall_nectar(handle: AppHandle) -> Result<(), String> {
+    if crate::startup::PORTABLE_DEV { return Err("Portable development builds do not have an uninstaller. Quit the application before deleting it.".into()); }
     crate::uninstall_registry::heal_uninstall_registration();
 
     let mut uninstaller = std::env::current_exe()
@@ -2704,6 +2767,8 @@ pub async fn uninstall_nectar(handle: AppHandle) -> Result<(), String> {
             "This copy of Nectar isn't an installed one (it's a portable or development build), so there's nothing to uninstall. Run it from its install folder, or use Windows Settings > Apps.".to_string()
         })?;
     }
+
+    crate::nekodrop_companion::stop_managed();
 
     std::process::Command::new(&uninstaller)
         .arg("--uninstall")
@@ -2747,7 +2812,7 @@ pub async fn restart_nectar(handle: AppHandle) {
     #[cfg(debug_assertions)]
     {
         // Dev just reloads the pages. Leave SHUTTING_DOWN alone here or the hooks stay off.
-        crate::state::SPLASH_FINISHED.store(false, Ordering::Relaxed);
+        crate::state::SPLASH_FINISHED.store(true, Ordering::Relaxed);
         for (label, w) in handle.webview_windows() {
             let extra = label != "main" && label != "dock";
             if crate::state::is_dock_label(&label) || crate::state::is_notch_label(&label) {
@@ -2775,6 +2840,7 @@ pub async fn restart_nectar(handle: AppHandle) {
 /// Relaunches the process. Also used for webview crashes, reloading pages can't fix those.
 pub fn relaunch_nectar(handle: &AppHandle) {
     SHUTTING_DOWN.store(true, Ordering::Relaxed);
+    crate::nekodrop_companion::stop_managed();
     if let Some(w) = handle.get_webview_window("main") { if let Ok(hwnd) = w.hwnd() { unregister_appbar_native(hwnd); } }
     if let Some(w) = handle.get_webview_window("dock") { if let Ok(hwnd) = w.hwnd() { unregister_appbar_native(hwnd); } }
     if let Some(w) = handle.get_webview_window("settings") { let _ = w.destroy(); }
@@ -2930,19 +2996,29 @@ const MONITOR_TARGETING_KEYS: [&str; 5] = [
     "nectar-dock-enabled",
 ];
 
+static SETTINGS_FILE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[tauri::command]
 pub fn save_setting(app: AppHandle, key: String, value: serde_json::Value) -> Result<(), String> {
+    let write_guard = SETTINGS_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = app.path().app_config_dir().map_err(|e| e.to_string())?.join("settings.json");
     if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
     let mut settings = HashMap::new();
     if let Ok(content) = std::fs::read_to_string(&path) { if let Ok(existing) = serde_json::from_str::<HashMap<String, serde_json::Value>>(&content) { settings = existing; } }
+    if settings.get(&key) == Some(&value) { return Ok(()); }
     settings.insert(key.clone(), value);
     let content = serde_json::to_string(&settings).map_err(|e| e.to_string())?;
     std::fs::write(path, content).map_err(|e| e.to_string())?;
 
     crate::utils::replace_settings_cache(settings.clone());
+    drop(write_guard);
 
     let _ = app.emit("settings-changed", serde_json::json!({ "key": &key, "value": &settings[&key] }));
+
+    if key == "nectar-ram-saver" {
+        let enabled = settings.get(&key).and_then(|v| v.as_str().map(|s| s == "true").or_else(|| v.as_bool())).unwrap_or(false);
+        crate::memory_saver::set_ram_saver_enabled(enabled);
+    }
 
     if key == "nectar-scale" {
         re_register_appbars(&app, &settings);
@@ -2961,7 +3037,7 @@ pub fn save_setting(app: AppHandle, key: String, value: serde_json::Value) -> Re
         std::thread::spawn(move || crate::agent_api::set_hooks(on));
     }
 
-    if key == "nectar-notch-hotkey" {
+    if key == "nectar-notch-hotkey" || key == "nectar-orbit-hotkey-enabled" {
         crate::hotkeys::reload();
     }
 
@@ -3021,12 +3097,19 @@ pub fn load_settings(app: AppHandle) -> Result<HashMap<String, serde_json::Value
         Ok(p) => p.join("settings.json"),
         Err(_) => return Ok(HashMap::new()),
     };
-    if let Ok(content) = std::fs::read_to_string(path) { if let Ok(settings) = serde_json::from_str(&content) { return Ok(settings); } }
+    if let Ok(content) = std::fs::read_to_string(path) {
+        if let Ok(settings) = serde_json::from_str::<HashMap<String, serde_json::Value>>(&content) {
+            let ram_saver = settings.get("nectar-ram-saver").and_then(|v| v.as_str().map(|s| s == "true").or_else(|| v.as_bool())).unwrap_or(false);
+            crate::memory_saver::set_ram_saver_enabled(ram_saver);
+            return Ok(settings);
+        }
+    }
     Ok(HashMap::new())
 }
 
 #[tauri::command]
 pub fn reset_settings(app: AppHandle) -> Result<(), String> {
+    let _write_guard = SETTINGS_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = app.path().app_config_dir().map_err(|e| e.to_string())?.join("settings.json");
     std::fs::write(&path, "{}").map_err(|e| e.to_string())?;
     crate::utils::replace_settings_cache(HashMap::new());
@@ -3074,18 +3157,7 @@ pub async fn capture_window_thumbnail(hwnd: isize, max_width: u32, max_height: u
         }
 
         if let Some(ref img) = result {
-            if let Some(cache) = crate::state::THUMBNAIL_CACHE.get() {
-                if let Ok(mut guard) = cache.lock() {
-                    guard.insert(hwnd_key, (img.clone(), crate::utils::get_now_ms()));
-                    // Prune dead windows if cache size exceeds 15
-                    // Minimized windows (IsWindow == true) are kept intact
-                    if guard.len() > 15 {
-                        guard.retain(|&k, _| {
-                            IsWindow(Some(HWND(k as *mut _))).as_bool()
-                        });
-                    }
-                }
-            }
+            crate::state::cache_thumbnail(hwnd_key, img.clone(), crate::utils::get_now_ms());
         }
 
         result.map(|img| (img, focus_time))
@@ -3304,7 +3376,7 @@ pub fn set_brightness(app: AppHandle, brightness: u32) {
     if let Ok(dir) = app.path().app_config_dir() {
         let _ = std::fs::write(dir.join("last_brightness.txt"), val.to_string());
     }
-    let _ = app.emit("brightness-change", BrightnessChangeEvent { brightness: val });
+    crate::webview_lifecycle::publish(&app, "brightness-change", BrightnessChangeEvent { brightness: val }, crate::utils::get_setting_str(&app, "nectar-brightness-overlay-enabled").as_deref() != Some("false"));
     if let Some(tx) = crate::state::BRIGHTNESS_SENDER.get() {
         let _ = tx.send(val);
     }
@@ -3488,8 +3560,7 @@ const PROTECTED_PROCESS_NAMES: &[&str] = &[
     "nectar.exe",
 ];
 
-#[tauri::command]
-pub fn get_running_processes() -> Result<Vec<ProcessInfo>, String> {
+fn collect_running_processes() -> Result<Vec<ProcessInfo>, String> {
     unsafe {
         use windows::Win32::Foundation::CloseHandle;
         use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -3539,6 +3610,13 @@ pub fn get_running_processes() -> Result<Vec<ProcessInfo>, String> {
         results.sort_by(|a, b| b.memory_kb.cmp(&a.memory_kb));
         Ok(results)
     }
+}
+
+#[tauri::command]
+pub async fn get_running_processes() -> Result<Vec<ProcessInfo>, String> {
+    tauri::async_runtime::spawn_blocking(collect_running_processes)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -3735,10 +3813,10 @@ pub fn windows_accent_backup_exists(app: AppHandle) -> bool {
 pub fn export_settings(app: AppHandle) -> Result<String, String> {
     let path = app.path().app_config_dir().map_err(|e| e.to_string())?.join("settings.json");
     if let Ok(content) = std::fs::read_to_string(&path) {
-        // Validate it's valid JSON before returning
-        let _settings: HashMap<String, serde_json::Value> =
+        let settings: HashMap<String, serde_json::Value> =
             serde_json::from_str(&content).map_err(|e| format!("Invalid settings file: {}", e))?;
-        Ok(content)
+        let filtered = crate::settings_policy::filter_for_export(settings);
+        serde_json::to_string_pretty(&filtered).map_err(|e| e.to_string())
     } else {
         Err("No settings file found".into())
     }
@@ -3798,27 +3876,270 @@ pub async fn import_settings_dialog(app: AppHandle) -> Result<bool, String> {
 pub fn import_settings(app: AppHandle, settings: String) -> Result<(), String> {
     let imported: HashMap<String, serde_json::Value> =
         serde_json::from_str(&settings).map_err(|e| format!("Invalid JSON: {}", e))?;
+    let write_guard = SETTINGS_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
 
     let path = app.path().app_config_dir().map_err(|e| e.to_string())?.join("settings.json");
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
 
-    let content = serde_json::to_string_pretty(&imported).map_err(|e| e.to_string())?;
+    let existing = match std::fs::read_to_string(&path) {
+        Ok(content) => serde_json::from_str(&content).map_err(|e| format!("Invalid local settings: {e}"))?,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => HashMap::new(),
+        Err(err) => return Err(err.to_string()),
+    };
+    let (merged, applied) = crate::settings_policy::merge_imported(existing, imported);
+    if applied.is_empty() { return Ok(()); }
+    let content = serde_json::to_string_pretty(&merged).map_err(|e| e.to_string())?;
     std::fs::write(&path, content).map_err(|e| e.to_string())?;
 
-    crate::utils::replace_settings_cache(imported.clone());
+    crate::utils::replace_settings_cache(merged.clone());
+    drop(write_guard);
 
-    // Broadcast changes for every imported key so all windows re-sync
-    for (key, value) in &imported {
+    for (key, value) in &applied {
         let _ = app.emit("settings-changed", serde_json::json!({ "key": key, "value": value }));
     }
 
-    if imported.get("nectar-scale").is_some() {
-        re_register_appbars(&app, &imported);
+    if applied.contains_key("nectar-ram-saver") {
+        let enabled = applied
+            .get("nectar-ram-saver")
+            .and_then(|v| v.as_str().map(|s| s == "true").or_else(|| v.as_bool()))
+            .unwrap_or(false);
+        crate::memory_saver::set_ram_saver_enabled(enabled);
+    }
+
+    if applied.contains_key("nectar-scale") {
+        re_register_appbars(&app, &merged);
     }
 
     Ok(())
+}
+
+/// Parses a Win32 `FILE_NOTIFY_INFORMATION` linked list from `ReadDirectoryChangesW`
+/// and returns true if any entry refers to `settings.json` (case-insensitive).
+fn notify_buffer_mentions_settings(buffer: &[u8], bytes_returned: usize) -> bool {
+    let limit = bytes_returned.min(buffer.len());
+    let mut offset = 0usize;
+
+    while offset + 12 <= limit {
+        let next_offset = u32::from_le_bytes([
+            buffer[offset],
+            buffer[offset + 1],
+            buffer[offset + 2],
+            buffer[offset + 3],
+        ]) as usize;
+        let name_len = u32::from_le_bytes([
+            buffer[offset + 8],
+            buffer[offset + 9],
+            buffer[offset + 10],
+            buffer[offset + 11],
+        ]) as usize;
+
+        let name_start = offset + 12;
+        let Some(name_end) = name_start.checked_add(name_len) else { break; };
+        if name_end > limit || name_len % 2 != 0 { break; }
+        let u16_units: Vec<u16> = buffer[name_start..name_end]
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        let file_name = String::from_utf16_lossy(&u16_units);
+        let base_name = file_name.rsplit(['\\', '/']).next().unwrap_or(&file_name);
+        if base_name.eq_ignore_ascii_case("settings.json") {
+            return true;
+        }
+
+        if next_offset == 0 {
+            break;
+        }
+        let Some(next) = offset.checked_add(next_offset) else {
+            break;
+        };
+        if next >= limit || next_offset < 12 || next_offset % 4 != 0 {
+            break;
+        }
+        offset = next;
+    }
+
+    false
+}
+
+fn diff_and_update_settings_cache(
+    cache_mutex: &std::sync::Mutex<HashMap<String, serde_json::Value>>,
+    new_settings: HashMap<String, serde_json::Value>,
+) -> (Vec<(String, serde_json::Value)>, Vec<String>) {
+    let mut cache = cache_mutex
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+
+    let mut changed = Vec::new();
+    for (key, value) in &new_settings {
+        if cache.get(key) != Some(value) {
+            changed.push((key.clone(), value.clone()));
+        }
+    }
+
+    let removed: Vec<String> = cache
+        .keys()
+        .filter(|k| !new_settings.contains_key(*k))
+        .cloned()
+        .collect();
+
+    *cache = new_settings;
+    (changed, removed)
+}
+
+fn run_settings_watcher_loop<F>(
+    config_dir: &std::path::Path,
+    shutdown_flag: &std::sync::atomic::AtomicBool,
+    debounce: std::time::Duration,
+    mut ready_tx: Option<std::sync::mpsc::Sender<()>>,
+    mut on_settings_loaded: F,
+) where
+    F: FnMut(HashMap<String, serde_json::Value>),
+{
+    use windows::Win32::Foundation::{
+        CloseHandle, ERROR_IO_PENDING, ERROR_OPERATION_ABORTED, INVALID_HANDLE_VALUE,
+        WAIT_OBJECT_0, WAIT_TIMEOUT,
+    };
+    use windows::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY,
+        FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_SHARE_DELETE,
+        FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, ReadDirectoryChangesW,
+    };
+    use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
+    use windows::Win32::System::Threading::{CreateEventW, ResetEvent, WaitForSingleObject};
+
+    let settings_path = config_dir.join("settings.json");
+
+    unsafe {
+        let dir_path: Vec<u16> = config_dir
+            .to_string_lossy()
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+
+        let dir_handle = match CreateFileW(
+            windows::core::PCWSTR(dir_path.as_ptr()),
+            FILE_LIST_DIRECTORY.0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED,
+            None,
+        ) {
+            Ok(h) if h != INVALID_HANDLE_VALUE => h,
+            _ => return,
+        };
+
+        let h_event = match CreateEventW(None, true, false, None) {
+            Ok(e) => e,
+            Err(_) => {
+                let _ = CloseHandle(dir_handle);
+                return;
+            }
+        };
+
+        let mut notify_buffer = [0u32; 1024];
+
+        'watch: loop {
+            if shutdown_flag.load(Ordering::Relaxed) {
+                break;
+            }
+
+            if ResetEvent(h_event).is_err() {
+                break;
+            }
+
+            let mut bytes_returned = 0u32;
+            let mut overlapped = OVERLAPPED::default();
+            overlapped.hEvent = h_event;
+
+            match ReadDirectoryChangesW(
+                dir_handle,
+                notify_buffer.as_mut_ptr() as *mut _,
+                std::mem::size_of_val(&notify_buffer) as u32,
+                false,
+                FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_FILE_NAME,
+                None,
+                Some(&mut overlapped),
+                None,
+            ) {
+                Ok(()) => {}
+                Err(e) if e.code() == windows::core::HRESULT::from_win32(ERROR_IO_PENDING.0) => {}
+                Err(_) => break,
+            }
+
+            if let Some(tx) = ready_tx.take() {
+                let _ = tx.send(());
+            }
+
+            loop {
+                match WaitForSingleObject(h_event, 250) {
+                    WAIT_OBJECT_0 => break,
+                    WAIT_TIMEOUT => {
+                        if shutdown_flag.load(Ordering::Relaxed) {
+                            let _ = CancelIoEx(dir_handle, Some(&overlapped));
+                            let _ = GetOverlappedResult(
+                                dir_handle,
+                                &overlapped,
+                                &mut bytes_returned,
+                                true,
+                            );
+                            break 'watch;
+                        }
+                    }
+                    _ => {
+                        let _ = CancelIoEx(dir_handle, Some(&overlapped));
+                        let _ = GetOverlappedResult(
+                            dir_handle,
+                            &overlapped,
+                            &mut bytes_returned,
+                            true,
+                        );
+                        break 'watch;
+                    }
+                }
+            }
+
+            match GetOverlappedResult(dir_handle, &overlapped, &mut bytes_returned, false) {
+                Ok(()) => {}
+                Err(e)
+                    if e.code()
+                        == windows::core::HRESULT::from_win32(ERROR_OPERATION_ABORTED.0) =>
+                {
+                    break;
+                }
+                Err(_) => break,
+            }
+
+            if shutdown_flag.load(Ordering::Relaxed) {
+                break;
+            }
+
+            // A zero-byte completion may indicate buffer overflow. Re-read on overflow.
+            let raw = std::slice::from_raw_parts(notify_buffer.as_ptr() as *const u8, std::mem::size_of_val(&notify_buffer));
+            if bytes_returned != 0 && !notify_buffer_mentions_settings(raw, bytes_returned as usize) { continue; }
+            if !debounce.is_zero() {
+                std::thread::sleep(debounce);
+            }
+
+            if shutdown_flag.load(Ordering::Relaxed) {
+                break;
+            }
+
+            let _write_guard = SETTINGS_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            if let Ok(new_content) = std::fs::read_to_string(&settings_path) {
+                if let Ok(new_settings) =
+                    serde_json::from_str::<HashMap<String, serde_json::Value>>(&new_content)
+                {
+                    on_settings_loaded(new_settings);
+                }
+            }
+        }
+
+        let _ = CloseHandle(h_event);
+        let _ = CloseHandle(dir_handle);
+    }
 }
 
 pub fn setup_settings_watcher(app: AppHandle) {
@@ -3828,118 +4149,214 @@ pub fn setup_settings_watcher(app: AppHandle) {
         Ok(p) => p,
         Err(_) => return,
     };
-    let settings_path = config_dir.join("settings.json");
 
     std::thread::spawn(move || {
-        use windows::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
-        use windows::Win32::Storage::FileSystem::{
-            CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_LIST_DIRECTORY,
-            FILE_NOTIFY_CHANGE_LAST_WRITE,
-            OPEN_EXISTING, ReadDirectoryChangesW,
-        };
-        use windows::Win32::System::IO::OVERLAPPED;
-        use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject, INFINITE};
-
-        unsafe {
-            let dir_path: Vec<u16> = config_dir.to_string_lossy()
-                .encode_utf16()
-                .chain(std::iter::once(0))
-                .collect();
-
-            let dir_handle = match CreateFileW(
-                windows::core::PCWSTR(dir_path.as_ptr()),
-                FILE_LIST_DIRECTORY.0,
-                windows::Win32::Storage::FileSystem::FILE_SHARE_READ
-                    | windows::Win32::Storage::FileSystem::FILE_SHARE_WRITE
-                    | windows::Win32::Storage::FileSystem::FILE_SHARE_DELETE,
-                None,
-                OPEN_EXISTING,
-                FILE_FLAG_BACKUP_SEMANTICS,
-                None,
-            ) {
-                Ok(h) if h != INVALID_HANDLE_VALUE => h,
-                _ => return,
-            };
-
-            let h_event = match CreateEventW(None, false, false, None) {
-                Ok(e) => e,
-                Err(_) => {
-                    let _ = CloseHandle(dir_handle);
+        run_settings_watcher_loop(
+            &config_dir,
+            &crate::state::SHUTTING_DOWN,
+            std::time::Duration::from_millis(200),
+            None,
+            move |new_settings| {
+                if crate::state::SHUTTING_DOWN.load(Ordering::Relaxed) {
                     return;
                 }
-            };
 
-            let mut notify_buffer = [0u8; 4096];
-            let mut bytes_returned = 0u32;
-            let mut overlapped = OVERLAPPED::default();
-            overlapped.hEvent = h_event;
+                // Collect diffs while holding the lock, then drop before emitting
+                let cache_mutex = crate::state::SETTINGS_CACHE
+                    .get_or_init(|| std::sync::Mutex::new(HashMap::new()));
+                let (changed, removed) = diff_and_update_settings_cache(cache_mutex, new_settings);
+                if !changed.is_empty() || !removed.is_empty() { crate::services::notify_audio_visualizer(); }
 
-            loop {
-                let success = ReadDirectoryChangesW(
-                    dir_handle,
-                    notify_buffer.as_mut_ptr() as *mut _,
-                    notify_buffer.len() as u32,
-                    false,
-                    FILE_NOTIFY_CHANGE_LAST_WRITE,
-                    Some(&mut bytes_returned),
-                    Some(&mut overlapped),
-                    None,
-                );
-
-                if success.is_err() {
-                    break;
+                if crate::state::SHUTTING_DOWN.load(Ordering::Relaxed) {
+                    return;
                 }
 
-                WaitForSingleObject(h_event, INFINITE);
-
-                std::thread::sleep(std::time::Duration::from_millis(200));
-
-                if let Ok(new_content) = std::fs::read_to_string(&settings_path) {
-                    if let Ok(new_settings) = serde_json::from_str::<HashMap<String, serde_json::Value>>(&new_content) {
-                        // Collect diffs while holding the lock, then drop before emitting
-                        let (changed, removed) = {
-                            let mut cache = crate::state::SETTINGS_CACHE
-                                .get_or_init(|| std::sync::Mutex::new(HashMap::new()))
-                                .lock()
-                                .unwrap();
-
-                            let mut changed = Vec::new();
-                            for (key, value) in &new_settings {
-                                if cache.get(key) != Some(value) {
-                                    changed.push((key.clone(), value.clone()));
-                                }
-                            }
-
-                            let removed: Vec<String> = cache.keys()
-                                .filter(|k| !new_settings.contains_key(*k))
-                                .cloned()
-                                .collect();
-
-                            *cache = new_settings.clone();
-                            (changed, removed)
-                        };
-                        // Lock dropped — safe to emit without blocking save_setting
-                        for (key, value) in &changed {
-                            let _ = app.emit(
-                                "settings-external-changed",
-                                serde_json::json!({ "key": key, "value": value }),
-                            );
-                        }
-                        for key in removed {
-                            let _ = app.emit(
-                                "settings-external-changed",
-                                serde_json::json!({ "key": key, "value": null }),
-                            );
-                        }
-                    }
+                // Lock dropped — safe to emit without blocking save_setting
+                for (key, value) in &changed {
+                    let _ = app.emit(
+                        "settings-external-changed",
+                        serde_json::json!({ "key": key, "value": value }),
+                    );
                 }
-            }
-
-            let _ = CloseHandle(h_event);
-            let _ = CloseHandle(dir_handle);
-        }
+                for key in removed {
+                    let _ = app.emit(
+                        "settings-external-changed",
+                        serde_json::json!({ "key": key, "value": null }),
+                    );
+                }
+            },
+        );
     });
 }
+
+#[cfg(test)]
+mod settings_watcher_tests {
+    use super::*;
+
+    #[test]
+    fn diff_and_update_detects_changed_and_removed_keys() {
+        let mut initial = HashMap::new();
+        initial.insert("theme".to_string(), serde_json::json!("dark"));
+        initial.insert("unchanged".to_string(), serde_json::json!(42));
+        initial.insert("obsolete".to_string(), serde_json::json!(true));
+        let cache = std::sync::Mutex::new(initial);
+
+        let mut updated = HashMap::new();
+        updated.insert("theme".to_string(), serde_json::json!("light"));
+        updated.insert("unchanged".to_string(), serde_json::json!(42));
+        updated.insert("accent".to_string(), serde_json::json!("blue"));
+
+        let (changed, removed) = diff_and_update_settings_cache(&cache, updated.clone());
+
+        let changed_map: HashMap<String, serde_json::Value> = changed.into_iter().collect();
+        assert_eq!(changed_map.len(), 2);
+        assert_eq!(changed_map.get("theme"), Some(&serde_json::json!("light")));
+        assert_eq!(changed_map.get("accent"), Some(&serde_json::json!("blue")));
+        assert_eq!(removed, vec!["obsolete".to_string()]);
+
+        let guard = cache.lock().unwrap();
+        assert_eq!(*guard, updated);
+    }
+
+    #[test]
+    fn diff_and_update_recovers_from_poisoned_mutex() {
+        let cache = std::sync::Arc::new(std::sync::Mutex::new(HashMap::from([(
+            "theme".to_string(),
+            serde_json::json!("dark"),
+        )])));
+        let poisoned_ref = cache.clone();
+        let _ = std::thread::spawn(move || {
+            let _guard = poisoned_ref.lock().unwrap();
+            panic!("intentional poison");
+        })
+        .join();
+        assert!(cache.is_poisoned());
+
+        let updated = HashMap::from([("theme".to_string(), serde_json::json!("light"))]);
+        let (changed, removed) = diff_and_update_settings_cache(&cache, updated.clone());
+
+        assert_eq!(
+            changed,
+            vec![("theme".to_string(), serde_json::json!("light"))]
+        );
+        assert!(removed.is_empty());
+        assert_eq!(*cache.lock().unwrap_or_else(|e| e.into_inner()), updated);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn settings_watcher_handles_unrelated_write_consecutive_edits_and_shutdown() {
+        use std::sync::atomic::AtomicBool;
+        use std::sync::{Arc, Mutex};
+        use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let temp_dir = std::env::temp_dir().join(format!(
+            "nectar-settings-watcher-test-{}-{}",
+            std::process::id(),
+            unique
+        ));
+        std::fs::create_dir_all(&temp_dir).expect("create temp dir");
+
+        struct Cleanup {
+            dir: std::path::PathBuf,
+            shutdown: Arc<AtomicBool>,
+            handle: Option<std::thread::JoinHandle<()>>,
+        }
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                self.shutdown.store(true, Ordering::Relaxed);
+                if let Some(h) = self.handle.take() {
+                    let _ = h.join();
+                }
+                let _ = std::fs::remove_dir_all(&self.dir);
+            }
+        }
+
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let cache = Arc::new(Mutex::new(HashMap::new()));
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        let (diff_tx, diff_rx) = std::sync::mpsc::channel();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+
+        let dir_for_thread = temp_dir.clone();
+        let shutdown_for_thread = shutdown.clone();
+        let cache_for_thread = cache.clone();
+        let handle = std::thread::spawn(move || {
+            run_settings_watcher_loop(
+                &dir_for_thread,
+                &shutdown_for_thread,
+                Duration::from_millis(50),
+                Some(ready_tx),
+                move |new_settings| {
+                    let diff = diff_and_update_settings_cache(&cache_for_thread, new_settings);
+                    if !diff.0.is_empty() || !diff.1.is_empty() { let _ = diff_tx.send(diff); }
+                },
+            );
+            let _ = done_tx.send(());
+        });
+
+        let mut cleanup = Cleanup {
+            dir: temp_dir.clone(),
+            shutdown: shutdown.clone(),
+            handle: Some(handle),
+        };
+
+        ready_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("watcher should arm ReadDirectoryChangesW");
+
+        // Trigger a non-settings write first; synchronous I/O previously deadlocked here.
+        std::fs::write(temp_dir.join("icons_cache.json"), "{}").expect("write unrelated file");
+        std::thread::sleep(Duration::from_millis(150));
+
+        // First external settings.json edit.
+        std::fs::write(temp_dir.join("settings.json"), r#"{"theme":"dark"}"#)
+            .expect("write first settings.json");
+        let (changed_1, removed_1) = diff_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("first settings edit should be observed");
+        assert_eq!(
+            changed_1,
+            vec![("theme".to_string(), serde_json::json!("dark"))]
+        );
+        assert!(removed_1.is_empty());
+
+        // Second consecutive external settings.json edit.
+        std::fs::write(
+            temp_dir.join("settings.json"),
+            r#"{"theme":"light","accent":"blue"}"#,
+        )
+        .expect("write second settings.json");
+        let (changed_2, removed_2) = diff_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("second settings edit should be observed");
+        let changed_2_map: HashMap<String, serde_json::Value> = changed_2.into_iter().collect();
+        assert_eq!(changed_2_map.len(), 2);
+        assert_eq!(
+            changed_2_map.get("theme"),
+            Some(&serde_json::json!("light"))
+        );
+        assert_eq!(
+            changed_2_map.get("accent"),
+            Some(&serde_json::json!("blue"))
+        );
+        assert!(removed_2.is_empty());
+
+        // Signal shutdown and confirm the watcher cancels pending I/O and exits promptly.
+        shutdown.store(true, Ordering::Relaxed);
+        done_rx
+            .recv_timeout(Duration::from_secs(3))
+            .expect("watcher should exit promptly on shutdown");
+        if let Some(h) = cleanup.handle.take() {
+            h.join().expect("watcher thread should join cleanly");
+        }
+    }
+}
+
 
 #[cfg(test)]
 mod pwa_icon_tests {
@@ -4376,4 +4793,27 @@ pub fn clear_live_thumbnails() -> Result<(), String> {
 #[tauri::command]
 pub fn is_dwm_composition_enabled() -> Result<bool, String> {
     Ok(crate::live_preview::is_composition_enabled())
+}
+
+#[cfg(test)]
+mod command_line_tests {
+    use super::process_command_line;
+
+    #[test]
+    fn process_command_line_matches_current_executable() {
+        let cmd = process_command_line(std::process::id())
+            .expect("process_command_line should return command line for current process");
+        let exe = std::env::current_exe().expect("current_exe should succeed");
+        let exe_name = exe
+            .file_name()
+            .and_then(|s| s.to_str())
+            .expect("current_exe should have a UTF-8 file name");
+        assert!(
+            cmd.to_ascii_lowercase()
+                .contains(&exe_name.to_ascii_lowercase()),
+            "expected command line {:?} to contain executable {:?}",
+            cmd,
+            exe_name
+        );
+    }
 }

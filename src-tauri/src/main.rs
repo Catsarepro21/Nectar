@@ -4,11 +4,24 @@
 
 // Shared between platforms
 mod types;
+mod settings_policy;
+mod bounded_cache;
 mod caldav;
 mod calendar_sync;
 mod local_calendar;
 mod ics;
 mod i18n;
+mod integrations;
+mod adaptive_model;
+mod adaptive_controller;
+mod clipboard_listener;
+mod notifications;
+mod hardware_monitor;
+mod quick_actions;
+mod win_search;
+mod performance_inspector;
+// Experimental network service: compile in unit tests only.
+#[cfg(all(windows, test))] #[allow(dead_code)] mod nectar_drop;
 
 // Windows only
 #[cfg(windows)] mod startup;
@@ -20,6 +33,7 @@ mod i18n;
 #[cfg(windows)] mod commands;
 #[cfg(windows)] mod monitors;
 #[cfg(windows)] mod updater;
+#[cfg(windows)] mod nekodrop_companion;
 #[cfg(windows)] mod uninstall_registry;
 #[cfg(windows)] mod native_uninstall;
 #[cfg(windows)] mod diagnostics;
@@ -29,12 +43,14 @@ mod i18n;
 #[cfg(windows)] mod attention;
 #[cfg(windows)] mod launchers;
 #[cfg(windows)] mod hotkeys;
+#[cfg(windows)] mod orbit;
 #[cfg(windows)] mod connections;
 #[cfg(windows)] mod audio_devices;
 #[cfg(windows)] mod shelf;
 #[cfg(windows)] mod agent_api;
 #[cfg(windows)] mod memory_saver;
 #[cfg(windows)] mod webview_args;
+#[cfg(windows)] mod webview_lifecycle;
 #[cfg(windows)] mod on_demand_windows;
 #[cfg(windows)] mod wallpaper;
 #[cfg(windows)] mod live_preview;

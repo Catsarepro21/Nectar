@@ -1,11 +1,12 @@
 import './platform';
 import { StrictMode, useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
+import { MotionConfig } from "framer-motion";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Effect, EffectState } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Settings, Palette, PanelTop, Monitor, Layers, Info, Bug } from "lucide-react";
+import { Settings, Palette, PanelTop, Monitor, Layers, Plug, Info, Bug, Gauge, Sparkles } from "lucide-react";
 import { WindowControls } from "./components/WindowControls";
 import {
   useSettings,
@@ -15,7 +16,10 @@ import {
   CalendarSyncPage,
   DockTab,
   OverlaysTab,
+  IntegrationsTab,
   AboutTab,
+  AdaptiveTab,
+  PerformanceTab,
   DiagnosticsTab,
 } from "./settings/index";
 import type { SettingsTab } from "./settings/index";
@@ -24,6 +28,7 @@ import { useT } from "./i18n";
 import { SettingsSearchBox, SearchResults, useSearchHits } from "./settings/SettingsSearch";
 import type { SearchEntry } from "./settings/searchIndex";
 import "./Settings.css";
+import "./studio.css";
 
 const appWindow = getCurrentWebviewWindow();
 
@@ -33,7 +38,10 @@ const TABS: { id: SettingsTab; labelKey: string; icon: typeof Settings }[] = [
   { id: "notch", labelKey: "tabs.notch", icon: PanelTop },
   { id: "dock", labelKey: "tabs.dock", icon: Monitor },
   { id: "overlays", labelKey: "tabs.overlays", icon: Layers },
+  { id: "integrations", labelKey: "tabs.integrations", icon: Plug },
   { id: "about", labelKey: "tabs.about", icon: Info },
+  { id: "adaptive", labelKey: "tabs.adaptive", icon: Sparkles },
+  { id: "performance", labelKey: "tabs.performance", icon: Gauge },
   { id: "diagnostics", labelKey: "tabs.diagnostics", icon: Bug },
 ];
 
@@ -44,6 +52,8 @@ function SettingsApp() {
   const [pending, setPending] = useState<string | null>(null);
   const settings = useSettings();
   const hits = useSearchHits(query);
+  const section = TABS.find(({ id }) => id === (activeTab === "calendar-sync" ? "notch" : activeTab));
+  const SectionIcon = section?.icon ?? Settings;
 
   const pick = (entry: SearchEntry) => {
     setQuery("");
@@ -125,7 +135,8 @@ function SettingsApp() {
             <button
               key={id}
               className={`sidebar-tab ${activeTab === id || (id === "notch" && activeTab === "calendar-sync") ? "active" : ""}`}
-              onClick={() => setActiveTab(id)}
+              aria-current={activeTab === id || (id === "notch" && activeTab === "calendar-sync") ? "page" : undefined}
+              onClick={() => { setQuery(""); setActiveTab(id); }}
             >
               <div className="sidebar-tab-icon">
                 <Icon size={14} strokeWidth={1.5} />
@@ -136,6 +147,12 @@ function SettingsApp() {
         </div>
 
         <div className="settings-content">
+          {!query.trim() && section && activeTab !== "calendar-sync" && (
+            <header className="studio-settings-header">
+              <span className="studio-settings-emblem"><SectionIcon size={19} strokeWidth={1.7} aria-hidden="true" /></span>
+              <h1>{t(section.labelKey)}</h1>
+            </header>
+          )}
           {query.trim() && <SearchResults hits={hits} query={query} onPick={pick} />}
           {!query.trim() && activeTab === "general" && (
             <GeneralTab
@@ -314,6 +331,12 @@ function SettingsApp() {
               toggleDockMenuItem={settings.toggleDockMenuItem}
               dockIconOnly={settings.dockIconOnly}
               toggleDockIconOnly={settings.toggleDockIconOnly}
+              dockIconSize={settings.dockIconSize}
+              changeDockIconSize={settings.changeDockIconSize}
+              dockMagnification={settings.dockMagnification}
+              toggleDockMagnification={settings.toggleDockMagnification}
+              dockMagnificationScale={settings.dockMagnificationScale}
+              changeDockMagnificationScale={settings.changeDockMagnificationScale}
               dockAdaptive={settings.dockAdaptive}
               toggleDockAdaptive={settings.toggleDockAdaptive}
               dockFloatGap={settings.dockFloatGap}
@@ -346,6 +369,7 @@ function SettingsApp() {
               toggleBrightnessEdge={settings.toggleBrightnessEdge}
             />
           )}
+          {!query.trim() && activeTab === "integrations" && <IntegrationsTab />}
           {!query.trim() && activeTab === "about" && (
             <AboutTab
               appVersion={settings.appVersion}
@@ -368,6 +392,8 @@ function SettingsApp() {
               handleUninstallNectar={settings.handleUninstallNectar}
             />
           )}
+          {!query.trim() && activeTab === "adaptive" && <AdaptiveTab />}
+          {!query.trim() && activeTab === "performance" && <PerformanceTab />}
           {!query.trim() && activeTab === "diagnostics" && <DiagnosticsTab />}
         </div>
       </div>
@@ -377,6 +403,8 @@ function SettingsApp() {
 
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
-    <SettingsApp />
+    <MotionConfig reducedMotion="user">
+      <SettingsApp />
+    </MotionConfig>
   </StrictMode>
 );

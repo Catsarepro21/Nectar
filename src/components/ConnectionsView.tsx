@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ChevronLeft, Lock, X, Bluetooth, Check, Speaker, LogIn } from "lucide-react";
 import { useT } from "../i18n";
-import { setVisibleInterval } from "../hooks/visibleInterval";
+import { setGuardedInterval } from "../hooks/visibleInterval";
+import "./panels.css";
 
 interface WifiNetwork {
   ssid: string;
@@ -60,11 +61,9 @@ function AppVolumes() {
   useEffect(() => {
     const load = () => {
       if (dragging.current) return;
-      invoke<AudioSession[]>("get_audio_sessions").then(setSessions).catch(() => setSessions((prev) => prev ?? []));
+      return invoke<AudioSession[]>("get_audio_sessions").then(setSessions).catch(() => setSessions((prev) => prev ?? []));
     };
-    load();
-    const timer = setVisibleInterval(load, 2000);
-    return () => clearInterval(timer);
+    return setGuardedInterval(load, 2000, { immediate: true });
   }, []);
 
   const setVolume = (pid: number, volume: number) => {
@@ -138,9 +137,7 @@ export function ConnectionsView({ kind, onBack, onOpenWindowsSettings, tip = () 
   }, [kind]);
 
   useEffect(() => {
-    void refresh();
-    const timer = setVisibleInterval(() => void refresh(), REFRESH_MS);
-    return () => clearInterval(timer);
+    return setGuardedInterval(refresh, REFRESH_MS, { immediate: true });
   }, [refresh]);
 
   const t = useT();

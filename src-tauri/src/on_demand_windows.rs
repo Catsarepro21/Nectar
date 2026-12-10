@@ -72,6 +72,39 @@ fn building_flag(label: &str) -> Option<&'static AtomicBool> {
     }
 }
 
+#[cfg(target_os = "windows")]
+fn apply_native_backdrop(window: &WebviewWindow) {
+    use windows::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWCP_ROUND, DWMWA_SYSTEMBACKDROP_TYPE,
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMSBT_TRANSIENTWINDOW,
+    };
+
+    if let Ok(hwnd) = window.hwnd() {
+        unsafe {
+            let corner = DWMWCP_ROUND.0;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                &corner as *const _ as *const _,
+                std::mem::size_of_val(&corner) as u32,
+            );
+            // Windows 11 22H2+ native compositor Acrylic without SetWindowCompositionAttribute resize lag.
+            let backdrop = DWMSBT_TRANSIENTWINDOW.0;
+            if DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_SYSTEMBACKDROP_TYPE,
+                &backdrop as *const _ as *const _,
+                std::mem::size_of_val(&backdrop) as u32,
+            )
+            .is_ok()
+            {
+                return;
+            }
+        }
+    }
+    let _ = window_vibrancy::apply_acrylic(window, Some((10, 10, 15, 20)));
+}
+
 fn build(app: &AppHandle, spec: &Spec) -> Option<WebviewWindow> {
     let window = WebviewWindowBuilder::new(app, spec.label, WebviewUrl::App(spec.url.into()))
         .title(spec.title)
@@ -95,7 +128,7 @@ fn build(app: &AppHandle, spec: &Spec) -> Option<WebviewWindow> {
 
     #[cfg(target_os = "windows")]
     {
-        let _ = window_vibrancy::apply_acrylic(&window, Some((10, 10, 15, 20)));
+        apply_native_backdrop(&window);
     }
     if let Ok(hwnd) = window.hwnd() {
         crate::active_look::keep_active_look(hwnd);

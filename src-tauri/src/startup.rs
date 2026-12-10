@@ -10,6 +10,8 @@ use windows::Win32::System::Threading::{
     PROCESS_CREATION_FLAGS,
 };
 
+pub const PORTABLE_DEV: bool = true;
+
 const TASK_NAME: &str = "Nectar";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const BOOST_LIMIT: Duration = Duration::from_secs(20);
@@ -120,10 +122,12 @@ fn delete_task() {
 }
 
 pub fn is_enabled(app: &AppHandle) -> bool {
+    if PORTABLE_DEV { return false; }
     task_exists() || app.autolaunch().is_enabled().unwrap_or(false)
 }
 
 pub fn set_enabled(app: &AppHandle, on: bool) -> Result<(), String> {
+    if PORTABLE_DEV { return Err("Launch at login is disabled for portable development builds.".into()); }
     if is_build_output() {
         return Ok(());
     }
@@ -142,6 +146,7 @@ pub fn set_enabled(app: &AppHandle, on: bool) -> Result<(), String> {
 }
 
 pub fn migrate(app: &AppHandle) {
+    if PORTABLE_DEV { return; }
     if is_build_output() {
         return;
     }

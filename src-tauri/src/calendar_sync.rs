@@ -15,6 +15,7 @@ pub const LOOKAHEAD_DAYS: i64 = 95;
 
 static SYNCING: AtomicBool = AtomicBool::new(false);
 static LAST_ATTEMPT_MS: AtomicI64 = AtomicI64::new(0);
+static LAST_SYNCED_MS: AtomicI64 = AtomicI64::new(0);
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -185,16 +186,34 @@ pub fn emit_state(app: &AppHandle) -> CalendarState {
     state
 }
 
+fn latest_synced_ms(store: &Store) -> i64 {
+    store
+        .sources
+        .values()
+        .filter_map(|s| s.synced_at)
+        .max()
+        .unwrap_or(0)
+}
+
+fn check_background_sync_due(now_ms: i64, interval_min: i64) -> bool {
+    let last = LAST_SYNCED_MS
+        .load(Ordering::Relaxed)
+        .max(LAST_ATTEMPT_MS.load(Ordering::Relaxed));
+    now_ms.saturating_sub(last) >= interval_min * 60_000
+}
+
 pub fn put_source(app: &AppHandle, key: &str, data: SourceData) {
     let mut store = read_store(app);
     store.sources.insert(key.to_string(), data);
     write_store(app, &store);
+    LAST_SYNCED_MS.store(latest_synced_ms(&store), Ordering::Relaxed);
 }
 
 pub fn drop_source(app: &AppHandle, key: &str) {
     let mut store = read_store(app);
     if store.sources.remove(key).is_some() {
         write_store(app, &store);
+        LAST_SYNCED_MS.store(latest_synced_ms(&store), Ordering::Relaxed);
     }
 }
 
@@ -248,6 +267,7 @@ async fn sync(app: &AppHandle, background: bool) -> Result<CalendarState, String
 
     SYNCING.store(false, Ordering::SeqCst);
     write_store(app, &store);
+    LAST_SYNCED_MS.store(latest_synced_ms(&store), Ordering::Relaxed);
     let state = state_from(app, &store);
     let _ = app.emit("caldav-updated", &state);
     Ok(state)
@@ -260,6 +280,9 @@ fn last_sync_clean(app: &AppHandle) -> bool {
 
 pub fn start_background_sync(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
+        // Seed in-memory sync timestamp once from disk so idle ticks never re-read calendar_cache.json.
+        LAST_SYNCED_MS.store(latest_synced_ms(&read_store(&app)), Ordering::Relaxed);
+
         // After a restart or crash, sync right away instead of waiting out the interval.
         // The network may not be back yet, so retry a few times until a sync comes through clean.
         if crate::state::RELAUNCHED.load(Ordering::Relaxed) {
@@ -279,18 +302,8 @@ pub fn start_background_sync(app: AppHandle) {
         tokio::time::sleep(Duration::from_secs(20)).await;
         loop {
             let has_source = crate::caldav::is_connected(&app) || !crate::ics::list_links(&app).is_empty();
-            if has_source {
-                let store = read_store(&app);
-                let last = store
-                    .sources
-                    .values()
-                    .filter_map(|s| s.synced_at)
-                    .max()
-                    .unwrap_or(0)
-                    .max(LAST_ATTEMPT_MS.load(Ordering::Relaxed));
-                if now_ms() - last >= interval_minutes(&app) * 60_000 {
-                    let _ = sync(&app, true).await;
-                }
+            if has_source && check_background_sync_due(now_ms(), interval_minutes(&app)) {
+                let _ = sync(&app, true).await;
             }
             tokio::time::sleep(Duration::from_secs(60)).await;
         }
@@ -305,4 +318,68 @@ pub async fn caldav_sync_now(app: AppHandle) -> Result<CalendarState, String> {
 #[tauri::command]
 pub fn caldav_get_cache(app: AppHandle) -> CalendarState {
     current_state(&app)
+}
+
+#[cfg(test)]
+mod calendar_sync_tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn background_schedule_uses_in_memory_last_synced_ms() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let base_ms = 1_700_000_000_000i64;
+        let interval_min = 15i64;
+
+        LAST_SYNCED_MS.store(base_ms, Ordering::Relaxed);
+        LAST_ATTEMPT_MS.store(0, Ordering::Relaxed);
+
+        // Idle ticks before interval elapses must not trigger a sync or disk read
+        assert!(!check_background_sync_due(base_ms + 60_000, interval_min));
+        assert!(!check_background_sync_due(base_ms + 14 * 60_000 + 59_999, interval_min));
+
+        // Once the interval elapses, sync becomes due
+        assert!(check_background_sync_due(base_ms + 15 * 60_000, interval_min));
+
+        // Updating LAST_SYNCED_MS resets the window
+        LAST_SYNCED_MS.store(base_ms + 15 * 60_000, Ordering::Relaxed);
+        assert!(!check_background_sync_due(base_ms + 20 * 60_000, interval_min));
+
+        // Recent attempt timestamp also gates retries even if synced_at did not advance
+        LAST_ATTEMPT_MS.store(base_ms + 29 * 60_000, Ordering::Relaxed);
+        assert!(!check_background_sync_due(base_ms + 30 * 60_000, interval_min));
+        assert!(check_background_sync_due(base_ms + 44 * 60_000, interval_min));
+    }
+
+    #[test]
+    fn latest_synced_ms_returns_max_source_timestamp() {
+        let mut store = Store::default();
+        assert_eq!(latest_synced_ms(&store), 0);
+
+        store.sources.insert(
+            "account".to_string(),
+            SourceData {
+                synced_at: Some(1_000),
+                ..Default::default()
+            },
+        );
+        store.sources.insert(
+            "ics:work".to_string(),
+            SourceData {
+                synced_at: Some(5_000),
+                ..Default::default()
+            },
+        );
+        store.sources.insert(
+            "ics:empty".to_string(),
+            SourceData {
+                synced_at: None,
+                ..Default::default()
+            },
+        );
+
+        assert_eq!(latest_synced_ms(&store), 5_000);
+    }
 }

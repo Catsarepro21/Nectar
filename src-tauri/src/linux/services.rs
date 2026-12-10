@@ -517,10 +517,9 @@ fn record_focus(win: u32) {
     if prev != win && prev != 0 {
         PREVIOUS_ACTIVE.store(prev, Ordering::Relaxed);
     }
-    if let Ok(mut m) = focus_timestamps().lock() {
-        m.insert(win as isize, crate::utils::get_now_ms());
-    }
-    LAST_FOCUS_CHANGE_MS.store(crate::utils::get_now_ms(), Ordering::Relaxed);
+    let now = crate::utils::get_now_ms();
+    crate::state::record_focus_timestamp(win as isize, now);
+    LAST_FOCUS_CHANGE_MS.store(now, Ordering::Relaxed);
 }
 
 pub fn start_window_watcher(app: AppHandle) {

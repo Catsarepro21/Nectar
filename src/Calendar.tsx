@@ -1,6 +1,7 @@
 import './platform';
 import { StrictMode, createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { MotionConfig } from "framer-motion";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Effect, EffectState } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
@@ -538,6 +539,8 @@ function AgendaView({ today, events, time, onOpen }: { today: Date; events: CalE
 
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
-    <CalendarWindow />
+    <MotionConfig reducedMotion="user">
+      <CalendarWindow />
+    </MotionConfig>
   </StrictMode>,
 );

@@ -4,6 +4,7 @@ import type { Stopwatch } from "../hooks/useStopwatch";
 import { formatStopwatch, parseDuration } from "../clockFormat";
 import { useT } from "../i18n";
 import { setVisibleInterval } from "../hooks/visibleInterval";
+import "./panels.css";
 
 type Tab = "timer" | "stopwatch";
 

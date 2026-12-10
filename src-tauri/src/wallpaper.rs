@@ -27,6 +27,10 @@ pub struct WallpaperBackdrop {
     window_y: f64,
     window_width: f64,
     window_height: f64,
+    /// Perceptual relative luminance (0.0..=1.0) of the top and bottom wallpaper strips
+    /// for wallpaper-aware Liquid Glass contrast (computed once per wallpaper decode).
+    luminance_top: f32,
+    luminance_bottom: f32,
 }
 
 struct CachedImage {
@@ -36,6 +40,8 @@ struct CachedImage {
     image: String,
     width: u32,
     height: u32,
+    luminance_top: f32,
+    luminance_bottom: f32,
 }
 
 static CACHE: Mutex<Vec<CachedImage>> = Mutex::new(Vec::new());
@@ -214,11 +220,40 @@ fn decode(path: &Path) -> Option<image::DynamicImage> {
     image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()
 }
 
-fn load_blurred(path: &Path, blur: u32) -> Option<(String, u32, u32)> {
+fn rgb_luminance(r: u8, g: u8, b: u8) -> f32 {
+    (0.2126 * (r as f32) + 0.7152 * (g as f32) + 0.0722 * (b as f32)) / 255.0
+}
+
+fn strip_luminance(rgb: &image::RgbImage, y_start: u32, y_end: u32) -> f32 {
+    let (w, h) = rgb.dimensions();
+    if w == 0 || h == 0 || y_start >= y_end {
+        return 0.2;
+    }
+    let y0 = y_start.min(h);
+    let y1 = y_end.min(h);
+    let step_x = (w / 32).max(1);
+    let step_y = ((y1 - y0) / 8).max(1);
+    let mut sum = 0.0f64;
+    let mut count = 0u64;
+    let mut y = y0;
+    while y < y1 {
+        let mut x = 0;
+        while x < w {
+            let p = rgb.get_pixel(x, y);
+            sum += rgb_luminance(p[0], p[1], p[2]) as f64;
+            count += 1;
+            x += step_x;
+        }
+        y += step_y;
+    }
+    if count == 0 { 0.2 } else { (sum / count as f64) as f32 }
+}
+
+fn load_blurred(path: &Path, blur: u32) -> Option<(String, u32, u32, f32, f32)> {
     let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
     if let Ok(cache) = CACHE.lock() {
         if let Some(hit) = cache.iter().find(|c| c.path == path && c.modified == modified && c.blur == blur) {
-            return Some((hit.image.clone(), hit.width, hit.height));
+            return Some((hit.image.clone(), hit.width, hit.height, hit.luminance_top, hit.luminance_bottom));
         }
     }
 
@@ -226,9 +261,14 @@ fn load_blurred(path: &Path, blur: u32) -> Option<(String, u32, u32)> {
     let (width, height) = (img.width(), img.height());
     let small = img.thumbnail(BACKDROP_SIZE, BACKDROP_SIZE);
     let small = if blur > 0 { small.blur(blur as f32) } else { small };
+    let rgb = small.to_rgb8();
+    let h = rgb.height();
+    let band = (h / 5).max(1);
+    let lum_top = strip_luminance(&rgb, 0, band);
+    let lum_bottom = strip_luminance(&rgb, h.saturating_sub(band), h);
 
     let mut out = Vec::new();
-    image::DynamicImage::ImageRgb8(small.to_rgb8())
+    image::DynamicImage::ImageRgb8(rgb)
         .write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85))
         .ok()?;
     let data = data_url("image/jpeg", &out);
@@ -238,9 +278,18 @@ fn load_blurred(path: &Path, blur: u32) -> Option<(String, u32, u32)> {
         if cache.len() >= CACHE_LIMIT {
             cache.remove(0);
         }
-        cache.push(CachedImage { path: path.to_path_buf(), modified, blur, image: data.clone(), width, height });
+        cache.push(CachedImage {
+            path: path.to_path_buf(),
+            modified,
+            blur,
+            image: data.clone(),
+            width,
+            height,
+            luminance_top: lum_top,
+            luminance_bottom: lum_bottom,
+        });
     }
-    Some((data, width, height))
+    Some((data, width, height, lum_top, lum_bottom))
 }
 
 fn data_url(mime: &str, bytes: &[u8]) -> String {
@@ -257,14 +306,15 @@ fn solid_color(color: [u8; 3]) -> Option<String> {
     Some(data_url("image/png", &out))
 }
 
-fn load_backdrop(left: i32, top: i32, blur: u32) -> Option<(String, u32, u32, String)> {
+fn load_backdrop(left: i32, top: i32, blur: u32) -> Option<(String, u32, u32, String, f32, f32)> {
     let wallpaper = monitor_wallpaper(left, top).unwrap_or_else(desktop_wallpaper);
     for path in candidates(&wallpaper) {
-        if let Some((image, width, height)) = load_blurred(&path, blur) {
-            return Some((image, width, height, wallpaper.fit));
+        if let Some((image, width, height, lum_top, lum_bottom)) = load_blurred(&path, blur) {
+            return Some((image, width, height, wallpaper.fit, lum_top, lum_bottom));
         }
     }
-    Some((solid_color(wallpaper.color)?, 4, 4, "stretch".to_string()))
+    let lum = rgb_luminance(wallpaper.color[0], wallpaper.color[1], wallpaper.color[2]);
+    Some((solid_color(wallpaper.color)?, 4, 4, "stretch".to_string(), lum, lum))
 }
 
 /// The wallpaper behind the calling window, blurred by `blur` pixels of the small copy.
@@ -282,7 +332,7 @@ pub async fn get_wallpaper_backdrop(window: Window, blur: u32) -> Result<Option<
     let loaded = tauri::async_runtime::spawn_blocking(move || load_backdrop(m_pos.x, m_pos.y, blur))
         .await
         .map_err(|e| e.to_string())?;
-    let Some((image, image_width, image_height, fit)) = loaded else { return Ok(None) };
+    let Some((image, image_width, image_height, fit, luminance_top, luminance_bottom)) = loaded else { return Ok(None) };
 
     Ok(Some(WallpaperBackdrop {
         image,
@@ -296,6 +346,8 @@ pub async fn get_wallpaper_backdrop(window: Window, blur: u32) -> Result<Option<
         window_y: (w_pos.y - m_pos.y) as f64 / scale,
         window_width: w_size.width as f64 / scale,
         window_height: w_size.height as f64 / scale,
+        luminance_top,
+        luminance_bottom,
     }))
 }
 

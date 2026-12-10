@@ -1,6 +1,6 @@
 use std::sync::{atomic::{AtomicBool, AtomicU32, AtomicI64}, Mutex, OnceLock};
 use std::sync::mpsc::Sender;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use crate::types::{SystemCommand, IntRect, AppInfo};
 use tauri::{AppHandle, PhysicalPosition, PhysicalSize};
 
@@ -138,7 +138,19 @@ pub static MONITOR_SYNC_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 pub static MENU_IS_OPEN: AtomicBool = AtomicBool::new(false);
 pub static MENU_RECT: Mutex<Option<IntRect>> = Mutex::new(None);
 pub static DOCK_IS_DRAGGING: AtomicBool = AtomicBool::new(false);
-pub static ICON_CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+pub static ICON_CACHE: OnceLock<Mutex<HashMap<String, (String, i64)>>> = OnceLock::new();
+
+pub fn get_cached_icon(key: &str) -> Option<String> {
+    let cache = ICON_CACHE.get()?;
+    let mut guard = cache.lock().ok()?;
+    crate::bounded_cache::icon_cache_get(&mut guard, key, crate::utils::get_now_ms())
+}
+
+pub fn cache_icon(key: String, icon: String) {
+    let Some(cache) = ICON_CACHE.get() else { return; };
+    let Ok(mut guard) = cache.lock() else { return; };
+    crate::bounded_cache::icon_cache_insert(&mut guard, key, icon, crate::utils::get_now_ms());
+}
 
 pub static INSTALLED_APPS_CACHE: OnceLock<Mutex<Vec<AppInfo>>> = OnceLock::new();
 pub static IS_SCANNING: AtomicBool = AtomicBool::new(false);
@@ -181,10 +193,43 @@ pub static LAST_DISPLAY_CHANGE_MS: AtomicI64 = AtomicI64::new(0);
 pub static VOLUME_MIXER_RECT: Mutex<Option<(f64, f64, f64, f64)>> = Mutex::new(None);
 
 /// Exe path to friendly name (FileDescription). Cached since the mixer polls every 2s.
-pub static PROCESS_NAME_CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+pub static PROCESS_NAME_CACHE: OnceLock<Mutex<HashMap<String, (Option<String>, i64)>>> = OnceLock::new();
 
 pub static THUMBNAIL_CACHE: OnceLock<Mutex<HashMap<isize, (String, i64)>>> = OnceLock::new();
+
+/// Limit retained thumbnail payloads, including previews of still-open windows.
+pub fn cache_thumbnail(hwnd: isize, image: String, timestamp: i64) {
+    const MAX_ENTRIES: usize = 32;
+    const MAX_BYTES: usize = 16 * 1024 * 1024;
+    if image.len() > MAX_BYTES { return; }
+    let Some(cache) = THUMBNAIL_CACHE.get() else { return; };
+    let Ok(mut guard) = cache.lock() else { return; };
+    guard.insert(hwnd, (image, timestamp));
+    let mut bytes: usize = guard.values().map(|(image, _)| image.len()).sum();
+    while guard.len() > MAX_ENTRIES || bytes > MAX_BYTES {
+        let oldest = guard.iter().min_by_key(|(_, (_, time))| *time).map(|(&key, _)| key);
+        let Some(key) = oldest else { break; };
+        if let Some((removed, _)) = guard.remove(&key) {
+            bytes = bytes.saturating_sub(removed.len());
+        }
+    }
+}
+
 pub static FOCUS_TIMESTAMPS: OnceLock<Mutex<HashMap<isize, i64>>> = OnceLock::new();
+
+pub fn prune_focus_timestamps_with_live_set(live_hwnds: &HashSet<isize>) {
+    let Some(map) = FOCUS_TIMESTAMPS.get() else { return; };
+    if let Ok(mut guard) = map.lock() {
+        crate::bounded_cache::focus_timestamps_prune_to_live_set(&mut guard, live_hwnds);
+    }
+}
+
+pub fn record_focus_timestamp_and_prune(hwnd_raw: isize, now: i64) {
+    let map = FOCUS_TIMESTAMPS.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(mut guard) = map.lock() {
+        crate::bounded_cache::focus_timestamps_record(&mut guard, hwnd_raw, now);
+    }
+}
 pub static SETTINGS_CACHE: OnceLock<Mutex<HashMap<String, serde_json::Value>>> = OnceLock::new();
 
 /// Rect to test window overlap against: the expanded footprint, or the live rect before one is known.

@@ -1,7 +1,8 @@
-import { motion, AnimatePresence, useAnimation } from "framer-motion";
+import { motion, AnimatePresence, MotionConfig, useAnimation } from "framer-motion";
 import { useEffect, useState, useCallback, useRef, useMemo, memo } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
+import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { UpdateCheckResult } from "./updater";
 import "./App.css";
@@ -10,8 +11,16 @@ import { initTheme } from "./theme";
 import { PlayIcon, PauseIcon, SkipBackIcon, SkipForwardIcon, VolumeLowIcon, VolumeHighIcon, VolumeLevelIcon, MusicNoteIcon } from "./icons";
 import { CompactMediaPlayer } from "./CompactMediaPlayer";
 import { artTheme, FALLBACK_THEME, type ArtTheme } from "./music/palette";
+import { HashedLruCache } from "./utils/boundedCache";
+import { preblurAlbumArt } from "./music/ambientGlow";
+import {
+  closeTimerChimeCtx,
+  getTimerChimeCtx,
+  playTimerChime,
+  suspendTimerChimeCtx,
+} from "./utils/timerChime";
 import { useWeather } from "./hooks/useWeather";
-import { useSettingsSync } from "./hooks/useSettingsSync";
+import { loadSettings, useSettingsSync } from "./hooks/useSettingsSync";
 import { useTrailingThrottle } from "./hooks/useTrailingThrottle";
 import { useCaldav } from "./hooks/useCaldav";
 import { NotchCalendar } from "./components/NotchCalendar";
@@ -22,6 +31,21 @@ import { NotchTour, TOUR_STEPS } from "./components/NotchTour";
 import { useStopwatch } from "./hooks/useStopwatch";
 import { t as translate, useT } from "./i18n";
 import { NotchShelf, useShelf } from "./components/NotchShelf";
+import { NotchClipboard } from "./components/NotchClipboard";
+import { NotchSearch } from "./components/NotchSearch";
+import { CompanionPanel } from "./nectar-drop/CompanionPanel";
+import {
+  NotchIntegrations,
+  type BlueBubblesNotification,
+  type NativeNotificationItem,
+} from "./components/NotchIntegrations";
+import { NotificationCenter } from "./components/NotificationCenter";
+import { useGmailInbox, gmailPollIntervalMs, gmailNotificationItems } from "./hooks/useGmailInbox";
+import { AdaptiveSuggestionBanner } from "./components/AdaptiveSuggestionBanner";
+import { HardwareMonitor } from "./components/HardwareMonitor";
+import { ControlCenterQuickActions } from "./components/ControlCenterQuickActions";
+import type { UnifiedNotification } from "./notifications/verificationCode";
+import { useClipboardHistory } from "./hooks/useClipboardHistory";
 import { parseCcLayout, parsePanelOrder, resolveCcLayout, type CcKind } from "./panelOrder";
 import { NotchProgressBorder } from "./components/NotchProgressBorder";
 import { SurfaceShape } from "./components/SurfaceShape";
@@ -64,64 +88,46 @@ import {
   Bell,
   RotateCw,
   BatteryCharging,
+  CalendarDays,
+  Music2,
+  Search,
+  ClipboardList,
+  FolderOpen,
+  Radio,
+  Send,
+  SlidersHorizontal,
+  Clock3,
 } from "lucide-react";
-import { setVisibleInterval } from "./hooks/visibleInterval";
+import {
+  createStartupVisibilityPoller,
+  setGuardedInterval,
+  scheduleMinuteAligned,
+  setSurfacePaused,
+} from "./hooks/visibleInterval";
+import {
+  SHELL_SPRING,
+  SHELL_Y_SPRING,
+  PANEL_SPRING,
+  PANEL_EXIT,
+  CONTROL_SPRING,
+  FADE_FAST,
+} from "./motion";
 
-// One critically damped spring for the notch's width, height and corners, so the shape settles
-// together without overshooting or wobbling.
-const SHELL_SPRING = { type: "spring", stiffness: 400, damping: 40 } as const;
+import "./studio.css";
 
-// Timer chime, synthesized with Web Audio so there's no asset. The context is made on the
-// Start click so autoplay lets it play when the timer ends.
-let timerChimeCtx: AudioContext | null = null;
-
-const getTimerChimeCtx = (): AudioContext | null => {
-  try {
-    if (!timerChimeCtx) timerChimeCtx = new AudioContext();
-    if (timerChimeCtx.state === "suspended") timerChimeCtx.resume().catch(() => {});
-    return timerChimeCtx;
-  } catch {
-    return null;
-  }
-};
-
-const playTimerChime = () => {
-  const ctx = getTimerChimeCtx();
-  if (!ctx) return;
-  const start = ctx.currentTime + 0.02;
-  const master = ctx.createGain();
-  master.gain.value = 0.45;
-  master.connect(ctx.destination);
-
-  // Rising bell (A5, C#6, E6) with a quiet harmonic.
-  const notes = [
-    { freq: 880.0, at: 0 },
-    { freq: 1108.73, at: 0.18 },
-    { freq: 1318.51, at: 0.36 },
-  ];
-  notes.forEach(({ freq, at }) => {
-    const osc = ctx.createOscillator();
-    const harmonic = ctx.createOscillator();
-    const gain = ctx.createGain();
-    const harmonicGain = ctx.createGain();
-    osc.type = "sine";
-    osc.frequency.value = freq;
-    harmonic.type = "sine";
-    harmonic.frequency.value = freq * 2.01;
-    harmonicGain.gain.value = 0.12;
-    gain.gain.setValueAtTime(0.0001, start + at);
-    gain.gain.exponentialRampToValueAtTime(0.32, start + at + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + at + 1.4);
-    osc.connect(gain);
-    harmonic.connect(harmonicGain);
-    harmonicGain.connect(gain);
-    gain.connect(master);
-    osc.start(start + at);
-    harmonic.start(start + at);
-    osc.stop(start + at + 1.5);
-    harmonic.stop(start + at + 1.5);
-  });
-};
+const STUDIO_TAB_ICONS = {
+  status: Clock3,
+  "command-center": SlidersHorizontal,
+  notifications: Bell,
+  music: Music2,
+  calendar: CalendarDays,
+  hardware: Cpu,
+  search: Search,
+  clipboard: ClipboardList,
+  shelf: FolderOpen,
+  integrations: Radio,
+  drop: Send,
+} as const;
 
 // Simple SVG icons
 function WifiIcon({ enabled, connected }: { enabled: boolean; connected: boolean }) {
@@ -258,7 +264,7 @@ export const Visualizer = memo(function Visualizer({ isPlaying, bars = 5, height
   }, [isPlaying, bars]);
 
   return (
-    <div className="visualizer-horizontal" style={{ height: `${height}px`, width: `${bars * 6}px` }}>
+    <div className={`visualizer-horizontal${isPlaying ? " is-playing" : ""}`} style={{ height: `${height}px`, width: `${bars * 6}px` }}>
       {audioData.map((value, i) => (
         <div
           key={i}
@@ -278,8 +284,8 @@ function UpdateActivity() {
     <div className="update-activity">
       <motion.div
         className="update-activity-glow"
-        animate={{ opacity: [0.5, 1, 0.5], scale: [0.9, 1, 0.9] }}
-        transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}
+        animate={{ opacity: [1, 0.5, 1], scale: [1, 0.9, 1] }}
+        transition={{ duration: 1.6, repeat: 2, ease: "easeInOut" }}
       >
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#32D74B" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
           <path d="M12 5v11" />
@@ -461,7 +467,7 @@ function App() {
   const [albumArtUrl, setAlbumArtUrl] = useState<string | null>(null);
   const [albumArtKey, setAlbumArtKey] = useState(0);
   const [musicTheme, setMusicTheme] = useState<ArtTheme>(FALLBACK_THEME);
-  const musicThemeCache = useRef(new Map<string, ArtTheme>());
+  const musicThemeCache = useRef(new HashedLruCache<ArtTheme>(64));
   const [volume, setVolume] = useState(0.5);
   const [isMuted, setIsMuted] = useState(false);
   // Sliders show 0 while muted, like the overlay.
@@ -559,13 +565,15 @@ function App() {
   const [isOverlapped, setIsOverlapped] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [hotkeyHidden, setHotkeyHidden] = useState(false);
+  const [adaptiveGaming, setAdaptiveGaming] = useState(() => localStorage.getItem("nectar-adaptive-gaming-enabled") !== "false");
+  const gamingPaused = isFullscreen && adaptiveGaming;
   const [interactionState, setInteractionState] = useState<'active' | 'grace' | 'none'>('none');
   const nectarRef = useRef<HTMLDivElement>(null);
   const dockEnabledInitial = useRef(true);
   const dockModeInitial = useRef(true);
   const notchModeInitial = useRef(true);
 
-  const [nectarMode, setNectarMode] = useState<'music' | 'calendar' | 'command-center' | 'status' | 'shelf' | 'agent'>('status');
+  const [nectarMode, setNectarMode] = useState<'music' | 'calendar' | 'command-center' | 'status' | 'shelf' | 'clipboard' | 'search' | 'notifications' | 'hardware' | 'integrations' | 'drop' | 'agent'>('status');
   const [tourActive, setTourActive] = useState(false);
 
   const isAnyInteraction = isHovered || isNotchHovered || isEdgeHovered;
@@ -598,7 +606,15 @@ function App() {
     }
   }, [isVisible, isHidden, isNotchWindow]);
 
+  // Sync hidden and fullscreen gaming states to the shared guarded polling gate.
   useEffect(() => {
+    setSurfacePaused(!isVisible || isHidden || gamingPaused);
+    return () => setSurfacePaused(false);
+  }, [isVisible, isHidden, gamingPaused]);
+
+  const updateNotchBounds = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (isHidden || gamingPaused) return;
     let lastSent = "";
     const updateRect = () => {
       if (nectarRef.current && isNotchWindow) {
@@ -621,18 +637,19 @@ function App() {
     };
 
     updateRect();
+    updateNotchBounds.current = updateRect;
     window.addEventListener('resize', updateRect);
     const observer = new ResizeObserver(updateRect);
     if (nectarRef.current) observer.observe(nectarRef.current);
-
-    const poll = setVisibleInterval(updateRect, 500);
+    const tourCard = tourActive ? document.querySelector('.tour-bar') : null;
+    if (tourCard) observer.observe(tourCard);
 
     return () => {
+      updateNotchBounds.current = null;
       window.removeEventListener('resize', updateRect);
       observer.disconnect();
-      clearInterval(poll);
     };
-  }, [isExpanded, isHidden, windowLabel, scale, tourActive]);
+  }, [isExpanded, isHidden, gamingPaused, windowLabel, scale, tourActive]);
 
   useEffect(() => {
     if (!windowLabel) return;
@@ -645,58 +662,47 @@ function App() {
       return;
     }
 
-    const proceedWithStartup = () => {
-      const checkVisibility = async () => {
-        try {
-          const win = getCurrentWebviewWindow();
-          const visible = await win.isVisible();
-          if (visible) {
-            setStartupAnimating(true);
-            setIsReady(true);
-            setTimeout(() => {
-              setIsImpacted(true);
-              setIsExpanded(true);
-            }, 240);
-            setTimeout(() => setStartupAnimating(false), 1500);
-            return true;
-          }
-        } catch (e) { }
-        return false;
-      };
-
-      let attempts = 0;
-      const interval = setInterval(async () => {
-        attempts++;
-        if (attempts > 50 && attempts % 10 !== 0) return;
-        if (await checkVisibility()) clearInterval(interval);
-      }, 100);
-
-      checkVisibility();
-      return interval;
-    };
+    const proceedWithStartup = () =>
+      createStartupVisibilityPoller(
+        () => getCurrentWebviewWindow().isVisible(),
+        () => {
+          setStartupAnimating(true);
+          setIsReady(true);
+          setTimeout(() => {
+            setIsImpacted(true);
+            setIsExpanded(true);
+          }, 240);
+          setTimeout(() => setStartupAnimating(false), 1500);
+        },
+        100,
+      );
 
     const DOCK_SYNC_DELAY_MS = 400;
     const waitForSplash = () => {
       let started = false;
-      let interval: any;
+      let disposed = false;
+      void getVersion().then(v => localStorage.setItem("nectar-app-version", v)).catch(() => {});
+      let stopStartup: (() => void) | undefined;
       let syncTimer: any;
       const begin = () => {
-        if (started) return;
+        if (started || disposed) return;
         started = true;
-        syncTimer = setTimeout(() => { interval = proceedWithStartup(); }, DOCK_SYNC_DELAY_MS);
+        syncTimer = setTimeout(() => { stopStartup = proceedWithStartup(); }, DOCK_SYNC_DELAY_MS);
       };
       const unlistenSplash = listen("splash-done", () => {
         begin();
         unlistenSplash.then(fn => fn());
       });
+      void invoke<boolean>("is_splash_finished").then(finished => { if (finished) begin(); }).catch(() => {});
       const safetyTimer = setTimeout(() => {
         begin();
         unlistenSplash.then(fn => fn());
       }, 6000);
       return () => {
+        disposed = true;
         clearTimeout(safetyTimer);
         clearTimeout(syncTimer);
-        if (interval) clearInterval(interval);
+        stopStartup?.();
         unlistenSplash.then(fn => fn());
       };
     };
@@ -736,6 +742,23 @@ function App() {
   const [settingsRememberMode, setSettingsRememberMode] = useState(() => localStorage.getItem("nectar-notch-remember-mode") === "true");
   const [panelControlCenter, setPanelControlCenter] = useState(() => localStorage.getItem("nectar-panel-control-center-enabled") !== "false");
   const [panelShelf, setPanelShelf] = useState(() => localStorage.getItem("nectar-panel-shelf-enabled") !== "false");
+  const [panelClipboard, setPanelClipboard] = useState(() => localStorage.getItem("nectar-clipboard-enabled") === "true");
+  const [clipboardPersist, setClipboardPersist] = useState(() => localStorage.getItem("nectar-clipboard-persist") === "true");
+  const [intBlueBubbles, setIntBlueBubbles] = useState(() => localStorage.getItem("nectar-int-bluebubbles-enabled") === "true");
+  const [intBlueBubblesUrl, setIntBlueBubblesUrl] = useState(() => localStorage.getItem("nectar-int-bluebubbles-url") || "");
+  const [intSignalRgb, setIntSignalRgb] = useState(() => localStorage.getItem("nectar-int-signalrgb-enabled") === "true");
+  const [intSignalRgbUrl, setIntSignalRgbUrl] = useState(() => localStorage.getItem("nectar-int-signalrgb-url") || "http://127.0.0.1:16038");
+  const [intSearch, setIntSearch] = useState(() => localStorage.getItem("nectar-int-search-enabled") === "true");
+  const [intWinNotif, setIntWinNotif] = useState(() => localStorage.getItem("nectar-int-win-notif-enabled") === "true");
+  const [intGmail, setIntGmail] = useState(() => localStorage.getItem("nectar-int-gmail-enabled") === "true");
+  const [gmailInterval, setGmailInterval] = useState(() => gmailPollIntervalMs(localStorage.getItem("nectar-int-gmail-interval")));
+  const [bbStreamStatus, setBbStreamStatus] = useState("disconnected");
+  const [bbLiveMessages, setBbLiveMessages] = useState<BlueBubblesNotification[]>([]);
+  const [winNotifications, setWinNotifications] = useState<NativeNotificationItem[]>([]);
+  const [winNotifAccess, setWinNotifAccess] = useState<string>("unspecified");
+  const [intFanControl, setIntFanControl] = useState(() => localStorage.getItem("nectar-int-fancontrol-enabled") === "true");
+  const [fanControlExe, setFanControlExe] = useState(() => localStorage.getItem("nectar-fc-exe-path") || "");
+  const [intHardware, setIntHardware] = useState(() => localStorage.getItem("nectar-int-hardware-enabled") === "true");
   const [panelStatus, setPanelStatus] = useState(() => localStorage.getItem("nectar-panel-status-enabled") !== "false");
   const [panelOrder, setPanelOrder] = useState(() => parsePanelOrder(localStorage.getItem("nectar-panel-order")));
   const [ccLayout, setCcLayout] = useState(() => parseCcLayout(localStorage.getItem("nectar-cc-layout")));
@@ -751,6 +774,17 @@ function App() {
   const [settingsCompactGlowEnabled, setSettingsCompactGlowEnabled] = useState(() => localStorage.getItem("nectar-media-compact-glow-enabled") !== "false");
   const [settingsArtworkTheme, setSettingsArtworkTheme] = useState(() => localStorage.getItem("nectar-media-artwork-theme") === "true");
   const [settingsCornersEnabled, setSettingsCornersEnabled] = useState(() => localStorage.getItem("nectar-corners-enabled") === "true");
+  const [metricsIntervalMs, setMetricsIntervalMs] = useState<number>(() => {
+    const n = Number(localStorage.getItem("nectar-metrics-interval"));
+    return Number.isFinite(n) && n >= 1500 && n <= 10000 ? n : 3000;
+  });
+  const [metricsWarnThreshold, setMetricsWarnThreshold] = useState<number>(() => {
+    const n = Number(localStorage.getItem("nectar-metrics-warn-threshold"));
+    return Number.isFinite(n) && n >= 50 && n <= 95 ? n : 80;
+  });
+  const [metricsShowBars, setMetricsShowBars] = useState<boolean>(
+    () => localStorage.getItem("nectar-metrics-bars") !== "false"
+  );
   const [mediaLayout, setMediaLayout] = useState<'classic' | 'compact'>(() => (localStorage.getItem("nectar-media-layout") as 'classic' | 'compact') || 'classic');
   const [compactVolumeExpanded, setCompactVolumeExpanded] = useState(false);
 
@@ -795,7 +829,7 @@ function App() {
   useEffect(() => {
     if (!windowLabel) return;
 
-    invoke("load_settings").then((settings: any) => {
+    loadSettings().then((settings: any) => {
       const getVal = (key: string, fallback: string | null = null) => {
         const val = settings[key];
         if (val !== undefined && val !== null) return String(val);
@@ -879,6 +913,12 @@ function App() {
             runDockInit();
             unlistenDock.then(fn => fn());
           });
+          void invoke<boolean>("is_splash_finished").then(finished => {
+            if (!finished || dockStarted) return;
+            dockStarted = true;
+            runDockInit();
+            unlistenDock.then(fn => fn());
+          }).catch(() => {});
           setTimeout(() => {
             if (dockStarted) return;
             dockStarted = true;
@@ -933,6 +973,30 @@ function App() {
       setIsNotchHovered(false);
     });
 
+    const unlistenWinSearch = listen("win-key-search-toggle", () => {
+      setHotkeyHidden(false);
+      setIsHovered(true);
+      setNectarMode((cur) => {
+        const next = cur === "search" ? "status" : "search";
+        if (next === "search") {
+          invoke("set_window_keyboard_focus", { focused: true }).catch(() => {});
+        }
+        return next;
+      });
+    });
+
+    const unlistenOpenNotifs = listen("open-notification-center", () => {
+      setHotkeyHidden(false);
+      setIsHovered(true);
+      setNectarMode((cur) => (cur === "notifications" ? "status" : "notifications"));
+    });
+
+    const unlistenOpenHardware = listen("open-hardware-monitor", () => {
+      setHotkeyHidden(false);
+      setIsHovered(true);
+      setNectarMode((cur) => (cur === "hardware" ? "status" : "hardware"));
+    });
+
     const unlistenNotchFullscreen = thisWindow.listen<boolean>("notch-fullscreen", (event) => {
       setIsFullscreen(event.payload);
       if (event.payload) {
@@ -946,12 +1010,27 @@ function App() {
       window.location.reload();
     });
 
+    let cancelled = false;
+    Promise.all([
+      unlistenVisibility,
+      unlistenNotchOverlap,
+      unlistenNotchFullscreen,
+    ]).then(() => {
+      if (!cancelled) {
+        invoke("sync_visibility_state").catch(() => {});
+      }
+    });
+
     return () => {
+      cancelled = true;
       unlistenVisibility.then(f => f());
       unlistenNotchOverlap.then(f => f());
       unlistenNotchEdgeHover.then(f => f());
       unlistenNotchFullscreen.then(f => f());
       unlistenHotkey.then(f => f());
+      unlistenWinSearch.then(f => f());
+      unlistenOpenNotifs.then(f => f());
+      unlistenOpenHardware.then(f => f());
       unlistenSettingsReset.then(f => f());
       document.removeEventListener('contextmenu', preventContext);
     };
@@ -980,6 +1059,20 @@ function App() {
       "nectar-notch-remember-mode": setSettingsRememberMode,
       "nectar-panel-control-center-enabled": (v) => setPanelControlCenter(v !== false && v !== "false"),
       "nectar-panel-shelf-enabled": (v) => setPanelShelf(v !== false && v !== "false"),
+      "nectar-clipboard-enabled": (v) => setPanelClipboard(v === true || v === "true"),
+      "nectar-clipboard-persist": (v) => setClipboardPersist(v === true || v === "true"),
+      "nectar-int-bluebubbles-enabled": (v) => setIntBlueBubbles(v === true || v === "true"),
+      "nectar-int-bluebubbles-url": (v) => setIntBlueBubblesUrl(String(v ?? "")),
+      "nectar-int-signalrgb-enabled": (v) => setIntSignalRgb(v === true || v === "true"),
+      "nectar-int-signalrgb-url": (v) => setIntSignalRgbUrl(String(v ?? "http://127.0.0.1:16038")),
+      "nectar-int-search-enabled": (v) => setIntSearch(v === true || v === "true"),
+      "nectar-adaptive-gaming-enabled": (v) => setAdaptiveGaming(v !== false && v !== "false"),
+      "nectar-int-win-notif-enabled": (v) => setIntWinNotif(v === true || v === "true"),
+      "nectar-int-gmail-enabled": (v) => setIntGmail(v === true || v === "true"),
+      "nectar-int-gmail-interval": (v) => setGmailInterval(gmailPollIntervalMs(v)),
+      "nectar-int-fancontrol-enabled": (v) => setIntFanControl(v === true || v === "true"),
+      "nectar-fc-exe-path": (v) => setFanControlExe(String(v ?? "")),
+      "nectar-int-hardware-enabled": (v) => setIntHardware(v === true || v === "true"),
       "nectar-panel-status-enabled": (v) => setPanelStatus(v !== false && v !== "false"),
       "nectar-panel-order": (v) => setPanelOrder(parsePanelOrder(v === null ? null : String(v))),
       "nectar-cc-layout": (v) => setCcLayout(parseCcLayout(v === null ? null : String(v))),
@@ -1004,6 +1097,15 @@ function App() {
       "nectar-notch-monitor-mode": refreshNotchMode,
       "nectar-notch-monitor-id": refreshNotchMode,
       "nectar-net-widget-mode": (value) => setNetWidgetMode(value === "status" ? "status" : "speed"),
+      "nectar-metrics-interval": (value) => {
+        const n = Number(value);
+        if (Number.isFinite(n) && n >= 1500 && n <= 10000) setMetricsIntervalMs(n);
+      },
+      "nectar-metrics-warn-threshold": (value) => {
+        const n = Number(value);
+        if (Number.isFinite(n) && n >= 50 && n <= 95) setMetricsWarnThreshold(n);
+      },
+      "nectar-metrics-bars": (value) => setMetricsShowBars(String(value) !== "false"),
       "nectar-status-widgets": (value) => {
         try {
           const parsed = JSON.parse(value);
@@ -1189,25 +1291,35 @@ function App() {
   // Paused:  command-center → status → music → calendar (secondary, after status)
   const availableNotchModes = () => {
     const musicBeforeStatus = isPlaying && mediaInfo.has_media && settingsMusicModeEnabled;
-    const modes: ('command-center' | 'status' | 'music' | 'calendar' | 'shelf')[] = panelOrder
+    const modes: ('command-center' | 'status' | 'music' | 'calendar' | 'shelf' | 'clipboard' | 'search' | 'notifications' | 'hardware' | 'integrations' | 'drop')[] = panelOrder
       ? [...panelOrder]
       : musicBeforeStatus
-        ? ['command-center', 'music', 'status', 'calendar', 'shelf']
-        : ['command-center', 'status', 'music', 'calendar', 'shelf'];
+        ? ['command-center', 'music', 'status', 'calendar', 'shelf', 'clipboard', 'search', 'notifications', 'hardware', 'integrations', 'drop']
+        : ['command-center', 'status', 'music', 'calendar', 'shelf', 'clipboard', 'search', 'notifications', 'hardware', 'integrations', 'drop'];
     const noStatusWidgets = !panelStatus || statusWidgets.left.length + statusWidgets.right.length === 0;
+    const anyIntegration = intBlueBubbles || intSignalRgb || intWinNotif || intGmail;
+    const notifPanelActive = intWinNotif || intBlueBubbles || intGmail;
     return modes.filter(m => {
       if (m === 'status' && noStatusWidgets && nectarMode !== 'status') return false;
       if (m === 'music' && (!settingsMusicModeEnabled || !mediaInfo.has_media)) return false;
       if (m === 'calendar' && !productivityEnabled) return false;
       if (m === 'shelf' && (!isNotchWindow || settingsLegacyMode || !panelShelf)) return false;
+      if (m === 'clipboard' && (!isNotchWindow || settingsLegacyMode || !panelClipboard)) return false;
+      if (m === 'search' && (!isNotchWindow || settingsLegacyMode || !intSearch)) return false;
+      if (m === 'notifications' && (!isNotchWindow || settingsLegacyMode || !notifPanelActive)) return false;
+      if (m === 'hardware' && (!isNotchWindow || settingsLegacyMode || !intHardware)) return false;
+      if (m === 'integrations' && (!isNotchWindow || settingsLegacyMode || !anyIntegration)) return false;
+      if (m === 'drop' && (!isNotchWindow || settingsLegacyMode)) return false;
       if (m === 'command-center' && !panelControlCenter) return false;
       return true;
     });
   };
 
   const handleWheel = (e: React.WheelEvent) => {
+    // Visible tabs are the primary navigation; retain wheel cycling only in legacy mode.
+    if (isNotchWindow && !settingsLegacyMode && !tourActive) return;
     const target = e.target as HTMLElement;
-    const scroller = target.closest('.cal-scroll, .cv-list') as HTMLElement | null;
+    const scroller = target.closest('.cal-scroll, .cv-list, .clip-list, .ni-chat-list, .nc-groups') as HTMLElement | null;
     if (scroller && scroller.scrollHeight > scroller.clientHeight + 1) return;
 
     if (!isHovered) return;
@@ -1268,15 +1380,22 @@ function App() {
       if (timerTotalSeconds === 0 && timerSeconds > 0) {
         setTimerTotalSeconds(timerSeconds);
       }
+    } else {
+      suspendTimerChimeCtx();
     }
     setIsTimerRunning(!isTimerRunning);
   };
   const resetTimer = () => {
+    suspendTimerChimeCtx();
     setIsTimerRunning(false);
     setTimerSeconds(0);
     setTimerTotalSeconds(0);
     setIsTimerFinished(false);
   };
+
+  useEffect(() => () => {
+    closeTimerChimeCtx();
+  }, []);
 
   const timerProgressRatio = timerTotalSeconds > 0
     ? Math.min(1, Math.max(0, (timerTotalSeconds - timerSeconds) / timerTotalSeconds))
@@ -1387,13 +1506,10 @@ function App() {
     }
   }, [settingsMusicModeEnabled, settingsMusicCompactNotch, mediaInfo.has_media, isPlaying, nectarMode, isHovered]);
 
-  // Date beside the time. Re-read every 30s so it rolls over at midnight.
+  // Date beside the time: minute aligned, refreshed immediately on visibility resume.
   useEffect(() => {
     if (!settingsDateEnabled) { setDateText(""); return; }
-    const update = () => setDateText(formatNotchDate(new Date(), dateFormat));
-    update();
-    const interval = setVisibleInterval(update, 30000);
-    return () => clearInterval(interval);
+    return scheduleMinuteAligned(() => setDateText(formatNotchDate(new Date(), dateFormat)));
   }, [settingsDateEnabled, dateFormat]);
 
   // Update time
@@ -1413,13 +1529,12 @@ function App() {
       }
     };
 
-    updateTime();
-    const interval = setVisibleInterval(updateTime, 1000);
+    const stopClock = settingsDualClockEnabled ? scheduleMinuteAligned(updateTime) : () => {};
 
     // Toggle compact timer view every 5 seconds if running
-    let timerToggleInterval: any;
+    let stopTimerToggle: (() => void) | undefined;
     if ((isTimerRunning || stopwatch.running) && nectarMode !== 'calendar') {
-      timerToggleInterval = setVisibleInterval(() => {
+      stopTimerToggle = setGuardedInterval(() => {
         setIsCompactTimerVisible(prev => !prev);
       }, 5000);
     } else {
@@ -1427,19 +1542,22 @@ function App() {
     }
 
     return () => {
-      clearInterval(interval);
-      if (timerToggleInterval) clearInterval(timerToggleInterval);
+      stopClock();
+      stopTimerToggle?.();
     };
   }, [isTimerRunning, stopwatch.running, nectarMode, timeFormat24h, settingsDualClockEnabled, dualClockZone]);
 
   // Battery API
   useEffect(() => {
+    let cancelled = false;
     let battery: any = null;
+    let updateBattery: (() => void) | null = null;
 
     const initBattery = async () => {
       try {
         if (import.meta.env.DEV) {
-          const saved = (await invoke("load_settings").catch(() => ({}))) as Record<string, unknown>;
+          const saved = (await loadSettings().catch(() => ({}))) as Record<string, unknown>;
+          if (cancelled) return;
           const fake = String(saved["nectar-debug-battery"] ?? "");
           if (fake) {
             const [level, charging] = fake.split(",");
@@ -1450,9 +1568,12 @@ function App() {
             return;
           }
         }
-        battery = await (navigator as any).getBattery();
+        const resolvedBattery = await (navigator as any).getBattery();
+        if (cancelled) return;
 
-        const updateBattery = () => {
+        battery = resolvedBattery;
+        updateBattery = () => {
+          if (cancelled || !battery) return;
           setBatteryLevel(Math.round(battery.level * 100));
           setIsCharging(battery.charging);
           const seconds = battery.charging ? battery.chargingTime : battery.dischargingTime;
@@ -1465,19 +1586,22 @@ function App() {
         battery.addEventListener("chargingchange", updateBattery);
         battery.addEventListener("chargingtimechange", updateBattery);
         battery.addEventListener("dischargingtimechange", updateBattery);
-
-        return () => {
-          battery.removeEventListener("levelchange", updateBattery);
-          battery.removeEventListener("chargingchange", updateBattery);
-          battery.removeEventListener("chargingtimechange", updateBattery);
-          battery.removeEventListener("dischargingtimechange", updateBattery);
-        };
       } catch (e) {
         // Battery API not supported
       }
     };
 
     initBattery();
+
+    return () => {
+      cancelled = true;
+      if (battery && updateBattery) {
+        battery.removeEventListener("levelchange", updateBattery);
+        battery.removeEventListener("chargingchange", updateBattery);
+        battery.removeEventListener("chargingtimechange", updateBattery);
+        battery.removeEventListener("dischargingtimechange", updateBattery);
+      }
+    };
   }, []);
 
   // Listen for Volume Changes
@@ -1521,9 +1645,7 @@ function App() {
   // Keep Wi-Fi fresh while the command center is open (keyboard toggle, Windows quick settings).
   useEffect(() => {
     if (nectarMode !== 'command-center') return;
-    void refreshWifiStatus();
-    const interval = setVisibleInterval(() => void refreshWifiStatus(), 5000);
-    return () => clearInterval(interval);
+    return setGuardedInterval(refreshWifiStatus, 5000, { immediate: true });
   }, [nectarMode, refreshWifiStatus]);
 
   // Load bluetooth/volume/brightness state on mount
@@ -1539,14 +1661,119 @@ function App() {
       .then((state) => { setVolume(state.volume); setIsMuted(state.is_muted); })
       .catch(() => { });
     invoke<number>("get_brightness").then(setCurrentBrightness).catch(() => { });
-
-    const interval = setVisibleInterval(() => {
-      invoke<boolean>("get_battery_saver_state").then(setBatterySaverEnabled).catch(() => { });
-    }, 15000);
-    return () => clearInterval(interval);
   }, []);
 
+  // Poll battery saver state every 15s, paused during fullscreen gaming or when hidden.
   useEffect(() => {
+    if (gamingPaused) return;
+    return setGuardedInterval(
+      () => invoke<boolean>("get_battery_saver_state").then(setBatterySaverEnabled).catch(() => { }),
+      15000,
+    );
+  }, [gamingPaused]);
+
+  const gmail = useGmailInbox(isNotchWindow && intGmail, gamingPaused, gmailInterval);
+  const gmailItems = intGmail ? gmailNotificationItems(gmail.messages, gmail.dismissed) : [];
+
+  // Toggle .gaming-mode class on <html> during fullscreen gaming to cut compositor overhead.
+  useEffect(() => {
+    document.documentElement.classList.toggle("gaming-mode", gamingPaused);
+    return () => document.documentElement.classList.remove("gaming-mode");
+  }, [gamingPaused]);
+
+  // Real-time BlueBubbles Socket.IO stream (opt-in, paused during fullscreen gaming, zero auto-read).
+  useEffect(() => {
+    const ownsStream = windowLabel === "main";
+    if (!isNotchWindow || !intBlueBubbles || !intBlueBubblesUrl.trim()) {
+      setBbStreamStatus("disconnected");
+      setBbLiveMessages([]);
+      return;
+    }
+    let active = true;
+    const unlistenMsg = listen<BlueBubblesNotification>("bluebubbles-new-message", (ev) => {
+      if (!active || !ev.payload?.guid) return;
+      setBbLiveMessages((prev) => [ev.payload, ...prev.filter((m) => m.guid !== ev.payload.guid)].slice(0, 8));
+    });
+    const unlistenSt = listen<string>("bluebubbles-stream-status", (ev) => {
+      if (active && typeof ev.payload === "string") setBbStreamStatus(ev.payload);
+    });
+    if (ownsStream && !gamingPaused) {
+      setBbStreamStatus("connecting");
+      void Promise.all([unlistenMsg, unlistenSt])
+        .then(() => active && invoke("bluebubbles_stream_start", { serverUrl: intBlueBubblesUrl }))
+        .catch(() => { if (active) setBbStreamStatus("disconnected"); });
+    } else if (ownsStream) {
+      setBbStreamStatus("disconnected");
+    }
+    return () => {
+      active = false;
+      void unlistenMsg.then((u) => u()).catch(() => {});
+      void unlistenSt.then((u) => u()).catch(() => {});
+      if (ownsStream && !gamingPaused) void invoke("bluebubbles_stream_stop").catch(() => {});
+    };
+  }, [windowLabel, isNotchWindow, intBlueBubbles, intBlueBubblesUrl, gamingPaused]);
+
+  // Opt-in permission-based Windows UserNotificationListener sync (paused in fullscreen gaming).
+  useEffect(() => {
+    const shouldRun = isNotchWindow && intWinNotif && !gamingPaused;
+    if (!shouldRun) {
+      invoke("set_native_notifications_enabled", { enabled: false }).catch(() => {});
+      return;
+    }
+    let active = true;
+    invoke<{ status: string }>("get_notification_access_status")
+      .then((st) => {
+        if (!active) return;
+        setWinNotifAccess(st.status);
+        if (st.status === "allowed") {
+          invoke("set_native_notifications_enabled", { enabled: true }).catch(() => {});
+        }
+      })
+      .catch(() => {});
+
+    const unlistenSync = listen<{ id: string; native_id: number; app_name: string; app_id: string; title: string; body: string; timestamp_ms: number }[]>(
+      "native-notifications-sync",
+      (ev) => {
+        if (!active || !Array.isArray(ev.payload)) return;
+        setWinNotifications(
+          ev.payload.slice(0, 20).map((n) => ({
+            id: n.id,
+            app_name: n.app_name,
+            title: n.body ? `${n.title}: ${n.body}` : n.title,
+            hwnd: n.native_id,
+            timestamp_ms: n.timestamp_ms,
+          }))
+        );
+      }
+    );
+    return () => {
+      active = false;
+      void unlistenSync.then((u) => u());
+      invoke("set_native_notifications_enabled", { enabled: false }).catch(() => {});
+    };
+  }, [isNotchWindow, intWinNotif, gamingPaused]);
+
+  // Keyboard shortcut (Ctrl+K or /) to open the Google Search panel when Notch is active.
+  useEffect(() => {
+    if (!intSearch || !isHovered) return;
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if ((e.ctrlKey && e.key.toLowerCase() === "k") || (!e.ctrlKey && !e.altKey && !e.metaKey && e.key === "/")) {
+        e.preventDefault();
+        setNectarMode("search");
+        invoke("set_window_keyboard_focus", { focused: true }).catch(() => {});
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [intSearch, isHovered]);
+
+  const metricsActive = !gamingPaused && ["cpu", "ram", "disk", "net"].some(
+    (id) => statusWidgets.left.includes(id) || statusWidgets.right.includes(id)
+  );
+  useEffect(() => {
+    if (!metricsActive) return;
     interface SystemMetrics {
       cpu: number;
       ram: number;
@@ -1555,7 +1782,7 @@ function App() {
       net_down: number;
     }
 
-    const fetchMetrics = () => {
+    const fetchMetrics = () =>
       invoke<SystemMetrics>("get_system_metrics").then((m) => {
         setCpuUsage(m.cpu);
         setRamUsage(m.ram);
@@ -1563,19 +1790,14 @@ function App() {
         setNetUpSpeed(m.net_up);
         setNetDownSpeed(m.net_down);
       }).catch((e) => console.warn("metrics:", e));
-    };
-    fetchMetrics();
-    const interval = setVisibleInterval(fetchMetrics, 3000);
-    return () => clearInterval(interval);
-  }, []);
+    return setGuardedInterval(fetchMetrics, metricsIntervalMs, { immediate: true });
+  }, [metricsActive, metricsIntervalMs]);
 
-  const pingActive = statusWidgets.left.includes("ping") || statusWidgets.right.includes("ping");
+  const pingActive = !gamingPaused && (statusWidgets.left.includes("ping") || statusWidgets.right.includes("ping"));
   useEffect(() => {
     if (!pingActive) return;
     const measure = () => invoke<number | null>("get_ping_ms").then(setPingMs).catch(() => setPingMs(null));
-    measure();
-    const interval = setVisibleInterval(measure, 5000);
-    return () => clearInterval(interval);
+    return setGuardedInterval(measure, 5000, { immediate: true });
   }, [pingActive]);
 
   // Listen for brightness changes
@@ -1905,20 +2127,36 @@ function App() {
             <span className="label">{batteryLevel}%</span>
           </div>
         );
-      case "cpu":
+      case "cpu": {
+        const cpuPct = Math.max(0, Math.min(100, Math.round(cpuUsage)));
+        const cpuLevel = cpuPct >= 92 ? " metric-crit" : cpuPct >= metricsWarnThreshold ? " metric-warn" : "";
         return (
-          <div className="passive-feature" key="cpu" {...tip(t("widgets.cpu.tip"))}>
+          <div className={`passive-feature passive-metric${cpuLevel}`} key="cpu" {...tip(`${t("widgets.cpu.tip")} (${cpuPct}%)`)}>
             <Cpu size={12} strokeWidth={2} />
-            <span className="label">{cpuUsage}%</span>
+            <span className="label">{cpuPct}%</span>
+            {metricsShowBars && (
+              <span className="metric-bar" aria-hidden="true">
+                <span className="metric-bar-fill" style={{ width: `${cpuPct}%` }} />
+              </span>
+            )}
           </div>
         );
-      case "ram":
+      }
+      case "ram": {
+        const ramPct = Math.max(0, Math.min(100, Math.round(ramUsage)));
+        const ramLevel = ramPct >= 92 ? " metric-crit" : ramPct >= metricsWarnThreshold ? " metric-warn" : "";
         return (
-          <div className="passive-feature" key="ram" {...tip(t("widgets.ram.tip"))}>
+          <div className={`passive-feature passive-metric${ramLevel}`} key="ram" {...tip(`${t("widgets.ram.tip")} (${ramPct}%)`)}>
             <MemoryStick size={12} strokeWidth={2} />
-            <span className="label">{Math.round(ramUsage)}%</span>
+            <span className="label">{ramPct}%</span>
+            {metricsShowBars && (
+              <span className="metric-bar" aria-hidden="true">
+                <span className="metric-bar-fill" style={{ width: `${ramPct}%` }} />
+              </span>
+            )}
           </div>
         );
+      }
       case "ping":
         return (
           <div className="passive-feature" key="ping" {...tip(t("widgets.ping.tip"))}>
@@ -1979,21 +2217,39 @@ function App() {
       if (!over) collapseAfterShelfDrag();
     }, wait);
   };
-  const shelf = useShelf(windowLabel, isNotchWindow && !settingsLegacyMode && panelShelf, settingsShelfPersist, {
+  const [dropStagedPaths, setDropStagedPaths] = useState<string[]>([]);
+    const shelf = useShelf(windowLabel, isNotchWindow && !settingsLegacyMode && panelShelf, settingsShelfPersist, {
     onDragEnter: () => {
       setIsHovered(true);
       setIsNotchHovered(true);
-      setNectarMode('shelf');
+      if (nectarModeRef.current !== 'drop') setNectarMode('shelf');
     },
     onDragLeave: collapseAfterShelfDrag,
     onDrop: () => setNectarMode('shelf'),
+    onDropIntercept: (paths) => {
+      if (nectarModeRef.current === 'drop' && paths && paths.length > 0) {
+        setDropStagedPaths(paths);
+        return true;
+      }
+      return false;
+      },
+    });
+
+  const clipboard = useClipboardHistory({
+    enabled: isNotchWindow && !settingsLegacyMode && panelClipboard,
+    persist: clipboardPersist,
+    isOpen: isHovered && nectarMode === 'clipboard',
   });
 
   useEffect(() => {
-    if ((nectarMode === 'command-center' && !panelControlCenter) || (nectarMode === 'shelf' && !panelShelf)) {
+    if (
+      (nectarMode === 'command-center' && !panelControlCenter) ||
+      (nectarMode === 'shelf' && !panelShelf) ||
+      (nectarMode === 'clipboard' && !panelClipboard)
+    ) {
       setNectarMode('status');
     }
-  }, [nectarMode, panelControlCenter, panelShelf]);
+  }, [nectarMode, panelControlCenter, panelShelf, panelClipboard]);
 
   useEffect(() => {
     if (nectarMode === 'agent' && (!agentActivity || agentActivity.state === 'working' || agentActivity.state === 'tool' || agentActivity.state === 'done')) setNectarMode('status');
@@ -2001,6 +2257,15 @@ function App() {
 
   // Music mode shows any time we have media info (playing or paused) and music mode setting is enabled
   const isMusicMode = mediaInfo.has_media && nectarMode === 'music' && settingsMusicModeEnabled;
+  const [blurredArtUrl, setBlurredArtUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    setBlurredArtUrl(null);
+    if (isMusicMode && settingsAmbienceEnabled && !settingsArtworkTheme && albumArtUrl && isHovered && !gamingPaused) {
+      void preblurAlbumArt(albumArtUrl).then(url => { if (!cancelled) setBlurredArtUrl(url); });
+    }
+    return () => { cancelled = true; };
+  }, [isMusicMode, settingsAmbienceEnabled, settingsArtworkTheme, albumArtUrl, isHovered, gamingPaused]);
 
   // Second clock beside the time
   const showDualClock = settingsDualClockEnabled && !settingsLegacyMode && dualTime !== "";
@@ -2022,12 +2287,23 @@ function App() {
   const agentNeedsYou = !!agentActivity && isNotchWindow && (agentActivity.state === 'needs_input' || agentActivity.state === 'error');
   const agentWings = !!agentActivity && isNotchWindow && !isHovered && (nectarMode === 'status' || isMusicMode);
 
+  const tabsVisible = isHovered && isExpanded && !isHidden && isNotchWindow && !settingsLegacyMode && !tourActive && nectarMode !== 'agent';
+  const tabHeaderHeight = 64;
+  const tabOrder = panelOrder ?? (['status', 'command-center', 'notifications', 'music', 'calendar', 'hardware', 'search', 'clipboard', 'shelf', 'integrations', 'drop'] as const);
+  const availableTabs = availableNotchModes();
+
   const getDynamicWidth = () => {
     const widgetsRowWidth = isHovered && statusWidgets.left.length + statusWidgets.right.length > 0
       ? Math.min(200 + Math.max(statusWidgets.left.length, statusWidgets.right.length) * 2 * 65, 530) + dualClockExtra
       : 0;
     if (nectarMode === 'agent') return 340;
     if (nectarMode === 'shelf') return Math.max(300, Math.min(120 + shelf.items.length * 70, 460), widgetsRowWidth);
+    if (nectarMode === 'clipboard') return Math.max(360, widgetsRowWidth);
+    if (nectarMode === 'search') return Math.max(380, widgetsRowWidth);
+    if (nectarMode === 'notifications') return Math.max(400, widgetsRowWidth);
+    if (nectarMode === 'hardware') return Math.max(400, widgetsRowWidth);
+    if (nectarMode === 'integrations') return Math.max(380, widgetsRowWidth);
+    if (nectarMode === 'drop') return 570;
     if (isCalendarMode) return Math.max(settingsCalendarEnabled && showClockColumn ? 480 : settingsCalendarEnabled ? 310 : 270, 140 + dualClockExtra, widgetsRowWidth);
     if (nectarMode === 'command-center' && isHovered) {
       const totalWidgets = Math.max(statusWidgets.left.length, statusWidgets.right.length) * 2;
@@ -2068,6 +2344,15 @@ function App() {
       return Math.min(300, base + Math.max(0, lines - 2) * 16);
     }
     if (nectarMode === 'shelf') return shelf.items.length === 0 ? 96 : 176;
+    if (nectarMode === 'clipboard') return clipboard.items.length === 0 ? 112 : 204;
+    if (nectarMode === 'search') return 340;
+    if (nectarMode === 'notifications') return 340;
+    if (nectarMode === 'hardware') return 340;
+    if (nectarMode === 'drop') return 340;
+    if (nectarMode === 'integrations') {
+      const count = Number(intBlueBubbles) + Number(intSignalRgb) + Number(intWinNotif) + Number(intGmail);
+      return count >= 2 ? 252 : 176;
+    }
     if (nectarMode === 'calendar') return settingsCalendarEnabled ? (caldav.connected ? 350 : 310) : 262;
     if (nectarMode === 'command-center') {
       if (!isHovered) return 36;
@@ -2080,7 +2365,7 @@ function App() {
     if (nectarMode === 'status') return 36;
     if (isMusicMode && isHovered) {
       const hasProgressBar = (mediaInfo.duration_ms ?? 0) > 0;
-      let h = mediaLayout === 'compact' ? (hasProgressBar ? 132 : 116) : 120;
+      let h = mediaLayout === 'compact' ? (hasProgressBar ? 142 : 122) : 120;
       if (mediaLayout === 'compact') {
         if (compactVolumeExpanded) h += 36;
       }
@@ -2091,7 +2376,21 @@ function App() {
 
   const isCalendarMode = nectarMode === 'calendar';
   // Calendar, command center and shelf are big, dense panels; glass styles thicken the fill for them
-  const isPanelOpen = isHovered && (isCalendarMode || nectarMode === 'command-center' || nectarMode === 'shelf');
+  const isPanelOpen = isHovered && (isCalendarMode || nectarMode === 'command-center' || nectarMode === 'shelf' || nectarMode === 'clipboard' || nectarMode === 'search' || nectarMode === 'notifications' || nectarMode === 'hardware' || nectarMode === 'integrations' || nectarMode === 'drop');
+  const desiredNotchHeight = getDynamicHeight() + (tabsVisible ? tabHeaderHeight + (nectarMode === 'status' ? 40 : 0) : 0);
+  const lastWindowHeightRef = useRef<number>(420);
+
+  useEffect(() => {
+    if (!isNotchWindow || tourActive) return;
+    const screenCap = window.screen?.availHeight ? Math.max(420, window.screen.availHeight - 24) : 900;
+    const needed = isExpanded && !isHidden
+      ? Math.min(screenCap, Math.max(420, Math.ceil((desiredNotchHeight + 16) * scale)))
+      : 420;
+    if (needed !== lastWindowHeightRef.current) {
+      lastWindowHeightRef.current = needed;
+      invoke("set_window_height", { height: needed }).catch(() => {});
+    }
+  }, [isNotchWindow, tourActive, isExpanded, isHidden, desiredNotchHeight, scale]);
 
   // Album tints the whole notch, collapsed pill included. The expanded state
   // reads --nectar-bg-expanded and the muted/border vars live on :root, so all
@@ -2123,6 +2422,7 @@ function App() {
 
 
   return (
+    <MotionConfig reducedMotion={gamingPaused ? "always" : "user"}>
     <div className="screen" style={{ overflow: 'hidden' }}>
       {/* Screen Corners (Top) */}
       <AnimatePresence>
@@ -2131,14 +2431,16 @@ function App() {
             <motion.div
               className="screen-corner top-left"
               initial={{ opacity: 0 }}
-              animate={{ opacity: 1, filter: "blur(0px)" }}
-              exit={{ opacity: 0, filter: "blur(10px)" }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={FADE_FAST}
             />
             <motion.div
               className="screen-corner top-right"
               initial={{ opacity: 0 }}
-              animate={{ opacity: 1, filter: "blur(0px)" }}
-              exit={{ opacity: 0, filter: "blur(10px)" }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={FADE_FAST}
             />
           </>
         )}
@@ -2147,15 +2449,16 @@ function App() {
       <div style={{ zoom: scale, width: '100%', display: notchEnabled ? 'flex' : 'none', justifyContent: 'center' }}>
         <motion.div
           ref={nectarRef}
-          className={`nectar ${isHovered ? 'expanded' : ''} ${isImpacted ? 'is-impacted' : ''} ${isPanelOpen ? 'panel-open' : ''}`}
+          onAnimationComplete={() => updateNotchBounds.current?.()}
+          className={`nectar ${isHovered ? 'expanded' : ''} ${isImpacted ? 'is-impacted' : ''} ${isPanelOpen ? 'panel-open' : ''} ${tabsVisible ? 'nectar-tabbed' : ''} ${nectarMode !== 'status' && nectarMode !== 'music' ? 'nectar-contained-panel' : ''}`}
           onMouseEnter={() => setIsNotchHovered(true)}
         onMouseLeave={() => setIsNotchHovered(false)}
         onWheel={handleWheel}
         initial={{ y: 250, width: 30.6, height: 44.2, borderTopLeftRadius: 18, borderTopRightRadius: 18, borderBottomLeftRadius: 18, borderBottomRightRadius: 18, scaleX: 1, scaleY: 1, opacity: 0 }}
         animate={{
           y: !isReady ? 250 : (isHidden ? -100 : 0),
-          width: !isReady ? 34 : (isExpanded && !isHidden ? getDynamicWidth() : (isImpacted ? 39.1 : 30.6)),
-          height: !isReady ? 34 : getDynamicHeight(),
+          width: !isReady ? 34 : (isExpanded && !isHidden ? (tabsVisible ? Math.min(Math.max(getDynamicWidth(), 570), Math.max(300, window.innerWidth / scale - 32)) : getDynamicWidth()) : (isImpacted ? 39.1 : 30.6)),
+          height: !isReady ? 34 : Math.min(desiredNotchHeight, Math.max(44, window.innerHeight / Math.max(scale, 0.1) - 4)),
           opacity: isReady ? 1 : 0,
           scaleX: 1,
           scaleY: 1,
@@ -2173,6 +2476,7 @@ function App() {
           if (nectarMode !== 'shelf') {
             const remembered = settingsRememberMode ? rememberedModeRef.current : null;
             if (agentNeedsYou) setNectarMode('agent');
+            else if (nectarMode !== 'status' && nectarMode !== 'music') { /* Preserve a panel opened by a shortcut. */ }
             else if (remembered && availableNotchModes().includes(remembered)) setNectarMode(remembered);
             else setNectarMode(mediaInfo.has_media && isPlaying ? 'music' : 'status');
           }
@@ -2188,7 +2492,7 @@ function App() {
           const targetMode = mediaInfo.has_media && isPlaying && settingsMusicCompactNotch ? 'music' : 'status';
           if (nectarMode === 'music') {
             setNectarMode(targetMode);
-          } else if (nectarMode === 'command-center' || nectarMode === 'calendar' || nectarMode === 'status' || nectarMode === 'shelf' || nectarMode === 'agent') {
+          } else if (nectarMode === 'command-center' || nectarMode === 'calendar' || nectarMode === 'status' || nectarMode === 'shelf' || nectarMode === 'clipboard' || nectarMode === 'search' || nectarMode === 'notifications' || nectarMode === 'hardware' || nectarMode === 'integrations' || nectarMode === 'drop' || nectarMode === 'agent') {
             setNectarMode(targetMode);
           }
         }}
@@ -2196,7 +2500,7 @@ function App() {
         transition={{
           width: SHELL_SPRING,
           height: SHELL_SPRING,
-          y: { type: "spring", stiffness: 550, damping: 45, mass: 0.8, restDelta: 0.001 },
+          y: SHELL_Y_SPRING,
           opacity: { duration: 0.2 },
           borderTopLeftRadius: SHELL_SPRING,
           borderTopRightRadius: SHELL_SPRING,
@@ -2211,12 +2515,40 @@ function App() {
           {isExpanded && (
             <motion.div
               key="nectar-content"
+              className="nectar-content-frame"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.1 }}
               style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', position: 'relative', borderRadius: 'inherit' }}
             >
+              {tabsVisible && (
+                <nav className="nectar-tab-bar" aria-label={t("notch.panelOrder")} onClick={e => e.stopPropagation()}>
+                  {tabOrder.map(mode => {
+                    const available = mode === 'status' || availableTabs.includes(mode);
+                    const TabIcon = STUDIO_TAB_ICONS[mode];
+                    return (
+                      <button key={mode} type="button"
+                        className={nectarMode === mode ? "nectar-tab active" : "nectar-tab"}
+                        aria-pressed={nectarMode === mode}
+                        aria-label={t(`panel.${mode}`)}
+                        data-available={available}
+                        title={available ? t(`panel.${mode}`) : `${t(`panel.${mode}`)} · ${t("settings.title")}`}
+                        onClick={() => {
+                          if (!available) { void openSettingsWindow(); return; }
+                          manualMusicRef.current = mode === 'music';
+                          setNectarMode(mode);
+                          tourSignal('panel');
+                        }}>
+                        <TabIcon className="studio-tab-icon" aria-hidden="true" />
+                        <span className="studio-tab-label">{t(`panel.${mode}`)}</span>{!available && <span className="nectar-tab-disabled-dot" aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                  <button className="nectar-tab nectar-tab-settings" type="button" aria-label={t("settings.title")} title={t("settings.title")} onClick={() => void openSettingsWindow()}><SettingsLucide className="studio-tab-icon" aria-hidden="true" /><span className="studio-tab-label">{t("settings.title")}</span></button>
+                </nav>
+              )}
+              <div className="nectar-tab-content" style={{ flex: 1, minHeight: 0, width: '100%', position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
               {/* Faster Waiting Transition Area */}
               <AnimatePresence mode="wait">
                 {isHovered && isMusicMode && !isCalendarMode ? (
@@ -2226,7 +2558,7 @@ function App() {
                     initial={{ opacity: 0, scale: 0.98 }}
                     animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.1 } }}
-                    transition={{ type: "spring", stiffness: 500, damping: 30 }}
+                    transition={PANEL_SPRING}
                   >
                     {mediaLayout === 'compact' ? (
                       <CompactMediaPlayer
@@ -2256,7 +2588,10 @@ function App() {
                     ) : (
                     <div className="compact-premium-layout">
                       <div className="album-art-section">
-                        <motion.div
+                        <motion.button
+                          type="button"
+                          aria-label={t("media.switchLayout")}
+                          title={t("media.switchLayout")}
                           className="premium-album-art"
                           whileHover={{ scale: 1.05 }}
                           whileTap={{ scale: 0.95 }}
@@ -2274,26 +2609,26 @@ function App() {
                                 key={`art-${albumArtKey}`}
                                 src={albumArtUrl}
                                 alt={t("media.art")}
-                                initial={{ rotateY: 90, opacity: 0 }}
-                                animate={{ rotateY: 0, opacity: 1 }}
-                                exit={{ rotateY: -90, opacity: 0 }}
-                                transition={{ duration: 0.3, ease: "easeInOut" }}
+                                initial={{ scale: 0.94, opacity: 0 }}
+                                animate={{ scale: 1, opacity: 1 }}
+                                exit={{ scale: 0.97, opacity: 0 }}
+                                transition={FADE_FAST}
                                 style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                               />
                             ) : (
                               <motion.div
                                 key="placeholder"
                                 className="art-placeholder-mini"
-                                initial={{ rotateY: 90, opacity: 0 }}
-                                animate={{ rotateY: 0, opacity: 1 }}
-                                exit={{ rotateY: -90, opacity: 0 }}
-                                transition={{ duration: 0.3, ease: "easeInOut" }}
+                                initial={{ scale: 0.94, opacity: 0 }}
+                                animate={{ scale: 1, opacity: 1 }}
+                                exit={{ scale: 0.97, opacity: 0 }}
+                                transition={FADE_FAST}
                               >
                                 <MusicNoteIcon size={32} className="music-placeholder-svg" />
                               </motion.div>
                             )}
                           </AnimatePresence>
-                        </motion.div>
+                        </motion.button>
                       </div>
 
                       <div className="metadata-controls-section-middle">
@@ -2316,10 +2651,11 @@ function App() {
                         <div className="controls-row-sleek">
                           <motion.button
                             className="sleek-btn previous-btn"
+                            aria-label={t("media.previous")}
                             onClick={(e) => { e.stopPropagation(); animatePrev(); }}
-                            whileHover={{ scale: 1.2 }}
+                            whileHover={{ scale: 1.16 }}
                             whileTap={{ scale: 0.9 }}
-                            transition={{ type: "spring", stiffness: 400, damping: 25 }}
+                            transition={CONTROL_SPRING}
                           >
                             <div style={{ position: 'relative', width: 32, height: 16, overflow: 'hidden' }}>
                               <motion.div animate={prevBack} style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -2333,18 +2669,19 @@ function App() {
 
                           <motion.button
                             className="sleek-btn play-pause-btn-floating"
+                            aria-label={t(isPlaying ? "media.pause" : "media.play")}
                             onClick={(e) => { e.stopPropagation(); togglePlayPause(); }}
-                            whileHover={{ scale: 1.2 }}
-                            whileTap={{ scale: 0.95 }}
-                            transition={{ type: "spring", stiffness: 400, damping: 25 }}
+                            whileHover={{ scale: 1.16 }}
+                            whileTap={{ scale: 0.92 }}
+                            transition={CONTROL_SPRING}
                           >
                             <AnimatePresence mode="wait" initial={false}>
                               <motion.div
                                 key={isPlaying ? "pause" : "play"}
-                                initial={{ opacity: 0, scale: 0.8 }}
+                                initial={{ opacity: 0, scale: 0.82 }}
                                 animate={{ opacity: 1, scale: 1 }}
-                                exit={{ opacity: 0, scale: 0.8 }}
-                                transition={{ duration: 0.15 }}
+                                exit={{ opacity: 0, scale: 0.82 }}
+                                transition={FADE_FAST}
                                 style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                               >
                                 {isPlaying ? <PauseIcon size={26} /> : <PlayIcon size={26} />}
@@ -2354,10 +2691,11 @@ function App() {
 
                           <motion.button
                             className="sleek-btn next-btn"
+                            aria-label={t("media.next")}
                             onClick={(e) => { e.stopPropagation(); animateNext(); }}
-                            whileHover={{ scale: 1.2 }}
+                            whileHover={{ scale: 1.16 }}
                             whileTap={{ scale: 0.9 }}
-                            transition={{ type: "spring", stiffness: 400, damping: 25 }}
+                            transition={CONTROL_SPRING}
                           >
                             <div style={{ position: 'relative', width: 32, height: 16, overflow: 'hidden' }}>
                               <motion.div animate={nextBack} style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -2400,6 +2738,7 @@ function App() {
                 ) : (
                   <motion.div
                     key="standard-view-group"
+                    className="nectar-standard-header"
                     initial={{ opacity: 0, y: -5 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: 5, transition: { duration: 0.1 } }}
@@ -2412,9 +2751,10 @@ function App() {
                           showUpdatePulse ? (
                             <motion.div
                               key="update-pulse-view"
-                              initial={{ opacity: 0, scale: 0.95, filter: "blur(4px)" }}
-                              animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
-                              exit={{ opacity: 0, scale: 1.05, filter: "blur(4px)" }}
+                              initial={{ opacity: 0, scale: 0.96, y: 3 }}
+                              animate={{ opacity: 1, scale: 1, y: 0 }}
+                              exit={{ opacity: 0, scale: 0.98, y: -3, transition: PANEL_EXIT }}
+                              transition={PANEL_SPRING}
                               className="power-pulse-content"
                             >
                               <GreenDownArrowIcon />
@@ -2425,9 +2765,10 @@ function App() {
                           ) : (
                             <motion.div
                               key="pulse-view"
-                              initial={{ opacity: 0, scale: 0.95, filter: "blur(4px)" }}
-                              animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
-                              exit={{ opacity: 0, scale: 1.05, filter: "blur(4px)" }}
+                              initial={{ opacity: 0, scale: 0.96, y: 3 }}
+                              animate={{ opacity: 1, scale: 1, y: 0 }}
+                              exit={{ opacity: 0, scale: 0.98, y: -3, transition: PANEL_EXIT }}
+                              transition={PANEL_SPRING}
                               className="power-pulse-content"
                             >
                               {updateAvailable && <GreenDownArrowIcon />}
@@ -2557,12 +2898,12 @@ function App() {
                                   <motion.div
                                     key="album-art"
                                     className="album-art-glow-wrapper"
-                                    initial={{ opacity: 0, scale: 0.8 }}
+                                    initial={{ opacity: 0, scale: 0.86 }}
                                     animate={{ opacity: 1, scale: 1 }}
-                                    exit={{ opacity: 0, y: -20, scale: 0.8, filter: "blur(8px)" }}
-                                    transition={{ duration: 0.12 }}
+                                    exit={{ opacity: 0, y: -10, scale: 0.86 }}
+                                    transition={FADE_FAST}
                                   >
-                                    {albumArtUrl && settingsCompactGlowEnabled && (
+                                    {albumArtUrl && settingsCompactGlowEnabled && (isPlaying || isHovered) && (
                                       <img
                                         src={albumArtUrl}
                                         alt=""
@@ -2649,10 +2990,10 @@ function App() {
                   <motion.div
                     className="command-center-content-minimal"
                     onClick={e => e.stopPropagation()}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0, transition: { duration: 0.1 } }}
-                    transition={{ type: "spring", stiffness: 400, damping: 30, delay: 0.12 }}
+                    initial={{ opacity: 0, y: 6, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
+                    transition={{ ...PANEL_SPRING, delay: 0.08 }}
                   >
                     {showConnections && (
                       <ConnectionsView
@@ -2849,14 +3190,31 @@ function App() {
                 )}
               </AnimatePresence>
 
+              <AdaptiveSuggestionBanner
+                visible={tabsVisible && nectarMode === 'status'}
+                currentMode={nectarMode}
+                isFullscreen={isFullscreen}
+                mediaPlaying={Boolean(mediaInfo?.is_playing)}
+                onSelectDashboard={(target) => {
+                  if (target === "status") setNectarMode("status");
+                  else if (target === "media") setNectarMode("music");
+                  else if (target === "calendar") setNectarMode("calendar");
+                  else if (target === "hardware") setNectarMode("hardware");
+                  else if (target === "notifications") setNectarMode("notifications");
+                  else if (target === "quick-actions") setNectarMode("command-center");
+                  else if (target === "search") setNectarMode("search");
+                }}
+              />
+
               <AnimatePresence>
                 {nectarMode === 'shelf' && (
                   <motion.div
                     key="shelf"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0, transition: { duration: 0.1 } }}
-                    transition={{ type: "spring", stiffness: 400, damping: 30 }}
+                    className="nectar-panel-frame nectar-panel-shelf"
+                    initial={{ opacity: 0, y: 6, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
+                    transition={PANEL_SPRING}
                   >
                     <NotchShelf
                       items={shelf.items}
@@ -2878,13 +3236,174 @@ function App() {
               </AnimatePresence>
 
               <AnimatePresence>
+                {nectarMode === 'clipboard' && panelClipboard && (
+                  <motion.div
+                    key="clipboard"
+                    className="nectar-panel-frame nectar-panel-clipboard"
+                    initial={{ opacity: 0, y: 6, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
+                    transition={PANEL_SPRING}
+                  >
+                    <NotchClipboard
+                      items={clipboard.items}
+                      filterSensitive={true}
+                      skippedSensitiveCount={clipboard.skippedSensitiveCount}
+                      onCapture={() => void clipboard.captureNow()}
+                      onCopy={clipboard.copyItem}
+                      onTogglePin={clipboard.togglePin}
+                      onRemove={clipboard.removeItem}
+                      onClear={clipboard.clearAll}
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              <AnimatePresence>
+                {nectarMode === 'search' && intSearch && (
+                  <motion.div
+                    key="search"
+                    className="nectar-panel-frame nectar-panel-search"
+                    initial={{ opacity: 0, y: 6, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
+                    transition={PANEL_SPRING}
+                  >
+                    <NotchSearch onClose={() => setNectarMode('status')} />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              <AnimatePresence>
+                {nectarMode === 'notifications' && (intWinNotif || intBlueBubbles || intGmail) && (
+                  <motion.div
+                    key="notifications"
+                    className="nectar-panel-frame nectar-panel-notifications"
+                    initial={{ opacity: 0, y: 6, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
+                    transition={PANEL_SPRING}
+                  >
+                    <NotificationCenter
+                      items={[
+                        ...gmailItems,
+                        ...bbLiveMessages.map<UnifiedNotification>((m) => ({
+                          id: `bb-${m.guid}`,
+                          source: "bluebubbles",
+                          chatGuid: m.chat_guid,
+                          appName: m.sender || "BlueBubbles",
+                          title: m.sender || "BlueBubbles",
+                          body: m.text,
+                          timestampMs: m.date_ms,
+                        })),
+                        ...winNotifications.map<UnifiedNotification>((n) => ({
+                          id: n.id,
+                          source: "windows",
+                          nativeId: n.hwnd,
+                          appName: n.app_name,
+                          title: n.title,
+                          body: "",
+                          timestampMs: n.timestamp_ms,
+                        })),
+                      ]}
+                      winAccessStatus={intWinNotif ? winNotifAccess : "unsupported"}
+                      bbUrl={intBlueBubblesUrl}
+                      onRequestWinAccess={() => {
+                        invoke<{ status: string }>("request_notification_access")
+                          .then((st) => setWinNotifAccess(st.status))
+                          .catch(() => {});
+                      }}
+                      onDismiss={(item) => {
+                        if (item.source === "gmail") {
+                          gmail.dismiss([item.id.slice("gmail-".length)]);
+                        } else if (item.source === "bluebubbles") {
+                          setBbLiveMessages((prev) => prev.filter((m) => `bb-${m.guid}` !== item.id));
+                        } else {
+                          if (item.nativeId) {
+                            invoke("dismiss_native_notification", { nativeId: item.nativeId }).catch(() => {});
+                          }
+                          setWinNotifications((prev) => prev.filter((n) => n.id !== item.id));
+                        }
+                      }}
+                      onDismissGroup={(appName, source) => {
+                        if (source === "gmail") {
+                          gmail.dismiss(gmailItems.map((item) => item.id.slice("gmail-".length)));
+                        } else if (source === "bluebubbles") {
+                          setBbLiveMessages((prev) => prev.filter((m) => (m.sender || "BlueBubbles") !== appName));
+                        } else {
+                          setWinNotifications((prev) => prev.filter((n) => n.app_name !== appName));
+                        }
+                      }}
+                      onClearAll={() => {
+                        gmail.dismiss(gmailItems.map((item) => item.id.slice("gmail-".length)));
+                        setBbLiveMessages([]);
+                        setWinNotifications([]);
+                      }}
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              <AnimatePresence>
+                {nectarMode === 'hardware' && isHovered && intHardware && (
+                  <motion.div
+                    key="hardware"
+                    className="nectar-panel-frame nectar-panel-hardware"
+                    initial={{ opacity: 0, y: 6, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
+                    transition={PANEL_SPRING}
+                  >
+                    <HardwareMonitor paused={gamingPaused} intervalMs={metricsIntervalMs} />
+                    <ControlCenterQuickActions
+                      fanControlEnabled={intFanControl}
+                      fanControlExe={fanControlExe}
+                      srgbEnabled={intSignalRgb}
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              <AnimatePresence>
+                {nectarMode === 'integrations' && (intBlueBubbles || intSignalRgb || intWinNotif || intGmail) && (
+                  <motion.div
+                    key="integrations"
+                    className="nectar-panel-frame nectar-panel-integrations"
+                    initial={{ opacity: 0, y: 6, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
+                    transition={PANEL_SPRING}
+                  >
+                    <NotchIntegrations
+                      bbEnabled={intBlueBubbles}
+                      bbUrl={intBlueBubblesUrl}
+                      bbStreamStatus={bbStreamStatus}
+                      bbLiveMessages={bbLiveMessages}
+                      srgbEnabled={intSignalRgb}
+                      srgbUrl={intSignalRgbUrl}
+                      winNotifEnabled={intWinNotif}
+                      winNotifications={winNotifications}
+                      onDismissWinNotif={(id) => setWinNotifications((prev) => prev.filter((n) => n.id !== id))}
+                      paused={gamingPaused}
+                      gmailEnabled={intGmail}
+                      gmailMessages={gmail.messages}
+                      gmailError={gmail.error}
+                      onRefreshGmail={gmail.refresh}
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {nectarMode === 'drop' && isHovered && <div className="nectar-panel-frame nectar-panel-drop"><CompanionPanel stagedPaths={dropStagedPaths} onClearStagedPaths={() => setDropStagedPaths([])} paused={gamingPaused} /></div>}
+
+              <AnimatePresence>
                 {tourActive && (
                   <motion.div
                     key="tour"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0, transition: { duration: 0.1 } }}
-                    transition={{ type: "spring", stiffness: 400, damping: 30 }}
+                    initial={{ opacity: 0, y: 6, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
+                    transition={PANEL_SPRING}
                   >
                     <NotchTour
                       step={tourStep}
@@ -2908,10 +3427,10 @@ function App() {
                     key="agent-panel"
                     className="agent-panel"
                     onClick={e => e.stopPropagation()}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0, transition: { duration: 0.1 } }}
-                    transition={{ duration: 0.18, delay: 0.22 }}
+                    initial={{ opacity: 0, y: 6, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
+                    transition={{ ...PANEL_SPRING, delay: 0.1 }}
                   >
                     <AgentPanel
                       activity={agentActivity}
@@ -2935,10 +3454,10 @@ function App() {
                   <motion.div
                     className="calendar-timer-content split-view"
                     onClick={e => e.stopPropagation()} /* Block mode switches when clicking inside */
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0, transition: { duration: 0.1 } }}
-                    transition={{ type: "spring", stiffness: 400, damping: 30 }}
+                    initial={{ opacity: 0, y: 6, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
+                    transition={PANEL_SPRING}
                   >
                     {settingsCalendarEnabled && (
                       <div className="calendar-column">
@@ -2963,14 +3482,14 @@ function App() {
                   </motion.div>
                 )}
               </AnimatePresence>
-
+              </div>
             </motion.div>
           )}
         </AnimatePresence>
 
         <SurfaceShape edge="top" flare={isImpacted ? 13 : 0} radius={isCalendarMode ? 28 : 18} edgeRadius={18}>
             <AnimatePresence>
-              {isMusicMode && settingsAmbienceEnabled && !settingsArtworkTheme && albumArtUrl && isHovered && !isCalendarMode && (
+              {isMusicMode && settingsAmbienceEnabled && !settingsArtworkTheme && blurredArtUrl && isHovered && !isCalendarMode && (
                 <motion.div
                   className="notch-ambient-glow"
                   initial={{ opacity: 0 }}
@@ -2980,12 +3499,12 @@ function App() {
                 >
                   <AnimatePresence mode="wait">
                     <motion.img
-                      key={albumArtUrl}
-                      src={albumArtUrl}
+                      key={blurredArtUrl}
+                      src={blurredArtUrl}
                       alt=""
                       draggable={false}
-                      initial={{ opacity: 0, scale: 1.1 }}
-                      animate={{ opacity: 1, scale: 1.8 }}
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
                       exit={{ opacity: 0 }}
                       transition={{ duration: 0.3 }}
                     />
@@ -3011,6 +3530,7 @@ function App() {
     </div>
 
     </div>
+    </MotionConfig>
   );
 }
 

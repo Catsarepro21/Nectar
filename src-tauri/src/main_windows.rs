@@ -12,6 +12,8 @@ use crate::commands::*;
 
 unsafe extern "system" fn ctrl_handler(ctrl_type: u32) -> BOOL {
     if ctrl_type == CTRL_C_EVENT || ctrl_type == CTRL_BREAK_EVENT || ctrl_type == CTRL_CLOSE_EVENT {
+        SHUTTING_DOWN.store(true, Ordering::Relaxed);
+        crate::nekodrop_companion::stop_managed();
         set_taskbar_visibility(true, true);
         NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
 
@@ -26,7 +28,7 @@ fn main() {
     }
 
     if native_uninstall::requested() {
-        native_uninstall::run();
+        if !startup::PORTABLE_DEV { native_uninstall::run(); }
         return;
     }
 
@@ -102,6 +104,9 @@ fn main() {
             resize_settings_window,
             hide_overlay,
             set_splash_fullscreen,
+            is_splash_finished,
+            crate::webview_lifecycle::overlay_ready,
+            crate::webview_lifecycle::overlay_loading,
             sync_overlay_position,
             select_media_session,
             media_play_pause,
@@ -117,6 +122,7 @@ fn main() {
             change_dock_mode,
             change_notch_mode,
             sync_appbar,
+            sync_visibility_state,
             open_app,
             launch_new_instance,
             update_dock_rect,
@@ -161,6 +167,12 @@ fn main() {
             connections::bluetooth_devices,
             connections::bluetooth_unpair,
             focus_window,
+            orbit::orbit_open,
+            orbit::orbit_entries,
+            orbit::orbit_ready,
+            orbit::orbit_preview,
+            orbit::orbit_select,
+            orbit::orbit_close,
             bring_window_forward,
             focus_app_windows,
             close_window,
@@ -225,8 +237,16 @@ fn main() {
             export_settings_dialog,
             import_settings_dialog,
             updater::check_for_updates,
+            updater::fork_current_build,
+            nekodrop_companion::companion_snapshot,
+            nekodrop_companion::companion_open_send,
+            nekodrop_companion::companion_open_receive,
+            nekodrop_companion::companion_send_to,
+            nekodrop_companion::companion_send_files,
+            nekodrop_companion::companion_disconnect,
             updater::install_update,
             updater::get_update_state,
+            memory_saver::memory_snapshot,
             caldav::caldav_connect,
             caldav::caldav_disconnect,
             calendar_sync::caldav_sync_now,
@@ -240,11 +260,58 @@ fn main() {
             local_calendar::todo_clear_done,
             ics::ics_add_link,
             ics::ics_remove_link,
-            ics::ics_detect
+            ics::ics_detect,
+            integrations::integration_set_secret,
+            integrations::integration_has_secret,
+            integrations::integration_delete_secret,
+            integrations::bluebubbles_ping,
+            integrations::bluebubbles_recent_chats,
+            integrations::bluebubbles_stream_start,
+            integrations::bluebubbles_stream_stop,
+            integrations::signalrgb_status,
+            integrations::signalrgb_set_enabled,
+            integrations::signalrgb_set_brightness,
+            integrations::signalrgb_action,
+            integrations::signalrgb_list_effects,
+            integrations::signalrgb_apply_effect,
+            integrations::signalrgb_open_url,
+            integrations::gmail_connect,
+            integrations::gmail_status,
+            integrations::gmail_recent_messages,
+            integrations::gmail_disconnect,
+            clipboard_listener::set_clipboard_listener_enabled,
+            notifications::get_notification_access_status,
+            notifications::request_notification_access,
+            notifications::get_native_notifications,
+            notifications::dismiss_native_notification,
+            notifications::set_native_notifications_enabled,
+            notifications::activate_notification_source,
+            hardware_monitor::get_hardware_telemetry,
+            quick_actions::list_fancontrol_profiles,
+            quick_actions::switch_fancontrol_profile,
+            quick_actions::list_power_plans,
+            quick_actions::set_power_plan,
+            win_search::set_win_key_search_enabled,
+            win_search::get_win_key_search_status,
+            win_search::search_local_files,
+            win_search::open_native_windows_search,
+            win_search::open_windows_settings_uri,
+            performance_inspector::sample_nectar_performance,
+            performance_inspector::reset_performance_baseline,
+            performance_inspector::get_integration_worker_states,
+            performance_inspector::get_benchmark_commands,
+            adaptive_controller::get_adaptive_state,
+            adaptive_controller::evaluate_adaptive_context,
+            adaptive_controller::submit_adaptive_feedback,
+            adaptive_controller::set_adaptive_override,
+            adaptive_controller::set_adaptive_persistence,
+            adaptive_controller::reset_adaptive_model,
+            adaptive_controller::export_adaptive_model
         ])
         .setup(|app| {
             startup::mark("setup started");
             crate::utils::init_settings_cache(app.handle());
+            crate::state::SPLASH_FINISHED.store(true, Ordering::Relaxed);
             hotkeys::start(app.handle().clone());
             init_taskbar_marker(app.handle());
             // Crash-recovery: if a previous session was force-killed while the native
@@ -262,7 +329,9 @@ fn main() {
             agent_api::start(app.handle().clone());
 
             #[cfg(not(debug_assertions))]
-            std::thread::spawn(crate::uninstall_registry::heal_uninstall_registration);
+            if !startup::PORTABLE_DEV {
+                std::thread::spawn(crate::uninstall_registry::heal_uninstall_registration);
+            }
 
             // Update check on startup (non-blocking). Always runs so the UI can
             // show an update badge; auto-install only happens when the user
@@ -333,7 +402,7 @@ fn main() {
             start_window_style_guard(app.handle().clone());
             setup_audio_visualization(app.handle().clone());
             setup_settings_watcher(app.handle().clone());
-            memory_saver::start_reclaim_worker(app.handle().clone());
+            // Verification builds must not trim working sets or distort memory benchmarks.
             {
                 let ah = app.handle().clone();
                 std::thread::spawn(move || startup::migrate(&ah));
@@ -387,6 +456,7 @@ fn main() {
                         }
                         "restart" => {
                             crate::state::SHUTTING_DOWN.store(true, std::sync::atomic::Ordering::Relaxed);
+                            crate::nekodrop_companion::stop_managed();
                             for (label, w) in ah.webview_windows() {
                                 if crate::state::is_notch_label(&label) || crate::state::is_dock_label(&label) {
                                     if let Ok(hwnd) = w.hwnd() { unregister_appbar_native(hwnd); }
@@ -425,6 +495,9 @@ fn main() {
         .expect("error while building tauri application");
     app.run(|_, event| {
         if let tauri::RunEvent::Exit = event {
+            services::shutdown_keyboard_hook();
+            crate::nekodrop_companion::stop_managed();
+            win_search::stop();
             set_taskbar_visibility(true, true);
             NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
 

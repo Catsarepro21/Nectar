@@ -14,6 +14,8 @@ const CHECK_TIMEOUT_SECS: u64 = 10;
 /// A release must be at least this old before auto-update installs it, so a
 /// broken release cannot reach everyone within minutes of being published.
 const MIN_AUTO_INSTALL_AGE_SECS: i64 = 24 * 60 * 60;
+// Keep custom builds isolated until a fork-owned signed update channel is ready.
+const FORK_UPDATES_ENABLED: bool = false;
 const STATE_FILE: &str = "update-state.json";
 const RELEASES_API: &str = "https://api.github.com/repos/kua8/Nectar/releases?per_page=10";
 
@@ -153,6 +155,9 @@ pub fn release_is_old_enough(result: &UpdateCheckResult) -> bool {
 /// is set. Development builds skip the automatic network check because their
 /// version never tracks releases; manual checks still work.
 pub async fn check(app: &AppHandle, force: bool) -> Result<UpdateCheckResult, String> {
+    if !FORK_UPDATES_ENABLED {
+        return Ok(UpdateCheckResult::default());
+    }
     if !force {
         if let Some(cached) = cached_result(app) {
             return Ok(cached);
@@ -212,10 +217,13 @@ pub async fn check(app: &AppHandle, force: bool) -> Result<UpdateCheckResult, St
 /// launches the NSIS installer and terminates this process, which then
 /// relaunches the app; on other platforms this returns after restarting.
 pub async fn install(app: &AppHandle) -> Result<(), String> {
+    if !FORK_UPDATES_ENABLED {
+        return Err("Automatic updates are disabled for custom builds; use the fork's build artifacts.".into());
+    }
     if !is_installed_copy() {
         crate::diagnostics::log("update: this copy is not installed (portable or development build), opening the release page instead of running the installer");
         let _ = tauri_plugin_opener::open_url(RELEASES_PAGE, None::<&str>);
-        let _ = app.emit("auto-update-status", serde_json::json!({ "status": "done" }));
+        crate::webview_lifecycle::publish(&app, "auto-update-status", serde_json::json!({ "status": "done" }), false);
         return Ok(());
     }
     if UPDATE_BUSY.swap(true, Ordering::SeqCst) {
@@ -262,7 +270,8 @@ async fn install_inner(app: &AppHandle) -> Result<(), String> {
         .installer_args(installer_scope_args())
         .on_before_exit(move || {
             crate::state::SHUTTING_DOWN.store(true, Ordering::Relaxed);
-            let _ = hook_handle.emit("auto-update-status", serde_json::json!({ "status": "installing" }));
+            crate::nekodrop_companion::stop_managed();
+            crate::webview_lifecycle::publish(&hook_handle, "auto-update-status", serde_json::json!({ "status": "installing" }), true);
             hook_handle.cleanup_before_exit();
         })
         .build()
@@ -274,7 +283,7 @@ async fn install_inner(app: &AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "no update available".to_string())?;
 
-    let _ = app.emit("auto-update-status", serde_json::json!({ "status": "downloading", "progress": 0 }));
+    crate::webview_lifecycle::publish(&app, "auto-update-status", serde_json::json!({ "status": "downloading", "progress": 0 }), true);
 
     let progress_handle = app.clone();
     let downloaded = Arc::new(AtomicU64::new(0));
@@ -286,10 +295,7 @@ async fn install_inner(app: &AppHandle) -> Result<(), String> {
                 if let Some(total) = total {
                     if total > 0 {
                         let progress = (current.saturating_mul(100) / total) as u32;
-                        let _ = progress_handle.emit(
-                            "auto-update-status",
-                            serde_json::json!({ "status": "downloading", "progress": progress }),
-                        );
+                        crate::webview_lifecycle::publish(&progress_handle, "auto-update-status", serde_json::json!({ "status": "downloading", "progress": progress }), true);
                     }
                 }
             },
@@ -302,7 +308,7 @@ async fn install_inner(app: &AppHandle) -> Result<(), String> {
     // the plugin, so this is only reached on other platforms.
     #[cfg(not(windows))]
     {
-        let _ = app.emit("auto-update-status", serde_json::json!({ "status": "done" }));
+        crate::webview_lifecycle::publish(&app, "auto-update-status", serde_json::json!({ "status": "done" }), false);
         app.restart()
     }
 
@@ -316,7 +322,7 @@ pub async fn run_startup_check(app: AppHandle) {
     let auto_update = crate::utils::get_setting_str(&app, "nectar-auto-update").as_deref() == Some("true");
 
     if auto_update {
-        let _ = app.emit("auto-update-status", serde_json::json!({ "status": "checking" }));
+        crate::webview_lifecycle::publish(&app, "auto-update-status", serde_json::json!({ "status": "checking" }), true);
     }
 
     let ready_to_install = |result: &UpdateCheckResult| prerelease_channel(&app) || release_is_old_enough(result);
@@ -325,7 +331,7 @@ pub async fn run_startup_check(app: AppHandle) {
         Ok(result) => result,
         Err(_) => {
             if auto_update {
-                let _ = app.emit("auto-update-status", serde_json::json!({ "status": "done" }));
+                crate::webview_lifecycle::publish(&app, "auto-update-status", serde_json::json!({ "status": "done" }), false);
             }
             return;
         }
@@ -335,24 +341,24 @@ pub async fn run_startup_check(app: AppHandle) {
 
     if !result.available {
         if auto_update {
-            let _ = app.emit("auto-update-status", serde_json::json!({ "status": "done" }));
+            crate::webview_lifecycle::publish(&app, "auto-update-status", serde_json::json!({ "status": "done" }), false);
         }
         return;
     }
 
     if auto_update && ready_to_install(&result) && !is_installed_copy() {
         crate::diagnostics::log("auto-update: skipping silent install, this copy is not installed (portable or development build); leaving update available");
-        let _ = app.emit("auto-update-status", serde_json::json!({ "status": "done" }));
+        crate::webview_lifecycle::publish(&app, "auto-update-status", serde_json::json!({ "status": "done" }), false);
     } else if auto_update && ready_to_install(&result) && install_needs_unavailable_elevation() {
         crate::diagnostics::log("auto-update: skipping silent install, all-users install needs elevation this process doesn't have; leaving update available for manual install");
-        let _ = app.emit("auto-update-status", serde_json::json!({ "status": "done" }));
+        crate::webview_lifecycle::publish(&app, "auto-update-status", serde_json::json!({ "status": "done" }), false);
     } else if auto_update && ready_to_install(&result) {
         // On Windows this never returns: the installer exits the process.
         if install(&app).await.is_err() {
-            let _ = app.emit("auto-update-status", serde_json::json!({ "status": "done" }));
+            crate::webview_lifecycle::publish(&app, "auto-update-status", serde_json::json!({ "status": "done" }), false);
         }
     } else if auto_update {
-        let _ = app.emit("auto-update-status", serde_json::json!({ "status": "done" }));
+        crate::webview_lifecycle::publish(&app, "auto-update-status", serde_json::json!({ "status": "done" }), false);
     }
 }
 
@@ -370,6 +376,9 @@ pub async fn install_update(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub fn get_update_state(app: AppHandle) -> UpdateCheckResult {
+    if !FORK_UPDATES_ENABLED {
+        return UpdateCheckResult::default();
+    }
     if let Ok(cached) = LAST_CHECK.lock() {
         if let Some(result) = cached.as_ref() {
             return result.clone();
@@ -433,4 +442,11 @@ mod tests {
         assert_eq!(days_from_civil(1970, 1, 1), 0);
         assert_eq!(days_from_civil(2026, 9, 13), 20_709);
     }
+}
+
+#[tauri::command]
+pub fn fork_current_build() -> Option<String> {
+    option_env!("NECTAR_BUILD_RUN_ID")
+        .and_then(|value| value.parse::<u64>().ok())
+        .map(|id| id.to_string())
 }

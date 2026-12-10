@@ -6,6 +6,7 @@ import { Dropdown } from "./Dropdown";
 import { useT } from "../i18n";
 import { WindowsAccentSync } from "./WindowsAccentSync";
 import { GlassWallpaper } from "./GlassWallpaper";
+import { AppearancePreview } from "./AppearancePreview";
 import { THEME_PRESETS, hexToHsl, hslToHex, type ThemePreset } from "../theme";
 
 const STYLES = ["solid", "frosted", "liquid", "material"];
@@ -77,6 +78,16 @@ export function AppearanceTab({
   return (
     <>
       <SettingSection id="appearance-theme" title={t("appearance.theme.group")} defaultOpen>
+        <AppearancePreview
+          themeMode={themeMode}
+          themeColor={themeColor}
+          themeOpacity={themeOpacity}
+          themeSaturation={themeSaturation}
+          themeBrightness={themeBrightness}
+          themeStyle={themeStyle}
+          themeAccentColor={themeAccentColor}
+          legacyMode={legacyMode}
+        />
         {!legacyMode && (
           <>
             <SettingRow icon={Layers} label={t("appearance.style")} desc={t("appearance.style.desc")} divider={false} />
@@ -134,7 +145,7 @@ export function AppearanceTab({
                 <button
                   key={preset.name}
                   type="button"
-                  className={`preset-swatch${isActivePreset(preset) ? " active" : ""}`}
+                  className={`preset-swatch${preset.style === "liquid" || preset.style === "frosted" ? " preset-glass" : ""}${isActivePreset(preset) ? " active" : ""}`}
                   style={{ background: presetBackground(preset) }}
                   onClick={() => applyThemePreset(preset)}
                   title={name}

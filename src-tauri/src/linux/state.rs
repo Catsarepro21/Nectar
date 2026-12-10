@@ -1,5 +1,5 @@
 use crate::types::IntRect;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicI64};
 use std::sync::{Mutex, OnceLock};
 
@@ -27,12 +27,35 @@ pub static LAST_FOCUS_CHANGE_MS: AtomicI64 = AtomicI64::new(0);
 
 pub static SETTINGS_CACHE: OnceLock<Mutex<HashMap<String, serde_json::Value>>> = OnceLock::new();
 pub static FOCUS_TIMESTAMPS: OnceLock<Mutex<HashMap<isize, i64>>> = OnceLock::new();
-pub static ICON_CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+pub static ICON_CACHE: OnceLock<Mutex<HashMap<String, (String, i64)>>> = OnceLock::new();
 
 pub fn focus_timestamps() -> &'static Mutex<HashMap<isize, i64>> {
     FOCUS_TIMESTAMPS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-pub fn icon_cache() -> &'static Mutex<HashMap<String, String>> {
+pub fn record_focus_timestamp(hwnd: isize, now: i64) {
+    if let Ok(mut guard) = focus_timestamps().lock() {
+        crate::bounded_cache::focus_timestamps_record(&mut guard, hwnd, now);
+    }
+}
+
+pub fn prune_focus_timestamps_with_live_set(live_hwnds: &HashSet<isize>) {
+    if let Ok(mut guard) = focus_timestamps().lock() {
+        crate::bounded_cache::focus_timestamps_prune_to_live_set(&mut guard, live_hwnds);
+    }
+}
+
+pub fn icon_cache() -> &'static Mutex<HashMap<String, (String, i64)>> {
     ICON_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub fn get_cached_icon(key: &str) -> Option<String> {
+    let mut guard = icon_cache().lock().ok()?;
+    crate::bounded_cache::icon_cache_get(&mut guard, key, crate::utils::get_now_ms())
+}
+
+pub fn cache_icon(key: String, icon: String) {
+    if let Ok(mut guard) = icon_cache().lock() {
+        crate::bounded_cache::icon_cache_insert(&mut guard, key, icon, crate::utils::get_now_ms());
+    }
 }

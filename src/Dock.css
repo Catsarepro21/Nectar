@@ -18,7 +18,8 @@ body {
   position: relative;
   pointer-events: auto;
   /* Handled by backend ignore_cursor_events */
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
 /* Dock Bar */
@@ -35,7 +36,8 @@ body {
   padding: 4px 10px;
   border-radius: 6px;
   font-size: 12px;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
   pointer-events: none;
   opacity: 0;
   transition: all 0.2s ease;
@@ -74,7 +76,8 @@ body {
   border-radius: 6px;
   font-size: 11px;
   font-weight: 500;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
@@ -384,8 +387,8 @@ body {
   flex-direction: row;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  padding: 8px 8px;
+  gap: clamp(8px, calc(var(--dock-icon-size, 48px) * 0.22), 14px);
+  padding: clamp(6px, calc(var(--dock-icon-size, 48px) * 0.16), 10px) clamp(8px, calc(var(--dock-icon-size, 48px) * 0.22), 14px);
   border-radius: 18px 18px 0 0;
   background: var(--nectar-bg, rgba(0, 0, 0, 0.8));
   border: none;
@@ -408,7 +411,7 @@ body {
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 12px;
+  gap: clamp(8px, calc(var(--dock-icon-size, 48px) * 0.22), 14px);
   overflow: visible;
 }
 
@@ -416,7 +419,7 @@ body {
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 12px;
+  gap: clamp(8px, calc(var(--dock-icon-size, 48px) * 0.22), 14px);
 }
 
 .dock-group-divider {
@@ -467,65 +470,96 @@ body {
   -webkit-app-region: no-drag;
 }
 
+.dock-magnify .dock-icon-wrapper {
+  translate: 0 var(--mag-lift, 0px);
+  scale: var(--mag-scale, 1);
+  transform-origin: bottom center;
+  margin-inline: var(--mag-spread, 0px);
+  transition: translate 130ms cubic-bezier(0.22, 1, 0.36, 1), scale 130ms cubic-bezier(0.22, 1, 0.36, 1), margin-inline 130ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dock-container.dragging .dock-magnify .dock-icon-wrapper {
+  translate: none;
+  scale: none;
+  margin-inline: 0;
+  transition: none;
+}
+
 .dock-icon {
   position: relative;
-  width: 36px;
-  height: 36px;
+  width: var(--dock-icon-size, 48px);
+  height: var(--dock-icon-size, 48px);
   display: flex;
   justify-content: center;
   align-items: center;
-  border-radius: 12px;
+  border-radius: var(--dock-tile-radius, 12px);
   background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   color: var(--nectar-text, white);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-  transition: opacity 0.2s ease;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition: opacity 0.2s ease, background-color 0.18s ease, border-color 0.18s ease;
+}
+
+/* Real application icons render at full icon size without a redundant tile box */
+.dock-icon:has(> img:not(.nectar-icon-img)) {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 .dock-icon img {
-  width: 26px;
-  height: 26px;
+  width: var(--dock-icon-size, 48px);
+  height: var(--dock-icon-size, 48px);
   object-fit: contain;
   pointer-events: none;
   -webkit-user-drag: none;
   user-select: none;
 }
 
+.dock-icon-wrapper:hover .dock-icon img:not(.nectar-icon-img) {
+  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.32));
+}
+
 .dock-icon .nectar-icon-img {
-  width: 32px;
-  height: 32px;
+  width: calc(var(--dock-icon-size, 48px) * 0.72);
+  height: calc(var(--dock-icon-size, 48px) * 0.72);
+  filter: none;
 }
 
 .dock-icon .nectar-icon-img.start-img {
-  width: 24px;
-  height: 24px;
+  width: calc(var(--dock-icon-size, 48px) * 0.58);
+  height: calc(var(--dock-icon-size, 48px) * 0.58);
 }
 
 .dock-icon img.solid-icon {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
+  width: calc(var(--dock-icon-size, 48px) * 0.78);
+  height: calc(var(--dock-icon-size, 48px) * 0.78);
+  border-radius: calc(var(--dock-tile-radius, 12px) * 0.75);
 }
 
 .dock-icon-only .dock-icon img.solid-icon {
-  width: 26px;
-  height: 26px;
+  width: calc(var(--dock-icon-size, 48px) * 0.85);
+  height: calc(var(--dock-icon-size, 48px) * 0.85);
 }
 
 .dock-icon svg {
-  width: 24px;
-  height: 24px;
-  stroke: rgba(255, 255, 255, 0.9);
+  width: calc(var(--dock-icon-size, 48px) * 0.52);
+  height: calc(var(--dock-icon-size, 48px) * 0.52);
+  stroke: rgba(255, 255, 255, 0.92);
 }
 
 .dock-icon-only .dock-icon {
   background: transparent;
+  border-color: transparent;
   border-radius: 0;
   box-shadow: none;
 }
 
 .dock-icon-only .dock-icon img {
-  width: 30px;
-  height: 30px;
+  width: var(--dock-icon-size, 48px);
+  height: var(--dock-icon-size, 48px);
 }
 
 .dock-icon-only .fallback-icon {
@@ -1101,6 +1135,14 @@ body {
   background: rgba(255, 255, 255, 0.45);
 }
 
+.light-mode .dock-show-desktop {
+  background: rgba(0, 0, 0, 0.16);
+}
+
+.light-mode .dock-show-desktop:hover {
+  background: rgba(0, 0, 0, 0.4);
+}
+
 .preview-fallback-glyph {
   opacity: 0.5;
 }
@@ -1138,4 +1180,726 @@ body {
 .dock.dock-floating::before,
 .dock.dock-floating::after {
   display: none;
+}
+
+/* ── Gemini UI Polish: tactile hover/active feedback, focus rings & reduced motion ── */
+.dock-show-desktop,
+.menu-item,
+.popup-app-row,
+.popup-app-pin,
+.preview-item,
+.preview-close-btn {
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease, border-color 0.16s ease, opacity 0.16s ease;
+}
+
+.dock-show-desktop:active,
+.menu-item:active,
+.popup-app-pin:active,
+.preview-close-btn:active {
+  transform: scale(0.95);
+}
+
+:root:is(.style-frosted, .style-liquid) .preview-item:hover {
+  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 36%, rgba(255, 255, 255, 0.24));
+}
+
+.dock button:focus-visible,
+.dock [tabindex]:focus-visible {
+  outline: 2px solid var(--nectar-highlight, var(--nectar-accent, #a78bfa));
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dock *,
+  .dock *::before,
+  .dock *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ── Dock App Folders ── */
+.dock-folder-tile {
+  padding: 5px;
+  cursor: pointer;
+}
+
+.dock-folder-tile.active {
+  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 55%, rgba(255, 255, 255, 0.35));
+}
+
+.dock-folder-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  grid-template-rows: repeat(2, 1fr);
+  gap: 2px;
+  width: 100%;
+  height: 100%;
+}
+
+.dock-folder-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  background: var(--nectar-group-bg, rgba(255, 255, 255, 0.08));
+  overflow: hidden;
+  font-size: 8px;
+  font-weight: 700;
+  color: var(--nectar-text, #fff);
+}
+
+.light-mode .dock-folder-cell {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.dock-folder-cell img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.dock-folder-popup {
+  position: relative;
+  pointer-events: auto;
+  min-width: 220px;
+  max-width: 320px;
+  padding: 10px 12px 12px;
+  border-radius: 16px;
+  background: var(--nectar-bg-expanded, rgba(18, 16, 28, 0.9));
+  border: 1px solid var(--nectar-border, color-mix(in srgb, var(--nectar-accent, #a78bfa) 28%, rgba(255, 255, 255, 0.2)));
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(18px) saturate(1.3);
+  color: var(--nectar-text, #fff);
+}
+
+.light-mode .dock-folder-popup {
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.dock-folder-popup-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  padding: 0 2px;
+}
+
+.dock-folder-popup-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dock-folder-popup-count {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--nectar-group-bg, rgba(255, 255, 255, 0.1));
+  color: var(--nectar-text-muted, rgba(255, 255, 255, 0.7));
+}
+
+.light-mode .dock-folder-popup-count {
+  background: rgba(0, 0, 0, 0.07);
+}
+
+.dock-folder-popup-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.dock-folder-app {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 4px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.04);
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.light-mode .dock-folder-app {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.dock-folder-app:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 38%, transparent);
+  transform: translateY(-1px);
+}
+
+.light-mode .dock-folder-app:hover {
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.dock-folder-app:active {
+  transform: scale(0.95);
+}
+
+.dock-folder-app.running .dock-folder-app-name::after {
+  content: "";
+  display: inline-block;
+  width: 4px;
+  height: 4px;
+  margin-left: 4px;
+  border-radius: 50%;
+  background: var(--nectar-accent, #a78bfa);
+  vertical-align: middle;
+}
+
+.dock-folder-app-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.light-mode .dock-folder-app-icon {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.dock-folder-app-icon img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+
+.dock-folder-app-name {
+  width: 100%;
+  font-size: 10px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ── Dock folder drag-and-drop & inline ungroup + gaming mode ── */
+.dock-folder-tile.drop-target {
+  border-color: var(--nectar-accent, #a78bfa) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--nectar-accent, #a78bfa) 55%, transparent);
+  transform: scale(1.12);
+}
+
+.dock-folder-app-slot {
+  position: relative;
+}
+
+.dock-folder-app-slot .dock-folder-app {
+  width: 100%;
+}
+
+.dock-folder-app-remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 11px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 0.14s ease, background-color 0.14s ease;
+}
+
+.dock-folder-app-slot:hover .dock-folder-app-remove,
+.dock-folder-app-remove:focus-visible {
+  opacity: 1;
+}
+
+.dock-folder-app-remove:hover {
+  background: #ef4444;
+}
+
+:root.gaming-mode .dock *,
+:root.gaming-mode .dock *::before,
+:root.gaming-mode .dock *::after {
+  animation: none !important;
+  transition: none !important;
+  filter: none !important;
+}
+
+:root[data-perf-profile="eco"] .dock *,
+:root[data-perf-profile="eco"] .dock *::before,
+:root[data-perf-profile="eco"] .dock *::after {
+  filter: none !important;
+}
+
+.dock-icon-wrapper.folder-drop-target .dock-icon {
+  border-color: var(--nectar-accent, #a78bfa) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--nectar-accent, #a78bfa) 55%, transparent);
+  transform: scale(1.1);
+}
+
+.dock-folder-popup-title-input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 2px 5px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  outline: none;
+}
+
+.dock-folder-popup-title-input:focus {
+  border-color: var(--nectar-accent, #a78bfa);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+
+/* ── Dock Utility Cluster: Notification Center + Clock, Calendar, Agenda & Timers ── */
+.dock-utility-cluster {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 4px;
+}
+
+.dock-notif-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: clamp(32px, calc(var(--dock-icon-size, 48px) * 0.78), 46px);
+  height: clamp(32px, calc(var(--dock-icon-size, 48px) * 0.78), 46px);
+  border-radius: var(--dock-tile-radius, 12px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--nectar-text, #f5f5f7);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background 0.16s ease, border-color 0.16s ease;
+}
+
+.light-mode .dock-notif-btn {
+  background: rgba(0, 0, 0, 0.055);
+  border-color: rgba(0, 0, 0, 0.08);
+}
+
+.dock-notif-btn:hover {
+  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 22%, rgba(255, 255, 255, 0.12));
+  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 42%, rgba(255, 255, 255, 0.2));
+  transform: translateY(-1px);
+}
+
+.light-mode .dock-notif-btn:hover {
+  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 16%, rgba(0, 0, 0, 0.08));
+  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 38%, rgba(0, 0, 0, 0.14));
+}
+
+.dock-notif-btn:focus-visible,
+.dock-clock-pill:focus-visible,
+.dock-agenda-day:focus-visible,
+.dock-timer-chip:focus-visible {
+  outline: 2px solid var(--nectar-accent, #a78bfa);
+  outline-offset: 2px;
+}
+
+.dock-notif-pill {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--nectar-accent, #a78bfa);
+  color: #0b0814;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.dock-clock-root {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.dock-clock-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 1px;
+  padding: 3px 11px;
+  min-height: clamp(32px, calc(var(--dock-icon-size, 48px) * 0.78), 46px);
+  box-sizing: border-box;
+  border-radius: var(--dock-tile-radius, 12px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--nectar-text, #f5f5f7);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.light-mode .dock-clock-pill {
+  background: rgba(0, 0, 0, 0.055);
+  border-color: rgba(0, 0, 0, 0.08);
+}
+
+.dock-clock-pill:hover,
+.dock-clock-pill--open {
+  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 20%, rgba(255, 255, 255, 0.12));
+  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 44%, rgba(255, 255, 255, 0.24));
+}
+
+.light-mode .dock-clock-pill:hover,
+.light-mode .dock-clock-pill--open {
+  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 16%, rgba(0, 0, 0, 0.08));
+  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 38%, rgba(0, 0, 0, 0.14));
+}
+
+.dock-clock-pill--done {
+  border-color: #fbbf24;
+  background: rgba(251, 191, 36, 0.22);
+}
+
+.dock-clock-time {
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+
+.dock-clock-date {
+  font-size: 9.5px;
+  opacity: 0.72;
+  line-height: 1.1;
+}
+
+.dock-clock-timer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 2px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 28%, transparent);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.dock-agenda-popover {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  right: 0;
+  width: 286px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 96px);
+  overflow-y: auto;
+  padding: 12px;
+  border-radius: 16px;
+  color: var(--nectar-text, #f5f5f7);
+  z-index: 9500;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dock-agenda-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.dock-agenda-month-nav,
+.dock-agenda-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dock-agenda-month {
+  font-size: 12.5px;
+  font-weight: 650;
+  min-width: 112px;
+  text-align: center;
+}
+
+.dock-agenda-icon-btn,
+.dock-agenda-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.07);
+  color: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.dock-agenda-icon-btn:hover,
+.dock-agenda-mini-btn:hover {
+  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 24%, rgba(255, 255, 255, 0.1));
+}
+
+.light-mode .dock-agenda-icon-btn,
+.light-mode .dock-agenda-mini-btn {
+  border-color: rgba(0, 0, 0, 0.1);
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.light-mode .dock-agenda-icon-btn:hover,
+.light-mode .dock-agenda-mini-btn:hover {
+  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 18%, rgba(0, 0, 0, 0.08));
+}
+
+.dock-agenda-weekdays,
+.dock-agenda-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+
+.dock-agenda-weekday {
+  text-align: center;
+  font-size: 9.5px;
+  font-weight: 600;
+  opacity: 0.55;
+  padding-bottom: 2px;
+}
+
+.dock-agenda-day {
+  position: relative;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.dock-agenda-day:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.light-mode .dock-agenda-day:hover {
+  background: rgba(0, 0, 0, 0.07);
+}
+
+.dock-agenda-day--muted {
+  opacity: 0.36;
+}
+
+.dock-agenda-day--today {
+  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 65%, white);
+  font-weight: 700;
+}
+
+.dock-agenda-day--selected {
+  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 34%, transparent);
+  border-color: var(--nectar-accent, #a78bfa);
+}
+
+.dock-agenda-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--nectar-accent, #a78bfa);
+  position: absolute;
+  bottom: 2px;
+}
+
+.dock-agenda-section {
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.light-mode .dock-agenda-section {
+  border-top-color: rgba(0, 0, 0, 0.09);
+}
+
+.dock-agenda-section-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 650;
+  opacity: 0.85;
+}
+
+.dock-timer-readout {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: var(--nectar-accent, #a78bfa);
+}
+
+.dock-agenda-empty {
+  font-size: 11px;
+  opacity: 0.58;
+  padding: 2px 0;
+}
+
+.dock-agenda-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 110px;
+  overflow-y: auto;
+}
+
+.dock-agenda-event {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 7px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 11px;
+}
+
+.light-mode .dock-agenda-event {
+  background: rgba(0, 0, 0, 0.045);
+}
+
+.dock-agenda-event-bar {
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.dock-agenda-event-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dock-agenda-event-time {
+  font-size: 10px;
+  opacity: 0.65;
+  font-variant-numeric: tabular-nums;
+}
+
+.dock-timer-bar-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.light-mode .dock-timer-bar-track {
+  background: rgba(0, 0, 0, 0.1);
+}
+
+.dock-timer-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--nectar-accent, #a78bfa);
+  transition: width 0.3s linear;
+}
+
+.dock-timer-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.dock-timer-chip {
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.07);
+  color: inherit;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.dock-timer-chip:hover {
+  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 24%, rgba(255, 255, 255, 0.1));
+}
+
+.light-mode .dock-timer-chip {
+  border-color: rgba(0, 0, 0, 0.1);
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.light-mode .dock-timer-chip:hover {
+  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 18%, rgba(0, 0, 0, 0.08));
+}
+
+.dock-timer-custom {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.dock-timer-input {
+  width: 42px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(0, 0, 0, 0.24);
+  color: inherit;
+  font-size: 10.5px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.light-mode .dock-timer-input {
+  border-color: rgba(0, 0, 0, 0.14);
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.dock-timer-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dock-notif-btn,
+  .dock-clock-pill,
+  .dock-timer-bar-fill {
+    transition: none !important;
+  }
 }

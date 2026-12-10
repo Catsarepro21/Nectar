@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
 
 export type SurfaceEdge = "top" | "bottom" | "left" | "right";
 
@@ -64,40 +64,67 @@ function silhouette(edge: SurfaceEdge, w: number, h: number, f: number, r: numbe
 
 export function SurfaceShape({ edge, flare, radius, edgeRadius = 0, children, settling = false }: Props) {
   const ref = useRef<SVGSVGElement>(null);
-  const [size, setSize] = useState({ w: 0, h: 0 });
+  const fillRef = useRef<HTMLDivElement>(null);
+  const pathRef = useRef<SVGPathElement>(null);
+  const lastShape = useRef("");
+  const propsRef = useRef({ edge, flare, radius, edgeRadius });
+  propsRef.current = { edge, flare, radius, edgeRadius };
+
+  const syncShape = () => {
+    const el = ref.current;
+    const fillEl = fillRef.current;
+    const pathEl = pathRef.current;
+    if (!el || !fillEl || !pathEl) return;
+
+    const w = el.clientWidth;
+    const h = el.clientHeight;
+    if (w <= 0 || h <= 0) {
+      lastShape.current = "";
+      fillEl.style.clipPath = "inset(0 0 100% 0)";
+      pathEl.removeAttribute("d");
+      return;
+    }
+
+    const { edge: e, flare: f, radius: r, edgeRadius: er } = propsRef.current;
+    const shapeKey = `${w}:${h}:${e}:${f}:${r}:${er}`;
+    if (shapeKey === lastShape.current) return;
+    lastShape.current = shapeKey;
+    const horizontal = e === "top" || e === "bottom";
+    const ox = horizontal ? f : 0;
+    const oy = horizontal ? 0 : f;
+    const fill = silhouette(e, w, h, f, r, er, 0, ox, oy);
+    const line = silhouette(e, w, h, f, r, er, INSET, 0, 0);
+
+    fillEl.style.clipPath = `path('${fill.d}${fill.closed ? "" : " Z"}')`;
+    pathEl.setAttribute("d", line.d);
+  };
 
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const measure = () => setSize((prev) => (prev.w === el.clientWidth && prev.h === el.clientHeight ? prev : { w: el.clientWidth, h: el.clientHeight }));
-    measure();
-    const observer = new ResizeObserver(measure);
+    syncShape();
+    const observer = new ResizeObserver(syncShape);
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
 
-  const { w, h } = size;
+  useLayoutEffect(() => {
+    syncShape();
+  }, [edge, flare, radius, edgeRadius]);
+
   const horizontal = edge === "top" || edge === "bottom";
-  const ox = horizontal ? flare : 0;
-  const oy = horizontal ? 0 : flare;
-  const ready = w > 0 && h > 0;
-
-  const fill = ready ? silhouette(edge, w, h, flare, radius, edgeRadius, 0, ox, oy) : null;
-  const line = ready ? silhouette(edge, w, h, flare, radius, edgeRadius, INSET, 0, 0) : null;
-
   const fillStyle: CSSProperties = {
     left: horizontal ? -flare : 0,
     right: horizontal ? -flare : 0,
     top: horizontal ? 0 : -flare,
     bottom: horizontal ? 0 : -flare,
-    clipPath: fill ? `path('${fill.d}${fill.closed ? "" : " Z"}')` : "inset(0 0 100% 0)",
   };
 
   return (
     <>
-      <div className="surface-fill" style={fillStyle} aria-hidden="true">{children}</div>
+      <div ref={fillRef} className="surface-fill" style={fillStyle} aria-hidden="true">{children}</div>
       <svg ref={ref} className={`edge-outline${settling ? " settling" : ""}`} aria-hidden>
-        {line && <path d={line.d} />}
+        <path ref={pathRef} />
       </svg>
     </>
   );

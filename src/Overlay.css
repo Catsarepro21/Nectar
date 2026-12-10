@@ -303,6 +303,7 @@ body,
     "Segoe UI",
     sans-serif;
   letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
 }
 
 .volume-notch-action:hover .volume-notch-action-icon {
@@ -674,12 +675,12 @@ body,
 
 .brightness-notch-bar {
     width: 10px;
-    height: 136px;
+    flex: 1;
+    min-height: 0;
     background: rgba(255, 255, 255, 0.2);
     border-radius: 20px;
     position: relative;
     overflow: hidden;
-    margin-top: 4px;
 }
 
 .brightness-notch-fill {
@@ -692,13 +693,53 @@ body,
 }
 
 .brightness-notch-icon {
-    width: 20px;
+    position: relative;
+    width: 100%;
     height: 20px;
     display: flex;
     align-items: center;
     justify-content: center;
     color: var(--nectar-text, rgba(255, 255, 255, 0.95));
-    margin-top: 10px;
+    margin-top: 8px;
+    flex-shrink: 0;
+}
+
+.brightness-notch-icon-svg,
+.brightness-notch-percent {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition:
+        opacity 0.16s ease,
+        transform 0.16s ease;
+}
+
+.brightness-notch-icon-svg {
+    opacity: 0.85;
+}
+
+.brightness-notch-percent {
+    opacity: 0;
+    font-size: 10px;
+    font-weight: 700;
+    font-family:
+        "Inter",
+        -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        sans-serif;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+}
+
+.brightness-notch-icon.showing-percent .brightness-notch-icon-svg {
+    opacity: 0;
+    transform: scale(0.82);
+}
+
+.brightness-notch-icon.showing-percent .brightness-notch-percent {
+    opacity: 1;
 }
 
 .brightness-icon-container {
@@ -712,8 +753,9 @@ body,
 /* ─── Light Mode ────────────────────────────────────────────────────────── */
 
 .light-mode .volume-notch-bar,
+.light-mode .volume-mixer-bar,
 .light-mode .brightness-notch-bar {
-    background: rgba(0, 0, 0, 0.12);
+    background: rgba(0, 0, 0, 0.14);
 }
 
 .volume-notch-wrapper.side-right {
@@ -796,4 +838,31 @@ body,
   background:
     radial-gradient(circle at 13px 13px, transparent 12px, var(--nectar-border, rgba(255, 255, 255, 0.1)) 12.7px, var(--nectar-border, rgba(255, 255, 255, 0.1)) 13.3px, transparent 14px),
     var(--nectar-bg, rgba(0, 0, 0, 0.8));
+}
+
+/* ── Gemini UI Polish: overlay focus rings & reduced motion ── */
+.volume-notch-action,
+.volume-notch-device,
+.volume-device-row {
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease, opacity 0.16s ease;
+}
+
+.volume-notch-action:active,
+.volume-notch-device:active {
+  transform: scale(0.95);
+}
+
+button:focus-visible {
+  outline: 2px solid var(--nectar-highlight, var(--nectar-accent, #a78bfa));
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

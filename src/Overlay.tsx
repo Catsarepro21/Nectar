@@ -1,21 +1,21 @@
-import './platform';
+import { isLinux } from "./platform";
 import { StrictMode, useState, useEffect, useRef, useCallback, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, MotionConfig } from "framer-motion";
 import { listen, emit } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
-import { useSettingsSync } from "./hooks/useSettingsSync";
+import { loadSettings, useSettingsSync } from "./hooks/useSettingsSync";
 import { useTrailingThrottle } from "./hooks/useTrailingThrottle";
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { Check, ChevronRight } from "lucide-react";
+import { Check, ChevronRight, Sun } from "lucide-react";
 import { AudioOutputIcon, MixerIcon, SpeakerIcon } from "./icons";
 import { useT } from "./i18n";
 import "./Overlay.css";
 import "./surfaces.css";
 import { SurfaceShape } from "./components/SurfaceShape";
 import { initTheme } from "./theme";
-import { setVisibleInterval } from "./hooks/visibleInterval";
+import { setGuardedInterval } from "./hooks/visibleInterval";
 
 // ─── App Volume Mixer ───────────────────────────────────────────────────────
 
@@ -248,7 +248,7 @@ function VolumeNotch({
     };
   }, []);
 
-  const refreshSessions = useCallback(() => {
+  const refreshSessions = useCallback(() =>
     invoke<AudioSession[]>("get_audio_sessions")
       .then((list) => {
         lastKnownSessions = list;
@@ -270,14 +270,12 @@ function VolumeNotch({
       .catch(() => {
         setSessionsLoaded(true);
         setSessionsError(true);
-      });
-  }, []);
+      }),
+  []);
 
   useEffect(() => {
     if (!mixerExpanded) return;
-    refreshSessions();
-    const interval = setVisibleInterval(refreshSessions, 2000);
-    return () => clearInterval(interval);
+    return setGuardedInterval(refreshSessions, 2000, { immediate: true });
   }, [mixerExpanded, refreshSessions]);
 
   const refreshDevices = useCallback(() => {
@@ -612,10 +610,7 @@ const SunIcon = ({ brightness }: { brightness: number }) => (
     animate={{ rotate: (brightness / 100) * 180 }}
     transition={{ type: "spring", stiffness: 200, damping: 25 }}
   >
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <circle cx="12" cy="12" r="5" stroke="currentColor" strokeWidth="2.5" />
-      <path d="M12 2V4M12 20V22M4.93 4.93L6.34 6.34M17.66 17.66L19.07 19.07M2 12H4M20 12H22M4.93 19.07L6.34 17.66M17.66 6.34L19.07 4.93" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
-    </svg>
+    <Sun size={16} strokeWidth={1.75} />
   </motion.div>
 );
 
@@ -629,6 +624,21 @@ function BrightnessNotch({
   side: Side;
 }) {
   const barRef = useRef<HTMLDivElement>(null);
+  const [showPercentage, setShowPercentage] = useState(false);
+  const percentageTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevBrightnessRef = useRef<number>(brightness);
+
+  // Show the percentage instead of the icon when brightness changes (skip initial mount).
+  useEffect(() => {
+    if (prevBrightnessRef.current === brightness) return;
+    prevBrightnessRef.current = brightness;
+    setShowPercentage(true);
+    if (percentageTimeoutRef.current) clearTimeout(percentageTimeoutRef.current);
+    percentageTimeoutRef.current = setTimeout(() => setShowPercentage(false), 1200);
+    return () => {
+      if (percentageTimeoutRef.current) clearTimeout(percentageTimeoutRef.current);
+    };
+  }, [brightness]);
 
   const handleBarInteraction = (e: React.MouseEvent | React.TouchEvent) => {
     if (!barRef.current) return;
@@ -686,8 +696,11 @@ function BrightnessNotch({
               transition={{ type: "spring", stiffness: 300, damping: 35 }}
             />
           </div>
-          <div className="brightness-notch-icon">
-            <SunIcon brightness={brightness} />
+          <div className={`brightness-notch-icon${showPercentage ? " showing-percent" : ""}`}>
+            <span className="brightness-notch-icon-svg">
+              <SunIcon brightness={brightness} />
+            </span>
+            <span className="brightness-notch-percent">{`${Math.round(brightness)}%`}</span>
           </div>
         </motion.div>
       </div>
@@ -730,6 +743,7 @@ function OverlayApp() {
   const mixerExpandedRef = useRef(false);
   const splashDoneRef = useRef(false);
   const splashPlayingRef = useRef(false);
+  const splashCheckRef = useRef<Promise<boolean> | null>(null);
   const updatingRef = useRef(false);
   const pendingUpdateRef = useRef<{ status: string; progress?: number } | null>(null);
   const applyUpdateStatusRef = useRef<(p: { status: string; progress?: number }) => void>(() => {});
@@ -746,7 +760,7 @@ function OverlayApp() {
 
   // Load scale from settings
   useEffect(() => {
-    invoke("load_settings").then((settings: any) => {
+    loadSettings().then((settings: any) => {
       if (settings && settings["nectar-notch-scroll-volume"] !== undefined) {
         localStorage.setItem("nectar-notch-scroll-volume", String(settings["nectar-notch-scroll-volume"]));
       }
@@ -790,10 +804,22 @@ function OverlayApp() {
       await new Promise((r) => setTimeout(r, 200));
       setMode('splash');
     };
-    setTimeout(() => onSplashCompleteRef.current(), 5500);
-
-    showSplash();
+    let cancelled = false;
+    let fallback: ReturnType<typeof setTimeout> | undefined;
+    splashCheckRef.current ??= invoke<boolean>("is_splash_finished").catch(() => false);
+    void splashCheckRef.current.then(finished => {
+      if (cancelled) return;
+      if (finished) {
+        splashDoneRef.current = true;
+        splashActiveRef.current = false;
+        splashPlayingRef.current = false;
+        return;
+      }
+      fallback = setTimeout(() => onSplashCompleteRef.current(), 5500);
+      void showSplash();
+    });
     getVersion().then((v) => localStorage.setItem("nectar-app-version", v)).catch(() => {});
+    return () => { cancelled = true; if (fallback !== undefined) clearTimeout(fallback); };
   }, []);
 
   const onSplashComplete = useCallback(() => {
@@ -818,8 +844,9 @@ function OverlayApp() {
   useEffect(() => {
     const preventContext = (e: MouseEvent) => e.preventDefault();
     document.addEventListener('contextmenu', preventContext);
+    const hudEvent = (name: string) => isLinux ? name : `hud-${name}`;
 
-    const volPromise = listen("volume-change", (event: any) => {
+    const volPromise = listen(hudEvent("volume-change"), (event: any) => {
       if (splashActiveRef.current || !volumeOverlayEnabled) return;
       invoke("hide_native_osd");
       const { volume: newVolume, is_muted } = event.payload;
@@ -829,7 +856,7 @@ function OverlayApp() {
       resetHideTimeout();
     });
 
-    const volEdgePromise = listen<boolean>("volume-edge-hover", (event) => {
+    const volEdgePromise = listen<boolean>(hudEvent("volume-edge-hover"), (event) => {
       if (splashActiveRef.current || !volumeOverlayEnabled || !volumeEdgeEnabled) return;
       if (event.payload) {
         setMode('volume');
@@ -840,7 +867,7 @@ function OverlayApp() {
       }
     });
 
-    const brightPromise = listen("brightness-change", (event: any) => {
+    const brightPromise = listen(hudEvent("brightness-change"), (event: any) => {
       if (splashActiveRef.current || !brightnessOverlayEnabled) return;
       invoke("hide_native_osd");
       const { brightness: newBrightness } = event.payload;
@@ -849,7 +876,7 @@ function OverlayApp() {
       resetHideTimeout();
     });
 
-    const brightEdgePromise = listen<boolean>("brightness-edge-hover", (event) => {
+    const brightEdgePromise = listen<boolean>(hudEvent("brightness-edge-hover"), (event) => {
       if (splashActiveRef.current || !brightnessOverlayEnabled || !brightnessEdgeEnabled) return;
       if (event.payload) {
         invoke<number>("get_brightness").then((value) => setBrightness(value)).catch(() => {});
@@ -881,7 +908,7 @@ function OverlayApp() {
     };
     applyUpdateStatusRef.current = applyUpdateStatus;
 
-    const autoUpdatePromise = listen<{ status: string; progress?: number }>("auto-update-status", (event) => {
+    const autoUpdatePromise = listen<{ status: string; progress?: number }>(hudEvent("auto-update-status"), (event) => {
       if (splashPlayingRef.current) {
         pendingUpdateRef.current = event.payload;
         return;
@@ -891,10 +918,16 @@ function OverlayApp() {
 
     const settingsResetPromise = listen("settings-reset", () => {
       localStorage.clear();
-      window.location.reload();
+      void invoke("overlay_loading").catch(() => {}).finally(() => window.location.reload());
     });
 
+    let listenersDisposed = false;
+    void Promise.all([volPromise, volEdgePromise, brightPromise, brightEdgePromise, autoUpdatePromise]).then(async () => {
+      await splashCheckRef.current;
+      if (!listenersDisposed) await invoke("overlay_ready");
+    }).catch(() => {});
     return () => {
+      listenersDisposed = true;
       volPromise.then(fn => fn());
       volEdgePromise.then(fn => fn());
       brightPromise.then(fn => fn());
@@ -941,7 +974,7 @@ function OverlayApp() {
         if (mode === 'idle') {
           // Wait for exit animation to finish before hiding
           hideWindowTimeoutRef.current = setTimeout(async () => {
-            await appWindow.hide();
+            await invoke('hide_overlay');
           }, 400);
         } else {
           // Position the window first, then show
@@ -1121,6 +1154,8 @@ function OverlayApp() {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <OverlayApp />
+    <MotionConfig reducedMotion="user">
+      <OverlayApp />
+    </MotionConfig>
   </StrictMode>
 );

@@ -53,6 +53,9 @@ pub async fn set_dock_dragging(dragging: bool) {
 }
 
 #[tauri::command]
+pub fn sync_visibility_state() {}
+
+#[tauri::command]
 pub async fn update_dock_rect(rect: IntRect, expanded: Option<bool>) {
     if expanded == Some(true) {
         if let Ok(mut r) = DOCK_OVERLAP_RECT.lock() {
@@ -516,6 +519,17 @@ pub fn active_windows() -> Vec<AppInfo> {
             }
         }
     }
+    let live_hwnds: std::collections::HashSet<isize> = grouped
+        .iter()
+        .flat_map(|(_, a)| {
+            a.all_hwnds
+                .iter()
+                .flatten()
+                .map(|(h, _)| *h)
+                .chain(a.hwnd)
+        })
+        .collect();
+    crate::state::prune_focus_timestamps_with_live_set(&live_hwnds);
     let ts = focus_timestamps().lock().map(|g| g.clone()).unwrap_or_default();
     grouped
         .into_iter()
@@ -764,16 +778,14 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
         return Ok(Some(c.clone()));
     }
     let key = format!("{path}|{}", hwnd.filter(|_| crate::desktop::by_path(&path).is_none()).unwrap_or(0));
-    if let Some(c) = icon_cache().lock().ok().and_then(|g| g.get(&key).cloned()) {
+    if let Some(c) = crate::state::get_cached_icon(&key) {
         return Ok(Some(c));
     }
     let result = tauri::async_runtime::spawn_blocking(move || icon_for(&path, name.as_deref(), hwnd))
         .await
         .map_err(|e| e.to_string())?;
     if let Some(icon) = &result {
-        if let Ok(mut g) = icon_cache().lock() {
-            g.insert(key, icon.clone());
-        }
+        crate::state::cache_icon(key, icon.clone());
     }
     Ok(result)
 }
@@ -1370,8 +1382,10 @@ pub fn reset_settings(app: AppHandle) -> Result<(), String> {
 pub fn export_settings(app: AppHandle) -> Result<String, String> {
     let path = crate::utils::settings_path(&app).ok_or("No config folder")?;
     let content = std::fs::read_to_string(path).map_err(|_| "No settings file found".to_string())?;
-    let _: HashMap<String, serde_json::Value> = serde_json::from_str(&content).map_err(|e| format!("Invalid settings file: {e}"))?;
-    Ok(content)
+    let settings: HashMap<String, serde_json::Value> =
+        serde_json::from_str(&content).map_err(|e| format!("Invalid settings file: {e}"))?;
+    let filtered = crate::settings_policy::filter_for_export(settings);
+    serde_json::to_string_pretty(&filtered).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1401,9 +1415,11 @@ pub async fn import_settings_dialog(app: AppHandle) -> Result<bool, String> {
 #[tauri::command]
 pub fn import_settings(app: AppHandle, settings: String) -> Result<(), String> {
     let imported: HashMap<String, serde_json::Value> = serde_json::from_str(&settings).map_err(|e| format!("Invalid JSON: {e}"))?;
-    write_settings(&app, &imported)?;
-    crate::utils::replace_settings_cache(imported.clone());
-    for (k, v) in &imported {
+    let existing = crate::utils::read_settings_file(&app);
+    let (merged, applied) = crate::settings_policy::merge_imported(existing, imported);
+    write_settings(&app, &merged)?;
+    crate::utils::replace_settings_cache(merged);
+    for (k, v) in &applied {
         let _ = app.emit("settings-changed", serde_json::json!({ "key": k, "value": v }));
     }
     Ok(())
@@ -1504,3 +1520,12 @@ pub async fn install_update() -> Result<(), String> {
 pub fn get_update_state() -> UpdateCheckResult {
     UpdateCheckResult::default()
 }
+
+#[tauri::command]
+pub fn is_splash_finished() -> bool { SPLASH_FINISHED.load(Ordering::Relaxed) }
+
+#[tauri::command]
+pub fn overlay_ready() {}
+
+#[tauri::command]
+pub fn overlay_loading() {}

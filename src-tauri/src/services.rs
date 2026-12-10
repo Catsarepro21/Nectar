@@ -1,4 +1,4 @@
-use std::sync::{atomic::{AtomicBool, AtomicU8, AtomicI64, AtomicI32, Ordering}, Mutex, OnceLock};
+use std::sync::{atomic::{AtomicBool, AtomicU8, AtomicI64, AtomicI32, AtomicIsize, Ordering}, Condvar, Mutex, OnceLock};
 use std::sync::mpsc::{channel, Sender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager};
@@ -30,6 +30,12 @@ unsafe fn is_windows_shell_launcher_window(hwnd: HWND) -> bool {
 }
 
 static KEYBOARD_HOOK_APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
+static KEYBOARD_HOOK_INSTALLED: AtomicBool = AtomicBool::new(false);
+static KEYBOARD_HOOK_RAW: AtomicIsize = AtomicIsize::new(0);
+
+pub fn is_keyboard_hook_installed() -> bool {
+    KEYBOARD_HOOK_INSTALLED.load(Ordering::SeqCst)
+}
 
 /// Whether a HUD overlay is enabled. When it's off, its keys and the native flyout stay with Windows.
 fn overlay_enabled(app: &AppHandle, key: &str) -> bool {
@@ -57,11 +63,27 @@ pub fn setup_keyboard_hook(app: AppHandle) -> Option<windows::Win32::UI::Windows
     let _ = KEYBOARD_HOOK_APP_HANDLE.set(app);
     unsafe {
         match windows::Win32::UI::WindowsAndMessaging::SetWindowsHookExA(windows::Win32::UI::WindowsAndMessaging::WH_KEYBOARD_LL, Some(keyboard_hook_proc), None, 0) {
-            Ok(h) => Some(h),
+            Ok(h) => {
+                KEYBOARD_HOOK_RAW.store(h.0 as isize, Ordering::Release);
+                KEYBOARD_HOOK_INSTALLED.store(true, Ordering::SeqCst);
+                Some(h)
+            }
             Err(e) => {
+                KEYBOARD_HOOK_INSTALLED.store(false, Ordering::SeqCst);
                 crate::diagnostics::log(&format!("keyboard hook install failed: {e}"));
                 None
             }
+        }
+    }
+}
+
+pub fn shutdown_keyboard_hook() {
+    use windows::Win32::UI::WindowsAndMessaging::{UnhookWindowsHookEx, HHOOK};
+    KEYBOARD_HOOK_INSTALLED.store(false, Ordering::SeqCst);
+    let raw = KEYBOARD_HOOK_RAW.swap(0, Ordering::AcqRel);
+    if raw != 0 {
+        if let Err(error) = unsafe { UnhookWindowsHookEx(HHOOK(raw as *mut _)) } {
+            crate::diagnostics::log(&format!("keyboard hook removal failed: {error}"));
         }
     }
 }
@@ -124,7 +146,7 @@ fn emit_dock_win_number(index: u8) {
 }
 
 unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: windows::Win32::Foundation::WPARAM, lparam: windows::Win32::Foundation::LPARAM) -> windows::Win32::Foundation::LRESULT {
-    use windows::Win32::UI::WindowsAndMessaging::{KBDLLHOOKSTRUCT, WM_KEYDOWN, WM_SYSKEYDOWN, WM_KEYUP, WM_SYSKEYUP, LLKHF_INJECTED};
+    use windows::Win32::UI::WindowsAndMessaging::{KBDLLHOOKSTRUCT, WM_KEYDOWN, WM_SYSKEYDOWN, WM_KEYUP, WM_SYSKEYUP, LLKHF_ALTDOWN, LLKHF_INJECTED};
     use windows::Win32::UI::Input::KeyboardAndMouse::{VK_VOLUME_MUTE, VK_VOLUME_UP, VK_VOLUME_DOWN, VK_LWIN, VK_RWIN, VIRTUAL_KEY};
     if code >= 0 {
         let kb = *(lparam.0 as *const KBDLLHOOKSTRUCT);
@@ -134,6 +156,12 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: windows::Win32::
 
         // Only physical keys count, our own injected taps must not loop back in.
         if (kb.flags.0 & LLKHF_INJECTED.0) == 0 {
+            if let Some(app) = KEYBOARD_HOOK_APP_HANDLE.get() {
+                if crate::orbit::handle_key(app, vk_code.0, is_down, is_up, (kb.flags.0 & LLKHF_ALTDOWN.0) != 0) {
+                    return windows::Win32::Foundation::LRESULT(1);
+                }
+            }
+            let win_search_claimed = crate::win_search::handle_keyboard_event(kb.vkCode, is_down, is_up);
             if vk_code == VK_LWIN || vk_code == VK_RWIN {
                 if is_down {
                     // Auto-repeat re-sends keydown while held, only the first press starts a combo.
@@ -145,12 +173,14 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: windows::Win32::
                     WIN_B_HELD.store(false, Ordering::Relaxed);
                 } else if is_up {
                     let was_down = WIN_KEY_DOWN.swap(false, Ordering::Relaxed);
-                    // A lone tap opens Start, unless Start is already up (then it closes it).
-                    if was_down && !WIN_COMBO_USED.load(Ordering::Relaxed)
+                    // A lone tap opens Start, unless Start is already up (then it closes it)
+                    // or win_search claimed the solo tap.
+                    if was_down && !win_search_claimed
+                        && !WIN_COMBO_USED.load(Ordering::Relaxed)
                         && !CURRENT_FOREGROUND_SHELL_ON_DOCK.load(Ordering::Relaxed)
                     {
                         START_TAP_MS.store(now_ms(), Ordering::Relaxed);
-                        if let Some(t) = VISIBILITY_THREAD.get() { t.unpark(); }
+                        wake_visibility_worker(true);
                     }
                     WIN_NUMBER_HELD.store(0, Ordering::Relaxed);
                     WIN_B_HELD.store(false, Ordering::Relaxed);
@@ -242,23 +272,267 @@ use crate::types::*;
 use crate::state::*;
 use crate::utils::*;
 
+const WINEVENT_HOOK_FLAGS: u32 =
+    windows::Win32::UI::WindowsAndMessaging::WINEVENT_OUTOFCONTEXT
+        | windows::Win32::UI::WindowsAndMessaging::WINEVENT_SKIPOWNPROCESS;
+
+#[inline]
+fn is_top_level_window_event(hwnd: HWND, id_object: i32, id_child: i32) -> bool {
+    !hwnd.0.is_null() && id_object == 0 && id_child == 0
+}
+
 pub fn setup_taskbar_hook() {
     unsafe {
         use windows::Win32::UI::Accessibility::SetWinEventHook;
-        use windows::Win32::UI::WindowsAndMessaging::{EVENT_OBJECT_SHOW, EVENT_OBJECT_LOCATIONCHANGE, WINEVENT_OUTOFCONTEXT};
+        use windows::Win32::UI::WindowsAndMessaging::EVENT_OBJECT_LOCATIONCHANGE;
 
-        // Hook both "Show" and "Location Change" (happen when maximizing/switching apps)
-        let _show_hook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, Some(taskbar_event_proc), 0, 0, WINEVENT_OUTOFCONTEXT);
-        let _loc_hook = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, None, Some(taskbar_event_proc), 0, 0, WINEVENT_OUTOFCONTEXT);
+        // Show events are already covered by the main top-level window hook.
+        let _loc_hook = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, None, Some(taskbar_event_proc), 0, 0, WINEVENT_HOOK_FLAGS);
     }
 }
 
-static WINDOW_CHANGE_APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
-static LAST_WINDOW_CHANGE_MS: AtomicI64 = AtomicI64::new(0);
+struct CoalescingDebouncer {
+    notify: std::sync::Arc<tokio::sync::Notify>,
+    generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    shutdown: std::sync::Arc<AtomicBool>,
+}
+
+impl CoalescingDebouncer {
+    fn new() -> Self {
+        Self {
+            notify: std::sync::Arc::new(tokio::sync::Notify::new()),
+            generation: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            shutdown: std::sync::Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    #[inline]
+    fn trigger(&self) {
+        self.generation.fetch_add(1, Ordering::Release);
+        self.notify.notify_one();
+    }
+
+    fn shutdown(&self) {
+        self.shutdown.store(true, Ordering::Release);
+        self.notify.notify_one();
+    }
+
+    async fn run_loop<F>(
+        notify: std::sync::Arc<tokio::sync::Notify>,
+        generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
+        shutdown: std::sync::Arc<AtomicBool>,
+        debounce: Duration,
+        mut on_fire: F,
+    ) where
+        F: FnMut() + Send + 'static,
+    {
+        loop {
+            notify.notified().await;
+            if shutdown.load(Ordering::Acquire) || SHUTTING_DOWN.load(Ordering::Relaxed) {
+                break;
+            }
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+            loop {
+                if tokio::time::Instant::now() >= deadline {
+                    if shutdown.load(Ordering::Acquire) || SHUTTING_DOWN.load(Ordering::Relaxed) { return; }
+                    on_fire();
+                    break;
+                }
+                let seen = generation.load(Ordering::Acquire);
+                let wait = debounce.min(deadline.saturating_duration_since(tokio::time::Instant::now()));
+                match tokio::time::timeout(wait, notify.notified()).await {
+                    Ok(()) => {
+                        if shutdown.load(Ordering::Acquire) || SHUTTING_DOWN.load(Ordering::Relaxed) {
+                            return;
+                        }
+                        // Newer event arrived before debounce elapsed; wait a fresh window.
+                    }
+                    Err(_) => {
+                        if shutdown.load(Ordering::Acquire) || SHUTTING_DOWN.load(Ordering::Relaxed) {
+                            return;
+                        }
+                        if generation.load(Ordering::Acquire) == seen {
+                            on_fire();
+                            break;
+                        }
+                        // Another event raced right as the timer expired; wait another window.
+                    }
+                }
+            }
+        }
+    }
+}
+
+static WINDOW_CHANGE_DEBOUNCER: OnceLock<CoalescingDebouncer> = OnceLock::new();
 pub static SELECTED_MEDIA_SOURCE: Mutex<Option<String>> = Mutex::new(None);
 static ACTIVE_MEDIA_SOURCE: Mutex<String> = Mutex::new(String::new());
 pub static LAST_MEDIA: Mutex<Option<crate::types::MediaInfo>> = Mutex::new(None);
 pub static MEDIA_REFRESH: AtomicBool = AtomicBool::new(false);
+static MEDIA_SIGNAL_COALESCER: SignalCoalescer = SignalCoalescer::new();
+
+/// Generation-based Condvar gate that eliminates lost wakeups and idle polling.
+struct ParkGate {
+    state: Mutex<u64>,
+    cvar: Condvar,
+}
+
+impl ParkGate {
+    fn new() -> Self {
+        Self { state: Mutex::new(0), cvar: Condvar::new() }
+    }
+
+    fn generation(&self) -> u64 {
+        self.state.lock().map(|g| *g).unwrap_or(0)
+    }
+
+    fn notify(&self) {
+        if let Ok(mut g) = self.state.lock() {
+            *g = g.wrapping_add(1);
+            self.cvar.notify_all();
+        }
+    }
+
+    fn wait_if_unchanged(&self, seen_gen: u64) {
+        if let Ok(mut g) = self.state.lock() {
+            while *g == seen_gen {
+                match self.cvar.wait(g) {
+                    Ok(next) => g = next,
+                    Err(_) => break,
+                }
+            }
+        }
+    }
+
+    fn wait_timeout_if_unchanged(&self, seen_gen: u64, timeout: Duration) {
+        if let Ok(g) = self.state.lock() {
+            if *g == seen_gen {
+                let _ = self.cvar.wait_timeout(g, timeout);
+            }
+        }
+    }
+}
+
+/// Coalesces rapid event bursts into a single queued notification until drained.
+struct SignalCoalescer {
+    queued: AtomicBool,
+}
+
+impl SignalCoalescer {
+    const fn new() -> Self {
+        Self { queued: AtomicBool::new(false) }
+    }
+
+    fn try_mark_queued(&self) -> bool {
+        !self.queued.swap(true, Ordering::AcqRel)
+    }
+
+    fn clear(&self) {
+        self.queued.store(false, Ordering::Release);
+    }
+}
+
+static AUDIO_VIZ_GATE: OnceLock<ParkGate> = OnceLock::new();
+static VOLUME_MIXER_WATCHDOG_GATE: OnceLock<ParkGate> = OnceLock::new();
+static ELEVATED_FOREGROUND: AtomicBool = AtomicBool::new(false);
+static STYLE_GUARD_GATE: OnceLock<ParkGate> = OnceLock::new();
+static STYLE_GUARD_DIRTY: AtomicBool = AtomicBool::new(false);
+
+fn audio_viz_gate() -> &'static ParkGate {
+    AUDIO_VIZ_GATE.get_or_init(ParkGate::new)
+}
+
+fn volume_mixer_watchdog_gate() -> &'static ParkGate {
+    VOLUME_MIXER_WATCHDOG_GATE.get_or_init(ParkGate::new)
+}
+
+fn style_guard_gate() -> &'static ParkGate {
+    STYLE_GUARD_GATE.get_or_init(ParkGate::new)
+}
+
+pub fn notify_audio_visualizer() {
+    audio_viz_gate().notify();
+}
+
+pub fn notify_volume_mixer_watchdog() {
+    volume_mixer_watchdog_gate().notify();
+}
+
+fn set_elevated_foreground(elevated: bool) {
+    let prev = ELEVATED_FOREGROUND.swap(elevated, Ordering::Relaxed);
+    if elevated || prev != elevated {
+        notify_volume_mixer_watchdog();
+    }
+}
+
+pub fn trigger_window_style_reconcile() {
+    STYLE_GUARD_DIRTY.store(true, Ordering::Release);
+    style_guard_gate().notify();
+}
+
+fn enqueue_media_refresh(tx: &Sender<SystemCommand>) {
+    if MEDIA_SIGNAL_COALESCER.try_mark_queued() {
+        let _ = tx.send(SystemCommand::MediaChanged);
+    }
+}
+
+pub fn notify_media_refresh() {
+    if let Some(tx) = crate::state::COMMAND_SENDER.get() {
+        enqueue_media_refresh(tx);
+    }
+}
+
+pub fn notify_services_shutdown() {
+    if let Some(tx) = crate::state::COMMAND_SENDER.get() {
+        let _ = tx.send(SystemCommand::Shutdown);
+    }
+    notify_audio_visualizer();
+    notify_volume_mixer_watchdog();
+    trigger_window_style_reconcile();
+}
+
+fn watchdog_should_poll(has_mixer_rect: bool, left_edge_hover: i32, elevated_fg: bool) -> bool {
+    has_mixer_rect || left_edge_hover > 0 || elevated_fg
+}
+
+fn is_brightness_echo(now_ms: i64, last_change_ms: i64) -> bool {
+    now_ms.saturating_sub(last_change_ms) < 2000
+}
+
+/// Lightweight check for whether `hwnd` belongs to an elevated process (UIPI blocks WH_MOUSE_LL).
+unsafe fn is_hwnd_elevated(hwnd: HWND) -> bool {
+    use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, HANDLE};
+    use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
+    use windows::Win32::System::Threading::OpenProcessToken;
+
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    if pid == 0 || pid == std::process::id() {
+        return false;
+    }
+    let process = match OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+        Ok(h) => h,
+        Err(e) => return e.code() == ERROR_ACCESS_DENIED.to_hresult(),
+    };
+    let mut token = HANDLE::default();
+    let elevated = if OpenProcessToken(process, TOKEN_QUERY, &mut token).is_ok() {
+        let mut info = TOKEN_ELEVATION::default();
+        let mut ret_len = 0u32;
+        let ok = GetTokenInformation(
+            token,
+            TokenElevation,
+            Some(&mut info as *mut _ as *mut _),
+            std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+            &mut ret_len,
+        );
+        let _ = CloseHandle(token);
+        ok.is_ok() && info.TokenIsElevated != 0
+    } else {
+        // Unable to open token on another process usually indicates higher integrity/elevation.
+        true
+    };
+    let _ = CloseHandle(process);
+    elevated
+}
 
 fn media_app_name(source_id: &str) -> String {
     let id = source_id.rsplit('!').next().unwrap_or(source_id);
@@ -290,37 +564,89 @@ fn media_control_session(
 }
 
 pub fn setup_window_change_hook(app_handle: AppHandle) {
-    unsafe {
-        let _ = WINDOW_CHANGE_APP_HANDLE.set(app_handle);
+    let debouncer = CoalescingDebouncer::new();
+    let notify = std::sync::Arc::clone(&debouncer.notify);
+    let generation = std::sync::Arc::clone(&debouncer.generation);
+    let shutdown = std::sync::Arc::clone(&debouncer.shutdown);
+    if WINDOW_CHANGE_DEBOUNCER.set(debouncer).is_ok() {
+        tauri::async_runtime::spawn(CoalescingDebouncer::run_loop(
+            notify,
+            generation,
+            shutdown,
+            Duration::from_millis(200),
+            move || {
+                let _ = app_handle.emit("windows-changed", ());
+            },
+        ));
+    }
 
+    unsafe {
         use windows::Win32::UI::Accessibility::SetWinEventHook;
         use windows::Win32::UI::WindowsAndMessaging::{
-            WINEVENT_OUTOFCONTEXT, EVENT_OBJECT_CREATE, EVENT_OBJECT_DESTROY,
-            EVENT_OBJECT_SHOW, EVENT_OBJECT_HIDE,
+            EVENT_OBJECT_CREATE, EVENT_OBJECT_DESTROY,
+            EVENT_OBJECT_SHOW, EVENT_OBJECT_HIDE, EVENT_SYSTEM_MOVESIZEEND,
+            EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED,
         };
 
         // Hook create and destroy events for top-level windows
         let _create_hook = SetWinEventHook(
             EVENT_OBJECT_CREATE, EVENT_OBJECT_CREATE,
-            None, Some(window_change_event_proc), 0, 0, WINEVENT_OUTOFCONTEXT,
+            None, Some(window_change_event_proc), 0, 0, WINEVENT_HOOK_FLAGS,
         );
-        let _destroy_hook = SetWinEventHook(
+        let destroy_hook = SetWinEventHook(
             EVENT_OBJECT_DESTROY, EVENT_OBJECT_DESTROY,
-            None, Some(window_change_event_proc), 0, 0, WINEVENT_OUTOFCONTEXT,
+            None, Some(window_change_event_proc), 0, 0, WINEVENT_HOOK_FLAGS,
         );
         // Hook show/hide events (fires when windows become visible/invisible)
-        let _show_hook = SetWinEventHook(
+        let show_hook = SetWinEventHook(
             EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW,
-            None, Some(window_change_event_proc), 0, 0, WINEVENT_OUTOFCONTEXT,
+            None, Some(window_change_event_proc), 0, 0, WINEVENT_HOOK_FLAGS,
         );
-        let _hide_hook = SetWinEventHook(
+        let hide_hook = SetWinEventHook(
             EVENT_OBJECT_HIDE, EVENT_OBJECT_HIDE,
-            None, Some(window_change_event_proc), 0, 0, WINEVENT_OUTOFCONTEXT,
+            None, Some(window_change_event_proc), 0, 0, WINEVENT_HOOK_FLAGS,
+        );
+        // Visibility state-machine hooks: window drag/resize completion, geometry changes, and cloaking.
+        let movesize_hook = SetWinEventHook(
+            EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND,
+            None, Some(visibility_event_proc), 0, 0, WINEVENT_HOOK_FLAGS,
+        );
+        let location_hook = SetWinEventHook(
+            EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE,
+            None, Some(visibility_event_proc), 0, 0, WINEVENT_HOOK_FLAGS,
+        );
+        let cloak_hook = SetWinEventHook(
+            EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED,
+            None, Some(visibility_event_proc), 0, 0, WINEVENT_HOOK_FLAGS,
         );
 
+        if _create_hook.is_invalid() || destroy_hook.is_invalid()
+            || show_hook.is_invalid()
+            || hide_hook.is_invalid()
+            || movesize_hook.is_invalid()
+            || location_hook.is_invalid()
+            || cloak_hook.is_invalid()
+        {
+            VISIBILITY_SAFETY_FALLBACK_ACTIVE.store(true, Ordering::Relaxed);
+        }
+
         // Store hooks to prevent them from being dropped
-        Box::leak(Box::new(_create_hook));
+        Box::leak(Box::new((_create_hook, destroy_hook, show_hook, hide_hook, movesize_hook, location_hook, cloak_hook)));
     }
+}
+
+unsafe extern "system" fn visibility_event_proc(
+    _hook: windows::Win32::UI::Accessibility::HWINEVENTHOOK,
+    event: u32,
+    hwnd: HWND,
+    id_object: i32,
+    id_child: i32,
+    _event_thread: u32,
+    _ms_event_time: u32,
+) {
+    if hwnd.0.is_null() || id_object != 0 || id_child != 0 { return; }
+    let immediate = event == windows::Win32::UI::WindowsAndMessaging::EVENT_SYSTEM_FOREGROUND;
+    wake_visibility_worker(immediate);
 }
 
 unsafe extern "system" fn window_change_event_proc(
@@ -332,16 +658,18 @@ unsafe extern "system" fn window_change_event_proc(
     _event_thread: u32,
     _ms_event_time: u32,
 ) {
-    if hwnd.0.is_null() { return; }
+    if !is_top_level_window_event(hwnd, id_object, id_child) { return; }
+    if event == windows::Win32::UI::WindowsAndMessaging::EVENT_OBJECT_SHOW {
+        suppress_taskbar_if_hidden(hwnd);
+    }
 
     // A top-level window appeared/disappeared (or focus moved): capture UI
     // state may have changed. Cheap flag; the worker thread does the scan.
     {
         use windows::Win32::UI::WindowsAndMessaging::{EVENT_OBJECT_SHOW, EVENT_OBJECT_HIDE, EVENT_OBJECT_DESTROY};
-        if id_object == 0 && id_child == 0
-            && (event == EVENT_OBJECT_SHOW || event == EVENT_OBJECT_HIDE || event == EVENT_OBJECT_DESTROY)
-        {
+        if event == EVENT_OBJECT_SHOW || event == EVENT_OBJECT_HIDE || event == EVENT_OBJECT_DESTROY {
             CAPTURE_RECHECK.store(true, Ordering::Relaxed);
+            wake_visibility_worker(false);
         }
     }
 
@@ -362,25 +690,216 @@ unsafe extern "system" fn window_change_event_proc(
     GetWindowThreadProcessId(hwnd, Some(&mut pid));
     if pid == my_pid { return; }
 
-    // Debounce: closing a window (UWP especially) fires several events within ms.
-    // Only the newest scheduled emit runs, so the final state is always what gets sent.
-    let now = crate::utils::get_now_ms();
-    LAST_WINDOW_CHANGE_MS.store(now, Ordering::Relaxed);
+    // Coalesce burst events on the single persistent debouncer task.
+    if let Some(debouncer) = WINDOW_CHANGE_DEBOUNCER.get() {
+        debouncer.trigger();
+    }
+}
 
-    if let Some(app_handle) = WINDOW_CHANGE_APP_HANDLE.get().cloned() {
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
-            if LAST_WINDOW_CHANGE_MS.load(Ordering::Relaxed) == now {
-                let _ = app_handle.emit("windows-changed", ());
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CaptureKind {
+    Focus,
+    Restore,
+}
+
+impl CaptureKind {
+    fn settle_delay(self) -> Duration {
+        match self {
+            CaptureKind::Focus => Duration::from_millis(200),
+            CaptureKind::Restore => Duration::from_millis(150),
+        }
+    }
+
+    fn cache_ttl_ms(self) -> i64 {
+        match self {
+            CaptureKind::Focus => 2000,
+            CaptureKind::Restore => 300,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct CaptureRequest {
+    hwnd: isize,
+    kind: CaptureKind,
+    ready_at: Instant,
+}
+
+struct CaptureSlotState {
+    pending: Option<CaptureRequest>,
+    in_flight: Option<isize>,
+    shutdown: bool,
+}
+
+struct CaptureWorkerQueue {
+    state: Mutex<CaptureSlotState>,
+    condvar: std::sync::Condvar,
+}
+
+impl CaptureWorkerQueue {
+    fn new() -> Self {
+        Self {
+            state: Mutex::new(CaptureSlotState {
+                pending: None,
+                in_flight: None,
+                shutdown: false,
+            }),
+            condvar: std::sync::Condvar::new(),
+        }
+    }
+
+    fn enqueue(&self, hwnd: isize, kind: CaptureKind, now: Instant) {
+        let Ok(mut guard) = self.state.lock() else { return; };
+        if guard.shutdown {
+            return;
+        }
+        // In-flight deduplication: never schedule a duplicate capture for a window currently capturing.
+        if guard.in_flight == Some(hwnd) {
+            return;
+        }
+        let ready_at = now + kind.settle_delay();
+        let merged_kind = match guard.pending {
+            Some(prev) if prev.hwnd == hwnd => {
+                // Preserve the stricter Restore TTL when Focus and Restore coalesce for the same window.
+                if prev.kind == CaptureKind::Restore || kind == CaptureKind::Restore {
+                    CaptureKind::Restore
+                } else {
+                    CaptureKind::Focus
+                }
             }
+            _ => kind,
+        };
+        guard.pending = Some(CaptureRequest {
+            hwnd,
+            kind: merged_kind,
+            ready_at,
         });
+        self.condvar.notify_one();
+    }
+
+    fn shutdown(&self) {
+        if let Ok(mut guard) = self.state.lock() {
+            guard.shutdown = true;
+            guard.pending = None;
+            self.condvar.notify_all();
+        }
+    }
+
+    /// Pops the next ready request once its settle delay has elapsed, marking it in-flight.
+    fn take_ready(&self) -> Option<CaptureRequest> {
+        let mut guard = self.state.lock().ok()?;
+        loop {
+            if guard.shutdown || SHUTTING_DOWN.load(Ordering::Relaxed) {
+                return None;
+            }
+            match guard.pending {
+                None => {
+                    guard = self.condvar.wait(guard).ok()?;
+                }
+                Some(req) => {
+                    let now = Instant::now();
+                    if now < req.ready_at {
+                        let wait = req.ready_at.saturating_duration_since(now);
+                        let (next_guard, _) = self.condvar.wait_timeout(guard, wait).ok()?;
+                        guard = next_guard;
+                    } else {
+                        let req = guard.pending.take()?;
+                        guard.in_flight = Some(req.hwnd);
+                        return Some(req);
+                    }
+                }
+            }
+        }
+    }
+
+    fn finish_in_flight(&self) {
+        if let Ok(mut guard) = self.state.lock() {
+            guard.in_flight = None;
+        }
+    }
+}
+
+struct InFlightGuard<'a>(&'a CaptureWorkerQueue);
+impl Drop for InFlightGuard<'_> {
+    fn drop(&mut self) {
+        self.0.finish_in_flight();
+    }
+}
+
+static THUMBNAIL_CAPTURE_QUEUE: OnceLock<std::sync::Arc<CaptureWorkerQueue>> = OnceLock::new();
+
+fn process_thumbnail_capture_request(req: CaptureRequest) {
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowTextW, IsIconic, IsWindow};
+
+    let hwnd = HWND(req.hwnd as *mut _);
+    unsafe {
+        if !IsWindow(Some(hwnd)).as_bool() || IsIconic(hwnd).as_bool() {
+            return;
+        }
+    }
+
+    if req.kind == CaptureKind::Focus {
+        // Skip fullscreen windows (games, video players): capturing them can hitch.
+        if crate::utils::is_window_fullscreen(hwnd) {
+            return;
+        }
+    }
+
+    let mut text = [0u16; 2];
+    unsafe {
+        if GetWindowTextW(hwnd, &mut text) == 0 {
+            return;
+        }
+    }
+
+    // Enforce THUMBNAIL_CACHE TTL inside the shared capture worker.
+    let ttl_ms = req.kind.cache_ttl_ms();
+    if let Some(cache) = crate::state::THUMBNAIL_CACHE.get() {
+        if let Ok(guard) = cache.lock() {
+            if let Some((_, ts)) = guard.get(&req.hwnd) {
+                if crate::utils::get_now_ms() - ts < ttl_ms {
+                    return;
+                }
+            }
+        }
+    }
+
+    if let Some(img) = crate::utils::capture_hwnd_to_base64(hwnd, 480, 300) {
+        crate::state::cache_thumbnail(req.hwnd, img, crate::utils::get_now_ms());
+    }
+}
+
+pub fn shutdown_background_workers() {
+    if let Some(t) = VISIBILITY_THREAD.get() { t.unpark(); }
+    if let Some(debouncer) = WINDOW_CHANGE_DEBOUNCER.get() {
+        debouncer.shutdown();
+    }
+    if let Some(queue) = THUMBNAIL_CAPTURE_QUEUE.get() {
+        queue.shutdown();
     }
 }
 
 pub fn setup_thumbnail_capture(_app_handle: AppHandle) {
+    let queue = std::sync::Arc::new(CaptureWorkerQueue::new());
+    if THUMBNAIL_CAPTURE_QUEUE.set(std::sync::Arc::clone(&queue)).is_ok() {
+        let _ = std::thread::Builder::new()
+            .name("nectar-thumbnail-worker".into())
+            .spawn(move || {
+                // Initialize COM once for the lifetime of the persistent capture worker thread.
+                let _com = crate::capture::init_worker_com();
+                while let Some(req) = queue.take_ready() {
+                    let _in_flight = InFlightGuard(&queue);
+                    process_thumbnail_capture_request(req);
+                }
+                crate::capture::shutdown_shared_device();
+            });
+    }
+
     unsafe {
         use windows::Win32::UI::Accessibility::SetWinEventHook;
-        use windows::Win32::UI::WindowsAndMessaging::{WINEVENT_OUTOFCONTEXT, EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_FOREGROUND};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_FOREGROUND,
+        };
 
         let hook = SetWinEventHook(
             EVENT_SYSTEM_MINIMIZESTART,
@@ -389,8 +908,11 @@ pub fn setup_thumbnail_capture(_app_handle: AppHandle) {
             Some(thumbnail_capture_proc),
             0,
             0,
-            WINEVENT_OUTOFCONTEXT,
+            WINEVENT_HOOK_FLAGS,
         );
+        if hook.is_invalid() {
+            VISIBILITY_SAFETY_FALLBACK_ACTIVE.store(true, Ordering::Relaxed);
+        }
         Box::leak(Box::new(hook));
 
         let focus_hook = SetWinEventHook(
@@ -400,8 +922,11 @@ pub fn setup_thumbnail_capture(_app_handle: AppHandle) {
             Some(focus_event_proc),
             0,
             0,
-            WINEVENT_OUTOFCONTEXT,
+            WINEVENT_HOOK_FLAGS,
         );
+        if focus_hook.is_invalid() {
+            VISIBILITY_SAFETY_FALLBACK_ACTIVE.store(true, Ordering::Relaxed);
+        }
         Box::leak(Box::new(focus_hook));
     }
 }
@@ -416,13 +941,17 @@ unsafe extern "system" fn focus_event_proc(
     _ms_event_time: u32,
 ) {
     if hwnd.0.is_null() { return; }
-    // Wake the visibility loop now so Start/Search reveals the dock without waiting for the next tick.
-    if let Some(t) = VISIBILITY_THREAD.get() { t.unpark(); }
+    // Wake the visibility loop now so Start/Search reveals the dock without waiting for debounce.
+    wake_visibility_worker(true);
     // Foreground moved — e.g. Snipping Tool opened/closed or got minimised.
     CAPTURE_RECHECK.store(true, Ordering::Relaxed);
     use windows::Win32::UI::WindowsAndMessaging::{IsWindow, GetWindowLongW, GWL_EXSTYLE, WS_EX_TOOLWINDOW};
 
-    if !IsWindow(Some(hwnd)).as_bool() { return; }
+    if !IsWindow(Some(hwnd)).as_bool() {
+        set_elevated_foreground(false);
+        return;
+    }
+    set_elevated_foreground(is_hwnd_elevated(hwnd));
     let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
     if (ex_style & WS_EX_TOOLWINDOW.0) != 0 { return; }
 
@@ -432,59 +961,11 @@ unsafe extern "system" fn focus_event_proc(
     if pid == my_pid { return; }
 
     let hwnd_raw = hwnd.0 as isize;
-    if let Some(map) = crate::state::FOCUS_TIMESTAMPS.get() {
-        if let Ok(mut guard) = map.lock() {
-            guard.insert(hwnd_raw, crate::utils::get_now_ms());
-        }
-    }
+    crate::state::record_focus_timestamp_and_prune(hwnd_raw, crate::utils::get_now_ms());
 
-    // Keep the focused window's thumbnail warm so a later minimized one has a cached image.
-    std::thread::spawn(move || {
-        use windows::Win32::UI::WindowsAndMessaging::{GetWindowTextW, IsIconic, IsWindow};
-
-        std::thread::sleep(std::time::Duration::from_millis(200));
-        let hwnd = HWND(hwnd_raw as *mut _);
-        unsafe {
-            if !IsWindow(Some(hwnd)).as_bool() || IsIconic(hwnd).as_bool() { return; }
-        }
-
-        // Skip fullscreen windows (games, video players): capturing them can hitch.
-        if crate::utils::is_window_fullscreen(hwnd) { return; }
-
-        let mut text = [0u16; 2];
-        unsafe {
-            if GetWindowTextW(hwnd, &mut text) == 0 { return; }
-        }
-
-        // Refresh at most once per window every two seconds
-        if let Some(cache) = crate::state::THUMBNAIL_CACHE.get() {
-            if let Ok(guard) = cache.lock() {
-                if let Some((_, ts)) = guard.get(&hwnd_raw) {
-                    if crate::utils::get_now_ms() - ts < 2000 { return; }
-                }
-            }
-        }
-
-        if THUMB_CAPTURE_IN_FLIGHT.swap(true, Ordering::Relaxed) { return; }
-        let _guard = ThumbnailCaptureGuard;
-
-        if let Some(img) = crate::utils::capture_hwnd_to_base64(hwnd, 480, 300) {
-            if let Some(cache) = crate::state::THUMBNAIL_CACHE.get() {
-                if let Ok(mut guard) = cache.lock() {
-                    guard.insert(hwnd_raw, (img, crate::utils::get_now_ms()));
-                }
-            }
-        }
-    });
-}
-
-static THUMB_CAPTURE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
-
-struct ThumbnailCaptureGuard;
-
-impl Drop for ThumbnailCaptureGuard {
-    fn drop(&mut self) {
-        THUMB_CAPTURE_IN_FLIGHT.store(false, Ordering::Relaxed);
+    // Keep the focused window's thumbnail warm on the single persistent capture worker.
+    if let Some(queue) = THUMBNAIL_CAPTURE_QUEUE.get() {
+        queue.enqueue(hwnd_raw, CaptureKind::Focus, Instant::now());
     }
 }
 
@@ -492,12 +973,17 @@ unsafe extern "system" fn thumbnail_capture_proc(
     _hook: windows::Win32::UI::Accessibility::HWINEVENTHOOK,
     event: u32,
     hwnd: HWND,
-    _id_object: i32,
-    _id_child: i32,
+    id_object: i32,
+    id_child: i32,
     _event_thread: u32,
     _ms_event_time: u32,
 ) {
     if hwnd.0.is_null() { return; }
+
+    // Both minimize start and restore change window visibility/overlap state.
+    if id_object == 0 && id_child == 0 {
+        wake_visibility_worker(false);
+    }
 
     // Only restore matters. On minimize start the window is mid-animation and
     // PrintWindow can grab a black frame over a good thumbnail.
@@ -514,41 +1000,28 @@ unsafe extern "system" fn thumbnail_capture_proc(
     windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(hwnd, Some(&mut pid));
     if pid == my_pid { return; }
 
-    let mut text = [0u16; 512];
+    let mut text = [0u16; 2];
     let len = windows::Win32::UI::WindowsAndMessaging::GetWindowTextW(hwnd, &mut text);
     if len == 0 { return; }
 
     let hwnd_raw = hwnd.0 as isize;
 
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(150));
+    if let Some(queue) = THUMBNAIL_CAPTURE_QUEUE.get() {
+        queue.enqueue(hwnd_raw, CaptureKind::Restore, Instant::now());
+    }
+}
 
-        // Skip if another capture refreshed this window very recently
-        if let Some(cache) = crate::state::THUMBNAIL_CACHE.get() {
-            if let Ok(guard) = cache.lock() {
-                if let Some((_, ts)) = guard.get(&hwnd_raw) {
-                    if crate::utils::get_now_ms() - ts < 300 {
-                        return;
-                    }
-                }
-            }
-        }
+unsafe fn suppress_taskbar_if_hidden(hwnd: HWND) {
+    if NATIVE_TASKBAR_HIDDEN.load(Ordering::Relaxed) {
+        let mut class_name = [0u8; 256];
+        let len = windows::Win32::UI::WindowsAndMessaging::GetClassNameA(hwnd, &mut class_name);
+        let class_str = std::str::from_utf8(&class_name[..len.max(0) as usize]).unwrap_or("");
 
-        let hwnd = HWND(hwnd_raw as *mut _);
-        if let Some(img) = crate::utils::capture_hwnd_to_base64(hwnd, 480, 300) {
-            if let Some(cache) = crate::state::THUMBNAIL_CACHE.get() {
-                if let Ok(mut guard) = cache.lock() {
-                    guard.insert(hwnd_raw, (img, crate::utils::get_now_ms()));
-                    if guard.len() > 15 {
-                        use windows::Win32::UI::WindowsAndMessaging::IsWindow;
-                        guard.retain(|&k, _| {
-                            unsafe { IsWindow(Some(HWND(k as *mut _))).as_bool() }
-                        });
-                    }
-                }
-            }
+        if class_str == "Shell_TrayWnd" || class_str == "Shell_SecondaryTrayWnd" {
+            // Taskbar is trying to show or move: slap it back down.
+            set_taskbar_visibility(false, false);
         }
-    });
+    }
 }
 
 unsafe extern "system" fn taskbar_event_proc(
@@ -560,15 +1033,8 @@ unsafe extern "system" fn taskbar_event_proc(
     _dw_event_thread: u32,
     _dwms_event_time: u32,
 ) {
-    if NATIVE_TASKBAR_HIDDEN.load(Ordering::Relaxed) {
-        let mut class_name = [0u8; 256];
-        let len = windows::Win32::UI::WindowsAndMessaging::GetClassNameA(hwnd, &mut class_name);
-        let class_str = std::str::from_utf8(&class_name[..len as usize]).unwrap_or("");
-        
-        if class_str == "Shell_TrayWnd" || class_str == "Shell_SecondaryTrayWnd" {
-            // Taskbar is trying to show or move: slap it back down.
-            set_taskbar_visibility(false, false);
-        }
+    if is_top_level_window_event(hwnd, _id_object, _id_child) {
+        suppress_taskbar_if_hidden(hwnd);
     }
 }
 
@@ -600,13 +1066,29 @@ fn microphone_blocked() -> bool {
     })
 }
 
+fn audio_visualization_wanted_with(
+    media_playing: bool,
+    capture_refused: bool,
+    setting_enabled: impl FnOnce() -> bool,
+    mic_blocked: impl FnOnce() -> bool,
+) -> bool {
+    if !media_playing || capture_refused {
+        return false;
+    }
+    setting_enabled() && !mic_blocked()
+}
+
 fn audio_visualization_wanted(app: &AppHandle) -> bool {
-    let setting = crate::utils::get_setting_str(app, "nectar-media-visualizer-enabled")
-        .or_else(|| crate::utils::get_setting_str(app, "nectar-visualizer-enabled"));
-    ANY_MEDIA_PLAYING.load(Ordering::Relaxed)
-        && setting.as_deref() != Some("false")
-        && !AUDIO_CAPTURE_REFUSED.load(Ordering::Relaxed)
-        && !microphone_blocked()
+    audio_visualization_wanted_with(
+        ANY_MEDIA_PLAYING.load(Ordering::Relaxed),
+        AUDIO_CAPTURE_REFUSED.load(Ordering::Relaxed),
+        || {
+            let setting = crate::utils::get_setting_str(app, "nectar-media-visualizer-enabled")
+                .or_else(|| crate::utils::get_setting_str(app, "nectar-visualizer-enabled"));
+            setting.as_deref() != Some("false")
+        },
+        microphone_blocked,
+    )
 }
 
 pub fn setup_audio_visualization(app_handle: AppHandle) {
@@ -628,8 +1110,13 @@ pub fn setup_audio_visualization(app_handle: AppHandle) {
 
             let mut failures = 0u32;
             loop {
+                if SHUTTING_DOWN.load(Ordering::Relaxed) {
+                    break;
+                }
+                let gate = audio_viz_gate();
+                let seen = gate.generation();
                 if !audio_visualization_wanted(&app_handle) {
-                    std::thread::sleep(std::time::Duration::from_millis(1000));
+                    gate.wait_timeout_if_unchanged(seen, Duration::from_secs(10));
                     continue;
                 }
                 let result: Result<(), String> = (|| {
@@ -857,39 +1344,274 @@ pub fn setup_audio_visualization(app_handle: AppHandle) {
     });
 }
 
+#[windows::core::implement(windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolumeCallback)]
+struct AudioVolumeCallback {
+    tx: Mutex<Sender<SystemCommand>>,
+}
+
+impl windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolumeCallback_Impl for AudioVolumeCallback_Impl {
+    fn OnNotify(
+        &self,
+        pnotify: *mut windows::Win32::Media::Audio::AUDIO_VOLUME_NOTIFICATION_DATA,
+    ) -> windows::core::Result<()> {
+        if SHUTTING_DOWN.load(Ordering::Relaxed) || pnotify.is_null() {
+            return Ok(());
+        }
+        let (volume, is_muted) = unsafe { ((*pnotify).fMasterVolume, (*pnotify).bMuted.as_bool()) };
+        if let Ok(tx) = self.tx.lock() {
+            let _ = tx.send(SystemCommand::VolumeNotified { volume, is_muted });
+        }
+        Ok(())
+    }
+}
+
+#[windows::core::implement(windows::Win32::Media::Audio::IMMNotificationClient)]
+struct AudioDeviceNotificationClient {
+    tx: Mutex<Sender<SystemCommand>>,
+}
+
+impl windows::Win32::Media::Audio::IMMNotificationClient_Impl for AudioDeviceNotificationClient_Impl {
+    fn OnDeviceStateChanged(
+        &self,
+        _pwstrdeviceid: &windows::core::PCWSTR,
+        _dwnewstate: windows::Win32::Media::Audio::DEVICE_STATE,
+    ) -> windows::core::Result<()> {
+        Ok(())
+    }
+
+    fn OnDeviceAdded(&self, _pwstrdeviceid: &windows::core::PCWSTR) -> windows::core::Result<()> {
+        Ok(())
+    }
+
+    fn OnDeviceRemoved(&self, _pwstrdeviceid: &windows::core::PCWSTR) -> windows::core::Result<()> {
+        Ok(())
+    }
+
+    fn OnDefaultDeviceChanged(
+        &self,
+        flow: windows::Win32::Media::Audio::EDataFlow,
+        role: windows::Win32::Media::Audio::ERole,
+        _pwstrdefaultdeviceid: &windows::core::PCWSTR,
+    ) -> windows::core::Result<()> {
+        use windows::Win32::Media::Audio::{eConsole, eRender};
+        if !SHUTTING_DOWN.load(Ordering::Relaxed) && flow == eRender && role == eConsole {
+            if let Ok(tx) = self.tx.lock() {
+                let _ = tx.send(SystemCommand::DefaultAudioDeviceChanged);
+            }
+        }
+        Ok(())
+    }
+
+    fn OnPropertyValueChanged(
+        &self,
+        _pwstrdeviceid: &windows::core::PCWSTR,
+        _key: &windows::Win32::Foundation::PROPERTYKEY,
+    ) -> windows::core::Result<()> {
+        Ok(())
+    }
+}
+
+struct SmtcSessionSubscription {
+    raw_ptr: usize,
+    session: windows::Media::Control::GlobalSystemMediaTransportControlsSession,
+    media_props_token: Option<i64>,
+    playback_info_token: Option<i64>,
+    timeline_props_token: Option<i64>,
+}
+
+impl SmtcSessionSubscription {
+    fn subscribe(
+        session: windows::Media::Control::GlobalSystemMediaTransportControlsSession,
+        tx: &Sender<SystemCommand>,
+    ) -> Self {
+        use windows::core::Interface;
+        use windows::Foundation::TypedEventHandler;
+        use windows::Media::Control::{
+            GlobalSystemMediaTransportControlsSession,
+            MediaPropertiesChangedEventArgs,
+            PlaybackInfoChangedEventArgs,
+            TimelinePropertiesChangedEventArgs,
+        };
+
+        let raw_ptr = session.cast::<windows::core::IUnknown>().map(|identity| identity.as_raw() as usize).unwrap_or_else(|_| session.as_raw() as usize);
+
+        let tx1 = tx.clone();
+        let media_props_token = session
+            .MediaPropertiesChanged(&TypedEventHandler::<
+                GlobalSystemMediaTransportControlsSession,
+                MediaPropertiesChangedEventArgs,
+            >::new(move |_, _| {
+                if !SHUTTING_DOWN.load(Ordering::Relaxed) {
+                    enqueue_media_refresh(&tx1);
+                }
+                Ok(())
+            }))
+            .ok();
+
+        let tx2 = tx.clone();
+        let playback_info_token = session
+            .PlaybackInfoChanged(&TypedEventHandler::<
+                GlobalSystemMediaTransportControlsSession,
+                PlaybackInfoChangedEventArgs,
+            >::new(move |_, _| {
+                if !SHUTTING_DOWN.load(Ordering::Relaxed) {
+                    enqueue_media_refresh(&tx2);
+                }
+                Ok(())
+            }))
+            .ok();
+
+        let tx3 = tx.clone();
+        let timeline_props_token = session
+            .TimelinePropertiesChanged(&TypedEventHandler::<
+                GlobalSystemMediaTransportControlsSession,
+                TimelinePropertiesChangedEventArgs,
+            >::new(move |_, _| {
+                if !SHUTTING_DOWN.load(Ordering::Relaxed) {
+                    enqueue_media_refresh(&tx3);
+                }
+                Ok(())
+            }))
+            .ok();
+
+        Self {
+            raw_ptr,
+            session,
+            media_props_token,
+            playback_info_token,
+            timeline_props_token,
+        }
+    }
+
+    fn unsubscribe(self) {
+        if let Some(t) = self.media_props_token {
+            let _ = self.session.RemoveMediaPropertiesChanged(t);
+        }
+        if let Some(t) = self.playback_info_token {
+            let _ = self.session.RemovePlaybackInfoChanged(t);
+        }
+        if let Some(t) = self.timeline_props_token {
+            let _ = self.session.RemoveTimelinePropertiesChanged(t);
+        }
+    }
+}
+
+struct SmtcManagerTokens {
+    sessions_changed: Option<i64>,
+    current_session_changed: Option<i64>,
+}
+
+impl SmtcManagerTokens {
+    fn subscribe(
+        mgr: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager,
+        tx: &Sender<SystemCommand>,
+    ) -> Self {
+        use windows::Foundation::TypedEventHandler;
+        use windows::Media::Control::{
+            CurrentSessionChangedEventArgs,
+            GlobalSystemMediaTransportControlsSessionManager,
+            SessionsChangedEventArgs,
+        };
+
+        let tx1 = tx.clone();
+        let sessions_changed = mgr
+            .SessionsChanged(&TypedEventHandler::<
+                GlobalSystemMediaTransportControlsSessionManager,
+                SessionsChangedEventArgs,
+            >::new(move |_, _| {
+                if !SHUTTING_DOWN.load(Ordering::Relaxed) {
+                    enqueue_media_refresh(&tx1);
+                }
+                Ok(())
+            }))
+            .ok();
+
+        let tx2 = tx.clone();
+        let current_session_changed = mgr
+            .CurrentSessionChanged(&TypedEventHandler::<
+                GlobalSystemMediaTransportControlsSessionManager,
+                CurrentSessionChangedEventArgs,
+            >::new(move |_, _| {
+                if !SHUTTING_DOWN.load(Ordering::Relaxed) {
+                    enqueue_media_refresh(&tx2);
+                }
+                Ok(())
+            }))
+            .ok();
+
+        Self { sessions_changed, current_session_changed }
+    }
+
+    fn unsubscribe(self, mgr: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager) {
+        if let Some(t) = self.sessions_changed {
+            let _ = mgr.RemoveSessionsChanged(t);
+        }
+        if let Some(t) = self.current_session_changed {
+            let _ = mgr.RemoveCurrentSessionChanged(t);
+        }
+    }
+}
+
+unsafe fn extract_wmi_brightness(obj: &windows::Win32::System::Wmi::IWbemClassObject) -> Option<u32> {
+    use windows::core::w;
+    use windows::Win32::System::Variant::{VARIANT, VT_I2, VT_I4, VT_UI1, VT_UI2, VT_UI4};
+
+    let mut val = VARIANT::default();
+    obj.Get(w!("Brightness"), 0, &mut val, None, None).ok()?;
+    let vt = val.vt();
+    let raw = &val.Anonymous.Anonymous;
+    let level = if vt == VT_UI1 {
+        Some(raw.Anonymous.bVal as u32)
+    } else if vt == VT_I4 {
+        u32::try_from(raw.Anonymous.lVal).ok()
+    } else if vt == VT_UI4 {
+        Some(raw.Anonymous.ulVal)
+    } else if vt == VT_I2 {
+        u32::try_from(raw.Anonymous.iVal).ok()
+    } else if vt == VT_UI2 {
+        Some(raw.Anonymous.uiVal as u32)
+    } else {
+        None
+    };
+    level.map(|v| v.min(100))
+}
+
 pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
     let (tx, rx) = channel::<SystemCommand>();
+    let tx_internal = tx.clone();
     let handle_system = app_handle.clone();
     std::thread::spawn(move || {
-        use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED, CoCreateInstance, CLSCTX_ALL, CoTaskMemFree};
-        use windows::Win32::Media::Audio::{IMMDeviceEnumerator, eRender, eConsole};
-        use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+        use windows::core::Interface;
+        use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED, CoCreateInstance, CLSCTX_ALL};
+        use windows::Win32::Media::Audio::{IMMDeviceEnumerator, IMMNotificationClient, eRender, eConsole};
+        use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioEndpointVolumeCallback};
         use windows::Media::Control::{GlobalSystemMediaTransportControlsSessionManager, GlobalSystemMediaTransportControlsSessionPlaybackStatus};
         use base64::{Engine as _, engine::general_purpose};
         use windows::Storage::Streams::DataReader;
 
         unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-            let enumerator = CoCreateInstance::<_, IMMDeviceEnumerator>(&windows::Win32::Media::Audio::MMDeviceEnumerator, None, CLSCTX_ALL).ok();
-            let mut device = enumerator.as_ref().and_then(|e| e.GetDefaultAudioEndpoint(eRender, eConsole).ok());
-            let mut audio_endpoint_volume: Option<IAudioEndpointVolume> = device.as_ref().and_then(|d| d.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).ok());
-            
-            let mut current_device_id = String::new();
-            if let Some(ref d) = device {
-                if let Ok(id) = d.GetId() {
-                    current_device_id = windows::core::PCWSTR::from_raw(id.0).to_string().unwrap_or_default();
-                    CoTaskMemFree(Some(id.0 as *const _));
-                }
-            }
+            let Ok(_com) = crate::capture::ComGuard::init_multithreaded() else { return; };
+            let enumerator = CoCreateInstance::<_, IMMDeviceEnumerator>(
+                &windows::Win32::Media::Audio::MMDeviceEnumerator,
+                None,
+                CLSCTX_ALL,
+            ).ok();
 
-            let mut manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync().and_then(|op| op.get()).ok();
-            let mut last_processed_media = std::time::Instant::now();
-            let mut last_device_check = std::time::Instant::now();
-            #[allow(clippy::type_complexity)]
-            let mut last_emitted_info: Option<(String, String, bool, bool, Option<String>, i64, i64)> = None;
-            let mut art_attempts: (String, u32) = (String::new(), 0);
+            let vol_callback: IAudioEndpointVolumeCallback = AudioVolumeCallback {
+                tx: Mutex::new(tx_internal.clone()),
+            }.into();
+            let notif_client: IMMNotificationClient = AudioDeviceNotificationClient {
+                tx: Mutex::new(tx_internal.clone()),
+            }.into();
+
+            let notif_registered = enumerator
+                .as_ref()
+                .is_some_and(|e| e.RegisterEndpointNotificationCallback(&notif_client).is_ok());
+
+            let mut audio_endpoint_volume: Option<IAudioEndpointVolume> = None;
+            let mut vol_cb_registered = false;
+
             let mut last_volume: f32 = -1.0;
-            let mut last_sessions_json = String::new();
             let mut last_muted: bool = false;
 
             // Only hide the native flyout when our overlay replaces it.
@@ -900,148 +1622,152 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 if let Ok(hwnd1) = FindWindowA(class1, windows::core::PCSTR::null()) { let _ = ShowWindow(hwnd1, SW_HIDE); }
             };
 
-            const IDLE_POLL: std::time::Duration = std::time::Duration::from_millis(200);
-            const ACTIVE_POLL: std::time::Duration = std::time::Duration::from_millis(64);
+            let emit_volume = |vol: f32, is_muted: bool, last_vol: &mut f32, last_mut: &mut bool| {
+                if (vol - *last_vol).abs() > 0.001 || is_muted != *last_mut {
+                    let initial_seed = *last_vol < 0.0;
+                    *last_vol = vol;
+                    *last_mut = is_muted;
+                    crate::state::CURRENT_VOLUME.store((vol * 100.0) as u32, Ordering::Relaxed);
+                    crate::webview_lifecycle::publish(&handle_system, "volume-change", VolumeChangeEvent { volume: vol, is_muted }, !initial_seed && overlay_enabled(&handle_system, "nectar-volume-overlay-enabled"));
+                    hide_osd("nectar-volume-overlay-enabled");
+                }
+            };
 
-            let mut active_until = std::time::Instant::now();
+            let attach_audio_endpoint = |
+                enumerator: &Option<IMMDeviceEnumerator>,
+                aev_slot: &mut Option<IAudioEndpointVolume>,
+                cb_registered: &mut bool,
+                last_vol: &mut f32,
+                last_mut: &mut bool,
+            | {
+                if *cb_registered {
+                    if let Some(old_aev) = aev_slot.as_ref() {
+                        let _ = old_aev.UnregisterControlChangeNotify(&vol_callback);
+                    }
+                    *cb_registered = false;
+                }
+                let device = enumerator
+                    .as_ref()
+                    .and_then(|e| e.GetDefaultAudioEndpoint(eRender, eConsole).ok());
+                *aev_slot = device
+                    .as_ref()
+                    .and_then(|d| d.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).ok());
+                if let Some(aev) = aev_slot.as_ref() {
+                    *cb_registered = aev.RegisterControlChangeNotify(&vol_callback).is_ok();
+                    *last_vol = -1.0;
+                    if let (Ok(vol), Ok(muted)) = (aev.GetMasterVolumeLevelScalar(), aev.GetMute()) {
+                        emit_volume(vol, muted.into(), last_vol, last_mut);
+                    }
+                }
+            };
+
+            attach_audio_endpoint(
+                &enumerator,
+                &mut audio_endpoint_volume,
+                &mut vol_cb_registered,
+                &mut last_volume,
+                &mut last_muted,
+            );
+
+            let mut manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+                .and_then(|op| op.get())
+                .ok();
+            let mut manager_tokens: Option<SmtcManagerTokens> = manager
+                .as_ref()
+                .map(|mgr| SmtcManagerTokens::subscribe(mgr, &tx_internal));
+            let mut session_subs: Vec<SmtcSessionSubscription> = Vec::new();
+
+            #[allow(clippy::type_complexity)]
+            let mut last_emitted_info: Option<(String, String, bool, bool, Option<String>, i64, i64)> = None;
+            let mut art_attempts: (String, u32) = (String::new(), 0);
+            let mut last_sessions_json = String::new();
+            let mut need_media_refresh = true;
+            let mut awaiting_artwork = false;
 
             loop {
-                // Check for device change
-                if last_device_check.elapsed().as_secs() >= 2 {
-                    last_device_check = std::time::Instant::now();
-                    if let Some(ref enum_ref) = enumerator {
-                        if let Ok(new_device) = enum_ref.GetDefaultAudioEndpoint(eRender, eConsole) {
-                            if let Ok(id) = new_device.GetId() {
-                                let new_id = windows::core::PCWSTR::from_raw(id.0).to_string().unwrap_or_default();
-                                CoTaskMemFree(Some(id.0 as *const _));
-                                if new_id != current_device_id || audio_endpoint_volume.is_none() {
-                                    current_device_id = new_id;
-                                    device = Some(new_device);
-                                    audio_endpoint_volume = device.as_ref().and_then(|d| d.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).ok());
-                                    // Reset last_volume to force an update event
-                                    last_volume = -1.0;
-                                }
-                            }
-                        }
-                    }
+                if SHUTTING_DOWN.load(Ordering::Relaxed) {
+                    break;
                 }
 
-                if manager.is_none() { manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync().and_then(|op| op.get()).ok(); }
+                if need_media_refresh || MEDIA_REFRESH.swap(false, Ordering::Relaxed) {
+                    need_media_refresh = false;
+                    MEDIA_SIGNAL_COALESCER.clear();
 
-                let mut pending: Option<SystemCommand> = None;
-                let wait = if active_until.elapsed() < std::time::Duration::from_secs(2) {
-                    ACTIVE_POLL
-                } else {
-                    IDLE_POLL
-                };
-                match rx.recv_timeout(wait) {
-                    Ok(cmd) => {
-                        active_until = std::time::Instant::now();
-                        pending = Some(cmd);
-                    }
-                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
-                }
-
-                let mut commands: Vec<SystemCommand> = Vec::new();
-                if let Some(cmd) = pending { commands.push(cmd); }
-                while let Ok(cmd) = rx.try_recv() { commands.push(cmd); }
-                for cmd in commands {
-                    active_until = std::time::Instant::now();
-                    // Only the volume commands need the audio endpoint, the rest must work with no output device.
-                    {
-                        match cmd {
-                            SystemCommand::VolumeMute => { if let Some(aev) = audio_endpoint_volume.as_ref() { if let Ok(muted) = aev.GetMute() { let _ = aev.SetMute(!muted.as_bool(), std::ptr::null()); hide_osd("nectar-volume-overlay-enabled"); } } }
-                            SystemCommand::VolumeUp => {
-                                if let Some(aev) = audio_endpoint_volume.as_ref() {
-                                    if let (Ok(vol), Ok(muted)) = (aev.GetMasterVolumeLevelScalar(), aev.GetMute()) {
-                                        let _ = aev.SetMasterVolumeLevelScalar((vol + 0.05).min(1.0), std::ptr::null());
-                                        if muted.as_bool() { let _ = aev.SetMute(false, std::ptr::null()); }
-                                        hide_osd("nectar-volume-overlay-enabled");
-                                    }
-                                }
-                            }
-                            SystemCommand::VolumeDown => { if let Some(aev) = audio_endpoint_volume.as_ref() { if let Ok(vol) = aev.GetMasterVolumeLevelScalar() { let _ = aev.SetMasterVolumeLevelScalar((vol - 0.05).max(0.0), std::ptr::null()); hide_osd("nectar-volume-overlay-enabled"); } } }
-                            SystemCommand::SetVolume(volume) => {
-                                if let Some(aev) = audio_endpoint_volume.as_ref() {
-                                    let _ = aev.SetMasterVolumeLevelScalar(volume.clamp(0.0, 1.0), std::ptr::null());
-                                    if volume > 0.0 { let _ = aev.SetMute(false, std::ptr::null()); }
-                                    hide_osd("nectar-volume-overlay-enabled");
-                                }
-                            }
-                            SystemCommand::MediaPlayPause => { if let Some(ref mgr) = manager { if let Ok(session) = media_control_session(mgr) { let _ = session.TryTogglePlayPauseAsync(); } } }
-                            SystemCommand::MediaNext => { if let Some(ref mgr) = manager { if let Ok(session) = media_control_session(mgr) { let _ = session.TrySkipNextAsync(); } } }
-                            SystemCommand::MediaPrevious => { if let Some(ref mgr) = manager { if let Ok(session) = media_control_session(mgr) { let _ = session.TrySkipPreviousAsync(); } } }
-                            SystemCommand::MediaSeek(position_ms) => {
-                                if let Some(ref mgr) = manager {
-                                    if let Ok(session) = media_control_session(mgr) {
-                                        let ticks = position_ms * 10_000;
-                                        let _ = session.TryChangePlaybackPositionAsync(ticks);
-                                    }
-                                }
-                            }
-                            SystemCommand::ToggleVisibility(visible) => {
-                                let _ = handle_system.emit("visibility-change", visible);
-                                if let Some(w) = handle_system.get_webview_window("bottom-corners") { if visible { let _ = w.show(); } else { let _ = w.hide(); } }
-                            }
-                            SystemCommand::BrightnessUp => {
-                                let new_val = (CURRENT_BRIGHTNESS.load(Ordering::Relaxed) + 10).min(100);
-                                CURRENT_BRIGHTNESS.store(new_val, Ordering::Relaxed);
-                                LAST_BRIGHTNESS_CHANGE.store(get_now_ms(), Ordering::Relaxed);
-                                let _ = handle_system.emit("brightness-change", BrightnessChangeEvent { brightness: new_val });
-                                if let Some(tx) = BRIGHTNESS_SENDER.get() { let _ = tx.send(new_val); }
-                                hide_osd("nectar-brightness-overlay-enabled");
-                            }
-                            SystemCommand::BrightnessDown => {
-                                let current = CURRENT_BRIGHTNESS.load(Ordering::Relaxed);
-                                let new_val = current.saturating_sub(10);
-                                CURRENT_BRIGHTNESS.store(new_val, Ordering::Relaxed);
-                                LAST_BRIGHTNESS_CHANGE.store(get_now_ms(), Ordering::Relaxed);
-                                let _ = handle_system.emit("brightness-change", BrightnessChangeEvent { brightness: new_val });
-                                if let Some(tx) = BRIGHTNESS_SENDER.get() { let _ = tx.send(new_val); }
-                                hide_osd("nectar-brightness-overlay-enabled");
-                            }
+                    if manager.is_none() {
+                        manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+                            .and_then(|op| op.get())
+                            .ok();
+                        if let Some(ref mgr) = manager {
+                            manager_tokens = Some(SmtcManagerTokens::subscribe(mgr, &tx_internal));
                         }
                     }
-                }
-                if let Some(ref aev) = audio_endpoint_volume {
-                    if let (Ok(vol), Ok(muted)) = (aev.GetMasterVolumeLevelScalar(), aev.GetMute()) {
-                        let is_muted: bool = muted.into();
-                        if (vol - last_volume).abs() > 0.001 || is_muted != last_muted {
-                            last_volume = vol; last_muted = is_muted;
-                            crate::state::CURRENT_VOLUME.store((vol * 100.0) as u32, Ordering::Relaxed);
-                            let _ = handle_system.emit("volume-change", VolumeChangeEvent { volume: vol, is_muted });
-                            hide_osd("nectar-volume-overlay-enabled");
-                        }
-                    }
-                }
-                if last_processed_media.elapsed().as_millis() >= 2000 || MEDIA_REFRESH.swap(false, Ordering::Relaxed) {
-                    last_processed_media = std::time::Instant::now();
+
                     let mut best_info: Option<MediaInfo> = None;
                     if let Some(ref mgr) = manager {
                         if let Ok(sessions) = mgr.GetSessions() {
-                            let mut entries: Vec<(u32, String, String, bool)> = Vec::new();
-                            for i in 0..sessions.Size().unwrap_or(0) {
+                            let count = sessions.Size().unwrap_or(0);
+                            let mut active_raw_ptrs: Vec<usize> = Vec::with_capacity(count as usize);
+                            let mut fetched_sessions = Vec::with_capacity(count as usize);
+
+                            for i in 0..count {
                                 if let Ok(session) = sessions.GetAt(i) {
-                                    let title = session
-                                        .TryGetMediaPropertiesAsync()
-                                        .and_then(|op| op.get())
-                                        .and_then(|p| p.Title())
-                                        .map(|t| t.to_string())
-                                        .unwrap_or_default();
-                                    if title.is_empty() { continue; }
-                                    let id = session.SourceAppUserModelId().map(|s| s.to_string()).unwrap_or_default();
-                                    let playing = session.GetPlaybackInfo().ok().and_then(|p| p.PlaybackStatus().ok()) == Some(GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing);
-                                    entries.push((i, id, title, playing));
+                                    let raw = session.cast::<windows::core::IUnknown>().map(|identity| identity.as_raw() as usize).unwrap_or_else(|_| session.as_raw() as usize);
+                                    active_raw_ptrs.push(raw);
+                                    if !session_subs.iter().any(|s| s.raw_ptr == raw) {
+                                        session_subs.push(SmtcSessionSubscription::subscribe(
+                                            session.clone(),
+                                            &tx_internal,
+                                        ));
+                                    }
+                                    fetched_sessions.push((i, session));
                                 }
                             }
+
+                            // Unsubscribe removed SMTC sessions cleanly.
+                            let mut kept_subs = Vec::with_capacity(session_subs.len());
+                            for sub in session_subs.drain(..) {
+                                if active_raw_ptrs.contains(&sub.raw_ptr) {
+                                    kept_subs.push(sub);
+                                } else {
+                                    sub.unsubscribe();
+                                }
+                            }
+                            session_subs = kept_subs;
+
+                            // Single pass: fetch media properties once per session.
+                            let mut entries = Vec::with_capacity(fetched_sessions.len());
+                            for (i, session) in fetched_sessions {
+                                let Ok(props) = session.TryGetMediaPropertiesAsync().and_then(|op| op.get()) else {
+                                    continue;
+                                };
+                                let title = props.Title().map(|t| t.to_string()).unwrap_or_default();
+                                if title.is_empty() { continue; }
+                                let id = session.SourceAppUserModelId().map(|s| s.to_string()).unwrap_or_default();
+                                let playback_info = session.GetPlaybackInfo().ok();
+                                let playing = playback_info
+                                    .as_ref()
+                                    .and_then(|p| p.PlaybackStatus().ok())
+                                    == Some(GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing);
+                                let seek_enabled = playback_info
+                                    .as_ref()
+                                    .and_then(|p| p.Controls().ok())
+                                    .map(|c| c.IsPlaybackPositionEnabled().unwrap_or(false))
+                                    .unwrap_or(false);
+                                entries.push((i, id, title, playing, seek_enabled, session, props));
+                            }
+
                             let selected = SELECTED_MEDIA_SOURCE.lock().ok().and_then(|g| g.clone());
                             let chosen_i = selected
                                 .and_then(|id| entries.iter().find(|e| e.1 == id).map(|e| e.0))
                                 .or_else(|| entries.iter().find(|e| e.3).map(|e| e.0))
                                 .or_else(|| entries.first().map(|e| e.0));
-                            let active_id = entries.iter().find(|e| Some(e.0) == chosen_i).map(|e| e.1.clone()).unwrap_or_default();
+                            let active_id = entries
+                                .iter()
+                                .find(|e| Some(e.0) == chosen_i)
+                                .map(|e| e.1.clone())
+                                .unwrap_or_default();
                             if let Ok(mut g) = ACTIVE_MEDIA_SOURCE.lock() { *g = active_id.clone(); }
+
                             let list: Vec<serde_json::Value> = entries
                                 .iter()
                                 .map(|e| serde_json::json!({ "id": e.1, "name": media_app_name(&e.1), "title": e.2, "is_playing": e.3, "active": e.1 == active_id }))
@@ -1051,94 +1777,98 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                                 let _ = handle_system.emit("media-sessions", list);
                                 last_sessions_json = list_json;
                             }
-                            for i in 0..sessions.Size().unwrap_or(0) {
-                                if Some(i) != chosen_i { continue; }
-                                if let Ok(session) = sessions.GetAt(i) {
-                                    let is_playing = session.GetPlaybackInfo().ok().and_then(|p| p.PlaybackStatus().ok()) == Some(GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing);
-                                    if let Ok(props) = session.TryGetMediaPropertiesAsync().and_then(|op| op.get()) {
-                                        let title = props.Title().unwrap_or_default().to_string();
-                                        if !title.is_empty() {
-                                            let artist = props.Artist().unwrap_or_default().to_string();
-                                            let mut artwork = None;
-                                            let mut got_art_from_cache = false;
-                                            let track_key = format!("{}|{}", title, artist);
-                                            if art_attempts.0 != track_key {
-                                                art_attempts = (track_key, 0);
-                                            }
-                                            if let Some((ref last_title, ref last_artist, _, _, ref last_art, _, _)) = last_emitted_info {
-                                                // A track whose artwork failed to load is retried every poll at first, then every 15th poll, the player may not have it ready yet
-                                                let retry_due = art_attempts.1 < 8 || (art_attempts.1 - 8) % 15 == 0;
-                                                if last_title == &title && last_artist == &artist && (last_art.is_some() || !retry_due) {
-                                                    artwork = last_art.as_ref().map(|art| vec![art.clone()]);
-                                                    got_art_from_cache = true;
-                                                    if last_art.is_none() {
-                                                        art_attempts.1 += 1;
-                                                    }
-                                                }
-                                            }
 
-                                            if !got_art_from_cache {
-                                                artwork = (|| -> Option<Vec<String>> {
-                                                    let stream = props.Thumbnail().ok()?.OpenReadAsync().ok()?.get().ok()?;
-                                                    let content_type = stream.ContentType().ok()?.to_string().split(',').next().unwrap_or("image/jpeg").trim().to_string();
-                                                    let reader = DataReader::CreateDataReader(&stream).ok()?;
-                                                    let mut all_bytes = Vec::new();
-                                                    let chunk_size = 65536u32;
-                                                    loop {
-                                                        let loaded = reader.LoadAsync(chunk_size).ok()?.get().ok()?;
-                                                        if loaded == 0 { break; }
-                                                        let mut chunk = vec![0u8; loaded as usize];
-                                                        reader.ReadBytes(&mut chunk).ok()?;
-                                                        all_bytes.extend_from_slice(&chunk);
-                                                    }
-                                                    if all_bytes.is_empty() { return None; }
-                                                    Some(vec![format!("data:{};base64,{}", content_type, general_purpose::STANDARD.encode(all_bytes))])
-                                                })();
-                                                if artwork.is_none() {
-                                                    art_attempts.1 += 1;
-                                                }
-                                            }
-
-                                            // Extract timeline properties for progress bar
-                                            let (position_ms, duration_ms, seek_enabled) = {
-                                                let defaults = (0i64, 0i64, false);
-                                                match session.GetTimelineProperties() {
-                                                    Ok(timeline) => {
-                                                        let start = timeline.StartTime().map(|t| t.Duration / 10_000).unwrap_or(0);
-                                                        let end = timeline.EndTime().map(|t| t.Duration / 10_000).unwrap_or(0);
-                                                        let pos = timeline.Position().map(|t| t.Duration / 10_000).unwrap_or(0);
-                                                        let dur = (end - start).max(0);
-                                                        // If duration is 0 but position > 0, some players don't report start/end
-                                                        // but still track position — use position as fallback duration indicator
-                                                        let effective_dur = if dur > 0 { dur } else { 0 };
-                                                        // Check if seeking is supported
-                                                        let seek = session.GetPlaybackInfo().ok()
-                                                            .and_then(|pi| pi.Controls().ok())
-                                                            .map(|c| c.IsPlaybackPositionEnabled().unwrap_or(false))
-                                                            .unwrap_or(false);
-                                                        (pos, effective_dur, seek)
-                                                    }
-                                                    Err(_) => defaults,
-                                                }
-                                            };
-
-                                            let now_ms = std::time::SystemTime::now()
-                                                .duration_since(std::time::UNIX_EPOCH)
-                                                .map(|d| d.as_millis() as u64)
-                                                .unwrap_or(0);
-                                            let info = MediaInfo { title, artist, is_playing, has_media: true, artwork, position_ms, duration_ms, seek_enabled, position_updated_at: now_ms, source_id: active_id.clone() };
-                                            if is_playing { best_info = Some(info); break; } else if best_info.is_none() { best_info = Some(info); }
+                            if let Some((_, _, title, is_playing, seek_enabled, session, props)) =
+                                entries.into_iter().find(|e| Some(e.0) == chosen_i)
+                            {
+                                let artist = props.Artist().unwrap_or_default().to_string();
+                                let mut artwork = None;
+                                let mut got_art_from_cache = false;
+                                let track_key = format!("{}|{}", title, artist);
+                                if art_attempts.0 != track_key {
+                                    art_attempts = (track_key, 0);
+                                }
+                                if let Some((ref last_title, ref last_artist, _, _, ref last_art, _, _)) = last_emitted_info {
+                                    // A track whose artwork failed to load is retried at first, then every 15th refresh.
+                                    let retry_due = art_attempts.1 < 8 || (art_attempts.1 - 8) % 15 == 0;
+                                    if last_title == &title && last_artist == &artist && (last_art.is_some() || !retry_due) {
+                                        artwork = last_art.as_ref().map(|art| vec![art.clone()]);
+                                        got_art_from_cache = true;
+                                        if last_art.is_none() {
+                                            art_attempts.1 += 1;
                                         }
                                     }
                                 }
+
+                                if !got_art_from_cache {
+                                    artwork = (|| -> Option<Vec<String>> {
+                                        let stream = props.Thumbnail().ok()?.OpenReadAsync().ok()?.get().ok()?;
+                                        let content_type = stream.ContentType().ok()?.to_string().split(',').next().unwrap_or("image/jpeg").trim().to_string();
+                                        let reader = DataReader::CreateDataReader(&stream).ok()?;
+                                        let mut all_bytes = Vec::new();
+                                        let chunk_size = 65536u32;
+                                        loop {
+                                            let loaded = reader.LoadAsync(chunk_size).ok()?.get().ok()?;
+                                            if loaded == 0 { break; }
+                                            let mut chunk = vec![0u8; loaded as usize];
+                                            reader.ReadBytes(&mut chunk).ok()?;
+                                            all_bytes.extend_from_slice(&chunk);
+                                        }
+                                        if all_bytes.is_empty() { return None; }
+                                        Some(vec![format!("data:{};base64,{}", content_type, general_purpose::STANDARD.encode(all_bytes))])
+                                    })();
+                                    if artwork.is_none() {
+                                        art_attempts.1 += 1;
+                                    }
+                                }
+
+                                let (position_ms, duration_ms) = match session.GetTimelineProperties() {
+                                    Ok(timeline) => {
+                                        let start = timeline.StartTime().map(|t| t.Duration / 10_000).unwrap_or(0);
+                                        let end = timeline.EndTime().map(|t| t.Duration / 10_000).unwrap_or(0);
+                                        let pos = timeline.Position().map(|t| t.Duration / 10_000).unwrap_or(0);
+                                        let dur = (end - start).max(0);
+                                        (pos, dur)
+                                    }
+                                    Err(_) => (0i64, 0i64),
+                                };
+
+                                let now_ms = std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .map(|d| d.as_millis() as u64)
+                                    .unwrap_or(0);
+                                best_info = Some(MediaInfo {
+                                    title,
+                                    artist,
+                                    is_playing,
+                                    has_media: true,
+                                    artwork,
+                                    position_ms,
+                                    duration_ms,
+                                    seek_enabled,
+                                    position_updated_at: now_ms,
+                                    source_id: active_id.clone(),
+                                });
                             }
                         }
                     }
-                    let current = best_info.unwrap_or(MediaInfo { title: "".into(), artist: "".into(), is_playing: false, has_media: false, artwork: None, position_ms: 0, duration_ms: 0, seek_enabled: false, position_updated_at: 0, source_id: String::new() });
+
+                    let current = best_info.unwrap_or(MediaInfo {
+                        title: "".into(),
+                        artist: "".into(),
+                        is_playing: false,
+                        has_media: false,
+                        artwork: None,
+                        position_ms: 0,
+                        duration_ms: 0,
+                        seek_enabled: false,
+                        position_updated_at: 0,
+                        source_id: String::new(),
+                    });
                     let art_str = current.artwork.as_ref().and_then(|a| a.first()).cloned();
+                    awaiting_artwork = current.has_media && art_str.is_none() && art_attempts.1 < 8;
                     if last_emitted_info.as_ref().is_none_or(|(t, a, p, h, art, pos, _dur)| {
                         t != &current.title || a != &current.artist || p != &current.is_playing || h != &current.has_media || art != &art_str ||
-                        // For position: emit if >1s difference (avoid spamming on every poll)
                         (*pos - current.position_ms).abs() > 1000
                     }) {
                         let art_is_new = last_emitted_info.as_ref().is_none_or(|(_, _, _, _, art, _, _)| art != &art_str);
@@ -1150,9 +1880,195 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                             *last = Some(current.clone());
                         }
                         let _ = handle_system.emit("media-update", payload);
-                        ANY_MEDIA_PLAYING.store(current.is_playing, Ordering::Relaxed);
+                        let was_playing = ANY_MEDIA_PLAYING.swap(current.is_playing, Ordering::Relaxed);
+                        if current.is_playing && !was_playing {
+                            notify_audio_visualizer();
+                        }
                         last_emitted_info = Some((current.title, current.artist, current.is_playing, current.has_media, art_str, current.position_ms, current.duration_ms));
                     }
+                }
+
+                // Block indefinitely on rx.recv() when idle; only use a bounded timeout while
+                // retrying missing artwork for an active track.
+                let first_cmd = if awaiting_artwork {
+                    match rx.recv_timeout(std::time::Duration::from_secs(2)) {
+                        Ok(cmd) => Some(cmd),
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                            need_media_refresh = true;
+                            None
+                        }
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    }
+                } else {
+                    match rx.recv_timeout(Duration::from_secs(10)) {
+                        Ok(cmd) => Some(cmd),
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                            need_media_refresh = true;
+                            if let Some(aev) = audio_endpoint_volume.as_ref() {
+                                if let (Ok(vol), Ok(muted)) = (aev.GetMasterVolumeLevelScalar(), aev.GetMute()) {
+                                    emit_volume(vol, muted.into(), &mut last_volume, &mut last_muted);
+                                }
+                            }
+                            None
+                        }
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    }
+                };
+
+                let mut commands: Vec<SystemCommand> = Vec::new();
+                if let Some(cmd) = first_cmd { commands.push(cmd); }
+                while let Ok(cmd) = rx.try_recv() { commands.push(cmd); }
+
+                let mut should_exit = false;
+                for cmd in commands {
+                    match cmd {
+                        SystemCommand::VolumeNotified { volume, is_muted } => {
+                            emit_volume(volume, is_muted, &mut last_volume, &mut last_muted);
+                        }
+                        SystemCommand::DefaultAudioDeviceChanged => {
+                            attach_audio_endpoint(
+                                &enumerator,
+                                &mut audio_endpoint_volume,
+                                &mut vol_cb_registered,
+                                &mut last_volume,
+                                &mut last_muted,
+                            );
+                        }
+                        SystemCommand::MediaChanged => {
+                            need_media_refresh = true;
+                        }
+                        SystemCommand::PowerResumed => {
+                            attach_audio_endpoint(
+                                &enumerator,
+                                &mut audio_endpoint_volume,
+                                &mut vol_cb_registered,
+                                &mut last_volume,
+                                &mut last_muted,
+                            );
+                            for sub in session_subs.drain(..) {
+                                sub.unsubscribe();
+                            }
+                            if let (Some(tokens), Some(ref mgr)) = (manager_tokens.take(), manager.as_ref()) {
+                                tokens.unsubscribe(mgr);
+                            }
+                            manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+                                .and_then(|op| op.get())
+                                .ok();
+                            manager_tokens = manager
+                                .as_ref()
+                                .map(|mgr| SmtcManagerTokens::subscribe(mgr, &tx_internal));
+                            need_media_refresh = true;
+                        }
+                        SystemCommand::Shutdown => {
+                            should_exit = true;
+                            break;
+                        }
+                        SystemCommand::VolumeMute => {
+                            if let Some(aev) = audio_endpoint_volume.as_ref() {
+                                if let Ok(muted) = aev.GetMute() {
+                                    let _ = aev.SetMute(!muted.as_bool(), std::ptr::null());
+                                    hide_osd("nectar-volume-overlay-enabled");
+                                    if !vol_cb_registered {
+                                        if let (Ok(vol), Ok(m)) = (aev.GetMasterVolumeLevelScalar(), aev.GetMute()) {
+                                            emit_volume(vol, m.into(), &mut last_volume, &mut last_muted);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        SystemCommand::VolumeUp => {
+                            if let Some(aev) = audio_endpoint_volume.as_ref() {
+                                if let (Ok(vol), Ok(muted)) = (aev.GetMasterVolumeLevelScalar(), aev.GetMute()) {
+                                    let _ = aev.SetMasterVolumeLevelScalar((vol + 0.05).min(1.0), std::ptr::null());
+                                    if muted.as_bool() { let _ = aev.SetMute(false, std::ptr::null()); }
+                                    hide_osd("nectar-volume-overlay-enabled");
+                                    if !vol_cb_registered {
+                                        if let (Ok(v), Ok(m)) = (aev.GetMasterVolumeLevelScalar(), aev.GetMute()) {
+                                            emit_volume(v, m.into(), &mut last_volume, &mut last_muted);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        SystemCommand::VolumeDown => {
+                            if let Some(aev) = audio_endpoint_volume.as_ref() {
+                                if let Ok(vol) = aev.GetMasterVolumeLevelScalar() {
+                                    let _ = aev.SetMasterVolumeLevelScalar((vol - 0.05).max(0.0), std::ptr::null());
+                                    hide_osd("nectar-volume-overlay-enabled");
+                                    if !vol_cb_registered {
+                                        if let (Ok(v), Ok(m)) = (aev.GetMasterVolumeLevelScalar(), aev.GetMute()) {
+                                            emit_volume(v, m.into(), &mut last_volume, &mut last_muted);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        SystemCommand::SetVolume(volume) => {
+                            if let Some(aev) = audio_endpoint_volume.as_ref() {
+                                let _ = aev.SetMasterVolumeLevelScalar(volume.clamp(0.0, 1.0), std::ptr::null());
+                                if volume > 0.0 { let _ = aev.SetMute(false, std::ptr::null()); }
+                                hide_osd("nectar-volume-overlay-enabled");
+                                if !vol_cb_registered {
+                                    if let (Ok(v), Ok(m)) = (aev.GetMasterVolumeLevelScalar(), aev.GetMute()) {
+                                        emit_volume(v, m.into(), &mut last_volume, &mut last_muted);
+                                    }
+                                }
+                            }
+                        }
+                        SystemCommand::MediaPlayPause => { if let Some(ref mgr) = manager { if let Ok(session) = media_control_session(mgr) { let _ = session.TryTogglePlayPauseAsync(); } } }
+                        SystemCommand::MediaNext => { if let Some(ref mgr) = manager { if let Ok(session) = media_control_session(mgr) { let _ = session.TrySkipNextAsync(); } } }
+                        SystemCommand::MediaPrevious => { if let Some(ref mgr) = manager { if let Ok(session) = media_control_session(mgr) { let _ = session.TrySkipPreviousAsync(); } } }
+                        SystemCommand::MediaSeek(position_ms) => {
+                            if let Some(ref mgr) = manager {
+                                if let Ok(session) = media_control_session(mgr) {
+                                    let ticks = position_ms * 10_000;
+                                    let _ = session.TryChangePlaybackPositionAsync(ticks);
+                                }
+                            }
+                        }
+                        SystemCommand::ToggleVisibility(visible) => {
+                            let _ = handle_system.emit("visibility-change", visible);
+                            if let Some(w) = handle_system.get_webview_window("bottom-corners") { if visible { let _ = w.show(); } else { let _ = w.hide(); } }
+                        }
+                        SystemCommand::BrightnessUp => {
+                            let new_val = (CURRENT_BRIGHTNESS.load(Ordering::Relaxed) + 10).min(100);
+                            CURRENT_BRIGHTNESS.store(new_val, Ordering::Relaxed);
+                            LAST_BRIGHTNESS_CHANGE.store(get_now_ms(), Ordering::Relaxed);
+                            crate::webview_lifecycle::publish(&handle_system, "brightness-change", BrightnessChangeEvent { brightness: new_val }, overlay_enabled(&handle_system, "nectar-brightness-overlay-enabled"));
+                            if let Some(tx) = BRIGHTNESS_SENDER.get() { let _ = tx.send(new_val); }
+                            hide_osd("nectar-brightness-overlay-enabled");
+                        }
+                        SystemCommand::BrightnessDown => {
+                            let current = CURRENT_BRIGHTNESS.load(Ordering::Relaxed);
+                            let new_val = current.saturating_sub(10);
+                            CURRENT_BRIGHTNESS.store(new_val, Ordering::Relaxed);
+                            LAST_BRIGHTNESS_CHANGE.store(get_now_ms(), Ordering::Relaxed);
+                            crate::webview_lifecycle::publish(&handle_system, "brightness-change", BrightnessChangeEvent { brightness: new_val }, overlay_enabled(&handle_system, "nectar-brightness-overlay-enabled"));
+                            if let Some(tx) = BRIGHTNESS_SENDER.get() { let _ = tx.send(new_val); }
+                            hide_osd("nectar-brightness-overlay-enabled");
+                        }
+                    }
+                }
+                if should_exit {
+                    break;
+                }
+            }
+
+            // Cleanly unregister COM and WinRT callbacks on exit.
+            for sub in session_subs.drain(..) {
+                sub.unsubscribe();
+            }
+            if let (Some(tokens), Some(ref mgr)) = (manager_tokens.take(), manager.as_ref()) {
+                tokens.unsubscribe(mgr);
+            }
+            if vol_cb_registered {
+                if let Some(aev) = audio_endpoint_volume.as_ref() {
+                    let _ = aev.UnregisterControlChangeNotify(&vol_callback);
+                }
+            }
+            if notif_registered {
+                if let Some(enum_ref) = enumerator.as_ref() {
+                    let _ = enum_ref.UnregisterEndpointNotificationCallback(&notif_client);
                 }
             }
         }
@@ -1160,29 +2076,117 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
 
     let handle_brightness = app_handle.clone();
     std::thread::spawn(move || {
+        use windows::core::BSTR;
+        use windows::Win32::System::Com::{
+            CoCreateInstance, CoSetProxyBlanket, CLSCTX_INPROC_SERVER, EOAC_NONE,
+            RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE,
+        };
+        const RPC_C_AUTHN_WINNT: u32 = 10;
+        const RPC_C_AUTHZ_NONE: u32 = 0;
+        use windows::Win32::System::Wmi::{
+            IWbemClassObject, IWbemLocator, WbemLocator, WBEM_FLAG_FORWARD_ONLY,
+            WBEM_FLAG_RETURN_IMMEDIATELY,
+        };
+
         let com_lib = match COMLibrary::new() { Ok(lib) => lib, Err(_) => return };
-        let wmi_con = match WMIConnection::with_namespace_path("root\\WMI", com_lib) { Ok(con) => con, Err(_) => return };
-        let first = wmi_con.query::<WmiMonitorBrightness>();
-        let supported = first.as_ref().map(|r| !r.is_empty()).unwrap_or(false);
-        let poll = if supported { 1500 } else { 30_000 };
-        let saved_brightness = if supported { None } else {
-            handle_brightness.path().app_config_dir().ok()
+        let initial = WMIConnection::with_namespace_path("root\\WMI", com_lib)
+            .ok()
+            .and_then(|con| con.query::<WmiMonitorBrightness>().ok())
+            .and_then(|res| res.first().map(|b| b.current_brightness as u32));
+
+        let Some(mut last_brightness) = initial else {
+            // Unsupported display: seed from saved brightness and exit without polling.
+            let saved = handle_brightness.path().app_config_dir().ok()
                 .and_then(|d| std::fs::read_to_string(d.join("last_brightness.txt")).ok())
                 .and_then(|t| t.trim().parse::<u32>().ok())
                 .map(|v| v.min(100))
+                .unwrap_or(50);
+            CURRENT_BRIGHTNESS.store(saved, Ordering::Relaxed);
+            return;
         };
-        let mut last_brightness = match first.ok().and_then(|res| res.first().map(|b| b.current_brightness as u32)) { Some(v) => v, None => saved_brightness.unwrap_or(50) };
         CURRENT_BRIGHTNESS.store(last_brightness, Ordering::Relaxed);
+
+        let mut failures = 0u32;
         loop {
-            if get_now_ms() - LAST_BRIGHTNESS_CHANGE.load(Ordering::Relaxed) < 2000 { std::thread::sleep(std::time::Duration::from_millis(500)); continue; }
-            if let Ok(results) = wmi_con.query::<WmiMonitorBrightness>() {
-                if let Some(b) = results.first() {
-                    let brightness = b.current_brightness as u32;
-                    if brightness != last_brightness { last_brightness = brightness; CURRENT_BRIGHTNESS.store(brightness, Ordering::Relaxed); let _ = handle_brightness.emit("brightness-change", BrightnessChangeEvent { brightness }); }
+            if SHUTTING_DOWN.load(Ordering::Relaxed) {
+                break;
+            }
+            let enumerator = unsafe {
+                (|| -> windows::core::Result<_> {
+                    let locator: IWbemLocator =
+                        CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER)?;
+                    let services = locator.ConnectServer(
+                        &BSTR::from("root\\WMI"),
+                        &BSTR::new(),
+                        &BSTR::new(),
+                        &BSTR::new(),
+                        0,
+                        &BSTR::new(),
+                        None,
+                    )?;
+                    let _ = CoSetProxyBlanket(
+                        &services,
+                        RPC_C_AUTHN_WINNT,
+                        RPC_C_AUTHZ_NONE,
+                        None,
+                        RPC_C_AUTHN_LEVEL_CALL,
+                        RPC_C_IMP_LEVEL_IMPERSONATE,
+                        None,
+                        EOAC_NONE,
+                    );
+                    services.ExecNotificationQuery(
+                        &BSTR::from("WQL"),
+                        &BSTR::from("SELECT * FROM WmiMonitorBrightnessEvent"),
+                        WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY,
+                        None,
+                    )
+                })()
+            };
+
+            let Ok(enumerator) = enumerator else {
+                failures += 1;
+                if failures >= 5 || SHUTTING_DOWN.load(Ordering::Relaxed) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_secs(2u64 << failures.min(4)));
+                continue;
+            };
+            failures = 0;
+
+            loop {
+                let mut objs: [Option<IWbemClassObject>; 1] = [None];
+                let mut returned = 0u32;
+                let hr = unsafe { enumerator.Next(2000, &mut objs, &mut returned) };
+                if SHUTTING_DOWN.load(Ordering::Relaxed) {
+                    return;
+                }
+                if hr.is_err() {
+                    break;
+                }
+                if returned > 0 {
+                    if let Some(obj) = objs[0].take() {
+                        if let Some(brightness) = unsafe { extract_wmi_brightness(&obj) } {
+                            if is_brightness_echo(get_now_ms(), LAST_BRIGHTNESS_CHANGE.load(Ordering::Relaxed)) {
+                                last_brightness = brightness;
+                                continue;
+                            }
+                            if brightness != last_brightness {
+                                last_brightness = brightness;
+                                CURRENT_BRIGHTNESS.store(brightness, Ordering::Relaxed);
+                                crate::webview_lifecycle::publish(&handle_brightness, "brightness-change", BrightnessChangeEvent { brightness }, overlay_enabled(&handle_brightness, "nectar-brightness-overlay-enabled"));
+                            }
+                        }
+                    }
                 }
             }
-            std::thread::sleep(std::time::Duration::from_millis(poll));
+            // Drop enumerator cleanly before reconnecting on WMI reset/resume.
+            drop(enumerator);
+            if SHUTTING_DOWN.load(Ordering::Relaxed) {
+                break;
+            }
+            std::thread::sleep(Duration::from_secs(2));
         }
+        let _ = com_lib;
     });
 
     let tx_clone = tx.clone();
@@ -1193,32 +2197,83 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
         use windows::Win32::Foundation::{RECT, POINT};
         let _ = VISIBILITY_THREAD.set(std::thread::current());
         let mut last_visible = true;
-        let mut last_dock_overlap: Option<bool> = None;
-        let mut last_dock_fullscreen: Option<bool> = None;
-        let mut last_notch_fullscreen: Option<bool> = None;
-        let mut last_secondary_dock_fullscreen = std::collections::HashMap::<String, (bool, Instant)>::new();
-        let mut last_dock_shell_surface: Option<bool> = None;
-        let mut last_secondary_dock_shell_surface = std::collections::HashMap::<String, (bool, Instant)>::new();
-        let mut last_notch_overlap: Option<bool> = None;
-        let mut last_dock_maximized: Option<bool> = None;
+        let mut ipc_tracker = VisibilityIpcTracker::default();
         let mut last_fg_maximized = false;
         let mut last_hwnd = HWND(std::ptr::null_mut());
-        let mut last_emit = Instant::now();
         let mut is_known_shell = false;
         let mut is_desktop_focused = false;
         let mut is_shell_launcher_focused = false;
+        let mut had_active_start_tap = false;
+        let mut last_eval_ms = 0i64;
         let my_process_id = std::process::id();
         let mut last_monitor_update = Instant::now() - Duration::from_secs(5);
         let mut cached_scale = 1.0f64;
-        
+
         loop {
             if SHUTTING_DOWN.load(Ordering::Relaxed) {
-                std::thread::sleep(std::time::Duration::from_millis(150));
-                continue;
+                break;
             }
+
+            let loop_now_ms = now_ms();
+            let start_tap_ms = START_TAP_MS.load(Ordering::Relaxed);
+            let start_tap_remaining_ms = if had_active_start_tap && start_tap_ms > 0 {
+                let elapsed = loop_now_ms.saturating_sub(start_tap_ms);
+                if elapsed < START_TAP_GRACE_MS {
+                    Some((START_TAP_GRACE_MS - elapsed).max(1))
+                } else {
+                    Some(0)
+                }
+            } else {
+                None
+            };
+            let capture_recheck_remaining_ms = if CAPTURE_RECHECK.load(Ordering::Relaxed) {
+                let elapsed = loop_now_ms.saturating_sub(CAPTURE_LAST_SCAN_MS.load(Ordering::Relaxed));
+                if elapsed < CAPTURE_RECHECK_THROTTLE_MS {
+                    Some((CAPTURE_RECHECK_THROTTLE_MS - elapsed).max(1))
+                } else {
+                    Some(0)
+                }
+            } else {
+                None
+            };
+
+            // Keep a slow recovery scan until native event coverage is verified.
+            let safety_fallback_active = true;
+            let wait_action = next_visibility_wait(&VisibilityWaitInput {
+                dirty: VISIBILITY_DIRTY.load(Ordering::Acquire),
+                immediate: VISIBILITY_IMMEDIATE.load(Ordering::Acquire),
+                resync: VISIBILITY_RESYNC.load(Ordering::Acquire),
+                now_ms: loop_now_ms,
+                first_dirty_ms: VISIBILITY_FIRST_DIRTY_MS.load(Ordering::Relaxed),
+                last_event_ms: VISIBILITY_LAST_EVENT_MS.load(Ordering::Relaxed),
+                last_eval_ms,
+                start_tap_remaining_ms,
+                capture_recheck_remaining_ms,
+                safety_fallback_active,
+            });
+
+            match wait_action {
+                VisibilityWaitAction::ParkIndefinitely => {
+                    std::thread::park();
+                    continue;
+                }
+                VisibilityWaitAction::ParkTimeout(timeout) => {
+                    std::thread::park_timeout(timeout);
+                    continue;
+                }
+                VisibilityWaitAction::EvaluateNow => {}
+            }
+
+            // Clear dirty/immediate/resync flags before scanning so events arriving mid-scan are never lost.
+            VISIBILITY_FIRST_DIRTY_MS.store(0, Ordering::Relaxed);
+            VISIBILITY_IMMEDIATE.swap(false, Ordering::AcqRel);
+            VISIBILITY_DIRTY.swap(false, Ordering::AcqRel);
+            let force_resync = VISIBILITY_RESYNC.swap(false, Ordering::AcqRel);
+            last_eval_ms = now_ms();
+
             unsafe {
                 let now = Instant::now();
-                if now.duration_since(last_monitor_update) > Duration::from_millis(1000) {
+                if force_resync || now.duration_since(last_monitor_update) > Duration::from_millis(1000) {
                     if let Some(m) = handle_visibility.primary_monitor().ok().flatten() {
                         cached_scale = m.scale_factor();
                         last_monitor_update = now;
@@ -1262,11 +2317,10 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 let mut fg_info: Option<(RECT, RECT, bool)> = None;
                 let mut current_is_fs = false;
 
-                // Checked every tick, the foreground hwnd doesn't change on maximize so the adaptive dock
-                // would wait for the 3s refresh.
+                // Checked on every visibility wake because maximize doesn't change the foreground hwnd.
                 let fg_is_maximized = !hwnd.is_invalid() && IsZoomed(hwnd).as_bool();
 
-                if !hwnd.is_invalid() && (hwnd != last_hwnd || fg_is_maximized != last_fg_maximized || last_emit.elapsed() >= Duration::from_secs(3)) {
+                if !hwnd.is_invalid() && (hwnd != last_hwnd || fg_is_maximized != last_fg_maximized || force_resync) {
                     last_hwnd = hwnd;
                     last_fg_maximized = fg_is_maximized;
                     let mut class_name = [0u8; 256];
@@ -1343,7 +2397,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                                                 let scale = cached_scale;
                                                 let d_left = (dr.x as f64 * scale) as i32;
                                                 let d_right = d_left + (dr.width as f64 * scale) as i32;
-                                                let res_h = (56.0 * scale) as i32;
+                                                let res_h = ((dr.height as f64).max(56.0) * scale) as i32;
                                                 let trigger_y = screen_rect.bottom - res_h;
 
                                                 if rect.left < d_right - 4 && rect.right > d_left + 4 &&
@@ -1408,6 +2462,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 } else {
                     None
                 };
+                had_active_start_tap = start_tap_monitor.is_some();
                 let shell_on = |label: &str| {
                     let detected = is_shell_launcher_focused && match (monitor_rect_for_hwnd(hwnd), monitor_of(label)) {
                         (Some((sx, sy, _, _)), Some((mx, my, _, _))) => sx == mx && sy == my,
@@ -1426,7 +2481,24 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 } else {
                     monitor_rect_for_hwnd(hwnd).map(|(x, y, _, _)| (x, y))
                 };
-                let covers = scan_monitor_covers(my_process_id);
+                let webview_windows = handle_visibility.webview_windows();
+                let mut panel_monitors = Vec::new();
+                for (label, win) in &webview_windows {
+                    if !(is_dock_label(label) || is_notch_label(label)) {
+                        continue;
+                    }
+                    if let Some((mx, my, _, _)) = win.hwnd().ok().and_then(monitor_rect_for_hwnd) {
+                        if !panel_monitors.contains(&(mx, my)) {
+                            panel_monitors.push((mx, my));
+                        }
+                    }
+                }
+                let unfocused_monitors = unfocused_panel_monitors(&panel_monitors, focused_monitor);
+                let covers = if should_skip_cover_scan(&unfocused_monitors, fg_info.is_some(), focused_monitor) {
+                    Vec::new()
+                } else {
+                    scan_monitor_covers(my_process_id, &unfocused_monitors)
+                };
                 let fullscreen_monitors: Vec<(i32, i32)> = covers.iter().filter(|c| c.fullscreen).map(|c| c.origin).collect();
                 // Smart-mode overlap for a panel whose monitor lacks focus (None when it has it).
                 let unfocused_panel_overlap = |label: &str, is_dock: bool| -> Option<bool> {
@@ -1472,9 +2544,8 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 crate::state::set_overlap(crate::state::notch_overlap(), "main", if should_notch_overlap { 1 } else { 0 });
                 let shell_on_dock = shell_on("dock");
                 CURRENT_FOREGROUND_SHELL_ON_DOCK.store(shell_on_dock, Ordering::Relaxed);
-                if Some(shell_on_dock) != last_dock_shell_surface || last_emit.elapsed() >= Duration::from_secs(3) {
+                if ipc_tracker.should_emit("dock", "dock-shell-surface", shell_on_dock, force_resync) {
                     let _ = handle_visibility.emit_to("dock", "dock-shell-surface", shell_on_dock);
-                    last_dock_shell_surface = Some(shell_on_dock);
                 }
                 CURRENT_FOREGROUND_FULLSCREEN.store(current_is_fs, Ordering::Relaxed);
                 let fullscreen_on = |label: &str| match monitor_of(label) {
@@ -1483,32 +2554,27 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 };
                 let fullscreen_on_dock = fullscreen_on("dock");
                 CURRENT_FOREGROUND_FULLSCREEN_ON_DOCK.store(fullscreen_on_dock, Ordering::Relaxed);
-                if Some(fullscreen_on_dock) != last_dock_fullscreen || last_emit.elapsed() >= Duration::from_secs(3) {
+                if ipc_tracker.should_emit("dock", "dock-fullscreen", fullscreen_on_dock, force_resync) {
                     let _ = handle_visibility.emit_to("dock", "dock-fullscreen", fullscreen_on_dock);
-                    last_dock_fullscreen = Some(fullscreen_on_dock);
                 }
                 let fullscreen_on_notch = fullscreen_on("main");
                 crate::state::set_flag(crate::state::notch_fullscreen(), "main", fullscreen_on_notch);
-                if Some(fullscreen_on_notch) != last_notch_fullscreen || last_emit.elapsed() >= Duration::from_secs(3) {
+                if ipc_tracker.should_emit("main", "notch-fullscreen", fullscreen_on_notch, force_resync) {
                     let _ = handle_visibility.emit_to("main", "notch-fullscreen", fullscreen_on_notch);
-                    last_notch_fullscreen = Some(fullscreen_on_notch);
                 }
 
-                if Some(effective_dock_overlap) != last_dock_overlap || last_emit.elapsed() >= Duration::from_secs(3) {
+                if ipc_tracker.should_emit("dock", "dock-overlap", effective_dock_overlap, force_resync) {
                     let _ = handle_visibility.emit_to("dock", "dock-overlap", effective_dock_overlap);
-                    last_dock_overlap = Some(effective_dock_overlap);
-                    last_emit = Instant::now();
                 }
 
-                if Some(should_notch_overlap) != last_notch_overlap || last_emit.elapsed() >= Duration::from_secs(3) {
+                if ipc_tracker.should_emit("main", "notch-overlap", should_notch_overlap, force_resync) {
                     let _ = handle_visibility.emit_to("main", "notch-overlap", should_notch_overlap);
-                    last_notch_overlap = Some(should_notch_overlap);
                 }
 
                 // Docks and notches on other monitors get their own overlap state.
-                for (label, win) in handle_visibility.webview_windows() {
-                    let is_dock = is_dock_label(&label);
-                    if !(is_dock || is_notch_label(&label)) || crate::state::monitor_suffix(&label).is_none() {
+                for (label, win) in &webview_windows {
+                    let is_dock = is_dock_label(label);
+                    if !(is_dock || is_notch_label(label)) || crate::state::monitor_suffix(label).is_none() {
                         continue;
                     }
                     let Ok(w_hwnd) = win.hwnd() else { continue };
@@ -1516,23 +2582,17 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                     {
                         let fullscreen_here = monitor_fullscreen((mx, my), focused_monitor, current_is_fs, &fullscreen_monitors);
                         if !is_dock {
-                            crate::state::set_flag(crate::state::notch_fullscreen(), &label, fullscreen_here);
+                            crate::state::set_flag(crate::state::notch_fullscreen(), label, fullscreen_here);
                         }
-                        let needs_update = last_secondary_dock_fullscreen.get(&label)
-                            .is_none_or(|(previous, sent_at)| *previous != fullscreen_here || sent_at.elapsed() >= Duration::from_secs(3));
-                        if needs_update {
-                            let event = if is_dock { "dock-fullscreen" } else { "notch-fullscreen" };
+                        let event = if is_dock { "dock-fullscreen" } else { "notch-fullscreen" };
+                        if ipc_tracker.should_emit(label, event, fullscreen_here, force_resync) {
                             let _ = handle_visibility.emit_to(label.as_str(), event, fullscreen_here);
-                            last_secondary_dock_fullscreen.insert(label.clone(), (fullscreen_here, now));
                         }
                     }
                     if is_dock {
                         let shell_here = shell_on(label.as_str());
-                        let shell_needs_update = last_secondary_dock_shell_surface.get(&label)
-                            .is_none_or(|(previous, sent_at)| *previous != shell_here || sent_at.elapsed() >= Duration::from_secs(3));
-                        if shell_needs_update {
+                        if ipc_tracker.should_emit(label, "dock-shell-surface", shell_here, force_resync) {
                             let _ = handle_visibility.emit_to(label.as_str(), "dock-shell-surface", shell_here);
-                            last_secondary_dock_shell_surface.insert(label.clone(), (shell_here, now));
                         }
                     }
                     let overlap = match fg_info {
@@ -1540,14 +2600,16 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                             if covers {
                                 true
                             } else if is_dock {
-                                crate::state::dock_overlap_rect(&label).is_some_and(|dr| {
-                                    let d_left = mx + (dr.x as f64 * cached_scale) as i32;
-                                    let d_right = d_left + (dr.width as f64 * cached_scale) as i32;
-                                    let trigger_y = screen.bottom - (56.0 * cached_scale) as i32;
+                                crate::state::dock_overlap_rect(label).is_some_and(|dr| {
+                                    let win_scale = win.scale_factor().unwrap_or(cached_scale);
+                                    let d_left = mx + (dr.x as f64 * win_scale) as i32;
+                                    let d_right = d_left + (dr.width as f64 * win_scale) as i32;
+                                    let res_h = ((dr.height as f64).max(56.0) * win_scale) as i32;
+                                    let trigger_y = screen.bottom - res_h;
                                     rect.left < d_right - 4 && rect.right > d_left + 4 && rect.bottom > trigger_y + 4
                                 })
                             } else {
-                                crate::state::notch_rects().lock().ok().and_then(|m| m.get(&label).copied()).is_some_and(|nr| {
+                                crate::state::notch_rects().lock().ok().and_then(|m| m.get(label).copied()).is_some_and(|nr| {
                                     let n_left = mx + (nr.x as f64 * cached_scale) as i32;
                                     let n_right = n_left + (nr.width as f64 * cached_scale) as i32;
                                     let trigger_y = screen.top + (36.0 * cached_scale) as i32;
@@ -1562,18 +2624,18 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                     let overlap = overlap && (!is_dock || win.is_visible().unwrap_or(false));
                     let map = if is_dock { crate::state::dock_overlap() } else { crate::state::notch_overlap() };
                     let new_val = if overlap { 1 } else { 0 };
-                    if crate::state::get_overlap(map, &label) != new_val {
-                        crate::state::set_overlap(map, &label, new_val);
-                        let event = if is_dock { "dock-overlap" } else { "notch-overlap" };
+                    crate::state::set_overlap(map, label, new_val);
+                    let event = if is_dock { "dock-overlap" } else { "notch-overlap" };
+                    if ipc_tracker.should_emit(label, event, overlap, force_resync) {
                         let _ = handle_visibility.emit_to(label.as_str(), event, overlap);
                     }
                 }
+                ipc_tracker.retain_labels(|label| label == "dock" || label == "main" || webview_windows.contains_key(label));
 
                 // Maximized signal for the adaptive dock. Not tied to dock visibility so init_dock can send the current value.
                 CURRENT_FOREGROUND_MAXIMIZED.store(should_maximized, Ordering::Relaxed);
-                if Some(should_maximized) != last_dock_maximized || last_emit.elapsed() >= Duration::from_secs(3) {
+                if ipc_tracker.should_emit("dock", "dock-maximized", should_maximized, force_resync) {
                     let _ = handle_visibility.emit_to("dock", "dock-maximized", should_maximized);
-                    last_dock_maximized = Some(should_maximized);
                 }
 
                 // Update full-screen visibility (hides TopBar/Corners)
@@ -1610,7 +2672,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
             // (throttled to coalesce bursts of window events).
             let scan_now = now_ms();
             if CAPTURE_RECHECK.load(Ordering::Relaxed)
-                && scan_now - CAPTURE_LAST_SCAN_MS.load(Ordering::Relaxed) >= 400
+                && scan_now - CAPTURE_LAST_SCAN_MS.load(Ordering::Relaxed) >= CAPTURE_RECHECK_THROTTLE_MS
             {
                 CAPTURE_RECHECK.store(false, Ordering::Relaxed);
                 CAPTURE_LAST_SCAN_MS.store(scan_now, Ordering::Relaxed);
@@ -1620,8 +2682,6 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                     apply_capture_ui_state(&handle_visibility, active);
                 }
             }
-            // Ticks every 150 ms, or sooner when focus_event_proc unparks it.
-            std::thread::park_timeout(std::time::Duration::from_millis(150));
         }
     });
 
@@ -1914,9 +2974,140 @@ static MH_CACHED_NOTCH_MON_POS: Mutex<Option<(i32, i32)>> = Mutex::new(None);
 static MH_CACHED_NOTCH_MON_SIZE: Mutex<Option<(u32, u32)>> = Mutex::new(None);
 static CAPTURE_UI_ACTIVE: AtomicBool = AtomicBool::new(false);
 static CAPTURE_RECHECK: AtomicBool = AtomicBool::new(true);
-/// Visibility/overlap loop thread, unparked on foreground changes.
+/// Visibility/overlap loop thread, unparked on window and foreground events.
 static VISIBILITY_THREAD: OnceLock<std::thread::Thread> = OnceLock::new();
 static CAPTURE_LAST_SCAN_MS: AtomicI64 = AtomicI64::new(0);
+
+const VISIBILITY_DEBOUNCE_MS: i64 = 50;
+const VISIBILITY_SAFETY_FALLBACK_MS: i64 = 10_000;
+const CAPTURE_RECHECK_THROTTLE_MS: i64 = 400;
+
+static VISIBILITY_DIRTY: AtomicBool = AtomicBool::new(true);
+static VISIBILITY_IMMEDIATE: AtomicBool = AtomicBool::new(true);
+static VISIBILITY_RESYNC: AtomicBool = AtomicBool::new(false);
+static VISIBILITY_FIRST_DIRTY_MS: AtomicI64 = AtomicI64::new(0);
+static VISIBILITY_LAST_EVENT_MS: AtomicI64 = AtomicI64::new(0);
+static VISIBILITY_SAFETY_FALLBACK_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// Lock-free wake helper called from WinEvent callbacks, keyboard hook, and Tauri commands.
+pub fn wake_visibility_worker(immediate: bool) {
+    let ts = now_ms();
+    VISIBILITY_LAST_EVENT_MS.store(ts, Ordering::Relaxed);
+    let _ = VISIBILITY_FIRST_DIRTY_MS.compare_exchange(0, ts, Ordering::Relaxed, Ordering::Relaxed);
+    if immediate {
+        VISIBILITY_IMMEDIATE.store(true, Ordering::Release);
+    }
+    let was_dirty = VISIBILITY_DIRTY.swap(true, Ordering::AcqRel);
+    if immediate || !was_dirty {
+        if let Some(t) = VISIBILITY_THREAD.get() { t.unpark(); }
+    }
+}
+
+/// Triggers an immediate one-shot visibility resync so newly mounted or shown panels receive current state.
+pub fn request_visibility_resync() {
+    VISIBILITY_RESYNC.store(true, Ordering::Release);
+    wake_visibility_worker(true);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum VisibilityWaitAction {
+    EvaluateNow,
+    ParkTimeout(Duration),
+    ParkIndefinitely,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct VisibilityWaitInput {
+    dirty: bool,
+    immediate: bool,
+    resync: bool,
+    now_ms: i64,
+    first_dirty_ms: i64,
+    last_event_ms: i64,
+    last_eval_ms: i64,
+    start_tap_remaining_ms: Option<i64>,
+    capture_recheck_remaining_ms: Option<i64>,
+    safety_fallback_active: bool,
+}
+
+fn next_visibility_wait(input: &VisibilityWaitInput) -> VisibilityWaitAction {
+    if input.immediate || input.resync {
+        return VisibilityWaitAction::EvaluateNow;
+    }
+
+    let mut min_timeout_ms: Option<i64> = None;
+    let mut consider_timeout = |ms: i64| {
+        let clamped = ms.max(1);
+        min_timeout_ms = Some(match min_timeout_ms {
+            Some(cur) => cur.min(clamped),
+            None => clamped,
+        });
+    };
+
+    if input.dirty {
+        let since_last = input.now_ms.saturating_sub(input.last_event_ms);
+        let since_first = if input.first_dirty_ms > 0 {
+            input.now_ms.saturating_sub(input.first_dirty_ms)
+        } else {
+            since_last
+        };
+        if since_last >= VISIBILITY_DEBOUNCE_MS || since_first >= VISIBILITY_DEBOUNCE_MS {
+            return VisibilityWaitAction::EvaluateNow;
+        }
+        let until_last = VISIBILITY_DEBOUNCE_MS - since_last;
+        let until_first = VISIBILITY_DEBOUNCE_MS - since_first;
+        consider_timeout(until_last.min(until_first));
+    }
+
+    if let Some(rem) = input.start_tap_remaining_ms {
+        if rem <= 0 {
+            return VisibilityWaitAction::EvaluateNow;
+        }
+        consider_timeout(rem);
+    }
+
+    if let Some(rem) = input.capture_recheck_remaining_ms {
+        if rem <= 0 {
+            return VisibilityWaitAction::EvaluateNow;
+        }
+        consider_timeout(rem);
+    }
+
+    if input.safety_fallback_active {
+        let since_eval = input.now_ms.saturating_sub(input.last_eval_ms);
+        if input.last_eval_ms == 0 || since_eval >= VISIBILITY_SAFETY_FALLBACK_MS {
+            return VisibilityWaitAction::EvaluateNow;
+        }
+        consider_timeout(VISIBILITY_SAFETY_FALLBACK_MS - since_eval);
+    }
+
+    match min_timeout_ms {
+        Some(ms) => VisibilityWaitAction::ParkTimeout(Duration::from_millis(ms as u64)),
+        None => VisibilityWaitAction::ParkIndefinitely,
+    }
+}
+
+#[derive(Default)]
+struct VisibilityIpcTracker {
+    last_emitted: std::collections::HashMap<(String, &'static str), bool>,
+}
+
+impl VisibilityIpcTracker {
+    fn should_emit(&mut self, label: &str, event: &'static str, value: bool, force_resync: bool) -> bool {
+        let key = (label.to_string(), event);
+        let changed = self.last_emitted.get(&key).copied() != Some(value);
+        if changed || force_resync {
+            self.last_emitted.insert(key, value);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn retain_labels<F: Fn(&str) -> bool>(&mut self, keep: F) {
+        self.last_emitted.retain(|(label, _), _| keep(label));
+    }
+}
 
 pub fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64
@@ -2140,47 +3331,61 @@ fn volume_mixer_physical_rect_for(app: &AppHandle) -> Option<(i32, i32, i32, i32
 }
 
 /// The hook only fires on movement, so a cursor that stops just outside the mixer would leave it
-/// open. This closes the card once the cursor is off it.
+/// open. This closes the card once the cursor is off it, and stays parked on a Condvar when idle.
 fn setup_volume_mixer_watchdog(app_handle: AppHandle) {
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_millis(200));
-        if SHUTTING_DOWN.load(Ordering::Relaxed) {
-            continue;
-        }
-        let mut pt = windows::Win32::Foundation::POINT::default();
-        if unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut pt) }.is_err() {
-            continue;
-        }
-        // The hook goes silent over elevated windows (Task Manager), so a stale click-through state would block them.
-        if pt.x != MOUSE_X.load(Ordering::Relaxed) || pt.y != MOUSE_Y.load(Ordering::Relaxed) {
-            MOUSE_X.store(pt.x, Ordering::Relaxed);
-            MOUSE_Y.store(pt.y, Ordering::Relaxed);
-            MOUSE_DIRTY.store(true, Ordering::Relaxed);
-            if let Some(worker) = MOUSE_WORKER.get() {
-                worker.unpark();
+    std::thread::spawn(move || {
+        let gate = volume_mixer_watchdog_gate();
+        loop {
+            if SHUTTING_DOWN.load(Ordering::Relaxed) {
+                break;
             }
-        }
-        let Some((rx, ry, rw, rh)) = volume_mixer_physical_rect_for(&app_handle) else {
-            continue;
-        };
-        let inside = pt.x >= rx && pt.x <= rx + rw && pt.y >= ry && pt.y <= ry + rh;
-        if inside {
-            continue;
-        }
-        let at_left_edge = app_handle
-            .primary_monitor()
-            .ok()
-            .flatten()
-            .is_some_and(|m| {
-                let pos = m.position();
-                let size = m.size();
-                let on_right = crate::utils::get_setting_str(&app_handle, "nectar-volume-side").as_deref() == Some("right");
-                let in_band = if on_right { pt.x >= pos.x + size.width as i32 - 8 && pt.x <= pos.x + size.width as i32 } else { pt.x >= pos.x && pt.x <= pos.x + 8 };
-                in_band && pt.y >= pos.y && pt.y <= pos.y + size.height as i32
-            });
-        if !at_left_edge && MH_LAST_LEFT_EDGE_HOVER.swap(0, Ordering::Relaxed) != 0 {
-            MH_LEFT_EXPIRY_MS.store(0, Ordering::Relaxed);
-            let _ = app_handle.emit("volume-edge-hover", false);
+            let seen = gate.generation();
+            let has_mixer_rect = crate::state::VOLUME_MIXER_RECT
+                .lock()
+                .ok()
+                .is_some_and(|r| r.is_some());
+            let left_hover = MH_LAST_LEFT_EDGE_HOVER.load(Ordering::Relaxed);
+            let elevated = ELEVATED_FOREGROUND.load(Ordering::Relaxed);
+            if !watchdog_should_poll(has_mixer_rect, left_hover, elevated) {
+                gate.wait_if_unchanged(seen);
+                continue;
+            }
+
+            let mut pt = windows::Win32::Foundation::POINT::default();
+            if unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut pt) }.is_ok() {
+                // The hook goes silent over elevated windows (Task Manager), so a stale click-through state would block them.
+                if pt.x != MOUSE_X.load(Ordering::Relaxed) || pt.y != MOUSE_Y.load(Ordering::Relaxed) {
+                    MOUSE_X.store(pt.x, Ordering::Relaxed);
+                    MOUSE_Y.store(pt.y, Ordering::Relaxed);
+                    MOUSE_DIRTY.store(true, Ordering::Relaxed);
+                    if let Some(worker) = MOUSE_WORKER.get() {
+                        worker.unpark();
+                    }
+                }
+                if let Some((rx, ry, rw, rh)) = volume_mixer_physical_rect_for(&app_handle) {
+                    let inside = pt.x >= rx && pt.x <= rx + rw && pt.y >= ry && pt.y <= ry + rh;
+                    if !inside {
+                        let at_left_edge = app_handle
+                            .primary_monitor()
+                            .ok()
+                            .flatten()
+                            .is_some_and(|m| {
+                                let pos = m.position();
+                                let size = m.size();
+                                let on_right = crate::utils::get_setting_str(&app_handle, "nectar-volume-side").as_deref() == Some("right");
+                                let in_band = if on_right { pt.x >= pos.x + size.width as i32 - 8 && pt.x <= pos.x + size.width as i32 } else { pt.x >= pos.x && pt.x <= pos.x + 8 };
+                                in_band && pt.y >= pos.y && pt.y <= pos.y + size.height as i32
+                            });
+                        if !at_left_edge && MH_LAST_LEFT_EDGE_HOVER.swap(0, Ordering::Relaxed) != 0 {
+                            MH_LEFT_EXPIRY_MS.store(0, Ordering::Relaxed);
+                            crate::webview_lifecycle::publish(&app_handle, "volume-edge-hover", false, false);
+                        }
+                    }
+                }
+            }
+
+            let sleep_seen = gate.generation();
+            gate.wait_timeout_if_unchanged(sleep_seen, Duration::from_millis(200));
         }
     });
 }
@@ -2377,7 +3582,7 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                     }
 
                     // Hot-edge detection (Bottom edge)
-                    let in_dock_hover = crate::state::get_flag(crate::state::dock_hovered(), "dock");
+                    let in_dock_hover = is_click_interactive && crate::state::get_flag(crate::state::dock_hovered(), "dock");
                     let scale = dock_win.scale_factor().unwrap_or(1.0);
                     let over_dock_span = !edge_area_narrow(app_handle, "nectar-dock-edge-area")
                         || dock_span.map_or(true, |(l, r)| {
@@ -2425,6 +3630,9 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                     let should_ignore = dock_fg_fs || (!is_click_interactive
                         && !MENU_IS_OPEN.load(Ordering::Relaxed)
                         && !DOCK_IS_DRAGGING.load(Ordering::Relaxed));
+                    if should_ignore {
+                        crate::state::set_flag(crate::state::dock_hovered(), "dock", false);
+                    }
                     let prev_ignore = MH_LAST_DOCK_IGNORE.load(Ordering::Relaxed);
                     let new_ignore = if should_ignore { 1 } else { 0 };
                     if prev_ignore != new_ignore {
@@ -2613,8 +3821,9 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                 let prev = MH_LAST_LEFT_EDGE_HOVER.load(Ordering::Relaxed);
                 let new_val = if final_volume_hover { 1 } else { 0 };
                 if prev != new_val {
-                    let _ = app_handle.emit("volume-edge-hover", final_volume_hover);
+                    crate::webview_lifecycle::publish(&app_handle, "volume-edge-hover", final_volume_hover, final_volume_hover && overlay_enabled(&app_handle, "nectar-volume-overlay-enabled") && overlay_enabled(&app_handle, "nectar-volume-edge-enabled"));
                     MH_LAST_LEFT_EDGE_HOVER.store(new_val, Ordering::Relaxed);
+                    notify_volume_mixer_watchdog();
                 }
 
                 let brightness_enter = if brightness_right { &MH_RIGHT_ENTER_MS } else { &MH_LEFT_ENTER_MS };
@@ -2626,15 +3835,15 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                 let prev = MH_LAST_RIGHT_EDGE_HOVER.load(Ordering::Relaxed);
                 let new_val = if final_brightness_hover { 1 } else { 0 };
                 if prev != new_val {
-                    let _ = app_handle.emit("brightness-edge-hover", final_brightness_hover);
+                    crate::webview_lifecycle::publish(&app_handle, "brightness-edge-hover", final_brightness_hover, final_brightness_hover && overlay_enabled(&app_handle, "nectar-brightness-overlay-enabled") && overlay_enabled(&app_handle, "nectar-brightness-edge-enabled"));
                     MH_LAST_RIGHT_EDGE_HOVER.store(new_val, Ordering::Relaxed);
                 }
             } else {
                 if MH_LAST_LEFT_EDGE_HOVER.swap(0, Ordering::Relaxed) != 0 {
-                    let _ = app_handle.emit("volume-edge-hover", false);
+                    crate::webview_lifecycle::publish(&app_handle, "volume-edge-hover", false, false);
                 }
                 if MH_LAST_RIGHT_EDGE_HOVER.swap(0, Ordering::Relaxed) != 0 {
-                    let _ = app_handle.emit("brightness-edge-hover", false);
+                    crate::webview_lifecycle::publish(&app_handle, "brightness-edge-hover", false, false);
                 }
             }
 
@@ -2742,14 +3951,42 @@ struct MonitorCover {
 
 struct CoverScan {
     own_pid: u32,
+    target_monitors: Vec<(i32, i32)>,
     monitors: Vec<MonitorCover>,
+}
+
+impl CoverScan {
+    fn all_targets_covered(&self) -> bool {
+        !self.target_monitors.is_empty()
+            && self.target_monitors.iter().all(|target| {
+                self.monitors.iter().any(|m| m.origin == *target && m.covered)
+            })
+    }
+}
+
+fn unfocused_panel_monitors(panel_monitors: &[(i32, i32)], focused_monitor: Option<(i32, i32)>) -> Vec<(i32, i32)> {
+    let mut unfocused = Vec::new();
+    for &origin in panel_monitors {
+        if focused_monitor != Some(origin) && !unfocused.contains(&origin) {
+            unfocused.push(origin);
+        }
+    }
+    unfocused
+}
+
+fn should_skip_cover_scan(unfocused_monitors: &[(i32, i32)], has_fg_info: bool, focused_monitor: Option<(i32, i32)>) -> bool {
+    unfocused_monitors.is_empty() && (has_fg_info || focused_monitor.is_some())
+}
+
+fn is_ignored_cover_scan_class(class: &[u8]) -> bool {
+    matches!(class, b"Progman" | b"WorkerW" | b"Shell_TrayWnd" | b"Shell_SecondaryTrayWnd")
 }
 
 unsafe extern "system" fn cover_scan_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     use windows::Win32::Foundation::RECT;
     use windows::Win32::Graphics::Dwm::DWMWA_CLOAKED;
     use windows::Win32::Graphics::Gdi::{GetMonitorInfoA, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
-    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetWindowRect, IsIconic, IsZoomed};
+    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameA, GetWindowRect, IsIconic, IsZoomed};
     let scan = &mut *(lparam.0 as *mut CoverScan);
     if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
         return true.into();
@@ -2763,9 +4000,9 @@ unsafe extern "system" fn cover_scan_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     if DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut _, 4).is_ok() && cloaked != 0 {
         return true.into();
     }
-    let mut class = [0u16; 64];
-    let len = GetClassNameW(hwnd, &mut class).max(0) as usize;
-    if matches!(String::from_utf16_lossy(&class[..len]).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
+    let mut class = [0u8; 64];
+    let len = GetClassNameA(hwnd, &mut class).max(0) as usize;
+    if is_ignored_cover_scan_class(&class[..len]) {
         return true.into();
     }
     let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
@@ -2775,6 +4012,9 @@ unsafe extern "system" fn cover_scan_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     }
     let screen = mi.rcMonitor;
     let origin = (screen.left, screen.top);
+    if !scan.target_monitors.is_empty() && !scan.target_monitors.contains(&origin) {
+        return true.into();
+    }
     let index = match scan.monitors.iter().position(|m| m.origin == origin) {
         Some(i) => i,
         None => {
@@ -2798,14 +4038,24 @@ unsafe extern "system" fn cover_scan_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     if covers || IsZoomed(hwnd).as_bool() {
         entry.covered = true;
         entry.fullscreen = crate::utils::is_window_fullscreen(hwnd);
+        if scan.all_targets_covered() {
+            return false.into();
+        }
     }
     true.into()
 }
 
 /// Per monitor, the windows not hidden behind a maximized or monitor-sized one.
-fn scan_monitor_covers(own_pid: u32) -> Vec<MonitorCover> {
+fn scan_monitor_covers(own_pid: u32, unfocused_monitors: &[(i32, i32)]) -> Vec<MonitorCover> {
+    if unfocused_monitors.is_empty() {
+        return Vec::new();
+    }
     use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
-    let mut scan = CoverScan { own_pid, monitors: Vec::new() };
+    let mut scan = CoverScan {
+        own_pid,
+        target_monitors: unfocused_monitors.to_vec(),
+        monitors: Vec::new(),
+    };
     unsafe {
         let _ = EnumWindows(Some(cover_scan_proc), LPARAM(&mut scan as *mut CoverScan as isize));
     }
@@ -3853,6 +5103,7 @@ fn reposition_all_windows(app_handle: &AppHandle) {
             if let Ok(hwnd) = win.hwnd() { re_assert_topmost(hwnd); }
         }
     }
+    request_visibility_resync();
 }
 
 fn reposition_autohide_dock(app_handle: &AppHandle, dock_win: tauri::WebviewWindow) {
@@ -3986,6 +5237,11 @@ unsafe extern "system" fn display_monitor_proc(
         }
         WM_POWERBROADCAST => {
             let pw = wparam.0 as u32;
+            if pw == PBT_APMRESUMESUSPEND {
+                if let Some(tx) = crate::state::COMMAND_SENDER.get() {
+                    let _ = tx.send(SystemCommand::PowerResumed);
+                }
+            }
             if pw == PBT_APMPOWERSTATUSCHANGE || pw == PBT_APMRESUMESUSPEND {
                 let now = get_now_ms();
                 let last = LAST_DISPLAY_CHANGE_MS.load(Ordering::Relaxed);
@@ -4028,52 +5284,115 @@ unsafe extern "system" fn display_monitor_proc(
     }
 }
 
-pub fn start_window_style_guard(app: AppHandle) {
-    std::thread::spawn(move || loop {
-        std::thread::sleep(std::time::Duration::from_millis(1000));
-        for (label, win) in app.webview_windows() {
-            let is_notch = is_notch_label(&label);
-            let is_dock = is_dock_label(&label);
-            if !(is_notch || is_dock || label == "overlay") { continue; }
-            let Ok(hwnd) = win.hwnd() else { continue };
-            unsafe {
-                use windows::Win32::UI::WindowsAndMessaging::{
-                    GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
-                };
-                let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as usize;
-                let keyboard = crate::state::KEYBOARD_FOCUS_LABEL.lock().ok().is_some_and(|l| l.as_deref() == Some(label.as_str()));
-                let want = if keyboard { WS_EX_TOOLWINDOW.0 as usize } else { (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) as usize };
-                if ex & want != want {
-                    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex | want) as isize);
-                }
+fn reconcile_window_styles(app: &AppHandle) {
+    if SHUTTING_DOWN.load(Ordering::Relaxed) {
+        return;
+    }
+    for (label, win) in app.webview_windows() {
+        let is_notch = is_notch_label(&label);
+        let is_dock = is_dock_label(&label);
+        if !(is_notch || is_dock || label == "overlay") { continue; }
+        let Ok(hwnd) = win.hwnd() else { continue };
+        unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::{
+                GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+            };
+            let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as usize;
+            let keyboard = crate::state::KEYBOARD_FOCUS_LABEL.lock().ok().is_some_and(|l| l.as_deref() == Some(label.as_str()));
+            let want = if keyboard { WS_EX_TOOLWINDOW.0 as usize } else { (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) as usize };
+            if ex & want != want {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex | want) as isize);
+            }
 
-                let actual_ignore = (ex & WS_EX_TRANSPARENT.0 as usize) != 0;
-                let extra = crate::state::monitor_suffix(&label).is_some();
-                let last = if label == "overlay" {
-                    MH_LAST_OV_IGNORE.load(Ordering::Relaxed)
+            let actual_ignore = (ex & WS_EX_TRANSPARENT.0 as usize) != 0;
+            let extra = crate::state::monitor_suffix(&label).is_some();
+            let last = if label == "overlay" {
+                MH_LAST_OV_IGNORE.load(Ordering::Relaxed)
+            } else if is_notch && !extra {
+                MH_LAST_MAIN_IGNORE.load(Ordering::Relaxed)
+            } else if is_dock && !extra {
+                MH_LAST_DOCK_IGNORE.load(Ordering::Relaxed)
+            } else if is_notch {
+                crate::state::get_i32(crate::state::notch_extra_last_ignore(), &label, -1)
+            } else {
+                crate::state::get_i32(crate::state::dock_extra_last_ignore(), &label, -1)
+            };
+            if last != -1 && (last == 1) != actual_ignore {
+                if label == "overlay" {
+                    MH_LAST_OV_IGNORE.store(-1, Ordering::Relaxed);
                 } else if is_notch && !extra {
-                    MH_LAST_MAIN_IGNORE.load(Ordering::Relaxed)
+                    MH_LAST_MAIN_IGNORE.store(-1, Ordering::Relaxed);
                 } else if is_dock && !extra {
-                    MH_LAST_DOCK_IGNORE.load(Ordering::Relaxed)
+                    MH_LAST_DOCK_IGNORE.store(-1, Ordering::Relaxed);
                 } else if is_notch {
-                    crate::state::get_i32(crate::state::notch_extra_last_ignore(), &label, -1)
+                    crate::state::set_i32(crate::state::notch_extra_last_ignore(), &label, -1);
                 } else {
-                    crate::state::get_i32(crate::state::dock_extra_last_ignore(), &label, -1)
-                };
-                if last != -1 && (last == 1) != actual_ignore {
-                    if label == "overlay" {
-                        MH_LAST_OV_IGNORE.store(-1, Ordering::Relaxed);
-                    } else if is_notch && !extra {
-                        MH_LAST_MAIN_IGNORE.store(-1, Ordering::Relaxed);
-                    } else if is_dock && !extra {
-                        MH_LAST_DOCK_IGNORE.store(-1, Ordering::Relaxed);
-                    } else if is_notch {
-                        crate::state::set_i32(crate::state::notch_extra_last_ignore(), &label, -1);
-                    } else {
-                        crate::state::set_i32(crate::state::dock_extra_last_ignore(), &label, -1);
-                    }
+                    crate::state::set_i32(crate::state::dock_extra_last_ignore(), &label, -1);
                 }
             }
+        }
+    }
+}
+
+unsafe extern "system" fn window_style_event_proc(
+    _hook: windows::Win32::UI::Accessibility::HWINEVENTHOOK,
+    _event: u32,
+    hwnd: HWND,
+    id_object: i32,
+    id_child: i32,
+    _event_thread: u32,
+    _ms_event_time: u32,
+) {
+    if hwnd.0.is_null() || id_object != 0 || id_child != 0 || SHUTTING_DOWN.load(Ordering::Relaxed) {
+        return;
+    }
+    trigger_window_style_reconcile();
+}
+
+pub fn start_window_style_guard(app: AppHandle) {
+    // Reconcile once at startup, then park until an own-process WinEvent or explicit trigger arrives.
+    reconcile_window_styles(&app);
+
+    unsafe {
+        use windows::Win32::UI::Accessibility::SetWinEventHook;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            EVENT_OBJECT_SHOW, EVENT_SYSTEM_FOREGROUND, WINEVENT_OUTOFCONTEXT,
+        };
+        let pid = std::process::id();
+        let show_hook = SetWinEventHook(
+            EVENT_OBJECT_SHOW,
+            EVENT_OBJECT_SHOW,
+            None,
+            Some(window_style_event_proc),
+            pid,
+            0,
+            WINEVENT_OUTOFCONTEXT,
+        );
+        let fg_hook = SetWinEventHook(
+            EVENT_SYSTEM_FOREGROUND,
+            EVENT_SYSTEM_FOREGROUND,
+            None,
+            Some(window_style_event_proc),
+            pid,
+            0,
+            WINEVENT_OUTOFCONTEXT,
+        );
+        Box::leak(Box::new((show_hook, fg_hook)));
+    }
+
+    std::thread::spawn(move || {
+        let gate = style_guard_gate();
+        loop {
+            if SHUTTING_DOWN.load(Ordering::Relaxed) {
+                break;
+            }
+            let seen = gate.generation();
+            if !STYLE_GUARD_DIRTY.swap(false, Ordering::AcqRel) {
+                gate.wait_timeout_if_unchanged(seen, Duration::from_secs(10));
+                if !SHUTTING_DOWN.load(Ordering::Relaxed) { reconcile_window_styles(&app); }
+                continue;
+            }
+            reconcile_window_styles(&app);
         }
     });
 }
@@ -4147,7 +5466,14 @@ fn recover_from_webview_failure(handle: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::{dock_edge_hover_allowed, monitor_fullscreen, rect_hits_dock, rect_hits_notch, is_helper_name, is_launchable_entry, is_windows_shell_launcher_process, win_number_index};
+    use std::time::Duration;
+    use super::{
+        dock_edge_hover_allowed, is_helper_name, is_ignored_cover_scan_class, is_launchable_entry,
+        is_windows_shell_launcher_process, monitor_fullscreen, next_visibility_wait, rect_hits_dock,
+        rect_hits_notch, should_skip_cover_scan, unfocused_panel_monitors, win_number_index,
+        CoverScan, MonitorCover, VisibilityIpcTracker, VisibilityWaitAction, VisibilityWaitInput,
+        VISIBILITY_DEBOUNCE_MS, VISIBILITY_SAFETY_FALLBACK_MS,
+    };
 
     #[test]
     fn fullscreen_monitor_stays_hidden_when_focus_moves_to_another_monitor() {
@@ -4233,5 +5559,502 @@ mod tests {
         assert!(!is_helper_name("Brave"));
         assert!(!is_launchable_entry("Docs", "https://example.com"));
         assert!(is_launchable_entry("Brave", r"C:\Program Files\Brave\brave.exe"));
+    }
+
+    #[test]
+    fn audio_visualization_wanted_short_circuits_before_settings_and_registry() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let setting_calls = AtomicUsize::new(0);
+        let mic_calls = AtomicUsize::new(0);
+
+        // No media playing: must not touch settings cache or microphone registry.
+        assert!(!super::audio_visualization_wanted_with(
+            false,
+            false,
+            || { setting_calls.fetch_add(1, Ordering::SeqCst); true },
+            || { mic_calls.fetch_add(1, Ordering::SeqCst); false },
+        ));
+        assert_eq!(setting_calls.load(Ordering::SeqCst), 0);
+        assert_eq!(mic_calls.load(Ordering::SeqCst), 0);
+
+        // Audio capture refused: must short-circuit before settings lookup.
+        assert!(!super::audio_visualization_wanted_with(
+            true,
+            true,
+            || { setting_calls.fetch_add(1, Ordering::SeqCst); true },
+            || { mic_calls.fetch_add(1, Ordering::SeqCst); false },
+        ));
+        assert_eq!(setting_calls.load(Ordering::SeqCst), 0);
+        assert_eq!(mic_calls.load(Ordering::SeqCst), 0);
+
+        // Media playing + setting disabled: skips microphone check.
+        assert!(!super::audio_visualization_wanted_with(
+            true,
+            false,
+            || { setting_calls.fetch_add(1, Ordering::SeqCst); false },
+            || { mic_calls.fetch_add(1, Ordering::SeqCst); false },
+        ));
+        assert_eq!(setting_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(mic_calls.load(Ordering::SeqCst), 0);
+
+        // Media playing + setting enabled + mic allowed => wanted.
+        assert!(super::audio_visualization_wanted_with(
+            true,
+            false,
+            || { setting_calls.fetch_add(1, Ordering::SeqCst); true },
+            || { mic_calls.fetch_add(1, Ordering::SeqCst); false },
+        ));
+        assert_eq!(setting_calls.load(Ordering::SeqCst), 2);
+        assert_eq!(mic_calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn park_gate_has_zero_idle_iterations_and_wakes_immediately_on_notify() {
+        use std::sync::{Arc, atomic::{AtomicBool, AtomicUsize, Ordering}};
+        use std::time::Duration;
+
+        let gate = Arc::new(super::ParkGate::new());
+        let active = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(AtomicBool::new(false));
+        let iterations = Arc::new(AtomicUsize::new(0));
+
+        let g = gate.clone();
+        let a = active.clone();
+        let s = stop.clone();
+        let it = iterations.clone();
+        let handle = std::thread::spawn(move || {
+            loop {
+                if s.load(Ordering::Acquire) { break; }
+                let seen = g.generation();
+                if !a.load(Ordering::Acquire) {
+                    g.wait_if_unchanged(seen);
+                    continue;
+                }
+                it.fetch_add(1, Ordering::SeqCst);
+                a.store(false, Ordering::Release);
+            }
+        });
+
+        // Confirm zero idle wakeups while parked.
+        std::thread::sleep(Duration::from_millis(80));
+        assert_eq!(iterations.load(Ordering::SeqCst), 0);
+
+        // Trigger a single wakeup.
+        active.store(true, Ordering::Release);
+        gate.notify();
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(iterations.load(Ordering::SeqCst), 1);
+
+        // Confirm it parks again with zero additional iterations.
+        std::thread::sleep(Duration::from_millis(80));
+        assert_eq!(iterations.load(Ordering::SeqCst), 1);
+
+        stop.store(true, Ordering::Release);
+        gate.notify();
+        let _ = handle.join();
+    }
+
+    #[test]
+    fn watchdog_state_machine_parks_when_idle_and_wakes_on_triggers() {
+        // Initial uninitialized hover (-1), no mixer rect, non-elevated => parked.
+        assert!(!super::watchdog_should_poll(false, -1, false));
+        // Explicitly closed (0), no mixer rect, non-elevated => parked.
+        assert!(!super::watchdog_should_poll(false, 0, false));
+        // Any single active condition wakes the watchdog.
+        assert!(super::watchdog_should_poll(true, 0, false));
+        assert!(super::watchdog_should_poll(false, 1, false));
+        assert!(super::watchdog_should_poll(false, 0, true));
+    }
+
+    #[test]
+    fn signal_coalescer_deduplicates_event_bursts() {
+        let coalescer = super::SignalCoalescer::new();
+        assert!(coalescer.try_mark_queued());
+        assert!(!coalescer.try_mark_queued());
+        assert!(!coalescer.try_mark_queued());
+        coalescer.clear();
+        assert!(coalescer.try_mark_queued());
+    }
+
+    #[test]
+    fn brightness_echo_suppression_respects_two_second_window() {
+        assert!(super::is_brightness_echo(10_500, 10_000));
+        assert!(super::is_brightness_echo(11_999, 10_000));
+        assert!(!super::is_brightness_echo(12_000, 10_000));
+        assert!(!super::is_brightness_echo(15_000, 10_000));
+    }
+
+    #[test]
+    fn visibility_state_machine_parks_indefinitely_when_idle() {
+        let action = next_visibility_wait(&VisibilityWaitInput {
+            dirty: false,
+            immediate: false,
+            resync: false,
+            now_ms: 10_000,
+            first_dirty_ms: 0,
+            last_event_ms: 0,
+            last_eval_ms: 9_000,
+            start_tap_remaining_ms: None,
+            capture_recheck_remaining_ms: None,
+            safety_fallback_active: false,
+        });
+        assert_eq!(action, VisibilityWaitAction::ParkIndefinitely);
+    }
+
+    #[test]
+    fn visibility_state_machine_wakes_immediately_on_foreground_or_resync() {
+        let fg_action = next_visibility_wait(&VisibilityWaitInput {
+            dirty: true,
+            immediate: true,
+            resync: false,
+            now_ms: 10_000,
+            first_dirty_ms: 10_000,
+            last_event_ms: 10_000,
+            last_eval_ms: 9_000,
+            start_tap_remaining_ms: None,
+            capture_recheck_remaining_ms: None,
+            safety_fallback_active: false,
+        });
+        assert_eq!(fg_action, VisibilityWaitAction::EvaluateNow);
+
+        let resync_action = next_visibility_wait(&VisibilityWaitInput {
+            dirty: false,
+            immediate: false,
+            resync: true,
+            now_ms: 10_000,
+            first_dirty_ms: 0,
+            last_event_ms: 0,
+            last_eval_ms: 9_000,
+            start_tap_remaining_ms: None,
+            capture_recheck_remaining_ms: None,
+            safety_fallback_active: false,
+        });
+        assert_eq!(resync_action, VisibilityWaitAction::EvaluateNow);
+    }
+
+    #[test]
+    fn visibility_state_machine_coalesces_bursts_with_50ms_debounce_and_bounded_drag_latency() {
+        // Event arrived 15ms ago: park for remaining 35ms.
+        let waiting = next_visibility_wait(&VisibilityWaitInput {
+            dirty: true,
+            immediate: false,
+            resync: false,
+            now_ms: 1_015,
+            first_dirty_ms: 1_000,
+            last_event_ms: 1_000,
+            last_eval_ms: 500,
+            start_tap_remaining_ms: None,
+            capture_recheck_remaining_ms: None,
+            safety_fallback_active: false,
+        });
+        assert_eq!(
+            waiting,
+            VisibilityWaitAction::ParkTimeout(Duration::from_millis((VISIBILITY_DEBOUNCE_MS - 15) as u64))
+        );
+
+        // Continuous drag: last_event_ms was 10ms ago, but first_dirty_ms was 50ms ago -> evaluate now.
+        let drag_ready = next_visibility_wait(&VisibilityWaitInput {
+            dirty: true,
+            immediate: false,
+            resync: false,
+            now_ms: 1_050,
+            first_dirty_ms: 1_000,
+            last_event_ms: 1_040,
+            last_eval_ms: 500,
+            start_tap_remaining_ms: None,
+            capture_recheck_remaining_ms: None,
+            safety_fallback_active: false,
+        });
+        assert_eq!(drag_ready, VisibilityWaitAction::EvaluateNow);
+    }
+
+    #[test]
+    fn visibility_state_machine_uses_bounded_timeout_for_start_tap_capture_and_safety_fallback() {
+        // Active START_TAP_GRACE_MS timer bounds park timeout.
+        let start_tap_wait = next_visibility_wait(&VisibilityWaitInput {
+            dirty: false,
+            immediate: false,
+            resync: false,
+            now_ms: 2_000,
+            first_dirty_ms: 0,
+            last_event_ms: 0,
+            last_eval_ms: 2_000,
+            start_tap_remaining_ms: Some(420),
+            capture_recheck_remaining_ms: None,
+            safety_fallback_active: false,
+        });
+        assert_eq!(start_tap_wait, VisibilityWaitAction::ParkTimeout(Duration::from_millis(420)));
+
+        // Expired START_TAP_GRACE_MS triggers evaluation.
+        let start_tap_expired = next_visibility_wait(&VisibilityWaitInput {
+            dirty: false,
+            immediate: false,
+            resync: false,
+            now_ms: 2_700,
+            first_dirty_ms: 0,
+            last_event_ms: 0,
+            last_eval_ms: 2_000,
+            start_tap_remaining_ms: Some(0),
+            capture_recheck_remaining_ms: None,
+            safety_fallback_active: false,
+        });
+        assert_eq!(start_tap_expired, VisibilityWaitAction::EvaluateNow);
+
+        // Slow safety fallback bounds park timeout when active.
+        let fallback_wait = next_visibility_wait(&VisibilityWaitInput {
+            dirty: false,
+            immediate: false,
+            resync: false,
+            now_ms: 15_000,
+            first_dirty_ms: 0,
+            last_event_ms: 0,
+            last_eval_ms: 10_000,
+            start_tap_remaining_ms: None,
+            capture_recheck_remaining_ms: None,
+            safety_fallback_active: true,
+        });
+        assert_eq!(
+            fallback_wait,
+            VisibilityWaitAction::ParkTimeout(Duration::from_millis((VISIBILITY_SAFETY_FALLBACK_MS - 5_000) as u64))
+        );
+
+        // Throttled CAPTURE_RECHECK chooses the shortest active timer.
+        let capture_wait = next_visibility_wait(&VisibilityWaitInput {
+            dirty: false,
+            immediate: false,
+            resync: false,
+            now_ms: 15_000,
+            first_dirty_ms: 0,
+            last_event_ms: 0,
+            last_eval_ms: 15_000,
+            start_tap_remaining_ms: Some(600),
+            capture_recheck_remaining_ms: Some(250),
+            safety_fallback_active: true,
+        });
+        assert_eq!(capture_wait, VisibilityWaitAction::ParkTimeout(Duration::from_millis(250)));
+    }
+
+    #[test]
+    fn visibility_ipc_tracker_suppresses_unchanged_and_emits_on_change_or_resync() {
+        let mut tracker = VisibilityIpcTracker::default();
+
+        // First observation emits.
+        assert!(tracker.should_emit("dock", "dock-overlap", false, false));
+        // Repeated unchanged value is suppressed (zero idle IPC).
+        assert!(!tracker.should_emit("dock", "dock-overlap", false, false));
+        // State transition emits immediately.
+        assert!(tracker.should_emit("dock", "dock-overlap", true, false));
+        // Subsequent identical value is suppressed again.
+        assert!(!tracker.should_emit("dock", "dock-overlap", true, false));
+        // Explicit resync emits even when value is unchanged.
+        assert!(tracker.should_emit("dock", "dock-overlap", true, true));
+
+        // Labels and events are tracked independently.
+        assert!(tracker.should_emit("dock-2", "dock-overlap", true, false));
+        assert!(!tracker.should_emit("dock-2", "dock-overlap", true, false));
+        assert!(tracker.should_emit("dock", "dock-fullscreen", false, false));
+        assert!(!tracker.should_emit("dock", "dock-fullscreen", false, false));
+
+        // Retaining active labels drops disconnected monitor entries.
+        tracker.retain_labels(|label| label == "dock");
+        assert!(tracker.should_emit("dock-2", "dock-overlap", true, false));
+    }
+
+    #[test]
+    fn single_monitor_skips_cover_scan_when_focused_monitor_is_evaluated() {
+        let single_monitor = [(0, 0)];
+        let unfocused = unfocused_panel_monitors(&single_monitor, Some((0, 0)));
+        assert!(unfocused.is_empty());
+        assert!(should_skip_cover_scan(&unfocused, true, Some((0, 0))));
+
+        // Desktop focused (focused_monitor = None): single monitor still needs cover scan.
+        let unfocused_desktop = unfocused_panel_monitors(&single_monitor, None);
+        assert_eq!(unfocused_desktop, vec![(0, 0)]);
+        assert!(!should_skip_cover_scan(&unfocused_desktop, false, None));
+
+        // Dual monitor: unfocused secondary monitor must still be scanned.
+        let dual_monitors = [(0, 0), (1920, 0)];
+        let unfocused_dual = unfocused_panel_monitors(&dual_monitors, Some((0, 0)));
+        assert_eq!(unfocused_dual, vec![(1920, 0)]);
+        assert!(!should_skip_cover_scan(&unfocused_dual, true, Some((0, 0))));
+    }
+
+    #[test]
+    fn cover_scan_exits_early_when_all_unfocused_monitors_are_covered_and_filters_shell_classes() {
+        assert!(is_ignored_cover_scan_class(b"Progman"));
+        assert!(is_ignored_cover_scan_class(b"WorkerW"));
+        assert!(is_ignored_cover_scan_class(b"Shell_TrayWnd"));
+        assert!(is_ignored_cover_scan_class(b"Shell_SecondaryTrayWnd"));
+        assert!(!is_ignored_cover_scan_class(b"Chrome_WidgetWin_1"));
+
+        let mut scan = CoverScan {
+            own_pid: 42,
+            target_monitors: vec![(1920, 0), (3840, 0)],
+            monitors: vec![
+                MonitorCover {
+                    origin: (1920, 0),
+                    bottom: 1080,
+                    rects: Vec::new(),
+                    covered: true,
+                    fullscreen: false,
+                },
+                MonitorCover {
+                    origin: (3840, 0),
+                    bottom: 1080,
+                    rects: Vec::new(),
+                    covered: false,
+                    fullscreen: false,
+                },
+            ],
+        };
+        assert!(!scan.all_targets_covered());
+        scan.monitors[1].covered = true;
+        assert!(scan.all_targets_covered());
+    }
+
+    #[test]
+    fn winevent_hook_flags_include_skip_own_process() {
+        use super::WINEVENT_HOOK_FLAGS;
+        use windows::Win32::UI::WindowsAndMessaging::{WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS};
+
+        // WINEVENT_OUTOFCONTEXT is zero, so check the INCONTEXT bit is absent.
+        assert_eq!(WINEVENT_HOOK_FLAGS & windows::Win32::UI::WindowsAndMessaging::WINEVENT_INCONTEXT, WINEVENT_OUTOFCONTEXT);
+        assert_ne!(WINEVENT_HOOK_FLAGS & WINEVENT_SKIPOWNPROCESS, 0);
+    }
+
+    #[test]
+    fn top_level_window_event_filter_rejects_null_and_child_events() {
+        use super::is_top_level_window_event;
+        use windows::Win32::Foundation::HWND;
+
+        let null_hwnd = HWND(std::ptr::null_mut());
+        let valid_hwnd = HWND(0x1234 as *mut _);
+
+        assert!(!is_top_level_window_event(null_hwnd, 0, 0));
+        assert!(!is_top_level_window_event(valid_hwnd, -4, 0)); // OBJID_CLIENT / child object
+        assert!(!is_top_level_window_event(valid_hwnd, 0, 1));  // non-self child element
+        assert!(!is_top_level_window_event(valid_hwnd, 1, 2));
+        assert!(is_top_level_window_event(valid_hwnd, 0, 0));
+    }
+
+    #[test]
+    fn capture_worker_queue_coalesces_bursts_without_overlapping_captures() {
+        use super::{CaptureKind, CaptureWorkerQueue, InFlightGuard};
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+        use std::time::{Duration, Instant};
+
+        let queue = Arc::new(CaptureWorkerQueue::new());
+        let active = Arc::new(AtomicUsize::new(0));
+        let max_active = Arc::new(AtomicUsize::new(0));
+        let processed = Arc::new(std::sync::Mutex::new(Vec::<isize>::new()));
+
+        let worker_queue = Arc::clone(&queue);
+        let worker_active = Arc::clone(&active);
+        let worker_max_active = Arc::clone(&max_active);
+        let worker_processed = Arc::clone(&processed);
+
+        let worker = std::thread::spawn(move || {
+            while let Some(req) = worker_queue.take_ready() {
+                let _guard = InFlightGuard(&worker_queue);
+                let cur = worker_active.fetch_add(1, Ordering::SeqCst) + 1;
+                worker_max_active.fetch_max(cur, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(15));
+                worker_processed.lock().unwrap().push(req.hwnd);
+                worker_active.fetch_sub(1, Ordering::SeqCst);
+            }
+        });
+
+        // Rapid burst of 20 focus/restore events should coalesce to the latest window
+        let now = Instant::now();
+        for i in 1..=20isize {
+            let kind = if i % 2 == 0 { CaptureKind::Restore } else { CaptureKind::Focus };
+            queue.enqueue(i, kind, now);
+        }
+
+        // Wait for the coalesced request to execute (restore delay is 150ms + 15ms work)
+        std::thread::sleep(Duration::from_millis(260));
+        queue.shutdown();
+        worker.join().unwrap();
+
+        assert_eq!(max_active.load(Ordering::SeqCst), 1);
+        let done = processed.lock().unwrap();
+        assert_eq!(*done, vec![20]);
+    }
+
+    #[test]
+    fn capture_worker_queue_deduplicates_in_flight_and_preserves_restore_ttl() {
+        use super::{CaptureKind, CaptureWorkerQueue};
+        use std::time::Instant;
+
+        let queue = CaptureWorkerQueue::new();
+        let now = Instant::now();
+
+        // Coalescing Restore then Focus for the same HWND preserves Restore's stricter 300ms TTL.
+        queue.enqueue(42, CaptureKind::Restore, now);
+        queue.enqueue(42, CaptureKind::Focus, now);
+        {
+            let guard = queue.state.lock().unwrap();
+            let pending = guard.pending.unwrap();
+            assert_eq!(pending.hwnd, 42);
+            assert_eq!(pending.kind, CaptureKind::Restore);
+            assert_eq!(pending.kind.cache_ttl_ms(), 300);
+        }
+
+        // Mark 42 as in-flight and verify duplicate enqueue for 42 is ignored.
+        {
+            let mut guard = queue.state.lock().unwrap();
+            guard.pending = None;
+            guard.in_flight = Some(42);
+        }
+        queue.enqueue(42, CaptureKind::Focus, now);
+        assert!(queue.state.lock().unwrap().pending.is_none());
+
+        // A different window (99) is still queued as latest-wins while 42 is in-flight.
+        queue.enqueue(99, CaptureKind::Focus, now);
+        assert_eq!(queue.state.lock().unwrap().pending.unwrap().hwnd, 99);
+    }
+
+    #[test]
+    fn coalescing_debouncer_merges_burst_into_single_emit() {
+        use super::CoalescingDebouncer;
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+        use std::time::Duration;
+
+        let debouncer = CoalescingDebouncer::new();
+        let fires = Arc::new(AtomicUsize::new(0));
+        let fires_clone = Arc::clone(&fires);
+
+        let notify = Arc::clone(&debouncer.notify);
+        let generation = Arc::clone(&debouncer.generation);
+        let shutdown = Arc::clone(&debouncer.shutdown);
+
+        tauri::async_runtime::block_on(async move {
+            let handle = tauri::async_runtime::spawn(CoalescingDebouncer::run_loop(
+                notify,
+                generation,
+                shutdown,
+                Duration::from_millis(50),
+                move || {
+                    fires_clone.fetch_add(1, Ordering::SeqCst);
+                },
+            ));
+
+            // Fire a rapid burst of 15 triggers; only one emit should happen after quiet period.
+            for _ in 0..15 {
+                debouncer.trigger();
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            assert_eq!(fires.load(Ordering::SeqCst), 1);
+
+            debouncer.shutdown();
+            let _ = handle.await;
+        });
     }
 }

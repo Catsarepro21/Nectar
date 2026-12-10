@@ -1,17 +1,22 @@
-import { useState, useEffect, useLayoutEffect, useMemo, useRef, memo } from 'react';
-import { motion, AnimatePresence, Reorder, useIsPresent } from 'framer-motion';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, memo } from 'react';
+import { motion, AnimatePresence, MotionConfig, Reorder, useIsPresent } from 'framer-motion';
 import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import './Dock.css';
 import './surfaces.css';
+import './studio.css';
 import { SurfaceShape } from "./components/SurfaceShape";
 import { initTheme } from './theme';
-import { useSettingsSync } from './hooks/useSettingsSync';
+import { loadSettings, useSettingsSync } from './hooks/useSettingsSync';
 import { useT } from './i18n';
 import { PlayIcon, PauseIcon, SkipBackIcon, SkipForwardIcon } from './icons';
-import { setVisibleInterval } from "./hooks/visibleInterval";
+import { createStartupVisibilityCheck, isSurfacePaused, setGuardedInterval, setSurfacePaused } from "./hooks/visibleInterval";
 import { appAttention } from "./attention";
+import { DOCK_SPRING, DOCK_ICON_SPRING as ICON_SPRING, PANEL_SPRING, PANEL_EXIT } from "./motion";
+import { DockClockAgenda } from "./components/DockClockAgenda";
+import { createFolderFromApps, parseDockFolders, renameDockFolder, saveDockFolders, type DockFolder } from "./dockFolders";
+import { HashedLruCache, capRecordEntries, nextPreviewOrder, pruneDockCaches } from "./utils/boundedCache";
 
 interface AppInfo {
   name: string;
@@ -135,7 +140,7 @@ function parseDrives(val: string | null): string[] {
   }
 }
 
-const solidIconCache = new Map<string, boolean>();
+const solidIconCache = new HashedLruCache<boolean>(256);
 
 function hasOpaqueCorners(img: HTMLImageElement): boolean {
   try {
@@ -161,8 +166,14 @@ function DockAppIcon({ src, alt, nectar }: { src: string | undefined; alt: strin
       draggable={false}
       onLoad={(e) => {
         if (nectar || !src) return;
-        if (!solidIconCache.has(src)) solidIconCache.set(src, hasOpaqueCorners(e.currentTarget));
-        setSolid(solidIconCache.get(src) ?? false);
+        const cached = solidIconCache.get(src);
+        if (cached !== undefined) {
+          setSolid(cached);
+        } else {
+          const isSolid = hasOpaqueCorners(e.currentTarget);
+          solidIconCache.set(src, isSolid);
+          setSolid(isSolid);
+        }
       }}
     />
   );
@@ -181,12 +192,9 @@ const ITEM_ENTRY_TRANSITION = {
   opacity: { duration: 0.15, delay: 0.15 },
   scale: { type: 'spring' as const, stiffness: 400, damping: 25, delay: 0.15 }
 };
-const DOCK_SPRING = { type: "spring", stiffness: 250, damping: 28, mass: 0.8 } as const;
 const ITEM_INITIAL = { opacity: 0, scale: 0 };
 const ITEM_ANIMATE = { opacity: 1, scale: 1 };
 const ITEM_EXIT = { opacity: 0, scale: 0 };
-// Without an explicit transition framer-motion's default spring makes the hover lift bounce.
-const ICON_SPRING = { type: "spring", stiffness: 500, damping: 38 } as const;
 const ICON_VARIANTS = {
   idle: { y: 0, scale: 1, transition: ICON_SPRING },
   hover: { y: -5, scale: 1.1, transition: ICON_SPRING },
@@ -551,6 +559,8 @@ const Dock = memo(function Dock() {
   }, []);
 
   const [pinnedApps, setPinnedApps] = useState<AppInfo[]>([]);
+  const pinnedAppsRef = useRef<AppInfo[]>(pinnedApps);
+  pinnedAppsRef.current = pinnedApps;
   const [activeApps, setActiveApps] = useState<AppInfo[]>([]);
   const iconsRef = useRef<Record<string, string>>({});
   const [, setIconsTick] = useState(0); 
@@ -568,13 +578,82 @@ const Dock = memo(function Dock() {
   const [dockCalendarEnabled, setDockCalendarEnabled] = useState(() => localStorage.getItem("nectar-dock-calendar-enabled") !== "false");
   const [legacyMode, setLegacyMode] = useState(() => localStorage.getItem("nectar-legacy-mode") === "true");
   const [dockTray, setDockTray] = useState(() => localStorage.getItem("nectar-dock-tray-enabled") !== "false");
+  const [dockClockEnabled, setDockClockEnabled] = useState(() => localStorage.getItem("nectar-dock-clock-enabled") !== "false");
+  const [clockPopoverOpen, setClockPopoverOpen] = useState(false);
+  const agendaPopoverRef = useRef<HTMLDivElement>(null);
+  const [notifCountsByApp, setNotifCountsByApp] = useState<Record<string, number>>({});
+  const [totalNotifCount, setTotalNotifCount] = useState(0);
   const [dockTaskView, setDockTaskView] = useState(() => localStorage.getItem("nectar-dock-taskview-enabled") === "true");
   const [dockShowDesktop, setDockShowDesktop] = useState(() => localStorage.getItem("nectar-dock-show-desktop-corner") === "true");
   const [dockRecycle, setDockRecycle] = useState(() => localStorage.getItem("nectar-dock-recycle-enabled") === "true");
   const [dockDrives, setDockDrives] = useState<string[]>(() => parseDrives(localStorage.getItem("nectar-dock-drives")));
   const [hiddenApps, setHiddenApps] = useState<HiddenApp[]>(() => parseHiddenApps(localStorage.getItem("nectar-dock-hidden-apps")));
+  const [dockFolders, setDockFolders] = useState<DockFolder[]>(() => parseDockFolders(localStorage.getItem("nectar-dock-folders")));
+  const [openFolderId, setOpenFolderId] = useState<string | null>(null);
+  const [draggingAppPath, setDraggingAppPath] = useState<string | null>(null);
+  const [dropTargetFolderId, setDropTargetFolderId] = useState<string | null>(null);
+  const [dropTargetAppPath, setDropTargetAppPath] = useState<string | null>(null);
+  const dockFoldersRef = useRef<DockFolder[]>(dockFolders);
+  useEffect(() => {
+    dockFoldersRef.current = dockFolders;
+  }, [dockFolders]);
+  const folderRenameTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingFolderRenameRef = useRef<DockFolder[] | null>(null);
+
+  const cancelPendingFolderRename = useCallback(() => {
+    if (folderRenameTimerRef.current !== null) {
+      clearTimeout(folderRenameTimerRef.current);
+      folderRenameTimerRef.current = null;
+    }
+    pendingFolderRenameRef.current = null;
+  }, []);
+
+  const flushPendingFolderRename = useCallback(() => {
+    if (folderRenameTimerRef.current !== null) {
+      clearTimeout(folderRenameTimerRef.current);
+      folderRenameTimerRef.current = null;
+    }
+    const pending = pendingFolderRenameRef.current;
+    if (pending) {
+      pendingFolderRenameRef.current = null;
+      saveDockFolders(pending);
+    }
+  }, []);
+
+  const scheduleFolderRenameSave = useCallback((next: DockFolder[]) => {
+    pendingFolderRenameRef.current = next;
+    if (folderRenameTimerRef.current !== null) {
+      clearTimeout(folderRenameTimerRef.current);
+    }
+    folderRenameTimerRef.current = setTimeout(() => {
+      folderRenameTimerRef.current = null;
+      const pending = pendingFolderRenameRef.current;
+      if (pending) {
+        pendingFolderRenameRef.current = null;
+        saveDockFolders(pending);
+      }
+    }, 300);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      flushPendingFolderRename();
+    };
+  }, [openFolderId, flushPendingFolderRename]);
+  const [adaptiveGaming, setAdaptiveGaming] = useState(() => localStorage.getItem("nectar-adaptive-gaming-enabled") !== "false");
   const [menuItems, setMenuItems] = useState<string[]>(() => parseMenuItems(localStorage.getItem("nectar-dock-menu-items")));
   const [dockIconOnly, setDockIconOnly] = useState(() => localStorage.getItem("nectar-dock-icon-only") === "true");
+  const [dockIconSize, setDockIconSize] = useState(() => {
+    const v = Number(localStorage.getItem("nectar-dock-icon-size"));
+    return Number.isFinite(v) && v >= 32 && v <= 64 ? v : 48;
+  });
+  const [dockMagnification, setDockMagnification] = useState(() => localStorage.getItem("nectar-dock-magnification") !== "false");
+  const [dockMagnificationScale, setDockMagnificationScale] = useState(() => {
+    const v = Number(localStorage.getItem("nectar-dock-magnification-scale"));
+    return Number.isFinite(v) && v >= 1.1 && v <= 1.7 ? v : 1.35;
+  });
+  const reorderContainerRef = useRef<HTMLDivElement>(null);
+  const magRafRef = useRef<number | null>(null);
   const [windowIndicator, setWindowIndicator] = useState(() => localStorage.getItem("nectar-dock-indicator") ?? "bar");
   const [dockAdaptive, setDockAdaptive] = useState(() => localStorage.getItem("nectar-dock-adaptive") === "true");
   const [floatGap, setFloatGap] = useState(() => Number(localStorage.getItem("nectar-dock-float-gap")) || 0);
@@ -598,7 +677,7 @@ const Dock = memo(function Dock() {
       return {};
     }
   });
-  const popupOpen = showAddPopup || !!renameApp;
+  const popupOpen = showAddPopup || !!renameApp || !!openFolderId;
   const displayName = (app: AppInfo) =>
     dockNames[itemKey(app)] || (app.path === 'nectar-settings' && app.name === 'Settings' ? t('settings.title') : app.name);
   const saveName = (app: AppInfo, name: string) => {
@@ -620,6 +699,11 @@ const Dock = memo(function Dock() {
   const [activeSubmenu, setActiveSubmenu] = useState<string | null>(null);
   const [activeOrder, setActiveOrder] = useState<string[]>([]);
   const [isDragging, setIsDragging] = useState(false);
+  const isDraggingRef = useRef(isDragging);
+  isDraggingRef.current = isDragging;
+  const skippedDragPollRef = useRef(false);
+  const pollWindowsRef = useRef<(() => void) | null>(null);
+  const wasDraggingRef = useRef(isDragging);
   const [hoveredApp, setHoveredApp] = useState<string | null>(null);
   const [pressedApp, setPressedApp] = useState<string | null>(null);
   const [isReady, setIsReady] = useState(false);
@@ -656,7 +740,7 @@ const Dock = memo(function Dock() {
 
   const isCurrentlyHovered = isDockHovered || isEdgeHovered;
   const [interactionState, setInteractionState] = useState<'active' | 'grace' | 'none'>('none');
-  const isAnyInteraction = isCurrentlyHovered || !!contextMenu || popupOpen;
+  const isAnyInteraction = isCurrentlyHovered || !!contextMenu || popupOpen || clockPopoverOpen;
   
   const previewTimerRef = useRef<any>(null);
   const isPreviewHoveredRef = useRef(false);
@@ -681,6 +765,14 @@ const Dock = memo(function Dock() {
       (dockMode === 'peek' && interactionState === 'none')
     )));
 
+  const dockGamingPaused = isFullscreen && adaptiveGaming;
+
+  // Sync hidden and fullscreen gaming states to the shared guarded polling gate.
+  useEffect(() => {
+    setSurfacePaused(isHidden || dockGamingPaused);
+  }, [isHidden, dockGamingPaused]);
+  useEffect(() => () => setSurfacePaused(false), []);
+
   // Adaptive mode (fixed dock): stretch to a full-width taskbar while a window is maximized.
   const isAdaptive = dockAdaptive && dockMode === 'fixed' && isMaximized && isExpanded && !isHidden;
   const gap = isAdaptive ? 0 : floatGap;
@@ -688,47 +780,46 @@ const Dock = memo(function Dock() {
   // Nearly full width, 24px margin per side. Width is pre-scale, so (viewport - 48*scale) / scale.
   const adaptiveWidth = (viewportWidth - 48 * scale) / scale;
 
+  const checkStartupVisibility = useRef<(() => void) | null>(null);
   useEffect(() => {
-    let cleared = false;
-
-    const checkVisibility = async (): Promise<boolean> => {
-      try {
-        const { getCurrentWebviewWindow } = await import('@tauri-apps/api/webviewWindow');
-        const visible = await getCurrentWebviewWindow().isVisible();
-        if (visible) {
-          setStartupAnimating(true);
-          setIsReady(true);
-          setTimeout(() => setIsImpacted(true), 280);
-          setTimeout(() => setIsExpanded(true), 350);
-          setTimeout(() => setStartupAnimating(false), 1500);
-          return true;
-        }
-      } catch (_) {}
-      return false;
+    const dockWindow = getCurrentWebviewWindow();
+    const timers: number[] = [];
+    const startup = createStartupVisibilityCheck(() => dockWindow.isVisible(), () => {
+      checkStartupVisibility.current = null;
+      document.removeEventListener('visibilitychange', probe);
+      setStartupAnimating(true);
+      setIsReady(true);
+      timers.push(window.setTimeout(() => setIsImpacted(true), 280));
+      timers.push(window.setTimeout(() => setIsExpanded(true), 350));
+      timers.push(window.setTimeout(() => setStartupAnimating(false), 1500));
+    });
+    const probe = () => { void startup.check(); };
+    checkStartupVisibility.current = probe;
+    document.addEventListener('visibilitychange', probe);
+    probe();
+    return () => {
+      startup.stop();
+      checkStartupVisibility.current = null;
+      document.removeEventListener('visibilitychange', probe);
+      timers.forEach(timer => window.clearTimeout(timer));
     };
-
-    // Keep polling until visible — no time cap, since the dock can be
-    let attempts = 0;
-    const interval = setInterval(async () => {
-      if (cleared) return;
-      attempts++;
-      if (attempts > 25 && attempts % 5 !== 0) return;
-      if (await checkVisibility()) {
-        clearInterval(interval);
-        cleared = true;
-      }
-    }, 200);
-
-    // Also attempt immediately
-    checkVisibility().then(ok => { if (ok) { clearInterval(interval); cleared = true; } });
-
-    return () => { clearInterval(interval); cleared = true; };
   }, []);
 
+  const updateDockBounds = useRef<(() => void) | null>(null);
   useEffect(() => {
     let lastSent = "";
     const updateRect = () => {
       if (dockRef.current) {
+        if (isHidden) {
+          const key = "hidden";
+          if (key === lastSent) return;
+          lastSent = key;
+          invoke('update_dock_rect', {
+            rect: { x: 0, y: 9999, width: 0, height: 0 },
+            expanded: false,
+          }).catch(() => { lastSent = ""; });
+          return;
+        }
         const rect = dockRef.current.getBoundingClientRect();
         const hasPreview = !!previewData;
         const tip = hasPreview ? document.querySelector('.preview-tooltip')?.getBoundingClientRect() : undefined;
@@ -750,18 +841,21 @@ const Dock = memo(function Dock() {
     };
 
     updateRect();
+    if (isHidden) return;
+
+    updateDockBounds.current = updateRect;
     window.addEventListener('resize', updateRect);
     const observer = new ResizeObserver(updateRect);
     if (dockRef.current) observer.observe(dockRef.current);
-
-    const poll = setVisibleInterval(updateRect, 500);
+    const tooltip = document.querySelector('.preview-tooltip');
+    if (tooltip) observer.observe(tooltip);
 
     return () => {
+      updateDockBounds.current = null;
       window.removeEventListener('resize', updateRect);
       observer.disconnect();
-      clearInterval(poll);
     };
-  }, [isHidden, isExpanded, previewData, scale]);
+  }, [isHidden, isExpanded, previewData, scale, gap, dockIconSize]);
 
   const refreshDockMode = () => {
     invoke<string>('get_dock_mode_for_window').then(setDockMode).catch(() => {});
@@ -769,7 +863,7 @@ const Dock = memo(function Dock() {
 
   useEffect(() => {
     const init = async () => {
-      const settings: any = await invoke('load_settings').catch(() => ({}));
+      const settings: any = await loadSettings().catch(() => ({}));
       const getVal = (key: string, fallback: string | null = null) => {
         const val = settings[key];
         if (val !== undefined && val !== null) return String(val);
@@ -792,6 +886,7 @@ const Dock = memo(function Dock() {
 
       const calendarEnabled = getVal("nectar-dock-calendar-enabled", "true");
       setDockCalendarEnabled(calendarEnabled === "true");
+      setDockClockEnabled(getVal("nectar-dock-clock-enabled", "true") !== "false");
 
       setLegacyMode(getVal("nectar-legacy-mode", "false") === "true");
       setDockTray(getVal("nectar-dock-tray-enabled", "true") !== "false");
@@ -800,10 +895,20 @@ const Dock = memo(function Dock() {
       setDockRecycle(getVal("nectar-dock-recycle-enabled", "false") === "true");
       setDockDrives(parseDrives(getVal("nectar-dock-drives", "[]")));
       setHiddenApps(parseHiddenApps(getVal("nectar-dock-hidden-apps", "[]")));
+      setDockFolders(parseDockFolders(getVal("nectar-dock-folders", "[]")));
       setMenuItems(parseMenuItems(getVal("nectar-dock-menu-items")));
 
       const iconOnly = getVal("nectar-dock-icon-only", "false");
       setDockIconOnly(iconOnly === "true");
+      const iconSizeVal = Number(getVal("nectar-dock-icon-size", "48"));
+      if (Number.isFinite(iconSizeVal) && iconSizeVal >= 32 && iconSizeVal <= 64) {
+        setDockIconSize(iconSizeVal);
+      }
+      setDockMagnification(getVal("nectar-dock-magnification", "true") !== "false");
+      const magScaleVal = Number(getVal("nectar-dock-magnification-scale", "1.35"));
+      if (Number.isFinite(magScaleVal) && magScaleVal >= 1.1 && magScaleVal <= 1.7) {
+        setDockMagnificationScale(magScaleVal);
+      }
       setWindowIndicator(getVal("nectar-dock-indicator", "bar") ?? "bar");
 
       const adaptive = getVal("nectar-dock-adaptive", "false");
@@ -837,6 +942,8 @@ const Dock = memo(function Dock() {
 
     const unlistenOverlap = thisWindow.listen<boolean>("dock-overlap", (event) => {
       setIsOverlapped(event.payload);
+      // Both platforms emit overlap state once native dock initialization shows the window.
+      checkStartupVisibility.current?.();
     });
 
     const unlistenEdgeHover = thisWindow.listen<boolean>("dock-edge-hover", (event) => {
@@ -861,7 +968,21 @@ const Dock = memo(function Dock() {
       setIsMaximized(event.payload);
     });
 
+    let cancelled = false;
+    Promise.all([
+      unlistenOverlap,
+      unlistenFullscreen,
+      unlistenShellSurface,
+      unlistenMaximized,
+    ]).then(() => {
+      if (!cancelled) {
+        checkStartupVisibility.current?.();
+        invoke("sync_visibility_state").catch(() => {});
+      }
+    });
+
     return () => {
+      cancelled = true;
       unlistenMaximized.then(f => f());
       unlistenOverlap.then(f => f());
       unlistenEdgeHover.then(f => f());
@@ -883,6 +1004,7 @@ const Dock = memo(function Dock() {
       "nectar-dock-attention-enabled": (v) => setDockAttentionEnabled(v !== false && v !== "false"),
       "nectar-dock-search-enabled": setDockSearchEnabled,
       "nectar-dock-calendar-enabled": setDockCalendarEnabled,
+      "nectar-dock-clock-enabled": (v) => setDockClockEnabled(v !== false && v !== "false"),
       "nectar-legacy-mode": setLegacyMode,
       "nectar-dock-tray-enabled": (v) => setDockTray(v !== false && v !== "false"),
       "nectar-dock-taskview-enabled": setDockTaskView,
@@ -890,8 +1012,23 @@ const Dock = memo(function Dock() {
       "nectar-dock-recycle-enabled": setDockRecycle,
       "nectar-dock-drives": (v) => setDockDrives(parseDrives(v)),
       "nectar-dock-hidden-apps": (v) => setHiddenApps(parseHiddenApps(v)),
+      "nectar-dock-folders": (v) => {
+        const next = parseDockFolders(v);
+        setDockFolders(next);
+        setOpenFolderId((cur) => (cur && next.some((f) => f.id === cur) ? cur : null));
+      },
+      "nectar-adaptive-gaming-enabled": (v) => setAdaptiveGaming(v !== false && v !== "false"),
       "nectar-dock-menu-items": (v) => setMenuItems(parseMenuItems(v)),
       "nectar-dock-icon-only": setDockIconOnly,
+      "nectar-dock-icon-size": (v) => {
+        const n = Number(v);
+        if (Number.isFinite(n)) setDockIconSize(Math.min(64, Math.max(32, n)));
+      },
+      "nectar-dock-magnification": (v) => setDockMagnification(v !== false && v !== "false"),
+      "nectar-dock-magnification-scale": (v) => {
+        const n = Number(v);
+        if (Number.isFinite(n)) setDockMagnificationScale(Math.min(1.7, Math.max(1.1, n)));
+      },
       "nectar-dock-indicator": (v) => setWindowIndicator(String(v)),
       "nectar-dock-adaptive": setDockAdaptive,
       "nectar-dock-float-gap": (v) => setFloatGap(Number(v) || 0),
@@ -902,36 +1039,70 @@ const Dock = memo(function Dock() {
   );
 
   useEffect(() => {
-    let pollSeq = 0;
+    let disposed = false;
+    let polling = false;
+    let pollPending = false;
 
     const poll = async () => {
-      if (isDragging) return;
-      const seq = ++pollSeq;
-      const running = await invoke<AppInfo[]>('get_active_windows');
-      // Drop out-of-order responses, an old poll must not bring back closed apps.
-      if (seq !== pollSeq) return;
-      setActiveApps(prev => {
-        const same = prev.length === running.length && prev.every((p, i) => {
-          const r = running[i];
-          return p.path === r.path && p.name === r.name && p.hwnd === r.hwnd && p.is_running === r.is_running && windowTitles(p) === windowTitles(r);
+      if (disposed || isSurfacePaused() || document.hidden) return;
+      if (isDraggingRef.current) {
+        skippedDragPollRef.current = true;
+        return;
+      }
+      if (polling) {
+        pollPending = true;
+        return;
+      }
+      polling = true;
+      skippedDragPollRef.current = false;
+      try {
+        const running = await invoke<AppInfo[]>('get_active_windows');
+        if (disposed || isSurfacePaused() || document.hidden) return;
+        if (isDraggingRef.current) {
+          skippedDragPollRef.current = true;
+          return;
+        }
+        pruneDockCaches(
+          iconsRef.current,
+          previewOrderRef.current,
+          running,
+          pinnedAppsRef.current,
+          isBrowserHost,
+          256,
+        );
+        setActiveApps(prev => {
+          const same = prev.length === running.length && prev.every((p, i) => {
+            const r = running[i];
+            return p.path === r.path && p.name === r.name && p.hwnd === r.hwnd && p.is_running === r.is_running && windowTitles(p) === windowTitles(r);
+          });
+          return same ? prev : running;
         });
-        return same ? prev : running;
-      });
 
-      setActiveOrder(prev => {
-        const newPaths = running.map(r => appIdentity(r.path, r.executable, r.name));
-        const existingPaths = prev.filter(p => newPaths.includes(p));
-        const addedPaths = newPaths.filter(p => !prev.includes(p));
-        return [...existingPaths, ...addedPaths];
-      });
+        setActiveOrder(prev => {
+          const paths = new Set(running.map(r => appIdentity(r.path, r.executable, r.name)));
+          const existingPaths = prev.filter(path => paths.delete(path));
+          if (paths.size === 0 && existingPaths.length === prev.length) return prev;
+          return [...existingPaths, ...paths];
+        });
 
-      running.forEach(app => fetchIcon(app.path, app.name, app.hwnd));
+        running.forEach(app => fetchIcon(app.path, app.name, app.hwnd));
+      } catch {
+        // Recover on the next notification or scheduled refresh.
+        return;
+      } finally {
+        polling = false;
+        if (pollPending) {
+          pollPending = false;
+          void poll();
+        }
+      }
     };
 
-    poll();
+    pollWindowsRef.current = () => { void poll(); };
+    void poll();
 
     const unlistenWindowChange = listen("windows-changed", () => {
-      poll();
+      void poll();
     });
 
     const unlistenSettingsReset = listen("settings-reset", () => {
@@ -944,7 +1115,7 @@ const Dock = memo(function Dock() {
     });
 
     // Safety net: even if a window event is missed, converge on the real state
-    const interval = setVisibleInterval(poll, 10000);
+    const stopPoll = setGuardedInterval(poll, 10000);
 
     // Windows that flashed for attention; the backend drops them once they're activated or closed
     invoke<number[]>('get_attention_windows').then(list => setAttentionWindows(new Set(list))).catch(() => {});
@@ -953,12 +1124,23 @@ const Dock = memo(function Dock() {
     });
 
     return () => {
-      clearInterval(interval);
+      disposed = true;
+      pollWindowsRef.current = null;
+      stopPoll();
       unlistenAttention.then(f => f());
       unlistenWindowChange.then(f => f());
       unlistenSettingsReset.then(f => f());
       unlistenIconCache.then(f => f());
     };
+  }, []);
+
+  useEffect(() => {
+    const wasDragging = wasDraggingRef.current;
+    wasDraggingRef.current = isDragging;
+    if (wasDragging && !isDragging && skippedDragPollRef.current) {
+      skippedDragPollRef.current = false;
+      pollWindowsRef.current?.();
+    }
   }, [isDragging]);
 
   const fetchIcon = async (path: string, name?: string, hwnd?: number, retryCount = 0) => {
@@ -971,6 +1153,7 @@ const Dock = memo(function Dock() {
       if (icon) {
         iconsRef.current[cacheKey] = icon;
         if (!isHost) iconsRef.current[path] = icon;
+        capRecordEntries(iconsRef.current, 256);
         setIconsTick(t => t + 1);
       } else if (retryCount < 3 && !hwnd) {
         setTimeout(() => fetchIcon(path, name, undefined, retryCount + 1), 3000 * (retryCount + 1));
@@ -1142,6 +1325,7 @@ const Dock = memo(function Dock() {
   const closePopup = () => {
     setShowAddPopup(false);
     setRenameApp(null);
+    setOpenFolderId(null);
     invoke('set_menu_open', { open: false, rect: null }).catch(() => {});
   };
 
@@ -1183,11 +1367,20 @@ const Dock = memo(function Dock() {
         height: Math.round(r.height) 
       };
       open = true;
+    } else if (clockPopoverOpen && agendaPopoverRef.current) {
+      const r = agendaPopoverRef.current.getBoundingClientRect();
+      rect = {
+        x: Math.round(r.x),
+        y: Math.round(r.y),
+        width: Math.round(r.width),
+        height: Math.round(r.height),
+      };
+      open = true;
     }
 
     invoke('set_menu_open', { open, rect }).catch(() => {});
 
-  }, [contextMenu, contextMenuHeight, contextMenuWidth, popupOpen, pinnedApps, activeApps, activeSubmenu, scale]);
+  }, [contextMenu, contextMenuHeight, contextMenuWidth, popupOpen, clockPopoverOpen, pinnedApps, activeApps, activeSubmenu, scale]);
 
   const dockItems = useMemo(() => {
     const runningMap = new Map();
@@ -1254,12 +1447,13 @@ const Dock = memo(function Dock() {
       return undefined;
     };
 
+    const folderedPaths = new Set(dockFolders.flatMap((f) => f.appPaths));
     const pinned: AppInfo[] = [
       { name: 'Start', path: 'start', icon: null, is_running: false, is_pinned: true, hwnd: undefined, all_hwnds: undefined, executable: undefined },
       ...pinnedApps.map(p => {
         const running = findRunningApp(p);
         return { ...p, is_running: !!running, hwnd: running?.hwnd, all_hwnds: running?.all_hwnds };
-      }).filter(p => !hiddenApps.some(h => h.id === appIdentity(p.path, p.executable, p.name)))
+      }).filter(p => !folderedPaths.has(p.path) && !hiddenApps.some(h => h.id === appIdentity(p.path, p.executable, p.name)))
     ];
 
     const unpinned = activeOrder
@@ -1267,7 +1461,133 @@ const Dock = memo(function Dock() {
       .filter((a): a is AppInfo => !!a && !matchedRunningKeys.has(appIdentity(a.path, a.executable, a.name)) && !hiddenApps.some(h => h.id === appIdentity(a.path, a.executable, a.name)));
 
     return [...pinned, ...unpinned];
-  }, [pinnedApps, activeApps, activeOrder, hiddenApps]);
+  }, [pinnedApps, activeApps, activeOrder, hiddenApps, dockFolders]);
+
+  const resolvedFolders = useMemo(() => {
+    const pinnedByPath = new Map(pinnedApps.map((p) => [p.path, p]));
+    return dockFolders
+      .map((folder) => {
+        const apps = folder.appPaths
+          .map((path) => pinnedByPath.get(path))
+          .filter((a): a is AppInfo => !!a)
+          .map((p) => {
+            const running = activeApps.find((a) => isSameApp(p, a));
+            return { ...p, is_running: !!running, hwnd: running?.hwnd, all_hwnds: running?.all_hwnds };
+          });
+        return { ...folder, apps };
+      })
+      .filter((f) => f.apps.length > 0);
+  }, [dockFolders, pinnedApps, activeApps]);
+
+  const activeFolder = useMemo(
+    () => resolvedFolders.find((f) => f.id === openFolderId) ?? null,
+    [resolvedFolders, openFolderId]
+  );
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("gaming-mode", dockGamingPaused);
+    return () => document.documentElement.classList.remove("gaming-mode");
+  }, [dockGamingPaused]);
+
+  const addAppToFolder = (folderId: string, appPath: string) => {
+    if (!appPath || appPath === "start") return;
+    cancelPendingFolderRename();
+    const next = dockFoldersRef.current.map((f) => {
+      if (f.id === folderId) {
+        return f.appPaths.includes(appPath) ? f : { ...f, appPaths: [...f.appPaths, appPath] };
+      }
+      return { ...f, appPaths: f.appPaths.filter((p) => p !== appPath) };
+    });
+    setDockFolders(next);
+    saveDockFolders(next);
+  };
+
+  const groupPinnedAppsIntoFolder = (targetPath: string, draggedPath: string) => {
+    cancelPendingFolderRename();
+    const res = createFolderFromApps(dockFoldersRef.current, targetPath, draggedPath);
+    if (!res) return;
+    setDockFolders(res.folders);
+    saveDockFolders(res.folders);
+    setOpenFolderId(res.created.id);
+  };
+
+  const removeAppFromFolder = (folderId: string, appPath: string) => {
+    cancelPendingFolderRename();
+    const next = dockFolders.map((f) =>
+      f.id === folderId ? { ...f, appPaths: f.appPaths.filter((p) => p !== appPath) } : f
+    );
+    setDockFolders(next);
+    saveDockFolders(next);
+    const updated = next.find((f) => f.id === folderId);
+    if (!updated || updated.appPaths.length === 0) {
+      setOpenFolderId(null);
+      invoke("set_menu_open", { open: false, rect: null }).catch(() => {});
+    }
+  };
+
+  // Hit-test pointer against folder tiles AND other pinned app tiles while dragging a pinned app.
+  // Uses dockFoldersRef so pointer listeners attach once per drag (zero duplicate listeners).
+  useEffect(() => {
+    if (!draggingAppPath) {
+      setDropTargetFolderId(null);
+      setDropTargetAppPath(null);
+      return;
+    }
+    const findTargetAt = (x: number, y: number): { folderId: string | null; appPath: string | null } => {
+      const folderNodes = document.querySelectorAll<HTMLElement>("[data-folder-id]");
+      for (const el of folderNodes) {
+        const r = el.getBoundingClientRect();
+        if (x >= r.left - 4 && x <= r.right + 4 && y >= r.top - 4 && y <= r.bottom + 4) {
+          return { folderId: el.dataset.folderId ?? null, appPath: null };
+        }
+      }
+      const appNodes = document.querySelectorAll<HTMLElement>("[data-pinned-path]");
+      for (const el of appNodes) {
+        const path = el.dataset.pinnedPath;
+        if (!path || path === "start" || path === draggingAppPath) continue;
+        const r = el.getBoundingClientRect();
+        const padX = r.width * 0.18;
+        if (x >= r.left + padX && x <= r.right - padX && y >= r.top && y <= r.bottom) {
+          return { folderId: null, appPath: path };
+        }
+      }
+      return { folderId: null, appPath: null };
+    };
+    const onMove = (e: PointerEvent) => {
+      const hit = findTargetAt(e.clientX, e.clientY);
+      setDropTargetFolderId(hit.folderId);
+      setDropTargetAppPath(hit.appPath);
+    };
+    const onUp = (e: PointerEvent) => {
+      const hit = findTargetAt(e.clientX, e.clientY);
+      if (hit.folderId) {
+        addAppToFolder(hit.folderId, draggingAppPath);
+      } else if (hit.appPath) {
+        groupPinnedAppsIntoFolder(hit.appPath, draggingAppPath);
+      }
+      setDropTargetFolderId(null);
+      setDropTargetAppPath(null);
+      setDraggingAppPath(null);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp, { once: true });
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, [draggingAppPath]);
+
+  useEffect(() => {
+    if (!openFolderId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpenFolderId(null);
+        invoke("set_menu_open", { open: false, rect: null }).catch(() => {});
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [openFolderId]);
 
   const nectarOptionsMenu = () => {
     const on = (id: string) => menuItems.includes(id);
@@ -1307,10 +1627,43 @@ const Dock = memo(function Dock() {
 
   const startItem = useMemo(() => dockItems.find(i => i.path === 'start') as AppInfo, [dockItems]);
 
+  useEffect(() => {
+    if (!dockAttentionEnabled || legacyMode) return;
+    const applyNotifs = (items: Array<{ appName?: string; app_name?: string }>) => {
+      const counts: Record<string, number> = {};
+      for (const n of items.slice(0, 120)) {
+        const key = (n.appName || n.app_name || "").trim().toLowerCase();
+        if (key) counts[key] = (counts[key] || 0) + 1;
+      }
+      setNotifCountsByApp(counts);
+      setTotalNotifCount(items.length);
+    };
+    if (localStorage.getItem("nectar-native-notifications-enabled") === "true") {
+      invoke<Array<{ appName?: string; app_name?: string }>>("get_native_notifications")
+        .then((list) => { if (Array.isArray(list)) applyNotifs(list); })
+        .catch(() => {});
+    }
+    const unlisten = listen<Array<{ appName?: string; app_name?: string }>>("native-notifications-updated", (ev) => {
+      if (Array.isArray(ev.payload)) applyNotifs(ev.payload);
+    });
+    return () => { unlisten.then((f) => f()); };
+  }, [dockAttentionEnabled, legacyMode]);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    if (openFolderId) setOpenFolderId(null);
+    if (contextMenu) setContextMenu(null);
+    if (clockPopoverOpen) setClockPopoverOpen(false);
+  }, [isFullscreen, openFolderId, contextMenu, clockPopoverOpen]);
+
   const attentionBadge = (app: AppInfo) => {
-    if (!dockAttentionEnabled || legacyMode || !app.is_running) return null;
-    const { flashing, count } = appAttention(app, attentionWindows);
-    return flashing || count > 0 ? <AttentionBadge count={count} /> : null;
+    if (!dockAttentionEnabled || legacyMode) return null;
+    const { flashing, count } = app.is_running
+      ? appAttention(app, attentionWindows)
+      : { flashing: false, count: 0 };
+    const notifCount = notifCountsByApp[app.name.trim().toLowerCase()] || 0;
+    const merged = Math.max(count, notifCount);
+    return flashing || merged > 0 ? <AttentionBadge count={merged} /> : null;
   };
   const pinnedItems = useMemo(() => dockItems.filter(i => i.path !== 'start' && i.is_pinned), [dockItems]);
   const unpinnedItems = useMemo(() => dockItems.filter(i => !i.is_pinned), [dockItems]);
@@ -1405,8 +1758,75 @@ const Dock = memo(function Dock() {
   useEffect(() => {
     // Only report true dock-window hover, not the edge-hover from Rust,
     // to avoid a feedback loop that keeps the dock open.
-    invoke('set_dock_hovered', { hovered: isDockHovered }).catch(() => {});
-  }, [isDockHovered]);
+    invoke('set_dock_hovered', { hovered: isDockHovered && !isHidden }).catch(() => {});
+  }, [isDockHovered, isHidden]);
+
+  useEffect(() => {
+    if (isHidden) {
+      setIsDockHovered(false);
+      setIsEdgeHovered(false);
+      setHoveredApp(null);
+      setPressedApp(null);
+      invoke('set_dock_hovered', { hovered: false }).catch(() => {});
+    }
+  }, [isHidden]);
+
+  const clearMagnification = () => {
+    if (magRafRef.current !== null) {
+      cancelAnimationFrame(magRafRef.current);
+      magRafRef.current = null;
+    }
+    const container = reorderContainerRef.current;
+    if (!container) return;
+    container.querySelectorAll<HTMLElement>('.dock-icon-wrapper').forEach((el) => {
+      el.style.removeProperty('--mag-scale');
+      el.style.removeProperty('--mag-lift');
+      el.style.removeProperty('--mag-spread');
+    });
+  };
+
+  useEffect(() => {
+    if (!dockMagnification || isHidden || isDragging || dockGamingPaused) {
+      clearMagnification();
+    }
+    return () => {
+      if (magRafRef.current !== null) cancelAnimationFrame(magRafRef.current);
+    };
+  }, [dockMagnification, isHidden, isDragging, dockGamingPaused]);
+
+  const handleDockMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!dockMagnification || !isExpanded || isHidden || isDragging || dockGamingPaused || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const clientX = e.clientX;
+    if (magRafRef.current !== null) cancelAnimationFrame(magRafRef.current);
+    magRafRef.current = requestAnimationFrame(() => {
+      magRafRef.current = null;
+      const container = reorderContainerRef.current;
+      if (!container) return;
+      const radius = dockIconSize * 2.35 * (scale || 1);
+      // Read every icon's geometry before writing CSS variables, avoiding a
+      // forced layout for each icon when spread changes the flex layout.
+      const items = Array.from(container.querySelectorAll<HTMLElement>('.dock-icon-wrapper'), (el) => {
+        const rect = el.getBoundingClientRect();
+        return { el, centerX: rect.left + rect.width / 2 };
+      });
+      items.forEach(({ el, centerX }) => {
+        const dist = Math.abs(clientX - centerX);
+        if (dist >= radius) {
+          el.style.setProperty('--mag-scale', '1');
+          el.style.setProperty('--mag-lift', '0px');
+          el.style.setProperty('--mag-spread', '0px');
+          return;
+        }
+        const t = Math.cos((dist / radius) * (Math.PI / 2));
+        const mag = 1 + (dockMagnificationScale - 1) * t * t;
+        const lift = -Math.round((mag - 1) * dockIconSize * 0.42);
+        const spread = Math.round((mag - 1) * dockIconSize * 0.34);
+        el.style.setProperty('--mag-scale', mag.toFixed(3));
+        el.style.setProperty('--mag-lift', `${lift}px`);
+        el.style.setProperty('--mag-spread', `${spread}px`);
+      });
+    });
+  };
 
   useEffect(() => {
     invoke('set_dock_dragging', { dragging: isDragging }).catch(() => {});
@@ -1471,7 +1891,7 @@ const Dock = memo(function Dock() {
               .map(({ hwnd, title, image }) => ({ hwnd, title, image }));
             const order = previewOrderRef.current;
             for (const c of [...captured].sort((a, b) => a.hwnd - b.hwnd)) {
-              if (!order.has(c.hwnd)) order.set(c.hwnd, order.size);
+              if (!order.has(c.hwnd)) order.set(c.hwnd, nextPreviewOrder(order));
             }
             captured.sort((a, b) => (order.get(a.hwnd) ?? 0) - (order.get(b.hwnd) ?? 0));
             const sized = await Promise.all(captured.map(async (c) => ({ ...c, ratio: await imageRatio(c.image) })));
@@ -1547,9 +1967,7 @@ const Dock = memo(function Dock() {
       return;
     }
     const refresh = () => invoke<AppMediaSession[]>('get_app_media_sessions').then(setMediaSessions).catch(() => {});
-    refresh();
-    const timer = setVisibleInterval(refresh, 2000);
-    return () => clearInterval(timer);
+    return setGuardedInterval(refresh, 2000, { immediate: true });
   }, [previewAppId]);
 
   const controlMedia = (e: React.MouseEvent, session: AppMediaSession, action: 'previous' | 'play_pause' | 'next') => {
@@ -1608,24 +2026,31 @@ const Dock = memo(function Dock() {
   );
 
   return (
-    <div className={`dock-container ${isDragging ? 'dragging' : ''}`} onClick={closeMenu}>
+    <MotionConfig reducedMotion={dockGamingPaused ? "always" : "user"}>
+    <div
+      className={`dock-container ${isDragging ? 'dragging' : ''}`}
+      style={{ pointerEvents: isHidden ? 'none' : 'auto' }}
+      onClick={closeMenu}
+    >
       <div style={{ width: '100%', height: '100%', display: 'flex', justifyContent: 'center', alignItems: 'flex-end' }}>
         <motion.div
           ref={dockRef}
           layout={!startupAnimating}
-          className={`dock ${isExpanded && !isHidden ? 'dock-expanded' : ''} ${isImpacted && !isExpanded && !isHidden ? 'dock-impacted' : ''} ${dockIconOnly ? 'dock-icon-only' : ''} ${isAdaptive ? 'dock-adaptive' : ''} ${floating ? 'dock-floating' : ''}`}
-          onMouseEnter={() => setIsDockHovered(true)}
-          onMouseLeave={() => { setIsDockHovered(false); setHoveredApp(null); setPressedApp(null); }}
+          onAnimationComplete={() => updateDockBounds.current?.()}
+          onLayoutAnimationComplete={() => updateDockBounds.current?.()}
+          className={`dock ${isExpanded && !isHidden ? 'dock-expanded' : ''} ${isImpacted && !isExpanded && !isHidden ? 'dock-impacted' : ''} ${dockIconOnly ? 'dock-icon-only' : ''} ${dockMagnification ? 'dock-magnify' : ''} ${isAdaptive ? 'dock-adaptive' : ''} ${floating ? 'dock-floating' : ''}`}
+          onMouseEnter={() => { if (!isHidden) setIsDockHovered(true); }}
+          onMouseLeave={() => { setIsDockHovered(false); setHoveredApp(null); setPressedApp(null); clearMagnification(); }}
         initial={{ y: -800, opacity: 1, width: 34, height: 34, borderTopLeftRadius: 17, borderTopRightRadius: 17, borderBottomLeftRadius: 17, borderBottomRightRadius: 17 }}
         animate={{
-          y: !isReady ? -800 : (isHidden ? 100 + gap : 0),
+          y: !isReady ? -800 : (isHidden ? Math.max(140, Math.ceil((dockIconSize + 44) * scale)) + gap : 0),
           width: isExpanded && !isHidden ? (isAdaptive ? adaptiveWidth : 'auto') : 34,
           height: isExpanded && !isHidden ? 'auto' : 34,
           borderTopLeftRadius: (isImpacted || isExpanded) && !isHidden ? 18 : 17,
           borderTopRightRadius: (isImpacted || isExpanded) && !isHidden ? 18 : 17,
           borderBottomLeftRadius: (isImpacted || isExpanded) && !isHidden ? (floating ? 18 : 0) : 17,
           borderBottomRightRadius: (isImpacted || isExpanded) && !isHidden ? (floating ? 18 : 0) : 17,
-          opacity: 1,
+          opacity: isHidden ? 0 : 1,
           scale: scale,
         }}
         transition={{
@@ -1641,7 +2066,16 @@ const Dock = memo(function Dock() {
           opacity: { type: "tween", duration: 0.2 },
           scale: { duration: 0 },
         }}
-        style={{ originX: 0.5, originY: 1, minWidth: 34, marginBottom: gap }}
+        style={{
+          originX: 0.5,
+          originY: 1,
+          minWidth: 34,
+          marginBottom: gap,
+          pointerEvents: isHidden ? 'none' : 'auto',
+          '--dock-icon-size': `${dockIconSize}px`,
+          '--dock-tile-radius': `${Math.round(dockIconSize * 0.26)}px`,
+          '--dock-icon-img-size': `${Math.round(dockIconSize * 0.88)}px`,
+        } as React.CSSProperties}
         onContextMenu={(e) => handleContextMenu(e, null)}
       >
         <SurfaceShape
@@ -1654,12 +2088,15 @@ const Dock = memo(function Dock() {
         <AnimatePresence>
           {isExpanded && (
             <motion.div
+              ref={reorderContainerRef}
               key="dock-content"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.15, delay: startupAnimating ? 0.3 : 0 }}
               className="dock-reorder-container"
+              onMouseMove={handleDockMouseMove}
+              onMouseLeave={clearMagnification}
             >
               {startItem && (
                 <motion.div
@@ -1793,8 +2230,8 @@ const Dock = memo(function Dock() {
                     key={itemKey(app)}
                     value={itemKey(app)}
                     style={{ position: 'relative' }}
-                    onDragStart={() => { setIsDragging(true); setHoveredApp(null); setPressedApp(null); }}
-                    onDragEnd={handleDragEnd}
+                    onDragStart={() => { setIsDragging(true); setDraggingAppPath(app.path); setHoveredApp(null); setPressedApp(null); }}
+                    onDragEnd={() => { setDraggingAppPath(null); handleDragEnd(); }}
                     onContextMenu={(e) => handleContextMenu(e, app)}
                     onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
                     onAuxClick={(e) => handleMiddleClick(e, app)}
@@ -1804,8 +2241,9 @@ const Dock = memo(function Dock() {
                     }}
                   >
                     <motion.div
-                      className="dock-icon-wrapper"
+                      className={`dock-icon-wrapper${dropTargetAppPath === app.path ? " folder-drop-target" : ""}`}
                       data-app-key={itemKey(app)}
+                      data-pinned-path={app.path}
                       initial={ITEM_INITIAL}
                       animate={ITEM_ANIMATE}
                       exit={ITEM_EXIT}
@@ -2028,6 +2466,94 @@ const Dock = memo(function Dock() {
               </Reorder.Group>
               )}
 
+              {resolvedFolders.length > 0 && (
+                <>
+                  <div className="dock-separator" />
+                  {resolvedFolders.map((folder) => {
+                    const anyRunning = folder.apps.some((a) => a.is_running);
+                    const isOpen = openFolderId === folder.id;
+                    return (
+                      <motion.div
+                        key={`folder-${folder.id}`}
+                        className="dock-icon-wrapper"
+                        initial={ITEM_INITIAL}
+                        animate={ITEM_ANIMATE}
+                        exit={ITEM_EXIT}
+                        transition={ITEM_ENTRY_TRANSITION}
+                      >
+                        <motion.button
+                          type="button"
+                          data-folder-id={folder.id}
+                          className={`dock-icon dock-folder-tile${isOpen ? " active" : ""}${dropTargetFolderId === folder.id ? " drop-target" : ""}`}
+                          title={folder.name}
+                          aria-label={folder.name}
+                          aria-expanded={isOpen}
+                          variants={ICON_VARIANTS}
+                          initial="idle"
+                          whileHover="hover"
+                          whileTap="tap"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const nextId = isOpen ? null : folder.id;
+                            setOpenFolderId(nextId);
+                            if (!nextId) {
+                              invoke("set_menu_open", { open: false, rect: null }).catch(() => {});
+                            }
+                          }}
+                        >
+                          <span className="dock-folder-grid">
+                            {folder.apps.slice(0, 4).map((app) => {
+                              const iconSrc = iconsRef.current[app.path] || app.icon;
+                              return (
+                                <span key={app.path} className="dock-folder-cell">
+                                  {iconSrc ? (
+                                    <img src={iconSrc} alt="" draggable={false} />
+                                  ) : (
+                                    <span>{app.name.slice(0, 1).toUpperCase()}</span>
+                                  )}
+                                </span>
+                              );
+                            })}
+                          </span>
+                        </motion.button>
+                        {anyRunning && <WindowDots count={1} mode={windowIndicator} />}
+                      </motion.div>
+                    );
+                  })}
+                </>
+              )}
+
+              {!legacyMode && dockClockEnabled && (
+                <>
+                  <div className="dock-group-divider" />
+                  <div className="dock-utility-cluster">
+                    <button
+                      type="button"
+                      className="dock-notif-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        emit("open-notification-center", {}).catch(() => {});
+                      }}
+                      title={t("dock.notificationsTooltip")}
+                      aria-label={t("dock.notificationsTooltip")}
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                        <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+                      </svg>
+                      {totalNotifCount > 0 && (
+                        <span className="dock-notif-pill">{totalNotifCount > 99 ? "99+" : totalNotifCount}</span>
+                      )}
+                    </button>
+                    <DockClockAgenda
+                      isFullscreen={isFullscreen}
+                      popoverRef={agendaPopoverRef}
+                      onOpenChange={setClockPopoverOpen}
+                    />
+                  </div>
+                </>
+              )}
+
               {dockShowDesktop && (
                 <div
                   className="dock-show-desktop"
@@ -2167,6 +2693,84 @@ const Dock = memo(function Dock() {
             onClose={() => { setRenameApp(null); invoke('set_menu_open', { open: false, rect: null }).catch(() => {}); }}
           />
         )}
+        {activeFolder && (
+          <div className="add-popup-anchor" style={{ zoom: scale, bottom: popupBottom + 20 }}>
+          <motion.div
+            ref={popupRef}
+            className="dock-folder-popup liquid-glass-panel"
+            initial={{ opacity: 0, y: 10, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8, scale: 0.96, transition: PANEL_EXIT }}
+            transition={PANEL_SPRING}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="dock-folder-popup-head">
+              <input
+                type="text"
+                className="dock-folder-popup-title-input"
+                value={activeFolder.name}
+                onChange={(e) => {
+                  const next = renameDockFolder(dockFoldersRef.current, activeFolder.id, e.target.value);
+                  dockFoldersRef.current = next;
+                  setDockFolders(next);
+                  scheduleFolderRenameSave(next);
+                }}
+                onBlur={() => {
+                  flushPendingFolderRename();
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    flushPendingFolderRename();
+                    e.currentTarget.blur();
+                  }
+                }}
+                aria-label={activeFolder.name}
+              />
+              <span className="dock-folder-popup-count">{activeFolder.apps.length}</span>
+            </div>
+            <div className="dock-folder-popup-grid">
+              {activeFolder.apps.map((app) => {
+                const iconSrc = iconsRef.current[app.path] || app.icon;
+                return (
+                  <div key={app.path} className="dock-folder-app-slot">
+                    <button
+                      type="button"
+                      className={`dock-folder-app${app.is_running ? " running" : ""}`}
+                      onClick={() => {
+                        setOpenFolderId(null);
+                        invoke("set_menu_open", { open: false, rect: null }).catch(() => {});
+                        void handleAppClick(app);
+                      }}
+                      title={displayName(app)}
+                    >
+                      <span className="dock-folder-app-icon">
+                        {iconSrc ? (
+                          <img src={iconSrc} alt="" draggable={false} />
+                        ) : (
+                          <span>{app.name.slice(0, 1).toUpperCase()}</span>
+                        )}
+                      </span>
+                      <span className="dock-folder-app-name">{displayName(app)}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="dock-folder-app-remove"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        removeAppFromFolder(activeFolder.id, app.path);
+                      }}
+                      title={t("dock.folders.delete")}
+                      aria-label={t("dock.folders.delete")}
+                    >
+                      ×
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </motion.div>
+          </div>
+        )}
         {showAddPopup && (
           <AddAppPopup 
             containerRef={popupRef}
@@ -2195,6 +2799,7 @@ const Dock = memo(function Dock() {
         )}
       </AnimatePresence>
     </div>
+    </MotionConfig>
   );
 });
 

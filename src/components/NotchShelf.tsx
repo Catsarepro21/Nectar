@@ -5,6 +5,7 @@ import { startDrag } from "@crabnebula/tauri-plugin-drag";
 import { AnimatePresence, Reorder } from "framer-motion";
 import { Trash2 } from "lucide-react";
 import { useT } from "../i18n";
+import "./panels.css";
 
 export type ShelfItem = {
   id: string;
@@ -34,6 +35,7 @@ type ShelfCallbacks = {
   onDragEnter: () => void;
   onDragLeave: () => void;
   onDrop: () => void;
+  onDropIntercept?: (paths?: string[]) => boolean;
 };
 
 export function useShelf(windowLabel: string, enabled: boolean, persist: boolean, cb: ShelfCallbacks) {
@@ -42,12 +44,27 @@ export function useShelf(windowLabel: string, enabled: boolean, persist: boolean
   const cbRef = useRef(cb);
   cbRef.current = cb;
 
+  const lastSavedJsonRef = useRef<string | null>(
+    persist
+      ? (() => {
+          try {
+            return localStorage.getItem(STORAGE_KEY);
+          } catch {
+            return null;
+          }
+        })()
+      : null,
+  );
+
   useEffect(() => {
     if (!persist) {
+      lastSavedJsonRef.current = null;
       try { localStorage.removeItem(STORAGE_KEY); } catch { /* storage unavailable */ }
       return;
     }
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(items.map(({ thumb, preview, ...rest }) => rest))); } catch { /* storage unavailable */ }
+    const serialized = JSON.stringify(items.map(({ thumb, preview, ...rest }) => rest));
+    if (serialized === lastSavedJsonRef.current) return;
+    try { localStorage.setItem(STORAGE_KEY, serialized); lastSavedJsonRef.current = serialized; } catch { /* storage unavailable */ }
   }, [items, persist]);
 
   useEffect(() => {
@@ -119,8 +136,11 @@ export function useShelf(windowLabel: string, enabled: boolean, persist: boolean
         }
       }),
       listen<{ label: string; paths?: string[]; text?: string }>("shelf-drag-drop", (e) => {
+       setDropActive(false);
+       if (e.payload.label === windowLabel && cbRef.current.onDropIntercept?.(e.payload.paths)) {
+         return;
+       }
         add(e.payload.paths, e.payload.text);
-        setDropActive(false);
         if (e.payload.label === windowLabel) cbRef.current.onDrop();
       }),
     ];

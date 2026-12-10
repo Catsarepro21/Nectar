@@ -6,45 +6,79 @@ use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
-use windows::Win32::System::ProcessStatus::EmptyWorkingSet;
+use windows::Win32::System::ProcessStatus::{EmptyWorkingSet, K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
+    GetCurrentProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
-const SETTLE_MS: i64 = 3_000;
-
-const RETRIM_MS: i64 = 30_000;
-
-const MEDIA_RETRIM_MS: i64 = 60_000;
-
-const STARTUP_GRACE_MS: i64 = 8_000;
+const SETTLE_MS: i64 = 5_000;
+const MIN_RETRIM_GAP_MS: i64 = 60_000;
 
 static BUSY: AtomicBool = AtomicBool::new(false);
-
+static RAM_SAVER_ENABLED: AtomicBool = AtomicBool::new(false);
+static RECLAIM_PENDING: AtomicBool = AtomicBool::new(false);
 static LAST_INTERACTION_MS: AtomicI64 = AtomicI64::new(0);
-
-static TRIM_SOON: AtomicBool = AtomicBool::new(false);
-
-static STARTED_AT_MS: AtomicI64 = AtomicI64::new(0);
+static LAST_TRIM_MS: AtomicI64 = AtomicI64::new(0);
 
 pub fn init() {
-    STARTED_AT_MS.store(crate::utils::get_now_ms(), Ordering::Relaxed);
     LAST_INTERACTION_MS.store(crate::utils::get_now_ms(), Ordering::Relaxed);
+}
+
+pub fn set_ram_saver_enabled(enabled: bool) {
+    RAM_SAVER_ENABLED.store(enabled, Ordering::Relaxed);
 }
 
 pub fn mark_interaction() {
     LAST_INTERACTION_MS.store(crate::utils::get_now_ms(), Ordering::Relaxed);
-    TRIM_SOON.store(false, Ordering::Relaxed);
 }
 
 pub fn set_busy(busy: bool) {
     BUSY.store(busy, Ordering::Relaxed);
 }
 
+/// Schedules a single, coalesced working-set trim after `SETTLE_MS` only when
+/// `nectar-ram-saver` is enabled, the user is idle, and no media/overlay/game
+/// activity would stutter. Avoids continuous 1s polling loops.
 pub fn trim_soon() {
-    TRIM_SOON.store(true, Ordering::Relaxed);
+    if !RAM_SAVER_ENABLED.load(Ordering::Relaxed) {
+        return;
+    }
+    if RECLAIM_PENDING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    std::thread::Builder::new()
+        .name("nectar-mem-oneshot".into())
+        .spawn(|| {
+            std::thread::sleep(Duration::from_millis(SETTLE_MS as u64));
+            RECLAIM_PENDING.store(false, Ordering::Release);
+
+            if !RAM_SAVER_ENABLED.load(Ordering::Relaxed) {
+                return;
+            }
+            let busy = BUSY.load(Ordering::Relaxed)
+                || crate::state::MENU_IS_OPEN.load(Ordering::Relaxed)
+                || crate::state::DOCK_IS_DRAGGING.load(Ordering::Relaxed)
+                || crate::state::OVERLAY_IN_SPLASH.load(Ordering::Relaxed)
+                || crate::state::ANY_MEDIA_PLAYING.load(Ordering::Relaxed);
+            if busy || foreground_is_ours() {
+                return;
+            }
+            let now = crate::utils::get_now_ms();
+            if now.saturating_sub(LAST_TRIM_MS.load(Ordering::Relaxed)) < MIN_RETRIM_GAP_MS {
+                return;
+            }
+            let idle = now
+                .saturating_sub(LAST_INTERACTION_MS.load(Ordering::Relaxed))
+                .min(system_idle_ms());
+            if idle < SETTLE_MS {
+                return;
+            }
+            LAST_TRIM_MS.store(now, Ordering::Relaxed);
+            let _ = trim_tree();
+        })
+        .ok();
 }
 
 fn system_idle_ms() -> i64 {
@@ -54,7 +88,7 @@ fn system_idle_ms() -> i64 {
             dwTime: 0,
         };
         if !GetLastInputInfo(&mut info).as_bool() {
-            return i64::MAX;
+            return 0;
         }
         let now = windows::Win32::System::SystemInformation::GetTickCount();
         let elapsed = now.wrapping_sub(info.dwTime);
@@ -152,69 +186,51 @@ pub fn trim_tree() -> usize {
     trimmed
 }
 
-fn ram_saver_enabled(app: &tauri::AppHandle) -> bool {
-    crate::utils::get_setting_str(app, "nectar-ram-saver")
-        .map(|v| v == "true")
-        .unwrap_or(false)
+#[derive(serde::Serialize)]
+pub struct MemorySnapshot {
+    processes_found: usize,
+    processes_measured: usize,
+    working_set_bytes: u64,
+    private_commit_bytes: u64,
 }
 
-pub fn start_reclaim_worker(app: tauri::AppHandle) {
-    std::thread::Builder::new()
-        .name("nectar-mem".into())
-        .spawn(move || {
-            let mut last_trim = 0i64;
-
-            loop {
-                std::thread::sleep(Duration::from_millis(1_000));
-
-                let now = crate::utils::get_now_ms();
-
-                if now.saturating_sub(STARTED_AT_MS.load(Ordering::Relaxed)) < STARTUP_GRACE_MS {
-                    continue;
+/// On-demand snapshot only. Working sets can include shared pages more than once.
+#[tauri::command]
+pub fn memory_snapshot() -> MemorySnapshot {
+    let pids = tree_pids();
+    let mut snapshot = MemorySnapshot {
+        processes_found: pids.len(),
+        processes_measured: 0,
+        working_set_bytes: 0,
+        private_commit_bytes: 0,
+    };
+    for pid in pids {
+        unsafe {
+            let own = pid == std::process::id();
+            let handle = if own {
+                GetCurrentProcess()
+            } else {
+                match OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, pid) {
+                    Ok(handle) => handle,
+                    Err(_) => continue,
                 }
-
-                if !ram_saver_enabled(&app) {
-                    continue;
-                }
-
-                let busy = BUSY.load(Ordering::Relaxed)
-                    || crate::state::MENU_IS_OPEN.load(Ordering::Relaxed)
-                    || crate::state::DOCK_IS_DRAGGING.load(Ordering::Relaxed)
-                    || crate::state::OVERLAY_IN_SPLASH.load(Ordering::Relaxed);
-
-                if busy {
-                    mark_interaction();
-                    continue;
-                }
-
-                let forced = TRIM_SOON.swap(false, Ordering::Relaxed);
-                if !forced && foreground_is_ours() {
-                    mark_interaction();
-                    continue;
-                }
-
-                let since_interaction = now.saturating_sub(LAST_INTERACTION_MS.load(Ordering::Relaxed));
-                let idle = since_interaction.min(system_idle_ms());
-
-                if idle < SETTLE_MS {
-                    continue;
-                }
-
-                let retrim = if crate::state::ANY_MEDIA_PLAYING.load(Ordering::Relaxed) {
-                    MEDIA_RETRIM_MS
-                } else {
-                    RETRIM_MS
-                };
-                if !forced && now.saturating_sub(last_trim) < retrim {
-                    continue;
-                }
-
-                last_trim = now;
-                let trimmed = trim_tree();
-                crate::diagnostics::log(&format!(
-                    "idle reclaim: trimmed {trimmed} processes"
-                ));
+            };
+            let size = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+            let mut counters = PROCESS_MEMORY_COUNTERS_EX { cb: size, ..Default::default() };
+            let measured = K32GetProcessMemoryInfo(
+                handle,
+                (&mut counters as *mut PROCESS_MEMORY_COUNTERS_EX).cast::<PROCESS_MEMORY_COUNTERS>(),
+                size,
+            ).as_bool();
+            if !own {
+                let _ = CloseHandle(handle);
             }
-        })
-        .ok();
+            if measured {
+                snapshot.processes_measured += 1;
+                snapshot.working_set_bytes = snapshot.working_set_bytes.saturating_add(counters.WorkingSetSize as u64);
+                snapshot.private_commit_bytes = snapshot.private_commit_bytes.saturating_add(counters.PrivateUsage as u64);
+            }
+        }
+    }
+    snapshot
 }

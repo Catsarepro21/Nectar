@@ -1,9 +1,50 @@
+import { useState, useEffect } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { isLinux } from "../platform";
-import { Power, Download, Clock, CalendarDays, History, BatteryWarning, RefreshCw, LogOut, Languages, MemoryStick, Zap } from "lucide-react";
+import { Power, Download, Clock, CalendarDays, History, BatteryWarning, RefreshCw, LogOut, Languages, MemoryStick, Zap, LayoutGrid } from "lucide-react";
 import { SettingRow } from "./SettingRow";
 import { SettingSection } from "./SettingSection";
 import { Dropdown } from "./Dropdown";
 import { LANGUAGES, getLanguagePreference, setLanguagePreference, useT } from "../i18n";
+
+function OrbitSettings() {
+  const [shortcutEnabled, setShortcutEnabled] = useState(false);
+  const [altTabEnabled, setAltTabEnabled] = useState(false);
+  const [loaded,setLoaded] = useState(false);
+  const [error,setError] = useState("");
+  useEffect(() => {
+    let alive = true;
+    invoke<Record<string,unknown>>("load_settings").then(settings => {
+      if (!alive) return;
+      const isEnabled = (key: string) => settings[key] === true || settings[key] === "true";
+      setShortcutEnabled(isEnabled("nectar-orbit-hotkey-enabled"));
+      setAltTabEnabled(isEnabled("nectar-orbit-alt-tab-enabled"));
+      setLoaded(true);
+    }).catch(() => { if (alive) setError("Could not load Orbit preferences."); });
+    return () => { alive = false; };
+  }, []);
+  const save = async (key: string, value: boolean, apply: (value: boolean) => void) => {
+    setLoaded(false);
+    try {
+      await invoke("save_setting", { key, value: String(value) });
+      apply(value);
+      setError("");
+    } catch {
+      setError("Could not save Orbit preference.");
+    } finally {
+      setLoaded(true);
+    }
+  };
+  return <SettingSection id="general-orbit" title="Nectar Orbit" defaultOpen>
+    <SettingRow icon={LayoutGrid} label="Alt+Tab window switcher" desc="Hold Alt and press Tab to cycle. Hold Shift to reverse, then release Alt to switch windows.">
+      <label className="toggle-switch"><input aria-label="Use Orbit for Alt+Tab" type="checkbox" checked={altTabEnabled} disabled={!loaded} onChange={e => void save("nectar-orbit-alt-tab-enabled", e.currentTarget.checked, setAltTabEnabled)}/><span className="slider"/></label>
+    </SettingRow>
+    <SettingRow icon={LayoutGrid} label="Orbit shortcut" desc="Open Orbit with Ctrl+Alt+Space.">
+      <label className="toggle-switch"><input aria-label="Enable Orbit shortcut" type="checkbox" checked={shortcutEnabled} disabled={!loaded} onChange={e => void save("nectar-orbit-hotkey-enabled", e.currentTarget.checked, setShortcutEnabled)}/><span className="slider"/></label>
+    </SettingRow>
+    <SettingRow icon={LayoutGrid} label="Open Orbit" desc={error || "Preview the integrated window switcher."} action onClick={() => { void invoke("orbit_open").catch(() => setError("Orbit could not open.")); }} divider={false}/>
+  </SettingSection>;
+}
 
 interface GeneralTabProps {
   autostart: boolean;
@@ -28,16 +69,12 @@ interface GeneralTabProps {
 }
 
 export function GeneralTab({
-  autostart,
   weekStart,
   changeWeekStart,
-  toggleAutostart,
   timeFormat24h,
   toggleTimeFormat24h,
   legacyMode,
   toggleLegacyMode,
-  showUpdateIndicator,
-  toggleUpdateIndicator,
   ramSaver,
   toggleRamSaver,
   ramUltra,
@@ -56,19 +93,8 @@ export function GeneralTab({
   return (
     <>
       <SettingSection id="general-system" title={t("general.system")} defaultOpen>
-        <SettingRow icon={Power} label={t("general.launchAtLogin")} desc={t("general.launchAtLogin.desc")}>
-          <label className="toggle-switch">
-            <input type="checkbox" checked={autostart} onChange={toggleAutostart} />
-            <span className="slider"></span>
-          </label>
-        </SettingRow>
-
-        <SettingRow icon={Download} label={t("general.updateIndicator")} desc={t("general.updateIndicator.desc")}>
-          <label className="toggle-switch">
-            <input type="checkbox" checked={showUpdateIndicator} onChange={toggleUpdateIndicator} />
-            <span className="slider"></span>
-          </label>
-        </SettingRow>
+        <SettingRow icon={Power} label={t("general.launchAtLogin")} desc={t("fork.autostart.disabled")} />
+        <SettingRow icon={Download} label={t("fork.builds")} desc={t("fork.builds.desc")} />
 
         <SettingRow icon={Languages} label={t("general.language")} desc={t("general.language.desc")}>
           <Dropdown value={getLanguagePreference()} options={languageOptions} onChange={setLanguagePreference} />
@@ -150,6 +176,7 @@ export function GeneralTab({
         )}
       </SettingSection>
 
+      {!isLinux && <OrbitSettings />}
       <SettingSection id="general-app" title={t("general.app")}>
         <SettingRow icon={RefreshCw} label={t("general.restart")} desc={t("general.restart.desc")} action onClick={restartNectar} />
         <SettingRow icon={LogOut} label={t("general.quit")} desc={t("general.quit.desc")} action danger onClick={quitNectar} divider={false} />

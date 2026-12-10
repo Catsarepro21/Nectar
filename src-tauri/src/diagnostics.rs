@@ -22,7 +22,7 @@ pub static HOOK_LAST_EVENT_MS: AtomicI64 = AtomicI64::new(0);
 
 pub fn init() {
     let Ok(appdata) = std::env::var("APPDATA") else { return };
-    let dir = PathBuf::from(appdata).join("com.kua8.nectar").join("logs");
+    let dir = PathBuf::from(appdata).join("com.catsarepro21.nectar.dev").join("logs");
     if fs::create_dir_all(&dir).is_err() {
         return;
     }
@@ -43,8 +43,10 @@ pub fn log(msg: &str) {
     let Some(dir) = LOG_DIR.get() else { return };
     let _guard = LOG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = dir.join(LOG_FILE);
-    if fs::metadata(&path).map(|m| m.len() > MAX_LOG_BYTES).unwrap_or(false) {
-        let _ = fs::rename(&path, dir.join("nectar.old.log"));
+    if fs::metadata(&path).map(|m| m.len() >= MAX_LOG_BYTES).unwrap_or(false) {
+        let previous = dir.join("nectar.old.log");
+        if previous.exists() && fs::remove_file(&previous).is_err() { return; }
+        if fs::rename(&path, previous).is_err() { return; }
     }
     if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&path) {
         let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f");
@@ -154,17 +156,13 @@ fn running_conflicts() -> String {
     found.join(", ")
 }
 
-fn sensitive_key(key: &str) -> bool {
-    let k = key.to_lowercase();
-    ["caldav", "ics", "token", "password", "email", "account", "url", "location", "weather-cached"]
-        .iter()
-        .any(|s| k.contains(s))
-}
-
 fn settings_snapshot() -> String {
     let Some(cache) = crate::state::SETTINGS_CACHE.get() else { return "(settings not loaded)".into() };
     let Ok(guard) = cache.lock() else { return "(settings locked)".into() };
-    let mut keys: Vec<&String> = guard.keys().filter(|k| !sensitive_key(k)).collect();
+    let mut keys: Vec<&String> = guard
+        .keys()
+        .filter(|k| !crate::settings_policy::is_sensitive_key(k))
+        .collect();
     keys.sort();
     keys.iter().map(|k| format!("  {k} = {}", guard[*k])).collect::<Vec<_>>().join("\n")
 }
