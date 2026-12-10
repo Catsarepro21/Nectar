@@ -8,25 +8,39 @@ import { Dropdown } from "./Dropdown";
 import { LANGUAGES, getLanguagePreference, setLanguagePreference, useT } from "../i18n";
 
 function OrbitSettings() {
-  const [enabled,setEnabled] = useState(false);
+  const [shortcutEnabled, setShortcutEnabled] = useState(false);
+  const [altTabEnabled, setAltTabEnabled] = useState(false);
   const [loaded,setLoaded] = useState(false);
   const [error,setError] = useState("");
   useEffect(() => {
     let alive = true;
     invoke<Record<string,unknown>>("load_settings").then(settings => {
-      if (alive) { setEnabled(settings["nectar-orbit-hotkey-enabled"] === true || settings["nectar-orbit-hotkey-enabled"] === "true"); setLoaded(true); }
+      if (!alive) return;
+      const isEnabled = (key: string) => settings[key] === true || settings[key] === "true";
+      setShortcutEnabled(isEnabled("nectar-orbit-hotkey-enabled"));
+      setAltTabEnabled(isEnabled("nectar-orbit-alt-tab-enabled"));
+      setLoaded(true);
     }).catch(() => { if (alive) setError("Could not load Orbit preferences."); });
     return () => { alive = false; };
   }, []);
+  const save = async (key: string, value: boolean, apply: (value: boolean) => void) => {
+    setLoaded(false);
+    try {
+      await invoke("save_setting", { key, value: String(value) });
+      apply(value);
+      setError("");
+    } catch {
+      setError("Could not save Orbit preference.");
+    } finally {
+      setLoaded(true);
+    }
+  };
   return <SettingSection id="general-orbit" title="Nectar Orbit" defaultOpen>
-    <SettingRow icon={LayoutGrid} label="Orbit shortcut" desc="Ctrl+Alt+Space opens the radial window switcher. Windows Alt+Tab stays unchanged.">
-      <label className="toggle-switch"><input aria-label="Enable Orbit shortcut" type="checkbox" checked={enabled} disabled={!loaded} onChange={async e => {
-        const value = e.currentTarget.checked;
-        setLoaded(false);
-        try { await invoke("save_setting", { key:"nectar-orbit-hotkey-enabled",value:String(value) }); setEnabled(value); setError(""); }
-        catch { setError("Could not save Orbit preference."); }
-        finally { setLoaded(true); }
-      }}/><span className="slider"/></label>
+    <SettingRow icon={LayoutGrid} label="Alt+Tab window switcher" desc="Hold Alt and press Tab to cycle. Hold Shift to reverse, then release Alt to switch windows.">
+      <label className="toggle-switch"><input aria-label="Use Orbit for Alt+Tab" type="checkbox" checked={altTabEnabled} disabled={!loaded} onChange={e => void save("nectar-orbit-alt-tab-enabled", e.currentTarget.checked, setAltTabEnabled)}/><span className="slider"/></label>
+    </SettingRow>
+    <SettingRow icon={LayoutGrid} label="Orbit shortcut" desc="Open Orbit with Ctrl+Alt+Space.">
+      <label className="toggle-switch"><input aria-label="Enable Orbit shortcut" type="checkbox" checked={shortcutEnabled} disabled={!loaded} onChange={e => void save("nectar-orbit-hotkey-enabled", e.currentTarget.checked, setShortcutEnabled)}/><span className="slider"/></label>
     </SettingRow>
     <SettingRow icon={LayoutGrid} label="Open Orbit" desc={error || "Preview the integrated window switcher."} action onClick={() => { void invoke("orbit_open").catch(() => setError("Orbit could not open.")); }} divider={false}/>
   </SettingSection>;

@@ -495,6 +495,7 @@ fn main() {
         .expect("error while building tauri application");
     app.run(|_, event| {
         if let tauri::RunEvent::Exit = event {
+            services::shutdown_keyboard_hook();
             crate::nekodrop_companion::stop_managed();
             win_search::stop();
             set_taskbar_visibility(true, true);

@@ -1,4 +1,4 @@
-use std::sync::{atomic::{AtomicBool, AtomicU8, AtomicI64, AtomicI32, Ordering}, Condvar, Mutex, OnceLock};
+use std::sync::{atomic::{AtomicBool, AtomicU8, AtomicI64, AtomicI32, AtomicIsize, Ordering}, Condvar, Mutex, OnceLock};
 use std::sync::mpsc::{channel, Sender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager};
@@ -31,6 +31,7 @@ unsafe fn is_windows_shell_launcher_window(hwnd: HWND) -> bool {
 
 static KEYBOARD_HOOK_APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
 static KEYBOARD_HOOK_INSTALLED: AtomicBool = AtomicBool::new(false);
+static KEYBOARD_HOOK_RAW: AtomicIsize = AtomicIsize::new(0);
 
 pub fn is_keyboard_hook_installed() -> bool {
     KEYBOARD_HOOK_INSTALLED.load(Ordering::SeqCst)
@@ -63,6 +64,7 @@ pub fn setup_keyboard_hook(app: AppHandle) -> Option<windows::Win32::UI::Windows
     unsafe {
         match windows::Win32::UI::WindowsAndMessaging::SetWindowsHookExA(windows::Win32::UI::WindowsAndMessaging::WH_KEYBOARD_LL, Some(keyboard_hook_proc), None, 0) {
             Ok(h) => {
+                KEYBOARD_HOOK_RAW.store(h.0 as isize, Ordering::Release);
                 KEYBOARD_HOOK_INSTALLED.store(true, Ordering::SeqCst);
                 Some(h)
             }
@@ -71,6 +73,17 @@ pub fn setup_keyboard_hook(app: AppHandle) -> Option<windows::Win32::UI::Windows
                 crate::diagnostics::log(&format!("keyboard hook install failed: {e}"));
                 None
             }
+        }
+    }
+}
+
+pub fn shutdown_keyboard_hook() {
+    use windows::Win32::UI::WindowsAndMessaging::{UnhookWindowsHookEx, HHOOK};
+    KEYBOARD_HOOK_INSTALLED.store(false, Ordering::SeqCst);
+    let raw = KEYBOARD_HOOK_RAW.swap(0, Ordering::AcqRel);
+    if raw != 0 {
+        if let Err(error) = unsafe { UnhookWindowsHookEx(HHOOK(raw as *mut _)) } {
+            crate::diagnostics::log(&format!("keyboard hook removal failed: {error}"));
         }
     }
 }
@@ -133,7 +146,7 @@ fn emit_dock_win_number(index: u8) {
 }
 
 unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: windows::Win32::Foundation::WPARAM, lparam: windows::Win32::Foundation::LPARAM) -> windows::Win32::Foundation::LRESULT {
-    use windows::Win32::UI::WindowsAndMessaging::{KBDLLHOOKSTRUCT, WM_KEYDOWN, WM_SYSKEYDOWN, WM_KEYUP, WM_SYSKEYUP, LLKHF_INJECTED};
+    use windows::Win32::UI::WindowsAndMessaging::{KBDLLHOOKSTRUCT, WM_KEYDOWN, WM_SYSKEYDOWN, WM_KEYUP, WM_SYSKEYUP, LLKHF_ALTDOWN, LLKHF_INJECTED};
     use windows::Win32::UI::Input::KeyboardAndMouse::{VK_VOLUME_MUTE, VK_VOLUME_UP, VK_VOLUME_DOWN, VK_LWIN, VK_RWIN, VIRTUAL_KEY};
     if code >= 0 {
         let kb = *(lparam.0 as *const KBDLLHOOKSTRUCT);
@@ -143,6 +156,11 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: windows::Win32::
 
         // Only physical keys count, our own injected taps must not loop back in.
         if (kb.flags.0 & LLKHF_INJECTED.0) == 0 {
+            if let Some(app) = KEYBOARD_HOOK_APP_HANDLE.get() {
+                if crate::orbit::handle_key(app, vk_code.0, is_down, is_up, (kb.flags.0 & LLKHF_ALTDOWN.0) != 0) {
+                    return windows::Win32::Foundation::LRESULT(1);
+                }
+            }
             let win_search_claimed = crate::win_search::handle_keyboard_event(kb.vkCode, is_down, is_up);
             if vk_code == VK_LWIN || vk_code == VK_RWIN {
                 if is_down {
