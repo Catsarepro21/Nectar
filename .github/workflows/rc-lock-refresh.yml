@@ -1,0 +1,69 @@
+name: Candidate lockfile refresh
+on:
+  push:
+    branches: [nectar-rc-lock-refresh]
+permissions:
+  contents: read
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Resolve patched versions in Bun
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const file = "package.json";
+          const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
+          manifest.overrides = {
+            ...manifest.overrides,
+            "@babel/core": "7.29.7",
+            "esbuild": "0.28.1",
+            "picomatch": "4.0.5"
+          };
+          fs.writeFileSync(file, JSON.stringify(manifest, null, 2) + "\n");
+          NODE
+          bun install --lockfile-only --ignore-scripts
+          bun audit
+      - name: Resolve patched versions in desktop Rust
+        if: ${{ !cancelled() }}
+        shell: bash
+        working-directory: src-tauri
+        run: |
+          failed=0
+          cargo update -p crossbeam-epoch --precise 0.9.20 || failed=1
+          cargo update -p url --precise 2.5.9 || failed=1
+          cargo update -p webpki-root-certs --precise 1.0.10 || failed=1
+          cargo update -p plist --precise 1.10.1 || failed=1
+          cargo update -p tauri-plugin-updater || failed=1
+          cargo tree --locked --target all -i quick-xml || failed=1
+          cargo tree --locked --target all -i zip || failed=1
+          exit "$failed"
+      - name: Resolve patched versions in installer Rust
+        if: ${{ !cancelled() }}
+        shell: bash
+        working-directory: installer-app/src-tauri
+        run: |
+          failed=0
+          cargo update -p url --precise 2.5.9 || failed=1
+          cargo update -p serde_json --precise 1.0.157 || failed=1
+          exit "$failed"
+      - name: Print generated manifest and lockfile diff
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          echo NECTAR_LOCK_DIFF_BEGIN
+          git --no-pager diff --no-color --no-ext-diff -- package.json bun.lock src-tauri/Cargo.toml src-tauri/Cargo.lock installer-app/src-tauri/Cargo.toml installer-app/src-tauri/Cargo.lock
+          echo NECTAR_LOCK_DIFF_END
+          git diff --check -- package.json bun.lock src-tauri/Cargo.toml src-tauri/Cargo.lock installer-app/src-tauri/Cargo.toml installer-app/src-tauri/Cargo.lock
