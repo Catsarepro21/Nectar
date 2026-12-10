@@ -1,0 +1,67 @@
+name: UI Screenshots (Playwright)
+
+on:
+  push:
+    branches: [nectar-premium-ui]
+  pull_request:
+    branches: [gemini-final-audit, nectar-premium-ui]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ui-screenshots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  capture-screenshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build frontend & preview harness
+        run: bun run build
+
+      - name: Install Playwright & Chromium (isolated from lockfile)
+        run: |
+          mkdir -p "${{ runner.temp }}/pw"
+          npm --prefix "${{ runner.temp }}/pw" install --no-save playwright
+          "${{ runner.temp }}/pw/node_modules/.bin/playwright" install --with-deps chromium
+
+      - name: Capture Retina UI screenshots
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/pw/node_modules/playwright/index.js
+          PLAYWRIGHT_USE_BUNDLED: "1"
+          PREVIEW_HOST: 127.0.0.1
+          PREVIEW_PORT: "4188"
+        run: node scripts/capture-screenshots.mjs screenshots
+
+      - name: Verify all 12 screenshots were generated
+        run: |
+          count=$(ls -1 screenshots/*.png | wc -l)
+          echo "Captured $count screenshots:"
+          ls -lh screenshots/*.png
+          test "$count" -eq 12
+
+      - name: Upload UI screenshots artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: nectar-ui-screenshots-${{ github.ref_name }}
+          path: screenshots/*.png
+          if-no-files-found: error
+          retention-days: 14
