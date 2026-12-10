@@ -1,4 +1,4 @@
-import './platform';
+import { isLinux } from "./platform";
 import { StrictMode, useState, useEffect, useRef, useCallback, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { motion, AnimatePresence, MotionConfig } from "framer-motion";
@@ -844,8 +844,9 @@ function OverlayApp() {
   useEffect(() => {
     const preventContext = (e: MouseEvent) => e.preventDefault();
     document.addEventListener('contextmenu', preventContext);
+    const hudEvent = (name: string) => isLinux ? name : `hud-${name}`;
 
-    const volPromise = listen("volume-change", (event: any) => {
+    const volPromise = listen(hudEvent("volume-change"), (event: any) => {
       if (splashActiveRef.current || !volumeOverlayEnabled) return;
       invoke("hide_native_osd");
       const { volume: newVolume, is_muted } = event.payload;
@@ -855,7 +856,7 @@ function OverlayApp() {
       resetHideTimeout();
     });
 
-    const volEdgePromise = listen<boolean>("volume-edge-hover", (event) => {
+    const volEdgePromise = listen<boolean>(hudEvent("volume-edge-hover"), (event) => {
       if (splashActiveRef.current || !volumeOverlayEnabled || !volumeEdgeEnabled) return;
       if (event.payload) {
         setMode('volume');
@@ -866,7 +867,7 @@ function OverlayApp() {
       }
     });
 
-    const brightPromise = listen("brightness-change", (event: any) => {
+    const brightPromise = listen(hudEvent("brightness-change"), (event: any) => {
       if (splashActiveRef.current || !brightnessOverlayEnabled) return;
       invoke("hide_native_osd");
       const { brightness: newBrightness } = event.payload;
@@ -875,7 +876,7 @@ function OverlayApp() {
       resetHideTimeout();
     });
 
-    const brightEdgePromise = listen<boolean>("brightness-edge-hover", (event) => {
+    const brightEdgePromise = listen<boolean>(hudEvent("brightness-edge-hover"), (event) => {
       if (splashActiveRef.current || !brightnessOverlayEnabled || !brightnessEdgeEnabled) return;
       if (event.payload) {
         invoke<number>("get_brightness").then((value) => setBrightness(value)).catch(() => {});
@@ -907,7 +908,7 @@ function OverlayApp() {
     };
     applyUpdateStatusRef.current = applyUpdateStatus;
 
-    const autoUpdatePromise = listen<{ status: string; progress?: number }>("auto-update-status", (event) => {
+    const autoUpdatePromise = listen<{ status: string; progress?: number }>(hudEvent("auto-update-status"), (event) => {
       if (splashPlayingRef.current) {
         pendingUpdateRef.current = event.payload;
         return;

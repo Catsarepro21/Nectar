@@ -1,13 +1,14 @@
 /**
  * Automated regression suite for guarded polling, surface visibility gate,
  * dock drag listener stability, and startup visibility cancellation.
- * Zero external dependencies; runs on Node 18+.
+ * Zero external dependencies; uses Node's TypeScript stripping.
  * Run with: node --test src/hooks/__tests__/guardedPolling.test.mjs
  */
 
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
@@ -36,10 +37,7 @@ function createDeferred() {
  */
 function loadVisibleIntervalModule(initialHidden = false) {
   const tsPath = path.join(hooksDir, "visibleInterval.ts");
-  let src = fs.readFileSync(tsPath, "utf8");
-
-  // Strip exported TypeScript interfaces.
-  src = src.replace(/export interface \w+\s*\{[\s\S]*?\}\s*/g, "");
+  let src = stripTypeScriptTypes(fs.readFileSync(tsPath, "utf8"));
 
   // Track exported functions and strip `export`.
   const exportedNames = [];
@@ -48,19 +46,16 @@ function loadVisibleIntervalModule(initialHidden = false) {
     return `function ${name}`;
   });
 
-  // Strip parameter/return/variable TypeScript type annotations used in visibleInterval.ts.
-  src = src
-    .replace(/:\s*ReturnType<typeof setTimeout>\s*\|\s*undefined/g, "")
-    .replace(/:\s*ReturnType<typeof setInterval>\s*\|\s*undefined/g, "")
-    .replace(/:\s*\(\)\s*=>\s*unknown\s*\|\s*Promise<unknown>/g, "")
-    .replace(/:\s*\(\)\s*=>\s*Promise<boolean>/g, "")
-    .replace(/:\s*\(\)\s*=>\s*void/g, "")
-    .replace(/\):\s*\(\)\s*=>\s*void\s*\{/g, ") {")
-    .replace(/\):\s*(void|boolean|number)\s*\{/g, ") {")
-    .replace(/(\w+)\?:\s*GuardedIntervalOptions/g, "$1")
-    .replace(/(\w+):\s*(boolean|number|unknown)/g, "$1");
-
-  const doc = { hidden: initialHidden };
+  let hidden = initialHidden;
+  const doc = new EventTarget();
+  Object.defineProperty(doc, "hidden", {
+    get: () => hidden,
+    set: (value) => {
+      if (hidden === value) return;
+      hidden = value;
+      doc.dispatchEvent(new Event("visibilitychange"));
+    },
+  });
   const win = {
     setInterval: globalThis.setInterval.bind(globalThis),
     clearInterval: globalThis.clearInterval.bind(globalThis),
@@ -292,6 +287,42 @@ test("createStartupVisibilityPoller cancels immediately on true and prevents ove
   assert.equal(lateShown, 0, "onVisible must not fire after stop()");
 });
 
+test("startup visibility awaits signals, coalesces overlapping probes, and stops after the dock becomes visible", async () => {
+  const { mod } = loadVisibleIntervalModule(false);
+  const firstProbe = createDeferred();
+  const secondProbe = createDeferred();
+  let probes = 0;
+  let shown = 0;
+  const startup = mod.createStartupVisibilityCheck(
+    () => (++probes === 1 ? firstProbe.promise : secondProbe.promise),
+    () => { shown++; },
+  );
+  assert.equal(probes, 0);
+  const pending = startup.check();
+  await Promise.all([startup.check(), startup.check()]);
+  assert.equal(probes, 1);
+  firstProbe.resolve(false);
+  await sleep(0);
+  assert.equal(probes, 2);
+  secondProbe.resolve(true);
+  await pending;
+  await startup.check();
+  assert.equal(probes, 2);
+  assert.equal(shown, 1);
+});
+
+test("stopping a startup visibility check suppresses an outstanding probe", async () => {
+  const { mod } = loadVisibleIntervalModule(false);
+  const result = createDeferred();
+  const startup = mod.createStartupVisibilityCheck(() => result.promise, () => {
+    assert.fail("a disposed dock must not start animating");
+  });
+  const pending = startup.check();
+  startup.stop();
+  result.resolve(true);
+  await pending;
+});
+
 test("Dock ref-based drag handling keeps listeners registered and catches rejected get_active_windows", async () => {
   const { mod } = loadVisibleIntervalModule(false);
 
@@ -365,8 +396,10 @@ test("Dock ref-based drag handling keeps listeners registered and catches reject
   // Static invariant verification against src/Dock.tsx.
   const dockSrc = fs.readFileSync(path.join(srcDir, "Dock.tsx"), "utf8");
   assert.match(dockSrc, /const isDraggingRef = useRef\(isDragging\);/);
-  assert.match(dockSrc, /if \(isDraggingRef\.current\) return;/);
-  assert.match(dockSrc, /try\s*\{\s*running = await invoke<AppInfo\[\]>\('get_active_windows'\);/);
+  assert.match(dockSrc, /if \(isDraggingRef\.current\) \{\s*skippedDragPollRef\.current = true;\s*return;/);
+  assert.match(dockSrc, /try\s*\{\s*const running = await invoke<AppInfo\[\]>\('get_active_windows'\);/);
+  assert.match(dockSrc, /if \(disposed \|\| isSurfacePaused\(\) \|\| document.hidden\) return;/);
+  assert.match(dockSrc, /if \(polling\) \{\s*pollPending = true;\s*return;/);
   assert.match(dockSrc, /const stopPoll = setGuardedInterval\(poll, 10000\);/);
   assert.doesNotMatch(
     dockSrc,
@@ -400,21 +433,9 @@ test("Static invariants: backdrop teardown and zero unguarded async setVisibleIn
   assert.match(dockSrc, /setSurfacePaused\(isHidden \|\| dockGamingPaused\)/);
   assert.match(dockSrc, /updateRect\(\);\s*if \(isHidden\) return;/);
 
-  // Confirm no async polling calls remain wrapped in setVisibleInterval in App.tsx or Dock.tsx.
-  for (const [name, src] of [
-    ["App.tsx", appSrc],
-    ["Dock.tsx", dockSrc],
-  ]) {
-    const lines = src.split(/\r?\n/);
-    for (let i = 0; i < lines.length; i++) {
-      const idx = lines[i].indexOf("setVisibleInterval(");
-      if (idx === -1) continue;
-      const snippet = [lines[i].slice(idx), ...lines.slice(i + 1, i + 4)].join(" ");
-      assert.doesNotMatch(
-        snippet,
-        /invoke\(|refreshWifiStatus|fetchMetrics|measure|\bpoll\b|\brefresh\b/,
-        `${name}:${i + 1} still has an unguarded async setVisibleInterval: ${snippet}`,
-      );
-    }
-  }
+  assert.doesNotMatch(dockSrc, /setVisibleInterval\(/);
+  assert.match(dockSrc, /createStartupVisibilityCheck\(/);
+  assert.match(dockSrc, /onAnimationComplete=\{\(\) => updateDockBounds\.current\?\.\(\)\}/);
+  assert.doesNotMatch(appSrc, /setVisibleInterval\(/);
+  assert.match(appSrc, /onAnimationComplete=\{\(\) => updateNotchBounds\.current\?\.\(\)\}/);
 });

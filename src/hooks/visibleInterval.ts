@@ -104,6 +104,37 @@ export function scheduleMinuteAligned(handler: () => void, options?: GuardedInte
   return setGuardedInterval(handler, 60_000, { immediate: true, ...options, minuteAligned: true });
 }
 
+// Native visibility and document events can arrive during an IPC round trip.
+// Keep one follow-up probe rather than letting their results race.
+export function createStartupVisibilityCheck(
+  checkVisible: () => Promise<boolean>,
+  onVisible: () => void,
+) {
+  let stopped = false;
+  let inFlight = false;
+  let pending = false;
+
+  const check = async () => {
+    if (stopped) return;
+    if (inFlight) {
+      pending = true;
+      return;
+    }
+    inFlight = true;
+    do {
+      pending = false;
+      const visible = await checkVisible().catch(() => false);
+      if (!stopped && visible) {
+        stopped = true;
+        onVisible();
+      }
+    } while (!stopped && pending);
+    inFlight = false;
+  };
+
+  return { check, stop: () => { stopped = true; } };
+}
+
 export function createStartupVisibilityPoller(
   checkVisible: () => Promise<boolean>,
   onVisible: () => void,

@@ -52,7 +52,11 @@ export function useGmailInbox(enabled: boolean, paused: boolean, intervalMs: num
   const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
   const [revision, setRevision] = useState(0);
   const inFlight = useRef(false);
-  const refresh = useCallback(() => setRevision((n) => n + 1), []);
+  const requestGeneration = useRef(0);
+  const refresh = useCallback(() => {
+    requestGeneration.current += 1;
+    setRevision((n) => n + 1);
+  }, []);
 
   useEffect(() => {
     if (!enabled) {
@@ -89,16 +93,18 @@ export function useGmailInbox(enabled: boolean, paused: boolean, intervalMs: num
         return;
       }
       inFlight.current = true;
+      const request = requestGeneration.current;
+      const isCurrent = () => active && request === requestGeneration.current;
       try {
         const connected = await invoke<boolean>("integration_has_secret", { service: "gmail", account: "refresh-token" });
-        if (!active) return;
+        if (!isCurrent()) return;
         if (!connected) {
           setMessages([]);
           setError(null);
           return;
         }
         const list = await invoke<GmailMessageSummary[]>("gmail_recent_messages", { limit: 8 });
-        if (active) {
+        if (isCurrent()) {
           const next = Array.isArray(list) ? list : [];
           setMessages(next);
           setError(null);
@@ -115,7 +121,7 @@ export function useGmailInbox(enabled: boolean, paused: boolean, intervalMs: num
           });
         }
       } catch {
-        if (active) {
+        if (isCurrent()) {
           setError("Gmail refresh failed. Check your connection in Settings.");
         }
       } finally {

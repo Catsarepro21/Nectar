@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { Sparkles, X, Lock } from "lucide-react";
 import { useT } from "../i18n";
 import "./panels.css";
@@ -159,7 +158,7 @@ export function AdaptiveSuggestionBanner({
         lastEffectAtRef.current = now;
         const url = buildSignalRgbEffectUrl(mapping.signalRgbEffect);
         if (url) {
-          void openUrl(url).catch(() => {});
+          await invoke("signalrgb_open_url", { url });
         }
       }
     } catch {

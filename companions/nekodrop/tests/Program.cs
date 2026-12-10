@@ -88,4 +88,14 @@ Assert(
     "Zero expected start ticks must be rejected"
 );
 
-Console.WriteLine($"PASS: All {passed} NectarBridge parent-watcher assertions passed.");
+var handoff = Path.GetTempFileName();
+try
+{
+    Assert(App.NectarHandoffPath(handoff) == Path.GetFullPath(handoff), "Existing regular file is accepted");
+    Assert(App.NectarHandoffPath(Path.GetDirectoryName(handoff)!) is null, "A directory cannot be sent by file handoff");
+    Assert(App.NectarHandoffPath("relative-file.txt") is null, "Relative paths are rejected");
+}
+finally { File.Delete(handoff); }
+Assert(App.NectarHandoffPath(handoff) is null, "A missing file is reported without throwing");
+
+Console.WriteLine($"PASS: All {passed} NectarBridge assertions passed.");

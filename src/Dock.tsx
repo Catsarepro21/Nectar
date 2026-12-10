@@ -11,7 +11,7 @@ import { initTheme } from './theme';
 import { loadSettings, useSettingsSync } from './hooks/useSettingsSync';
 import { useT } from './i18n';
 import { PlayIcon, PauseIcon, SkipBackIcon, SkipForwardIcon } from './icons';
-import { setGuardedInterval, setSurfacePaused, setVisibleInterval } from "./hooks/visibleInterval";
+import { createStartupVisibilityCheck, isSurfacePaused, setGuardedInterval, setSurfacePaused } from "./hooks/visibleInterval";
 import { appAttention } from "./attention";
 import { DOCK_SPRING, DOCK_ICON_SPRING as ICON_SPRING, PANEL_SPRING, PANEL_EXIT } from "./motion";
 import { DockClockAgenda } from "./components/DockClockAgenda";
@@ -770,8 +770,8 @@ const Dock = memo(function Dock() {
   // Sync hidden and fullscreen gaming states to the shared guarded polling gate.
   useEffect(() => {
     setSurfacePaused(isHidden || dockGamingPaused);
-    return () => setSurfacePaused(false);
   }, [isHidden, dockGamingPaused]);
+  useEffect(() => () => setSurfacePaused(false), []);
 
   // Adaptive mode (fixed dock): stretch to a full-width taskbar while a window is maximized.
   const isAdaptive = dockAdaptive && dockMode === 'fixed' && isMaximized && isExpanded && !isHidden;
@@ -780,43 +780,32 @@ const Dock = memo(function Dock() {
   // Nearly full width, 24px margin per side. Width is pre-scale, so (viewport - 48*scale) / scale.
   const adaptiveWidth = (viewportWidth - 48 * scale) / scale;
 
+  const checkStartupVisibility = useRef<(() => void) | null>(null);
   useEffect(() => {
-    let cleared = false;
-
-    const checkVisibility = async (): Promise<boolean> => {
-      try {
-        const { getCurrentWebviewWindow } = await import('@tauri-apps/api/webviewWindow');
-        const visible = await getCurrentWebviewWindow().isVisible();
-        if (visible) {
-          setStartupAnimating(true);
-          setIsReady(true);
-          setTimeout(() => setIsImpacted(true), 280);
-          setTimeout(() => setIsExpanded(true), 350);
-          setTimeout(() => setStartupAnimating(false), 1500);
-          return true;
-        }
-      } catch (_) {}
-      return false;
+    const dockWindow = getCurrentWebviewWindow();
+    const timers: number[] = [];
+    const startup = createStartupVisibilityCheck(() => dockWindow.isVisible(), () => {
+      checkStartupVisibility.current = null;
+      document.removeEventListener('visibilitychange', probe);
+      setStartupAnimating(true);
+      setIsReady(true);
+      timers.push(window.setTimeout(() => setIsImpacted(true), 280));
+      timers.push(window.setTimeout(() => setIsExpanded(true), 350));
+      timers.push(window.setTimeout(() => setStartupAnimating(false), 1500));
+    });
+    const probe = () => { void startup.check(); };
+    checkStartupVisibility.current = probe;
+    document.addEventListener('visibilitychange', probe);
+    probe();
+    return () => {
+      startup.stop();
+      checkStartupVisibility.current = null;
+      document.removeEventListener('visibilitychange', probe);
+      timers.forEach(timer => window.clearTimeout(timer));
     };
-
-    // Keep polling until visible — no time cap, since the dock can be
-    let attempts = 0;
-    const interval = setInterval(async () => {
-      if (cleared) return;
-      attempts++;
-      if (attempts > 25 && attempts % 5 !== 0) return;
-      if (await checkVisibility()) {
-        clearInterval(interval);
-        cleared = true;
-      }
-    }, 200);
-
-    // Also attempt immediately
-    checkVisibility().then(ok => { if (ok) { clearInterval(interval); cleared = true; } });
-
-    return () => { clearInterval(interval); cleared = true; };
   }, []);
 
+  const updateDockBounds = useRef<(() => void) | null>(null);
   useEffect(() => {
     let lastSent = "";
     const updateRect = () => {
@@ -854,18 +843,19 @@ const Dock = memo(function Dock() {
     updateRect();
     if (isHidden) return;
 
+    updateDockBounds.current = updateRect;
     window.addEventListener('resize', updateRect);
     const observer = new ResizeObserver(updateRect);
     if (dockRef.current) observer.observe(dockRef.current);
-
-    const poll = setVisibleInterval(updateRect, 500);
+    const tooltip = document.querySelector('.preview-tooltip');
+    if (tooltip) observer.observe(tooltip);
 
     return () => {
+      updateDockBounds.current = null;
       window.removeEventListener('resize', updateRect);
       observer.disconnect();
-      clearInterval(poll);
     };
-  }, [isHidden, isExpanded, previewData, scale, dockIconSize]);
+  }, [isHidden, isExpanded, previewData, scale, gap, dockIconSize]);
 
   const refreshDockMode = () => {
     invoke<string>('get_dock_mode_for_window').then(setDockMode).catch(() => {});
@@ -952,6 +942,8 @@ const Dock = memo(function Dock() {
 
     const unlistenOverlap = thisWindow.listen<boolean>("dock-overlap", (event) => {
       setIsOverlapped(event.payload);
+      // Both platforms emit overlap state once native dock initialization shows the window.
+      checkStartupVisibility.current?.();
     });
 
     const unlistenEdgeHover = thisWindow.listen<boolean>("dock-edge-hover", (event) => {
@@ -984,6 +976,7 @@ const Dock = memo(function Dock() {
       unlistenMaximized,
     ]).then(() => {
       if (!cancelled) {
+        checkStartupVisibility.current?.();
         invoke("sync_visibility_state").catch(() => {});
       }
     });
@@ -1046,47 +1039,63 @@ const Dock = memo(function Dock() {
   );
 
   useEffect(() => {
-    let pollSeq = 0;
+    let disposed = false;
+    let polling = false;
+    let pollPending = false;
 
     const poll = async () => {
+      if (disposed || isSurfacePaused() || document.hidden) return;
       if (isDraggingRef.current) {
         skippedDragPollRef.current = true;
         return;
       }
-      skippedDragPollRef.current = false;
-      const seq = ++pollSeq;
-      let running: AppInfo[];
-      try {
-        running = await invoke<AppInfo[]>('get_active_windows');
-      } catch {
+      if (polling) {
+        pollPending = true;
         return;
       }
-      // Drop out-of-order responses, an old poll must not bring back closed apps.
-      if (seq !== pollSeq) return;
-      pruneDockCaches(
-        iconsRef.current,
-        previewOrderRef.current,
-        running,
-        pinnedAppsRef.current,
-        isBrowserHost,
-        256,
-      );
-      setActiveApps(prev => {
-        const same = prev.length === running.length && prev.every((p, i) => {
-          const r = running[i];
-          return p.path === r.path && p.name === r.name && p.hwnd === r.hwnd && p.is_running === r.is_running && windowTitles(p) === windowTitles(r);
+      polling = true;
+      skippedDragPollRef.current = false;
+      try {
+        const running = await invoke<AppInfo[]>('get_active_windows');
+        if (disposed || isSurfacePaused() || document.hidden) return;
+        if (isDraggingRef.current) {
+          skippedDragPollRef.current = true;
+          return;
+        }
+        pruneDockCaches(
+          iconsRef.current,
+          previewOrderRef.current,
+          running,
+          pinnedAppsRef.current,
+          isBrowserHost,
+          256,
+        );
+        setActiveApps(prev => {
+          const same = prev.length === running.length && prev.every((p, i) => {
+            const r = running[i];
+            return p.path === r.path && p.name === r.name && p.hwnd === r.hwnd && p.is_running === r.is_running && windowTitles(p) === windowTitles(r);
+          });
+          return same ? prev : running;
         });
-        return same ? prev : running;
-      });
 
-      setActiveOrder(prev => {
-        const newPaths = running.map(r => appIdentity(r.path, r.executable, r.name));
-        const existingPaths = prev.filter(p => newPaths.includes(p));
-        const addedPaths = newPaths.filter(p => !prev.includes(p));
-        return [...existingPaths, ...addedPaths];
-      });
+        setActiveOrder(prev => {
+          const paths = new Set(running.map(r => appIdentity(r.path, r.executable, r.name)));
+          const existingPaths = prev.filter(path => paths.delete(path));
+          if (paths.size === 0 && existingPaths.length === prev.length) return prev;
+          return [...existingPaths, ...paths];
+        });
 
-      running.forEach(app => fetchIcon(app.path, app.name, app.hwnd));
+        running.forEach(app => fetchIcon(app.path, app.name, app.hwnd));
+      } catch {
+        // Recover on the next notification or scheduled refresh.
+        return;
+      } finally {
+        polling = false;
+        if (pollPending) {
+          pollPending = false;
+          void poll();
+        }
+      }
     };
 
     pollWindowsRef.current = () => { void poll(); };
@@ -1115,6 +1124,7 @@ const Dock = memo(function Dock() {
     });
 
     return () => {
+      disposed = true;
       pollWindowsRef.current = null;
       stopPoll();
       unlistenAttention.then(f => f());
@@ -2026,6 +2036,8 @@ const Dock = memo(function Dock() {
         <motion.div
           ref={dockRef}
           layout={!startupAnimating}
+          onAnimationComplete={() => updateDockBounds.current?.()}
+          onLayoutAnimationComplete={() => updateDockBounds.current?.()}
           className={`dock ${isExpanded && !isHidden ? 'dock-expanded' : ''} ${isImpacted && !isExpanded && !isHidden ? 'dock-impacted' : ''} ${dockIconOnly ? 'dock-icon-only' : ''} ${dockMagnification ? 'dock-magnify' : ''} ${isAdaptive ? 'dock-adaptive' : ''} ${floating ? 'dock-floating' : ''}`}
           onMouseEnter={() => { if (!isHidden) setIsDockHovered(true); }}
           onMouseLeave={() => { setIsDockHovered(false); setHoveredApp(null); setPressedApp(null); clearMagnification(); }}

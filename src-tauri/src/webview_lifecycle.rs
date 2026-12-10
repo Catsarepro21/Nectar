@@ -1,16 +1,37 @@
 //! Lazy Windows HUD lifecycle. Keep hidden HUDs responsive to events; don't suspend
 //! their JavaScript while volume, brightness or updater events can arrive.
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
-static BUILDING: AtomicBool = AtomicBool::new(false);
 #[derive(Default)]
 struct OverlayEvents {
+    building: bool,
     ready: bool,
     pending: Vec<(&'static str, serde_json::Value)>,
 }
-static EVENTS: Mutex<OverlayEvents> = Mutex::new(OverlayEvents { ready: false, pending: Vec::new() });
+
+impl OverlayEvents {
+    fn reserve_build(&mut self, wake: bool, window_exists: bool) -> bool {
+        if wake && !window_exists && !self.building {
+            self.building = true;
+            self.ready = false;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn should_queue(&self, window_exists: bool) -> bool {
+        !self.ready && (self.building || window_exists || !self.pending.is_empty())
+    }
+}
+
+static EVENTS: Mutex<OverlayEvents> = Mutex::new(OverlayEvents {
+    building: false,
+    ready: false,
+    pending: Vec::new(),
+});
 
 fn queue_latest(events: &mut OverlayEvents, name: &'static str, payload: serde_json::Value) {
     // Retain the latest state for each event kind, preserving relative update order.
@@ -34,17 +55,11 @@ pub fn set_memory_level(win: &WebviewWindow, low: bool) {
     });
 }
 
-pub fn ensure_overlay_awake(app: &AppHandle) {
-    if let Some(win) = app.get_webview_window("overlay") {
-        set_memory_level(&win, false);
-        return;
-    }
-    if crate::state::SHUTTING_DOWN.load(Ordering::Acquire) || BUILDING.swap(true, Ordering::AcqRel) {
-        return;
-    }
-    let app = app.clone();
+fn build_overlay(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        if app.get_webview_window("overlay").is_none() {
+        if !crate::state::SHUTTING_DOWN.load(Ordering::Acquire)
+            && app.get_webview_window("overlay").is_none()
+        {
             if let Ok(win) = WebviewWindowBuilder::new(&app, "overlay", WebviewUrl::App("overlay.html".into()))
                 .title("Overlay")
                 .inner_size(1920.0, 1080.0)
@@ -76,38 +91,52 @@ pub fn ensure_overlay_awake(app: &AppHandle) {
                 crate::diagnostics::log("lazy overlay: window creation failed; retry on next HUD event");
             }
         }
-        BUILDING.store(false, Ordering::Release);
+        if let Ok(mut events) = EVENTS.lock() {
+            events.building = false;
+        }
     });
 }
 
 /// Emit ordinary shared events and retain the latest payload for a not-yet-ready HUD.
 pub fn publish<S: serde::Serialize + Clone>(app: &AppHandle, event: &'static str, payload: S, wake: bool) {
-    if wake {
-        if let Ok(mut events) = EVENTS.lock() {
-            if !events.ready || app.get_webview_window("overlay").is_none() {
-                events.ready = false;
-                if let Ok(value) = serde_json::to_value(&payload) { queue_latest(&mut events, event, value); }
-            }
-        }
-        ensure_overlay_awake(app);
-    } else if BUILDING.load(Ordering::Acquire) || app.get_webview_window("overlay").is_some() {
-        if let Ok(mut events) = EVENTS.lock() {
-            if !events.ready {
-                if let Ok(value) = serde_json::to_value(&payload) { queue_latest(&mut events, event, value); }
-            }
-        }
+    if crate::state::SHUTTING_DOWN.load(Ordering::Acquire) {
+        return;
     }
-    let _ = app.emit(event, payload);
+    let start_build = {
+        let mut events = EVENTS.lock().unwrap_or_else(|error| error.into_inner());
+        let overlay = app.get_webview_window("overlay");
+        let start_build = events.reserve_build(wake, overlay.is_some());
+        if events.should_queue(overlay.is_some()) {
+            if let Ok(value) = serde_json::to_value(&payload) {
+                queue_latest(&mut events, event, value);
+            }
+        }
+        if let Some(overlay) = overlay {
+            if wake {
+                set_memory_level(&overlay, false);
+            }
+            // Separate HUD events from shared updates. Replay stays local to
+            // the HUD even when other webviews use global event listeners.
+            if events.ready {
+                let _ = overlay.emit(&format!("hud-{event}"), payload.clone());
+            }
+        }
+        let _ = app.emit(event, payload);
+        start_build
+    };
+    if start_build {
+        build_overlay(app.clone());
+    }
 }
 
 #[tauri::command]
 pub fn overlay_ready(app: AppHandle, window: tauri::Window) {
     if window.label() != "overlay" { return; }
     if let Ok(mut events) = EVENTS.lock() {
-        events.ready = true;
         for (event, payload) in std::mem::take(&mut events.pending) {
-            let _ = app.emit_to("overlay", event, payload);
+            let _ = app.emit_to("overlay", &format!("hud-{event}"), payload);
         }
+        events.ready = true;
     }
 }
 
@@ -130,5 +159,20 @@ mod tests {
         assert_eq!(events.pending.len(), 2);
         assert_eq!(events.pending[0], ("brightness-change", serde_json::json!(60)));
         assert_eq!(events.pending[1], ("volume-change", serde_json::json!(35)));
+    }
+
+    #[test]
+    fn hud_build_reservation_keeps_hide_events_before_window_creation() {
+        let mut events = OverlayEvents::default();
+        assert!(!events.should_queue(false));
+        assert!(!events.reserve_build(false, false));
+        assert!(events.reserve_build(true, false));
+        assert!(!events.reserve_build(true, false));
+        assert!(events.should_queue(false));
+        queue_latest(&mut events, "volume-edge-hover", serde_json::json!(true));
+        queue_latest(&mut events, "volume-edge-hover", serde_json::json!(false));
+        assert_eq!(events.pending, vec![("volume-edge-hover", serde_json::json!(false))]);
+        events.building = false;
+        assert!(events.reserve_build(true, false));
     }
 }

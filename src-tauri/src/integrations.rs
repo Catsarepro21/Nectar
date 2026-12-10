@@ -1,12 +1,13 @@
 //! Modular third-party integrations backed by OS credential storage (`keyring`)
 //! and official documented REST endpoints (BlueBubbles & SignalRGB).
 //!
-//! All integrations are strictly opt-in and called on demand; no background
-//! threads or polling loops are spawned here.
+//! Integrations are opt-in. BlueBubbles uses a cancelable Socket.IO long poll.
 
 use serde::{Deserialize, Serialize};
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
+use tauri::{AppHandle, Emitter};
 
 const KEYRING_PREFIX: &str = "nectar-dev-integration";
 
@@ -558,154 +559,157 @@ pub fn next_backoff_secs(current: u64) -> u64 {
     (current.max(1).saturating_mul(2)).min(60)
 }
 
-struct BbStreamHandle {
-    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    thread: std::thread::JoinHandle<()>,
-}
+static BB_STREAM: Mutex<Option<tauri::async_runtime::JoinHandle<()>>> = Mutex::new(None);
+static BB_STREAM_GEN: AtomicU64 = AtomicU64::new(0);
+const BB_MAX_POLL_BYTES: usize = 2 * 1024 * 1024;
 
-static BB_STREAM: std::sync::Mutex<Option<BbStreamHandle>> = std::sync::Mutex::new(None);
-static BB_STREAM_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-fn sleep_interruptible(stop: &std::sync::atomic::AtomicBool, secs: u64) {
-    let steps = secs.saturating_mul(4);
-    for _ in 0..steps {
-        if stop.load(std::sync::atomic::Ordering::SeqCst) {
-            break;
+async fn bluebubbles_poll_body(request: reqwest::RequestBuilder) -> Option<String> {
+    let mut response = request
+        .timeout(Duration::from_secs(45))
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?;
+    if response.content_length().is_some_and(|n| n > BB_MAX_POLL_BYTES as u64) {
+        return None;
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        if chunk.len() > BB_MAX_POLL_BYTES - body.len() {
+            return None;
         }
-        std::thread::sleep(Duration::from_millis(250));
+        body.extend_from_slice(&chunk);
+    }
+    String::from_utf8(body).ok()
+}
+
+fn emit_bluebubbles_event<T: Serialize + Clone>(
+    app: &AppHandle,
+    generation: u64,
+    event: &str,
+    payload: T,
+) {
+    let _stream = BB_STREAM.lock().unwrap_or_else(|error| error.into_inner());
+    if BB_STREAM_GEN.load(Ordering::Relaxed) == generation {
+        let _ = app.emit(event, payload);
     }
 }
 
 #[tauri::command]
-pub fn bluebubbles_stream_stop() -> Result<(), String> {
-    BB_STREAM_GEN.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-    let mut slot = BB_STREAM.lock().unwrap_or_else(|e| e.into_inner());
+pub fn bluebubbles_stream_stop(app: AppHandle) {
+    let mut slot = BB_STREAM.lock().unwrap_or_else(|error| error.into_inner());
+    BB_STREAM_GEN.fetch_add(1, Ordering::Relaxed);
     if let Some(handle) = slot.take() {
-        handle.stop.store(true, std::sync::atomic::Ordering::SeqCst);
-        // Thread exits promptly once current poll or backoff slice finishes.
-        let _ = handle.thread;
+        handle.abort();
+        let _ = app.emit("bluebubbles-stream-status", "disconnected");
     }
-    Ok(())
 }
 
 #[tauri::command]
-pub fn bluebubbles_stream_start(app: tauri::AppHandle, server_url: String) -> Result<bool, String> {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::Arc;
-    use tauri::Emitter;
-
+pub fn bluebubbles_stream_start(app: AppHandle, server_url: String) -> Result<bool, String> {
     let base = normalize_http_base(&server_url)?;
-    let pw = read_bluebubbles_password(&base)?;
-    let encoded_pw = percent_encode_component(&pw);
-
-    let my_gen = BB_STREAM_GEN.fetch_add(1, Ordering::AcqRel) + 1;
-    let mut slot = BB_STREAM.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(prev) = slot.take() {
-        prev.stop.store(true, Ordering::SeqCst);
+    let encoded_pw = percent_encode_component(&read_bluebubbles_password(&base)?);
+    let client = async_http_client()?;
+    let mut slot = BB_STREAM.lock().unwrap_or_else(|error| error.into_inner());
+    let generation = BB_STREAM_GEN.fetch_add(1, Ordering::Relaxed) + 1;
+    if let Some(previous) = slot.take() {
+        previous.abort();
     }
 
-    let stop = Arc::new(AtomicBool::new(false));
-    let stop_flag = Arc::clone(&stop);
-
-    let thread = std::thread::Builder::new()
-        .name("nectar-bb-socketio".to_string())
-        .spawn(move || {
-            let mut backoff_secs: u64 = 2;
-            let poll_client = match http_client(45) {
-                Ok(c) => c,
-                Err(_) => return,
-            };
-
-            while !stop_flag.load(Ordering::SeqCst) {
-                let handshake_url = format!("{base}/socket.io/?EIO=4&transport=polling&guid={encoded_pw}");
-                let sid = match poll_client.get(&handshake_url).send().and_then(|r| r.text()) {
-                    Ok(body) => body
-                        .strip_prefix('0')
-                        .and_then(|j| serde_json::from_str::<serde_json::Value>(j).ok())
-                        .and_then(|v| v.get("sid").and_then(|s| s.as_str()).map(|s| s.to_string())),
-                    Err(_) => None,
-                };
-
-                let Some(sid) = sid else {
-                    if BB_STREAM_GEN.load(Ordering::Acquire) == my_gen {
-                        let _ = app.emit("bluebubbles-stream-status", "reconnecting");
-                    }
-                    sleep_interruptible(&stop_flag, backoff_secs);
-                    backoff_secs = next_backoff_secs(backoff_secs);
-                    continue;
-                };
-
-                // Connect default Socket.IO namespace ("40")
-                let post_url = format!(
-                    "{base}/socket.io/?EIO=4&transport=polling&sid={}&guid={encoded_pw}",
-                    percent_encode_component(&sid)
-                );
-                if poll_client
-                    .post(&post_url)
-                    .header("Content-Type", "text/plain;charset=UTF-8")
-                    .body("40")
-                    .send()
-                    .is_err()
-                {
-                    sleep_interruptible(&stop_flag, backoff_secs);
-                    backoff_secs = next_backoff_secs(backoff_secs);
-                    continue;
-                }
-
+    *slot = Some(tauri::async_runtime::spawn(async move {
+        let handshake_url = format!("{base}/socket.io/?EIO=4&transport=polling&guid={encoded_pw}");
+        let mut backoff_secs = 2;
+        loop {
+            let confirmed =
+                bluebubbles_stream_session(&app, generation, client, &handshake_url).await;
+            if confirmed {
                 backoff_secs = 2;
-                if BB_STREAM_GEN.load(Ordering::Acquire) == my_gen {
-                    let _ = app.emit("bluebubbles-stream-status", "connected");
-                }
-
-                while !stop_flag.load(Ordering::SeqCst) {
-                    let resp = match poll_client.get(&post_url).send() {
-                        Ok(r) if r.status().is_success() => r,
-                        _ => break,
-                    };
-                    let body = match resp.text() {
-                        Ok(t) => t,
-                        Err(_) => break,
-                    };
-                    let mut should_reconnect = false;
-                    for packet in body.split('\x1e') {
-                        if packet == "2" {
-                            // Engine.IO ping -> respond with pong ("3")
-                            let _ = poll_client
-                                .post(&post_url)
-                                .header("Content-Type", "text/plain;charset=UTF-8")
-                                .body("3")
-                                .send();
-                        } else if packet == "1" || packet.starts_with("41") {
-                            should_reconnect = true;
-                            break;
-                        } else if let Some(notif) = parse_socketio_new_message(packet) {
-                            let _ = app.emit("bluebubbles-new-message", notif);
-                        }
-                    }
-                    if should_reconnect {
-                        break;
-                    }
-                }
-
-                if !stop_flag.load(Ordering::SeqCst) {
-                    if BB_STREAM_GEN.load(Ordering::Acquire) == my_gen {
-                        let _ = app.emit("bluebubbles-stream-status", "reconnecting");
-                    }
-                    sleep_interruptible(&stop_flag, backoff_secs);
-                    backoff_secs = next_backoff_secs(backoff_secs);
-                }
             }
-            if BB_STREAM_GEN.load(Ordering::Acquire) == my_gen {
-                let _ = app.emit("bluebubbles-stream-status", "disconnected");
-            }
-        })
-        .map_err(|e| e.to_string())?;
-
-    *slot = Some(BbStreamHandle { stop, thread });
+            emit_bluebubbles_event(&app, generation, "bluebubbles-stream-status", "reconnecting");
+            tokio::time::sleep(Duration::from_secs(backoff_secs)).await;
+            backoff_secs = next_backoff_secs(backoff_secs);
+        }
+    }));
     Ok(true)
 }
 
+fn socketio_connected(packet: &str) -> bool {
+    packet == "40" || packet.starts_with("40{")
+}
+
+async fn bluebubbles_stream_session(
+    app: &AppHandle,
+    generation: u64,
+    client: &reqwest::Client,
+    handshake_url: &str,
+) -> bool {
+    let sid = bluebubbles_poll_body(client.get(handshake_url))
+        .await
+        .and_then(|body| {
+            let open = body.strip_prefix('0')?;
+            let value: serde_json::Value = serde_json::from_str(open).ok()?;
+            value.get("sid")?.as_str().map(str::to_owned)
+        });
+    let Some(sid) = sid else {
+        return false;
+    };
+    let poll_url = format!("{handshake_url}&sid={}", percent_encode_component(&sid));
+    let post_packet = |packet| {
+        client
+            .post(&poll_url)
+            .header("Content-Type", "text/plain;charset=UTF-8")
+            .body(packet)
+    };
+    if bluebubbles_poll_body(post_packet("40")).await.is_none() {
+        return false;
+    }
+
+    let mut confirmed = false;
+    while let Some(body) = bluebubbles_poll_body(client.get(&poll_url)).await {
+        for packet in body.split('\x1e') {
+            if packet == "2" {
+                if bluebubbles_poll_body(post_packet("3")).await.is_none() {
+                    return confirmed;
+                }
+            } else if packet == "1" || packet.starts_with("41") || packet.starts_with("44") {
+                return confirmed;
+            } else if !confirmed && socketio_connected(packet) {
+                confirmed = true;
+                emit_bluebubbles_event(app, generation, "bluebubbles-stream-status", "connected");
+            } else if confirmed {
+                if let Some(notification) = parse_socketio_new_message(packet) {
+                    emit_bluebubbles_event(app, generation, "bluebubbles-new-message", notification);
+                }
+            }
+        }
+    }
+    confirmed
+}
+
 // ── SignalRGB Protocol URL Launcher ──
+
+const SIGNALRGB_EFFECT_PREFIX: &str = "signalrgb://effect/apply/";
+
+fn signalrgb_silent_effect_arg(url: &str) -> Result<Option<String>, String> {
+    let Some(effect) = url.strip_prefix(SIGNALRGB_EFFECT_PREFIX) else {
+        return Ok(None);
+    };
+    let mut bytes = effect.bytes();
+    if effect.is_empty() {
+        return Err("A SignalRGB effect name is required".into());
+    }
+    while let Some(byte) = bytes.next() {
+        if byte == b'%' {
+            if !(0..2).all(|_| bytes.next().is_some_and(|part| part.is_ascii_hexdigit())) {
+                return Err("Invalid SignalRGB effect encoding".into());
+            }
+        } else if !byte.is_ascii_alphanumeric() && !matches!(byte, b'-' | b'_' | b'.' | b'~' | b'!' | b'(' | b')' | b'*') {
+            return Err("Invalid SignalRGB effect name".into());
+        }
+    }
+    Ok(Some(format!("--url=effect/apply/{effect}?-silentlaunch-")))
+}
 
 #[tauri::command]
 pub fn signalrgb_open_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
@@ -716,6 +720,29 @@ pub fn signalrgb_open_url(app: tauri::AppHandle, url: String) -> Result<(), Stri
     {
         return Err("Invalid SignalRGB URL".into());
     }
+    let silent_effect = signalrgb_silent_effect_arg(trimmed)?;
+    #[cfg(windows)]
+    if let Some(arg) = silent_effect {
+        use std::os::windows::process::CommandExt;
+        use tauri::Manager;
+        use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+
+        let launcher = app.path().local_data_dir()
+            .map_err(|_| "Could not locate the SignalRGB installation folder")?
+            .join("VortxEngine")
+            .join("SignalRgbLauncher.exe");
+        if !launcher.is_file() {
+            return Err("SignalRGB launcher is missing from the default installation folder".into());
+        }
+        return std::process::Command::new(launcher)
+            .arg(arg)
+            .creation_flags(CREATE_NO_WINDOW.0)
+            .spawn()
+            .map(|_| ())
+            .map_err(|_| "Could not start the SignalRGB launcher".into());
+    }
+    #[cfg(not(windows))]
+    let _ = silent_effect;
     use tauri_plugin_opener::OpenerExt;
     app.opener()
         .open_url(trimmed, None::<&str>)
@@ -728,6 +755,7 @@ pub fn signalrgb_open_url(app: tauri::AppHandle, url: String) -> Result<(), Stri
 // after a disconnect. Blocking network work runs on Tauri's worker pool.
 static GMAIL_OPERATION_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 static GMAIL_OAUTH_IN_PROGRESS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static GMAIL_CREDENTIAL_EPOCH: AtomicU64 = AtomicU64::new(0);
 
 struct GmailOAuthGuard;
 impl GmailOAuthGuard {
@@ -742,6 +770,13 @@ impl Drop for GmailOAuthGuard {
     fn drop(&mut self) {
         GMAIL_OAUTH_IN_PROGRESS.store(false, std::sync::atomic::Ordering::Release);
     }
+}
+
+fn ensure_current_gmail_credential_epoch(expected: u64) -> Result<(), String> {
+    if GMAIL_CREDENTIAL_EPOCH.load(Ordering::Acquire) != expected {
+        return Err("Google sign-in was canceled when Gmail was disconnected".into());
+    }
+    Ok(())
 }
 
 async fn gmail_worker<T: Send + 'static>(
@@ -930,6 +965,7 @@ fn gmail_connect_blocking(
         return Err("Enter a valid Google Desktop OAuth Client ID (*.apps.googleusercontent.com)".into());
     }
     let _oauth_guard = GmailOAuthGuard::acquire()?;
+    let credential_epoch = GMAIL_CREDENTIAL_EPOCH.load(Ordering::Acquire);
     let verifier = random_urlsafe(48)?;
     let challenge = sha256_urlsafe(verifier.as_bytes())?;
     let state = random_urlsafe(24)?;
@@ -957,25 +993,27 @@ fn gmail_connect_blocking(
     while std::time::Instant::now() < deadline {
         match listener.accept() {
             Ok((mut stream, _)) => {
-                let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-              let mut buf = [0u8; 4096];
-let n = stream.read(&mut buf).unwrap_or(0);
-if n == 0 {
-let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-continue;
-}
+                // Windows may inherit nonblocking mode from the listening socket.
+                if stream.set_nonblocking(false).is_err()
+                    || stream.set_read_timeout(Some(Duration::from_secs(2))).is_err()
+                    || stream.set_write_timeout(Some(Duration::from_secs(2))).is_err()
+                {
+                    continue;
+                }
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
                 let req = String::from_utf8_lossy(&buf[..n]);
                 let Some(query) = extract_oauth_callback_query(&req) else {
                     let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                     continue;
                 };
                 let got_state = parse_query_param(query, "state");
-                if got_state.as_deref() == Some(state.as_str()) {
-                    code = parse_query_param(query, "code");
-                    oauth_err = parse_query_param(query, "error");
-                } else {
-                    oauth_err = Some("state_mismatch".to_string());
+                if got_state.as_deref() != Some(state.as_str()) {
+                    let _ = stream.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    continue;
                 }
+                code = parse_query_param(query, "code");
+                oauth_err = parse_query_param(query, "error");
                 let html = if code.is_some() {
                     "<html><body style='font-family:system-ui;background:#0f1117;color:#f5f5f7;display:flex;align-items:center;justify-content:center;height:100vh;margin:0'><div><h2>Gmail connected to Nectar</h2><p>You can close this tab and return to Nectar.</p></div></body></html>"
                 } else {
@@ -1054,6 +1092,7 @@ continue;
     // the 120s browser OAuth wait never stalls status/poll/disconnect commands.
     let email = email.ok_or("Could not verify the Gmail account")?;
     let _cred_guard = GMAIL_OPERATION_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    ensure_current_gmail_credential_epoch(credential_epoch)?;
     gmail_set_secret("client-id", cid)?;
     if let Some(sec) = client_secret.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         gmail_set_secret("client-secret", sec)?;
@@ -1103,6 +1142,7 @@ fn gmail_status_blocking() -> GmailStatus {
 #[tauri::command]
 pub async fn gmail_disconnect() -> Result<(), String> {
     gmail_worker(|| {
+        GMAIL_CREDENTIAL_EPOCH.fetch_add(1, Ordering::AcqRel);
         for k in ["refresh-token", "access-token", "email", "client-id", "client-secret"] {
             match keyring_entry("gmail", k)?.delete_credential() {
                 Ok(()) | Err(keyring::Error::NoEntry) => {}
@@ -1270,11 +1310,42 @@ mod tests {
     }
 
     #[test]
+    fn bluebubbles_connection_requires_default_namespace_acknowledgment() {
+        assert!(socketio_connected("40"));
+        assert!(socketio_connected(r#"40{"sid":"server-id"}"#));
+        assert!(!socketio_connected(r#"44{"message":"unauthorized"}"#));
+        assert!(!socketio_connected("40/private,"));
+        assert!(!socketio_connected("2"));
+    }
+
+    #[test]
+    fn signalrgb_effect_launcher_uses_silent_mode_but_view_links_do_not() {
+        assert_eq!(
+            signalrgb_silent_effect_arg("signalrgb://effect/apply/Rainbow%20Rise")
+                .unwrap().as_deref(),
+            Some("--url=effect/apply/Rainbow%20Rise?-silentlaunch-")
+        );
+        assert_eq!(signalrgb_silent_effect_arg("signalrgb://view/dashboard"), Ok(None));
+        assert!(signalrgb_silent_effect_arg("signalrgb://effect/apply/").is_err());
+        assert!(signalrgb_silent_effect_arg("signalrgb://effect/apply/Rainbow?show=true").is_err());
+        assert!(signalrgb_silent_effect_arg("signalrgb://effect/apply/Rainbow%2").is_err());
+    }
+
+    #[test]
     fn gmail_oauth_guard_blocks_concurrent_and_releases_on_drop() {
         let g1 = GmailOAuthGuard::acquire().expect("first guard should succeed");
         assert!(GmailOAuthGuard::acquire().is_err());
         drop(g1);
         let _g2 = GmailOAuthGuard::acquire().expect("guard should release on drop");
+    }
+
+    #[test]
+    fn gmail_disconnect_invalidates_an_open_sign_in_attempt() {
+        let pending = GMAIL_CREDENTIAL_EPOCH.load(Ordering::Acquire);
+        assert!(ensure_current_gmail_credential_epoch(pending).is_ok());
+        GMAIL_CREDENTIAL_EPOCH.fetch_add(1, Ordering::AcqRel);
+        assert!(ensure_current_gmail_credential_epoch(pending).is_err());
+        assert!(ensure_current_gmail_credential_epoch(pending + 1).is_ok());
     }
 
     #[test]

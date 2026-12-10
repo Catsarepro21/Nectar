@@ -103,7 +103,6 @@ import {
   setGuardedInterval,
   scheduleMinuteAligned,
   setSurfacePaused,
-  setVisibleInterval,
 } from "./hooks/visibleInterval";
 import {
   SHELL_SPRING,
@@ -613,6 +612,7 @@ function App() {
     return () => setSurfacePaused(false);
   }, [isVisible, isHidden, gamingPaused]);
 
+  const updateNotchBounds = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (isHidden || gamingPaused) return;
     let lastSent = "";
@@ -637,16 +637,17 @@ function App() {
     };
 
     updateRect();
+    updateNotchBounds.current = updateRect;
     window.addEventListener('resize', updateRect);
     const observer = new ResizeObserver(updateRect);
     if (nectarRef.current) observer.observe(nectarRef.current);
-
-    const poll = setVisibleInterval(updateRect, 500);
+    const tourCard = tourActive ? document.querySelector('.tour-bar') : null;
+    if (tourCard) observer.observe(tourCard);
 
     return () => {
+      updateNotchBounds.current = null;
       window.removeEventListener('resize', updateRect);
       observer.disconnect();
-      clearInterval(poll);
     };
   }, [isExpanded, isHidden, gamingPaused, windowLabel, scale, tourActive]);
 
@@ -1682,13 +1683,13 @@ function App() {
 
   // Real-time BlueBubbles Socket.IO stream (opt-in, paused during fullscreen gaming, zero auto-read).
   useEffect(() => {
-    if (!isNotchWindow || !intBlueBubbles || !intBlueBubblesUrl.trim() || gamingPaused) {
-      invoke("bluebubbles_stream_stop").catch(() => {});
+    const ownsStream = windowLabel === "main";
+    if (!isNotchWindow || !intBlueBubbles || !intBlueBubblesUrl.trim()) {
       setBbStreamStatus("disconnected");
+      setBbLiveMessages([]);
       return;
     }
     let active = true;
-    invoke("bluebubbles_stream_start", { serverUrl: intBlueBubblesUrl }).catch(() => {});
     const unlistenMsg = listen<BlueBubblesNotification>("bluebubbles-new-message", (ev) => {
       if (!active || !ev.payload?.guid) return;
       setBbLiveMessages((prev) => [ev.payload, ...prev.filter((m) => m.guid !== ev.payload.guid)].slice(0, 8));
@@ -1696,13 +1697,21 @@ function App() {
     const unlistenSt = listen<string>("bluebubbles-stream-status", (ev) => {
       if (active && typeof ev.payload === "string") setBbStreamStatus(ev.payload);
     });
+    if (ownsStream && !gamingPaused) {
+      setBbStreamStatus("connecting");
+      void Promise.all([unlistenMsg, unlistenSt])
+        .then(() => active && invoke("bluebubbles_stream_start", { serverUrl: intBlueBubblesUrl }))
+        .catch(() => { if (active) setBbStreamStatus("disconnected"); });
+    } else if (ownsStream) {
+      setBbStreamStatus("disconnected");
+    }
     return () => {
       active = false;
-      void unlistenMsg.then((u) => u());
-      void unlistenSt.then((u) => u());
-      invoke("bluebubbles_stream_stop").catch(() => {});
+      void unlistenMsg.then((u) => u()).catch(() => {});
+      void unlistenSt.then((u) => u()).catch(() => {});
+      if (ownsStream && !gamingPaused) void invoke("bluebubbles_stream_stop").catch(() => {});
     };
-  }, [isNotchWindow, intBlueBubbles, intBlueBubblesUrl, gamingPaused]);
+  }, [windowLabel, isNotchWindow, intBlueBubbles, intBlueBubblesUrl, gamingPaused]);
 
   // Opt-in permission-based Windows UserNotificationListener sync (paused in fullscreen gaming).
   useEffect(() => {
@@ -2440,6 +2449,7 @@ function App() {
       <div style={{ zoom: scale, width: '100%', display: notchEnabled ? 'flex' : 'none', justifyContent: 'center' }}>
         <motion.div
           ref={nectarRef}
+          onAnimationComplete={() => updateNotchBounds.current?.()}
           className={`nectar ${isHovered ? 'expanded' : ''} ${isImpacted ? 'is-impacted' : ''} ${isPanelOpen ? 'panel-open' : ''} ${tabsVisible ? 'nectar-tabbed' : ''} ${nectarMode !== 'status' && nectarMode !== 'music' ? 'nectar-contained-panel' : ''}`}
           onMouseEnter={() => setIsNotchHovered(true)}
         onMouseLeave={() => setIsNotchHovered(false)}

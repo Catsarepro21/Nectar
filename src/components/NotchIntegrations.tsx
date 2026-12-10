@@ -98,6 +98,7 @@ export function NotchIntegrations({
   const [chats, setChats] = useState<BlueBubblesChat[]>([]);
   const [bbError, setBbError] = useState<string | null>(null);
   const [srgbStatus, setSrgbStatus] = useState<SignalRgbStatus | null>(null);
+  const [srgbActionError, setSrgbActionError] = useState<string | null>(null);
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const favorites = parseSignalRgbFavorites(localStorage.getItem(SIGNALRGB_FAVORITES_KEY));
@@ -171,9 +172,8 @@ export function NotchIntegrations({
   };
 
   const openSignalRgb = (url: string) => {
-    invoke("signalrgb_open_url", { url }).catch(() => {
-      void openUrl(url).catch(() => {});
-    });
+    setSrgbActionError(null);
+    void invoke("signalrgb_open_url", { url }).catch((error) => setSrgbActionError(String(error)));
   };
 
   const applyFavoriteEffect = (name: string) => {
@@ -360,6 +360,7 @@ export function NotchIntegrations({
             )}
           </div>
 
+          {srgbActionError && <div className="ni-empty" role="status">{srgbActionError}</div>}
           <div className="ni-fav-row">
             {favorites.slice(0, 4).map((name) => (
               <button

@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   MessageSquare,
   Sparkles,
@@ -57,6 +56,7 @@ export function IntegrationsTab() {
   const [srgbEnabled, setSrgbEnabled] = useState(() => localStorage.getItem("nectar-int-signalrgb-enabled") === "true");
   const [srgbUrl, setSrgbUrl] = useState(() => localStorage.getItem("nectar-int-signalrgb-url") || "http://127.0.0.1:16038");
   const [srgbStatus, setSrgbStatus] = useState<SignalRgbStatus | null>(null);
+  const [srgbActionError, setSrgbActionError] = useState<string | null>(null);
   const [srgbChecking, setSrgbChecking] = useState(false);
   const [srgbQuickEffect, setSrgbQuickEffect] = useState("");
   const [srgbFavorites, setSrgbFavorites] = useState<string[]>(() =>
@@ -176,6 +176,7 @@ export function IntegrationsTab() {
   };
 
   const checkSignalRgb = async () => {
+    setSrgbActionError(null);
     setSrgbChecking(true);
     try {
       const st = await invoke<SignalRgbStatus>("signalrgb_status", { baseUrl: srgbUrl });
@@ -188,9 +189,8 @@ export function IntegrationsTab() {
   };
 
   const openSignalRgb = (url: string) => {
-    invoke("signalrgb_open_url", { url }).catch(() => {
-      void openUrl(url).catch(() => {});
-    });
+    setSrgbActionError(null);
+    void invoke("signalrgb_open_url", { url }).catch((error) => setSrgbActionError(String(error)));
   };
 
   const applySignalRgbUrlEffect = () => {
@@ -371,11 +371,11 @@ export function IntegrationsTab() {
               icon={RefreshCw}
               label={t("integrations.signalrgb.status")}
               desc={
-                srgbStatus
+                srgbActionError ?? (srgbStatus
                   ? srgbStatus.state === "connected"
                     ? `${t("integrations.connected")}${srgbStatus.effect_name ? ` — ${srgbStatus.effect_name}` : ""}`
                     : srgbStatus.message || srgbStatus.state
-                  : t("integrations.signalrgb.statusDesc")
+                  : t("integrations.signalrgb.statusDesc"))
               }
             >
               <div className="int-inline-controls">

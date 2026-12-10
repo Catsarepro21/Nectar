@@ -300,7 +300,25 @@ public sealed partial class App
         finally { _nectarPickerOpen = false; }
     }
 
-private void NectarSendFiles(string peerId, List<string> rawPaths)
+    internal static string? NectarHandoffPath(string raw)
+    {
+        var trimmed = raw.Trim();
+        if (trimmed.Length is 0 or > 1024 || trimmed.Any(char.IsControl)) return null;
+        if (trimmed.StartsWith("\\\\", StringComparison.Ordinal) || !Path.IsPathFullyQualified(trimmed)) return null;
+        try
+        {
+            var full = Path.GetFullPath(trimmed);
+            if (full.StartsWith("\\\\", StringComparison.Ordinal)) return null;
+            var attrs = File.GetAttributes(full);
+            return (attrs & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == 0 ? full : null;
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    private void NectarSendFiles(string peerId, List<string> rawPaths)
     {
         try
         {
@@ -309,14 +327,12 @@ private void NectarSendFiles(string peerId, List<string> rawPaths)
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var raw in rawPaths)
             {
-                var trimmed = raw.Trim();
-                if (trimmed.Length is 0 or > 1024) continue;
-                if (trimmed.Any(char.IsControl)) continue;
-                if (trimmed.StartsWith("\\\\") || !System.IO.Path.IsPathFullyQualified(trimmed)) continue;
-                var full = System.IO.Path.GetFullPath(trimmed);
-                if (full.StartsWith("\\\\") || !System.IO.File.Exists(full)) continue;
-                var attrs = System.IO.File.GetAttributes(full);
-                if ((attrs & (System.IO.FileAttributes.Directory | System.IO.FileAttributes.ReparsePoint)) != 0) continue;
+                var full = NectarHandoffPath(raw);
+                if (full is null)
+                {
+                    ShowUnavailableHandoff();
+                    return;
+                }
                 if (seen.Add(full)) validated.Add(full);
             }
             if (validated.Count is < 1 or > NectarMaxHandoffFiles) return;
@@ -326,11 +342,20 @@ private void NectarSendFiles(string peerId, List<string> rawPaths)
             var preview = string.Join(", ", validated.Take(3).Select(p => NectarBound(new string(System.IO.Path.GetFileName(p).Where(c => !char.IsControl(c) && char.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.Format).ToArray()), 64)));
             if (System.Windows.MessageBox.Show($"Send {validated.Count} dropped file(s) ({preview}) to {name}?", "Nectar Drop", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
             if (_quitting) return;
+            if (validated.Any(path => NectarHandoffPath(path) is null))
+            {
+                ShowUnavailableHandoff();
+                return;
+            }
             var live = Model.Devices.FirstOrDefault(d => d.Id == peerId && !d.ForAsk && !d.Stale && !d.Busy);
             if (live is not null && ReferenceEquals(live, target)) SendFilesTo([live], validated.ToArray());
         }
         finally { _nectarPickerOpen = false; }
-}
+    }
+
+    private static void ShowUnavailableHandoff() => System.Windows.MessageBox.Show(
+        "A dropped file is unavailable. Select the files again and retry.",
+        "Nectar Drop", MessageBoxButton.OK, MessageBoxImage.Warning, MessageBoxResult.OK);
 
     private static string NectarBound(string value, int limit) => value.Length <= limit ? value : value[..limit];
 

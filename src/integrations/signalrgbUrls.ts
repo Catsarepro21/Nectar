@@ -26,7 +26,7 @@ export function buildSignalRgbViewUrl(view: SignalRgbView): string {
 export function buildSignalRgbEffectUrl(effectName: string): string | null {
   const trimmed = effectName.trim();
   if (!trimmed || trimmed.length > 100) return null;
-  return `signalrgb://effect/apply/${encodeURIComponent(trimmed)}`;
+  return `signalrgb://effect/apply/${encodeURIComponent(trimmed).replace(/'/g, "%27")}`;
 }
 
 export function parseSignalRgbFavorites(raw: string | null | undefined): string[] {

@@ -19,9 +19,9 @@ namespace System.Windows.Threading
 
 namespace System.Windows
 {
-    public enum MessageBoxButton { YesNo }
-    public enum MessageBoxImage { Question }
-    public enum MessageBoxResult { No, Yes }
+    public enum MessageBoxButton { YesNo, OK }
+    public enum MessageBoxImage { Question, Warning }
+    public enum MessageBoxResult { No, Yes, OK }
 
     public static class MessageBox
     {
