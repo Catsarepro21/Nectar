@@ -1,3 +1,4 @@
+import "./tahoe.css";
 import './platform';
 import { StrictMode, createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -76,7 +77,7 @@ function colorStyle(e: CalEvent): React.CSSProperties {
   return { ["--c" as string]: e.color ?? "var(--nectar-text, #fff)" };
 }
 
-function CalendarWindow() {
+export function CalendarWindow() {
   const t = useT();
   const weekStart = useWeekStart();
   const state = useCaldav();
@@ -537,6 +538,7 @@ function AgendaView({ today, events, time, onOpen }: { today: Date; events: CalE
   );
 }
 
+if (!(window as unknown as Record<string, unknown>).__NECTAR_PREVIEW_HOST__) {
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
     <MotionConfig reducedMotion="user">
@@ -544,3 +546,4 @@ createRoot(document.getElementById("root") as HTMLElement).render(
     </MotionConfig>
   </StrictMode>,
 );
+}

@@ -6,6 +6,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ChevronLeft, ChevronRight, X, LayoutGrid, Monitor } from "lucide-react";
 import { initTheme } from "./theme";
 import "./surfaces.css";
+import "./tahoe.css";
 import "./orbit.css";
 import { ShellErrorBoundary } from "./components/ShellErrorBoundary";
 

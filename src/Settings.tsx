@@ -29,6 +29,7 @@ import { SettingsSearchBox, SearchResults, useSearchHits } from "./settings/Sett
 import type { SearchEntry } from "./settings/searchIndex";
 import "./Settings.css";
 import "./studio.css";
+import "./tahoe.css";
 
 const appWindow = getCurrentWebviewWindow();
 
@@ -45,7 +46,7 @@ const TABS: { id: SettingsTab; labelKey: string; icon: typeof Settings }[] = [
   { id: "diagnostics", labelKey: "tabs.diagnostics", icon: Bug },
 ];
 
-function SettingsApp() {
+export function SettingsApp() {
   const t = useT();
   const [activeTab, setActiveTab] = useState<SettingsTab>("general");
   const [query, setQuery] = useState("");
@@ -401,6 +402,7 @@ function SettingsApp() {
   );
 }
 
+if (!(window as unknown as Record<string, unknown>).__NECTAR_PREVIEW_HOST__) {
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
     <MotionConfig reducedMotion="user">
@@ -408,3 +410,4 @@ createRoot(document.getElementById("root") as HTMLElement).render(
     </MotionConfig>
   </StrictMode>
 );
+}

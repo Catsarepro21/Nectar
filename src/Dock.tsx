@@ -6,6 +6,7 @@ import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import './Dock.css';
 import './surfaces.css';
 import './studio.css';
+import './tahoe.css';
 import { SurfaceShape } from "./components/SurfaceShape";
 import { initTheme } from './theme';
 import { loadSettings, useSettingsSync } from './hooks/useSettingsSync';

@@ -1,0 +1,121 @@
+/* Preview harness desktop stage & switcher */
+html, body, #root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+}
+
+.preview-stage {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  /* Atmospheric macOS Tahoe-inspired alpine dusk wallpaper */
+  background:
+    radial-gradient(ellipse 90% 65% at 20% 15%, rgba(56, 189, 248, 0.34), transparent 62%),
+    radial-gradient(ellipse 80% 60% at 82% 24%, rgba(129, 140, 248, 0.28), transparent 60%),
+    radial-gradient(ellipse 100% 55% at 50% 88%, rgba(244, 114, 182, 0.22), transparent 60%),
+    linear-gradient(168deg, #070b14 0%, #0e172a 38%, #172540 72%, #1d2038 100%);
+  font-family: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+}
+
+.preview-stage::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 72% 48%, rgba(255, 255, 255, 0.08), transparent 34%),
+    linear-gradient(180deg, rgba(6, 10, 20, 0.24) 0%, transparent 22%, transparent 78%, rgba(6, 10, 20, 0.42) 100%);
+  pointer-events: none;
+}
+
+/* Subtle stylized mountain ridge silhouette for realistic glass contrast */
+.preview-stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(155deg, transparent 54%, rgba(12, 20, 38, 0.55) 54.5%, rgba(8, 13, 24, 0.85) 100%),
+    linear-gradient(205deg, transparent 60%, rgba(15, 23, 42, 0.48) 60.5%, rgba(6, 10, 20, 0.82) 100%);
+  pointer-events: none;
+}
+
+.preview-surface-layer {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+}
+
+.preview-surface-layer--centered {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+  box-sizing: border-box;
+}
+
+.preview-window-frame {
+  width: 920px;
+  height: 640px;
+  max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 88px);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+.preview-window-frame--calendar {
+  width: 720px;
+  height: 580px;
+}
+
+.preview-dock-stage {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding-bottom: 18px;
+  box-sizing: border-box;
+}
+
+.preview-switcher {
+  position: fixed;
+  bottom: 14px;
+  left: 14px;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(12, 16, 28, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(16px);
+  color: #f8fafc;
+  font-size: 12px;
+}
+
+.preview-switcher button {
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(248, 250, 252, 0.72);
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.preview-switcher button.active,
+.preview-switcher button:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.18);
+}

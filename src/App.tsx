@@ -83,6 +83,7 @@ import {
   LayoutGrid,
   Bluetooth as BluetoothLucide,
   Settings as SettingsLucide,
+  MoreHorizontal,
   Moon,
   PanelBottom,
   PanelTop,
@@ -115,6 +116,7 @@ import {
 } from "./motion";
 
 import "./studio.css";
+import "./tahoe.css";
 
 const STUDIO_TAB_ICONS = {
   status: Clock3,
@@ -394,6 +396,7 @@ function App() {
   const [dualTime, setDualTime] = useState("");
   const [dualDayShift, setDualDayShift] = useState(0);
   const [isHovered, setIsHovered] = useState(false);
+  const [notchMoreOpen, setNotchMoreOpen] = useState(false);
   const [isReady, setIsReady] = useState(false);
   const [scale, setScale] = useState(() => parseFloat(localStorage.getItem("nectar-scale") || "1.0"));
   const [timeFormat24h, setTimeFormat24h] = useState(() => localStorage.getItem("nectar-time-format-24h") === "true");
@@ -2203,6 +2206,7 @@ function App() {
 
   const collapseAfterShelfDrag = () => {
     setIsHovered(false);
+          setNotchMoreOpen(false);
     setIsNotchHovered(false);
     setNectarMode(mediaInfo.has_media && isPlaying && settingsMusicCompactNotch ? 'music' : 'status');
   };
@@ -2289,7 +2293,7 @@ function App() {
   const agentWings = !!agentActivity && isNotchWindow && !isHovered && (nectarMode === 'status' || isMusicMode);
 
   const tabsVisible = isHovered && isExpanded && !isHidden && isNotchWindow && !settingsLegacyMode && !tourActive && nectarMode !== 'agent';
-  const tabHeaderHeight = 64;
+  const tabHeaderHeight = 44;
   const tabOrder = panelOrder ?? (['status', 'command-center', 'notifications', 'music', 'calendar', 'hardware', 'search', 'clipboard', 'shelf', 'integrations', 'drop'] as const);
   const availableTabs = availableNotchModes();
 
@@ -2523,32 +2527,92 @@ function App() {
               transition={{ duration: 0.1 }}
               style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', position: 'relative', borderRadius: 'inherit' }}
             >
-              {tabsVisible && (
-                <nav className="nectar-tab-bar" aria-label={t("notch.panelOrder")} onClick={e => e.stopPropagation()}>
-                  {tabOrder.map(mode => {
-                    const available = mode === 'status' || availableTabs.includes(mode);
-                    const TabIcon = STUDIO_TAB_ICONS[mode];
-                    return (
-                      <button key={mode} type="button"
-                        className={nectarMode === mode ? "nectar-tab active" : "nectar-tab"}
-                        aria-pressed={nectarMode === mode}
-                        aria-label={t(`panel.${mode}`)}
-                        data-available={available}
-                        title={available ? t(`panel.${mode}`) : `${t(`panel.${mode}`)} · ${t("settings.title")}`}
-                        onClick={() => {
-                          if (!available) { void openSettingsWindow(); return; }
-                          manualMusicRef.current = mode === 'music';
-                          setNectarMode(mode);
-                          tourSignal('panel');
-                        }}>
-                        <TabIcon className="studio-tab-icon" aria-hidden="true" />
-                        <span className="studio-tab-label">{t(`panel.${mode}`)}</span>{!available && <span className="nectar-tab-disabled-dot" aria-hidden="true" />}
+              {tabsVisible && (() => {
+                const shortLabel = (mode: (typeof tabOrder)[number]) => {
+                  if (mode === 'command-center') return 'Controls';
+                  if (mode === 'notifications') return 'Alerts';
+                  if (mode === 'hardware') return 'System';
+                  if (mode === 'integrations') return 'Apps';
+                  return t(`panel.${mode}`);
+                };
+                const primaryTabs = tabOrder.slice(0, 5);
+                const overflowTabs = tabOrder.slice(5);
+                const activeOverflow = overflowTabs.find((m) => m === nectarMode) ?? null;
+                const ActiveOverflowIcon = activeOverflow ? STUDIO_TAB_ICONS[activeOverflow] : MoreHorizontal;
+                const selectMode = (mode: (typeof tabOrder)[number], available: boolean) => {
+                  setNotchMoreOpen(false);
+                  if (!available) { void openSettingsWindow(); return; }
+                  manualMusicRef.current = mode === 'music';
+                  setNectarMode(mode);
+                  tourSignal('panel');
+                };
+                return (
+                  <nav className="nectar-tab-bar tahoe-nav" aria-label={t("notch.panelOrder")} onClick={e => e.stopPropagation()}>
+                    <div className="tahoe-nav-pills">
+                      {primaryTabs.map(mode => {
+                        const available = mode === 'status' || availableTabs.includes(mode);
+                        const TabIcon = STUDIO_TAB_ICONS[mode];
+                        return (
+                          <button key={mode} type="button"
+                            className={nectarMode === mode ? "nectar-tab active" : "nectar-tab"}
+                            aria-pressed={nectarMode === mode}
+                            aria-label={t(`panel.${mode}`)}
+                            data-available={available}
+                            title={available ? t(`panel.${mode}`) : `${t(`panel.${mode}`)} · ${t("settings.title")}`}
+                            onClick={() => selectMode(mode, available)}>
+                            <TabIcon className="studio-tab-icon" aria-hidden="true" />
+                            <span className="studio-tab-label">{shortLabel(mode)}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="tahoe-nav-actions">
+                      <button
+                        type="button"
+                        className={`tahoe-more-btn notch-more-btn${activeOverflow ? " active" : ""}${notchMoreOpen ? " open" : ""}`}
+                        aria-label="More panels"
+                        aria-expanded={notchMoreOpen}
+                        title={activeOverflow ? t(`panel.${activeOverflow}`) : "More panels"}
+                        onClick={() => setNotchMoreOpen((v) => !v)}
+                      >
+                        <ActiveOverflowIcon className="studio-tab-icon" aria-hidden="true" />
+                        <span>{activeOverflow ? shortLabel(activeOverflow) : "More"}</span>
                       </button>
-                    );
-                  })}
-                  <button className="nectar-tab nectar-tab-settings" type="button" aria-label={t("settings.title")} title={t("settings.title")} onClick={() => void openSettingsWindow()}><SettingsLucide className="studio-tab-icon" aria-hidden="true" /><span className="studio-tab-label">{t("settings.title")}</span></button>
-                </nav>
-              )}
+                      {notchMoreOpen && (
+                        <div className="tahoe-more-menu notch-more-menu" role="menu" aria-label="More panels">
+                          {overflowTabs.map(mode => {
+                            const available = mode === 'status' || availableTabs.includes(mode);
+                            const TabIcon = STUDIO_TAB_ICONS[mode];
+                            return (
+                              <button
+                                key={mode}
+                                type="button"
+                                role="menuitem"
+                                className={`tahoe-more-item${nectarMode === mode ? " active" : ""}`}
+                                data-available={available}
+                                title={available ? t(`panel.${mode}`) : `${t(`panel.${mode}`)} · ${t("settings.title")}`}
+                                onClick={() => selectMode(mode, available)}
+                              >
+                                <TabIcon size={14} aria-hidden="true" />
+                                <span>{t(`panel.${mode}`)}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                      <button
+                        className="tahoe-settings-btn nectar-tab-settings"
+                        type="button"
+                        aria-label={t("settings.title")}
+                        title={t("settings.title")}
+                        onClick={() => { setNotchMoreOpen(false); void openSettingsWindow(); }}
+                      >
+                        <SettingsLucide className="studio-tab-icon" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </nav>
+                );
+              })()}
               <div className="nectar-tab-content" style={{ flex: 1, minHeight: 0, width: '100%', position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
               {/* Faster Waiting Transition Area */}
               <AnimatePresence mode="wait">

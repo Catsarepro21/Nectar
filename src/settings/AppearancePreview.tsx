@@ -57,7 +57,7 @@ export function AppearancePreview({
   const bg = `rgba(${r}, ${g}, ${b}, ${alpha})`;
   const fg = isLightMode ? "#1c1c1e" : "#ffffff";
   const muted = isLightMode ? "rgba(28, 28, 30, 0.65)" : "rgba(255, 255, 255, 0.68)";
-  const accent = themeAccentColor || "#a78bfa";
+  const accent = themeAccentColor || "#60a5fa";
 
   const surfaceVars = {
     "--ap-bg": bg,

@@ -13,6 +13,7 @@ import { AudioOutputIcon, MixerIcon, SpeakerIcon } from "./icons";
 import { useT } from "./i18n";
 import "./Overlay.css";
 import "./surfaces.css";
+import "./tahoe.css";
 import { SurfaceShape } from "./components/SurfaceShape";
 import { initTheme } from "./theme";
 import { setGuardedInterval } from "./hooks/visibleInterval";
@@ -710,7 +711,7 @@ function BrightnessNotch({
 
 // ─── Main Overlay Component ─────────────────────────────────────────────────
 
-function OverlayApp() {
+export function OverlayApp() {
   const t = useT();
   useEffect(() => {
     return initTheme();
@@ -1152,6 +1153,7 @@ function OverlayApp() {
   );
 }
 
+if (!(window as unknown as Record<string, unknown>).__NECTAR_PREVIEW_HOST__) {
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <MotionConfig reducedMotion="user">
@@ -1159,3 +1161,4 @@ createRoot(document.getElementById("root")!).render(
     </MotionConfig>
   </StrictMode>
 );
+}

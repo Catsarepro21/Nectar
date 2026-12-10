@@ -32,6 +32,10 @@ export default defineConfig(async () => ({
     },
   },
 
+  preview: {
+    allowedHosts: true,
+  },
+
   // Multiple HTML entry points
   build: {
     rollupOptions: {
@@ -42,6 +46,7 @@ export default defineConfig(async () => ({
         calendar: "calendar.html",
         dock: "dock.html",
         orbit: "orbit.html",
+        preview: "preview.html",
       },
     },
   },

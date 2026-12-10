@@ -627,7 +627,14 @@ test("Studio UI is shared by all three surfaces and preserves measured notch geo
   for (const file of ["src/App.tsx", "src/Dock.tsx", "src/Settings.tsx"]) {
     assert.match(read(file), /import ["']\.\/studio\.css["']/);
   }
-  assert.match(read("src/App.tsx"), /const tabHeaderHeight = 64;/);
+  assert.match(read("src/App.tsx"), /const tabHeaderHeight = 44;/);
+  const tahoe = read("src/tahoe.css");
+  for (const file of ["src/App.tsx", "src/Dock.tsx", "src/Settings.tsx"]) {
+    assert.match(read(file), /import ["']\.\/tahoe\.css["']/);
+  }
+  assert.match(tahoe, /prefers-reduced-motion/);
+  assert.match(tahoe, /:root\.light-mode/);
+  assert.doesNotMatch(tahoe, /@import|url\(\s*["']?https?:/i);
   assert.match(studio, /height: 64px; flex-basis: 64px;/);
   assert.match(studio, /prefers-reduced-motion:reduce/);
   assert.match(studio, /:root\.light-mode/);
