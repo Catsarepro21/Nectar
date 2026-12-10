@@ -3,7 +3,7 @@ name: Installer app CI
 on:
   pull_request:
   push:
-    branches: [main, dev, next, portable-safety, integration, integration-review, reliability, adaptive-engine, alpha-validation, alpha-control, alpha-desktop, alpha-performance, alpha-adaptive, verification, ui-polish, fork-updater, nekodrop-companion, layout-repair, antigravity-visual-overhaul, nectar-studio-ui, nectar-security-audit, nectar-orbit, nectar-release-candidate, nectar-bundled-companion]
+    branches: [main, dev, next, portable-safety, integration, integration-review, reliability, adaptive-engine, alpha-validation, alpha-control, alpha-desktop, alpha-performance, alpha-adaptive, verification, ui-polish, fork-updater, nekodrop-companion, layout-repair, antigravity-visual-overhaul, nectar-studio-ui, nectar-security-audit, nectar-orbit, nectar-release-candidate, nectar-bundled-companion, nectar-rc-integration]
   workflow_dispatch:
 
 permissions:
@@ -35,6 +35,9 @@ jobs:
       - name: Typecheck and build installer frontend
         working-directory: installer-app
         run: npm run build
+      - name: Run installer Rust tests
+        working-directory: installer-app/src-tauri
+        run: cargo test --locked --bin nectar-installer
       - name: Compile installer binary
         working-directory: installer-app
         run: npm run tauri build -- --no-bundle
