@@ -590,17 +590,19 @@ fn emit_bluebubbles_event<T: Serialize + Clone>(
     event: &str,
     payload: T,
 ) {
-    let _stream = BB_STREAM.lock().unwrap_or_else(|error| error.into_inner());
-    if BB_STREAM_GEN.load(Ordering::Relaxed) == generation {
+    if BB_STREAM_GEN.load(Ordering::Acquire) == generation {
         let _ = app.emit(event, payload);
     }
 }
 
 #[tauri::command]
 pub fn bluebubbles_stream_stop(app: AppHandle) {
-    let mut slot = BB_STREAM.lock().unwrap_or_else(|error| error.into_inner());
-    BB_STREAM_GEN.fetch_add(1, Ordering::Relaxed);
-    if let Some(handle) = slot.take() {
+    let handle = {
+        let mut slot = BB_STREAM.lock().unwrap_or_else(|error| error.into_inner());
+        BB_STREAM_GEN.fetch_add(1, Ordering::AcqRel);
+        slot.take()
+    };
+    if let Some(handle) = handle {
         handle.abort();
         let _ = app.emit("bluebubbles-stream-status", "disconnected");
     }
@@ -612,7 +614,7 @@ pub fn bluebubbles_stream_start(app: AppHandle, server_url: String) -> Result<bo
     let encoded_pw = percent_encode_component(&read_bluebubbles_password(&base)?);
     let client = async_http_client()?;
     let mut slot = BB_STREAM.lock().unwrap_or_else(|error| error.into_inner());
-    let generation = BB_STREAM_GEN.fetch_add(1, Ordering::Relaxed) + 1;
+    let generation = BB_STREAM_GEN.fetch_add(1, Ordering::AcqRel) + 1;
     if let Some(previous) = slot.take() {
         previous.abort();
     }
@@ -751,11 +753,13 @@ pub fn signalrgb_open_url(app: tauri::AppHandle, url: String) -> Result<(), Stri
 
 // ── Gmail OAuth2 PKCE + Read-Only Metadata Sync ──
 
-// Serialize OAuth/token operations so an in-flight poll cannot restore tokens
-// after a disconnect. Blocking network work runs on Tauri's worker pool.
-static GMAIL_OPERATION_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+// Hold GMAIL_CREDENTIAL_LOCK only for short local keyring reads/writes/deletes,
+// never across network I/O. GMAIL_CREDENTIAL_EPOCH is bumped inside the lock on
+// connect/disconnect so in-flight refreshes cannot write back stale tokens.
+static GMAIL_CREDENTIAL_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 static GMAIL_OAUTH_IN_PROGRESS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static GMAIL_CREDENTIAL_EPOCH: AtomicU64 = AtomicU64::new(0);
+const GMAIL_POLL_DEADLINE_SECS: u64 = 20;
 
 struct GmailOAuthGuard;
 impl GmailOAuthGuard {
@@ -779,15 +783,39 @@ fn ensure_current_gmail_credential_epoch(expected: u64) -> Result<(), String> {
     Ok(())
 }
 
+fn gmail_read_with_epoch<F, T>(read_fn: F) -> (u64, T)
+where
+    F: FnOnce() -> T,
+{
+    let _guard = GMAIL_CREDENTIAL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let epoch = GMAIL_CREDENTIAL_EPOCH.load(Ordering::Acquire);
+    (epoch, read_fn())
+}
+
+fn gmail_with_epoch_guard<F, T>(expected_epoch: u64, write_fn: F) -> Result<T, String>
+where
+    F: FnOnce() -> Result<T, String>,
+{
+    let _guard = GMAIL_CREDENTIAL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    ensure_current_gmail_credential_epoch(expected_epoch)?;
+    write_fn()
+}
+
+fn gmail_bump_epoch_locked<F, T>(op: F) -> Result<T, String>
+where
+    F: FnOnce() -> Result<T, String>,
+{
+    let _guard = GMAIL_CREDENTIAL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    GMAIL_CREDENTIAL_EPOCH.fetch_add(1, Ordering::AcqRel);
+    op()
+}
+
 async fn gmail_worker<T: Send + 'static>(
     task: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let _guard = GMAIL_OPERATION_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        task()
-    })
-    .await
-    .map_err(|_| "Gmail worker failed".to_string())?
+    tauri::async_runtime::spawn_blocking(task)
+        .await
+        .map_err(|_| "Gmail worker failed".to_string())?
 }
 
 
@@ -896,10 +924,19 @@ fn parse_query_param(query: &str, key: &str) -> Option<String> {
     None
 }
 
-fn gmail_refresh_access_token() -> Result<String, String> {
-    let client_id = gmail_get_secret("client-id").ok_or("Gmail OAuth Client ID is not configured")?;
-    let refresh_token = gmail_get_secret("refresh-token").ok_or("Gmail is not connected")?;
-    let client_secret = gmail_get_secret("client-secret");
+fn gmail_refresh_access_token_for_epoch(expected_epoch: u64) -> Result<String, String> {
+    let (epoch, (client_id, refresh_token, client_secret)) = gmail_read_with_epoch(|| {
+        (
+            gmail_get_secret("client-id"),
+            gmail_get_secret("refresh-token"),
+            gmail_get_secret("client-secret"),
+        )
+    });
+    if epoch != expected_epoch {
+        return Err("Gmail connection changed during operation".into());
+    }
+    let client_id = client_id.ok_or("Gmail OAuth Client ID is not configured")?;
+    let refresh_token = refresh_token.ok_or("Gmail is not connected")?;
 
     let mut form = vec![
         ("client_id", client_id),
@@ -933,10 +970,18 @@ fn gmail_refresh_access_token() -> Result<String, String> {
         .filter(|s| !s.is_empty())
         .ok_or("Missing access_token in Google response")?
         .to_string();
-    let _ = gmail_set_secret("access-token", &access);
-    if let Some(rotated_refresh) = json.get("refresh_token").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
-        let _ = gmail_set_secret("refresh-token", rotated_refresh);
-    }
+    let rotated_refresh = json
+        .get("refresh_token")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    gmail_with_epoch_guard(expected_epoch, || {
+        let _ = gmail_set_secret("access-token", &access);
+        if let Some(ref rotated) = rotated_refresh {
+            let _ = gmail_set_secret("refresh-token", rotated);
+        }
+        Ok(())
+    })?;
     Ok(access)
 }
 
@@ -1088,20 +1133,30 @@ fn gmail_connect_blocking(
     } else {
         None
     };
-    // Acquire GMAIL_OPERATION_LOCK only for the atomic credential replacement so
+    // Acquire GMAIL_CREDENTIAL_LOCK only for the atomic credential replacement so
     // the 120s browser OAuth wait never stalls status/poll/disconnect commands.
     let email = email.ok_or("Could not verify the Gmail account")?;
-    let _cred_guard = GMAIL_OPERATION_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    ensure_current_gmail_credential_epoch(credential_epoch)?;
-    gmail_set_secret("client-id", cid)?;
-    if let Some(sec) = client_secret.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        gmail_set_secret("client-secret", sec)?;
-    } else {
-        gmail_delete_secret("client-secret");
-    }
-    gmail_set_secret("access-token", access)?;
-    gmail_set_secret("email", &email)?;
-    gmail_set_secret("refresh-token", refresh)?;
+    gmail_with_epoch_guard(credential_epoch, || {
+        let write_all = || -> Result<(), String> {
+            gmail_set_secret("client-id", cid)?;
+            if let Some(sec) = client_secret.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                gmail_set_secret("client-secret", sec)?;
+            } else {
+                gmail_delete_secret("client-secret");
+            }
+            gmail_set_secret("access-token", access)?;
+            gmail_set_secret("email", &email)?;
+            gmail_set_secret("refresh-token", refresh)?;
+            Ok(())
+        };
+        if let Err(err) = write_all() {
+            for k in ["refresh-token", "access-token", "email", "client-id", "client-secret"] {
+                gmail_delete_secret(k);
+            }
+            return Err(err);
+        }
+        Ok(())
+    })?;
 
     Ok(GmailStatus {
         connected: true,
@@ -1116,40 +1171,39 @@ pub async fn gmail_status() -> Result<GmailStatus, String> {
 }
 
 fn gmail_status_blocking() -> GmailStatus {
-    let has_refresh = gmail_get_secret("refresh-token").is_some();
-    let email = gmail_get_secret("email");
-    if !has_refresh {
+    let (_, (has_refresh, has_client_id, email)) = gmail_read_with_epoch(|| {
+        (
+            gmail_get_secret("refresh-token").is_some(),
+            gmail_get_secret("client-id").is_some(),
+            gmail_get_secret("email"),
+        )
+    });
+    if !has_refresh || !has_client_id {
         return GmailStatus {
             connected: false,
             email: None,
             message: Some("Not connected".to_string()),
         };
     }
-    match gmail_refresh_access_token() {
-        Ok(_) => GmailStatus {
-            connected: true,
-            email,
-            message: Some("Connected".to_string()),
-        },
-        Err(e) => GmailStatus {
-            connected: false,
-            email,
-            message: Some(e),
-        },
+    GmailStatus {
+        connected: true,
+        email,
+        message: Some("Connected".to_string()),
     }
 }
 
 #[tauri::command]
 pub async fn gmail_disconnect() -> Result<(), String> {
     gmail_worker(|| {
-        GMAIL_CREDENTIAL_EPOCH.fetch_add(1, Ordering::AcqRel);
-        for k in ["refresh-token", "access-token", "email", "client-id", "client-secret"] {
-            match keyring_entry("gmail", k)?.delete_credential() {
-                Ok(()) | Err(keyring::Error::NoEntry) => {}
-                Err(_) => return Err("Could not remove Gmail credentials".into()),
+        gmail_bump_epoch_locked(|| {
+            for k in ["refresh-token", "access-token", "email", "client-id", "client-secret"] {
+                match keyring_entry("gmail", k)?.delete_credential() {
+                    Ok(()) | Err(keyring::Error::NoEntry) => {}
+                    Err(_) => return Err("Could not remove Gmail credentials".into()),
+                }
             }
-        }
-        Ok(())
+            Ok(())
+        })
     }).await
 }
 
@@ -1159,12 +1213,19 @@ pub async fn gmail_recent_messages(limit: Option<u32>) -> Result<Vec<GmailMessag
 }
 
 fn gmail_recent_messages_blocking(limit: Option<u32>) -> Result<Vec<GmailMessageSummary>, String> {
-    if gmail_get_secret("refresh-token").is_none() {
+    let (epoch, (has_refresh, cached_access)) = gmail_read_with_epoch(|| {
+        (
+            gmail_get_secret("refresh-token").is_some(),
+            gmail_get_secret("access-token"),
+        )
+    });
+    if !has_refresh {
         return Err("Gmail is not connected".into());
     }
-    let access = match gmail_get_secret("access-token") {
+    let deadline = std::time::Instant::now() + Duration::from_secs(GMAIL_POLL_DEADLINE_SECS);
+    let access = match cached_access {
         Some(t) => t,
-        None => gmail_refresh_access_token()?,
+        None => gmail_refresh_access_token_for_epoch(epoch)?,
     };
     let capped = limit.unwrap_or(6).clamp(1, 15);
     let client = http_client(8)?;
@@ -1179,7 +1240,7 @@ fn gmail_recent_messages_blocking(limit: Option<u32>) -> Result<Vec<GmailMessage
     let mut did_refresh = false;
     let mut active_access = if resp.status().as_u16() == 401 {
         did_refresh = true;
-        let refreshed = gmail_refresh_access_token()?;
+        let refreshed = gmail_refresh_access_token_for_epoch(epoch)?;
         resp = client
             .get(&list_url)
             .bearer_auth(&refreshed)
@@ -1204,8 +1265,13 @@ fn gmail_recent_messages_blocking(limit: Option<u32>) -> Result<Vec<GmailMessage
         })
         .unwrap_or_default();
 
+    ensure_current_gmail_credential_epoch(epoch)?;
     let mut out = Vec::with_capacity(ids.len());
     for id in ids {
+        if std::time::Instant::now() >= deadline {
+            break;
+        }
+        ensure_current_gmail_credential_epoch(epoch)?;
         let msg_url = format!(
             "https://gmail.googleapis.com/gmail/v1/users/me/messages/{}?format=full&fields=id%2CthreadId%2ClabelIds%2Csnippet%2CinternalDate%2Cpayload%28headers%29",
             percent_encode_component(&id)
@@ -1215,7 +1281,7 @@ fn gmail_recent_messages_blocking(limit: Option<u32>) -> Result<Vec<GmailMessage
         };
         if mresp.status().as_u16() == 401 && !did_refresh {
             did_refresh = true;
-            if let Ok(refreshed) = gmail_refresh_access_token() {
+            if let Ok(refreshed) = gmail_refresh_access_token_for_epoch(epoch) {
                 active_access = refreshed;
                 let Ok(retry) = client.get(&msg_url).bearer_auth(&active_access).send() else {
                     continue;
@@ -1273,6 +1339,7 @@ fn gmail_recent_messages_blocking(limit: Option<u32>) -> Result<Vec<GmailMessage
             unread,
         });
     }
+    ensure_current_gmail_credential_epoch(epoch)?;
     Ok(out)
 }
 
@@ -1420,5 +1487,43 @@ mod tests {
                 "expected signalrgb_status to wait for its timeout before returning offline"
             );
         });
+    }
+
+    #[test]
+    fn gmail_worker_does_not_serialize_concurrent_operations_behind_a_global_lock() {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("build runtime");
+        rt.block_on(async {
+            let started = std::sync::Arc::new(std::sync::Barrier::new(2));
+            let s1 = started.clone();
+            let s2 = started.clone();
+            let t1 = tokio::spawn(gmail_worker(move || {
+                s1.wait();
+                Ok(1u8)
+            }));
+            let t2 = tokio::spawn(gmail_worker(move || {
+                s2.wait();
+                Ok(2u8)
+            }));
+            let res = tokio::time::timeout(Duration::from_secs(2), async {
+                let a = t1.await.expect("join t1").expect("t1 ok");
+                let b = t2.await.expect("join t2").expect("t2 ok");
+                (a, b)
+            })
+            .await
+            .expect("concurrent gmail_worker tasks should not deadlock on a global lock");
+            assert_eq!(res, (1, 2));
+        });
+    }
+
+    #[test]
+    fn gmail_epoch_guard_blocks_stale_writes_after_disconnect_bump() {
+        let (epoch, _) = gmail_read_with_epoch(|| ());
+        assert!(gmail_with_epoch_guard(epoch, || Ok(())).is_ok());
+        gmail_bump_epoch_locked(|| Ok(())).expect("bump epoch");
+        assert!(gmail_with_epoch_guard(epoch, || Ok(())).is_err());
     }
 }

@@ -51,7 +51,7 @@ export function useGmailInbox(enabled: boolean, paused: boolean, intervalMs: num
   const [error, setError] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
   const [revision, setRevision] = useState(0);
-  const inFlight = useRef(false);
+  const inFlightGen = useRef<number | null>(null);
   const requestGeneration = useRef(0);
   const refresh = useCallback(() => {
     requestGeneration.current += 1;
@@ -60,6 +60,7 @@ export function useGmailInbox(enabled: boolean, paused: boolean, intervalMs: num
 
   useEffect(() => {
     if (!enabled) {
+      requestGeneration.current += 1;
       setMessages([]);
       setError(null);
       setDismissed(new Set());
@@ -88,12 +89,12 @@ export function useGmailInbox(enabled: boolean, paused: boolean, intervalMs: num
     };
     const poll = async () => {
       if (!active) return;
-      if (inFlight.current) {
+      const request = requestGeneration.current;
+      if (inFlightGen.current === request) {
         schedule(1000);
         return;
       }
-      inFlight.current = true;
-      const request = requestGeneration.current;
+      inFlightGen.current = request;
       const isCurrent = () => active && request === requestGeneration.current;
       try {
         const connected = await invoke<boolean>("integration_has_secret", { service: "gmail", account: "refresh-token" });
@@ -125,12 +126,16 @@ export function useGmailInbox(enabled: boolean, paused: boolean, intervalMs: num
           setError("Gmail refresh failed. Check your connection in Settings.");
         }
       } finally {
-        inFlight.current = false;
-        schedule(intervalMs);
+        if (inFlightGen.current === request) {
+          inFlightGen.current = null;
+        }
+        if (isCurrent()) {
+          schedule(intervalMs);
+        }
       }
     };
     const onOnline = () => {
-      if (active && !inFlight.current) {
+      if (active && inFlightGen.current !== requestGeneration.current) {
         if (timer !== undefined) window.clearTimeout(timer);
         void poll();
       }
