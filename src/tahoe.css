@@ -948,3 +948,12 @@
   background: var(--tahoe-hover) !important;
   border-color: var(--tahoe-rim-edge) !important;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  :root :is(.nectar, .dock, .settings-container, .cw-root, .volume-notch, .brightness-notch),
+  :root :is(.nectar, .dock, .settings-container, .cw-root) * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
