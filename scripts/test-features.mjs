@@ -1073,3 +1073,19 @@ test("Orbit radial view is transparent and shares theme tokens while preserving 
   assert.match(css, /\.orbit-radial \.orbit-header, \.orbit-radial \.orbit-footer \{ display: none; \}/);
   assert.match(css, /--nectar-bg-panel/);
 });
+
+test("ShellErrorBoundary and WidgetErrorBoundary wrap shell surfaces without mutating native taskbar state", () => {
+  const shellEb = read("src/components/ShellErrorBoundary.tsx");
+  const widgetEb = read("src/components/WidgetErrorBoundary.tsx");
+  const mainTsx = read("src/main.tsx");
+  const dockMain = read("src/dock-main.tsx");
+  const orbitMain = read("src/orbit-main.tsx");
+  const appTsx = read("src/App.tsx");
+  assert.match(shellEb, /getDerivedStateFromError/);
+  assert.match(widgetEb, /getDerivedStateFromError/);
+  assert.doesNotMatch(shellEb, /restore_taskbar|show_taskbar/i);
+  assert.match(mainTsx, /ShellErrorBoundary/);
+  assert.match(dockMain, /ShellErrorBoundary/);
+  assert.match(orbitMain, /ShellErrorBoundary/);
+  assert.match(appTsx, /WidgetErrorBoundary[^>]*widgetName="NekoDrop"/);
+});

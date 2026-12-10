@@ -34,6 +34,7 @@ import { NotchShelf, useShelf } from "./components/NotchShelf";
 import { NotchClipboard } from "./components/NotchClipboard";
 import { NotchSearch } from "./components/NotchSearch";
 import { CompanionPanel } from "./nectar-drop/CompanionPanel";
+import { WidgetErrorBoundary } from "./components/WidgetErrorBoundary";
 import {
   NotchIntegrations,
   type BlueBubblesNotification,
@@ -3394,7 +3395,7 @@ function App() {
                 )}
               </AnimatePresence>
 
-              {nectarMode === 'drop' && isHovered && <div className="nectar-panel-frame nectar-panel-drop"><CompanionPanel stagedPaths={dropStagedPaths} onClearStagedPaths={() => setDropStagedPaths([])} paused={gamingPaused} /></div>}
+              {nectarMode === 'drop' && isHovered && <div className="nectar-panel-frame nectar-panel-drop"><WidgetErrorBoundary widgetName="NekoDrop" resetKey={nectarMode}><CompanionPanel stagedPaths={dropStagedPaths} onClearStagedPaths={() => setDropStagedPaths([])} paused={gamingPaused} /></WidgetErrorBoundary></div>}
 
               <AnimatePresence>
                 {tourActive && (

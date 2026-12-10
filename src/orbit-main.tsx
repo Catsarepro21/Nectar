@@ -7,6 +7,7 @@ import { ChevronLeft, ChevronRight, X, LayoutGrid, Monitor } from "lucide-react"
 import { initTheme } from "./theme";
 import "./surfaces.css";
 import "./orbit.css";
+import { ShellErrorBoundary } from "./components/ShellErrorBoundary";
 
 type Entry = { hwnd:number; name:string; title:string; path:string; icon:string|null; focused_at:number; current:boolean };
 type HeldSelection = { index: number; revision: number };
@@ -157,4 +158,4 @@ function Orbit() {
     </motion.main>
   </MotionConfig>;
 }
-createRoot(document.getElementById("root")!).render(<Orbit/>);
+createRoot(document.getElementById("root")!).render(<ShellErrorBoundary surfaceName="Orbit"><Orbit/></ShellErrorBoundary>);
