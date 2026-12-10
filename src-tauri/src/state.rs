@@ -1,4 +1,4 @@
-use std::sync::{atomic::{AtomicBool, AtomicU32, AtomicI64}, Mutex, OnceLock};
+use std::sync::{atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicI64}, Mutex, OnceLock};
 use std::sync::mpsc::Sender;
 use std::collections::{HashMap, HashSet};
 use crate::types::{SystemCommand, IntRect, AppInfo};
@@ -187,7 +187,7 @@ pub fn close_single_instance_handles() {
 }
 
 pub static DISPLAY_MONITOR_HANDLE: OnceLock<AppHandle> = OnceLock::new();
-pub static LAST_DISPLAY_CHANGE_MS: AtomicI64 = AtomicI64::new(0);
+pub static DISPLAY_REPOSITION_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Mixer panel bounds (x, y, w, h) in overlay CSS px, None when collapsed.
 pub static VOLUME_MIXER_RECT: Mutex<Option<(f64, f64, f64, f64)>> = Mutex::new(None);

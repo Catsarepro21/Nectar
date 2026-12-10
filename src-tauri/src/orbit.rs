@@ -8,7 +8,7 @@ use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThre
 
 mod hold;
 mod input;
-pub(crate) use hold::handle_key;
+pub(crate) use hold::{handle_key, sync_enabled_from_settings};
 
 static BUILDING: AtomicBool = AtomicBool::new(false);
 static ORIGINAL: AtomicIsize = AtomicIsize::new(0);

@@ -129,19 +129,30 @@ fn clear_session(session: &Session) {
     }
 }
 
+static ORBIT_ALT_TAB_ENABLED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+fn value_is_enabled(value: &serde_json::Value) -> bool {
+    value.as_bool() == Some(true) || value.as_str() == Some("true")
+}
+
+pub(crate) fn sync_enabled_from_settings(
+    settings: &std::collections::HashMap<String, serde_json::Value>,
+) {
+    let on = settings.get(SETTING).is_some_and(value_is_enabled);
+    ORBIT_ALT_TAB_ENABLED.store(on, std::sync::atomic::Ordering::Release);
+}
+
 fn enabled(wait: bool) -> Option<bool> {
+    if !wait {
+        // Never contend on SETTINGS_CACHE inside the low-level keyboard hook.
+        return Some(ORBIT_ALT_TAB_ENABLED.load(std::sync::atomic::Ordering::Acquire));
+    }
     crate::state::SETTINGS_CACHE.get().and_then(|cache| {
-        // Avoid blocking the shared low-level keyboard hook on settings work.
-        let cache = if wait {
-            cache.lock().ok()?
-        } else {
-            cache.try_lock().ok()?
-        };
-        Some(
-            cache.get(SETTING).is_some_and(|value| {
-                value.as_bool() == Some(true) || value.as_str() == Some("true")
-            }),
-        )
+        let cache = cache.lock().ok()?;
+        let on = cache.get(SETTING).is_some_and(value_is_enabled);
+        ORBIT_ALT_TAB_ENABLED.store(on, std::sync::atomic::Ordering::Release);
+        Some(on)
     })
 }
 
@@ -310,4 +321,25 @@ pub(super) fn show(window: &WebviewWindow, session: &Session) -> Result<Selectio
 
 pub(super) fn cancel(session: &Session) {
     session.finish(Phase::Cancelled);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn enabled_fast_path_reads_atomic_without_contending_on_settings_cache() {
+        let mut settings = std::collections::HashMap::new();
+        settings.insert(SETTING.to_string(), serde_json::json!(true));
+        sync_enabled_from_settings(&settings);
+
+        let cache = crate::state::SETTINGS_CACHE
+            .get_or_init(|| Mutex::new(std::collections::HashMap::new()));
+        let _held = cache.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(enabled(false), Some(true));
+
+        settings.insert(SETTING.to_string(), serde_json::json!("false"));
+        sync_enabled_from_settings(&settings);
+        assert_eq!(enabled(false), Some(false));
+    }
 }

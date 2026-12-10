@@ -146,9 +146,21 @@ fn emit_dock_win_number(index: u8) {
 }
 
 unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: windows::Win32::Foundation::WPARAM, lparam: windows::Win32::Foundation::LPARAM) -> windows::Win32::Foundation::LRESULT {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        keyboard_hook_proc_inner(code, wparam, lparam)
+    }));
+    match result {
+        Ok(Some(lresult)) => lresult,
+        Ok(None) | Err(_) => {
+            windows::Win32::UI::WindowsAndMessaging::CallNextHookEx(None, code, wparam, lparam)
+        }
+    }
+}
+
+unsafe fn keyboard_hook_proc_inner(code: i32, wparam: windows::Win32::Foundation::WPARAM, lparam: windows::Win32::Foundation::LPARAM) -> Option<windows::Win32::Foundation::LRESULT> {
     use windows::Win32::UI::WindowsAndMessaging::{KBDLLHOOKSTRUCT, WM_KEYDOWN, WM_SYSKEYDOWN, WM_KEYUP, WM_SYSKEYUP, LLKHF_ALTDOWN, LLKHF_INJECTED};
     use windows::Win32::UI::Input::KeyboardAndMouse::{VK_VOLUME_MUTE, VK_VOLUME_UP, VK_VOLUME_DOWN, VK_LWIN, VK_RWIN, VIRTUAL_KEY};
-    if code >= 0 {
+    if code >= 0 && lparam.0 != 0 {
         let kb = *(lparam.0 as *const KBDLLHOOKSTRUCT);
         let vk_code = VIRTUAL_KEY(kb.vkCode as u16);
         let is_down = wparam.0 == WM_KEYDOWN as usize || wparam.0 == WM_SYSKEYDOWN as usize;
@@ -158,7 +170,7 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: windows::Win32::
         if (kb.flags.0 & LLKHF_INJECTED.0) == 0 {
             if let Some(app) = KEYBOARD_HOOK_APP_HANDLE.get() {
                 if crate::orbit::handle_key(app, vk_code.0, is_down, is_up, (kb.flags.0 & LLKHF_ALTDOWN.0) != 0) {
-                    return windows::Win32::Foundation::LRESULT(1);
+                    return Some(windows::Win32::Foundation::LRESULT(1));
                 }
             }
             let win_search_claimed = crate::win_search::handle_keyboard_event(kb.vkCode, is_down, is_up);
@@ -200,7 +212,7 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: windows::Win32::
                                 crate::commands::open_tray_window(app);
                             }
                         }
-                        return windows::Win32::Foundation::LRESULT(1);
+                        return Some(windows::Win32::Foundation::LRESULT(1));
                     }
                 }
                 if let Some(index) = win_number_index(vk_code.0) {
@@ -218,7 +230,7 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: windows::Win32::
                                 send_start_menu_mask();
                                 emit_dock_win_number(index);
                             }
-                            return windows::Win32::Foundation::LRESULT(1);
+                            return Some(windows::Win32::Foundation::LRESULT(1));
                         }
                     }
                 }
@@ -229,25 +241,22 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: windows::Win32::
             && hook_overlay_enabled("nectar-volume-overlay-enabled")
         {
             if is_down { handle_volume_key_event(vk_code); }
-            return windows::Win32::Foundation::LRESULT(1);
+            return Some(windows::Win32::Foundation::LRESULT(1));
         }
         if (vk_code.0 == 0x216 || vk_code.0 == 0x217)
             && hook_overlay_enabled("nectar-brightness-overlay-enabled")
         {
             if is_down { handle_brightness_key_event(vk_code); }
-            return windows::Win32::Foundation::LRESULT(1);
+            return Some(windows::Win32::Foundation::LRESULT(1));
         }
     }
-    windows::Win32::UI::WindowsAndMessaging::CallNextHookEx(None, code, wparam, lparam)
+    None
 }
 
 fn handle_volume_key_event(vk_code: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY) {
-    use std::sync::atomic::AtomicU64;
-    static LAST_TIME: AtomicU64 = AtomicU64::new(0);
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
-    let last = LAST_TIME.load(std::sync::atomic::Ordering::Relaxed);
-    if now - last < 50 { return; }
-    LAST_TIME.store(now, std::sync::atomic::Ordering::Relaxed);
+    static VOLUME_KEY_DEBOUNCER: crate::display_wake_guard::MonotonicDebouncer =
+        crate::display_wake_guard::MonotonicDebouncer::new(50);
+    if !VOLUME_KEY_DEBOUNCER.allow_now() { return; }
     if let Some(sender) = crate::state::COMMAND_SENDER.get() {
         use windows::Win32::UI::Input::KeyboardAndMouse::{VK_VOLUME_MUTE, VK_VOLUME_UP, VK_VOLUME_DOWN};
         let cmd = match vk_code {
@@ -4553,7 +4562,7 @@ pub fn register_appbar(window: tauri::WebviewWindow) {
     if let Some(monitor) = crate::monitors::monitor_for_window_label(window.app_handle(), crate::types::WindowKind::Notch, &label) {
         let m_size = monitor.size();
         let m_pos = monitor.position();
-        let hwnd = window.hwnd().unwrap();
+        let Ok(hwnd) = window.hwnd() else { return; };
         let scale = monitor.scale_factor();
         let nectar_scale = crate::utils::get_nectar_scale(window.app_handle());
         let ph = ((420.0 * nectar_scale) * scale) as i32;
@@ -4626,7 +4635,7 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
     if let Some(monitor) = crate::monitors::monitor_for_window_label(window.app_handle(), crate::types::WindowKind::Dock, &label) {
         let m_size = monitor.size();
         let m_pos = monitor.position();
-        let hwnd = window.hwnd().unwrap();
+        let Ok(hwnd) = window.hwnd() else { return; };
         let scale = monitor.scale_factor();
         let nectar_scale = crate::utils::get_nectar_scale(window.app_handle());
         
@@ -5151,13 +5160,33 @@ fn reposition_autohide_dock(app_handle: &AppHandle, dock_win: tauri::WebviewWind
     });
 }
 
+static DISPLAY_POWER_NOTIFY_HANDLE: AtomicIsize = AtomicIsize::new(0);
+static DISPLAY_WTS_REGISTERED: AtomicBool = AtomicBool::new(false);
+
+unsafe fn unregister_display_monitor_notifications(hwnd: HWND) {
+    use windows::Win32::System::Power::{UnregisterPowerSettingNotification, HPOWERNOTIFY};
+    use windows::Win32::System::RemoteDesktop::WTSUnRegisterSessionNotification;
+
+    let power_handle = DISPLAY_POWER_NOTIFY_HANDLE.swap(0, Ordering::Relaxed);
+    if power_handle != 0 {
+        let _ = UnregisterPowerSettingNotification(HPOWERNOTIFY(power_handle));
+    }
+    if DISPLAY_WTS_REGISTERED.swap(false, Ordering::Relaxed) {
+        let _ = WTSUnRegisterSessionNotification(hwnd);
+    }
+}
+
 pub fn setup_display_change_monitor(app_handle: AppHandle) {
     let _ = crate::state::DISPLAY_MONITOR_HANDLE.set(app_handle);
 
     std::thread::spawn(|| {
         unsafe {
-            use windows::Win32::UI::WindowsAndMessaging::*;
+            use windows::Win32::Foundation::HANDLE;
             use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+            use windows::Win32::System::Power::RegisterPowerSettingNotification;
+            use windows::Win32::System::RemoteDesktop::{WTSRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION};
+            use windows::Win32::System::SystemServices::GUID_CONSOLE_DISPLAY_STATE;
+            use windows::Win32::UI::WindowsAndMessaging::*;
 
             let class_name = windows::core::PCSTR(c"NectarDisplayMonitor".as_ptr() as *const u8);
             let h_inst = GetModuleHandleW(None).unwrap_or_default().into();
@@ -5194,13 +5223,43 @@ pub fn setup_display_change_monitor(app_handle: AppHandle) {
                 Err(_) => return,
             };
 
+            if let Ok(handle) = RegisterPowerSettingNotification(
+                HANDLE(hwnd.0),
+                &GUID_CONSOLE_DISPLAY_STATE,
+                DEVICE_NOTIFY_WINDOW_HANDLE,
+            ) {
+                if !handle.is_invalid() {
+                    DISPLAY_POWER_NOTIFY_HANDLE.store(handle.0, Ordering::Relaxed);
+                }
+            }
+            if WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION).is_ok() {
+                DISPLAY_WTS_REGISTERED.store(true, Ordering::Relaxed);
+            }
+
             let mut msg = MSG::default();
             while GetMessageW(&mut msg, Some(hwnd), 0, 0).as_bool() {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
+
+            unregister_display_monitor_notifications(hwnd);
         }
     });
+}
+
+fn schedule_debounced_reposition(delay_ms: u64) {
+    let token = crate::display_wake_guard::next_debounce_token(&DISPLAY_REPOSITION_SEQ);
+    if let Some(app_handle) = DISPLAY_MONITOR_HANDLE.get() {
+        let ah = app_handle.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+            if crate::display_wake_guard::should_run_debounced(&DISPLAY_REPOSITION_SEQ, token)
+                && !SHUTTING_DOWN.load(Ordering::Relaxed)
+            {
+                reposition_all_windows(&ah);
+            }
+        });
+    }
 }
 
 unsafe extern "system" fn display_monitor_proc(
@@ -5209,54 +5268,58 @@ unsafe extern "system" fn display_monitor_proc(
     wparam: windows::Win32::Foundation::WPARAM,
     lparam: windows::Win32::Foundation::LPARAM,
 ) -> windows::Win32::Foundation::LRESULT {
-    use windows::Win32::UI::WindowsAndMessaging::*;
     use windows::Win32::Foundation::LRESULT;
+    use windows::Win32::System::Power::POWERBROADCAST_SETTING;
+    use windows::Win32::System::SystemServices::GUID_CONSOLE_DISPLAY_STATE;
+    use windows::Win32::UI::WindowsAndMessaging::*;
 
-    const WM_DISPLAYCHANGE: u32 = 0x007E;
-    const WM_POWERBROADCAST: u32 = 0x0218;
-    const PBT_APMPOWERSTATUSCHANGE: u32 = 0x000A;
-    const PBT_APMRESUMESUSPEND: u32 = 0x0007;
     const WM_DWMCOLORIZATIONCOLORCHANGED: u32 = 0x0320;
     const WM_SETTINGCHANGE: u32 = 0x001A;
 
     match msg {
-        WM_DISPLAYCHANGE => {
-            let now = get_now_ms();
-            let last = LAST_DISPLAY_CHANGE_MS.load(Ordering::Relaxed);
-            if now - last > 500 {
-                LAST_DISPLAY_CHANGE_MS.store(now, Ordering::Relaxed);
-                if let Some(app_handle) = DISPLAY_MONITOR_HANDLE.get() {
-                    let ah = app_handle.clone();
-                    tauri::async_runtime::spawn(async move {
-                        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-                        reposition_all_windows(&ah);
-                    });
-                }
-            }
+        WM_DESTROY => {
+            unregister_display_monitor_notifications(hwnd);
             LRESULT(0)
         }
-        WM_POWERBROADCAST => {
-            let pw = wparam.0 as u32;
-            if pw == PBT_APMRESUMESUSPEND {
+        crate::display_wake_guard::WM_DISPLAYCHANGE
+        | crate::display_wake_guard::WM_POWERBROADCAST
+        | crate::display_wake_guard::WM_WTSSESSION_CHANGE => {
+            let wparam_u32 = wparam.0 as u32;
+            if msg == crate::display_wake_guard::WM_POWERBROADCAST
+                && matches!(
+                    wparam_u32,
+                    crate::display_wake_guard::PBT_APMRESUMESUSPEND
+                        | crate::display_wake_guard::PBT_APMRESUMEAUTOMATIC
+                )
+            {
                 if let Some(tx) = crate::state::COMMAND_SENDER.get() {
                     let _ = tx.send(SystemCommand::PowerResumed);
                 }
             }
-            if pw == PBT_APMPOWERSTATUSCHANGE || pw == PBT_APMRESUMESUSPEND {
-                let now = get_now_ms();
-                let last = LAST_DISPLAY_CHANGE_MS.load(Ordering::Relaxed);
-                if now - last > 1000 {
-                    LAST_DISPLAY_CHANGE_MS.store(now, Ordering::Relaxed);
-                    if let Some(app_handle) = DISPLAY_MONITOR_HANDLE.get() {
-                        let ah = app_handle.clone();
-                        tauri::async_runtime::spawn(async move {
-                            // Longer delay for wake from sleep to allow display to fully initialize
-                            let delay = if pw == PBT_APMRESUMESUSPEND { 500 } else { 300 };
-                            tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
-                            reposition_all_windows(&ah);
-                        });
-                    }
+            let console_display_state = if msg == crate::display_wake_guard::WM_POWERBROADCAST
+                && wparam_u32 == crate::display_wake_guard::PBT_POWERSETTINGCHANGE
+                && lparam.0 != 0
+            {
+                let setting = &*(lparam.0 as *const POWERBROADCAST_SETTING);
+                if setting.PowerSetting == GUID_CONSOLE_DISPLAY_STATE
+                    && setting.DataLength as usize >= std::mem::size_of::<u32>()
+                {
+                    Some(std::ptr::read_unaligned(setting.Data.as_ptr() as *const u32))
+                } else {
+                    None
                 }
+            } else {
+                None
+            };
+
+            if let Some(delay_ms) = crate::display_wake_guard::classify_display_wake_delay_ms(
+                crate::display_wake_guard::DisplayMonitorEvent {
+                    msg,
+                    wparam: wparam_u32,
+                    console_display_state,
+                },
+            ) {
+                schedule_debounced_reposition(delay_ms);
             }
             LRESULT(0)
         }

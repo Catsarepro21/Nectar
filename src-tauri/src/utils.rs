@@ -528,6 +528,7 @@ pub fn init_settings_cache(app: &tauri::AppHandle) {
     if let Some(path) = app.path().app_config_dir().ok().map(|p| p.join("settings.json")) {
         if let Ok(content) = std::fs::read_to_string(path) {
             if let Ok(settings) = serde_json::from_str::<std::collections::HashMap<String, serde_json::Value>>(&content) {
+                crate::orbit::sync_enabled_from_settings(&settings);
                 if let Ok(mut cache) = settings_cache().lock() {
                     *cache = settings;
                 }
@@ -538,6 +539,7 @@ pub fn init_settings_cache(app: &tauri::AppHandle) {
 
 /// Replace the entire settings cache (used by the file watcher on external changes).
 pub fn replace_settings_cache(new_settings: std::collections::HashMap<String, serde_json::Value>) {
+    crate::orbit::sync_enabled_from_settings(&new_settings);
     if let Ok(mut cache) = settings_cache().lock() {
         *cache = new_settings;
     }

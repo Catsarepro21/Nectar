@@ -3984,6 +3984,7 @@ fn diff_and_update_settings_cache(
         .cloned()
         .collect();
 
+    crate::orbit::sync_enabled_from_settings(&new_settings);
     *cache = new_settings;
     (changed, removed)
 }
