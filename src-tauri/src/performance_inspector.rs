@@ -500,7 +500,7 @@ pub fn get_integration_worker_states(app: AppHandle) -> Vec<IntegrationWorkerSta
     let clip_enabled = setting_enabled(&app, "nectar-clipboard-enabled");
     let notif_enabled = setting_enabled(&app, "nectar-int-win-notif-enabled");
     let hw_enabled = setting_enabled(&app, "nectar-int-hardware-enabled");
-    let notif_access = if notif_enabled { crate::notifications::get_notification_access_status().status } else { "disabled".to_string() };
+    let notif_access = if notif_enabled { crate::notifications::get_notification_access_status_sync().status } else { "disabled".to_string() };
 
     vec![
         IntegrationWorkerState {

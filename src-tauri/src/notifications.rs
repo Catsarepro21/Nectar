@@ -339,6 +339,10 @@ mod imp {
     }
 }
 
+pub fn get_notification_access_status_sync() -> NotificationAccessState {
+    imp::get_access_status()
+}
+
 #[tauri::command]
 pub async fn get_notification_access_status() -> Result<NotificationAccessState, String> {
     tauri::async_runtime::spawn_blocking(imp::get_access_status)

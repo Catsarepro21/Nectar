@@ -348,9 +348,7 @@ fn place_flyout(flyout: HWND, anchor: Option<(i32, i32)>) {
 }
 
 pub fn warm_up() {
-    unsafe {
-        let _com = crate::com_guard::ComGuard::init_mta();
-    }
+    let _com = crate::com_guard::ComGuard::init_mta();
     let Ok(_guard) = AUTOMATION_LOCK.try_lock() else { return };
     let (Ok(tray), Ok(auto)) = (find_window(c"Shell_TrayWnd"), automation()) else { return };
     if let Ok(root) = unsafe { auto.ElementFromHandle(tray) } {
@@ -367,9 +365,7 @@ impl Drop for OpeningFlag {
 }
 
 pub fn open_native_tray(anchor: Option<(i32, i32)>) {
-    unsafe {
-        let _com = crate::com_guard::ComGuard::init_mta();
-    }
+    let _com = crate::com_guard::ComGuard::init_mta();
 
     crate::diagnostics::log(&format!("tray: open requested, anchor={anchor:?}, flyout_open={}", FLYOUT_OPEN.load(Ordering::SeqCst)));
     if let Some(flyout) = find_overflow_window().filter(|&w| unsafe { IsWindowVisible(w) }.as_bool()) {
