@@ -4,6 +4,11 @@ on:
   push:
     branches: [dev, next, portable-safety, integration, integration-review, reliability, adaptive-engine, alpha-validation, alpha-control, alpha-desktop, alpha-performance, alpha-adaptive, verification, ui-polish, fork-updater, nekodrop-companion, layout-repair, antigravity-visual-overhaul, nectar-studio-ui, nectar-security-audit, nectar-orbit, nectar-release-candidate, nectar-bundled-companion, nectar-stitch-review, nectar-stitch-review-2, nectar-stitch-review-3, nectar-stitch-review-4, nectar-stitch-review-5, nectar-stitch-review-6, nectar-stitch-review-7, nectar-stitch-review-8, nectar-stitch-review-9, nectar-rc-integration, gemini-final-audit, nectar-premium-ui]
   workflow_dispatch:
+    inputs:
+      full_verification:
+        description: 'Run full release verification (network tests, Cargo.lock export, dependency audit)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -13,15 +18,17 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  NECTAR_FULL_VERIFICATION: >-
+    ${{ github.ref_name == 'nectar-rc-integration' || inputs.full_verification == true }}
   NECTAR_EXTENDED_TESTS: >-
     ${{ contains(fromJSON('["verification","ui-polish","fork-updater","nekodrop-companion","layout-repair","antigravity-visual-overhaul","nectar-studio-ui","nectar-security-audit","nectar-orbit","nectar-release-candidate","nectar-bundled-companion","nectar-stitch-review","nectar-stitch-review-2","nectar-stitch-review-3","nectar-stitch-review-4","nectar-stitch-review-5","nectar-stitch-review-6","nectar-stitch-review-7","nectar-stitch-review-8","nectar-stitch-review-9","nectar-rc-integration","gemini-final-audit","nectar-premium-ui"]'), github.ref_name) }}
   NECTAR_COMPANION_BUNDLE: >-
     ${{ contains(fromJSON('["nectar-bundled-companion","nectar-stitch-review","nectar-stitch-review-2","nectar-stitch-review-3","nectar-stitch-review-4","nectar-stitch-review-5","nectar-stitch-review-6","nectar-stitch-review-7","nectar-stitch-review-8","nectar-stitch-review-9","nectar-rc-integration","gemini-final-audit","nectar-premium-ui"]'), github.ref_name) }}
 
 jobs:
-  build:
-    runs-on: windows-latest
-    timeout-minutes: 60
+  frontend-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
@@ -32,10 +39,13 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - name: Cache Bun packages
+        uses: actions/cache@v4
         with:
-          workspaces: src-tauri
+          path: ~/.bun/install/cache
+          key: bun-linux-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            bun-linux-
       - name: Install frontend dependencies
         run: bun install --frozen-lockfile
       - name: Run frontend feature tests
@@ -46,20 +56,28 @@ jobs:
       - name: Run guarded polling frontend tests
         if: hashFiles('src/hooks/__tests__/guardedPolling.test.mjs') != ''
         run: node --test src/hooks/__tests__/guardedPolling.test.mjs
-      - name: Resolve experimental test dependencies
-        if: env.NECTAR_EXTENDED_TESTS == 'true'
-        working-directory: src-tauri
-        shell: pwsh
-        run: |
-          cargo metadata --locked --format-version 1 | Out-Null
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - uses: actions/upload-artifact@v7
-        if: env.NECTAR_EXTENDED_TESTS == 'true'
+      - name: Type-check and build frontend
+        run: bun run build
+      - name: Upload built frontend dist
+        uses: actions/upload-artifact@v7
         with:
-          name: candidate-Cargo-lock
-          path: src-tauri/Cargo.lock
+          name: frontend-dist-${{ github.run_id }}
+          path: dist/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 1
+
+  rust-tests:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: rust-debug
       - name: Validate benchmark script syntax
         shell: pwsh
         run: |
@@ -67,32 +85,24 @@ jobs:
           $errors = $null
           [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'scripts/Measure-Nectar.ps1'), [ref]$tokens, [ref]$errors)
           if ($errors.Count -gt 0) { $errors | Format-List; throw 'Benchmark script syntax errors' }
-      - name: Type-check and build frontend
-        run: bun run build
       - name: Run Rust tests
         working-directory: src-tauri
         run: 'cargo test --locked --bin nectar -- --skip nectar_drop::'
       - name: Run experimental network tests
-        if: env.NECTAR_EXTENDED_TESTS == 'true'
+        if: env.NECTAR_FULL_VERIFICATION == 'true'
         timeout-minutes: 5
         working-directory: src-tauri
         run: 'cargo test --locked --bin nectar nectar_drop:: -- --test-threads=1'
-      - name: Compile Windows executable
-        env:
-          NECTAR_BUILD_RUN_ID: ${{ github.run_id }}
-        shell: pwsh
-        run: |
-          $config = Join-Path $env:RUNNER_TEMP 'nectar-prebuilt-frontend.json'
-          '{"build":{"beforeBuildCommand":null}}' | Set-Content -Encoding utf8 $config
-          bun run tauri build --no-bundle --config $config -- --locked
-      - name: Stage executable
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path dev-artifact -Force
-          Copy-Item src-tauri/target/release/nectar.exe dev-artifact/Nectar-Dev.exe
-          Copy-Item LICENSE dev-artifact/LICENSE
+
+  companion:
+    if: env.NECTAR_COMPANION_BUNDLE == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Check out pinned companion source
-        if: env.NECTAR_COMPANION_BUNDLE == 'true'
         uses: actions/checkout@v7
         with:
           repository: zheznanohana/nekodrop
@@ -100,21 +110,26 @@ jobs:
           path: upstream-nekodrop
           persist-credentials: false
       - uses: actions/setup-dotnet@v6
-        if: env.NECTAR_COMPANION_BUNDLE == 'true'
         with:
           dotnet-version: |
             8.0.x
             10.0.x
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-win-${{ hashFiles('companions/nekodrop/tests/NectarBridgeTests.csproj', 'upstream-nekodrop/app/client/NekoDrop.csproj') }}
+          restore-keys: |
+            nuget-win-
       - name: Run NekoDrop bridge regression harness
-        if: env.NECTAR_COMPANION_BUNDLE == 'true' && hashFiles('companions/nekodrop/tests/NectarBridgeTests.csproj') != ''
+        if: hashFiles('companions/nekodrop/tests/NectarBridgeTests.csproj') != ''
         run: dotnet run --project companions/nekodrop/tests/NectarBridgeTests.csproj -c Release
       - name: Package managed user-mode companion
-        if: env.NECTAR_COMPANION_BUNDLE == 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $output = Join-Path $PWD 'dev-artifact/companion'
-          $source = Join-Path $PWD 'dev-artifact/companion-source'
+          $output = Join-Path $PWD 'companion-bundle/companion'
+          $source = Join-Path $PWD 'companion-bundle/companion-source'
           New-Item -ItemType Directory -Path $output, $source -Force | Out-Null
           git -C upstream-nekodrop archive --format=zip --output="$source/upstream-source.zip" HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
@@ -130,7 +145,95 @@ jobs:
           Native AirDrop still needs an already installed compatible NekoDrop radio service and drivers.
           No driver or service installer is included. Close a conflicting standalone client first.
           NekoDrop is a separate GPL-2.0 user-mode program. Corresponding upstream source and adapter are in companion-source.
-          "@ | Set-Content -Encoding UTF8 dev-artifact/START-HERE.txt
+          "@ | Set-Content -Encoding UTF8 companion-bundle/START-HERE.txt
+      - name: Upload companion bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: companion-bundle-${{ github.run_id }}
+          path: companion-bundle/
+          if-no-files-found: error
+          retention-days: 1
+
+  build:
+    needs: [frontend-check]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: rust-release
+      - name: Cache Bun packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-win-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            bun-win-
+      - name: Install Tauri CLI dependencies
+        run: bun install --frozen-lockfile
+      - name: Download built frontend dist
+        uses: actions/download-artifact@v5
+        with:
+          name: frontend-dist-${{ github.run_id }}
+          path: dist
+      - name: Verify prebuilt frontend dist
+        shell: pwsh
+        run: |
+          if (-not (Test-Path -LiteralPath 'dist/index.html' -PathType Leaf)) {
+            throw 'Prebuilt frontend dist/index.html is missing'
+          }
+      - name: Compile Windows executable
+        env:
+          NECTAR_BUILD_RUN_ID: ${{ github.run_id }}
+        shell: pwsh
+        run: |
+          $config = Join-Path $env:RUNNER_TEMP 'nectar-prebuilt-frontend.json'
+          '{"build":{"beforeBuildCommand":null}}' | Set-Content -Encoding utf8 $config
+          bun run tauri build --no-bundle --config $config -- --locked
+      - name: Stage executable
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dev-artifact -Force
+          Copy-Item src-tauri/target/release/nectar.exe dev-artifact/Nectar-Dev.exe
+          Copy-Item LICENSE dev-artifact/LICENSE
+      - name: Upload compiled executable
+        uses: actions/upload-artifact@v7
+        with:
+          name: Nectar-Exe-${{ github.run_id }}
+          path: dev-artifact/
+          if-no-files-found: error
+          retention-days: 1
+
+  package:
+    needs: [build, companion, rust-tests, dependency-audit]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.rust-tests.result == 'success' && (needs.companion.result == 'success' || needs.companion.result == 'skipped') && (needs.dependency-audit.result == 'success' || needs.dependency-audit.result == 'skipped') }}
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            LICENSE
+      - name: Download compiled executable
+        uses: actions/download-artifact@v5
+        with:
+          name: Nectar-Exe-${{ github.run_id }}
+          path: dev-artifact
+      - name: Download companion bundle
+        if: env.NECTAR_COMPANION_BUNDLE == 'true'
+        uses: actions/download-artifact@v5
+        with:
+          name: companion-bundle-${{ github.run_id }}
+          path: dev-artifact
       - name: Verify package contents and write SHA-256 manifest
         shell: pwsh
         run: |
@@ -145,9 +248,11 @@ jobs:
             $item = Get-Item -LiteralPath (Join-Path $artifact $path) -ErrorAction Stop
             if ($item.PSIsContainer -or $item.Length -eq 0) { throw "Invalid package file: $path" }
           }
+          $mode = if ($env:NECTAR_FULL_VERIFICATION -eq 'true') { 'full-verification' } else { 'quick-dev' }
           @"
           Commit $env:GITHUB_SHA
           Run $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID
+          Verification $mode
           "@ | Set-Content -Encoding utf8 (Join-Path $artifact 'BUILD-INFO.txt')
           Get-ChildItem $artifact -File -Recurse | Sort-Object FullName | ForEach-Object {
             $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash
@@ -162,7 +267,7 @@ jobs:
           retention-days: 14
 
   dependency-audit:
-    if: github.ref_name == 'nectar-rc-integration'
+    if: github.ref_name == 'nectar-rc-integration' || inputs.full_verification == true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -202,3 +307,11 @@ jobs:
       - name: Audit installer Rust dependencies
         if: ${{ !cancelled() && steps.rustsec.outcome == 'success' }}
         run: cargo-audit audit --file installer-app/src-tauri/Cargo.lock
+      - name: Export locked Cargo.lock artifact
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: candidate-Cargo-lock
+          path: src-tauri/Cargo.lock
+          if-no-files-found: error
+          retention-days: 14

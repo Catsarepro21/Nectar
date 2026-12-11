@@ -31,17 +31,39 @@ jobs:
         with:
           node-version: 24
 
+      - name: Cache Bun packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-linux-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            bun-linux-
+
       - name: Install frontend dependencies
         run: bun install --frozen-lockfile
 
       - name: Build frontend & preview harness
         run: bun run build
 
+      - name: Cache Playwright & Chromium
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            ${{ runner.temp }}/pw
+          key: pw-chromium-${{ runner.os }}-${{ hashFiles('.github/workflows/ui-screenshots.yml') }}
+
       - name: Install Playwright & Chromium (isolated from lockfile)
+        if: steps.pw-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p "${{ runner.temp }}/pw"
           npm --prefix "${{ runner.temp }}/pw" install --no-save playwright
           "${{ runner.temp }}/pw/node_modules/.bin/playwright" install --with-deps chromium
+
+      - name: Install Playwright system deps on cache hit
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: '"${{ runner.temp }}/pw/node_modules/.bin/playwright" install-deps chromium'
 
       - name: Capture Retina UI screenshots
         env:
