@@ -572,6 +572,10 @@ function App() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [hotkeyHidden, setHotkeyHidden] = useState(false);
   const [adaptiveGaming, setAdaptiveGaming] = useState(() => localStorage.getItem("nectar-adaptive-gaming-enabled") !== "false");
+  const [perfProfile, setPerfProfile] = useState<"eco" | "balanced" | "turbo">(() => {
+    const saved = localStorage.getItem("nectar-perf-profile");
+    return saved === "eco" || saved === "turbo" ? saved : "balanced";
+  });
   const gamingPaused = isFullscreen && adaptiveGaming;
   const [interactionState, setInteractionState] = useState<'active' | 'grace' | 'none'>('none');
   const nectarRef = useRef<HTMLDivElement>(null);
@@ -1073,6 +1077,11 @@ function App() {
       "nectar-int-signalrgb-url": (v) => setIntSignalRgbUrl(String(v ?? "http://127.0.0.1:16038")),
       "nectar-int-search-enabled": (v) => setIntSearch(v === true || v === "true"),
       "nectar-adaptive-gaming-enabled": (v) => setAdaptiveGaming(v !== false && v !== "false"),
+      "nectar-perf-profile": (v) => {
+        const next = v === "eco" || v === "turbo" ? v : "balanced";
+        setPerfProfile(next);
+        document.documentElement.setAttribute("data-perf-profile", next);
+      },
       "nectar-int-win-notif-enabled": (v) => setIntWinNotif(v === true || v === "true"),
       "nectar-int-gmail-enabled": (v) => setIntGmail(v === true || v === "true"),
       "nectar-int-gmail-interval": (v) => setGmailInterval(gmailPollIntervalMs(v)),
@@ -3296,7 +3305,7 @@ function App() {
                             <span>{mediaInfo.artist || "Playing"}</span>
                           </div>
                           <div className="dfr-cc-media-controls">
-                            <button type="button" aria-label="Previous track" onClick={(e) => { e.stopPropagation(); void invoke("media_prev"); }}>‹</button>
+                            <button type="button" aria-label="Previous track" onClick={(e) => { e.stopPropagation(); void invoke("media_previous"); }}>‹</button>
                             <button type="button" className="dfr-cc-play" aria-label={isPlaying ? "Pause" : "Play"} onClick={(e) => { e.stopPropagation(); void invoke("media_play_pause"); }}>{isPlaying ? "❚❚" : "▶"}</button>
                             <button type="button" aria-label="Next track" onClick={(e) => { e.stopPropagation(); void invoke("media_next"); }}>›</button>
                           </div>
@@ -3306,18 +3315,19 @@ function App() {
                       <div className="dfr-cc-perf-pocket">
                         <div className="dfr-cc-profiles" role="group" aria-label="Performance Profile">
                           {(["eco", "balanced", "turbo"] as const).map((prof) => {
-                            const active = (localStorage.getItem("nectar-perf-profile") || "balanced") === prof;
+                            const active = perfProfile === prof;
                             return (
                               <button
                                 key={prof}
                                 type="button"
+                                aria-pressed={active}
                                 className={`dfr-cc-prof-btn${active ? " active" : ""}`}
                                 onClick={(e) => {
                                   e.stopPropagation();
+                                  setPerfProfile(prof);
                                   localStorage.setItem("nectar-perf-profile", prof);
                                   document.documentElement.setAttribute("data-perf-profile", prof);
                                   void invoke("save_setting", { key: "nectar-perf-profile", value: prof }).catch(() => {});
-                                  setNectarMode((m) => m);
                                 }}
                               >
                                 {prof.charAt(0).toUpperCase() + prof.slice(1)}

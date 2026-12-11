@@ -231,6 +231,7 @@ pub fn record_focus_timestamp_and_prune(hwnd_raw: isize, now: i64) {
     }
 }
 pub static SETTINGS_CACHE: OnceLock<Mutex<HashMap<String, serde_json::Value>>> = OnceLock::new();
+pub static LAST_SELF_SETTINGS_WRITE_MS: AtomicI64 = AtomicI64::new(0);
 
 /// Rect to test window overlap against: the expanded footprint, or the live rect before one is known.
 pub fn dock_overlap_rect(label: &str) -> Option<IntRect> {

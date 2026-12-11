@@ -3000,6 +3000,14 @@ static SETTINGS_FILE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[tauri::command]
 pub fn save_setting(app: AppHandle, key: String, value: serde_json::Value) -> Result<(), String> {
+    if let Some(cache) = crate::state::SETTINGS_CACHE.get() {
+        if let Ok(guard) = cache.lock() {
+            if guard.get(&key) == Some(&value) {
+                return Ok(());
+            }
+        }
+    }
+
     let write_guard = SETTINGS_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = app.path().app_config_dir().map_err(|e| e.to_string())?.join("settings.json");
     if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
@@ -3008,9 +3016,11 @@ pub fn save_setting(app: AppHandle, key: String, value: serde_json::Value) -> Re
     if settings.get(&key) == Some(&value) { return Ok(()); }
     settings.insert(key.clone(), value);
     let content = serde_json::to_string(&settings).map_err(|e| e.to_string())?;
+    crate::state::LAST_SELF_SETTINGS_WRITE_MS.store(crate::utils::get_now_ms(), Ordering::Relaxed);
     std::fs::write(path, content).map_err(|e| e.to_string())?;
 
     crate::utils::replace_settings_cache(settings.clone());
+    crate::state::LAST_SELF_SETTINGS_WRITE_MS.store(crate::utils::get_now_ms(), Ordering::Relaxed);
     drop(write_guard);
 
     let _ = app.emit("settings-changed", serde_json::json!({ "key": &key, "value": &settings[&key] }));
@@ -3111,8 +3121,10 @@ pub fn load_settings(app: AppHandle) -> Result<HashMap<String, serde_json::Value
 pub fn reset_settings(app: AppHandle) -> Result<(), String> {
     let _write_guard = SETTINGS_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = app.path().app_config_dir().map_err(|e| e.to_string())?.join("settings.json");
+    crate::state::LAST_SELF_SETTINGS_WRITE_MS.store(crate::utils::get_now_ms(), Ordering::Relaxed);
     std::fs::write(&path, "{}").map_err(|e| e.to_string())?;
     crate::utils::replace_settings_cache(HashMap::new());
+    crate::state::LAST_SELF_SETTINGS_WRITE_MS.store(crate::utils::get_now_ms(), Ordering::Relaxed);
     Ok(())
 }
 
@@ -3368,14 +3380,46 @@ pub fn open_airplane_mode_settings() {
     }
 }
 
+static LAST_BRIGHTNESS_SAVE_REQUEST: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+static PENDING_BRIGHTNESS_SAVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn schedule_brightness_save(app: AppHandle) {
+    let now = crate::utils::get_now_ms();
+    LAST_BRIGHTNESS_SAVE_REQUEST.store(now, Ordering::Relaxed);
+    PENDING_BRIGHTNESS_SAVE.store(true, Ordering::Relaxed);
+
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
+        let last = LAST_BRIGHTNESS_SAVE_REQUEST.load(Ordering::Relaxed);
+        if (now == last || crate::utils::get_now_ms() - last >= 450)
+            && PENDING_BRIGHTNESS_SAVE.swap(false, Ordering::AcqRel)
+        {
+            let val = crate::state::CURRENT_BRIGHTNESS.load(Ordering::Relaxed);
+            if let Ok(dir) = app.path().app_config_dir() {
+                let path = dir.join("last_brightness.txt");
+                let _ = tauri::async_runtime::spawn_blocking(move || {
+                    let _ = std::fs::write(&path, val.to_string());
+                }).await;
+            }
+        }
+    });
+}
+
+pub fn flush_pending_brightness_save(app: &AppHandle) {
+    if PENDING_BRIGHTNESS_SAVE.swap(false, Ordering::AcqRel) {
+        let val = crate::state::CURRENT_BRIGHTNESS.load(Ordering::Relaxed);
+        if let Ok(dir) = app.path().app_config_dir() {
+            let _ = std::fs::write(dir.join("last_brightness.txt"), val.to_string());
+        }
+    }
+}
+
 #[tauri::command]
 pub fn set_brightness(app: AppHandle, brightness: u32) {
     let val = brightness.min(100);
     crate::state::CURRENT_BRIGHTNESS.store(val, Ordering::Relaxed);
     crate::state::LAST_BRIGHTNESS_CHANGE.store(crate::utils::get_now_ms(), Ordering::Relaxed);
-    if let Ok(dir) = app.path().app_config_dir() {
-        let _ = std::fs::write(dir.join("last_brightness.txt"), val.to_string());
-    }
+    schedule_brightness_save(app.clone());
     crate::webview_lifecycle::publish(&app, "brightness-change", BrightnessChangeEvent { brightness: val }, crate::utils::get_setting_str(&app, "nectar-brightness-overlay-enabled").as_deref() != Some("false"));
     if let Some(tx) = crate::state::BRIGHTNESS_SENDER.get() {
         let _ = tx.send(val);
@@ -4126,6 +4170,11 @@ fn run_settings_watcher_loop<F>(
 
             if shutdown_flag.load(Ordering::Relaxed) {
                 break;
+            }
+
+            let last_self_write = crate::state::LAST_SELF_SETTINGS_WRITE_MS.load(Ordering::Relaxed);
+            if last_self_write > 0 && crate::utils::get_now_ms().saturating_sub(last_self_write) < 500 {
+                continue;
             }
 
             let _write_guard = SETTINGS_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
