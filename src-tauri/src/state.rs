@@ -9,6 +9,7 @@ pub static NATIVE_TASKBAR_HIDDEN: AtomicBool = AtomicBool::new(false);
 /// Set first on every quit/restart path. Window calls while the webviews are torn down panic
 /// ("already mutably borrowed"), so hooks and loops stand down once it's set.
 pub static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
+pub static ORBIT_ALT_TAB_ENABLED: AtomicBool = AtomicBool::new(false);
 /// This launch follows a restart or a crash, so calendars should sync right away.
 pub static RELAUNCHED: AtomicBool = AtomicBool::new(false);
 pub static KEYBOARD_FOCUS_LABEL: Mutex<Option<String>> = Mutex::new(None);

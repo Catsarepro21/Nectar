@@ -4922,6 +4922,35 @@ pub unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> B
                     }
                 }
                 let _ = CloseHandle(process_handle);
+            } else {
+                // Elevated/protected processes (e.g. Task Manager) may reject OpenProcess
+                // when Nectar runs non-elevated. Include real top-level windows via title + HWND
+                // so they still appear in Orbit and the Dock.
+                let mut class_name = [0u8; 256];
+                let class_len = windows::Win32::UI::WindowsAndMessaging::GetClassNameA(hwnd, &mut class_name);
+                let window_class = std::str::from_utf8(&class_name[..class_len as usize]).unwrap_or("");
+                let has_visible_owner = windows::Win32::UI::WindowsAndMessaging::GetWindow(
+                    hwnd,
+                    windows::Win32::UI::WindowsAndMessaging::GW_OWNER,
+                )
+                .map(|owner| !owner.0.is_null() && IsWindowVisible(owner).as_bool())
+                .unwrap_or(false);
+                let is_system_shell = matches!(
+                    window_class,
+                    "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Windows.UI.Core.CoreWindow"
+                );
+                if !has_visible_owner && !is_system_shell {
+                    apps.push(AppInfo {
+                        name: title.clone(),
+                        path: format!("elevated:{}", hwnd.0 as isize),
+                        icon: None,
+                        is_running: true,
+                        hwnd: Some(hwnd.0 as isize),
+                        executable: None,
+                        all_hwnds: None,
+                        args: None,
+                    });
+                }
             }
         }
     }

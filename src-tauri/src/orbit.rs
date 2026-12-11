@@ -4,7 +4,7 @@ use std::sync::{Mutex, atomic::{AtomicBool, AtomicIsize, Ordering}};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, IsWindow};
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsWindow};
 
 mod hold;
 mod input;
@@ -41,7 +41,21 @@ fn pid_for(hwnd: isize) -> Option<u32> {
         if !IsWindow(Some(h)).as_bool() { return None; }
         let mut pid = 0;
         GetWindowThreadProcessId(h, Some(&mut pid));
-        if pid == 0 || pid == std::process::id() { None } else { Some(pid) }
+        if pid == 0 {
+            return None;
+        }
+        if pid == std::process::id() {
+            let mut buf = [0u16; 64];
+            let len = GetWindowTextW(h, &mut buf);
+            if len > 0 {
+                let title = String::from_utf16_lossy(&buf[..len as usize]);
+                if title == "Settings" {
+                    return Some(pid);
+                }
+            }
+            return None;
+        }
+        Some(pid)
     }
 }
 
