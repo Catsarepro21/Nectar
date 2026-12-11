@@ -81,7 +81,7 @@
   },
   "bundle": {
     "active": true,
-    "createUpdaterArtifacts": false,
+    "createUpdaterArtifacts": true,
     "targets": "all",
     "icon": [
       "icons/32x32.png",
@@ -108,9 +108,9 @@
         "installMode": "quiet"
       },
       "endpoints": [
-        "https://github.com/kua8/Nectar/releases/latest/download/latest.json"
+        "https://github.com/Catsarepro21/Nectar/releases/latest/download/latest.json"
       ],
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDY2QTJCRjEzRjIxNkI5NkEKUldScXVSYnlFNytpWm0ycmxwTVVUeDdxMjVPdHBzNGJHcm1LT2RFVWVNOC9zd3Y1bHpLM1BwWFIK"
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDlGQTA1RDAzMjlFRkREQzgKUldUSTNlOHBBMTJnbjlFSzVpZ3dBeHdzRnluWFUxaXJ0QUczZzZOb05jM05RQjdjanVnYVU4MHQK"
     }
   }
 }
