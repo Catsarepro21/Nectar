@@ -424,9 +424,11 @@ body {
 
 .dock-group-divider {
   width: 1px;
-  align-self: stretch;
-  margin: 6px 2px;
-  background: var(--nectar-border, rgba(255, 255, 255, 0.15));
+  height: 24px;
+  align-self: center;
+  margin: 0 3px;
+  background: var(--nectar-border, rgba(255, 255, 255, 0.16));
+  opacity: 0.72;
   flex-shrink: 0;
 }
 
@@ -1467,69 +1469,85 @@ body {
 }
 
 
-/* ── Dock Utility Cluster: Notification Center + Clock, Calendar, Agenda & Timers ── */
+/* ── Dock Utility Cluster: Compact secondary tray, notifications & clock/date ── */
 .dock-utility-cluster {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding-right: 4px;
+  align-self: center;
+  gap: 3px;
+  padding: 3px 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
-.dock-notif-btn {
+.light-mode .dock-utility-cluster {
+  background: rgba(255, 255, 255, 0.36);
+  border-color: rgba(255, 255, 255, 0.54);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.dock-utility-btn {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: clamp(32px, calc(var(--dock-icon-size, 48px) * 0.78), 46px);
-  height: clamp(32px, calc(var(--dock-icon-size, 48px) * 0.78), 46px);
-  border-radius: var(--dock-tile-radius, 12px);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--nectar-text, #f5f5f7);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  width: 26px;
+  height: 28px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(245, 245, 247, 0.78);
   cursor: pointer;
-  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background 0.16s ease, border-color 0.16s ease;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
 }
 
-.light-mode .dock-notif-btn {
-  background: rgba(0, 0, 0, 0.055);
-  border-color: rgba(0, 0, 0, 0.08);
+.dock-utility-btn svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
 }
 
-.dock-notif-btn:hover {
-  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 22%, rgba(255, 255, 255, 0.12));
-  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 42%, rgba(255, 255, 255, 0.2));
-  transform: translateY(-1px);
+.light-mode .dock-utility-btn {
+  color: rgba(15, 23, 42, 0.72);
 }
 
-.light-mode .dock-notif-btn:hover {
-  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 16%, rgba(0, 0, 0, 0.08));
-  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 38%, rgba(0, 0, 0, 0.14));
+.dock-utility-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.96);
 }
 
-.dock-notif-btn:focus-visible,
+.light-mode .dock-utility-btn:hover {
+  background: rgba(255, 255, 255, 0.62);
+  border-color: rgba(255, 255, 255, 0.75);
+  color: rgba(15, 23, 42, 0.94);
+}
+
+.dock-utility-btn:focus-visible,
 .dock-clock-pill:focus-visible,
 .dock-agenda-day:focus-visible,
 .dock-timer-chip:focus-visible {
-  outline: 2px solid var(--nectar-accent, #a78bfa);
+  outline: 2px solid var(--nectar-accent, #7dd3fc);
   outline-offset: 2px;
 }
 
 .dock-notif-pill {
   position: absolute;
-  top: -4px;
-  right: -4px;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 4px;
+  top: 1px;
+  right: 1px;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
   border-radius: 999px;
-  background: var(--nectar-accent, #a78bfa);
-  color: #0b0814;
-  font-size: 9px;
+  background: var(--nectar-accent, #7dd3fc);
+  color: #081018;
+  font-size: 8.5px;
   font-weight: 700;
-  line-height: 15px;
+  line-height: 13px;
   text-align: center;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
 }
 
 .dock-clock-root {
@@ -1544,34 +1562,33 @@ body {
   align-items: flex-end;
   justify-content: center;
   gap: 1px;
-  padding: 3px 11px;
-  min-height: clamp(32px, calc(var(--dock-icon-size, 48px) * 0.78), 46px);
+  padding: 2px 8px;
+  min-height: 28px;
   box-sizing: border-box;
-  border-radius: var(--dock-tile-radius, 12px);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--nectar-text, #f5f5f7);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(245, 245, 247, 0.9);
   cursor: pointer;
   font-variant-numeric: tabular-nums;
-  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background 0.16s ease, border-color 0.16s ease;
 }
 
 .light-mode .dock-clock-pill {
-  background: rgba(0, 0, 0, 0.055);
-  border-color: rgba(0, 0, 0, 0.08);
+  background: rgba(255, 255, 255, 0.34);
+  color: rgba(15, 23, 42, 0.88);
 }
 
 .dock-clock-pill:hover,
 .dock-clock-pill--open {
-  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 20%, rgba(255, 255, 255, 0.12));
-  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 44%, rgba(255, 255, 255, 0.24));
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.12);
 }
 
 .light-mode .dock-clock-pill:hover,
 .light-mode .dock-clock-pill--open {
-  background: color-mix(in srgb, var(--nectar-accent, #a78bfa) 16%, rgba(0, 0, 0, 0.08));
-  border-color: color-mix(in srgb, var(--nectar-accent, #a78bfa) 38%, rgba(0, 0, 0, 0.14));
+  background: rgba(255, 255, 255, 0.65);
+  border-color: rgba(255, 255, 255, 0.78);
 }
 
 .dock-clock-pill--done {
@@ -1580,16 +1597,18 @@ body {
 }
 
 .dock-clock-time {
-  font-size: 11.5px;
-  font-weight: 650;
-  line-height: 1.1;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.08;
   letter-spacing: -0.01em;
+  white-space: nowrap;
 }
 
 .dock-clock-date {
-  font-size: 9.5px;
-  opacity: 0.72;
-  line-height: 1.1;
+  font-size: 9px;
+  opacity: 0.66;
+  line-height: 1.05;
+  white-space: nowrap;
 }
 
 .dock-clock-timer-chip {

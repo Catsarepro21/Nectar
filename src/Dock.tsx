@@ -2189,15 +2189,6 @@ const Dock = memo(function Dock() {
                 </motion.div>
               )}
 
-              {!legacyMode && dockTray && renderShortcut(
-                'tray', t('dockmenu.hiddenIcons'), 0.21,
-                (rect, e) => invoke('open_tray_from_button', {
-                  dx: (rect.left + rect.width / 2 - e.clientX) * window.devicePixelRatio,
-                  dy: (rect.top - e.clientY) * window.devicePixelRatio,
-                }).catch((err) => console.error('Failed to open tray:', err)),
-                <ChevronUpIcon />
-              )}
-
               {!legacyMode && dockTaskView && renderShortcut(
                 'taskview', t('dockmenu.taskView'), 0.22,
                 () => invoke('open_app', { appName: 'taskview' }).catch((err) => console.error('Failed to open Task View:', err)),
@@ -2524,33 +2515,55 @@ const Dock = memo(function Dock() {
                 </>
               )}
 
-              {!legacyMode && dockClockEnabled && (
+              {!legacyMode && (dockTray || dockClockEnabled) && (
                 <>
                   <div className="dock-group-divider" />
                   <div className="dock-utility-cluster">
-                    <button
-                      type="button"
-                      className="dock-notif-btn"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        emit("open-notification-center", {}).catch(() => {});
-                      }}
-                      title={t("dock.notificationsTooltip")}
-                      aria-label={t("dock.notificationsTooltip")}
-                    >
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-                        <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-                      </svg>
-                      {totalNotifCount > 0 && (
-                        <span className="dock-notif-pill">{totalNotifCount > 99 ? "99+" : totalNotifCount}</span>
-                      )}
-                    </button>
-                    <DockClockAgenda
-                      isFullscreen={isFullscreen}
-                      popoverRef={agendaPopoverRef}
-                      onOpenChange={setClockPopoverOpen}
-                    />
+                    {dockTray && (
+                      <button
+                        type="button"
+                        className="dock-utility-btn dock-tray-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          invoke('open_tray_from_button', {
+                            dx: (rect.left + rect.width / 2 - e.clientX) * window.devicePixelRatio,
+                            dy: (rect.top - e.clientY) * window.devicePixelRatio,
+                          }).catch((err) => console.error('Failed to open tray:', err));
+                        }}
+                        title={t('dockmenu.hiddenIcons')}
+                        aria-label={t('dockmenu.hiddenIcons')}
+                      >
+                        <ChevronUpIcon />
+                      </button>
+                    )}
+                    {dockClockEnabled && (
+                      <>
+                        <button
+                          type="button"
+                          className="dock-utility-btn dock-notif-btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            emit("open-notification-center", {}).catch(() => {});
+                          }}
+                          title={t("dock.notificationsTooltip")}
+                          aria-label={t("dock.notificationsTooltip")}
+                        >
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                            <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+                          </svg>
+                          {totalNotifCount > 0 && (
+                            <span className="dock-notif-pill">{totalNotifCount > 99 ? "99+" : totalNotifCount}</span>
+                          )}
+                        </button>
+                        <DockClockAgenda
+                          isFullscreen={isFullscreen}
+                          popoverRef={agendaPopoverRef}
+                          onOpenChange={setClockPopoverOpen}
+                        />
+                      </>
+                    )}
                   </div>
                 </>
               )}

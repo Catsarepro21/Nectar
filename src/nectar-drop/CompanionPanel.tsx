@@ -15,6 +15,7 @@ import {
   CheckCircle2,
   AlertCircle,
   X,
+  Send,
 } from "lucide-react";
 import { TransferProgressRing } from "./components/TransferProgressRing";
 import { getOfflineBackoffMs, isStandaloneConflictError, shouldContinueOfflinePolling, shouldKeepSnapshotOnError } from "./companionState";
@@ -40,6 +41,7 @@ type Snapshot = {
 };
 
 type ConnectionStatus = "connecting" | "connected" | "offline" | "disconnected";
+type DropViewTab = "send" | "incoming";
 
 const PROTOCOL_LABELS: Record<string, string> = {
   airdrop: "AirDrop",
@@ -54,12 +56,12 @@ const PROTOCOL_LABELS: Record<string, string> = {
 
 function DeviceIcon({ model }: { model: string }) {
   const m = model.toLowerCase();
-  if (/ipad|tablet/.test(m)) return <Tablet size={20} strokeWidth={1.75} />;
+  if (/ipad|tablet/.test(m)) return <Tablet size={21} strokeWidth={1.7} />;
   if (/iphone|phone|pixel|galaxy|android|mobile/.test(m)) {
-    return <Smartphone size={20} strokeWidth={1.75} />;
+    return <Smartphone size={21} strokeWidth={1.7} />;
   }
-  if (/imac|studio|desktop|pc/.test(m)) return <Monitor size={20} strokeWidth={1.75} />;
-  return <Laptop size={20} strokeWidth={1.75} />;
+  if (/imac|studio|desktop|pc/.test(m)) return <Monitor size={21} strokeWidth={1.7} />;
+  return <Laptop size={21} strokeWidth={1.7} />;
 }
 
 export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = false }: { stagedPaths?: string[]; onClearStagedPaths?: () => void; paused?: boolean } = {}) {
@@ -72,6 +74,7 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [dropzoneActive, setDropzoneActive] = useState(false);
   const [pollEpoch, setPollEpoch] = useState(0);
+  const [activeTab, setActiveTab] = useState<DropViewTab>("send");
 
   const alive = useRef(false);
   const inFlight = useRef(false);
@@ -254,6 +257,7 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
       if (alive.current) setBusy(false);
     }
   }
+
   const connected = status === "connected";
   const incomingCount = snapshot?.pendingIncomingCount ?? 0;
 
@@ -261,7 +265,7 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
     status === "connected"
       ? snapshot?.looking
         ? "Discovering"
-        : "Connected"
+        : "Ready"
       : status === "connecting"
         ? "Connecting…"
         : status === "offline"
@@ -277,37 +281,36 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
       <header className="nd-header">
         <div className="nd-brand">
           <div className={`nd-brand-orb${connected ? " nd-brand-orb--on" : ""}`}>
-            <Radio size={16} strokeWidth={2} />
+            <Radio size={15} strokeWidth={1.9} />
           </div>
           <div className="nd-brand-text">
             <div className="nd-title-row">
               <h2 className="nd-title">Nectar Drop</h2>
-              <span className={`nd-status-pill nd-status-pill--${status}`}>
+              <span className={`nd-inline-status nd-inline-status--${status}`}>
                 <span className="nd-status-dot" />
                 {statusLabel}
               </span>
             </div>
-            <p className="nd-subtitle">AirDrop &amp; Nearby Sharing via NekoDrop</p>
+            <p className="nd-subtitle">AirDrop &amp; Nearby Sharing</p>
           </div>
         </div>
 
         <div className="nd-header-actions">
           {connected && (
             <button
-              className="nd-chip-btn"
+              className="nd-ghost-icon-btn"
               type="button"
               disabled={busy}
               onClick={() => void refresh()}
               title="Refresh nearby devices"
               aria-label="Refresh nearby devices"
             >
-              <RefreshCw size={12} className={busy ? "nd-spin-icon" : ""} />
-              <span>Refresh</span>
+              <RefreshCw size={13} className={busy ? "nd-spin-icon" : ""} />
             </button>
           )}
           {connected || status === "connecting" || status === "offline" ? (
             <button
-              className="nd-chip-btn"
+              className="nd-ghost-btn"
               type="button"
               onClick={handleDisconnect}
               title="Disconnect from Nectar Drop"
@@ -317,7 +320,7 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
             </button>
           ) : (
             <button
-              className="nd-chip-btn nd-chip-btn--active"
+              className="nd-ghost-btn nd-ghost-btn--accent"
               type="button"
               disabled={busy}
               onClick={handleConnect}
@@ -380,161 +383,244 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
         </div>
       ) : (
         <>
-          {incomingCount > 0 && (
-            <div className="nd-incoming-alert" role="alert">
-              <div className="nd-incoming-alert-text">
-                <Inbox size={14} />
-                <span>
-                  {incomingCount === 1
-                    ? "1 incoming transfer waiting for your approval"
-                    : `${incomingCount} incoming transfers waiting for your approval`}
-                </span>
-              </div>
+          {/* Clean Segmented Navigation */}
+          <div className="nd-seg-row">
+            <div className="nd-seg-control" role="tablist" aria-label="Nectar Drop views">
               <button
                 type="button"
-                className="nd-btn nd-btn--primary nd-btn--sm"
-                disabled={busy}
-                onClick={() => void runAction("companion_open_receive")}
+                role="tab"
+                aria-selected={activeTab === "send"}
+                className={`nd-seg-tab${activeTab === "send" ? " is-active" : ""}`}
+                onClick={() => setActiveTab("send")}
               >
-                Review &amp; Accept / Decline
+                <Send size={12} />
+                <span>Find / Send Files</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "incoming"}
+                className={`nd-seg-tab${activeTab === "incoming" ? " is-active" : ""}`}
+                onClick={() => setActiveTab("incoming")}
+              >
+                <Download size={12} />
+                <span>Incoming</span>
+                {incomingCount > 0 && <span className="nd-seg-badge">{incomingCount}</span>}
               </button>
             </div>
-          )}
 
-          <div className="nd-companion-actions">
-            <button
-              className="nd-btn nd-btn--primary nd-btn--sm"
-              type="button"
-              disabled={busy}
-              onClick={() => void runAction("companion_open_send")}
-            >
-              <Upload size={13} />
-              <span>Find / Send Files</span>
-            </button>
-            <button
-              className={`nd-btn nd-btn--sm${incomingCount > 0 ? " nd-chip-btn--active" : ""}`}
-              type="button"
-              disabled={busy}
-              onClick={() => void runAction("companion_open_receive")}
-            >
-              <Download size={13} />
-              <span>Incoming ({incomingCount})</span>
-            </button>
-            <div
-              className={`nd-dropzone nd-dropzone--compact${dropzoneActive ? " nd-dropzone--active" : ""}`}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDropzoneActive(true);
-              }}
-              onDragLeave={() => setDropzoneActive(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDropzoneActive(false);
-                void runAction("companion_open_send", undefined, true);
-              }}
-              onClick={() => void runAction("companion_open_send")}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  void runAction("companion_open_send");
-                }
-              }}
-            >
-              <Upload size={12} />
-              <span>Drop files here or click to choose</span>
-            </div>
+            {activeTab === "send" && (
+              <button
+                className="nd-ghost-btn"
+                type="button"
+                disabled={busy}
+                onClick={() => void runAction("companion_open_send")}
+                title="Open native file picker"
+              >
+                <Upload size={12} />
+                <span>Choose Files</span>
+              </button>
+            )}
           </div>
 
-          <div className={`nd-radar nd-companion-radar${snapshot?.looking ? " nd-radar--scanning" : ""}`}>
-            <div className="nd-radar-rings" aria-hidden="true">
-              <span className="nd-radar-ring nd-radar-ring--1" />
-              <span className="nd-radar-ring nd-radar-ring--2" />
-            </div>
-          {stagedPaths.length > 0 && (
-            <div className="nd-hint-banner" role="status">
-              <span>
-                {stagedPaths.length} dropped file{stagedPaths.length === 1 ? "" : "s"} ready — select a device to send
-              </span>
-              {onClearStagedPaths && (
-                <button type="button" className="nd-icon-btn" onClick={onClearStagedPaths} title="Clear staged files">
-                  <X size={13} />
-                </button>
+          {activeTab === "send" ? (
+            <>
+              {incomingCount > 0 && (
+                <div className="nd-incoming-alert" role="alert">
+                  <div className="nd-incoming-alert-text">
+                    <Inbox size={14} />
+                    <span>
+                      {incomingCount === 1
+                        ? "1 incoming transfer waiting for approval"
+                        : `${incomingCount} incoming transfers waiting for approval`}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="nd-btn nd-btn--primary nd-btn--sm"
+                    disabled={busy}
+                    onClick={() => void runAction("companion_open_receive")}
+                  >
+                    Review &amp; Accept / Decline
+                  </button>
+                </div>
+              )}
+
+              <div className={`nd-radar nd-companion-radar${snapshot?.looking ? " nd-radar--scanning" : ""}`}>
+                <div className="nd-radar-rings" aria-hidden="true">
+                  <span className="nd-radar-ring nd-radar-ring--1" />
+                  <span className="nd-radar-ring nd-radar-ring--2" />
+                </div>
+
+                {stagedPaths.length > 0 && (
+                  <div className="nd-hint-banner" role="status">
+                    <span>
+                      {stagedPaths.length} file{stagedPaths.length === 1 ? "" : "s"} staged — select a device below to send
+                    </span>
+                    {onClearStagedPaths && (
+                      <button type="button" className="nd-icon-btn" onClick={onClearStagedPaths} title="Clear staged files">
+                        <X size={12} />
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {snapshot?.devices.length ? (
+                  <div className="nd-peers-stage">
+                    {snapshot.devices.map((peer) => {
+                      const pct = Math.round(peer.progress * 100);
+                      const protoLabel =
+                        PROTOCOL_LABELS[peer.protocol.toLowerCase()] ?? (peer.protocol || "Nearby");
+                      const isDropTarget = dropTargetId === peer.id;
+                      const peerStatus = peer.busy
+                        ? `${pct}%`
+                        : !peer.state || peer.state.toLowerCase() === "idle"
+                          ? "Ready"
+                          : peer.state;
+                      return (
+                        <button
+                          key={peer.id}
+                          type="button"
+                          className={`nd-peer-card${isDropTarget ? " nd-peer-card--drop" : ""}${peer.busy ? " nd-peer-card--busy" : ""}`}
+                          disabled={busy || peer.busy || !snapshot.sendToSupported}
+                          title={`${peer.name || "Nearby device"} (${protoLabel})`}
+                          onClick={() => {
+                            if (stagedPaths.length > 0) {
+                              void runSendFiles(peer, stagedPaths);
+                            } else {
+                              void runAction("companion_send_to", peer.id);
+                            }
+                          }}
+                          onDragOver={(e) => {
+                            if (peer.busy || !snapshot.sendToSupported) return;
+                            e.preventDefault();
+                            setDropTargetId(peer.id);
+                          }}
+                          onDragLeave={() => {
+                            setDropTargetId((cur) => (cur === peer.id ? null : cur));
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            setDropTargetId(null);
+                            if (!peer.busy && snapshot.sendToSupported) {
+                              void runAction("companion_send_to", peer.id, true);
+                            }
+                          }}
+                        >
+                          <div className="nd-peer-avatar-wrap">
+                            <div className="nd-peer-avatar">
+                              <DeviceIcon model={peer.model || peer.name} />
+                            </div>
+                            {peer.busy && (
+                              <TransferProgressRing
+                                progress={peer.progress}
+                                status="transferring"
+                                size={56}
+                                strokeWidth={3}
+                              />
+                            )}
+                          </div>
+                          <div className="nd-peer-name">{peer.name || "Nearby device"}</div>
+                          <div className="nd-peer-sub">
+                            <span>{protoLabel}</span>
+                            <span className="nd-peer-sep">·</span>
+                            <span className={peer.busy ? "nd-peer-state--active" : ""}>{peerStatus}</span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="nd-radar-empty">
+                    <span className="nd-radar-self-name">This PC · {snapshot?.state || "Ready"}</span>
+                    <p>
+                      {snapshot?.looking
+                        ? "Scanning for nearby Apple & Android devices…"
+                        : "No nearby devices visible yet. Click Choose Files or drop files below."}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* Dedicated AirDrop File Drop Target */}
+              <div
+                className={`nd-dropzone nd-dropzone--stage${dropzoneActive ? " nd-dropzone--active" : ""}`}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDropzoneActive(true);
+                }}
+                onDragLeave={() => setDropzoneActive(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDropzoneActive(false);
+                  void runAction("companion_open_send", undefined, true);
+                }}
+                onClick={() => void runAction("companion_open_send")}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    void runAction("companion_open_send");
+                  }
+                }}
+              >
+                <div className="nd-dropzone-icon">
+                  <Upload size={14} />
+                </div>
+                <div className="nd-dropzone-copy">
+                  <span className="nd-dropzone-title">Drop files here or click to choose</span>
+                  <span className="nd-dropzone-sub">
+                    {stagedPaths.length > 0
+                      ? `${stagedPaths.length} file${stagedPaths.length === 1 ? "" : "s"} ready — tap a device above to send`
+                      : "Drag onto any device above or browse to share"}
+                  </span>
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="nd-incoming-view">
+              <div className="nd-incoming-orb">
+                <Inbox size={20} strokeWidth={1.7} />
+              </div>
+              {incomingCount > 0 ? (
+                <>
+                  <h3 className="nd-incoming-view-title">
+                    {incomingCount === 1
+                      ? "1 Incoming Transfer Waiting"
+                      : `${incomingCount} Incoming Transfers Waiting`}
+                  </h3>
+                  <p className="nd-incoming-view-desc">
+                    Review sender details and choose whether to accept or decline in the NekoDrop dialog.
+                  </p>
+                  <button
+                    type="button"
+                    className="nd-btn nd-btn--primary"
+                    disabled={busy}
+                    onClick={() => void runAction("companion_open_receive")}
+                  >
+                    Review &amp; Accept / Decline
+                  </button>
+                </>
+              ) : (
+                <>
+                  <h3 className="nd-incoming-view-title">No Incoming Transfers</h3>
+                  <p className="nd-incoming-view-desc">
+                    This PC is visible to nearby Apple and Android devices. Incoming files will prompt for your approval.
+                  </p>
+                  <button
+                    type="button"
+                    className="nd-ghost-btn"
+                    disabled={busy}
+                    onClick={() => void runAction("companion_open_receive")}
+                  >
+                    <Download size={13} />
+                    <span>Open Receive Dialog</span>
+                  </button>
+                </>
               )}
             </div>
           )}
-
-            {snapshot?.devices.length ? (
-              <div className="nd-peers-grid">
-                {snapshot.devices.map((peer) => {
-                  const pct = Math.round(peer.progress * 100);
-                  const protoLabel =
-                    PROTOCOL_LABELS[peer.protocol.toLowerCase()] ?? (peer.protocol || "Nearby");
-                  const isDropTarget = dropTargetId === peer.id;
-                  return (
-                    <button
-                      key={peer.id}
-                      type="button"
-                      className={`nd-peer-card${isDropTarget ? " nd-peer-card--drop" : ""}`}
-                      disabled={busy || peer.busy || !snapshot.sendToSupported}
-                      title={`${peer.name || "Nearby device"} (${protoLabel})`}
-                      onClick={() => {
-                    if (stagedPaths.length > 0) {
-                      void runSendFiles(peer, stagedPaths);
-                    } else {
-                      void runAction("companion_send_to", peer.id);
-                    }
-                  }}
-                      onDragOver={(e) => {
-                        if (peer.busy || !snapshot.sendToSupported) return;
-                        e.preventDefault();
-                        setDropTargetId(peer.id);
-                      }}
-                      onDragLeave={() => {
-                        setDropTargetId((cur) => (cur === peer.id ? null : cur));
-                      }}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        setDropTargetId(null);
-                        if (!peer.busy && snapshot.sendToSupported) {
-                          void runAction("companion_send_to", peer.id, true);
-                        }
-                      }}
-                    >
-                      <div className="nd-peer-avatar-wrap">
-                        <div className="nd-peer-avatar">
-                          <DeviceIcon model={peer.model || peer.name} />
-                        </div>
-                        {peer.busy && (
-                          <TransferProgressRing
-                            progress={peer.progress}
-                            status="transferring"
-                            size={54}
-                            strokeWidth={3}
-                          />
-                        )}
-                      </div>
-                      <div className="nd-peer-name">{peer.name || "Nearby device"}</div>
-                      <span className="nd-peer-meta">{protoLabel}</span>
-                      <span className="nd-peer-state">
-                        {peer.busy ? `${pct}%` : peer.state || "Ready"}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="nd-radar-empty">
-                <span className="nd-radar-self-name">This PC · {snapshot?.state || "Ready"}</span>
-                <p>
-                  {snapshot?.looking
-                    ? "Scanning for nearby Apple & Android devices…"
-                    : "No nearby devices visible yet. Click Find / Send Files to start discovery."}
-                </p>
-              </div>
-            )}
-          </div>
         </>
       )}
     </section>

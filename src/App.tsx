@@ -2355,7 +2355,7 @@ function App() {
     if (nectarMode === 'search') return 458;
     if (nectarMode === 'notifications') return 340;
     if (nectarMode === 'hardware') return 340;
-    if (nectarMode === 'drop') return 340;
+    if (nectarMode === 'drop') return 376;
     if (nectarMode === 'integrations') {
       const count = Number(intBlueBubbles) + Number(intSignalRgb) + Number(intWinNotif) + Number(intGmail);
       return count >= 2 ? 252 : 176;

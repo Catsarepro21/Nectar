@@ -632,18 +632,46 @@ export function installTauriMock(options: { surface?: string; mode?: string; the
             { guid: "bb-1", display_name: "Rohan", last_message: "Calibration looks super clean on the new sensor!", date: Date.now() - 300_000, unread: 1 },
             { guid: "bb-2", display_name: "Valence Software", last_message: "Pushed the swerve telemetry patch.", date: Date.now() - 1800_000, unread: 0 },
           ];
-        case "companion_snapshot":
+        case "companion_snapshot": {
+          const dropState = new URLSearchParams(window.location.search).get("dropState");
+          if (dropState === "sending") {
+            return {
+              state: "ready",
+              looking: true,
+              devices: [
+                { id: "peer-1", name: "Rehan's iPhone 16 Pro", model: "iPhone", protocol: "airdrop", busy: true, state: "Sending", progress: 0.68 },
+                { id: "peer-2", name: "MacBook Air Server", model: "MacBook", protocol: "airdrop", busy: false, state: "Ready", progress: 0 },
+              ],
+              pendingIncomingCount: 0,
+              sendToSupported: true,
+              sendFilesSupported: true,
+            };
+          }
+          if (dropState === "incoming") {
+            return {
+              state: "ready",
+              looking: true,
+              devices: [
+                { id: "peer-1", name: "Rehan's iPhone 16 Pro", model: "iPhone", protocol: "airdrop", busy: false, state: "Ready", progress: 0 },
+                { id: "peer-2", name: "MacBook Air Server", model: "MacBook", protocol: "airdrop", busy: false, state: "Ready", progress: 0 },
+              ],
+              pendingIncomingCount: 1,
+              sendToSupported: true,
+              sendFilesSupported: true,
+            };
+          }
           return {
             state: "ready",
-            looking: false,
+            looking: true,
             devices: [
-              { id: "peer-1", name: "Rehan's iPhone 16 Pro", model: "iPhone", protocol: "airdrop", busy: false, state: "idle", progress: 0 },
-              { id: "peer-2", name: "MacBook Air Server", model: "MacBook", protocol: "airdrop", busy: false, state: "idle", progress: 0 },
+              { id: "peer-1", name: "Rehan's iPhone 16 Pro", model: "iPhone", protocol: "airdrop", busy: false, state: "Ready", progress: 0 },
+              { id: "peer-2", name: "MacBook Air Server", model: "MacBook", protocol: "airdrop", busy: false, state: "Ready", progress: 0 },
             ],
             pendingIncomingCount: 0,
             sendToSupported: true,
             sendFilesSupported: true,
           };
+        }
         case "todo_list":
           return [
             { id: "t-1", text: "Finalize Liquid Glass dock proportions", done: true, due: null, createdAt: Date.now() - 7200_000 },
