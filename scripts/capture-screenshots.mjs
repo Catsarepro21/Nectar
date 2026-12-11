@@ -4,7 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 
-const outDir = path.resolve(process.argv[2] || "screenshots/latest");
+const outIdx = process.argv.indexOf("--out");
+const outDir = path.resolve(outIdx !== -1 && process.argv[outIdx + 1] ? process.argv[outIdx + 1] : process.argv[2] || "screenshots/latest");
 const distDir = path.resolve("dist");
 const port = Number(process.env.PREVIEW_PORT || 4173);
 const previewHost = process.env.PREVIEW_HOST || "127.0.0.1";
@@ -98,8 +99,8 @@ try {
   });
 
   const context = await browser.newContext({
-    viewport: { width: 1280, height: 800 },
-    deviceScaleFactor: 2,
+    viewport: { width: Number(process.env.VIEWPORT_WIDTH || 1280), height: Number(process.env.VIEWPORT_HEIGHT || 800) },
+    deviceScaleFactor: Number(process.env.SCALE || 2),
     ignoreHTTPSErrors: true,
   });
   const page = await context.newPage();
@@ -186,6 +187,7 @@ try {
       const box = await dock.boundingBox();
       if (box) {
         await p.mouse.move(box.x + box.width * 0.42, box.y + box.height / 2);
+        await p.waitForTimeout(550);
       }
     }
   });
@@ -207,6 +209,31 @@ try {
 
   // 12. Overlay HUD (Volume)
   await capture("12-overlay-hud", `${baseUrl}?surface=overlay&bare=1`);
+
+  // 13. Spotlight Search & Productivity (Deep Abyssal Glass)
+  await capture("13-notch-search-productivity", `${baseUrl}?surface=notch&bare=1`, async (p) => {
+    await clickNotchTab(p, /search/i);
+  });
+
+  // 14. Kinetic Orbit Circular Alt+Tab (Deep Abyssal Glass)
+  await capture("14-orbit-dark", `${baseUrl}?surface=orbit&bare=1&theme=dark&wall=abyssal`);
+
+  // 15. Kinetic Orbit Circular Alt+Tab (Daylight Sea Glass)
+  await capture("15-orbit-light", `${baseUrl}?surface=orbit&bare=1&theme=light&wall=seaday`);
+
+  // 16. Floating Dock — Daylight Sea Glass (Light Theme, Bright Wallpaper, Idle)
+  await capture("16-dock-light-idle", `${baseUrl}?surface=dock&bare=1&theme=light&wall=seaday`);
+
+  // 17. Control Center — Daylight Sea Glass (Light Theme, Bright Wallpaper)
+  await capture("17-command-center-light", `${baseUrl}?surface=notch&bare=1&theme=light&wall=seaday`, async (p) => {
+    await clickNotchTab(p, /control|command/i);
+  });
+
+  // 18. Settings Appearance — Daylight Sea Glass + Busy Wallpaper Check
+  await capture("18-settings-light-busy", `${baseUrl}?surface=settings&bare=1&theme=light&wall=busy`, async (p) => {
+    const tab = p.locator(".sidebar-tab").filter({ hasText: /appearance/i }).first();
+    if (await tab.count()) await tab.click();
+  });
 
   await browser.close();
   console.log(`All screenshots saved to ${outDir}`);

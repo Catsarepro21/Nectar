@@ -985,5 +985,7 @@
   "fork.update.unknown-build": "This executable has no build ID. An approved release is available to review.",
   "fork.update.download": "View release and download",
   "fork.update.error": "Could not check releases. Try again later.",
-  "panel.drop": "Drop"
+  "panel.drop": "Drop",
+  "appearance.preset.deepabyssal": "Deep Abyssal Glass",
+  "appearance.preset.daylightsea": "Daylight Sea Glass"
 }

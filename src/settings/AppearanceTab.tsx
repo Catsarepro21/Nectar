@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { isLinux } from "../platform";
 import { Palette, Droplet, Contrast, Droplets, Sun, Square, Maximize2, Layers, SwatchBook, Highlighter } from "lucide-react";
 import { SettingRow } from "./SettingRow";
@@ -65,6 +67,16 @@ export function AppearanceTab({
   legacyMode,
 }: AppearanceTabProps) {
   const t = useT();
+  const [lightweightMaterial, setLightweightMaterial] = useState(
+    () => localStorage.getItem("nectar-lightweight-material") === "true"
+  );
+  const toggleLightweightMaterial = () => {
+    const next = !lightweightMaterial;
+    setLightweightMaterial(next);
+    localStorage.setItem("nectar-lightweight-material", String(next));
+    document.documentElement.classList.toggle("lightweight-material", next);
+    void invoke("save_setting", { key: "nectar-lightweight-material", value: String(next) }).catch(() => {});
+  };
   const isMaterial = !legacyMode && themeStyle === "material";
   const showCustomColor = themeMode === "custom";
   // Material You builds the whole palette from the accent, so these don't apply there.
@@ -88,6 +100,47 @@ export function AppearanceTab({
           themeAccentColor={themeAccentColor}
           legacyMode={legacyMode}
         />
+        <div className="dfr-theme-cards" role="radiogroup" aria-label="Dynamic Fluid Ribbon Themes">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={themeMode === "light"}
+            className={`dfr-theme-card dfr-theme-card--light${themeMode === "light" ? " active" : ""}`}
+            onClick={() => {
+              handleThemeStyleChange("liquid");
+              handleThemeModeChange("light");
+            }}
+          >
+            <span className="dfr-theme-swatch dfr-theme-swatch--light" />
+            <span className="dfr-theme-name">Daylight Sea Glass</span>
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={themeMode === "dark"}
+            className={`dfr-theme-card dfr-theme-card--dark${themeMode === "dark" ? " active" : ""}`}
+            onClick={() => {
+              handleThemeStyleChange("liquid");
+              handleThemeModeChange("dark");
+            }}
+          >
+            <span className="dfr-theme-swatch dfr-theme-swatch--dark" />
+            <span className="dfr-theme-name">Deep Abyssal Glass</span>
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={themeMode === "auto" || themeMode === "adaptive"}
+            className={`dfr-theme-card dfr-theme-card--auto${themeMode === "auto" || themeMode === "adaptive" ? " active" : ""}`}
+            onClick={() => {
+              handleThemeStyleChange("liquid");
+              handleThemeModeChange("auto");
+            }}
+          >
+            <span className="dfr-theme-swatch dfr-theme-swatch--auto" />
+            <span className="dfr-theme-name">Adaptive Auto</span>
+          </button>
+        </div>
         {!legacyMode && (
           <>
             <SettingRow icon={Layers} label={t("appearance.style")} desc={t("appearance.style.desc")} divider={false} />
@@ -118,6 +171,21 @@ export function AppearanceTab({
                 </button>
               ))}
             </div>
+            <SettingRow
+              icon={Contrast}
+              label="Lightweight Material"
+              desc="Disable backdrop blur compositing for minimal GPU and CPU overhead while keeping Deep Abyssal / Daylight Sea colors"
+            >
+              <button
+                type="button"
+                role="switch"
+                aria-checked={lightweightMaterial}
+                className={`toggle-switch${lightweightMaterial ? " active" : ""}`}
+                onClick={toggleLightweightMaterial}
+              >
+                <span className="toggle-knob" />
+              </button>
+            </SettingRow>
             <div className="setting-divider" />
             {(themeStyle === "frosted" || themeStyle === "liquid") && <GlassWallpaper />}
           </>
@@ -140,7 +208,7 @@ export function AppearanceTab({
         <SettingRow icon={SwatchBook} label={t("appearance.presets")} desc={t("appearance.presets.desc")}>
           <div className="preset-swatches">
             {THEME_PRESETS.map((preset) => {
-              const name = t(`appearance.preset.${preset.name.toLowerCase()}`);
+              const presetKey = `appearance.preset.${preset.name.toLowerCase()}`; const translated = t(presetKey); const name = translated === presetKey ? preset.name.replace(/([a-z])([A-Z])/g, "$1 $2") : translated;
               return (
                 <button
                   key={preset.name}

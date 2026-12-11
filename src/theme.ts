@@ -100,6 +100,8 @@ export interface ThemePreset {
 
 // Background hue comes from `color`, kept low in saturation so surfaces stay calm; the accent is picked by eye.
 export const THEME_PRESETS: ThemePreset[] = [
+  { name: "DeepAbyssal", color: "#0b1c24", saturation: 0.52, brightness: 0.08, accent: "#18b8c0", style: "liquid", opacity: 0.78 },
+  { name: "DaylightSea", color: "#cdebed", saturation: 0.42, brightness: 0.90, accent: "#0e9aa3", style: "liquid", opacity: 0.74 },
   { name: "Graphite", color: "#8e8e93", saturation: 0.04, brightness: 0.09, accent: "#0a84ff" },
   { name: "Midnight", color: "#5e8bff", saturation: 0.4, brightness: 0.1, accent: "#7aa2ff" },
   { name: "Ocean", color: "#2ec4d6", saturation: 0.45, brightness: 0.09, accent: "#35d0e0" },
@@ -117,7 +119,7 @@ export const THEME_PRESETS: ThemePreset[] = [
   { name: "Mist", color: "#0a84ff", saturation: 0.2, brightness: 0.95, accent: "#0a6ee0" },
 ];
 
-export const DEFAULT_ACCENT_COLOR = "#0a84ff";
+export const DEFAULT_ACCENT_COLOR = "#18b8c0";
 
 export const THEME_STYLES = ["solid", "frosted", "liquid", "material"] as const;
 
@@ -235,6 +237,8 @@ export async function applyTheme(
   const style = legacy ? "solid" : localStorage.getItem("nectar-theme-style") || "solid";
   root.classList.remove(...THEME_STYLES.map((s) => `style-${s}`));
   root.classList.add(`style-${(THEME_STYLES as readonly string[]).includes(style) ? style : "solid"}`);
+  const lightweight = localStorage.getItem("nectar-lightweight-material") === "true";
+  root.classList.toggle("lightweight-material", lightweight);
 
   if (opacity === undefined || opacity === null) {
     const cachedOpacity = localStorage.getItem('nectar-theme-opacity');
@@ -260,16 +264,17 @@ export async function applyTheme(
   root.style.setProperty('--nectar-opacity-expanded', String(opExpanded));
 
   if (mode === 'light') {
-    surface = '#f5f5f7';
-    root.style.setProperty('--nectar-bg', `rgba(250, 250, 252, ${op})`);
-    root.style.setProperty('--nectar-bg-expanded', `rgba(245, 245, 248, ${opExpanded})`);
-    root.style.setProperty('--nectar-bg-panel', `rgba(245, 245, 247, ${opPanel})`);
-    root.style.setProperty('--nectar-text', '#1c1c1e');
-    root.style.setProperty('--nectar-text-muted', 'rgba(28, 28, 30, 0.65)');
-    root.style.setProperty('--nectar-border', 'rgba(0, 0, 0, 0.12)');
-    root.style.setProperty('--nectar-group-bg', 'rgba(0, 0, 0, 0.05)');
-    root.style.setProperty('--nectar-accent', '#007aff');
-    root.style.setProperty('--nectar-scrollbar-thumb', 'rgba(0, 0, 0, 0.15)');
+    const isFluid = style === 'liquid' || style === 'frosted';
+    surface = isFluid ? '#e8f6f8' : '#f5f5f7';
+    root.style.setProperty('--nectar-bg', isFluid ? `rgba(232, 246, 248, ${Math.max(op, 0.72)})` : `rgba(250, 250, 252, ${op})`);
+    root.style.setProperty('--nectar-bg-expanded', isFluid ? `rgba(240, 250, 252, ${Math.max(opExpanded, 0.82)})` : `rgba(245, 245, 248, ${opExpanded})`);
+    root.style.setProperty('--nectar-bg-panel', isFluid ? `rgba(242, 251, 252, ${Math.max(opPanel, 0.86)})` : `rgba(245, 245, 247, ${opPanel})`);
+    root.style.setProperty('--nectar-text', isFluid ? '#0f242c' : '#1c1c1e');
+    root.style.setProperty('--nectar-text-muted', isFluid ? 'rgba(22, 54, 66, 0.72)' : 'rgba(28, 28, 30, 0.65)');
+    root.style.setProperty('--nectar-border', isFluid ? 'rgba(14, 74, 88, 0.14)' : 'rgba(0, 0, 0, 0.12)');
+    root.style.setProperty('--nectar-group-bg', isFluid ? 'rgba(255, 255, 255, 0.56)' : 'rgba(0, 0, 0, 0.05)');
+    root.style.setProperty('--nectar-accent', isFluid ? '#0e9aa3' : '#007aff');
+    root.style.setProperty('--nectar-scrollbar-thumb', isFluid ? 'rgba(14, 74, 88, 0.22)' : 'rgba(0, 0, 0, 0.15)');
     root.classList.add('light-mode');
     root.classList.remove('dark-mode');
     root.classList.add('theme-light');
@@ -333,16 +338,18 @@ export async function applyTheme(
       return applyTheme('dark', customColor, op, saturation, brightness);
     }
   } else {
-    // default/dark
-    root.style.setProperty('--nectar-bg', `rgba(0, 0, 0, ${op})`);
-    root.style.setProperty('--nectar-bg-expanded', `rgba(0, 0, 0, ${opExpanded})`);
-    root.style.setProperty('--nectar-bg-panel', `rgba(0, 0, 0, ${opPanel})`);
-    root.style.setProperty('--nectar-text', '#ffffff');
-    root.style.setProperty('--nectar-text-muted', 'rgba(255, 255, 255, 0.6)');
-    root.style.setProperty('--nectar-border', 'rgba(255, 255, 255, 0.1)');
-    root.style.setProperty('--nectar-group-bg', 'rgba(255, 255, 255, 0.04)');
-    root.style.setProperty('--nectar-accent', '#007aff');
-    root.style.setProperty('--nectar-scrollbar-thumb', 'rgba(255, 255, 255, 0.1)');
+    // default/dark: Deep Abyssal Glass in liquid/frosted modes
+    const isFluid = style === 'liquid' || style === 'frosted';
+    surface = isFluid ? '#0b1c24' : '#000000';
+    root.style.setProperty('--nectar-bg', isFluid ? `rgba(10, 26, 34, ${Math.max(op, 0.74)})` : `rgba(0, 0, 0, ${op})`);
+    root.style.setProperty('--nectar-bg-expanded', isFluid ? `rgba(14, 34, 44, ${Math.max(opExpanded, 0.84)})` : `rgba(0, 0, 0, ${opExpanded})`);
+    root.style.setProperty('--nectar-bg-panel', isFluid ? `rgba(12, 30, 40, ${Math.max(opPanel, 0.88)})` : `rgba(0, 0, 0, ${opPanel})`);
+    root.style.setProperty('--nectar-text', isFluid ? '#eaf4f8' : '#ffffff');
+    root.style.setProperty('--nectar-text-muted', isFluid ? 'rgba(203, 224, 232, 0.76)' : 'rgba(255, 255, 255, 0.6)');
+    root.style.setProperty('--nectar-border', isFluid ? 'rgba(150, 220, 230, 0.16)' : 'rgba(255, 255, 255, 0.1)');
+    root.style.setProperty('--nectar-group-bg', isFluid ? 'rgba(255, 255, 255, 0.06)' : 'rgba(255, 255, 255, 0.04)');
+    root.style.setProperty('--nectar-accent', isFluid ? '#18b8c0' : '#007aff');
+    root.style.setProperty('--nectar-scrollbar-thumb', isFluid ? 'rgba(150, 220, 230, 0.22)' : 'rgba(255, 255, 255, 0.1)');
     root.classList.add('dark-mode');
     root.classList.remove('light-mode');
     root.classList.add('theme-dark');

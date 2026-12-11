@@ -104,6 +104,7 @@ import {
   createStartupVisibilityPoller,
   setGuardedInterval,
   scheduleMinuteAligned,
+  isSurfacePaused,
   setSurfacePaused,
 } from "./hooks/visibleInterval";
 import {
@@ -246,6 +247,7 @@ export const Visualizer = memo(function Visualizer({ isPlaying, bars = 5, height
     let latest: number[] | null = null;
     let frame = 0;
     const unlisten = listen<{ frequencies: number[] }>("audio-visualization", (event) => {
+      if (document.hidden || isSurfacePaused()) return;
       // If we receive fewer frequencies than bars, repeat or interpolate
       // If more, slice
       let data = event.payload.frequencies;
@@ -2293,7 +2295,7 @@ function App() {
   const agentWings = !!agentActivity && isNotchWindow && !isHovered && (nectarMode === 'status' || isMusicMode);
 
   const tabsVisible = isHovered && isExpanded && !isHidden && isNotchWindow && !settingsLegacyMode && !tourActive && nectarMode !== 'agent';
-  const tabHeaderHeight = 44;
+  const tabHeaderHeight = 76;
   const tabOrder = panelOrder ?? (['status', 'command-center', 'notifications', 'music', 'calendar', 'hardware', 'search', 'clipboard', 'shelf', 'integrations', 'drop'] as const);
   const availableTabs = availableNotchModes();
 
@@ -2304,7 +2306,7 @@ function App() {
     if (nectarMode === 'agent') return 340;
     if (nectarMode === 'shelf') return Math.max(300, Math.min(120 + shelf.items.length * 70, 460), widgetsRowWidth);
     if (nectarMode === 'clipboard') return Math.max(360, widgetsRowWidth);
-    if (nectarMode === 'search') return Math.max(380, widgetsRowWidth);
+    if (nectarMode === 'search') return Math.max(620, widgetsRowWidth);
     if (nectarMode === 'notifications') return Math.max(400, widgetsRowWidth);
     if (nectarMode === 'hardware') return Math.max(400, widgetsRowWidth);
     if (nectarMode === 'integrations') return Math.max(380, widgetsRowWidth);
@@ -2312,7 +2314,7 @@ function App() {
     if (isCalendarMode) return Math.max(settingsCalendarEnabled && showClockColumn ? 480 : settingsCalendarEnabled ? 310 : 270, 140 + dualClockExtra, widgetsRowWidth);
     if (nectarMode === 'command-center' && isHovered) {
       const totalWidgets = Math.max(statusWidgets.left.length, statusWidgets.right.length) * 2;
-      return Math.max(390, Math.min(200 + totalWidgets * 65, 530)) + dualClockExtra;
+      return Math.max(460, Math.min(200 + totalWidgets * 65, 540)) + dualClockExtra;
     }
     if (nectarMode === 'status' && isHovered) {
       const totalWidgets = Math.max(statusWidgets.left.length, statusWidgets.right.length) * 2;
@@ -2350,7 +2352,7 @@ function App() {
     }
     if (nectarMode === 'shelf') return shelf.items.length === 0 ? 96 : 176;
     if (nectarMode === 'clipboard') return clipboard.items.length === 0 ? 112 : 204;
-    if (nectarMode === 'search') return 340;
+    if (nectarMode === 'search') return 458;
     if (nectarMode === 'notifications') return 340;
     if (nectarMode === 'hardware') return 340;
     if (nectarMode === 'drop') return 340;
@@ -2361,16 +2363,13 @@ function App() {
     if (nectarMode === 'calendar') return settingsCalendarEnabled ? (caldav.connected ? 350 : 310) : 262;
     if (nectarMode === 'command-center') {
       if (!isHovered) return 36;
-      const tileRows = Math.ceil(ccResolved.tiles.length / 2);
-      const tilesH = tileRows ? tileRows * 42 + (tileRows - 1) * 10 + 14 : 0;
-      const buttonsH = ccResolved.buttons.length ? 44 : 0;
-      const slidersH = ccResolved.sliders.length ? ccResolved.sliders.length * 22 + (ccResolved.sliders.length - 1) * 12 + 14 : 0;
-      return 46 + tilesH + buttonsH + slidersH;
+      if (showConnections) return 300;
+      return 408;
     }
     if (nectarMode === 'status') return 36;
     if (isMusicMode && isHovered) {
       const hasProgressBar = (mediaInfo.duration_ms ?? 0) > 0;
-      let h = mediaLayout === 'compact' ? (hasProgressBar ? 142 : 122) : 120;
+      let h = mediaLayout === 'compact' ? (hasProgressBar ? 176 : 156) : 154;
       if (mediaLayout === 'compact') {
         if (compactVolumeExpanded) h += 36;
       }
@@ -2547,6 +2546,38 @@ function App() {
                   tourSignal('panel');
                 };
                 return (
+                  <>
+                  <div className="dfr-island-header" onClick={e => e.stopPropagation()}>
+                    <div className="dfr-context-badge">
+                      <span className="dfr-context-dot" aria-hidden="true" />
+                      <span className="dfr-context-label">
+                        {isPlaying && mediaInfo.has_media
+                          ? `Active Media · ${mediaInfo.title || "Playing"}`
+                          : winNotifications.length > 0
+                            ? `Priority Alert · ${winNotifications[0].app_name}`
+                            : shelf.items.length > 0
+                              ? `File Shelf · ${shelf.items.length} staged`
+                              : "System Telemetry · Normal"}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="dfr-context-action"
+                      onClick={() => {
+                        if (isPlaying && mediaInfo.has_media && nectarMode !== "music") setNectarMode("music");
+                        else if (winNotifications.length > 0 && nectarMode !== "notifications") setNectarMode("notifications");
+                        else setNectarMode(nectarMode === "command-center" ? "hardware" : "command-center");
+                      }}
+                    >
+                      {isPlaying && mediaInfo.has_media && nectarMode !== "music"
+                        ? "Now Playing"
+                        : winNotifications.length > 0 && nectarMode !== "notifications"
+                          ? "View Alerts"
+                          : nectarMode === "command-center"
+                            ? "Telemetry"
+                            : "Controls"}
+                    </button>
+                  </div>
                   <nav className="nectar-tab-bar tahoe-nav" aria-label={t("notch.panelOrder")} onClick={e => e.stopPropagation()}>
                     <div className="tahoe-nav-pills">
                       {primaryTabs.map(mode => {
@@ -2611,6 +2642,7 @@ function App() {
                       </button>
                     </div>
                   </nav>
+                  </>
                 );
               })()}
               <div className="nectar-tab-content" style={{ flex: 1, minHeight: 0, width: '100%', position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
@@ -3250,6 +3282,63 @@ function App() {
                         <span className="cc-classic-percentage">{currentBrightness}%</span>
                       </div>
                     </div>
+
+                    {/* Continuous Sculpted Fluid Ribbon: Embedded Media & Performance Pockets */}
+                    <div className="dfr-cc-bottom-row">
+                      {mediaInfo.has_media && (
+                        <div className="dfr-cc-media-pocket">
+                          {mediaInfo.artwork?.[0] ? (
+                            <img src={mediaInfo.artwork?.[0]} alt="" className="dfr-cc-art" />
+                          ) : (
+                            <div className="dfr-cc-art dfr-cc-art--fallback">♪</div>
+                          )}
+                          <div className="dfr-cc-media-meta">
+                            <strong>{mediaInfo.title || "Media"}</strong>
+                            <span>{mediaInfo.artist || "Playing"}</span>
+                          </div>
+                          <div className="dfr-cc-media-controls">
+                            <button type="button" aria-label="Previous track" onClick={(e) => { e.stopPropagation(); void invoke("media_prev"); }}>‹</button>
+                            <button type="button" className="dfr-cc-play" aria-label={isPlaying ? "Pause" : "Play"} onClick={(e) => { e.stopPropagation(); void invoke("media_play_pause"); }}>{isPlaying ? "❚❚" : "▶"}</button>
+                            <button type="button" aria-label="Next track" onClick={(e) => { e.stopPropagation(); void invoke("media_next"); }}>›</button>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="dfr-cc-perf-pocket">
+                        <div className="dfr-cc-profiles" role="group" aria-label="Performance Profile">
+                          {(["eco", "balanced", "turbo"] as const).map((prof) => {
+                            const active = (localStorage.getItem("nectar-perf-profile") || "balanced") === prof;
+                            return (
+                              <button
+                                key={prof}
+                                type="button"
+                                className={`dfr-cc-prof-btn${active ? " active" : ""}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  localStorage.setItem("nectar-perf-profile", prof);
+                                  document.documentElement.setAttribute("data-perf-profile", prof);
+                                  void invoke("save_setting", { key: "nectar-perf-profile", value: prof }).catch(() => {});
+                                  setNectarMode((m) => m);
+                                }}
+                              >
+                                {prof.charAt(0).toUpperCase() + prof.slice(1)}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div className="dfr-cc-footer-actions">
+                          <button type="button" className="dfr-cc-footer-btn" onClick={(e) => { e.stopPropagation(); setNectarMode("hardware"); }}>
+                            Telemetry
+                          </button>
+                          <button type="button" className="dfr-cc-footer-btn" onClick={(e) => { e.stopPropagation(); setNectarMode("drop"); }}>
+                            NekoDrop
+                          </button>
+                          <button type="button" className="dfr-cc-footer-btn dfr-cc-footer-btn--accent" onClick={(e) => { e.stopPropagation(); openSettingsWindow(); }}>
+                            Settings
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                     </div>
                   </motion.div>
                 )}
@@ -3334,7 +3423,31 @@ function App() {
                     exit={{ opacity: 0, y: -4, scale: 0.985, transition: PANEL_EXIT }}
                     transition={PANEL_SPRING}
                   >
-                    <NotchSearch onClose={() => setNectarMode('status')} />
+                    <NotchSearch
+                      onClose={() => setNectarMode('status')}
+                      clipboardItems={clipboard.items.map((c) => ({ id: c.id, text: c.text, timestamp: c.createdAt }))}
+                      onCopyClipboard={(c) => {
+                        const full = clipboard.items.find((x) => x.id === c.id);
+                        if (full) clipboard.copyItem(full.text);
+                      }}
+                      agendaEvents={(caldav.events ?? []).slice(0, 3).map((ev) => ({
+                        id: ev.uid || ev.title,
+                        title: ev.title,
+                        timeLabel: ev.allDay ? "All day" : new Date(ev.start).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
+                        location: ev.location || undefined,
+                      }))}
+                      shelfItems={shelf.items.map((s) => ({ id: s.id, name: s.name }))}
+                      onOpenDrop={() => setNectarMode('drop')}
+                      timerState={{
+                        seconds: timerTotalSeconds > 0 ? timerSeconds : 1500,
+                        totalSeconds: timerTotalSeconds > 0 ? timerTotalSeconds : 1500,
+                        running: isTimerRunning,
+                        onToggle: () => {
+                          if (timerTotalSeconds === 0) { setTimerTotalSeconds(1500); setTimerSeconds(1500); setIsTimerRunning(true); } else toggleTimer();
+                        },
+                        onReset: resetTimer,
+                      }}
+                    />
                   </motion.div>
                 )}
               </AnimatePresence>

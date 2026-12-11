@@ -13,12 +13,12 @@ html, body, #root {
   width: 100vw;
   height: 100vh;
   overflow: hidden;
-  /* Atmospheric macOS Tahoe-inspired alpine dusk wallpaper */
+  /* Deep Abyssal Glass sea-wave wallpaper (default) */
   background:
-    radial-gradient(ellipse 90% 65% at 20% 15%, rgba(56, 189, 248, 0.34), transparent 62%),
-    radial-gradient(ellipse 80% 60% at 82% 24%, rgba(129, 140, 248, 0.28), transparent 60%),
-    radial-gradient(ellipse 100% 55% at 50% 88%, rgba(244, 114, 182, 0.22), transparent 60%),
-    linear-gradient(168deg, #070b14 0%, #0e172a 38%, #172540 72%, #1d2038 100%);
+    radial-gradient(ellipse 90% 65% at 18% 18%, rgba(24, 184, 192, 0.34), transparent 60%),
+    radial-gradient(ellipse 85% 60% at 80% 25%, rgba(45, 212, 191, 0.22), transparent 58%),
+    radial-gradient(ellipse 100% 60% at 50% 85%, rgba(14, 116, 144, 0.26), transparent 60%),
+    linear-gradient(164deg, #030e14 0%, #071d26 42%, #0c2b36 74%, #06151c 100%);
   font-family: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
 }
 
@@ -44,6 +44,7 @@ html, body, #root {
 }
 
 .preview-surface-layer {
+  height: 100%;
   position: relative;
   z-index: 2;
   width: 100%;
@@ -69,7 +70,7 @@ html, body, #root {
 }
 
 .preview-window-frame--calendar {
-  width: 720px;
+  width: 820px;
   height: 580px;
 }
 
@@ -118,4 +119,43 @@ html, body, #root {
   background: rgba(255, 255, 255, 0.14);
   color: #fff;
   border-color: rgba(255, 255, 255, 0.18);
+}
+
+.preview-stage[data-wallpaper="seaday"] {
+  background:
+    radial-gradient(ellipse 95% 65% at 22% 20%, rgba(125, 232, 238, 0.72), transparent 62%),
+    radial-gradient(ellipse 85% 60% at 78% 24%, rgba(167, 243, 208, 0.56), transparent 60%),
+    radial-gradient(ellipse 100% 55% at 52% 84%, rgba(56, 189, 248, 0.38), transparent 62%),
+    linear-gradient(165deg, #d7f2f4 0%, #a8e2e8 48%, #7ecbd4 100%);
+}
+.preview-stage[data-wallpaper="seaday"]::before {
+  background: radial-gradient(circle at 68% 42%, rgba(255, 255, 255, 0.45), transparent 42%);
+}
+.preview-stage[data-wallpaper="seaday"]::after {
+  background: linear-gradient(162deg, transparent 52%, rgba(20, 140, 152, 0.16) 52.5%, rgba(255, 255, 255, 0.25) 100%);
+}
+
+.preview-stage[data-wallpaper="busy"] {
+  background:
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.05) 0 12px, transparent 12px 24px),
+    radial-gradient(circle at 24% 30%, #f43f5e 0%, transparent 38%),
+    radial-gradient(circle at 76% 28%, #eab308 0%, transparent 40%),
+    radial-gradient(circle at 52% 76%, #18b8c0 0%, transparent 45%),
+    linear-gradient(135deg, #1e1b4b 0%, #0f172a 50%, #064e3b 100%);
+}
+.preview-stage[data-wallpaper="busy"]::after {
+  background: none;
+}
+
+.preview-orbit-stage {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+}
+.preview-orbit-stage > * {
+  width: 560px;
+  height: 560px;
 }

@@ -15,9 +15,9 @@ type HeldSelection = { index: number; revision: number };
 type Entries = { rows: Entry[]; selection: HeldSelection | null };
 const orbitWindow = getCurrentWindow();
 const held = orbitWindow.label.startsWith("orbit-hold-");
-const PAGE_SIZE = 8;
+const PAGE_SIZE = 12;
 const wrap = (n:number, total:number) => total > 0 ? (n % total + total) % total : 0;
-function Orbit() {
+export function Orbit() {
   const [items,setItems] = useState<Entry[]>([]);
   const [selected,setSelected] = useState(0);
   const [icons,setIcons] = useState<Record<number,string>>({});
@@ -143,9 +143,13 @@ function Orbit() {
         <div className="orbit-rim"/>
         {visible.map((item,i)=>{
           const index=page*PAGE_SIZE+i;
-          const angle=i*2*Math.PI/visible.length-Math.PI/2;
-          const x=50+38*Math.cos(angle),y=50+38*Math.sin(angle);
-          return <button key={item.hwnd} className={"orbit-node"+(selected===index?" selected":"")} style={{left:x+"%",top:y+"%"}} aria-label={item.title||item.name} aria-pressed={selected===index} title={item.title} onMouseEnter={()=>{if(!held)setSelected(index);}} onFocus={()=>{if(!held)setSelected(index);}} onClick={()=>void activate(item)}>{iconFor(item,36)}</button>;
+          const count=visible.length;
+          const radiusPct=count<=4?36:count<=7?39:41.5;
+          const nodePx=count<=6?66:count<=9?58:52;
+          const iconPx=count<=6?34:count<=9?30:26;
+          const angle=i*2*Math.PI/count-Math.PI/2;
+          const x=50+radiusPct*Math.cos(angle),y=50+radiusPct*Math.sin(angle);
+          return <button key={item.hwnd} className={"orbit-node"+(selected===index?" selected":"")} style={{left:x+"%",top:y+"%",width:nodePx+"px",height:nodePx+"px"}} aria-label={item.title||item.name} aria-pressed={selected===index} title={item.title} onMouseEnter={()=>{if(!held)setSelected(index);}} onFocus={()=>{if(!held)setSelected(index);}} onClick={()=>void activate(item)}>{iconFor(item,iconPx)}</button>;
         })}
         <button className="orbit-center" onClick={()=>void activate(selection)} aria-label={selection?"Switch to "+selection.title:"Switch window"}>
           <AnimatePresence mode="wait" initial={false}><motion.div key={selection?.hwnd} className="orbit-preview" initial={{opacity:0,scale:.98}} animate={{opacity:1,scale:1}} exit={{opacity:0}} transition={{duration:.12}}>
@@ -159,4 +163,6 @@ function Orbit() {
     </motion.main>
   </MotionConfig>;
 }
-createRoot(document.getElementById("root")!).render(<ShellErrorBoundary surfaceName="Orbit"><Orbit/></ShellErrorBoundary>);
+if (!(window as unknown as Record<string, unknown>).__NECTAR_PREVIEW_HOST__) {
+  createRoot(document.getElementById("root")!).render(<ShellErrorBoundary surfaceName="Orbit"><Orbit/></ShellErrorBoundary>);
+}

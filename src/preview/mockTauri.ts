@@ -125,10 +125,10 @@ export const MOCK_APPS = [
 const MOCK_SETTINGS: Record<string, string> = {
   "nectar-theme-style": "liquid",
   "nectar-theme-mode": "dark",
-  "nectar-theme-preset": "Crystal",
-  "nectar-theme-color": "#91a5bc",
-  "nectar-theme-accent": "#60a5fa",
-  "nectar-theme-opacity": "0.52",
+  "nectar-theme-preset": "DeepAbyssal",
+  "nectar-theme-color": "#0b1c24",
+  "nectar-theme-accent": "#18b8c0",
+  "nectar-theme-opacity": "0.78",
   "nectar-notch-enabled": "true",
   "nectar-notch-mode": "always",
   "nectar-notch-tabs": "true",
@@ -147,6 +147,7 @@ const MOCK_SETTINGS: Record<string, string> = {
   "nectar-calendar-enabled": "true",
   "nectar-shelf-enabled": "true",
   "nectar-clipboard-enabled": "true",
+  "nectar-clipboard-persist": "true",
   "nectar-search-enabled": "true",
   "nectar-notifications-enabled": "true",
   "nectar-hardware-enabled": "true",
@@ -187,7 +188,27 @@ export function emitMockEvent(event: string, payload: unknown): void {
   }
 }
 
-export function installTauriMock(options: { surface?: string; mode?: string } = {}): void {
+const MOCK_ORBIT_PREVIEW = svgDataUrl(`
+  <svg xmlns="http://www.w3.org/2000/svg" width="320" height="190" viewBox="0 0 320 190">
+    <rect width="320" height="190" rx="10" fill="#091720"/>
+    <rect width="320" height="24" rx="10" fill="#102532"/>
+    <circle cx="16" cy="12" r="4" fill="#f43f5e"/><circle cx="30" cy="12" r="4" fill="#f59e0b"/><circle cx="44" cy="12" r="4" fill="#10b981"/>
+    <text x="64" y="16" font-family="Segoe UI, sans-serif" font-size="10" fill="#94b8c8">App.tsx — Nectar</text>
+    <rect x="12" y="34" width="66" height="142" rx="6" fill="#0d1e29"/>
+    <rect x="20" y="46" width="46" height="6" rx="3" fill="#18b8c0" opacity="0.7"/>
+    <rect x="20" y="60" width="38" height="5" rx="2.5" fill="#476678"/>
+    <rect x="20" y="72" width="50" height="5" rx="2.5" fill="#476678"/>
+    <rect x="88" y="34" width="220" height="142" rx="6" fill="#0b1b26"/>
+    <rect x="100" y="48" width="140" height="7" rx="3.5" fill="#50d9e1"/>
+    <rect x="112" y="64" width="170" height="6" rx="3" fill="#38bdf8" opacity="0.75"/>
+    <rect x="112" y="78" width="150" height="6" rx="3" fill="#94a3b8" opacity="0.65"/>
+    <rect x="100" y="96" width="180" height="6" rx="3" fill="#2dd4bf" opacity="0.8"/>
+    <rect x="112" y="110" width="130" height="6" rx="3" fill="#cbd5e1" opacity="0.55"/>
+    <rect x="100" y="128" width="160" height="6" rx="3" fill="#50d9e1" opacity="0.65"/>
+  </svg>
+`);
+
+export function installTauriMock(options: { surface?: string; mode?: string; theme?: "dark" | "light" } = {}): void {
   const win = window as unknown as Record<string, unknown>;
 
   // Seed localStorage with clean defaults if empty
@@ -195,6 +216,36 @@ export function installTauriMock(options: { surface?: string; mode?: string } = 
     if (localStorage.getItem(k) === null) {
       localStorage.setItem(k, v);
     }
+  }
+  if (options.theme === "light") {
+    localStorage.setItem("nectar-theme-mode", "light");
+    localStorage.setItem("nectar-theme-style", "liquid");
+    localStorage.setItem("nectar-theme-accent", "#0e9aa3");
+    localStorage.setItem("nectar-theme-opacity", "0.74");
+  } else if (options.theme === "dark") {
+    localStorage.setItem("nectar-theme-mode", "dark");
+    localStorage.setItem("nectar-theme-style", "liquid");
+    localStorage.setItem("nectar-theme-accent", "#18b8c0");
+    localStorage.setItem("nectar-theme-opacity", "0.78");
+  }
+  if (localStorage.getItem("nectar-clipboard-enabled") === null) {
+    localStorage.setItem("nectar-clipboard-enabled", "true");
+  }
+  if (localStorage.getItem("nectar-clipboard-items") === null) {
+    localStorage.setItem("nectar-clipboard-enabled", "true");
+    localStorage.setItem("nectar-clipboard-persist", "true");
+    localStorage.setItem("nectar-shelf-persist", "true");
+    localStorage.setItem("nectar-clipboard-items", JSON.stringify([
+      { id: "clip-1", text: "https://github.com/Catsarepro21/Nectar", pinned: false, createdAt: Date.now() - 480000 },
+      { id: "clip-2", text: "#18B8C0 — Aqua Sea-Glass", pinned: false, createdAt: Date.now() - 1320000 },
+      { id: "clip-3", text: "Meeting notes: Dynamic Fluid Ribbon dock curve", pinned: false, createdAt: Date.now() - 3600000 },
+    ]));
+  }
+  if (localStorage.getItem("nectar-shelf-items") === null) {
+    localStorage.setItem("nectar-shelf-items", JSON.stringify([
+      { id: "shelf-1", name: "asset_01.png", path: "C:\\Users\\Rehan\\Pictures\\asset_01.png", size: 1240000 },
+      { id: "shelf-2", name: "nectar_ui_spec_v3.pdf", path: "C:\\Users\\Rehan\\Documents\\nectar_ui_spec_v3.pdf", size: 2480000 },
+    ]));
   }
 
   // Seed local calendar events for realistic Calendar view
@@ -467,6 +518,28 @@ export function installTauriMock(options: { surface?: string; mode?: string } = 
           ];
         case "list_fancontrol_profiles":
           return { available: true, active: "Quiet Studio", profiles: ["Quiet Studio", "Balanced", "Performance"] };
+        case "orbit_entries": {
+          const running = MOCK_APPS.filter((a) => a.is_running || a.is_pinned).slice(0, 8);
+          return {
+            rows: running.map((a, idx) => ({
+              hwnd: a.hwnd ?? 2000 + idx,
+              name: a.name,
+              title: a.all_hwnds?.[0]?.[1] ?? a.name,
+              path: a.path,
+              icon: a.icon,
+              focused_at: Date.now() - idx * 10000,
+              current: idx === 0,
+            })),
+            selection: { index: 0, revision: 1 },
+          };
+        }
+        case "orbit_ready":
+          return { index: 0, revision: 1 };
+        case "orbit_preview":
+          return MOCK_ORBIT_PREVIEW;
+        case "orbit_close":
+        case "orbit_select":
+          return null;
         case "get_active_windows":
           return MOCK_APPS.filter((a) => a.is_running);
         case "load_pinned_apps":
