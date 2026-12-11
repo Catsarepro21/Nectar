@@ -95,7 +95,7 @@ jobs:
         run: 'cargo test --locked --bin nectar nectar_drop:: -- --test-threads=1'
 
   companion:
-    if: env.NECTAR_COMPANION_BUNDLE == 'true'
+    if: ${{ contains(fromJSON('["nectar-bundled-companion","nectar-stitch-review","nectar-stitch-review-2","nectar-stitch-review-3","nectar-stitch-review-4","nectar-stitch-review-5","nectar-stitch-review-6","nectar-stitch-review-7","nectar-stitch-review-8","nectar-stitch-review-9","nectar-rc-integration","gemini-final-audit","nectar-premium-ui"]'), github.ref_name) }}
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -267,7 +267,7 @@ jobs:
           retention-days: 14
 
   dependency-audit:
-    if: github.ref_name == 'nectar-rc-integration' || inputs.full_verification == true
+    if: github.ref_name == 'nectar-rc-integration' || github.event.inputs.full_verification == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
