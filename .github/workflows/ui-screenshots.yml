@@ -51,12 +51,12 @@ jobs:
           PREVIEW_PORT: "4188"
         run: node scripts/capture-screenshots.mjs screenshots
 
-      - name: Verify all 12 screenshots were generated
+      - name: Verify all 18 screenshots were generated
         run: |
           count=$(ls -1 screenshots/*.png | wc -l)
           echo "Captured $count screenshots:"
           ls -lh screenshots/*.png
-          test "$count" -eq 12
+          test "$count" -eq 18
 
       - name: Upload UI screenshots artifact
         uses: actions/upload-artifact@v7
