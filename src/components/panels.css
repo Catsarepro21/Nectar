@@ -552,3 +552,15 @@
   border-radius: 999px; background: var(--panel-accent-bg);
   font-size: 9.5px; font-variant-numeric: tabular-nums;
 }
+
+.notch-task-sync-note {
+  font-size: 10.5px; color: var(--panel-muted);
+  padding: 4px 7px; border-radius: 7px;
+  background: var(--panel-card-bg); border: 1px solid var(--panel-card-border);
+}
+.notch-task-source {
+  font-size: 9.5px; font-weight: 700; padding: 1px 5px; border-radius: 999px;
+  background: var(--panel-accent-bg); color: var(--nectar-accent, #5eead4);
+  flex-shrink: 0;
+}
+.notch-task-footer-actions { display: inline-flex; align-items: center; gap: 6px; }

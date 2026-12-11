@@ -979,7 +979,7 @@ fn gmail_connect_blocking(
         "https://accounts.google.com/o/oauth2/v2/auth?client_id={}&redirect_uri={}&response_type=code&scope={}&code_challenge={}&code_challenge_method=S256&state={}&access_type=offline&prompt=consent",
         percent_encode_component(cid),
         percent_encode_component(&redirect_uri),
-        percent_encode_component("https://www.googleapis.com/auth/gmail.readonly"),
+        percent_encode_component("https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/tasks"),
         percent_encode_component(&challenge),
         percent_encode_component(&state),
     );
@@ -1276,11 +1276,217 @@ fn gmail_recent_messages_blocking(limit: Option<u32>) -> Result<Vec<GmailMessage
     Ok(out)
 }
 
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct GoogleTaskDto {
+    pub id: String,
+    pub title: String,
+    pub status: String,
+    pub due: Option<String>,
+    pub updated: Option<String>,
+}
+
+fn is_valid_google_task_id(raw: &str) -> bool {
+    let s = raw.trim();
+    !s.is_empty()
+        && s.len() <= 128
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+fn parse_google_task_dto(item: &serde_json::Value) -> Option<GoogleTaskDto> {
+    if item.get("deleted").and_then(|v| v.as_bool()).unwrap_or(false)
+        || item.get("hidden").and_then(|v| v.as_bool()).unwrap_or(false)
+    {
+        return None;
+    }
+    let id = item.get("id")?.as_str()?.trim().to_string();
+    let title = item.get("title").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    if id.is_empty() || title.is_empty() {
+        return None;
+    }
+    let status = item
+        .get("status")
+        .and_then(|v| v.as_str())
+        .unwrap_or("needsAction")
+        .to_string();
+    let due = item.get("due").and_then(|v| v.as_str()).map(|s| s.to_string());
+    let updated = item.get("updated").and_then(|v| v.as_str()).map(|s| s.to_string());
+    Some(GoogleTaskDto {
+        id,
+        title,
+        status,
+        due,
+        updated,
+    })
+}
+
+#[tauri::command]
+pub async fn google_tasks_list(limit: Option<u32>) -> Result<Vec<GoogleTaskDto>, String> {
+    gmail_worker(move || google_tasks_list_blocking(limit)).await
+}
+
+fn google_tasks_list_blocking(limit: Option<u32>) -> Result<Vec<GoogleTaskDto>, String> {
+    if gmail_get_secret("refresh-token").is_none() {
+        return Err("Google account is not connected".into());
+    }
+    let access = match gmail_get_secret("access-token") {
+        Some(t) => t,
+        None => gmail_refresh_access_token()?,
+    };
+    let capped = limit.unwrap_or(25).clamp(1, 50);
+    let client = http_client(8)?;
+    let url = format!(
+        "https://tasks.googleapis.com/tasks/v1/lists/@default/tasks?showCompleted=true&showHidden=false&maxResults={capped}"
+    );
+    let mut resp = client
+        .get(&url)
+        .bearer_auth(&access)
+        .send()
+        .map_err(|_| "Google Tasks request failed".to_string())?;
+    if resp.status().as_u16() == 401 {
+        let refreshed = gmail_refresh_access_token()?;
+        resp = client
+            .get(&url)
+            .bearer_auth(&refreshed)
+            .send()
+            .map_err(|_| "Google Tasks request failed".to_string())?;
+    }
+    if resp.status().as_u16() == 403 {
+        return Err("Google Tasks scope missing: reconnect Google in Settings > Integrations".into());
+    }
+    if !resp.status().is_success() {
+        return Err(format!("Google Tasks API returned HTTP {}", resp.status().as_u16()));
+    }
+    let text = resp.text().unwrap_or_default();
+    let json: serde_json::Value =
+        serde_json::from_str(&text).map_err(|_| "Invalid Google Tasks response".to_string())?;
+    let items = json
+        .get("items")
+        .and_then(|v| v.as_array())
+        .map(|arr| arr.iter().filter_map(parse_google_task_dto).collect())
+        .unwrap_or_default();
+    Ok(items)
+}
+
+#[tauri::command]
+pub async fn google_tasks_add(title: String) -> Result<GoogleTaskDto, String> {
+    gmail_worker(move || google_tasks_add_blocking(title)).await
+}
+
+fn google_tasks_add_blocking(title: String) -> Result<GoogleTaskDto, String> {
+    let trimmed = title.trim();
+    if trimmed.is_empty() || trimmed.len() > 200 {
+        return Err("Task title must be 1..200 characters".into());
+    }
+    if gmail_get_secret("refresh-token").is_none() {
+        return Err("Google account is not connected".into());
+    }
+    let access = match gmail_get_secret("access-token") {
+        Some(t) => t,
+        None => gmail_refresh_access_token()?,
+    };
+    let client = http_client(8)?;
+    let url = "https://tasks.googleapis.com/tasks/v1/lists/@default/tasks";
+    let payload = serde_json::json!({ "title": trimmed });
+    let mut resp = client
+        .post(url)
+        .bearer_auth(&access)
+        .json(&payload)
+        .send()
+        .map_err(|_| "Google Tasks create failed".to_string())?;
+    if resp.status().as_u16() == 401 {
+        let refreshed = gmail_refresh_access_token()?;
+        resp = client
+            .post(url)
+            .bearer_auth(&refreshed)
+            .json(&payload)
+            .send()
+            .map_err(|_| "Google Tasks create failed".to_string())?;
+    }
+    if resp.status().as_u16() == 403 {
+        return Err("Google Tasks scope missing: reconnect Google in Settings > Integrations".into());
+    }
+    if !resp.status().is_success() {
+        return Err(format!("Google Tasks API returned HTTP {}", resp.status().as_u16()));
+    }
+    let text = resp.text().unwrap_or_default();
+    let json: serde_json::Value =
+        serde_json::from_str(&text).map_err(|_| "Invalid Google Tasks create response".to_string())?;
+    parse_google_task_dto(&json).ok_or_else(|| "Google Tasks returned an incomplete task".into())
+}
+
+#[tauri::command]
+pub async fn google_tasks_set_completed(task_id: String, completed: bool) -> Result<GoogleTaskDto, String> {
+    gmail_worker(move || google_tasks_set_completed_blocking(task_id, completed)).await
+}
+
+fn google_tasks_set_completed_blocking(task_id: String, completed: bool) -> Result<GoogleTaskDto, String> {
+    if !is_valid_google_task_id(&task_id) {
+        return Err("Invalid Google Task ID".into());
+    }
+    if gmail_get_secret("refresh-token").is_none() {
+        return Err("Google account is not connected".into());
+    }
+    let access = match gmail_get_secret("access-token") {
+        Some(t) => t,
+        None => gmail_refresh_access_token()?,
+    };
+    let client = http_client(8)?;
+    let url = format!(
+        "https://tasks.googleapis.com/tasks/v1/lists/@default/tasks/{}",
+        percent_encode_component(task_id.trim())
+    );
+    let status_str = if completed { "completed" } else { "needsAction" };
+    let payload = serde_json::json!({ "status": status_str });
+    let mut resp = client
+        .patch(&url)
+        .bearer_auth(&access)
+        .json(&payload)
+        .send()
+        .map_err(|_| "Google Tasks update failed".to_string())?;
+    if resp.status().as_u16() == 401 {
+        let refreshed = gmail_refresh_access_token()?;
+        resp = client
+            .patch(&url)
+            .bearer_auth(&refreshed)
+            .json(&payload)
+            .send()
+            .map_err(|_| "Google Tasks update failed".to_string())?;
+    }
+    if resp.status().as_u16() == 403 {
+        return Err("Google Tasks scope missing: reconnect Google in Settings > Integrations".into());
+    }
+    if !resp.status().is_success() {
+        return Err(format!("Google Tasks API returned HTTP {}", resp.status().as_u16()));
+    }
+    let text = resp.text().unwrap_or_default();
+    let json: serde_json::Value =
+        serde_json::from_str(&text).map_err(|_| "Invalid Google Tasks update response".to_string())?;
+    parse_google_task_dto(&json).ok_or_else(|| "Google Tasks returned an incomplete task".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
+    #[test]
+    fn validates_google_task_ids_and_parses_dto() {
+        assert!(is_valid_google_task_id("MTIzNDU2Nzg5MA"));
+        assert!(is_valid_google_task_id("task_1-abc.2"));
+        assert!(!is_valid_google_task_id(""));
+        assert!(!is_valid_google_task_id("../other"));
+        assert!(!is_valid_google_task_id("id?query=1"));
+        let dto = parse_google_task_dto(&serde_json::json!({
+            "id": "abc_1",
+            "title": "Ship Nectar",
+            "status": "needsAction"
+        })).expect("valid task");
+        assert_eq!(dto.title, "Ship Nectar");
+        assert!(parse_google_task_dto(&serde_json::json!({"id": "x", "title": "gone", "deleted": true})).is_none());
+    }
+
     fn parses_oauth_query_values() {
         assert_eq!(parse_query_param("state=abc&code=a%2Bb%3D", "code").as_deref(), Some("a+b="));
         assert_eq!(parse_query_param("error=access_denied", "state"), None);
