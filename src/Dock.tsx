@@ -9,6 +9,8 @@ import './studio.css';
 import './tahoe.css';
 import { SurfaceShape } from "./components/SurfaceShape";
 import { initTheme } from './theme';
+import { isLinux } from './platform';
+import { applyNativeGlassConfig, loadNativeGlassConfig, removeNativeGlassSurface, updateNativeGlassSurface } from './nativeGlass';
 import { loadSettings, useSettingsSync } from './hooks/useSettingsSync';
 import { useT } from './i18n';
 import { PlayIcon, PauseIcon, SkipBackIcon, SkipForwardIcon } from './icons';
@@ -817,6 +819,14 @@ const Dock = memo(function Dock() {
     };
   }, []);
 
+  useEffect(() => {
+    if (isLinux) return;
+    const cfg = loadNativeGlassConfig();
+    const eco = localStorage.getItem("nectar-lightweight-material") === "true";
+    const light = document.documentElement.classList.contains("light-mode");
+    void applyNativeGlassConfig({ ...cfg, ecoMode: eco, lightMode: light });
+  }, []);
+
   const updateDockBounds = useRef<(() => void) | null>(null);
   useEffect(() => {
     let lastSent = "";
@@ -830,6 +840,19 @@ const Dock = memo(function Dock() {
             rect: { x: 0, y: 9999, width: 0, height: 0 },
             expanded: false,
           }).catch(() => { lastSent = ""; });
+          if (!isLinux) {
+            void updateNativeGlassSurface({
+              id: `dock:${getCurrentWebviewWindow().label}`,
+              windowLabel: getCurrentWebviewWindow().label,
+              x: 0,
+              y: 0,
+              width: 0,
+              height: 0,
+              cornerRadius: 22,
+              visible: false,
+              isPill: false,
+            });
+          }
           return;
         }
         const rect = dockRef.current.getBoundingClientRect();
@@ -849,6 +872,23 @@ const Dock = memo(function Dock() {
         if (key === lastSent) return;
         lastSent = key;
         invoke('update_dock_rect', { rect: next, expanded }).catch(() => { lastSent = ""; });
+        if (!isLinux) {
+          const nativeCfg = loadNativeGlassConfig();
+          const ecoPaused = localStorage.getItem("nectar-lightweight-material") === "true";
+          const useNative = nativeCfg.enabled && !ecoPaused && !dockGamingPaused && isExpanded && !isHidden;
+          document.documentElement.classList.toggle("native-glass-active", useNative);
+          void updateNativeGlassSurface({
+            id: `dock:${getCurrentWebviewWindow().label}`,
+            windowLabel: getCurrentWebviewWindow().label,
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+            cornerRadius: floating ? 22 : 18,
+            visible: useNative,
+            isPill: false,
+          });
+        }
       }
     };
 
@@ -866,8 +906,9 @@ const Dock = memo(function Dock() {
       updateDockBounds.current = null;
       window.removeEventListener('resize', updateRect);
       observer.disconnect();
+      if (!isLinux) void removeNativeGlassSurface(`dock:${getCurrentWebviewWindow().label}`);
     };
-  }, [isHidden, isExpanded, previewData, scale, gap, dockIconSize]);
+  }, [isHidden, isExpanded, previewData, scale, gap, dockIconSize, dockGamingPaused, floating]);
 
   const refreshDockMode = () => {
     invoke<string>('get_dock_mode_for_window').then(setDockMode).catch(() => {});

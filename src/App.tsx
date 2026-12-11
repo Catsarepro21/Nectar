@@ -8,6 +8,8 @@ import type { UpdateCheckResult } from "./updater";
 import "./App.css";
 import "./surfaces.css";
 import { initTheme } from "./theme";
+import { isLinux } from "./platform";
+import { loadNativeGlassConfig, removeNativeGlassSurface, updateNativeGlassSurface } from "./nativeGlass";
 import { PlayIcon, PauseIcon, SkipBackIcon, SkipForwardIcon, VolumeLowIcon, VolumeHighIcon, VolumeLevelIcon, MusicNoteIcon } from "./icons";
 import { CompactMediaPlayer } from "./CompactMediaPlayer";
 import { artTheme, FALLBACK_THEME, type ArtTheme } from "./music/palette";
@@ -643,6 +645,23 @@ function App() {
         if (key === lastSent) return;
         lastSent = key;
         invoke('update_notch_rect', { rect: next }).catch(() => { lastSent = ""; });
+        if (!isLinux) {
+          const nativeCfg = loadNativeGlassConfig();
+          const ecoPaused = localStorage.getItem("nectar-lightweight-material") === "true";
+          const useNative = nativeCfg.enabled && !ecoPaused && !gamingPaused && isVisible && !isHidden;
+          document.documentElement.classList.toggle("native-glass-active", useNative);
+          void updateNativeGlassSurface({
+            id: `notch:${windowLabel}`,
+            windowLabel,
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+            cornerRadius: isExpanded ? 24 : Math.max(12, rect.height * 0.5),
+            visible: useNative,
+            isPill: !isExpanded,
+          });
+        }
       }
     };
 
@@ -658,8 +677,9 @@ function App() {
       updateNotchBounds.current = null;
       window.removeEventListener('resize', updateRect);
       observer.disconnect();
+      if (!isLinux && windowLabel) void removeNativeGlassSurface(`notch:${windowLabel}`);
     };
-  }, [isExpanded, isHidden, gamingPaused, windowLabel, scale, tourActive]);
+  }, [isExpanded, isHidden, isVisible, gamingPaused, windowLabel, scale, tourActive]);
 
   useEffect(() => {
     if (!windowLabel) return;
