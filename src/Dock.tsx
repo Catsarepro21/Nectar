@@ -1144,11 +1144,15 @@ const Dock = memo(function Dock() {
     }
   }, [isDragging]);
 
+  const inFlightIconsRef = useRef<Set<string>>(new Set());
+
   const fetchIcon = async (path: string, name?: string, hwnd?: number, retryCount = 0) => {
     const isHost = isBrowserHost(path);
     const cacheKey = isHost && name ? `${path}:${name.toLowerCase()}` : (hwnd ? `${path}-${hwnd}` : path);
-    
+
     if (iconsRef.current[cacheKey]) return;
+    if (retryCount === 0 && inFlightIconsRef.current.has(cacheKey)) return;
+    inFlightIconsRef.current.add(cacheKey);
     try {
       const icon = await invoke<string | null>('get_app_icon', { path, name: name || null, hwnd: hwnd || null });
       if (icon) {
@@ -1156,14 +1160,16 @@ const Dock = memo(function Dock() {
         if (!isHost) iconsRef.current[path] = icon;
         capRecordEntries(iconsRef.current, 256);
         setIconsTick(t => t + 1);
-      } else if (retryCount < 3 && !hwnd) {
-        setTimeout(() => fetchIcon(path, name, undefined, retryCount + 1), 3000 * (retryCount + 1));
+      } else if (retryCount < 3) {
+        setTimeout(() => fetchIcon(path, name, hwnd, retryCount + 1), 1500 * (retryCount + 1));
       }
     } catch (e) {
       console.error(`Failed to fetch icon for ${path}:`, e);
-      if (retryCount < 3 && !hwnd) {
-        setTimeout(() => fetchIcon(path, name, undefined, retryCount + 1), 3000 * (retryCount + 1));
+      if (retryCount < 3) {
+        setTimeout(() => fetchIcon(path, name, hwnd, retryCount + 1), 1500 * (retryCount + 1));
       }
+    } finally {
+      inFlightIconsRef.current.delete(cacheKey);
     }
   };
 

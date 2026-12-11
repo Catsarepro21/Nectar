@@ -1233,7 +1233,7 @@ fn find_aumid_by_family(family: &str) -> Option<String> {
             if apps_folder.EnumObjects(HWND(std::ptr::null_mut()), (SHCONTF_FOLDERS.0 | SHCONTF_NONFOLDERS.0) as u32, &mut enum_id).is_err() { return None; }
             let enum_id = enum_id?;
 
-            let prefix = format!("{}!", family);
+            let prefix_lc = format!("{}!", family).to_ascii_lowercase();
             let mut pidl_buf: [*mut windows::Win32::UI::Shell::Common::ITEMIDLIST; 1] = [std::ptr::null_mut()];
             let mut fetched = 0;
             while enum_id.Next(&mut pidl_buf, Some(&mut fetched)).is_ok() && fetched > 0 {
@@ -1251,7 +1251,7 @@ fn find_aumid_by_family(family: &str) -> Option<String> {
                 if let Ok(p_ptr) = SHGetNameFromIDList(absolute_pidl, SIGDN_DESKTOPABSOLUTEPARSING) {
                     let s = String::from_utf16_lossy(windows::core::PCWSTR(p_ptr.0).as_wide());
                     CoTaskMemFree(Some(p_ptr.0 as *const _));
-                    if s.starts_with(&prefix) { found = Some(s); }
+                    if s.to_ascii_lowercase().starts_with(&prefix_lc) { found = Some(s); }
                 }
                 ILFree(Some(absolute_pidl as *const _));
                 CoTaskMemFree(Some(pidl_item as *const _));
@@ -1269,6 +1269,115 @@ fn packaged_exe_icon(path: &str) -> Option<String> {
     let family = package_family_from_windows_apps_path(path)?;
     let aumid = find_aumid_by_family(&family)?;
     icon_from_aumid(&aumid)
+}
+
+fn process_aumid(pid: u32) -> Option<String> {
+    use std::sync::OnceLock;
+    use windows::core::PCSTR;
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+
+    type FnGetApplicationUserModelId =
+        unsafe extern "system" fn(HANDLE, *mut u32, *mut u16) -> i32;
+
+    static GET_AUMID: OnceLock<Option<FnGetApplicationUserModelId>> = OnceLock::new();
+    let get_aumid = (*GET_AUMID.get_or_init(|| unsafe {
+        let module = GetModuleHandleW(windows::core::w!("kernel32.dll")).ok()?;
+        let proc = GetProcAddress(module, PCSTR(b"GetApplicationUserModelId ".as_ptr()))?;
+        Some(std::mem::transmute::<_, FnGetApplicationUserModelId>(proc))
+    }))?;
+
+    if pid == 0 {
+        return None;
+    }
+
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut len: u32 = 260;
+        let mut buf = vec![0u16; len as usize];
+        let rc = get_aumid(handle, &mut len, buf.as_mut_ptr());
+        let _ = CloseHandle(handle);
+        if rc == 0 && len > 1 {
+            let s = String::from_utf16_lossy(&buf[..(len as usize - 1)])
+                .trim_matches(char::from(0))
+                .trim()
+                .to_string();
+            if !s.is_empty() {
+                return Some(s);
+            }
+        }
+        None
+    }
+}
+
+unsafe fn uwp_icon_for_host_hwnd(hwnd: HWND) -> Option<String> {
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::{CloseHandle, LPARAM};
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{EnumChildWindows, GetWindowThreadProcessId};
+
+    if let Some(id) = crate::utils::get_window_app_user_model_id(hwnd) {
+        if id.contains('!') {
+            if let Some(icon) = icon_from_aumid(&id) {
+                return Some(icon);
+            }
+        }
+    }
+
+    let mut host_pid = 0u32;
+    GetWindowThreadProcessId(hwnd, Some(&mut host_pid));
+
+    struct ChildSearch {
+        host_pid: u32,
+        pids: Vec<u32>,
+    }
+
+    unsafe extern "system" fn enum_child(child: HWND, lparam: LPARAM) -> BOOL {
+        let state = &mut *(lparam.0 as *mut ChildSearch);
+        let mut cpid = 0u32;
+        GetWindowThreadProcessId(child, Some(&mut cpid));
+        if cpid != 0 && cpid != state.host_pid && !state.pids.contains(&cpid) {
+            state.pids.push(cpid);
+        }
+        BOOL(1)
+    }
+
+    let mut search = ChildSearch {
+        host_pid,
+        pids: Vec::new(),
+    };
+    let _ = EnumChildWindows(Some(hwnd), Some(enum_child), LPARAM(&mut search as *mut _ as isize));
+
+    for cpid in search.pids {
+        if let Some(aumid) = process_aumid(cpid) {
+            if let Some(icon) = icon_from_aumid(&aumid) {
+                return Some(icon);
+            }
+        }
+        if let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, cpid) {
+            let mut buf = [0u16; 512];
+            let mut size = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(
+                handle,
+                PROCESS_NAME_WIN32,
+                windows::core::PWSTR(buf.as_mut_ptr()),
+                &mut size,
+            )
+            .is_ok();
+            let _ = CloseHandle(handle);
+            if ok && size > 0 {
+                let exe = String::from_utf16_lossy(&buf[..size as usize]);
+                if let Some(icon) = packaged_exe_icon(&exe) {
+                    return Some(icon);
+                }
+            }
+        }
+    }
+    None
 }
 
 /// Process command line via `NtQueryInformationProcess(ProcessCommandLineInformation)`,
@@ -1841,24 +1950,33 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
         let path_owned = path.clone();
         let result = tauri::async_runtime::spawn_blocking(move || unsafe {
             use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED, CoUninitialize};
-            use windows::Win32::UI::WindowsAndMessaging::{GetClassLongPtrW, GCLP_HICON, WM_GETICON, ICON_BIG, SendMessageTimeoutW, SMTO_ABORTIFHUNG};
-            
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            use windows::Win32::UI::WindowsAndMessaging::{
+                GetClassLongPtrW, SendMessageTimeoutW, GCLP_HICON, GCLP_HICONSM, GCL_HICON,
+                ICON_BIG, ICON_SMALL2, SMTO_ABORTIFHUNG, WM_GETICON,
+            };
 
-            // Browser-hosted PWAs only show the browser icon on the window, so go by the
-            // window's AUMID (command line as fallback).
-            if is_browser_host_process(&path_owned) {
-                if let Some(icon) = pwa_icon_for_window(HWND(h as *mut _), &path_owned) {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let h_hwnd = HWND(h as *mut _);
+
+            if is_uwp_host {
+                if let Some(icon) = uwp_icon_for_host_hwnd(h_hwnd) {
                     CoUninitialize();
                     return Some(icon);
                 }
             }
 
-            let h_hwnd = HWND(h as *mut _);
-            
+            // Browser-hosted PWAs only show the browser icon on the window, so go by the
+            // window's AUMID (command line as fallback).
+            if is_browser_host_process(&path_owned) {
+                if let Some(icon) = pwa_icon_for_window(h_hwnd, &path_owned) {
+                    CoUninitialize();
+                    return Some(icon);
+                }
+            }
+
             let mut h_icon = windows::Win32::UI::WindowsAndMessaging::HICON(GetClassLongPtrW(h_hwnd, GCLP_HICON) as *mut _);
             if h_icon.is_invalid() {
-                h_icon = windows::Win32::UI::WindowsAndMessaging::HICON(GetClassLongPtrW(h_hwnd, windows::Win32::UI::WindowsAndMessaging::GCL_HICON) as *mut _);
+                h_icon = windows::Win32::UI::WindowsAndMessaging::HICON(GetClassLongPtrW(h_hwnd, GCL_HICON) as *mut _);
             }
 
             if h_icon.is_invalid() {
@@ -1866,9 +1984,23 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
                 let _ = SendMessageTimeoutW(h_hwnd, WM_GETICON, windows::Win32::Foundation::WPARAM(ICON_BIG as usize), windows::Win32::Foundation::LPARAM(0), SMTO_ABORTIFHUNG, 250, Some(&mut res));
                 if res != 0 { h_icon = windows::Win32::UI::WindowsAndMessaging::HICON(res as *mut _); }
             }
-            
-            let res = if !h_icon.is_invalid() { icon_to_base64(h_icon) } else { None };
-            
+
+            if h_icon.is_invalid() {
+                let mut res = 0usize;
+                let _ = SendMessageTimeoutW(h_hwnd, WM_GETICON, windows::Win32::Foundation::WPARAM(ICON_SMALL2 as usize), windows::Win32::Foundation::LPARAM(0), SMTO_ABORTIFHUNG, 200, Some(&mut res));
+                if res != 0 { h_icon = windows::Win32::UI::WindowsAndMessaging::HICON(res as *mut _); }
+            }
+
+            if h_icon.is_invalid() {
+                h_icon = windows::Win32::UI::WindowsAndMessaging::HICON(GetClassLongPtrW(h_hwnd, GCLP_HICONSM) as *mut _);
+            }
+
+            let res = if !h_icon.is_invalid() {
+                icon_to_base64(h_icon).filter(|i| !is_generic_icon(i))
+            } else {
+                None
+            };
+
             CoUninitialize();
             res
         }).await.unwrap_or(None);
@@ -1961,22 +2093,34 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
                 }
             }
 
-            let mut shfi: SHFILEINFOW = std::mem::zeroed();
-            let icon_path = &actual_path;
-            let path_u16: Vec<u16> = icon_path.encode_utf16().chain(std::iter::once(0)).collect();
-            let res = SHGetFileInfoW(windows::core::PCWSTR(path_u16.as_ptr()), Default::default(), Some(&mut shfi), std::mem::size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON);
+            let mut base64_icon = crate::utils::icon_from_shell_image_factory(&actual_path, 256)
+                .filter(|i| !is_generic_icon(i));
 
-            if res != 0 && !shfi.hIcon.is_invalid() {
-                let mut base64_icon = icon_to_base64(shfi.hIcon);
-                let _ = DestroyIcon(shfi.hIcon);
-                if base64_icon.as_deref().is_some_and(is_generic_icon) {
-                    base64_icon = icon_from_exe_neighbourhood(&actual_path);
+            if base64_icon.is_none() {
+                let mut shfi: SHFILEINFOW = std::mem::zeroed();
+                let icon_path = &actual_path;
+                let path_u16: Vec<u16> = icon_path.encode_utf16().chain(std::iter::once(0)).collect();
+                let res = SHGetFileInfoW(
+                    windows::core::PCWSTR(path_u16.as_ptr()),
+                    Default::default(),
+                    Some(&mut shfi),
+                    std::mem::size_of::<SHFILEINFOW>() as u32,
+                    SHGFI_ICON | SHGFI_LARGEICON,
+                );
+                if res != 0 && !shfi.hIcon.is_invalid() {
+                    base64_icon = icon_to_base64(shfi.hIcon).filter(|i| !is_generic_icon(i));
+                    let _ = DestroyIcon(shfi.hIcon);
                 }
-                if let Some(ref base64) = base64_icon {
-                    crate::state::cache_icon(ck_clone, base64.clone());
-                }
-                Some(base64_icon)
-            } else { None }
+            }
+
+            if base64_icon.is_none() {
+                base64_icon = icon_from_exe_neighbourhood(&actual_path);
+            }
+
+            if let Some(ref base64) = base64_icon {
+                crate::state::cache_icon(ck_clone, base64.clone());
+            }
+            Some(base64_icon)
         };
         CoUninitialize();
         result.flatten()

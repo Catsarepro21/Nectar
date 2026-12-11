@@ -380,42 +380,208 @@ pub unsafe fn icon_from_parsing_name(name: &str) -> Option<String> {
     icon
 }
 
+pub unsafe fn icon_from_shell_image_factory(path: &str, size: i32) -> Option<String> {
+    use windows::Win32::Foundation::SIZE;
+    use windows::Win32::Graphics::Gdi::DeleteObject;
+    use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY};
+
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let wide: Vec<u16> = trimmed.encode_utf16().chain(std::iter::once(0)).collect();
+    let factory: IShellItemImageFactory =
+        SHCreateItemFromParsingName(windows::core::PCWSTR(wide.as_ptr()), None).ok()?;
+
+    let target = SIZE { cx: size, cy: size };
+    let hbitmap = factory
+        .GetImage(target, SIIGBF(SIIGBF_ICONONLY.0 | SIIGBF_BIGGERSIZEOK.0))
+        .or_else(|_| factory.GetImage(target, SIIGBF_BIGGERSIZEOK))
+        .ok()?;
+    if hbitmap.0.is_null() {
+        return None;
+    }
+
+    let result = hbitmap_to_base64(hbitmap);
+    let _ = DeleteObject(hbitmap.into());
+    result
+}
+
+unsafe fn hicon_to_png_via_draw_icon_ex(hicon: HICON) -> Option<Vec<u8>> {
+    use windows::Win32::Graphics::Gdi::{
+        CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetObjectW, SelectObject,
+        BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{DrawIconEx, GetIconInfo, DI_NORMAL, ICONINFO};
+
+    let mut info = ICONINFO::default();
+    if GetIconInfo(hicon, &mut info).is_err() {
+        return None;
+    }
+
+    let mut size: i32 = 64;
+    if !info.hbmColor.is_invalid() {
+        let mut bm = BITMAP::default();
+        if GetObjectW(
+            info.hbmColor.into(),
+            std::mem::size_of::<BITMAP>() as i32,
+            Some(&mut bm as *mut _ as *mut _),
+        ) > 0
+            && bm.bmWidth > 0
+        {
+            size = bm.bmWidth.max(bm.bmHeight).clamp(16, 256);
+        }
+    } else if !info.hbmMask.is_invalid() {
+        let mut bm = BITMAP::default();
+        if GetObjectW(
+            info.hbmMask.into(),
+            std::mem::size_of::<BITMAP>() as i32,
+            Some(&mut bm as *mut _ as *mut _),
+        ) > 0
+            && bm.bmWidth > 0
+        {
+            size = bm.bmWidth.clamp(16, 256);
+        }
+    }
+
+    if !info.hbmColor.is_invalid() {
+        let _ = DeleteObject(info.hbmColor.into());
+    }
+    if !info.hbmMask.is_invalid() {
+        let _ = DeleteObject(info.hbmMask.into());
+    }
+
+    let hdc = CreateCompatibleDC(None);
+    if hdc.is_invalid() {
+        return None;
+    }
+
+    let bmi = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: size,
+            biHeight: -size,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+
+    let mut bits_blk: *mut std::ffi::c_void = std::ptr::null_mut();
+    let hbmp_blk = CreateDIBSection(Some(hdc), &bmi, DIB_RGB_COLORS, &mut bits_blk, None, 0).ok()?;
+    let mut bits_wht: *mut std::ffi::c_void = std::ptr::null_mut();
+    let hbmp_wht = match CreateDIBSection(Some(hdc), &bmi, DIB_RGB_COLORS, &mut bits_wht, None, 0) {
+        Ok(b) => b,
+        Err(_) => {
+            let _ = DeleteObject(hbmp_blk.into());
+            let _ = DeleteDC(hdc);
+            return None;
+        }
+    };
+
+    let pixel_count = (size as usize) * (size as usize);
+    let blk_slice = std::slice::from_raw_parts_mut(bits_blk as *mut u32, pixel_count);
+    let wht_slice = std::slice::from_raw_parts_mut(bits_wht as *mut u32, pixel_count);
+    blk_slice.fill(0x0000_0000);
+    wht_slice.fill(0x00FF_FFFF);
+
+    let prev = SelectObject(hdc, hbmp_blk.into());
+    let ok_blk = DrawIconEx(hdc, 0, 0, hicon, size, size, 0, None, DI_NORMAL).is_ok();
+    SelectObject(hdc, hbmp_wht.into());
+    let ok_wht = DrawIconEx(hdc, 0, 0, hicon, size, size, 0, None, DI_NORMAL).is_ok();
+    SelectObject(hdc, prev);
+
+    let mut rgba = image::RgbaImage::new(size as u32, size as u32);
+    let mut has_visible = false;
+    if ok_blk && ok_wht {
+        for i in 0..pixel_count {
+            let b_px = blk_slice[i];
+            let w_px = wht_slice[i];
+            let rb = ((b_px >> 16) & 0xFF) as i32;
+            let gb = ((b_px >> 8) & 0xFF) as i32;
+            let bb = (b_px & 0xFF) as i32;
+            let rw = ((w_px >> 16) & 0xFF) as i32;
+            let gw = ((w_px >> 8) & 0xFF) as i32;
+            let bw = (w_px & 0xFF) as i32;
+
+            let diff = ((rw - rb) + (gw - gb) + (bw - bb)) / 3;
+            let alpha = (255 - diff).clamp(0, 255);
+            if alpha > 0 {
+                has_visible = true;
+                let r = ((rb * 255) / alpha).clamp(0, 255) as u8;
+                let g = ((gb * 255) / alpha).clamp(0, 255) as u8;
+                let b = ((bb * 255) / alpha).clamp(0, 255) as u8;
+                let x = (i as u32) % (size as u32);
+                let y = (i as u32) / (size as u32);
+                rgba.put_pixel(x, y, image::Rgba([r, g, b, alpha as u8]));
+            }
+        }
+    }
+
+    let _ = DeleteObject(hbmp_blk.into());
+    let _ = DeleteObject(hbmp_wht.into());
+    let _ = DeleteDC(hdc);
+
+    if !has_visible {
+        return None;
+    }
+
+    let mut out = Vec::new();
+    image::DynamicImage::ImageRgba8(rgba)
+        .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+        .ok()?;
+    Some(out)
+}
+
 pub unsafe fn icon_to_base64(hicon: HICON) -> Option<String> {
-    let factory: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
-    let bitmap = factory.CreateBitmapFromHICON(hicon).ok()?;
-    
-    let stream = CreateStreamOnHGlobal(HGLOBAL(std::ptr::null_mut()), true).ok()?;
-    let encoder = factory.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null()).ok()?;
-    encoder.Initialize(&stream, WICBitmapEncoderNoCache).ok()?;
-    
-    let mut frame = None;
-    encoder.CreateNewFrame(&mut frame, std::ptr::null_mut()).ok()?;
-    let frame = frame?;
-    frame.Initialize(None).ok()?;
-    
-    let (mut width, mut height) = (0u32, 0u32);
-    bitmap.GetSize(&mut width, &mut height).ok()?;
-    frame.SetSize(width, height).ok()?;
-    
-    let mut format = GUID_WICPixelFormat32bppPBGRA;
-    frame.SetPixelFormat(&mut format).ok()?;
-    
-    frame.WriteSource(&bitmap, std::ptr::null()).ok()?;
-    frame.Commit().ok()?;
-    encoder.Commit().ok()?;
-    
-    let hglobal = GetHGlobalFromStream(&stream).ok()?;
-    let ptr = windows::Win32::System::Memory::GlobalLock(hglobal);
-    let size = windows::Win32::System::Memory::GlobalSize(hglobal);
-    
-    let data = std::slice::from_raw_parts(ptr as *const u8, size);
-    let png_bytes = data.to_vec();
+    let wic_png = (|| -> Option<Vec<u8>> {
+        let factory: IWICImagingFactory =
+            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+        let bitmap = factory.CreateBitmapFromHICON(hicon).ok()?;
 
-    let _ = windows::Win32::System::Memory::GlobalUnlock(hglobal);
+        let stream = CreateStreamOnHGlobal(HGLOBAL(std::ptr::null_mut()), true).ok()?;
+        let encoder = factory.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null()).ok()?;
+        encoder.Initialize(&stream, WICBitmapEncoderNoCache).ok()?;
 
-    let normalized = normalize_icon_padding(&png_bytes).unwrap_or(png_bytes);
+        let mut frame = None;
+        encoder.CreateNewFrame(&mut frame, std::ptr::null_mut()).ok()?;
+        let frame = frame?;
+        frame.Initialize(None).ok()?;
+
+        let (mut width, mut height) = (0u32, 0u32);
+        bitmap.GetSize(&mut width, &mut height).ok()?;
+        frame.SetSize(width, height).ok()?;
+
+        let mut format = GUID_WICPixelFormat32bppPBGRA;
+        frame.SetPixelFormat(&mut format).ok()?;
+
+        frame.WriteSource(&bitmap, std::ptr::null()).ok()?;
+        frame.Commit().ok()?;
+        encoder.Commit().ok()?;
+
+        let hglobal = GetHGlobalFromStream(&stream).ok()?;
+        let ptr = windows::Win32::System::Memory::GlobalLock(hglobal);
+        let size = windows::Win32::System::Memory::GlobalSize(hglobal);
+        if ptr.is_null() || size == 0 {
+            let _ = windows::Win32::System::Memory::GlobalUnlock(hglobal);
+            return None;
+        }
+        let png_bytes = std::slice::from_raw_parts(ptr as *const u8, size).to_vec();
+        let _ = windows::Win32::System::Memory::GlobalUnlock(hglobal);
+        Some(png_bytes)
+    })();
+
+    let normalized = match wic_png.and_then(|bytes| normalize_icon_padding(&bytes)) {
+        Some(n) => n,
+        None => {
+            let fallback_png = hicon_to_png_via_draw_icon_ex(hicon)?;
+            normalize_icon_padding(&fallback_png).unwrap_or(fallback_png)
+        }
+    };
+
     let base64_str = general_purpose::STANDARD.encode(&normalized);
-
     Some(format!("data:image/png;base64,{}", base64_str))
 }
 
@@ -466,7 +632,7 @@ fn normalize_icon_padding(png_bytes: &[u8]) -> Option<Vec<u8>> {
     let img = image::load_from_memory(png_bytes).ok()?;
     let mut rgba = img.to_rgba8();
     for px in rgba.pixels_mut() {
-        if px[3] < 40 { *px = image::Rgba([0, 0, 0, 0]); }
+        if px[3] < 4 { *px = image::Rgba([0, 0, 0, 0]); }
     }
     let (w, h) = rgba.dimensions();
     strip_dark_plate(&mut rgba);
