@@ -24,6 +24,14 @@ import {
   type ActivityName,
   type DashboardTarget,
 } from "../adaptive/adaptiveConfig";
+import {
+  LOCAL_AI_KEYS,
+  clampLocalAiCooldownMinutes,
+  loadLocalAiConfig,
+  normalizeLoopbackEndpoint,
+  testLocalAiConnection,
+  type LocalAiConfig,
+} from "../adaptive/localAiAdvisor";
 
 interface CoarseSignals {
   appCategoryBin: number;
@@ -70,6 +78,8 @@ export function AdaptiveTab() {
   const [busy, setBusy] = useState(false);
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
   const [copiedModel, setCopiedModel] = useState(false);
+  const [localAi, setLocalAi] = useState<LocalAiConfig>(() => loadLocalAiConfig());
+  const [aiStatus, setAiStatus] = useState<{ kind: "idle" | "busy" | "ok" | "err"; text: string }>({ kind: "idle", text: "" });
 
   const loadState = useCallback(async (evaluateNow: boolean) => {
     setBusy(true);
@@ -188,6 +198,39 @@ export function AdaptiveTab() {
     }
   };
 
+
+  const saveLocalAi = (patch: Partial<LocalAiConfig>) => {
+    const next: LocalAiConfig = {
+      ...localAi,
+      ...patch,
+      cooldownMinutes: clampLocalAiCooldownMinutes(patch.cooldownMinutes ?? localAi.cooldownMinutes),
+    };
+    setLocalAi(next);
+    localStorage.setItem(LOCAL_AI_KEYS.enabled, String(next.enabled));
+    localStorage.setItem(LOCAL_AI_KEYS.endpoint, next.endpoint);
+    localStorage.setItem(LOCAL_AI_KEYS.model, next.model);
+    localStorage.setItem(LOCAL_AI_KEYS.cooldownMin, String(next.cooldownMinutes));
+    invoke("save_setting", { key: LOCAL_AI_KEYS.enabled, value: String(next.enabled) }).catch(() => {});
+    invoke("save_setting", { key: LOCAL_AI_KEYS.endpoint, value: next.endpoint }).catch(() => {});
+    invoke("save_setting", { key: LOCAL_AI_KEYS.model, value: next.model }).catch(() => {});
+    invoke("save_setting", { key: LOCAL_AI_KEYS.cooldownMin, value: String(next.cooldownMinutes) }).catch(() => {});
+    emit("adaptive-local-ai-changed", next).catch(() => {});
+  };
+
+  const handleTestLocalAi = async () => {
+    if (!normalizeLoopbackEndpoint(localAi.endpoint)) {
+      setAiStatus({ kind: "err", text: t("adaptive.localAi.loopbackOnly") });
+      return;
+    }
+    setAiStatus({ kind: "busy", text: t("adaptive.localAi.testing") });
+    const res = await testLocalAiConnection(localAi.endpoint);
+    setAiStatus(
+      res.ok
+        ? { kind: "ok", text: `${t("adaptive.localAi.ok")} (${res.detail})` }
+        : { kind: "err", text: `${t("adaptive.localAi.fail")} (${res.detail})` },
+    );
+  };
+
   const confPct = state ? Math.round(state.confidence * 100) : 0;
 
   return (
@@ -203,7 +246,7 @@ export function AdaptiveTab() {
         </div>
         <label className="toggle-switch">
           <input type="checkbox" checked={enabled} onChange={toggleEnabled} />
-          <span className="toggle-slider" />
+          <span className="slider" />
         </label>
       </div>
 
@@ -382,6 +425,87 @@ export function AdaptiveTab() {
         </table>
       </div>
 
+      {/* Opt-in Local AI Advisor (Ollama / llama.cpp on loopback) */}
+      <div className="setting-group-label setting-group-label--spaced">{t("adaptive.localAi.title")}</div>
+      <div className="perf-bench-card liquid-glass-panel">
+        <div className="perf-bench-controls">
+          <div className="perf-header-info">
+            <div className="perf-worker-name">
+              <Sparkles size={13} />
+              <span>{t("adaptive.localAi.title")}</span>
+            </div>
+            <div className="perf-worker-detail">{t("adaptive.localAi.desc")}</div>
+          </div>
+          <label className="toggle-switch">
+            <input
+              type="checkbox"
+              checked={localAi.enabled}
+              onChange={() => saveLocalAi({ enabled: !localAi.enabled })}
+            />
+            <span className="slider" />
+          </label>
+        </div>
+
+        <div className="adaptive-ai-grid">
+          <div className="adaptive-ai-field">
+            <label htmlFor="adaptive-ai-endpoint">{t("adaptive.localAi.endpoint")}</label>
+            <input
+              id="adaptive-ai-endpoint"
+              type="text"
+              className="adaptive-effect-input"
+              value={localAi.endpoint}
+              placeholder="http://127.0.0.1:11434/v1"
+              onChange={(e) => setLocalAi((prev) => ({ ...prev, endpoint: e.target.value }))}
+              onBlur={(e) => saveLocalAi({ endpoint: e.target.value.trim() })}
+            />
+          </div>
+          <div className="adaptive-ai-field">
+            <label htmlFor="adaptive-ai-model">{t("adaptive.localAi.model")}</label>
+            <input
+              id="adaptive-ai-model"
+              type="text"
+              className="adaptive-effect-input"
+              value={localAi.model}
+              placeholder="qwen2.5:0.5b"
+              onChange={(e) => setLocalAi((prev) => ({ ...prev, model: e.target.value }))}
+              onBlur={(e) => saveLocalAi({ model: e.target.value.trim() })}
+            />
+          </div>
+        </div>
+
+        <div className="adaptive-cooldown-row" style={{ marginTop: 8 }}>
+          <span>{t("adaptive.localAi.cooldown", { min: String(localAi.cooldownMinutes) })}</span>
+          <input
+            type="range"
+            min={5}
+            max={30}
+            step={5}
+            value={localAi.cooldownMinutes}
+            onChange={(e) => setLocalAi((prev) => ({ ...prev, cooldownMinutes: clampLocalAiCooldownMinutes(Number(e.target.value)) }))}
+            onBlur={(e) => saveLocalAi({ cooldownMinutes: Number(e.target.value) })}
+            onPointerUp={(e) => saveLocalAi({ cooldownMinutes: Number(e.currentTarget.value) })}
+          />
+        </div>
+
+        <div className="perf-header-actions">
+          <button
+            type="button"
+            className="perf-pill-btn"
+            disabled={aiStatus.kind === "busy"}
+            onClick={() => void handleTestLocalAi()}
+          >
+            <RefreshCw size={12} />
+            <span>{aiStatus.kind === "busy" ? t("adaptive.localAi.testing") : t("adaptive.localAi.test")}</span>
+          </button>
+        </div>
+
+        {aiStatus.text && (
+          <div className={`adaptive-ai-status${aiStatus.kind === "ok" ? " adaptive-ai-status--ok" : aiStatus.kind === "err" ? " adaptive-ai-status--err" : ""}`}>
+            {aiStatus.text}
+          </div>
+        )}
+      </div>
+
       {/* Bounded Local Model Persistence & Privacy */}
       <div className="setting-group-label setting-group-label--spaced">{t("adaptive.modelTitle")}</div>
       <div className="perf-bench-card liquid-glass-panel">
@@ -401,7 +525,7 @@ export function AdaptiveTab() {
               checked={state?.persistenceEnabled ?? false}
               onChange={() => void togglePersistence()}
             />
-            <span className="toggle-slider" />
+            <span className="slider" />
           </label>
         </div>
 

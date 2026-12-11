@@ -100,6 +100,9 @@ export interface ThemePreset {
 
 // Background hue comes from `color`, kept low in saturation so surfaces stay calm; the accent is picked by eye.
 export const THEME_PRESETS: ThemePreset[] = [
+  { name: "AbyssalMist", color: "#2d6e78", saturation: 0.42, brightness: 0.14, accent: "#5eead4", style: "liquid", opacity: 0.56 },
+  { name: "DeepAbyssal", color: "#0b2e38", saturation: 0.55, brightness: 0.08, accent: "#38bdf8", style: "liquid", opacity: 0.62 },
+  { name: "DaylightSea", color: "#67b7c4", saturation: 0.34, brightness: 0.90, accent: "#0d9488", style: "liquid", opacity: 0.64 },
   { name: "Graphite", color: "#8e8e93", saturation: 0.04, brightness: 0.09, accent: "#0a84ff" },
   { name: "Midnight", color: "#5e8bff", saturation: 0.4, brightness: 0.1, accent: "#7aa2ff" },
   { name: "Ocean", color: "#2ec4d6", saturation: 0.45, brightness: 0.09, accent: "#35d0e0" },

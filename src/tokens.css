@@ -1,0 +1,51 @@
+/* Nectar Design Tokens — Abyssal Mist / Deep Abyssal / Daylight Sea
+ * Single source of truth shared across Dynamic Island, Floating Dock, and Settings.
+ * Zero external @import or runtime URLs; uses native Windows Segoe UI Variable typography.
+ */
+
+:root {
+  --nectar-font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --nectar-font-mono: "Cascadia Code", "Segoe UI Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --nectar-accent-sea: #5eead4;
+  --nectar-accent-sea-deep: #38bdf8;
+  --nectar-accent-sea-light: #0d9488;
+
+  /* Surface elevation scale */
+  --nectar-surface-canvas: rgba(14, 34, 42, 0.78);
+  --nectar-surface-card: rgba(255, 255, 255, 0.07);
+  --nectar-surface-elevated: rgba(255, 255, 255, 0.12);
+  --nectar-surface-hover: rgba(190, 245, 245, 0.13);
+  --nectar-surface-selected: rgba(94, 234, 212, 0.18);
+
+  /* Ink & borders */
+  --nectar-ink: var(--nectar-text, #f2fafb);
+  --nectar-ink-muted: color-mix(in srgb, var(--nectar-ink) 70%, transparent);
+  --nectar-border-subtle: rgba(195, 245, 245, 0.16);
+  --nectar-border-strong: color-mix(in srgb, var(--nectar-accent, #5eead4) 48%, rgba(255, 255, 255, 0.24));
+  --nectar-specular-rim: rgba(220, 255, 255, 0.22);
+  --nectar-shadow-soft: rgba(2, 12, 18, 0.36);
+
+  /* Concentric radii scale */
+  --nectar-radius-shell: 20px;
+  --nectar-radius-card: 12px;
+  --nectar-radius-control: 8px;
+  --nectar-radius-pill: 999px;
+
+  --nectar-ease: cubic-bezier(0.22, 0.8, 0.22, 1);
+}
+
+:root.light-mode {
+  --nectar-surface-canvas: rgba(228, 244, 246, 0.86);
+  --nectar-surface-card: rgba(255, 255, 255, 0.68);
+  --nectar-surface-elevated: rgba(255, 255, 255, 0.88);
+  --nectar-surface-hover: rgba(13, 148, 136, 0.09);
+  --nectar-surface-selected: rgba(255, 255, 255, 0.94);
+
+  --nectar-ink: var(--nectar-text, #0f242c);
+  --nectar-ink-muted: color-mix(in srgb, var(--nectar-ink) 68%, transparent);
+  --nectar-border-subtle: rgba(15, 36, 44, 0.14);
+  --nectar-border-strong: color-mix(in srgb, var(--nectar-accent, #0d9488) 46%, rgba(15, 36, 44, 0.18));
+  --nectar-specular-rim: rgba(255, 255, 255, 0.85);
+  --nectar-shadow-soft: rgba(10, 36, 46, 0.14);
+}
