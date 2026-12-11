@@ -89,15 +89,6 @@ import {
   Bell,
   RotateCw,
   BatteryCharging,
-  CalendarDays,
-  Music2,
-  Search,
-  ClipboardList,
-  FolderOpen,
-  Radio,
-  Send,
-  SlidersHorizontal,
-  Clock3,
 } from "lucide-react";
 import {
   createStartupVisibilityPoller,
@@ -116,19 +107,7 @@ import {
 
 import "./studio.css";
 
-const STUDIO_TAB_ICONS = {
-  status: Clock3,
-  "command-center": SlidersHorizontal,
-  notifications: Bell,
-  music: Music2,
-  calendar: CalendarDays,
-  hardware: Cpu,
-  search: Search,
-  clipboard: ClipboardList,
-  shelf: FolderOpen,
-  integrations: Radio,
-  drop: Send,
-} as const;
+import { STUDIO_TAB_ICONS } from "./panels/registry";
 
 // Simple SVG icons
 function WifiIcon({ enabled, connected }: { enabled: boolean; connected: boolean }) {
@@ -2289,7 +2268,7 @@ function App() {
   const agentWings = !!agentActivity && isNotchWindow && !isHovered && (nectarMode === 'status' || isMusicMode);
 
   const tabsVisible = isHovered && isExpanded && !isHidden && isNotchWindow && !settingsLegacyMode && !tourActive && nectarMode !== 'agent';
-  const tabHeaderHeight = 64;
+  const tabHeaderHeight = 38;
   const tabOrder = panelOrder ?? (['status', 'command-center', 'notifications', 'music', 'calendar', 'hardware', 'search', 'clipboard', 'shelf', 'integrations', 'drop'] as const);
   const availableTabs = availableNotchModes();
 

@@ -15,9 +15,9 @@ const CHECK_TIMEOUT_SECS: u64 = 10;
 /// broken release cannot reach everyone within minutes of being published.
 const MIN_AUTO_INSTALL_AGE_SECS: i64 = 24 * 60 * 60;
 // Keep custom builds isolated until a fork-owned signed update channel is ready.
-const FORK_UPDATES_ENABLED: bool = false;
+const FORK_UPDATES_ENABLED: bool = true;
 const STATE_FILE: &str = "update-state.json";
-const RELEASES_API: &str = "https://api.github.com/repos/kua8/Nectar/releases?per_page=10";
+const RELEASES_API: &str = "https://api.github.com/repos/Catsarepro21/Nectar/releases?per_page=10";
 
 /// Serializes manifest requests so concurrent callers share a single network hit.
 static CHECK_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());

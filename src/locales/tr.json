@@ -991,5 +991,8 @@
   "adaptive.localAi.ok": "Bağlandı",
   "adaptive.localAi.fail": "Bağlantı başarısız",
   "adaptive.localAi.loopbackOnly": "Yalnızca yerel loopback adreslerine (127.0.0.1 / localhost) izin verilir.",
-  "adaptive.localAi.nudgeOpenTasks": "Görevler"
+  "adaptive.localAi.nudgeOpenTasks": "Görevler",
+  "tasks.syncGoogle": "Eşitle",
+  "tasks.googleReconnect": "Google Tasks için Ayarlar > Entegrasyonlar'dan Google'ı yeniden bağlayın.",
+  "adaptive.refreshEffects": "SignalRGB efektlerini yenile"
 }

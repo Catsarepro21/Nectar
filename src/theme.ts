@@ -366,14 +366,22 @@ export async function applyTheme(
 // `backdrop`: this window draws the notch or dock, which show the wallpaper in the glass styles.
 export function initTheme(options: { backdrop?: boolean } = {}) {
   if (options.backdrop) enableBackdrop();
-  const syncMode = localStorage.getItem('nectar-theme-mode') || 'dark';
-  const syncColor = localStorage.getItem('nectar-theme-color') || '#007aff';
+  const isFreshProfile =
+    localStorage.getItem('nectar-theme-mode') === null &&
+    localStorage.getItem('nectar-theme-style') === null;
+  if (isFreshProfile) {
+    localStorage.setItem('nectar-theme-style', 'liquid');
+    localStorage.setItem('nectar-theme-accent', 'custom');
+    localStorage.setItem('nectar-theme-accent-color', '#5eead4');
+  }
+  const syncMode = localStorage.getItem('nectar-theme-mode') || (isFreshProfile ? 'custom' : 'dark');
+  const syncColor = localStorage.getItem('nectar-theme-color') || (isFreshProfile ? '#2d6e78' : '#007aff');
   const syncOpacityVal = localStorage.getItem('nectar-theme-opacity');
-  const syncOpacity = syncOpacityVal !== null ? parseFloat(syncOpacityVal) : 0.80;
+  const syncOpacity = syncOpacityVal !== null ? parseFloat(syncOpacityVal) : (isFreshProfile ? 0.56 : 0.80);
   const syncSaturationVal = localStorage.getItem('nectar-theme-saturation');
-  const syncSaturation = syncSaturationVal !== null ? parseFloat(syncSaturationVal) : 0.50;
+  const syncSaturation = syncSaturationVal !== null ? parseFloat(syncSaturationVal) : (isFreshProfile ? 0.42 : 0.50);
   const syncBrightnessVal = localStorage.getItem('nectar-theme-brightness');
-  const syncBrightness = syncBrightnessVal !== null ? parseFloat(syncBrightnessVal) : 0.15;
+  const syncBrightness = syncBrightnessVal !== null ? parseFloat(syncBrightnessVal) : (isFreshProfile ? 0.14 : 0.15);
 
   // Fast synchronous draw using cached localStorage
   applyTheme(syncMode, syncColor, syncOpacity, syncSaturation, syncBrightness);

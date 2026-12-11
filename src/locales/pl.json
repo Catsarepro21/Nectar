@@ -991,5 +991,8 @@
   "adaptive.localAi.ok": "Połączono",
   "adaptive.localAi.fail": "Błąd połączenia",
   "adaptive.localAi.loopbackOnly": "Dozwolone są wyłącznie lokalne adresy (127.0.0.1 / localhost).",
-  "adaptive.localAi.nudgeOpenTasks": "Zadania"
+  "adaptive.localAi.nudgeOpenTasks": "Zadania",
+  "tasks.syncGoogle": "Synchronizuj",
+  "tasks.googleReconnect": "Połącz ponownie Google w Ustawienia > Integracje, aby włączyć Google Tasks.",
+  "adaptive.refreshEffects": "Odśwież efekty SignalRGB"
 }

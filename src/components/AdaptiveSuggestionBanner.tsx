@@ -194,8 +194,18 @@ export function AdaptiveSuggestionBanner({
       ) {
         lastAiRunAtRef.current = now;
         const openTasks = todos.filter((item) => !item.done).map((item) => item.text);
+        let cachedEffects: string[] = [];
+        try {
+          const parsed = JSON.parse(localStorage.getItem("nectar-signalrgb-cached-effects") || "[]");
+          if (Array.isArray(parsed)) cachedEffects = parsed.filter((v): v is string => typeof v === "string");
+        } catch {
+          cachedEffects = [];
+        }
         const allowedEffects = Array.from(
-          new Set(Object.values(mappings).map((m) => m.signalRgbEffect.trim()).filter(Boolean)),
+          new Set([
+            ...Object.values(mappings).map((m) => m.signalRgbEffect.trim()),
+            ...cachedEffects.map((s) => s.trim()),
+          ].filter(Boolean)),
         );
         const advice = await requestLocalAiAdvice({
           config: localAi,

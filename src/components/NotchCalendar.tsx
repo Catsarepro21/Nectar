@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { CaldavState, CalEvent } from "../hooks/useCaldav";
-import { useTodos, type Todo } from "../hooks/useTodos";
+import { useGoogleTasks, type UnifiedTasksState } from "../hooks/useGoogleTasks";
 import { dateLocale, useT, weekdayNames } from "../i18n";
 import { daysSinceWeekStart, useWeekStart } from "../weekStart";
 import "./panels.css";
@@ -63,8 +63,8 @@ export function NotchCalendar({ caldav, hour12 }: Props) {
   const t = useT();
   const weekStart = useWeekStart();
   const connected = caldav.connected;
-  const todos = useTodos();
-  const openTaskCount = useMemo(() => todos.filter((item) => !item.done).length, [todos]);
+  const taskState = useGoogleTasks();
+  const openTaskCount = useMemo(() => taskState.tasks.filter((item) => !item.done).length, [taskState.tasks]);
   const today = startOfDay(new Date());
   const [view, setViewState] = useState<View>(readView);
   const [anchor, setAnchor] = useState<Date>(today);
@@ -179,7 +179,7 @@ export function NotchCalendar({ caldav, hour12 }: Props) {
       {connected && activeView === "agenda" && (
         <AgendaList today={today} events={caldav.events} time={time} onOpen={openDay} />
       )}
-      {activeView === "tasks" && <TasksList todos={todos} />}
+      {activeView === "tasks" && <TasksList state={taskState} />}
     </div>
   );
 }
@@ -385,32 +385,46 @@ function AgendaList({ today, events, time, onOpen }: TimeProps & { today: Date; 
 }
 
 
-function TasksList({ todos }: { todos: Todo[] }) {
+function TasksList({ state }: { state: UnifiedTasksState }) {
   const t = useT();
   const [draft, setDraft] = useState("");
-  const doneCount = useMemo(() => todos.filter((item) => item.done).length, [todos]);
-  const sorted = useMemo(
-    () => [...todos].sort((a, b) => Number(a.done) - Number(b.done) || b.createdAt - a.createdAt),
-    [todos],
-  );
+  const inputRef = useRef<HTMLInputElement>(null);
 
-  const addTodo = (e: React.FormEvent) => {
+  useEffect(() => {
+    return () => {
+      void invoke("set_window_keyboard_focus", { enabled: false }).catch(() => {});
+    };
+  }, []);
+  const localDoneCount = useMemo(
+    () => state.tasks.filter((item) => item.done && !item.id.startsWith("gtask:")).length,
+    [state.tasks],
+  );
+  const openCount = useMemo(() => state.tasks.filter((item) => !item.done).length, [state.tasks]);
+
+  const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const text = draft.trim();
     if (!text) return;
     setDraft("");
-    invoke("todo_add", { text, due: null }).catch(() => {});
+    void state.addTask(text);
   };
 
   return (
     <div className="notch-tasks" onClick={(e) => e.stopPropagation()}>
-      <form className="notch-task-form" onSubmit={addTodo}>
+      <form className="notch-task-form" onSubmit={onSubmit}>
         <input
+          ref={inputRef}
           type="text"
           className="notch-task-input"
           value={draft}
           maxLength={200}
           placeholder={t("tasks.placeholder")}
+          onMouseDown={() =>
+            void invoke("set_window_keyboard_focus", { enabled: true })
+              .catch(() => {})
+              .finally(() => inputRef.current?.focus())
+          }
+          onBlur={() => void invoke("set_window_keyboard_focus", { enabled: false }).catch(() => {})}
           onChange={(e) => setDraft(e.target.value)}
         />
         <button type="submit" className="notch-task-add-btn">
@@ -418,51 +432,73 @@ function TasksList({ todos }: { todos: Todo[] }) {
         </button>
       </form>
 
-      {sorted.length === 0 ? (
+      {state.needsReconnect && (
+        <div className="notch-task-sync-note">{t("tasks.googleReconnect")}</div>
+      )}
+
+      {state.tasks.length === 0 ? (
         <div className="cal-empty">{t("tasks.empty")}</div>
       ) : (
         <div className="notch-task-list">
-          {sorted.map((item) => (
-            <div key={item.id} className={`notch-task-row${item.done ? " done" : ""}`}>
-              <button
-                type="button"
-                className="notch-task-check"
-                aria-pressed={item.done}
-                aria-label={item.text}
-                onClick={() => invoke("todo_set_done", { id: item.id, done: !item.done }).catch(() => {})}
-              >
-                {item.done ? "✓" : ""}
-              </button>
-              <span className="notch-task-text" title={item.text}>
-                {item.text}
-              </span>
-              <button
-                type="button"
-                className="notch-task-del"
-                aria-label="Delete"
-                onClick={() => invoke("todo_delete", { id: item.id }).catch(() => {})}
-              >
-                ×
-              </button>
-            </div>
-          ))}
+          {state.tasks.map((item) => {
+            const isGoogle = item.id.startsWith("gtask:");
+            return (
+              <div key={item.id} className={`notch-task-row${item.done ? " done" : ""}`}>
+                <button
+                  type="button"
+                  className="notch-task-check"
+                  aria-pressed={item.done}
+                  aria-label={item.text}
+                  onClick={() => void state.toggleTask(item)}
+                >
+                  {item.done ? "✓" : ""}
+                </button>
+                <span className="notch-task-text" title={item.text}>
+                  {item.text}
+                </span>
+                {isGoogle ? (
+                  <span className="notch-task-source" title="Google Tasks">G</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="notch-task-del"
+                    aria-label="Delete"
+                    onClick={() => void state.deleteLocalTask(item.id)}
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
 
-      {todos.length > 0 && (
-        <div className="notch-task-footer">
-          <span>{t("tasks.count", { open: String(todos.length - doneCount) })}</span>
-          {doneCount > 0 && (
+      <div className="notch-task-footer">
+        <span>
+          {t("tasks.count", { open: String(openCount) })}
+          {state.googleConnected ? " · Google Tasks" : ""}
+        </span>
+        <span className="notch-task-footer-actions">
+          <button
+            type="button"
+            className="notch-task-clear"
+            disabled={state.syncing}
+            onClick={() => void state.refresh()}
+          >
+            {state.syncing ? "…" : t("tasks.syncGoogle")}
+          </button>
+          {localDoneCount > 0 && (
             <button
               type="button"
               className="notch-task-clear"
-              onClick={() => invoke("todo_clear_done").catch(() => {})}
+              onClick={() => void state.clearLocalDone()}
             >
               {t("tasks.clearDone")}
             </button>
           )}
-        </div>
-      )}
+        </span>
+      </div>
     </div>
   );
 }

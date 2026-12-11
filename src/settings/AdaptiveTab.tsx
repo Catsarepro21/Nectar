@@ -80,6 +80,14 @@ export function AdaptiveTab() {
   const [copiedModel, setCopiedModel] = useState(false);
   const [localAi, setLocalAi] = useState<LocalAiConfig>(() => loadLocalAiConfig());
   const [aiStatus, setAiStatus] = useState<{ kind: "idle" | "busy" | "ok" | "err"; text: string }>({ kind: "idle", text: "" });
+  const [srgbEffects, setSrgbEffects] = useState<string[]>(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem("nectar-signalrgb-cached-effects") || "[]");
+      return Array.isArray(raw) ? raw.filter((v): v is string => typeof v === "string") : [];
+    } catch {
+      return [];
+    }
+  });
 
   const loadState = useCallback(async (evaluateNow: boolean) => {
     setBusy(true);
@@ -101,6 +109,24 @@ export function AdaptiveTab() {
   useEffect(() => {
     void loadState(enabled);
   }, [enabled, loadState]);
+  const loadSignalRgbEffects = useCallback(async () => {
+    try {
+      const baseUrl = localStorage.getItem("nectar-int-signalrgb-url") || null;
+      const list = await invoke<{ id: string; name: string }[]>("signalrgb_list_effects", { baseUrl });
+      const names = Array.from(new Set(list.map((e) => e.name.trim()).filter(Boolean))).slice(0, 60);
+      if (names.length > 0) {
+        setSrgbEffects(names);
+        localStorage.setItem("nectar-signalrgb-cached-effects", JSON.stringify(names));
+      }
+    } catch {
+      // SignalRGB offline or not installed — non-fatal
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadSignalRgbEffects();
+  }, [loadSignalRgbEffects]);
+
 
   const toggleEnabled = () => {
     const next = !enabled;
@@ -412,6 +438,7 @@ export function AdaptiveTab() {
                   <input
                     type="text"
                     className="adaptive-effect-input"
+                    list="nectar-signalrgb-effects"
                     value={mappings[act].signalRgbEffect}
                     placeholder={t("adaptive.effectPlaceholder")}
                     maxLength={64}
@@ -423,6 +450,17 @@ export function AdaptiveTab() {
             ))}
           </tbody>
         </table>
+        <datalist id="nectar-signalrgb-effects">
+          {srgbEffects.map((fx) => (
+            <option key={fx} value={fx} />
+          ))}
+        </datalist>
+        <div className="perf-header-actions" style={{ marginTop: 8 }}>
+          <button type="button" className="perf-pill-btn" onClick={() => void loadSignalRgbEffects()}>
+            <RefreshCw size={12} />
+            <span>{t("adaptive.refreshEffects")}{srgbEffects.length > 0 ? ` (${srgbEffects.length})` : ""}</span>
+          </button>
+        </div>
       </div>
 
       {/* Opt-in Local AI Advisor (Ollama / llama.cpp on loopback) */}
