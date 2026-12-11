@@ -1077,9 +1077,10 @@ test("Orbit radial view is transparent and shares theme tokens while preserving 
 
 test("Abyssal Mist tokens, presets, grouped Settings sidebar, and CSS bugfixes hold", () => {
   const tokens = read("src/tokens.css");
-  assert.match(tokens, /--nectar-surface-canvas/);
-  assert.match(tokens, /--nectar-radius-shell/);
-  assert.doesNotMatch(tokens, /@import|url\(\s*["']?https?:/i);
+  const tokensCode = tokens.replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.match(tokensCode, /--nectar-surface-canvas/);
+  assert.match(tokensCode, /--nectar-radius-shell/);
+  assert.doesNotMatch(tokensCode, /@import|url\(\s*["']?https?:/i);
   for (const file of ["src/App.tsx", "src/Dock.tsx", "src/Settings.tsx"]) {
     assert.match(read(file), /import ["']\.\/tokens\.css["']/);
   }

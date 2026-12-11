@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { CaldavState, CalEvent } from "../hooks/useCaldav";
 import { useGoogleTasks, type UnifiedTasksState } from "../hooks/useGoogleTasks";
@@ -388,6 +388,13 @@ function AgendaList({ today, events, time, onOpen }: TimeProps & { today: Date; 
 function TasksList({ state }: { state: UnifiedTasksState }) {
   const t = useT();
   const [draft, setDraft] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    return () => {
+      void invoke("set_window_keyboard_focus", { enabled: false }).catch(() => {});
+    };
+  }, []);
   const localDoneCount = useMemo(
     () => state.tasks.filter((item) => item.done && !item.id.startsWith("gtask:")).length,
     [state.tasks],
@@ -406,11 +413,18 @@ function TasksList({ state }: { state: UnifiedTasksState }) {
     <div className="notch-tasks" onClick={(e) => e.stopPropagation()}>
       <form className="notch-task-form" onSubmit={onSubmit}>
         <input
+          ref={inputRef}
           type="text"
           className="notch-task-input"
           value={draft}
           maxLength={200}
           placeholder={t("tasks.placeholder")}
+          onMouseDown={() =>
+            void invoke("set_window_keyboard_focus", { enabled: true })
+              .catch(() => {})
+              .finally(() => inputRef.current?.focus())
+          }
+          onBlur={() => void invoke("set_window_keyboard_focus", { enabled: false }).catch(() => {})}
           onChange={(e) => setDraft(e.target.value)}
         />
         <button type="submit" className="notch-task-add-btn">

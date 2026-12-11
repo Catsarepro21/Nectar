@@ -1,6 +1,6 @@
 /* Nectar Design Tokens — Abyssal Mist / Deep Abyssal / Daylight Sea
  * Single source of truth shared across Dynamic Island, Floating Dock, and Settings.
- * Zero external @import or runtime URLs; uses native Windows Segoe UI Variable typography.
+ * Zero external font imports or runtime URLs; uses native Windows Segoe UI Variable typography.
  */
 
 :root {
