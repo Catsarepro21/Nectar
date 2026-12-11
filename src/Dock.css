@@ -1179,9 +1179,26 @@ body {
   color: var(--nectar-bg-expanded, #000);
 }
 
+.dock.dock-floating {
+  border-radius: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.light-mode .dock.dock-floating {
+  border-color: rgba(255, 255, 255, 0.58);
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
 .dock.dock-floating::before,
 .dock.dock-floating::after {
   display: none;
+}
+
+.dock-icon.dock-start-icon {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
 }
 
 /* ── Gemini UI Polish: tactile hover/active feedback, focus rings & reduced motion ── */
@@ -1493,21 +1510,42 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 28px;
+  width: calc(var(--dock-utility-size, 20px) + 10px);
+  height: calc(var(--dock-utility-size, 20px) + 10px);
   padding: 0;
-  border-radius: 8px;
+  border-radius: 9px;
   border: 1px solid transparent;
   background: transparent;
-  color: rgba(245, 245, 247, 0.78);
+  color: rgba(245, 245, 247, 0.8);
   cursor: pointer;
-  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dock-utility-btn:active {
+  transform: scale(0.92);
 }
 
 .dock-utility-btn svg {
-  width: 13px;
-  height: 13px;
+  width: var(--dock-utility-size, 20px);
+  height: var(--dock-utility-size, 20px);
   flex-shrink: 0;
+  stroke: currentColor;
+}
+
+.dock-utility-drive {
+  position: relative;
+}
+
+.dock-utility-drive .drive-icon-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dock-utility-drive .drive-letter {
+  font-size: 8px;
+  font-weight: 700;
 }
 
 .light-mode .dock-utility-btn {

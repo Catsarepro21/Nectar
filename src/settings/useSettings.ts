@@ -197,7 +197,7 @@ export function useSettings() {
     () => localStorage.getItem("nectar-dock-adaptive") === "true"
   );
   const [dockFloatGap, setDockFloatGap] = useState(
-    () => localStorage.getItem("nectar-dock-float-gap") ?? "0"
+    () => localStorage.getItem("nectar-dock-float-gap") ?? "10"
   );
   const [dockIconSize, setDockIconSize] = useState<number>(() => {
     const n = Number(localStorage.getItem("nectar-dock-icon-size"));
@@ -355,7 +355,7 @@ export function useSettings() {
       apply(getVal("nectar-start-icon"), setStartIcon, (v) => v);
       apply(getVal("nectar-dock-adaptive"), setDockAdaptive, readBool);
       apply(getVal("nectar-notch-enabled"), setNotchEnabled, (v) => String(v) !== "false");
-      apply(getVal("nectar-dock-float-gap"), setDockFloatGap, (v) => String(v ?? "0"));
+      apply(getVal("nectar-dock-float-gap"), setDockFloatGap, (v) => String(v ?? "10"));
       apply(getVal("nectar-dock-icon-size"), setDockIconSize, (v) => {
         const n = Number(v);
         return Number.isFinite(n) ? Math.max(32, Math.min(64, Math.round(n))) : 48;

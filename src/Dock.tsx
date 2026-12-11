@@ -645,8 +645,14 @@ const Dock = memo(function Dock() {
   const [menuItems, setMenuItems] = useState<string[]>(() => parseMenuItems(localStorage.getItem("nectar-dock-menu-items")));
   const [dockIconOnly, setDockIconOnly] = useState(() => localStorage.getItem("nectar-dock-icon-only") === "true");
   const [dockIconSize, setDockIconSize] = useState(() => {
-    const v = Number(localStorage.getItem("nectar-dock-icon-size"));
-    return Number.isFinite(v) && v >= 32 && v <= 64 ? v : 48;
+    const raw = localStorage.getItem("nectar-dock-icon-size");
+    const v = raw !== null ? Number(raw) : NaN;
+    return Number.isFinite(v) && v >= 32 && v <= 64 ? v : 46;
+  });
+  const [dockUtilitySize, setDockUtilitySize] = useState(() => {
+    const raw = localStorage.getItem("nectar-dock-utility-size");
+    const v = raw !== null ? Number(raw) : NaN;
+    return Number.isFinite(v) && v >= 16 && v <= 24 ? v : 20;
   });
   const [dockMagnification, setDockMagnification] = useState(() => localStorage.getItem("nectar-dock-magnification") !== "false");
   const [dockMagnificationScale, setDockMagnificationScale] = useState(() => {
@@ -657,7 +663,12 @@ const Dock = memo(function Dock() {
   const magRafRef = useRef<number | null>(null);
   const [windowIndicator, setWindowIndicator] = useState(() => localStorage.getItem("nectar-dock-indicator") ?? "bar");
   const [dockAdaptive, setDockAdaptive] = useState(() => localStorage.getItem("nectar-dock-adaptive") === "true");
-  const [floatGap, setFloatGap] = useState(() => Number(localStorage.getItem("nectar-dock-float-gap")) || 0);
+  const [floatGap, setFloatGap] = useState(() => {
+    const raw = localStorage.getItem("nectar-dock-float-gap");
+    if (raw === null) return 10;
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= 0 ? n : 10;
+  });
   const [startIcon, setStartIcon] = useState(() => localStorage.getItem("nectar-start-icon") || "default");
   const [isMaximized, setIsMaximized] = useState(false);
   const [dockMixedReorder, setDockMixedReorder] = useState(() => localStorage.getItem("nectar-dock-mixed-reorder") === "true");
@@ -914,7 +925,10 @@ const Dock = memo(function Dock() {
 
       const adaptive = getVal("nectar-dock-adaptive", "false");
       setDockAdaptive(adaptive === "true");
-      setFloatGap(Number(getVal("nectar-dock-float-gap", "0")) || 0);
+      const fgRaw = getVal("nectar-dock-float-gap", "10");
+      setFloatGap(Number.isFinite(Number(fgRaw)) ? Number(fgRaw) : 10);
+      const uRaw = Number(getVal("nectar-dock-utility-size", "20"));
+      setDockUtilitySize(Number.isFinite(uRaw) && uRaw >= 16 && uRaw <= 24 ? uRaw : 20);
 
       const startIconVal = getVal("nectar-start-icon", "default") || "default";
       setStartIcon(startIconVal);
@@ -1032,7 +1046,11 @@ const Dock = memo(function Dock() {
       },
       "nectar-dock-indicator": (v) => setWindowIndicator(String(v)),
       "nectar-dock-adaptive": setDockAdaptive,
-      "nectar-dock-float-gap": (v) => setFloatGap(Number(v) || 0),
+      "nectar-dock-float-gap": (v) => setFloatGap(Number.isFinite(Number(v)) ? Number(v) : 10),
+      "nectar-dock-utility-size": (v) => {
+        const n = Number(v);
+        setDockUtilitySize(Number.isFinite(n) && n >= 16 && n <= 24 ? n : 20);
+      },
       "nectar-start-icon": setStartIcon,
       "nectar-dock-mixed-reorder": setDockMixedReorder,
       "nectar-scale": setScale,
@@ -2007,31 +2025,6 @@ const Dock = memo(function Dock() {
     );
   };
 
-  const renderShortcut = (id: string, label: string, delay: number, onClick: (rect: DOMRect, e: React.MouseEvent) => void, icon: React.ReactNode) => (
-    <motion.div
-      key={id}
-      initial={{ opacity: 0, scale: 0 }}
-      animate={{ opacity: 1, scale: 1 }}
-      transition={{ opacity: { duration: 0.15, delay }, scale: { type: "spring", stiffness: 400, damping: 25, delay } }}
-      className="dock-icon-wrapper"
-      onMouseEnter={() => setHoveredApp(id)}
-      onMouseLeave={() => { setHoveredApp(null); setPressedApp(null); }}
-    >
-      {(!dockPreviewEnabled || hoveredApp === id) && <div className="tooltip">{label}</div>}
-      <motion.div
-        className="dock-icon"
-        variants={ICON_VARIANTS}
-        animate={pressedApp === id ? "tap" : (hoveredApp === id ? "hover" : "idle")}
-        onPointerDown={() => setPressedApp(id)}
-        onPointerUp={() => setPressedApp(null)}
-        onPointerCancel={() => setPressedApp(null)}
-        onClick={(e) => { e.stopPropagation(); onClick(e.currentTarget.getBoundingClientRect(), e); }}
-      >
-        {icon}
-      </motion.div>
-    </motion.div>
-  );
-
   return (
     <MotionConfig reducedMotion={dockGamingPaused ? "always" : "user"}>
     <div
@@ -2053,10 +2046,10 @@ const Dock = memo(function Dock() {
           y: !isReady ? -800 : (isHidden ? Math.max(140, Math.ceil((dockIconSize + 44) * scale)) + gap : 0),
           width: isExpanded && !isHidden ? (isAdaptive ? adaptiveWidth : 'auto') : 34,
           height: isExpanded && !isHidden ? 'auto' : 34,
-          borderTopLeftRadius: (isImpacted || isExpanded) && !isHidden ? 18 : 17,
-          borderTopRightRadius: (isImpacted || isExpanded) && !isHidden ? 18 : 17,
-          borderBottomLeftRadius: (isImpacted || isExpanded) && !isHidden ? (floating ? 18 : 0) : 17,
-          borderBottomRightRadius: (isImpacted || isExpanded) && !isHidden ? (floating ? 18 : 0) : 17,
+          borderTopLeftRadius: (isImpacted || isExpanded) && !isHidden ? (floating ? 22 : 18) : 17,
+          borderTopRightRadius: (isImpacted || isExpanded) && !isHidden ? (floating ? 22 : 18) : 17,
+          borderBottomLeftRadius: (isImpacted || isExpanded) && !isHidden ? (floating ? 22 : 0) : 17,
+          borderBottomRightRadius: (isImpacted || isExpanded) && !isHidden ? (floating ? 22 : 0) : 17,
           opacity: isHidden ? 0 : 1,
           scale: scale,
         }}
@@ -2080,6 +2073,7 @@ const Dock = memo(function Dock() {
           marginBottom: gap,
           pointerEvents: isHidden ? 'none' : 'auto',
           '--dock-icon-size': `${dockIconSize}px`,
+          '--dock-utility-size': `${dockUtilitySize}px`,
           '--dock-tile-radius': `${Math.round(dockIconSize * 0.26)}px`,
           '--dock-icon-img-size': `${Math.round(dockIconSize * 0.88)}px`,
         } as React.CSSProperties}
@@ -2089,8 +2083,8 @@ const Dock = memo(function Dock() {
           edge="bottom"
           flare={isExpanded && !isHidden && !floating ? 13 : 0}
           settling={startupAnimating}
-          radius={(isImpacted || isExpanded) && !isHidden ? 18 : 17}
-          edgeRadius={(isImpacted || isExpanded) && !isHidden ? (floating ? 18 : 0) : 17}
+          radius={(isImpacted || isExpanded) && !isHidden ? (floating ? 22 : 18) : 17}
+          edgeRadius={(isImpacted || isExpanded) && !isHidden ? (floating ? 22 : 0) : 17}
         />
         <AnimatePresence>
           {isExpanded && (
@@ -2106,111 +2100,36 @@ const Dock = memo(function Dock() {
               onMouseLeave={clearMagnification}
             >
               {startItem && (
-                <motion.div
-                  initial={{ opacity: 0, scale: 0 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  transition={{ opacity: { duration: 0.15, delay: 0.15 }, scale: { type: "spring", stiffness: 400, damping: 25, delay: 0.15 } }}
-                  className="dock-icon-wrapper"
-                  onContextMenu={(e) => handleContextMenu(e, startItem)}
-                  onMouseEnter={() => setHoveredApp(itemKey(startItem))}
-                  onMouseLeave={() => { setHoveredApp(null); setPressedApp(null); }}
-                >
-                  {(!dockPreviewEnabled || (dockPreviewEnabled && hoveredApp === itemKey(startItem))) && (
-                    <div className="tooltip">{t("dockmenu.start")}</div>
-                  )}
-                  <motion.div 
-                    className="dock-icon"
-                    variants={ICON_VARIANTS}
-                    animate={pressedApp === itemKey(startItem) ? "tap" : (hoveredApp === itemKey(startItem) ? "hover" : "idle")}
-                    onPointerDown={() => setPressedApp(itemKey(startItem))}
-                    onPointerUp={() => setPressedApp(null)}
-                    onPointerCancel={() => setPressedApp(null)}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleAppClick(startItem);
-                    }}
-                  >
-                    <img src={resolveStartIcon(startIcon)} alt="Start" className={startIcon === "default" ? "nectar-icon-img" : "nectar-icon-img start-img"} style={startIcon.startsWith("custom:") ? { borderRadius: "8px" } : undefined} draggable={false} />
-                  </motion.div>
-                </motion.div>
-              )}
-              
-              {dockSearchEnabled && (
-                <motion.div
-                  initial={{ opacity: 0, scale: 0 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  transition={{ opacity: { duration: 0.15, delay: 0.18 }, scale: { type: "spring", stiffness: 400, damping: 25, delay: 0.18 } }}
-                  className="dock-icon-wrapper"
-                  onMouseEnter={() => setHoveredApp('search')}
-                  onMouseLeave={() => { setHoveredApp(null); setPressedApp(null); }}
-                >
-                  {searchNote ? (
-                    <div className="tooltip tooltip-note">{t(`dock.searchNote.${searchNote}`)}</div>
-                  ) : (!dockPreviewEnabled || (dockPreviewEnabled && hoveredApp === 'search')) && (
-                    <div className="tooltip">{t("dockmenu.search")}</div>
-                  )}
+                <>
                   <motion.div
-                    className="dock-icon"
-                    variants={ICON_VARIANTS}
-                    animate={pressedApp === 'search' ? "tap" : (hoveredApp === 'search' ? "hover" : "idle")}
-                    onPointerDown={() => setPressedApp('search')}
-                    onPointerUp={() => setPressedApp(null)}
-                    onPointerCancel={() => setPressedApp(null)}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      invoke('open_app', { appName: 'search' }).catch((err) => console.error('Failed to open search:', err));
-                    }}
+                    initial={{ opacity: 0, scale: 0 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={{ opacity: { duration: 0.15, delay: 0.15 }, scale: { type: "spring", stiffness: 400, damping: 25, delay: 0.15 } }}
+                    className="dock-icon-wrapper"
+                    onContextMenu={(e) => handleContextMenu(e, startItem)}
+                    onMouseEnter={() => setHoveredApp(itemKey(startItem))}
+                    onMouseLeave={() => { setHoveredApp(null); setPressedApp(null); }}
                   >
-                    <SearchIcon />
+                    {(!dockPreviewEnabled || (dockPreviewEnabled && hoveredApp === itemKey(startItem))) && (
+                      <div className="tooltip">{t("dockmenu.start")}</div>
+                    )}
+                    <motion.div
+                      className="dock-icon dock-start-icon"
+                      variants={ICON_VARIANTS}
+                      animate={pressedApp === itemKey(startItem) ? "tap" : (hoveredApp === itemKey(startItem) ? "hover" : "idle")}
+                      onPointerDown={() => setPressedApp(itemKey(startItem))}
+                      onPointerUp={() => setPressedApp(null)}
+                      onPointerCancel={() => setPressedApp(null)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleAppClick(startItem);
+                      }}
+                    >
+                      <img src={resolveStartIcon(startIcon)} alt="Start" className={startIcon === "default" ? "nectar-icon-img" : "nectar-icon-img start-img"} style={startIcon.startsWith("custom:") ? { borderRadius: "8px" } : undefined} draggable={false} />
+                    </motion.div>
                   </motion.div>
-                </motion.div>
-              )}
-
-              {dockCalendarEnabled && (
-                <motion.div
-                  initial={{ opacity: 0, scale: 0 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  transition={{ opacity: { duration: 0.15, delay: 0.2 }, scale: { type: "spring", stiffness: 400, damping: 25, delay: 0.2 } }}
-                  className="dock-icon-wrapper"
-                  onMouseEnter={() => setHoveredApp('calendar')}
-                  onMouseLeave={() => { setHoveredApp(null); setPressedApp(null); }}
-                >
-                  {(!dockPreviewEnabled || (dockPreviewEnabled && hoveredApp === 'calendar')) && (
-                    <div className="tooltip">{t("dockmenu.calendar")}</div>
-                  )}
-                  <motion.div
-                    className="dock-icon"
-                    variants={ICON_VARIANTS}
-                    animate={pressedApp === 'calendar' ? "tap" : (hoveredApp === 'calendar' ? "hover" : "idle")}
-                    onPointerDown={() => setPressedApp('calendar')}
-                    onPointerUp={() => setPressedApp(null)}
-                    onPointerCancel={() => setPressedApp(null)}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      invoke('open_calendar_window').catch((err) => console.error('Failed to open calendar:', err));
-                    }}
-                  >
-                    <CalendarIcon />
-                  </motion.div>
-                </motion.div>
-              )}
-
-              {!legacyMode && dockTaskView && renderShortcut(
-                'taskview', t('dockmenu.taskView'), 0.22,
-                () => invoke('open_app', { appName: 'taskview' }).catch((err) => console.error('Failed to open Task View:', err)),
-                <TaskViewIcon />
-              )}
-
-              {!legacyMode && dockDrives.map((letter, i) => renderShortcut(
-                `drive-${letter}`, t('dock.drive', { letter }), 0.24 + i * 0.02,
-                () => invoke('open_dock_extra', { target: letter }).catch((err) => console.error('Failed to open drive:', err)),
-                <DriveIcon letter={letter} />
-              ))}
-
-              {!legacyMode && dockRecycle && renderShortcut(
-                'recycle', t('dockmenu.recycleBin'), 0.26 + dockDrives.length * 0.02,
-                () => invoke('open_dock_extra', { target: 'recycle' }).catch((err) => console.error('Failed to open Recycle Bin:', err)),
-                <RecycleIcon />
+                  <div className="dock-group-divider" />
+                </>
               )}
 
               {!dockMixedReorder ? (
@@ -2521,11 +2440,82 @@ const Dock = memo(function Dock() {
                 </>
               )}
 
-              {!legacyMode && (dockTray || dockClockEnabled) && (
+              {(dockSearchEnabled || dockCalendarEnabled || (!legacyMode && (dockTaskView || dockDrives.length > 0 || dockRecycle || dockTray || dockClockEnabled))) && (
                 <>
                   <div className="dock-group-divider" />
                   <div className="dock-utility-cluster">
-                    {dockTray && (
+                    {dockSearchEnabled && (
+                      <button
+                        type="button"
+                        className="dock-utility-btn"
+                        data-tooltip={searchNote ? t(`dock.searchNote.${searchNote}`) : t("dockmenu.search")}
+                        aria-label={t("dockmenu.search")}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          invoke('open_app', { appName: 'search' }).catch((err) => console.error('Failed to open search:', err));
+                        }}
+                      >
+                        <SearchIcon />
+                      </button>
+                    )}
+                    {dockCalendarEnabled && (
+                      <button
+                        type="button"
+                        className="dock-utility-btn"
+                        data-tooltip={t("dockmenu.calendar")}
+                        aria-label={t("dockmenu.calendar")}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          invoke('open_calendar_window').catch((err) => console.error('Failed to open calendar:', err));
+                        }}
+                      >
+                        <CalendarIcon />
+                      </button>
+                    )}
+                    {!legacyMode && dockTaskView && (
+                      <button
+                        type="button"
+                        className="dock-utility-btn"
+                        data-tooltip={t('dockmenu.taskView')}
+                        aria-label={t('dockmenu.taskView')}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          invoke('open_app', { appName: 'taskview' }).catch((err) => console.error('Failed to open Task View:', err));
+                        }}
+                      >
+                        <TaskViewIcon />
+                      </button>
+                    )}
+                    {!legacyMode && dockDrives.map((letter) => (
+                      <button
+                        key={`drive-${letter}`}
+                        type="button"
+                        className="dock-utility-btn dock-utility-drive"
+                        data-tooltip={t('dock.drive', { letter })}
+                        aria-label={t('dock.drive', { letter })}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          invoke('open_dock_extra', { target: letter }).catch((err) => console.error('Failed to open drive:', err));
+                        }}
+                      >
+                        <DriveIcon letter={letter} />
+                      </button>
+                    ))}
+                    {!legacyMode && dockRecycle && (
+                      <button
+                        type="button"
+                        className="dock-utility-btn"
+                        data-tooltip={t('dockmenu.recycleBin')}
+                        aria-label={t('dockmenu.recycleBin')}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          invoke('open_dock_extra', { target: 'recycle' }).catch((err) => console.error('Failed to open Recycle Bin:', err));
+                        }}
+                      >
+                        <RecycleIcon />
+                      </button>
+                    )}
+                    {!legacyMode && dockTray && (
                       <button
                         type="button"
                         className="dock-utility-btn dock-tray-btn"
@@ -2543,7 +2533,7 @@ const Dock = memo(function Dock() {
                         <ChevronUpIcon />
                       </button>
                     )}
-                    {dockClockEnabled && (
+                    {!legacyMode && dockClockEnabled && (
                       <>
                         <button
                           type="button"
