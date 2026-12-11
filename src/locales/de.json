@@ -991,5 +991,8 @@
   "adaptive.localAi.ok": "Verbunden",
   "adaptive.localAi.fail": "Verbindung fehlgeschlagen",
   "adaptive.localAi.loopbackOnly": "Nur lokale Loopback-URLs (127.0.0.1 / localhost) sind erlaubt.",
-  "adaptive.localAi.nudgeOpenTasks": "Aufgaben"
+  "adaptive.localAi.nudgeOpenTasks": "Aufgaben",
+  "tasks.syncGoogle": "Synchronisieren",
+  "tasks.googleReconnect": "Google in Einstellungen > Integrationen erneut verbinden für Google Tasks.",
+  "adaptive.refreshEffects": "SignalRGB-Effekte aktualisieren"
 }

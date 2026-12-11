@@ -991,5 +991,8 @@
   "adaptive.localAi.ok": "Conectado",
   "adaptive.localAi.fail": "Error de conexión",
   "adaptive.localAi.loopbackOnly": "Solo se permiten URLs locales (127.0.0.1 / localhost).",
-  "adaptive.localAi.nudgeOpenTasks": "Tareas"
+  "adaptive.localAi.nudgeOpenTasks": "Tareas",
+  "tasks.syncGoogle": "Sincronizar",
+  "tasks.googleReconnect": "Reconecta Google en Ajustes > Integraciones para activar Google Tasks.",
+  "adaptive.refreshEffects": "Actualizar efectos de SignalRGB"
 }

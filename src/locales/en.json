@@ -1006,5 +1006,8 @@
   "adaptive.localAi.ok": "Connected",
   "adaptive.localAi.fail": "Connection failed",
   "adaptive.localAi.loopbackOnly": "Only local loopback URLs (127.0.0.1 / localhost) are permitted.",
-  "adaptive.localAi.nudgeOpenTasks": "Tasks"
+  "adaptive.localAi.nudgeOpenTasks": "Tasks",
+  "tasks.syncGoogle": "Sync",
+  "tasks.googleReconnect": "Reconnect Google in Settings > Integrations to enable Google Tasks sync.",
+  "adaptive.refreshEffects": "Refresh SignalRGB effects"
 }

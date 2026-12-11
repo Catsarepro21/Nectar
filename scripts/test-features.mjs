@@ -627,8 +627,8 @@ test("Studio UI is shared by all three surfaces and preserves measured notch geo
   for (const file of ["src/App.tsx", "src/Dock.tsx", "src/Settings.tsx"]) {
     assert.match(read(file), /import ["']\.\/studio\.css["']/);
   }
-  assert.match(read("src/App.tsx"), /const tabHeaderHeight = 64;/);
-  assert.match(studio, /height: 64px; flex-basis: 64px;/);
+  assert.match(read("src/App.tsx"), /const tabHeaderHeight = 38;/);
+  assert.match(studio, /height: 38px; flex-basis: 38px;/);
   assert.match(studio, /prefers-reduced-motion:reduce/);
   assert.match(studio, /:root\.light-mode/);
   assert.match(studio, /focus-visible/);
@@ -1148,4 +1148,31 @@ test("Google Tasks adapter locks origin and merges remote tasks with local todos
   );
   assert.equal(safeGoogleTasksUrl("https://evil.example/tasks/v1/"), null);
   assert.equal(safeGoogleTasksUrl("/other/path"), null);
+});
+
+
+test("Google Tasks Rust commands, panel registry, SignalRGB effect picker, and CI workflow exist", () => {
+  const intRs = read("src-tauri/src/integrations.rs");
+  assert.ok(intRs.includes("https://www.googleapis.com/auth/tasks"));
+  assert.ok(intRs.includes("pub async fn google_tasks_list"));
+  assert.ok(intRs.includes("pub async fn google_tasks_add"));
+  assert.ok(intRs.includes("pub async fn google_tasks_set_completed"));
+  const winMain = read("src-tauri/src/main_windows.rs");
+  assert.ok(winMain.includes("integrations::google_tasks_list"));
+  const linuxApp = read("src-tauri/src/linux/app.rs");
+  assert.ok(linuxApp.includes("crate::integrations::google_tasks_list"));
+
+  const registry = read("src/panels/registry.ts");
+  assert.ok(registry.includes("STUDIO_TAB_ICONS"));
+  assert.ok(registry.includes("NOTCH_PANEL_REGISTRY"));
+  assert.match(read("src/App.tsx"), /from ["']\.\/panels\/registry["']/);
+
+  const adaptiveTab = read("src/settings/AdaptiveTab.tsx");
+  assert.ok(adaptiveTab.includes("signalrgb_list_effects"));
+  assert.ok(adaptiveTab.includes('id="nectar-signalrgb-effects"'));
+
+  const ci = read(".github/workflows/ci.yml");
+  assert.ok(ci.includes("pull_request:"));
+  assert.ok(ci.includes("npx tsc --noEmit"));
+  assert.ok(ci.includes("cargo test"));
 });

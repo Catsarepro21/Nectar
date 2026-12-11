@@ -991,5 +991,8 @@
   "adaptive.localAi.ok": "متصل",
   "adaptive.localAi.fail": "فشل الاتصال",
   "adaptive.localAi.loopbackOnly": "يُسمح فقط بروابط الاسترجاع المحلية (127.0.0.1 / localhost).",
-  "adaptive.localAi.nudgeOpenTasks": "المهام"
+  "adaptive.localAi.nudgeOpenTasks": "المهام",
+  "tasks.syncGoogle": "مزامنة",
+  "tasks.googleReconnect": "أعد ربط Google من الإعدادات > التكاملات لتفعيل مهام Google.",
+  "adaptive.refreshEffects": "تحديث تأثيرات SignalRGB"
 }

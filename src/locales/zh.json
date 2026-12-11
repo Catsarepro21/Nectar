@@ -991,5 +991,8 @@
   "adaptive.localAi.ok": "已连接",
   "adaptive.localAi.fail": "连接失败",
   "adaptive.localAi.loopbackOnly": "仅允许本地回环地址（127.0.0.1 / localhost）。",
-  "adaptive.localAi.nudgeOpenTasks": "任务"
+  "adaptive.localAi.nudgeOpenTasks": "任务",
+  "tasks.syncGoogle": "同步",
+  "tasks.googleReconnect": "请在设置 > 集成中重新连接 Google 以启用 Google Tasks 同步。",
+  "adaptive.refreshEffects": "刷新 SignalRGB 灯光效果"
 }
