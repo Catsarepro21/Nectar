@@ -95,6 +95,7 @@ struct SurfaceEntry {
     phys_y: i32,
     phys_w: i32,
     phys_h: i32,
+    dpi_scale: f32,
     hmonitor: isize,
 }
 
@@ -220,6 +221,7 @@ fn resolve_surface_entry(app: &tauri::AppHandle, spec: NativeGlassSurfaceRect) -
         phys_y,
         phys_w,
         phys_h,
+        dpi_scale,
         hmonitor: hmon.0 as isize,
     }
 }
@@ -269,7 +271,7 @@ fn run_worker_loop() {
         };
 
         let eco_paused = config.eco_mode;
-        let fullscreen_paused = crate::state::FULLSCREEN_ACTIVE.load(Ordering::Relaxed);
+        let fullscreen_paused = crate::state::CURRENT_FOREGROUND_FULLSCREEN.load(Ordering::Relaxed);
         let any_visible = entries.iter().any(|e| e.spec.visible);
 
         if !config.enabled || eco_paused || fullscreen_paused || !any_visible {
@@ -326,6 +328,9 @@ fn run_worker_loop() {
                 s.y = e.phys_y as f32;
                 s.width = e.phys_w as f32;
                 s.height = e.phys_h as f32;
+                if !s.is_screen_coords {
+                    s.corner_radius = e.spec.corner_radius * e.dpi_scale;
+                }
                 specs.push(s);
                 metas.push((
                     e.owner_hwnd,

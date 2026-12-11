@@ -27,7 +27,8 @@ use windows::Win32::Graphics::Dxgi::Common::{
 use windows::Win32::Graphics::Dxgi::{
     IDXGIAdapter, IDXGIDevice, IDXGIFactory2, IDXGISwapChain1, DXGI_ERROR_DEVICE_REMOVED,
     DXGI_ERROR_DEVICE_RESET, DXGI_PRESENT_DO_NOT_WAIT, DXGI_SCALING_STRETCH,
-    DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, DXGI_USAGE_RENDER_TARGET_OUTPUT,
+    DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+    DXGI_USAGE_RENDER_TARGET_OUTPUT,
 };
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFO};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -247,7 +248,7 @@ impl GlassSurfaceHost {
         self.rtv = None;
         unsafe {
             self.swap_chain
-                .ResizeBuffers(2, nw, nh, DXGI_FORMAT_B8G8R8A8_UNORM, 0)
+                .ResizeBuffers(2, nw, nh, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SWAP_CHAIN_FLAG(0))
         }
         .map_err(|e| format!("SwapChain ResizeBuffers failed: {e}"))?;
         self.width = nw;
@@ -524,7 +525,7 @@ impl NativeGlassRenderer {
         let mut active_monitors: Vec<isize> = Vec::new();
         let mut active_ids: Vec<String> = Vec::new();
         for (surf, _, hmon, _) in surfaces {
-            if surf.visible && surf.width > 1 && surf.height > 1 {
+            if surf.visible && surf.width > 1.0 && surf.height > 1.0 {
                 if !active_monitors.contains(hmon) {
                     active_monitors.push(*hmon);
                 }
@@ -575,7 +576,7 @@ impl NativeGlassRenderer {
 
         // 2. Render each visible glass surface
         for (surf, owner_hwnd, hmon, mon_rect) in surfaces {
-            if !surf.visible || surf.width <= 1 || surf.height <= 1 {
+            if !surf.visible || surf.width <= 1.0 || surf.height <= 1.0 {
                 if let Some(host) = self.hosts.get_mut(&surf.id) {
                     host.hide();
                 }
@@ -612,19 +613,19 @@ impl NativeGlassRenderer {
             host.set_capture_exclusion(config.exclude_from_capture);
             host.resize_if_needed(&self.device, surf.width as u32, surf.height as u32)?;
             host.position_behind_or_topmost(
-                surf.x,
-                surf.y,
-                surf.width as u32,
-                surf.height as u32,
+                surf.x.round() as i32,
+                surf.y.round() as i32,
+                surf.width.round() as u32,
+                surf.height.round() as u32,
                 *owner_hwnd,
             );
 
             let mon_w = (mon_rect.right - mon_rect.left).max(1) as f32;
             let mon_h = (mon_rect.bottom - mon_rect.top).max(1) as f32;
-            let uv_x = (surf.x - mon_rect.left) as f32 / mon_w;
-            let uv_y = (surf.y - mon_rect.top) as f32 / mon_h;
-            let uv_w = surf.width as f32 / mon_w;
-            let uv_h = surf.height as f32 / mon_h;
+            let uv_x = (surf.x - mon_rect.left as f32) / mon_w;
+            let uv_y = (surf.y - mon_rect.top as f32) / mon_h;
+            let uv_w = surf.width / mon_w;
+            let uv_h = surf.height / mon_h;
 
             let cdata = GlassCBuffer {
                 surface_rect: [uv_x, uv_y, uv_w, uv_h],
