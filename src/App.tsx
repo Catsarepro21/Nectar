@@ -2549,7 +2549,6 @@ function App() {
                   <>
                   <div className="dfr-island-header" onClick={e => e.stopPropagation()}>
                     <div className="dfr-context-badge">
-                      <span className="dfr-context-dot" aria-hidden="true" />
                       <span className="dfr-context-label">
                         {isPlaying && mediaInfo.has_media
                           ? `Active Media · ${mediaInfo.title || "Playing"}`

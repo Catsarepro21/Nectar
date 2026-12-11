@@ -41,6 +41,12 @@
 - **Pass 1**: Initial Dynamic Fluid Ribbon implementation across 18 scenarios (dark/light, `abyssal`/`seaday`/`busy` wallpapers, Orbit, Search & Productivity, Settings, Calendar, Dock).
 - **Pass 2**: Fixed settings gear alignment, active Control Center tile contrast, slider fills, and dock preview tooltip background; identified Music height/glow clipping, Search File Shelf clipping, Clipboard seeding race, and Calendar toolbar truncation.
 - **Pass 3**: Increased Music (`176px`/`156px`) & Search (`458px`) heights, masked `.notch-ambient-glow img` to `100%` width, widened Calendar preview frame (`820px`), added `is_splash_finished` + `clipboard-updated` + `native-notifications-sync` mock events, and verified `1920x1080` (`scale=1`) and `1280x800` (`scale=2`).
+- **Pass 4 & Pass 5 (Final Human-Designed Visual Polish)**:
+  - Shifted dark glass from overly teal-tinted surfaces to neutral obsidian glass (`rgba(18, 21, 27, 0.78)`) with restrained sea-glass aqua accents (`#2f9ea6`).
+  - Replaced white-plastic light mode with translucent **Daylight Sea Glass** (`rgba(196, 228, 234, 0.52)`) across Notch, Dock, Control Center, Orbit, and Settings.
+  - Removed glowing status dots (`.dfr-context-dot`), cyan neon outlines (Orbit selection, Search bar, Control Center tiles, Theme/Style cards), and decorative header pill borders.
+  - Added tactile glass sliders (recessed groove + frosted circular thumb knob), restrained Music atmospheric tint (`opacity: 0.12`), and understated Dock running indicators.
+  - Updated `scripts/test-features.mjs` (`tabHeaderHeight = 76`, `PAGE_SIZE = 12`) and `.github/workflows/ui-screenshots.yml` (`18` screenshots).
 
 ## Manual Windows Runtime Testing Checklist
 *(Browser Playwright previews verify layout, typography, colors, and component states; verify these native Windows behaviors on `Nectar-Dev.exe`)*:

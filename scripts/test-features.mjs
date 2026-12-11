@@ -627,7 +627,7 @@ test("Studio UI is shared by all three surfaces and preserves measured notch geo
   for (const file of ["src/App.tsx", "src/Dock.tsx", "src/Settings.tsx"]) {
     assert.match(read(file), /import ["']\.\/studio\.css["']/);
   }
-  assert.match(read("src/App.tsx"), /const tabHeaderHeight = 44;/);
+  assert.match(read("src/App.tsx"), /const tabHeaderHeight = 76;/);
   const tahoe = read("src/tahoe.css");
   for (const file of ["src/App.tsx", "src/Dock.tsx", "src/Settings.tsx"]) {
     assert.match(read(file), /import ["']\.\/tahoe\.css["']/);
@@ -684,7 +684,7 @@ test("Orbit is bundled and uses opt-in alternate hotkey with bounded on-demand l
   assert.match(native, /window\.destroy\(\)/);
   assert.match(hotkeys, /nectar-orbit-hotkey-enabled/);
   assert.match(hotkeys, /MOD_CONTROL \| MOD_ALT \| MOD_NOREPEAT, VK_SPACE/);
-  assert.match(read("src/orbit-main.tsx"), /PAGE_SIZE = 8/);
+  assert.match(read("src/orbit-main.tsx"), /PAGE_SIZE = 12/);
 });
 
 function loadTsModule(rel, exportNames) {

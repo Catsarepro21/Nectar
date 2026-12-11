@@ -13,17 +13,17 @@
   --dfr-font-display: "Geist", "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
   --dfr-font-body: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
 
-  /* Deep Abyssal Glass (Default Dark) */
-  --dfr-bg: rgba(10, 26, 34, 0.78);
-  --dfr-bg-elevated: rgba(14, 34, 44, 0.88);
-  --dfr-pocket-bg: rgba(255, 255, 255, 0.06);
-  --dfr-pocket-hover: rgba(255, 255, 255, 0.105);
-  --dfr-aqua: #2dd4bf;
-  --dfr-aqua-bright: #50d9e1;
-  --dfr-rim-top: rgba(200, 245, 250, 0.24);
-  --dfr-rim-bottom: rgba(0, 0, 0, 0.42);
-  --dfr-border: rgba(150, 220, 230, 0.16);
-  --dfr-shadow: 0 16px 42px rgba(2, 12, 18, 0.52), 0 3px 10px rgba(0, 0, 0, 0.28);
+  /* Neutral Obsidian Glass with Restrained Sea-Glass Aqua (Default Dark) */
+  --dfr-bg: rgba(18, 21, 27, 0.78);
+  --dfr-bg-elevated: rgba(24, 28, 36, 0.88);
+  --dfr-pocket-bg: rgba(255, 255, 255, 0.055);
+  --dfr-pocket-hover: rgba(255, 255, 255, 0.095);
+  --dfr-aqua: #2f9ea6;
+  --dfr-aqua-bright: #48b8c2;
+  --dfr-rim-top: rgba(255, 255, 255, 0.22);
+  --dfr-rim-bottom: rgba(0, 0, 0, 0.44);
+  --dfr-border: rgba(255, 255, 255, 0.12);
+  --dfr-shadow: 0 18px 44px rgba(0, 0, 0, 0.50), 0 3px 12px rgba(0, 0, 0, 0.28);
 
   --tahoe-radius-island: 24px;
   --tahoe-radius-panel: 26px;
@@ -34,17 +34,17 @@
 }
 
 :root.light-mode {
-  /* Daylight Sea Glass (Light) */
-  --dfr-bg: rgba(232, 246, 248, 0.78);
-  --dfr-bg-elevated: rgba(242, 251, 252, 0.90);
-  --dfr-pocket-bg: rgba(255, 255, 255, 0.58);
-  --dfr-pocket-hover: rgba(255, 255, 255, 0.78);
-  --dfr-aqua: #14b8a6;
-  --dfr-aqua-bright: #0d9488;
-  --dfr-rim-top: rgba(255, 255, 255, 0.94);
+  /* Daylight Sea Glass (Translucent, never white plastic) */
+  --dfr-bg: rgba(202, 230, 234, 0.54);
+  --dfr-bg-elevated: rgba(214, 238, 242, 0.72);
+  --dfr-pocket-bg: rgba(255, 255, 255, 0.36);
+  --dfr-pocket-hover: rgba(255, 255, 255, 0.54);
+  --dfr-aqua: #1f8a94;
+  --dfr-aqua-bright: #147882;
+  --dfr-rim-top: rgba(255, 255, 255, 0.82);
   --dfr-rim-bottom: rgba(14, 74, 88, 0.14);
-  --dfr-border: rgba(14, 74, 88, 0.14);
-  --dfr-shadow: 0 14px 36px rgba(8, 38, 48, 0.14), 0 2px 8px rgba(8, 38, 48, 0.08);
+  --dfr-border: rgba(255, 255, 255, 0.44);
+  --dfr-shadow: 0 14px 36px rgba(10, 44, 54, 0.16), 0 2px 8px rgba(10, 44, 54, 0.08);
 }
 
 :root.lightweight-material,
@@ -1053,4 +1053,348 @@ body {
   left: 0 !important;
   width: 100% !important;
   height: 100% !important;
+}
+
+/* Pass 4 Human-Designed Visual Polish */
+
+/* Unified neutral dark glass & translucent sea glass for SurfaceShape shells (Notch & Dock) */
+:root:is(.style-liquid, .style-frosted):not(.light-mode) :is(.nectar, .dock) > .surface-fill {
+  background-color: rgba(18, 21, 27, 0.76) !important;
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.015) 38%, rgba(0, 0, 0, 0.14) 100%) !important;
+}
+
+:root:is(.style-liquid, .style-frosted).light-mode :is(.nectar, .dock) > .surface-fill {
+  background-color: rgba(196, 228, 234, 0.52) !important;
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.46) 0%, rgba(212, 238, 242, 0.22) 48%, rgba(176, 218, 224, 0.26) 100%) !important;
+}
+
+:root.style-liquid.light-mode .nectar.expanded > .surface-fill,
+:root.style-liquid.light-mode .dock > .surface-fill {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.82),
+    inset 0 -1px 0 rgba(14, 74, 88, 0.14),
+    inset 1px 0 0 rgba(255, 255, 255, 0.45),
+    inset -1px 0 0 rgba(255, 255, 255, 0.45) !important;
+}
+
+/* Dynamic Island: quiet typographic contextual header (zero glowing dot or pill border) */
+.dfr-island-header {
+  padding: 9px 16px 3px;
+}
+
+.dfr-context-badge {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  border-radius: 0;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--nectar-text-muted);
+  letter-spacing: -0.005em;
+}
+
+.dfr-context-action {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--nectar-text-muted);
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 550;
+}
+
+.dfr-context-action:hover {
+  background: var(--dfr-pocket-bg);
+  border-color: var(--dfr-border);
+  color: var(--nectar-text);
+}
+
+/* Segmented Navigation: subtle frosted capsule instead of cyan-bordered pill */
+.nectar-tab-bar.tahoe-nav {
+  padding: 4px 14px 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+:root.light-mode .nectar-tab-bar.tahoe-nav {
+  border-bottom-color: rgba(14, 74, 88, 0.10);
+}
+
+.nectar-tab-bar.tahoe-nav .nectar-tab.active {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: var(--nectar-text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+:root.light-mode .nectar-tab-bar.tahoe-nav .nectar-tab.active {
+  background: rgba(255, 255, 255, 0.62);
+  border-color: rgba(255, 255, 255, 0.80);
+  box-shadow: inset 0 1px 0 #ffffff, 0 1px 4px rgba(10, 44, 54, 0.08);
+}
+
+:root .nectar .tahoe-settings-btn {
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+:root .nectar .tahoe-settings-btn:hover {
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+:root.light-mode .nectar .tahoe-settings-btn {
+  border-color: rgba(255, 255, 255, 0.48);
+}
+
+/* Control Center: sculpted pockets, zero cyan outline on active tiles, tactile glass sliders */
+:root .nectar .cc-pill-tile {
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+}
+
+:root.light-mode .nectar .cc-pill-tile {
+  background: rgba(255, 255, 255, 0.34);
+  border-color: rgba(255, 255, 255, 0.52);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+:root .nectar .cc-pill-tile.active {
+  background: rgba(255, 255, 255, 0.095) !important;
+  border-color: rgba(255, 255, 255, 0.18) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20) !important;
+}
+
+:root.light-mode .nectar .cc-pill-tile.active {
+  background: rgba(255, 255, 255, 0.56) !important;
+  border-color: rgba(255, 255, 255, 0.78) !important;
+  box-shadow: inset 0 1px 0 #ffffff, 0 2px 8px rgba(10, 44, 54, 0.07) !important;
+}
+
+.cc-pill-icon-wrapper {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+:root.light-mode .cc-pill-icon-wrapper {
+  background: rgba(14, 74, 88, 0.08);
+}
+
+.cc-pill-tile.active .cc-pill-icon-wrapper {
+  background: rgba(47, 158, 166, 0.85);
+  color: #ffffff;
+}
+
+:root.light-mode .cc-pill-tile.active .cc-pill-icon-wrapper {
+  background: rgba(24, 134, 144, 0.90);
+  color: #ffffff;
+}
+
+/* Tactile Glass Sliders: recessed groove + frosted glass fill + sculpted thumb knob */
+.cc-classic-slider-track {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.30);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.38), 0 1px 0 rgba(255, 255, 255, 0.08);
+  overflow: visible;
+}
+
+:root.light-mode .cc-classic-slider-track {
+  background: rgba(14, 74, 88, 0.15);
+  box-shadow: inset 0 1px 2px rgba(14, 74, 88, 0.18), 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+:root .nectar .cc-classic-fill {
+  background: linear-gradient(90deg, rgba(47, 158, 166, 0.72), rgba(145, 212, 218, 0.92)) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+:root.light-mode .nectar .cc-classic-fill {
+  background: linear-gradient(90deg, rgba(24, 134, 144, 0.75), rgba(72, 184, 194, 0.92)) !important;
+}
+
+:root .nectar .cc-classic-fill::after {
+  content: "";
+  position: absolute;
+  right: -6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffffff, rgba(226, 236, 238, 0.90));
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.34), inset 0 1px 0 #ffffff;
+}
+
+.dfr-cc-media-controls button.dfr-cc-play {
+  background: rgba(255, 255, 255, 0.16);
+  color: var(--nectar-text);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+:root.light-mode .dfr-cc-media-controls button.dfr-cc-play {
+  background: rgba(24, 134, 144, 0.90);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.dfr-cc-prof-btn.active {
+  background: rgba(255, 255, 255, 0.16);
+  color: var(--nectar-text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+:root.light-mode .dfr-cc-prof-btn.active {
+  background: rgba(255, 255, 255, 0.76);
+  color: var(--nectar-text);
+  box-shadow: 0 1px 4px rgba(10, 44, 54, 0.10);
+}
+
+.dfr-cc-footer-btn--accent {
+  background: var(--dfr-pocket-hover);
+  border-color: var(--dfr-border);
+}
+
+/* Music Mode: restrained atmospheric tint instead of loud purple wash */
+:root .nectar .notch-ambient-glow {
+  opacity: 0.12 !important;
+  filter: saturate(0.70);
+}
+
+:root .nectar .album-art-glow-bg {
+  opacity: 0.11 !important;
+  filter: saturate(0.70);
+}
+
+/* Search & Productivity: remove neon cyan borders & loud ring strokes */
+:root .nectar .ns-input,
+:root .nectar .ns-input:focus,
+:root .nectar .ns-input:focus-visible {
+  outline: none !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  box-shadow: none !important;
+}
+
+:root .nectar .ns-submit {
+  background: rgba(255, 255, 255, 0.12) !important;
+  color: var(--nectar-text) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+}
+
+:root.light-mode .nectar .ns-submit {
+  background: rgba(255, 255, 255, 0.65) !important;
+  border-color: rgba(14, 74, 88, 0.16) !important;
+}
+
+.dfr-timer-fill {
+  stroke: rgba(72, 184, 194, 0.78);
+}
+
+.dfr-agenda-dot {
+  background: rgba(72, 184, 194, 0.80);
+}
+
+.dfr-shelf-strip {
+  border: 1px solid var(--dfr-border);
+}
+
+.dfr-nekodrop-all {
+  border-color: var(--dfr-border);
+  background: var(--dfr-pocket-hover);
+}
+
+/* Dock: understated silver-white running indicators */
+:root .dock .active-indicator,
+:root .dock .window-dot {
+  background: rgba(255, 255, 255, 0.72) !important;
+  box-shadow: none !important;
+}
+
+:root.light-mode .dock .active-indicator,
+:root.light-mode .dock .window-dot {
+  background: rgba(14, 74, 88, 0.56) !important;
+}
+
+/* Settings: translucent sea-glass light container & subtle theme/style selection */
+:root.style-liquid.light-mode .settings-container,
+:root.style-frosted.light-mode .settings-container {
+  background: rgba(208, 234, 238, 0.76) !important;
+  border-color: rgba(255, 255, 255, 0.60) !important;
+}
+
+.dfr-theme-card.active {
+  border-color: rgba(255, 255, 255, 0.44);
+  background: rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+:root.light-mode .dfr-theme-card.active {
+  border-color: rgba(20, 120, 130, 0.42);
+  background: rgba(255, 255, 255, 0.68);
+  box-shadow: inset 0 1px 0 #ffffff, 0 2px 8px rgba(10, 44, 54, 0.08);
+}
+
+.dfr-theme-swatch--light {
+  background: linear-gradient(135deg, #c6e5e9 0%, #8cc6ce 55%, #d6eff2 100%);
+}
+
+.dfr-theme-swatch--dark {
+  background: linear-gradient(135deg, #12151b 0%, #1c242c 58%, #2a6e76 100%);
+}
+
+.dfr-theme-swatch--auto {
+  background: linear-gradient(115deg, #c6e5e9 0%, #8cc6ce 49%, #1c242c 51%, #12151b 100%);
+}
+
+:root .settings-container .style-tile.active {
+  border-color: rgba(255, 255, 255, 0.44) !important;
+  background: rgba(255, 255, 255, 0.08) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+}
+
+:root.light-mode .settings-container .style-tile.active {
+  border-color: rgba(20, 120, 130, 0.42) !important;
+  background: rgba(255, 255, 255, 0.68) !important;
+  box-shadow: inset 0 1px 0 #ffffff, 0 2px 8px rgba(10, 44, 54, 0.08) !important;
+}
+
+:root .settings-container .sidebar-tab.active::before {
+  background: rgba(255, 255, 255, 0.65) !important;
+}
+
+:root.light-mode .settings-container .sidebar-tab.active::before {
+  background: rgba(20, 120, 130, 0.72) !important;
+}
+
+/* Pass 5 Micro-Polish */
+:root .nectar .cc-pill-tile.active .cc-pill-icon-wrapper {
+  background: rgba(47, 158, 166, 0.82) !important;
+  color: #ffffff !important;
+}
+
+:root.light-mode .nectar .cc-pill-tile.active .cc-pill-icon-wrapper {
+  background: rgba(24, 134, 144, 0.90) !important;
+  color: #ffffff !important;
+}
+
+:root .nectar .ns-form,
+:root .nectar .ns-form:focus-within,
+:root .nectar .dfr-spotlight-bar,
+:root .nectar .dfr-spotlight-bar:focus-within {
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
+}
+
+:root.light-mode .nectar .ns-form,
+:root.light-mode .nectar .ns-form:focus-within,
+:root.light-mode .nectar .dfr-spotlight-bar,
+:root.light-mode .nectar .dfr-spotlight-bar:focus-within {
+  border-color: rgba(255, 255, 255, 0.56) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72) !important;
+}
+
+:root.light-mode .dock:not(.dock-icon-only) .dock-icon:not(:has(> img:not(.nectar-icon-img))),
+:root.light-mode .dock .dock-clock-btn {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.56), rgba(255, 255, 255, 0.34)) !important;
+  border-color: rgba(255, 255, 255, 0.64) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 2px 6px rgba(10, 44, 54, 0.08) !important;
 }
