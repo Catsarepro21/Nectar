@@ -237,7 +237,7 @@ pub async fn install(app: &AppHandle) -> Result<(), String> {
     result
 }
 
-const RELEASES_PAGE: &str = "https://github.com/kua8/Nectar/releases/latest";
+const RELEASES_PAGE: &str = "https://github.com/Catsarepro21/Nectar/releases/latest";
 
 fn is_installed_copy() -> bool {
     std::env::current_exe()

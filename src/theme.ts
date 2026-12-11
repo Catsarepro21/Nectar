@@ -370,6 +370,11 @@ export function initTheme(options: { backdrop?: boolean } = {}) {
     localStorage.getItem('nectar-theme-mode') === null &&
     localStorage.getItem('nectar-theme-style') === null;
   if (isFreshProfile) {
+    localStorage.setItem('nectar-theme-mode', 'custom');
+    localStorage.setItem('nectar-theme-color', '#2d6e78');
+    localStorage.setItem('nectar-theme-opacity', '0.56');
+    localStorage.setItem('nectar-theme-saturation', '0.42');
+    localStorage.setItem('nectar-theme-brightness', '0.14');
     localStorage.setItem('nectar-theme-style', 'liquid');
     localStorage.setItem('nectar-theme-accent', 'custom');
     localStorage.setItem('nectar-theme-accent-color', '#5eead4');
