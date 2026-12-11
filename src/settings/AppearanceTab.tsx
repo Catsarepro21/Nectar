@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { isLinux } from "../platform";
-import { Palette, Droplet, Contrast, Droplets, Sun, Square, Maximize2, Layers, SwatchBook, Highlighter } from "lucide-react";
+import { Palette, Droplet, Contrast, Droplets, Sun, Square, Maximize2, Layers, SwatchBook, Highlighter, Sparkles, Shield, Activity } from "lucide-react";
 import { SettingRow } from "./SettingRow";
 import { SettingSection } from "./SettingSection";
 import { Dropdown } from "./Dropdown";
@@ -10,6 +10,14 @@ import { WindowsAccentSync } from "./WindowsAccentSync";
 import { GlassWallpaper } from "./GlassWallpaper";
 import { AppearancePreview } from "./AppearancePreview";
 import { THEME_PRESETS, hexToHsl, hslToHex, type ThemePreset } from "../theme";
+import {
+  applyNativeGlassConfig,
+  getNativeGlassStatus,
+  loadNativeGlassConfig,
+  toggleNativeGlassDiagnostic,
+  type NativeGlassConfig,
+  type NativeGlassMetrics,
+} from "../nativeGlass";
 
 const STYLES = ["solid", "frosted", "liquid", "material"];
 
@@ -67,6 +75,26 @@ export function AppearanceTab({
   legacyMode,
 }: AppearanceTabProps) {
   const t = useT();
+  const [nativeConfig, setNativeConfig] = useState<NativeGlassConfig>(() => loadNativeGlassConfig());
+  const [nativeMetrics, setNativeMetrics] = useState<NativeGlassMetrics | null>(null);
+
+  useEffect(() => {
+    if (isLinux) return;
+    let alive = true;
+    const poll = async () => {
+      const m = await getNativeGlassStatus();
+      if (alive && m) setNativeMetrics(m);
+    };
+    poll();
+    const id = setInterval(poll, 1500);
+    return () => { alive = false; clearInterval(id); };
+  }, []);
+
+  const updateNativeConfig = (patch: Partial<NativeGlassConfig>) => {
+    const next = { ...nativeConfig, ...patch, lightMode: themeMode === "light" };
+    setNativeConfig(next);
+    applyNativeGlassConfig(next).then((m) => { if (m) setNativeMetrics(m); });
+  };
   const [lightweightMaterial, setLightweightMaterial] = useState(
     () => localStorage.getItem("nectar-lightweight-material") === "true"
   );
@@ -365,6 +393,110 @@ export function AppearanceTab({
           </div>
         </SettingRow>
       </SettingSection>
+
+      {!isLinux && (
+        <SettingSection id="appearance-native-glass" title="Native Liquid Glass Engine (D3D11 + DirectComposition)">
+          <SettingRow
+            icon={Sparkles}
+            label="Enable Native Optical Refraction"
+            desc="Uses Direct3D 11, DirectComposition, and Windows Graphics Capture to refract live desktop & app windows behind Dock and Dynamic Island."
+          >
+            <label className="toggle-switch">
+              <input
+                type="checkbox"
+                checked={nativeConfig.enabled}
+                onChange={(e) => updateNativeConfig({ enabled: e.target.checked })}
+              />
+              <span className="slider"></span>
+            </label>
+          </SettingRow>
+
+          <SettingRow
+            icon={Droplet}
+            label="Refraction Depth"
+            desc={`Edge optical bending (${Math.round(nativeConfig.refractionStrength * 100)}%)`}
+          >
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.02"
+              value={nativeConfig.refractionStrength}
+              onChange={(e) => updateNativeConfig({ refractionStrength: parseFloat(e.target.value) })}
+              className="settings-slider"
+            />
+          </SettingRow>
+
+          <SettingRow
+            icon={Droplets}
+            label="Chromatic Dispersion"
+            desc={`Subtle spectral edge separation (${Math.round(nativeConfig.chromaticDispersion * 100)}%)`}
+          >
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.02"
+              value={nativeConfig.chromaticDispersion}
+              onChange={(e) => updateNativeConfig({ chromaticDispersion: parseFloat(e.target.value) })}
+              className="settings-slider"
+            />
+          </SettingRow>
+
+          <SettingRow
+            icon={Contrast}
+            label="Kawase Blur Radius"
+            desc={`GPU-resident Dual-Kawase blur (${Math.round(nativeConfig.blurRadius)}px)`}
+          >
+            <input
+              type="range"
+              min="8"
+              max="56"
+              step="2"
+              value={nativeConfig.blurRadius}
+              onChange={(e) => updateNativeConfig({ blurRadius: parseFloat(e.target.value) })}
+              className="settings-slider"
+            />
+          </SettingRow>
+
+          <SettingRow
+            icon={Shield}
+            label="Exclude Glass Backdrop from Capture"
+            desc="Applies WDA_EXCLUDEFROMCAPTURE to the backdrop host window to prevent WGC self-capture loops. When enabled, screen shares/screenshots omit the native refraction layer while keeping Nectar UI visible."
+          >
+            <label className="toggle-switch">
+              <input
+                type="checkbox"
+                checked={nativeConfig.excludeFromCapture}
+                onChange={(e) => updateNativeConfig({ excludeFromCapture: e.target.checked })}
+              />
+              <span className="slider"></span>
+            </label>
+          </SettingRow>
+
+          <SettingRow
+            icon={Activity}
+            label="Diagnostic & Prototype Telemetry"
+            desc={
+              nativeMetrics
+                ? `${nativeMetrics.backend} · ${nativeMetrics.gpuAdapter || "Initializing"} · ${nativeMetrics.active ? `${nativeMetrics.renderFps.toFixed(0)} FPS (${nativeMetrics.frameTimeMs.toFixed(2)} ms)` : (nativeMetrics.ecoPaused ? "Paused (Eco)" : nativeMetrics.fullscreenPaused ? "Paused (Fullscreen)" : "Idle / Stopped")} · Surfaces: ${nativeMetrics.surfaceCount}`
+                : "Querying native glass worker..."
+            }
+            divider={false}
+          >
+            <button
+              type="button"
+              className="btn-subtle"
+              onClick={() => {
+                const next = !(nativeMetrics?.diagnosticVisible ?? false);
+                toggleNativeGlassDiagnostic(next).then((m) => { if (m) setNativeMetrics(m); });
+              }}
+            >
+              {nativeMetrics?.diagnosticVisible ? "Hide Sample" : "Test Sample"}
+            </button>
+          </SettingRow>
+        </SettingSection>
+      )}
     </>
   );
 }

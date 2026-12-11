@@ -21,6 +21,7 @@ mod quick_actions;
 mod win_search;
 mod performance_inspector;
 mod display_wake_guard;
+mod native_glass;
 #[cfg(windows)] mod com_guard;
 // Experimental network service: compile in unit tests only.
 #[cfg(all(windows, test))] #[allow(dead_code)] mod nectar_drop;
