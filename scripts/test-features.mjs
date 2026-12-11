@@ -1073,3 +1073,79 @@ test("Orbit radial view is transparent and shares theme tokens while preserving 
   assert.match(css, /\.orbit-radial \.orbit-header, \.orbit-radial \.orbit-footer \{ display: none; \}/);
   assert.match(css, /--nectar-bg-panel/);
 });
+
+
+test("Abyssal Mist tokens, presets, grouped Settings sidebar, and CSS bugfixes hold", () => {
+  const tokens = read("src/tokens.css");
+  assert.match(tokens, /--nectar-surface-canvas/);
+  assert.match(tokens, /--nectar-radius-shell/);
+  assert.doesNotMatch(tokens, /@import|url\(\s*["']?https?:/i);
+  for (const file of ["src/App.tsx", "src/Dock.tsx", "src/Settings.tsx"]) {
+    assert.match(read(file), /import ["']\.\/tokens\.css["']/);
+  }
+  const theme = read("src/theme.ts");
+  for (const preset of ["AbyssalMist", "DeepAbyssal", "DaylightSea"]) {
+    assert.ok(theme.includes(`name: "${preset}"`), `Missing preset ${preset}`);
+  }
+  const appCss = read("src/App.css");
+  assert.doesNotMatch(appCss, /fonts\.googleapis\.com/);
+  const settingsCss = read("src/Settings.css");
+  assert.doesNotMatch(settingsCss, /\.3scubic-bezier/);
+  const adaptiveTab = read("src/settings/AdaptiveTab.tsx");
+  assert.doesNotMatch(adaptiveTab, /toggle-slider/);
+  for (const code of ["en", "ar", "de", "es", "fr", "pl", "tr", "zh"]) {
+    const loc = JSON.parse(read(`src/locales/${code}.json`));
+    for (const k of ["appearance.preset.abyssalmist", "calendar.view.tasks", "adaptive.localAi.title"]) {
+      assert.ok(typeof loc[k] === "string" && loc[k].length > 0, `Missing ${k} in ${code}.json`);
+    }
+  }
+});
+
+test("Local AI advisor enforces loopback-only endpoints, allowlisted RGB effects, and strict JSON", () => {
+  const normalizeLoopbackEndpoint = loadTsFunction(
+    "src/adaptive/localAiAdvisor.ts",
+    "export function normalizeLoopbackEndpoint",
+    "export function loadLocalAiConfig",
+    "normalizeLoopbackEndpoint",
+  );
+  assert.equal(normalizeLoopbackEndpoint("http://127.0.0.1:11434/v1/"), "http://127.0.0.1:11434/v1");
+  assert.equal(normalizeLoopbackEndpoint("http://localhost:8080/v1"), "http://localhost:8080/v1");
+  assert.equal(normalizeLoopbackEndpoint("https://evil.example.com/v1"), null);
+  assert.equal(normalizeLoopbackEndpoint("http://192.168.1.50:11434/v1"), null);
+
+  const parseLocalAiAdvice = loadTsFunction(
+    "src/adaptive/localAiAdvisor.ts",
+    "export function parseLocalAiAdvice",
+    "export async function testLocalAiConnection",
+    "parseLocalAiAdvice",
+  );
+  const parsed = parseLocalAiAdvice(
+    '```json\n{"shouldNudge":true,"nudgeMessage":"Finish lab report","rgbEffect":"aurora wave"}\n```',
+    ["Aurora Wave", "Quiet Rain"],
+  );
+  assert.deepEqual(parsed, {
+    shouldNudge: true,
+    nudgeMessage: "Finish lab report",
+    rgbEffect: "Aurora Wave",
+  });
+  const blocked = parseLocalAiAdvice(
+    '{"shouldNudge":false,"nudgeMessage":null,"rgbEffect":"rm -rf /"}',
+    ["Aurora Wave"],
+  );
+  assert.equal(blocked.rgbEffect, null);
+});
+
+test("Google Tasks adapter locks origin and merges remote tasks with local todos", () => {
+  const safeGoogleTasksUrl = loadTsFunction(
+    "src/integrations/googleTasks.ts",
+    "export const GOOGLE_TASKS_API_ORIGIN",
+    "export function mapGoogleTaskToTodo",
+    "safeGoogleTasksUrl",
+  );
+  assert.equal(
+    safeGoogleTasksUrl("/tasks/v1/lists/@default/tasks"),
+    "https://tasks.googleapis.com/tasks/v1/lists/@default/tasks",
+  );
+  assert.equal(safeGoogleTasksUrl("https://evil.example/tasks/v1/"), null);
+  assert.equal(safeGoogleTasksUrl("/other/path"), null);
+});

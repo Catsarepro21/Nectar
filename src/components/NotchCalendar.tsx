@@ -1,17 +1,19 @@
 import { useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { CaldavState, CalEvent } from "../hooks/useCaldav";
+import { useTodos, type Todo } from "../hooks/useTodos";
 import { dateLocale, useT, weekdayNames } from "../i18n";
 import { daysSinceWeekStart, useWeekStart } from "../weekStart";
 import "./panels.css";
 
-type View = "day" | "week" | "month" | "agenda";
+type View = "day" | "week" | "month" | "agenda" | "tasks";
 
 const VIEWS: { id: View; labelKey: string }[] = [
   { id: "day", labelKey: "calendar.view.day" },
   { id: "week", labelKey: "calendar.view.week" },
   { id: "month", labelKey: "calendar.view.month" },
   { id: "agenda", labelKey: "calendar.view.agenda" },
+  { id: "tasks", labelKey: "calendar.view.tasks" },
 ];
 
 const VIEW_KEY = "nectar-calendar-view";
@@ -41,7 +43,7 @@ function remember(key: string, value: string) {
 function readView(): View {
   try {
     const saved = localStorage.getItem(VIEW_KEY);
-    if (saved === "day" || saved === "week" || saved === "month" || saved === "agenda") return saved;
+    if (saved === "day" || saved === "week" || saved === "month" || saved === "agenda" || saved === "tasks") return saved;
   } catch {
     return "month";
   }
@@ -61,6 +63,8 @@ export function NotchCalendar({ caldav, hour12 }: Props) {
   const t = useT();
   const weekStart = useWeekStart();
   const connected = caldav.connected;
+  const todos = useTodos();
+  const openTaskCount = useMemo(() => todos.filter((item) => !item.done).length, [todos]);
   const today = startOfDay(new Date());
   const [view, setViewState] = useState<View>(readView);
   const [anchor, setAnchor] = useState<Date>(today);
@@ -90,7 +94,8 @@ export function NotchCalendar({ caldav, hour12 }: Props) {
     setView("day");
   };
 
-  const activeView: View = connected ? view : "month";
+  const activeView: View = connected ? view : view === "tasks" ? "tasks" : "month";
+  const visibleViews = connected ? VIEWS : VIEWS.filter((v) => v.id === "month" || v.id === "tasks");
 
   let title: string;
   if (activeView === "week") {
@@ -100,13 +105,15 @@ export function NotchCalendar({ caldav, hour12 }: Props) {
     title = `${fmt(first)} – ${first.getMonth() === last.getMonth() ? last.getDate() : fmt(last)}`;
   } else if (activeView === "day") {
     title = anchor.toLocaleDateString(dateLocale(), { weekday: "short", month: "short", day: "numeric" });
+  } else if (activeView === "tasks") {
+    title = t("calendar.view.tasks");
   } else if (activeView === "agenda") {
     title = t("calendar.upcoming");
   } else {
     title = anchor.toLocaleDateString(dateLocale(), { month: "long", year: "numeric" });
   }
 
-  const showToday = activeView !== "agenda" && !sameDay(anchor, today);
+  const showToday = activeView !== "agenda" && activeView !== "tasks" && !sameDay(anchor, today);
 
   return (
     <div className={`calendar-container${connected ? " with-agenda" : ""}`}>
@@ -127,7 +134,7 @@ export function NotchCalendar({ caldav, hour12 }: Props) {
               {t("calendar.today")}
             </button>
           )}
-          {activeView !== "agenda" && (
+          {activeView !== "agenda" && activeView !== "tasks" && (
             <>
               <button className="cal-nav" onClick={() => shift(-1)} aria-label={t("calendar.previous")}>
                 &#8249;
@@ -140,21 +147,22 @@ export function NotchCalendar({ caldav, hour12 }: Props) {
         </span>
       </div>
 
-      {connected && (
-        <div className="cal-views" role="tablist">
-          {VIEWS.map((v) => (
-            <button
-              key={v.id}
-              role="tab"
-              aria-selected={view === v.id}
-              className={view === v.id ? "active" : ""}
-              onClick={() => setView(v.id)}
-            >
-              {t(v.labelKey)}
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="cal-views" role="tablist">
+        {visibleViews.map((v) => (
+          <button
+            key={v.id}
+            role="tab"
+            aria-selected={activeView === v.id}
+            className={activeView === v.id ? "active" : ""}
+            onClick={() => setView(v.id)}
+          >
+            {t(v.labelKey)}
+            {v.id === "tasks" && openTaskCount > 0 && (
+              <span className="cal-view-badge">{openTaskCount}</span>
+            )}
+          </button>
+        ))}
+      </div>
 
       {activeView === "month" && (
         <>
@@ -171,6 +179,7 @@ export function NotchCalendar({ caldav, hour12 }: Props) {
       {connected && activeView === "agenda" && (
         <AgendaList today={today} events={caldav.events} time={time} onOpen={openDay} />
       )}
+      {activeView === "tasks" && <TasksList todos={todos} />}
     </div>
   );
 }
@@ -371,6 +380,89 @@ function AgendaList({ today, events, time, onOpen }: TimeProps & { today: Date; 
           ))}
         </div>
       ))}
+    </div>
+  );
+}
+
+
+function TasksList({ todos }: { todos: Todo[] }) {
+  const t = useT();
+  const [draft, setDraft] = useState("");
+  const doneCount = useMemo(() => todos.filter((item) => item.done).length, [todos]);
+  const sorted = useMemo(
+    () => [...todos].sort((a, b) => Number(a.done) - Number(b.done) || b.createdAt - a.createdAt),
+    [todos],
+  );
+
+  const addTodo = (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = draft.trim();
+    if (!text) return;
+    setDraft("");
+    invoke("todo_add", { text, due: null }).catch(() => {});
+  };
+
+  return (
+    <div className="notch-tasks" onClick={(e) => e.stopPropagation()}>
+      <form className="notch-task-form" onSubmit={addTodo}>
+        <input
+          type="text"
+          className="notch-task-input"
+          value={draft}
+          maxLength={200}
+          placeholder={t("tasks.placeholder")}
+          onChange={(e) => setDraft(e.target.value)}
+        />
+        <button type="submit" className="notch-task-add-btn">
+          {t("tasks.add")}
+        </button>
+      </form>
+
+      {sorted.length === 0 ? (
+        <div className="cal-empty">{t("tasks.empty")}</div>
+      ) : (
+        <div className="notch-task-list">
+          {sorted.map((item) => (
+            <div key={item.id} className={`notch-task-row${item.done ? " done" : ""}`}>
+              <button
+                type="button"
+                className="notch-task-check"
+                aria-pressed={item.done}
+                aria-label={item.text}
+                onClick={() => invoke("todo_set_done", { id: item.id, done: !item.done }).catch(() => {})}
+              >
+                {item.done ? "✓" : ""}
+              </button>
+              <span className="notch-task-text" title={item.text}>
+                {item.text}
+              </span>
+              <button
+                type="button"
+                className="notch-task-del"
+                aria-label="Delete"
+                onClick={() => invoke("todo_delete", { id: item.id }).catch(() => {})}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {todos.length > 0 && (
+        <div className="notch-task-footer">
+          <span>{t("tasks.count", { open: String(todos.length - doneCount) })}</span>
+          {doneCount > 0 && (
+            <button
+              type="button"
+              className="notch-task-clear"
+              onClick={() => invoke("todo_clear_done").catch(() => {})}
+            >
+              {t("tasks.clearDone")}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -6,6 +6,13 @@ import { useT } from "../i18n";
 import "./panels.css";
 import { setGuardedInterval } from "../hooks/visibleInterval";
 import { buildSignalRgbEffectUrl } from "../integrations/signalrgbUrls";
+import { useTodos } from "../hooks/useTodos";
+import {
+  canRunLocalAiAdvisor,
+  loadLocalAiConfig,
+  requestLocalAiAdvice,
+  type LocalAiConfig,
+} from "../adaptive/localAiAdvisor";
 import {
   DASHBOARD_TARGETS,
   canTriggerSignalRgbEffect,
@@ -40,6 +47,10 @@ export function AdaptiveSuggestionBanner({
   onSelectDashboard,
 }: AdaptiveSuggestionBannerProps) {
   const t = useT();
+  const todos = useTodos();
+  const [localAi, setLocalAi] = useState<LocalAiConfig>(() => loadLocalAiConfig());
+  const [aiNudge, setAiNudge] = useState<string | null>(null);
+  const lastAiRunAtRef = useRef<number>(0);
   const [enabled, setEnabled] = useState(
     () => localStorage.getItem("nectar-adaptive-enabled") === "true",
   );
@@ -85,10 +96,14 @@ export function AdaptiveSuggestionBanner({
     const u3 = listen<{ activity?: string | null }>("adaptive-override-changed", () => {
       setSuggestion(null);
     });
+    const u4 = listen<LocalAiConfig>("adaptive-local-ai-changed", (ev) => {
+      setLocalAi(ev.payload ?? loadLocalAiConfig());
+    });
     return () => {
       u1.then((f) => f());
       u2.then((f) => f());
       u3.then((f) => f());
+      u4.then((f) => f());
     };
   }, []);
 
@@ -161,12 +176,65 @@ export function AdaptiveSuggestionBanner({
           await invoke("signalrgb_open_url", { url });
         }
       }
+
+      // Optional opt-in local LLM advisor (strictly loopback, slow cooldown, pauses in gaming/eco/fullscreen).
+      const rootEl = document.documentElement;
+      const isGamingMode = rootEl.classList.contains("gaming-mode");
+      const isEcoProfile = rootEl.getAttribute("data-perf-profile") === "eco";
+      if (
+        canRunLocalAiAdvisor({
+          enabled: localAi.enabled,
+          isFullscreen,
+          isGamingMode,
+          isEcoProfile,
+          lastRunAtMs: lastAiRunAtRef.current,
+          nowMs: now,
+          cooldownMinutes: localAi.cooldownMinutes,
+        })
+      ) {
+        lastAiRunAtRef.current = now;
+        const openTasks = todos.filter((item) => !item.done).map((item) => item.text);
+        const allowedEffects = Array.from(
+          new Set(Object.values(mappings).map((m) => m.signalRgbEffect.trim()).filter(Boolean)),
+        );
+        const advice = await requestLocalAiAdvice({
+          config: localAi,
+          activity: snap.activity,
+          openTasks,
+          allowedEffects,
+        });
+        if (!isCurrent()) return;
+        if (advice?.shouldNudge && advice.nudgeMessage) {
+          setAiNudge(advice.nudgeMessage);
+        }
+        if (
+          advice?.rgbEffect &&
+          localStorage.getItem("nectar-int-signalrgb-enabled") === "true" &&
+          canTriggerSignalRgbEffect({
+            enabled,
+            mode,
+            effectName: advice.rgbEffect,
+            lastAppliedEffect: lastAppliedEffectRef.current,
+            lastEffectAtMs: lastEffectAtRef.current,
+            nowMs: Date.now(),
+            cooldownSeconds: cooldownSec,
+            manualOverride: snap.manualOverride,
+          })
+        ) {
+          lastAppliedEffectRef.current = advice.rgbEffect;
+          lastEffectAtRef.current = Date.now();
+          const aiUrl = buildSignalRgbEffectUrl(advice.rgbEffect);
+          if (aiUrl) {
+            await invoke("signalrgb_open_url", { url: aiUrl });
+          }
+        }
+      }
     } catch {
       // Silent fail — never interrupt the user
     } finally {
       inFlight.current = false;
     }
-  }, [enabled, isFullscreen, mediaPlaying, mappings, currentMode, cooldownSec, mode]);
+  }, [enabled, isFullscreen, mediaPlaying, mappings, currentMode, cooldownSec, mode, localAi, todos]);
 
   // Low-overhead evaluation: runs only when opted in, on state changes or every 30s while visible.
   useEffect(() => {
@@ -180,7 +248,41 @@ export function AdaptiveSuggestionBanner({
     return () => { active = false; stop(); };
   }, [enabled, evaluate]);
 
-  if (!visible || !enabled || !suggestion || isFullscreen) return null;
+  if (!visible || !enabled || isFullscreen || (!suggestion && !aiNudge)) return null;
+
+  if (!suggestion && aiNudge) {
+    return (
+      <div
+        className="adaptive-island-banner liquid-glass-panel"
+        onClick={(e) => e.stopPropagation()}
+        role="status"
+      >
+        <Sparkles size={12} className="adaptive-island-icon" />
+        <span className="adaptive-island-text">{aiNudge}</span>
+        <button
+          type="button"
+          className="adaptive-island-btn adaptive-island-btn--accept"
+          onClick={() => {
+            onSelectDashboard("calendar");
+            setAiNudge(null);
+          }}
+        >
+          {t("adaptive.localAi.nudgeOpenTasks")}
+        </button>
+        <button
+          type="button"
+          className="adaptive-island-icon-btn"
+          title={t("adaptive.dismiss")}
+          aria-label={t("adaptive.dismiss")}
+          onClick={() => setAiNudge(null)}
+        >
+          <X size={10} />
+        </button>
+      </div>
+    );
+  }
+
+  if (!suggestion) return null;
 
   const targetLabel =
     DASHBOARD_TARGETS.find((d) => d.id === suggestion.target)?.label ?? suggestion.target;
