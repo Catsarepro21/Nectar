@@ -1388,11 +1388,12 @@ fn google_tasks_add_blocking(title: String) -> Result<GoogleTaskDto, String> {
     };
     let client = http_client(8)?;
     let url = "https://tasks.googleapis.com/tasks/v1/lists/@default/tasks";
-    let payload = serde_json::json!({ "title": trimmed });
+    let payload = serde_json::json!({ "title": trimmed }).to_string();
     let mut resp = client
         .post(url)
         .bearer_auth(&access)
-        .json(&payload)
+        .header("Content-Type", "application/json")
+        .body(payload.clone())
         .send()
         .map_err(|_| "Google Tasks create failed".to_string())?;
     if resp.status().as_u16() == 401 {
@@ -1400,7 +1401,8 @@ fn google_tasks_add_blocking(title: String) -> Result<GoogleTaskDto, String> {
         resp = client
             .post(url)
             .bearer_auth(&refreshed)
-            .json(&payload)
+            .header("Content-Type", "application/json")
+            .body(payload.clone())
             .send()
             .map_err(|_| "Google Tasks create failed".to_string())?;
     }
@@ -1438,11 +1440,12 @@ fn google_tasks_set_completed_blocking(task_id: String, completed: bool) -> Resu
         percent_encode_component(task_id.trim())
     );
     let status_str = if completed { "completed" } else { "needsAction" };
-    let payload = serde_json::json!({ "status": status_str });
+    let payload = serde_json::json!({ "status": status_str }).to_string();
     let mut resp = client
         .patch(&url)
         .bearer_auth(&access)
-        .json(&payload)
+        .header("Content-Type", "application/json")
+        .body(payload.clone())
         .send()
         .map_err(|_| "Google Tasks update failed".to_string())?;
     if resp.status().as_u16() == 401 {
@@ -1450,7 +1453,8 @@ fn google_tasks_set_completed_blocking(task_id: String, completed: bool) -> Resu
         resp = client
             .patch(&url)
             .bearer_auth(&refreshed)
-            .json(&payload)
+            .header("Content-Type", "application/json")
+            .body(payload.clone())
             .send()
             .map_err(|_| "Google Tasks update failed".to_string())?;
     }
