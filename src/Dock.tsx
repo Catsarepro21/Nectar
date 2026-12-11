@@ -3,6 +3,7 @@ import { motion, AnimatePresence, MotionConfig, Reorder, useIsPresent } from 'fr
 import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+import './tokens.css';
 import './Dock.css';
 import './surfaces.css';
 import './studio.css';

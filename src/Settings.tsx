@@ -27,23 +27,46 @@ import { initTheme } from "./theme";
 import { useT } from "./i18n";
 import { SettingsSearchBox, SearchResults, useSearchHits } from "./settings/SettingsSearch";
 import type { SearchEntry } from "./settings/searchIndex";
+import "./tokens.css";
 import "./Settings.css";
 import "./studio.css";
 
 const appWindow = getCurrentWebviewWindow();
 
-const TABS: { id: SettingsTab; labelKey: string; icon: typeof Settings }[] = [
-  { id: "general", labelKey: "tabs.general", icon: Settings },
-  { id: "appearance", labelKey: "tabs.appearance", icon: Palette },
-  { id: "notch", labelKey: "tabs.notch", icon: PanelTop },
-  { id: "dock", labelKey: "tabs.dock", icon: Monitor },
-  { id: "overlays", labelKey: "tabs.overlays", icon: Layers },
-  { id: "integrations", labelKey: "tabs.integrations", icon: Plug },
-  { id: "about", labelKey: "tabs.about", icon: Info },
-  { id: "adaptive", labelKey: "tabs.adaptive", icon: Sparkles },
-  { id: "performance", labelKey: "tabs.performance", icon: Gauge },
-  { id: "diagnostics", labelKey: "tabs.diagnostics", icon: Bug },
+const TAB_GROUPS: { groupKey: string; items: { id: SettingsTab; labelKey: string; icon: typeof Settings }[] }[] = [
+  {
+    groupKey: "settings.group.workspace",
+    items: [
+      { id: "notch", labelKey: "tabs.notch", icon: PanelTop },
+      { id: "dock", labelKey: "tabs.dock", icon: Monitor },
+      { id: "overlays", labelKey: "tabs.overlays", icon: Layers },
+    ],
+  },
+  {
+    groupKey: "settings.group.appearance",
+    items: [
+      { id: "appearance", labelKey: "tabs.appearance", icon: Palette },
+      { id: "adaptive", labelKey: "tabs.adaptive", icon: Sparkles },
+    ],
+  },
+  {
+    groupKey: "settings.group.connections",
+    items: [
+      { id: "integrations", labelKey: "tabs.integrations", icon: Plug },
+    ],
+  },
+  {
+    groupKey: "settings.group.system",
+    items: [
+      { id: "general", labelKey: "tabs.general", icon: Settings },
+      { id: "performance", labelKey: "tabs.performance", icon: Gauge },
+      { id: "diagnostics", labelKey: "tabs.diagnostics", icon: Bug },
+      { id: "about", labelKey: "tabs.about", icon: Info },
+    ],
+  },
 ];
+
+const TABS = TAB_GROUPS.flatMap((g) => g.items);
 
 function SettingsApp() {
   const t = useT();
@@ -131,18 +154,23 @@ function SettingsApp() {
       <div className="settings-body">
         <div className="settings-sidebar">
           <SettingsSearchBox query={query} setQuery={setQuery} onEnter={() => hits[0] && pick(hits[0])} />
-          {TABS.map(({ id, labelKey, icon: Icon }) => (
-            <button
-              key={id}
-              className={`sidebar-tab ${activeTab === id || (id === "notch" && activeTab === "calendar-sync") ? "active" : ""}`}
-              aria-current={activeTab === id || (id === "notch" && activeTab === "calendar-sync") ? "page" : undefined}
-              onClick={() => { setQuery(""); setActiveTab(id); }}
-            >
-              <div className="sidebar-tab-icon">
-                <Icon size={14} strokeWidth={1.5} />
-              </div>
-              <span>{t(labelKey)}</span>
-            </button>
+          {TAB_GROUPS.map(({ groupKey, items }) => (
+            <div key={groupKey} role="group" aria-label={t(groupKey)}>
+              <div className="settings-sidebar-group">{t(groupKey)}</div>
+              {items.map(({ id, labelKey, icon: Icon }) => (
+                <button
+                  key={id}
+                  className={`sidebar-tab ${activeTab === id || (id === "notch" && activeTab === "calendar-sync") ? "active" : ""}`}
+                  aria-current={activeTab === id || (id === "notch" && activeTab === "calendar-sync") ? "page" : undefined}
+                  onClick={() => { setQuery(""); setActiveTab(id); }}
+                >
+                  <div className="sidebar-tab-icon">
+                    <Icon size={14} strokeWidth={1.5} />
+                  </div>
+                  <span>{t(labelKey)}</span>
+                </button>
+              ))}
+            </div>
           ))}
         </div>
 

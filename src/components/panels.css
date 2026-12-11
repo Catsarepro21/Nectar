@@ -11,8 +11,8 @@
   --panel-input-bg: rgba(255, 255, 255, 0.08);
   --panel-text: var(--nectar-text, #f5f5f7);
   --panel-muted: var(--nectar-text-muted, rgba(255, 255, 255, 0.68));
-  --panel-accent-bg: color-mix(in srgb, var(--nectar-accent, #a78bfa) 24%, var(--panel-card-bg));
-  --panel-accent-border: color-mix(in srgb, var(--nectar-accent, #a78bfa) 50%, var(--panel-card-border));
+  --panel-accent-bg: color-mix(in srgb, var(--nectar-accent, #5eead4) 24%, var(--panel-card-bg));
+  --panel-accent-border: color-mix(in srgb, var(--nectar-accent, #5eead4) 50%, var(--panel-card-border));
 }
 
 :root.light-mode {
@@ -24,8 +24,8 @@
   --panel-input-bg: rgba(255, 255, 255, 0.85);
   --panel-text: var(--nectar-text, #0f172a);
   --panel-muted: var(--nectar-text-muted, rgba(15, 23, 42, 0.64));
-  --panel-accent-bg: color-mix(in srgb, var(--nectar-accent, #7c3aed) 18%, rgba(255, 255, 255, 0.86));
-  --panel-accent-border: color-mix(in srgb, var(--nectar-accent, #7c3aed) 46%, rgba(15, 23, 42, 0.16));
+  --panel-accent-bg: color-mix(in srgb, var(--nectar-accent, #0d9488) 18%, rgba(255, 255, 255, 0.86));
+  --panel-accent-border: color-mix(in srgb, var(--nectar-accent, #0d9488) 46%, rgba(15, 23, 42, 0.16));
 }
 
 /* ── Universal Desktop Search ── */
@@ -488,4 +488,67 @@
   min-width: 0;
   max-width: 100%;
   color: var(--panel-text);
+}
+
+
+/* Inline Tasks Panel (inside NotchCalendar / Today) */
+.notch-tasks { display: flex; flex-direction: column; gap: 6px; min-height: 0; flex: 1; }
+.notch-task-form {
+  display: flex; align-items: center; gap: 6px; padding: 4px 6px;
+  border-radius: var(--nectar-radius-control, 8px);
+  background: var(--panel-input-bg); border: 1px solid var(--panel-card-border);
+}
+.notch-task-form:focus-within { border-color: var(--nectar-accent, #5eead4); }
+.notch-task-input {
+  flex: 1; min-width: 0; border: none; background: transparent;
+  color: var(--panel-text); font-size: 11.5px; outline: none;
+}
+.notch-task-input::placeholder { color: var(--panel-muted); }
+.notch-task-add-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 22px; padding: 0 8px; border: 1px solid var(--panel-accent-border);
+  border-radius: 6px; background: var(--panel-accent-bg); color: var(--panel-text);
+  font-size: 10.5px; font-weight: 600; cursor: pointer; flex-shrink: 0;
+}
+.notch-task-list {
+  display: flex; flex-direction: column; gap: 4px; overflow-y: auto;
+  min-height: 0; max-height: 156px; padding-right: 2px;
+}
+.notch-task-row {
+  display: flex; align-items: center; gap: 7px; padding: 5px 7px;
+  border-radius: var(--nectar-radius-control, 8px);
+  background: var(--panel-card-bg); border: 1px solid transparent;
+  font-size: 11.5px; color: var(--panel-text);
+}
+.notch-task-row:hover { background: var(--panel-card-hover); border-color: var(--panel-card-border); }
+.notch-task-row.done .notch-task-text { text-decoration: line-through; color: var(--panel-muted); }
+.notch-task-check {
+  width: 15px; height: 15px; border-radius: 4px;
+  border: 1.5px solid var(--panel-card-border); background: transparent;
+  color: var(--nectar-on-highlight, #062126);
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 0; cursor: pointer; flex-shrink: 0;
+}
+.notch-task-row.done .notch-task-check {
+  background: var(--nectar-accent, #5eead4); border-color: var(--nectar-accent, #5eead4);
+}
+.notch-task-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notch-task-del {
+  border: none; background: transparent; color: var(--panel-muted);
+  cursor: pointer; padding: 2px 4px; border-radius: 5px; opacity: 0.65; flex-shrink: 0;
+}
+.notch-task-del:hover { opacity: 1; color: #f87171; background: var(--panel-card-hover); }
+.notch-task-footer {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 10.5px; color: var(--panel-muted); padding: 2px 2px 0;
+}
+.notch-task-clear {
+  border: none; background: transparent; color: var(--nectar-accent, #5eead4);
+  font-size: 10.5px; font-weight: 600; cursor: pointer; padding: 2px 4px;
+}
+.cal-view-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 14px; height: 14px; padding: 0 4px; margin-inline-start: 4px;
+  border-radius: 999px; background: var(--panel-accent-bg);
+  font-size: 9.5px; font-variant-numeric: tabular-nums;
 }

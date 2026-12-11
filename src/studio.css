@@ -3,26 +3,27 @@
  * The existing SurfaceShape remains authoritative for geometry and glass clipping.
  */
 :root {
-  --studio-ink: var(--nectar-text, #f6f7fb);
-  --studio-muted: color-mix(in srgb, var(--studio-ink) 68%, transparent);
-  --studio-line: rgba(255,255,255,.12);
-  --studio-card: rgba(255,255,255,.065);
-  --studio-hover: rgba(255,255,255,.12);
-  --studio-selected: rgba(255,255,255,.16);
-  --studio-sheen: rgba(255,255,255,.13);
-  --studio-shadow: rgba(0,0,0,.26);
-  --studio-accent: var(--nectar-accent, #a78bfa);
-  --studio-ease: cubic-bezier(.22,.8,.22,1);
+  --studio-ink: var(--nectar-ink, var(--nectar-text, #f2fafb));
+  --studio-muted: var(--nectar-ink-muted, color-mix(in srgb, var(--studio-ink) 70%, transparent));
+  --studio-line: var(--nectar-border-subtle, rgba(195,245,245,.16));
+  --studio-card: var(--nectar-surface-card, rgba(255,255,255,.07));
+  --studio-hover: var(--nectar-surface-hover, rgba(190,245,245,.13));
+  --studio-selected: var(--nectar-surface-selected, rgba(94,234,212,.18));
+  --studio-sheen: var(--nectar-specular-rim, rgba(220,255,255,.22));
+  --studio-shadow: var(--nectar-shadow-soft, rgba(2,12,18,.36));
+  --studio-accent: var(--nectar-accent, #5eead4);
+  --studio-ease: var(--nectar-ease, cubic-bezier(.22,.8,.22,1));
 }
 :root.light-mode {
-  --studio-ink: var(--nectar-text, #172033);
-  --studio-muted: color-mix(in srgb, var(--studio-ink) 70%, transparent);
-  --studio-line: rgba(20,31,50,.13);
-  --studio-card: rgba(255,255,255,.65);
-  --studio-hover: rgba(18,30,52,.075);
-  --studio-selected: rgba(255,255,255,.90);
-  --studio-sheen: rgba(255,255,255,.8);
-  --studio-shadow: rgba(18,30,52,.12);
+  --studio-ink: var(--nectar-ink, var(--nectar-text, #0f242c));
+  --studio-muted: var(--nectar-ink-muted, color-mix(in srgb, var(--studio-ink) 68%, transparent));
+  --studio-line: var(--nectar-border-subtle, rgba(15,36,44,.14));
+  --studio-card: var(--nectar-surface-card, rgba(255,255,255,.68));
+  --studio-hover: var(--nectar-surface-hover, rgba(13,148,136,.09));
+  --studio-selected: var(--nectar-surface-selected, rgba(255,255,255,.94));
+  --studio-sheen: var(--nectar-specular-rim, rgba(255,255,255,.85));
+  --studio-shadow: var(--nectar-shadow-soft, rgba(10,36,46,.14));
+  --studio-accent: var(--nectar-accent, #0d9488);
 }
 :root :is(.nectar,.dock,.settings-container) {
   font-family: "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
@@ -412,3 +413,33 @@
 }
 :root.gaming-mode .dock-magnify .dock-icon-wrapper { translate:none!important; scale:none!important; margin-inline:0!important; transition:none!important; }
 :root.gaming-mode .nectar :is(.cmp-marquee,.premium-title.marquee) { animation:none!important; }
+
+
+/* Abyssal Mist refinements — Dock pill indicators and Settings sidebar groups */
+:root .dock .active-indicator {
+  height: 3.5px;
+  min-width: 12px;
+  border-radius: 999px;
+  background: var(--studio-accent);
+}
+:root .dock .window-dot {
+  width: 4px;
+  height: 4px;
+  background: color-mix(in srgb, var(--studio-accent) 85%, #ffffff);
+}
+:root .dock-container .preview-tooltip {
+  background: color-mix(in srgb, var(--nectar-surface-canvas, rgba(14,34,42,.86)) 94%, transparent);
+  border: 1px solid var(--studio-line);
+}
+:root .settings-container .settings-sidebar-group {
+  margin: 10px 8px 3px;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: var(--studio-muted);
+  opacity: .82;
+}
+:root .settings-container .settings-sidebar-group:first-of-type {
+  margin-top: 4px;
+}
