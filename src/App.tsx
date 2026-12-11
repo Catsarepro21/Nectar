@@ -89,7 +89,6 @@ import {
   Bell,
   RotateCw,
   BatteryCharging,
-  Search,
 } from "lucide-react";
 import {
   createStartupVisibilityPoller,

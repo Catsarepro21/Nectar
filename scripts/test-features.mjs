@@ -1174,6 +1174,6 @@ test("Google Tasks Rust commands, panel registry, SignalRGB effect picker, and C
 
   const ci = read(".github/workflows/ci.yml");
   assert.ok(ci.includes("pull_request:"));
-  assert.ok(ci.includes("npx tsc --noEmit"));
+  assert.ok(ci.includes("bunx tsc --noEmit"));
   assert.ok(ci.includes("cargo test"));
 });
