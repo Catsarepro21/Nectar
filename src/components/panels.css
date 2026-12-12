@@ -618,3 +618,24 @@
   opacity: 0 !important;
   pointer-events: none;
 }
+
+
+/* Side-by-side Calendar & Tasks/Clock split layout */
+.calendar-timer-content.split-view {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  width: 100%;
+  min-width: 0;
+}
+.calendar-column,
+.timer-column-wrap,
+.timer-column {
+  min-width: 0;
+  width: 100%;
+}
+.calendar-container {
+  max-width: 100%;
+  min-width: 0;
+}

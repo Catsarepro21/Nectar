@@ -1202,3 +1202,17 @@ test("v1.12.1 fixes: Launch at Login, Orbit lock-free hook, right-side dock util
   const nclk = read("src/components/NotchClock.tsx");
   assert.ok(nclk.includes("<NotchTasks"));
 });
+
+
+test("v1.12.1 part 2 fixes: split-view layout, single-step wheel, BlueBubbles fallback, full-size Recycle Bin & reorderable utilities", () => {
+  const appTsx = read("src/App.tsx");
+  assert.ok(appTsx.includes("WHEEL_STEP_COOLDOWN_MS"));
+  assert.ok(appTsx.includes("timer-column-wrap"));
+
+  const dockTsx = read("src/Dock.tsx");
+  assert.ok(dockTsx.includes("data-dock-recycle"));
+  assert.ok(dockTsx.includes("moveUtilityLeft"));
+
+  const intRs = read("src-tauri/src/integrations.rs");
+  assert.ok(intRs.includes("read_bluebubbles_password"));
+});

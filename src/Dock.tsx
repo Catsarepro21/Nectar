@@ -587,6 +587,15 @@ const Dock = memo(function Dock() {
   const [dockTaskView, setDockTaskView] = useState(() => localStorage.getItem("nectar-dock-taskview-enabled") === "true");
   const [dockShowDesktop, setDockShowDesktop] = useState(() => localStorage.getItem("nectar-dock-show-desktop-corner") === "true");
   const [dockRecycle, setDockRecycle] = useState(() => localStorage.getItem("nectar-dock-recycle-enabled") === "true");
+  const [utilityOrder, setUtilityOrder] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem("nectar-dock-utility-order");
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed.map(String);
+    } catch {}
+    return ["search", "calendar", "tray", "taskview"];
+  });
+  const [dropTargetRecycle, setDropTargetRecycle] = useState(false);
   const [dockDrives, setDockDrives] = useState<string[]>(() => parseDrives(localStorage.getItem("nectar-dock-drives")));
   const [hiddenApps, setHiddenApps] = useState<HiddenApp[]>(() => parseHiddenApps(localStorage.getItem("nectar-dock-hidden-apps")));
   const [dockFolders, setDockFolders] = useState<DockFolder[]>(() => parseDockFolders(localStorage.getItem("nectar-dock-folders")));
@@ -1557,20 +1566,34 @@ const Dock = memo(function Dock() {
       }
       return { folderId: null, appPath: null };
     };
+    const isOverRecycle = (x: number, y: number): boolean => {
+      const el = document.querySelector<HTMLElement>("[data-dock-recycle]");
+      if (!el) return false;
+      const r = el.getBoundingClientRect();
+      return x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 6 && y <= r.bottom + 6;
+    };
     const onMove = (e: PointerEvent) => {
       const hit = findTargetAt(e.clientX, e.clientY);
       setDropTargetFolderId(hit.folderId);
       setDropTargetAppPath(hit.appPath);
+      setDropTargetRecycle(isOverRecycle(e.clientX, e.clientY));
     };
     const onUp = (e: PointerEvent) => {
       const hit = findTargetAt(e.clientX, e.clientY);
-      if (hit.folderId) {
+      if (isOverRecycle(e.clientX, e.clientY)) {
+        const targetApp = pinnedItems.find((p) => p.path === draggingAppPath);
+        if (targetApp) {
+          hideFromDock(targetApp);
+        }
+        void invoke("open_dock_extra", { target: "recycle" }).catch(() => {});
+      } else if (hit.folderId) {
         addAppToFolder(hit.folderId, draggingAppPath);
       } else if (hit.appPath) {
         groupPinnedAppsIntoFolder(hit.appPath, draggingAppPath);
       }
       setDropTargetFolderId(null);
       setDropTargetAppPath(null);
+      setDropTargetRecycle(false);
       setDraggingAppPath(null);
     };
     window.addEventListener("pointermove", onMove);
@@ -2004,13 +2027,29 @@ const Dock = memo(function Dock() {
     );
   };
 
+  const moveUtilityLeft = (id: string) => {
+    setUtilityOrder((prev) => {
+      const idx = prev.indexOf(id);
+      if (idx <= 0) return prev;
+      const next = [...prev];
+      [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+      try { localStorage.setItem("nectar-dock-utility-order", JSON.stringify(next)); } catch {}
+      return next;
+    });
+  };
+
   const renderUtilityBtn = (id: string, label: string, onClick: (rect: DOMRect, e: React.MouseEvent) => void, icon: React.ReactNode) => (
     <button
       key={id}
       type="button"
       className="dock-utility-btn"
-      title={label}
+      title={`${label} (Right-click to shift left)`}
       aria-label={label}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        moveUtilityLeft(id);
+      }}
       onClick={(e) => {
         e.stopPropagation();
         onClick(e.currentTarget.getBoundingClientRect(), e);
@@ -2438,49 +2477,82 @@ const Dock = memo(function Dock() {
                 </>
               )}
 
+              {!legacyMode && dockRecycle && (
+                <>
+                  <div className="dock-group-divider" />
+                  <motion.div
+                    data-dock-recycle="true"
+                    className={`dock-icon-wrapper dock-recycle-wrapper${dropTargetRecycle ? " folder-drop-target drop-target" : ""}`}
+                    onMouseEnter={() => setHoveredApp('recycle')}
+                    onMouseLeave={() => { setHoveredApp(null); setPressedApp(null); }}
+                  >
+                    {(!dockPreviewEnabled || (dockPreviewEnabled && hoveredApp === 'recycle')) && (
+                      <div className="tooltip">{t('dockmenu.recycleBin')}</div>
+                    )}
+                    <motion.div
+                      className="dock-icon dock-recycle-icon"
+                      variants={ICON_VARIANTS}
+                      animate={pressedApp === 'recycle' ? "tap" : (hoveredApp === 'recycle' || dropTargetRecycle ? "hover" : "idle")}
+                      onPointerDown={() => setPressedApp('recycle')}
+                      onPointerUp={() => setPressedApp(null)}
+                      onPointerCancel={() => setPressedApp(null)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        invoke('open_dock_extra', { target: 'recycle' }).catch((err) => console.error('Failed to open Recycle Bin:', err));
+                      }}
+                    >
+                      <RecycleIcon />
+                    </motion.div>
+                  </motion.div>
+                </>
+              )}
+
               {hasRightUtilities && (
                 <>
                   <div className="dock-group-divider" />
                   <div className="dock-utility-cluster">
-                    {dockSearchEnabled && renderUtilityBtn(
-                      'search',
-                      searchNote ? t(`dock.searchNote.${searchNote}`) : t('dockmenu.search'),
-                      () => invoke('open_app', { appName: 'search' }).catch((err) => console.error('Failed to open search:', err)),
-                      <SearchIcon />
-                    )}
-                    {dockCalendarEnabled && renderUtilityBtn(
-                      'calendar',
-                      t('dockmenu.calendar'),
-                      () => invoke('open_calendar_window').catch((err) => console.error('Failed to open calendar:', err)),
-                      <CalendarIcon />
-                    )}
-                    {!legacyMode && dockTray && renderUtilityBtn(
-                      'tray',
-                      t('dockmenu.hiddenIcons'),
-                      (rect, e) => invoke('open_tray_from_button', {
-                        dx: (rect.left + rect.width / 2 - e.clientX) * window.devicePixelRatio,
-                        dy: (rect.top - e.clientY) * window.devicePixelRatio,
-                      }).catch((err) => console.error('Failed to open tray:', err)),
-                      <ChevronUpIcon />
-                    )}
-                    {!legacyMode && dockTaskView && renderUtilityBtn(
-                      'taskview',
-                      t('dockmenu.taskView'),
-                      () => invoke('open_app', { appName: 'taskview' }).catch((err) => console.error('Failed to open Task View:', err)),
-                      <TaskViewIcon />
-                    )}
+                    {(() => {
+                      const items: Record<string, React.ReactNode> = {
+                        search: dockSearchEnabled ? renderUtilityBtn(
+                          'search',
+                          searchNote ? t(`dock.searchNote.${searchNote}`) : t('dockmenu.search'),
+                          () => invoke('open_app', { appName: 'search' }).catch((err) => console.error('Failed to open search:', err)),
+                          <SearchIcon />
+                        ) : null,
+                        calendar: dockCalendarEnabled ? renderUtilityBtn(
+                          'calendar',
+                          t('dockmenu.calendar'),
+                          () => invoke('open_calendar_window').catch((err) => console.error('Failed to open calendar:', err)),
+                          <CalendarIcon />
+                        ) : null,
+                        tray: (!legacyMode && dockTray) ? renderUtilityBtn(
+                          'tray',
+                          t('dockmenu.hiddenIcons'),
+                          (rect, e) => invoke('open_tray_from_button', {
+                            dx: (rect.left + rect.width / 2 - e.clientX) * window.devicePixelRatio,
+                            dy: (rect.top - e.clientY) * window.devicePixelRatio,
+                          }).catch((err) => console.error('Failed to open tray:', err)),
+                          <ChevronUpIcon />
+                        ) : null,
+                        taskview: (!legacyMode && dockTaskView) ? renderUtilityBtn(
+                          'taskview',
+                          t('dockmenu.taskView'),
+                          () => invoke('open_app', { appName: 'taskview' }).catch((err) => console.error('Failed to open Task View:', err)),
+                          <TaskViewIcon />
+                        ) : null,
+                      };
+                      const ordered = [
+                        ...utilityOrder.filter((id) => id in items),
+                        ...Object.keys(items).filter((id) => !utilityOrder.includes(id)),
+                      ];
+                      return ordered.map((id) => items[id]);
+                    })()}
                     {!legacyMode && dockDrives.map((letter) => renderUtilityBtn(
                       `drive-${letter}`,
                       t('dock.drive', { letter }),
                       () => invoke('open_dock_extra', { target: letter }).catch((err) => console.error('Failed to open drive:', err)),
                       <DriveIcon letter={letter} />
                     ))}
-                    {!legacyMode && dockRecycle && renderUtilityBtn(
-                      'recycle',
-                      t('dockmenu.recycleBin'),
-                      () => invoke('open_dock_extra', { target: 'recycle' }).catch((err) => console.error('Failed to open Recycle Bin:', err)),
-                      <RecycleIcon />
-                    )}
                     {!legacyMode && dockClockEnabled && (
                       <>
                         <button

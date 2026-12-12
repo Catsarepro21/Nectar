@@ -129,10 +129,21 @@ pub struct BlueBubblesChat {
 }
 
 fn read_bluebubbles_password(base: &str) -> Result<String, String> {
-    let entry = keyring_entry("bluebubbles", base)?;
-    entry
-        .get_password()
-        .map_err(|_| "BlueBubbles server password is not saved in OS Credential Manager".to_string())
+    if let Ok(entry) = keyring_entry("bluebubbles", base) {
+        if let Ok(pw) = entry.get_password() {
+            if !pw.trim().is_empty() {
+                return Ok(pw);
+            }
+        }
+    }
+    if let Ok(fallback) = keyring_entry("bluebubbles", "default") {
+        if let Ok(pw) = fallback.get_password() {
+            if !pw.trim().is_empty() {
+                return Ok(pw);
+            }
+        }
+    }
+    Err("BlueBubbles server password is not saved in OS Credential Manager".to_string())
 }
 
 async fn read_bluebubbles_password_async(base: String) -> Result<String, String> {
@@ -144,21 +155,25 @@ async fn read_bluebubbles_password_async(base: String) -> Result<String, String>
 #[tauri::command]
 pub async fn bluebubbles_ping(server_url: String) -> Result<BlueBubblesPingResult, String> {
     let base = normalize_http_base(&server_url)?;
-    let pw = read_bluebubbles_password_async(base.clone()).await?;
-    let url = format!("{base}/api/v1/ping?password={}", percent_encode_component(&pw));
+    let pw = read_bluebubbles_password_async(base.clone()).await.unwrap_or_default();
+    let url = if pw.is_empty() {
+        format!("{base}/api/v1/ping")
+    } else {
+        format!("{base}/api/v1/ping?password={}", percent_encode_component(&pw))
+    };
     let client = async_http_client()?;
     let resp = client
         .get(&url)
-        .timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(6))
         .send()
         .await
-        .map_err(|_| "Integration request failed".to_string())?;
+        .map_err(|err| format!("Could not reach BlueBubbles server at {base}: {err}"))?;
     let status = resp.status();
     let body = resp.text().await.unwrap_or_default();
     if !status.is_success() {
         return Ok(BlueBubblesPingResult {
             ok: false,
-            message: format!("HTTP {}", status.as_u16()),
+            message: format!("HTTP {} ({})", status.as_u16(), if pw.is_empty() { "check server password" } else { "check password/port" }),
         });
     }
     let parsed: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
@@ -609,7 +624,8 @@ pub fn bluebubbles_stream_stop(app: AppHandle) {
 #[tauri::command]
 pub fn bluebubbles_stream_start(app: AppHandle, server_url: String) -> Result<bool, String> {
     let base = normalize_http_base(&server_url)?;
-    let encoded_pw = percent_encode_component(&read_bluebubbles_password(&base)?);
+    let pw = read_bluebubbles_password(&base).unwrap_or_default();
+    let encoded_pw = percent_encode_component(&pw);
     let client = async_http_client()?;
     let mut slot = BB_STREAM.lock().unwrap_or_else(|error| error.into_inner());
     let generation = BB_STREAM_GEN.fetch_add(1, Ordering::Relaxed) + 1;

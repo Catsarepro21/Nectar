@@ -1273,8 +1273,10 @@ function App() {
 
   const wheelAccumRef = useRef(0);
   const wheelIdleTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const WHEEL_STEP_THRESHOLD = 60;
-  const WHEEL_IDLE_RESET_MS = 180;
+  const lastWheelStepMsRef = useRef(0);
+  const WHEEL_STEP_THRESHOLD = 150;
+  const WHEEL_IDLE_RESET_MS = 160;
+  const WHEEL_STEP_COOLDOWN_MS = 220;
 
   // Music shifts position based on playing state:
   // Playing: command-center → music → status → calendar (active, near command-center)
@@ -1321,8 +1323,11 @@ function App() {
     wheelIdleTimeoutRef.current = setTimeout(() => { wheelAccumRef.current = 0; }, WHEEL_IDLE_RESET_MS);
 
     if (Math.abs(wheelAccumRef.current) < WHEEL_STEP_THRESHOLD) return;
-    const direction = (wheelAccumRef.current > 0 ? 1 : -1) * (reversePanelScroll ? -1 : 1);
+    const nowMs = Date.now();
     wheelAccumRef.current = 0;
+    if (nowMs - lastWheelStepMsRef.current < WHEEL_STEP_COOLDOWN_MS) return;
+    lastWheelStepMsRef.current = nowMs;
+    const direction = (e.deltaY !== 0 ? (e.deltaY > 0 ? 1 : -1) : (e.deltaX > 0 ? 1 : -1)) * (reversePanelScroll ? -1 : 1);
 
     const availableModes = availableNotchModes();
 
@@ -2306,7 +2311,7 @@ function App() {
     if (nectarMode === 'hardware') return Math.max(400, widgetsRowWidth);
     if (nectarMode === 'integrations') return Math.max(380, widgetsRowWidth);
     if (nectarMode === 'drop') return 570;
-    if (isCalendarMode) return Math.max(settingsCalendarEnabled && showClockColumn ? 590 : settingsCalendarEnabled ? 340 : 320, 140 + dualClockExtra, widgetsRowWidth);
+    if (isCalendarMode) return Math.max(settingsCalendarEnabled && showClockColumn ? 660 : settingsCalendarEnabled ? 360 : 340, 140 + dualClockExtra, widgetsRowWidth);
     if (nectarMode === 'command-center' && isHovered) {
       const totalWidgets = Math.max(statusWidgets.left.length, statusWidgets.right.length) * 2;
       return Math.max(390, Math.min(200 + totalWidgets * 65, 530)) + dualClockExtra;
@@ -3472,24 +3477,26 @@ function App() {
                     transition={PANEL_SPRING}
                   >
                     {settingsCalendarEnabled && (
-                      <div className="calendar-column">
+                      <div className="calendar-column" style={{ flex: '1 1 0', minWidth: 0 }}>
                         <NotchCalendar caldav={caldav} hour12={!timeFormat24h} />
                       </div>
                     )}
 
                     {showClockColumn && (
-                      <NotchClock
-                        timerEnabled={settingsTimerEnabled}
-                        stopwatchEnabled={settingsStopwatchEnabled}
-                        solo={!settingsCalendarEnabled}
-                        timerSeconds={timerSeconds}
-                        isTimerRunning={isTimerRunning}
-                        formatTimerTime={formatTimerTime}
-                        onStartTimer={startTimerSeconds}
-                        onToggleTimer={toggleTimer}
-                        onResetTimer={resetTimer}
-                        stopwatch={stopwatch}
-                      />
+                      <div className="timer-column-wrap" style={{ flex: '1 1 0', minWidth: 0 }}>
+                        <NotchClock
+                          timerEnabled={settingsTimerEnabled}
+                          stopwatchEnabled={settingsStopwatchEnabled}
+                          solo={!settingsCalendarEnabled}
+                          timerSeconds={timerSeconds}
+                          isTimerRunning={isTimerRunning}
+                          formatTimerTime={formatTimerTime}
+                          onStartTimer={startTimerSeconds}
+                          onToggleTimer={toggleTimer}
+                          onResetTimer={resetTimer}
+                          stopwatch={stopwatch}
+                        />
+                      </div>
                     )}
                   </motion.div>
                 )}
