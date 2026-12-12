@@ -1075,7 +1075,10 @@ export function useSettings() {
 
   const setNotchModeValue = (newMode: string) => {
     setNotchMode(newMode);
+    setNotchModeByMonitor({});
+    saveSetting("nectar-notch-mode-by-monitor", "{}");
     saveSetting("nectar-notch-mode", newMode);
+    invoke("change_notch_mode", { mode: newMode }).catch(() => {});
   };
 
   const setDockMonitorModeValue = (mode: MonitorMode) => {

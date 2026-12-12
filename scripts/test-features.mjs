@@ -1177,3 +1177,28 @@ test("Google Tasks Rust commands, panel registry, SignalRGB effect picker, and C
   assert.ok(ci.includes("bunx tsc --noEmit"));
   assert.ok(ci.includes("cargo test"));
 });
+
+
+test("v1.12.1 fixes: Launch at Login, Orbit lock-free hook, right-side dock utilities, Thin Line mode, and Notch-only toasts", () => {
+  const startupRs = read("src-tauri/src/startup.rs");
+  assert.match(startupRs, /pub const PORTABLE_DEV:\s*bool\s*=\s*false;/);
+  const generalTab = read("src/settings/GeneralTab.tsx");
+  assert.ok(generalTab.includes("onChange={toggleAutostart}"));
+
+  const holdRs = read("src-tauri/src/orbit/hold.rs");
+  assert.ok(holdRs.includes("ORBIT_ALT_TAB_ENABLED"));
+  const orbitRs = read("src-tauri/src/orbit.rs");
+  assert.ok(orbitRs.includes('title == "Settings"'));
+
+  const dockTsx = read("src/Dock.tsx");
+  assert.ok(dockTsx.includes("renderUtilityBtn"));
+  const dockCss = read("src/Dock.css");
+  assert.ok(dockCss.includes(".dock-utility-btn"));
+  assert.match(dockCss, /\.dock-clock-pill[\s\S]*?tabular-nums/);
+
+  const appTsx = read("src/App.tsx");
+  assert.ok(appTsx.includes("isThinLine"));
+  assert.ok(appTsx.includes("set_windows_toast_suppression"));
+  const nclk = read("src/components/NotchClock.tsx");
+  assert.ok(nclk.includes("<NotchTasks"));
+});

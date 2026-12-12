@@ -994,5 +994,10 @@
   "adaptive.localAi.nudgeOpenTasks": "任务",
   "tasks.syncGoogle": "同步",
   "tasks.googleReconnect": "请在设置 > 集成中重新连接 Google 以启用 Google Tasks 同步。",
-  "adaptive.refreshEffects": "刷新 SignalRGB 灯光效果"
+  "adaptive.refreshEffects": "刷新 SignalRGB 灯光效果",
+  "common.minimal": "极简细条",
+  "nc.dnd": "勿扰",
+  "nc.notchOnly": "仅灵动岛",
+  "nc.notchOnlyDesc": "屏蔽 Windows 原生弹窗，使通知仅在灵动岛内显示",
+  "nc.clear": "清空"
 }
