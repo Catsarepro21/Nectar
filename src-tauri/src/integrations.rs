@@ -41,14 +41,24 @@ fn percent_encode_component(input: &str) -> String {
     out
 }
 
+fn is_tailscale_cgnat_ipv4(host: &str) -> bool {
+    let Ok(ip) = host.parse::<std::net::Ipv4Addr>() else {
+        return false;
+    };
+    let octets = ip.octets();
+    octets[0] == 100 && (octets[1] & 0xC0) == 64
+}
+
 fn normalize_http_base(url: &str) -> Result<String, String> {
     let parsed = reqwest::Url::parse(url.trim()).map_err(|_| "Invalid server URL".to_string())?;
-    let loopback = matches!(parsed.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
-    if !(parsed.scheme() == "https" || (parsed.scheme() == "http" && loopback))
-        || parsed.host_str().is_none() || !parsed.username().is_empty() || parsed.password().is_some()
+    let host = parsed.host_str();
+    let loopback = matches!(host, Some("localhost" | "127.0.0.1" | "[::1]"));
+    let tailscale = host.is_some_and(is_tailscale_cgnat_ipv4);
+    if !(parsed.scheme() == "https" || (parsed.scheme() == "http" && (loopback || tailscale)))
+        || host.is_none() || !parsed.username().is_empty() || parsed.password().is_some()
         || parsed.query().is_some() || parsed.fragment().is_some()
         || parsed.path() != "/" {
-        return Err("Use an HTTPS server origin, or HTTP on localhost only, without a path or credentials".into());
+        return Err("Use an HTTPS server origin, or HTTP on localhost / Tailscale (100.64.0.0/10) only, without a path or credentials".into());
     }
     Ok(parsed.origin().ascii_serialization())
 }

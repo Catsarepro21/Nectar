@@ -1232,3 +1232,9 @@ test("Recycle Bin has colored liquid-glass SVG and lid hover/drop animation", ()
   assert.ok(dockTsx.includes("nectar-bin-lid"));
   assert.ok(dockCss.includes("nectarBinDropPulse"));
 });
+
+
+test("BlueBubbles accepts Tailscale CGNAT HTTP origins", () => {
+  const intRs = read("src-tauri/src/integrations.rs");
+  assert.ok(intRs.includes("is_tailscale_cgnat_ipv4"));
+});
