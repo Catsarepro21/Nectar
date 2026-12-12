@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Clipboard, Check, Pin, Trash2, ShieldCheck, RefreshCw } from "lucide-react";
+import { Clipboard, Check, Pin, Trash2, ShieldCheck, RefreshCw, X } from "lucide-react";
 import type { ClipboardEntry } from "../hooks/useClipboardHistory";
 import { useT } from "../i18n";
 import { invoke } from "@tauri-apps/api/core";
@@ -102,18 +102,40 @@ export function NotchClipboard({
         </div>
       </div>
 
-      {items.length >= 4 && (
-        <input
-          ref={searchRef}
-          type="text"
-          className="clip-search"
-          value={query}
-          onMouseDown={() => void invoke("set_window_keyboard_focus", { enabled: true }).catch(() => {}).finally(() => searchRef.current?.focus())}
-          onBlur={() => void invoke("set_window_keyboard_focus", { enabled: false }).catch(() => {})}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={t("clipboard.search")}
-          aria-label={t("clipboard.search")}
-        />
+      {items.length >= 2 && (
+        <div className="clip-search-wrap">
+          <input
+            ref={searchRef}
+            type="text"
+            className="clip-search"
+            value={query}
+            onMouseDown={() => void invoke("set_window_keyboard_focus", { enabled: true }).catch(() => {}).finally(() => searchRef.current?.focus())}
+            onBlur={() => void invoke("set_window_keyboard_focus", { enabled: false }).catch(() => {})}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.stopPropagation();
+                if (query) setQuery("");
+                else searchRef.current?.blur();
+              }
+            }}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t("clipboard.search")}
+            aria-label={t("clipboard.search")}
+          />
+          {query && (
+            <button
+              type="button"
+              className="clip-search-clear"
+              onClick={() => {
+                setQuery("");
+                searchRef.current?.focus();
+              }}
+              aria-label="Clear search"
+            >
+              <X size={11} />
+            </button>
+          )}
+        </div>
       )}
 
       {visible.length === 0 ? (

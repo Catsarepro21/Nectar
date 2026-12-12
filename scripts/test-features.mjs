@@ -1286,3 +1286,28 @@ test("bundled fixes: Orbit startup Alt+Tab sync & fast commit, Dynamic Island no
   const aboutTsx = read("src/settings/AboutTab.tsx");
   assert.ok(!aboutTsx.includes("installUpdate();"));
 });
+
+
+test("QoL and UI improvements: DND persistence/sync, Settings deep-linking & Ctrl+K, Hardware load/thermal states, Clipboard clear & Tasks progress", () => {
+  const cmdRs = read("src-tauri/src/commands.rs");
+  assert.ok(cmdRs.includes(".0 as u16"));
+
+  const appTsx = read("src/App.tsx");
+  assert.ok(appTsx.includes("nectar-dnd-changed"));
+
+  const settingsTsx = read("src/Settings.tsx");
+  assert.ok(settingsTsx.includes("validTabs.has(e.payload)"));
+
+  const searchTsx = read("src/settings/SettingsSearch.tsx");
+  assert.ok(searchTsx.includes('e.key.toLowerCase() === "k"'));
+
+  const hwTsx = read("src/components/HardwareMonitor.tsx");
+  assert.ok(hwTsx.includes("hw-level--"));
+  assert.ok(hwTsx.includes("hw-temp--"));
+
+  const clipTsx = read("src/components/NotchClipboard.tsx");
+  assert.ok(clipTsx.includes("clip-search-clear"));
+
+  const tasksTsx = read("src/components/NotchTasks.tsx");
+  assert.ok(tasksTsx.includes("notch-task-progress"));
+});

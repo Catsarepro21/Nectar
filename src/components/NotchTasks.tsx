@@ -49,6 +49,13 @@ export function NotchTasks() {
               .finally(() => inputRef.current?.focus())
           }
           onBlur={() => void invoke("set_window_keyboard_focus", { enabled: false }).catch(() => {})}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.stopPropagation();
+              if (draft) setDraft("");
+              else inputRef.current?.blur();
+            }
+          }}
           onChange={(e) => setDraft(e.target.value)}
         />
         <button type="submit" className="notch-task-add-btn">
@@ -58,6 +65,16 @@ export function NotchTasks() {
 
       {state.needsReconnect && (
         <div className="notch-task-sync-note">{t("tasks.googleReconnect")}</div>
+      )}
+
+      {state.tasks.length > 0 && (
+        <div className="notch-task-progress" aria-hidden="true">
+          <span
+            style={{
+              width: `${Math.round(((state.tasks.length - openCount) / state.tasks.length) * 100)}%`,
+            }}
+          />
+        </div>
       )}
 
       {state.tasks.length === 0 ? (

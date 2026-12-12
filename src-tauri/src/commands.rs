@@ -721,7 +721,7 @@ pub async fn recycle_files(paths: Vec<String>) -> Result<u32, String> {
         let mut op = SHFILEOPSTRUCTW {
             wFunc: FO_DELETE,
             pFrom: windows::core::PCWSTR(wide.as_ptr()),
-            fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI) as u16,
+            fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI).0 as u16,
             ..Default::default()
         };
 

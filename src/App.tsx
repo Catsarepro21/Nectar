@@ -560,8 +560,21 @@ function App() {
     if (raw === "auto-hide") return "smart";
     return raw;
   });
-  const [dndActive, setDndActive] = useState(false);
+  const [dndActive, setDndActive] = useState(() => localStorage.getItem("nectar-dnd") === "true");
   dndActiveRef.current = dndActive;
+  useEffect(() => {
+    try { localStorage.setItem("nectar-dnd", String(dndActive)); } catch {}
+  }, [dndActive]);
+  useEffect(() => {
+    const unlistenDnd = listen<{ enabled: boolean }>("nectar-dnd-changed", (ev) => {
+      if (typeof ev.payload?.enabled === "boolean") {
+        setDndActive(ev.payload.enabled);
+      }
+    });
+    return () => {
+      void unlistenDnd.then((fn) => fn());
+    };
+  }, []);
   useEffect(() => {
     invoke<boolean>("get_windows_toast_suppression").then(setSuppressWinToasts).catch(() => {});
   }, []);

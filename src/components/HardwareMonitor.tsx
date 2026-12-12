@@ -31,6 +31,20 @@ function fmtSpeed(bps: number): string {
   return `${(bps / (1024 * 1024)).toFixed(1)} MB/s`;
 }
 
+function loadLevel(pct: number | null): "ok" | "warm" | "hot" {
+  if (pct === null) return "ok";
+  if (pct >= 88) return "hot";
+  if (pct >= 70) return "warm";
+  return "ok";
+}
+
+function tempLevel(temp: number | null): "ok" | "warm" | "hot" {
+  if (temp === null) return "ok";
+  if (temp >= 88) return "hot";
+  if (temp >= 76) return "warm";
+  return "ok";
+}
+
 interface HardwareMonitorProps {
   paused: boolean;
   intervalMs?: number;
@@ -75,31 +89,31 @@ export function HardwareMonitor({ paused, intervalMs = 2500 }: HardwareMonitorPr
 
   return (
     <div className="hw-grid" onClick={(e) => e.stopPropagation()}>
-      <div className="hw-card">
+      <div className={`hw-card hw-level--${loadLevel(data.cpu_percent)}`}>
         <div className="hw-card-top">
           <span className="hw-label"><Cpu size={12} /> CPU</span>
           <span className="hw-val">{data.cpu_percent}%</span>
         </div>
         <div className="hw-bar"><span style={{ width: `${Math.min(100, data.cpu_percent)}%` }} /></div>
-        <div className="hw-sub">
+        <div className={`hw-sub hw-temp--${tempLevel(data.cpu_temp_c)}`}>
           <Thermometer size={10} />
           {data.cpu_temp_c !== null ? `${data.cpu_temp_c.toFixed(0)}°C` : t("hw.na")}
         </div>
       </div>
 
-      <div className="hw-card">
+      <div className={`hw-card hw-level--${loadLevel(data.gpu_percent)}`}>
         <div className="hw-card-top">
           <span className="hw-label"><Gauge size={12} /> GPU</span>
           <span className="hw-val">{data.gpu_percent !== null ? `${data.gpu_percent}%` : t("hw.na")}</span>
         </div>
         <div className="hw-bar"><span style={{ width: `${data.gpu_percent ?? 0}%` }} /></div>
-        <div className="hw-sub">
+        <div className={`hw-sub hw-temp--${tempLevel(data.gpu_temp_c)}`}>
           {data.gpu_temp_c !== null ? `${data.gpu_temp_c}°C` : t("hw.na")}
           {data.gpu_power_w !== null ? ` · ${data.gpu_power_w.toFixed(0)}W` : ""}
         </div>
       </div>
 
-      <div className="hw-card">
+      <div className={`hw-card hw-level--${loadLevel(data.ram_percent)}`}>
         <div className="hw-card-top">
           <span className="hw-label"><MemoryStick size={12} /> RAM</span>
           <span className="hw-val">{Math.round(data.ram_percent)}%</span>
@@ -110,7 +124,7 @@ export function HardwareMonitor({ paused, intervalMs = 2500 }: HardwareMonitorPr
         </div>
       </div>
 
-      <div className="hw-card">
+      <div className={`hw-card hw-level--${loadLevel(vramPct)}`}>
         <div className="hw-card-top">
           <span className="hw-label"><HardDrive size={12} /> VRAM</span>
           <span className="hw-val">{vramPct !== null ? `${vramPct}%` : t("hw.na")}</span>
