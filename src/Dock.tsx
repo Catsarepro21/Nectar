@@ -650,6 +650,7 @@ const Dock = memo(function Dock() {
   }>({ is_empty: true, item_count: 0, size_bytes: 0, icon: null });
   const [recycleAnimating, setRecycleAnimating] = useState(false);
   const [recycleMenu, setRecycleMenu] = useState<{ x: number; y: number } | null>(null);
+  const recycleMenuRef = useRef<HTMLDivElement>(null);
 
   const refreshRecycleState = useCallback(() => {
     invoke<{ is_empty: boolean; item_count: number; size_bytes: number; icon: string | null }>("get_recycle_bin_state")
@@ -834,7 +835,7 @@ const Dock = memo(function Dock() {
 
   const isCurrentlyHovered = isDockHovered || isEdgeHovered;
   const [interactionState, setInteractionState] = useState<'active' | 'grace' | 'none'>('none');
-  const isAnyInteraction = isCurrentlyHovered || !!contextMenu || popupOpen || clockPopoverOpen;
+  const isAnyInteraction = isCurrentlyHovered || !!contextMenu || !!recycleMenu || popupOpen || clockPopoverOpen;
   
   const previewTimerRef = useRef<any>(null);
   const isPreviewHoveredRef = useRef(false);
@@ -1406,6 +1407,7 @@ const Dock = memo(function Dock() {
     setContextMenuWidth(0);
     const dockRect = dockRef.current?.getBoundingClientRect();
     const target = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setRecycleMenu(null);
     setContextMenu({
       x: app ? target.left + target.width / 2 : (dockRect ? dockRect.left + dockRect.width / 2 : e.clientX),
       y: dockRect ? dockRect.top : e.clientY,
@@ -1464,6 +1466,15 @@ const Dock = memo(function Dock() {
         height: Math.round(r.height) 
       };
       open = true;
+    } else if (recycleMenu && recycleMenuRef.current) {
+      const r = recycleMenuRef.current.getBoundingClientRect();
+      rect = {
+        x: Math.round(r.x),
+        y: Math.round(r.y),
+        width: Math.round(r.width),
+        height: Math.round(r.height),
+      };
+      open = true;
     } else if (clockPopoverOpen && agendaPopoverRef.current) {
       const r = agendaPopoverRef.current.getBoundingClientRect();
       rect = {
@@ -1477,7 +1488,7 @@ const Dock = memo(function Dock() {
 
     invoke('set_menu_open', { open, rect }).catch(() => {});
 
-  }, [contextMenu, contextMenuHeight, contextMenuWidth, popupOpen, clockPopoverOpen, pinnedApps, activeApps, activeSubmenu, scale]);
+  }, [contextMenu, contextMenuHeight, contextMenuWidth, recycleMenu, popupOpen, clockPopoverOpen, pinnedApps, activeApps, activeSubmenu, scale]);
 
   const dockItems = useMemo(() => {
     const runningMap = new Map();
@@ -1764,8 +1775,9 @@ const Dock = memo(function Dock() {
     if (!isFullscreen) return;
     if (openFolderId) setOpenFolderId(null);
     if (contextMenu) setContextMenu(null);
+    if (recycleMenu) setRecycleMenu(null);
     if (clockPopoverOpen) setClockPopoverOpen(false);
-  }, [isFullscreen, openFolderId, contextMenu, clockPopoverOpen]);
+  }, [isFullscreen, openFolderId, contextMenu, recycleMenu, clockPopoverOpen]);
 
   const attentionBadge = (app: AppInfo) => {
     if (!dockAttentionEnabled || legacyMode) return null;
@@ -2608,8 +2620,14 @@ const Dock = memo(function Dock() {
                     onContextMenu={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
+                      setContextMenu(null);
+                      setOpenFolderId(null);
+                      const dockRect = dockRef.current?.getBoundingClientRect();
                       const r = e.currentTarget.getBoundingClientRect();
-                      setRecycleMenu({ x: r.left + r.width / 2, y: r.top - 8 });
+                      setRecycleMenu({
+                        x: r.left + r.width / 2,
+                        y: (dockRect ? dockRect.top : r.top) - 8,
+                      });
                     }}
                   >
                     {(!dockPreviewEnabled || (dockPreviewEnabled && hoveredApp === 'recycle')) && (
@@ -2649,41 +2667,6 @@ const Dock = memo(function Dock() {
                     </motion.div>
                   </motion.div>
                 </>
-              )}
-              {recycleMenu && (
-                <div
-                  className="dock-recycle-context"
-                  style={{ left: recycleMenu.x, top: recycleMenu.y }}
-                  onPointerDown={(e) => e.stopPropagation()}
-                >
-                  <button
-                    type="button"
-                    className="dock-recycle-context-item"
-                    onClick={() => {
-                      setRecycleMenu(null);
-                      invoke('open_dock_extra', { target: 'recycle' }).catch(() => {});
-                    }}
-                  >
-                    Open Recycle Bin
-                  </button>
-                  <button
-                    type="button"
-                    className="dock-recycle-context-item dock-recycle-context-item--danger"
-                    disabled={recycleState.is_empty}
-                    onClick={() => {
-                      setRecycleMenu(null);
-                      triggerRecycleSplash();
-                      invoke('empty_recycle_bin')
-                        .then(() => {
-                          refreshRecycleState();
-                          window.setTimeout(refreshRecycleState, 500);
-                        })
-                        .catch((err) => console.error('Failed to empty Recycle Bin:', err));
-                    }}
-                  >
-                    Empty Recycle Bin{recycleState.item_count > 0 ? ` (${recycleState.item_count})` : ""}
-                  </button>
-                </div>
               )}
 
               {hasRightUtilities && (
@@ -2775,6 +2758,52 @@ const Dock = memo(function Dock() {
         </AnimatePresence>
       </motion.div>
     </div>
+
+      {recycleMenu && (
+        <div
+          ref={recycleMenuRef}
+          className="dock-recycle-context"
+          style={{
+            left: Math.min(Math.max(96, recycleMenu.x), Math.max(96, window.innerWidth - 96)),
+            top: Math.max(8, recycleMenu.y),
+            zoom: scale,
+          }}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            className="dock-recycle-context-item"
+            onClick={(e) => {
+              e.stopPropagation();
+              setRecycleMenu(null);
+              invoke('set_menu_open', { open: false, rect: null }).catch(() => {});
+              invoke('open_dock_extra', { target: 'recycle' }).catch((err) => console.error('Failed to open Recycle Bin:', err));
+            }}
+          >
+            Open Recycle Bin
+          </button>
+          <button
+            type="button"
+            className="dock-recycle-context-item dock-recycle-context-item--danger"
+            disabled={recycleState.is_empty}
+            onClick={(e) => {
+              e.stopPropagation();
+              setRecycleMenu(null);
+              invoke('set_menu_open', { open: false, rect: null }).catch(() => {});
+              triggerRecycleSplash();
+              invoke('empty_recycle_bin')
+                .then(() => {
+                  refreshRecycleState();
+                  window.setTimeout(refreshRecycleState, 500);
+                })
+                .catch((err) => console.error('Failed to empty Recycle Bin:', err));
+            }}
+          >
+            Empty Recycle Bin{recycleState.item_count > 0 ? ` (${recycleState.item_count})` : ""}
+          </button>
+        </div>
+      )}
 
       {contextMenu && (
         <div

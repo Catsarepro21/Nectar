@@ -49,6 +49,9 @@ mod imp {
     }
 
     static LISTENER: Mutex<Option<ListenerHandle>> = Mutex::new(None);
+    static TOAST_SUPPRESSION_ACTIVE: AtomicBool = AtomicBool::new(false);
+    static NECTAR_SUPPRESSED_TOASTS: AtomicBool = AtomicBool::new(false);
+    static CLOAKED_TOAST_HWNDS: Mutex<Vec<isize>> = Mutex::new(Vec::new());
 
     fn map_access(status: UserNotificationListenerAccessStatus) -> NotificationAccessState {
         match status {
@@ -222,11 +225,19 @@ mod imp {
         let stop = Arc::new(AtomicBool::new(false));
         let stop_flag = Arc::clone(&stop);
 
+        if get_toast_suppression() {
+            TOAST_SUPPRESSION_ACTIVE.store(true, Ordering::Relaxed);
+            cloak_existing_native_toasts();
+        }
+
         let thread = std::thread::Builder::new()
             .name("nectar-win-notif".to_string())
             .spawn(move || {
                 let mut seen_ids: std::collections::HashSet<u32> = std::collections::HashSet::new();
                 while !stop_flag.load(Ordering::SeqCst) {
+                    if TOAST_SUPPRESSION_ACTIVE.load(Ordering::Relaxed) {
+                        cloak_existing_native_toasts();
+                    }
                     if let Ok(items) = fetch_notifications() {
                         let current_ids: std::collections::HashSet<u32> =
                             items.iter().map(|n| n.native_id).collect();
@@ -262,6 +273,276 @@ mod imp {
             }
         }
         Ok(false)
+    }
+
+    pub fn activate_app(app_name: &str, app_id: &str) -> Result<bool, String> {
+        use windows::core::BOOL;
+        use windows::Win32::Foundation::{CloseHandle, LPARAM};
+        use windows::Win32::System::Threading::{
+            OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+            PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{
+            EnumWindows, GetWindowLongW, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
+            IsWindowVisible, GWL_EXSTYLE, SW_SHOW, WS_EX_TOOLWINDOW,
+        };
+
+        let mut tokens: Vec<String> = Vec::new();
+        let norm_name = app_name.trim().to_lowercase();
+        if !norm_name.is_empty() && norm_name != "windows" {
+            tokens.push(norm_name.clone());
+            let compact: String = norm_name.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+            if compact.len() >= 3 && compact != norm_name {
+                tokens.push(compact);
+            }
+        }
+        let norm_id = app_id.trim().to_lowercase();
+        if !norm_id.is_empty() {
+            for seg in norm_id.split(['!', '\\', '/', '_', '.']) {
+                let s = seg.trim_end_matches(".exe").trim();
+                if s.len() >= 3 && !matches!(s, "com" | "org" | "net" | "app" | "microsoft" | "windows" | "exe") {
+                    tokens.push(s.to_string());
+                }
+            }
+        }
+        if tokens.is_empty() {
+            return Ok(false);
+        }
+
+        struct SearchCtx {
+            tokens: Vec<String>,
+            self_pid: u32,
+            matched: Option<HWND>,
+        }
+
+        unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            let ctx = &mut *(lparam.0 as *mut SearchCtx);
+            if ctx.matched.is_some() {
+                return BOOL(0);
+            }
+            if !IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() {
+                return BOOL(1);
+            }
+            let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+            if (ex & WS_EX_TOOLWINDOW.0) != 0 {
+                return BOOL(1);
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if pid == 0 || pid == ctx.self_pid {
+                return BOOL(1);
+            }
+
+            let mut exe_stem = String::new();
+            if let Ok(proc_h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+                let mut buf = [0u16; 520];
+                let mut len = buf.len() as u32;
+                if QueryFullProcessImageNameW(
+                    proc_h,
+                    PROCESS_NAME_WIN32,
+                    windows::core::PWSTR(buf.as_mut_ptr()),
+                    &mut len,
+                )
+                .is_ok()
+                {
+                    let full = String::from_utf16_lossy(&buf[..len as usize]).to_lowercase();
+                    let file = full.rsplit(['\\', '/']).next().unwrap_or("");
+                    exe_stem = file.trim_end_matches(".exe").to_string();
+                }
+                let _ = CloseHandle(proc_h);
+            }
+
+            let mut title_buf = [0u16; 256];
+            let tlen = GetWindowTextW(hwnd, &mut title_buf) as usize;
+            let title = String::from_utf16_lossy(&title_buf[..tlen]).to_lowercase();
+
+            if exe_stem.is_empty() && title.is_empty() {
+                return BOOL(1);
+            }
+            let matched = ctx.tokens.iter().any(|tok| {
+                (!exe_stem.is_empty() && (exe_stem == *tok || exe_stem.contains(tok.as_str())))
+                    || (!title.is_empty() && title.contains(tok.as_str()))
+            });
+            if matched {
+                ctx.matched = Some(hwnd);
+                return BOOL(0);
+            }
+            BOOL(1)
+        }
+
+        let mut ctx = SearchCtx {
+            tokens,
+            self_pid: std::process::id(),
+            matched: None,
+        };
+        unsafe {
+            let _ = EnumWindows(Some(enum_proc), LPARAM(&mut ctx as *mut SearchCtx as isize));
+            if let Some(hwnd) = ctx.matched {
+                if IsIconic(hwnd).as_bool() {
+                    let _ = ShowWindow(hwnd, SW_RESTORE);
+                } else {
+                    let _ = ShowWindow(hwnd, SW_SHOW);
+                }
+                let _ = SetForegroundWindow(hwnd);
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    unsafe fn is_native_toast_window(hwnd: HWND) -> bool {
+        use windows::Win32::Foundation::{CloseHandle, RECT};
+        use windows::Win32::System::Threading::{
+            OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+            PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetClassNameW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+        };
+
+        if hwnd.0.is_null() {
+            return false;
+        }
+        let mut class_buf = [0u16; 128];
+        let clen = GetClassNameW(hwnd, &mut class_buf) as usize;
+        if clen == 0 {
+            return false;
+        }
+        let class_name = String::from_utf16_lossy(&class_buf[..clen]);
+        if class_name != "Windows.UI.Core.CoreWindow" {
+            return false;
+        }
+
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == 0 || pid == std::process::id() {
+            return false;
+        }
+        let is_shell_exp = if let Ok(proc_h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+            let mut buf = [0u16; 520];
+            let mut len = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(
+                proc_h,
+                PROCESS_NAME_WIN32,
+                windows::core::PWSTR(buf.as_mut_ptr()),
+                &mut len,
+            )
+            .is_ok();
+            let _ = CloseHandle(proc_h);
+            if ok {
+                let full = String::from_utf16_lossy(&buf[..len as usize]).to_lowercase();
+                let exe = full.rsplit(['\\', '/']).next().unwrap_or("");
+                exe == "shellexperiencehost.exe"
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        if !is_shell_exp {
+            return false;
+        }
+
+        let mut title_buf = [0u16; 128];
+        let tlen = GetWindowTextW(hwnd, &mut title_buf) as usize;
+        let title = String::from_utf16_lossy(&title_buf[..tlen]);
+        if title.eq_ignore_ascii_case("New notification") {
+            return true;
+        }
+
+        // Fallback for non-English Windows locales: match small toast popups (not full Action Center).
+        let mut rect = RECT::default();
+        if GetWindowRect(hwnd, &mut rect).is_ok() {
+            let w = rect.right - rect.left;
+            let h = rect.bottom - rect.top;
+            if (260..=480).contains(&w) && (60..=340).contains(&h) && !title.is_empty() {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn cloak_native_toast_window(hwnd: HWND) {
+        if !TOAST_SUPPRESSION_ACTIVE.load(Ordering::Relaxed) {
+            return;
+        }
+        use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
+        unsafe {
+            if !is_native_toast_window(hwnd) {
+                return;
+            }
+            let cloak: u32 = 1;
+            if DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_CLOAK,
+                &cloak as *const u32 as *const c_void,
+                std::mem::size_of::<u32>() as u32,
+            )
+            .is_ok()
+            {
+                let raw = hwnd.0 as isize;
+                if let Ok(mut list) = CLOAKED_TOAST_HWNDS.lock() {
+                    if !list.contains(&raw) {
+                        if list.len() >= 32 {
+                            list.remove(0);
+                        }
+                        list.push(raw);
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn cloak_existing_native_toasts() {
+        if !TOAST_SUPPRESSION_ACTIVE.load(Ordering::Relaxed) {
+            return;
+        }
+        use windows::core::BOOL;
+        use windows::Win32::Foundation::LPARAM;
+        use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, IsWindowVisible};
+
+        unsafe extern "system" fn enum_toasts(hwnd: HWND, _lparam: LPARAM) -> BOOL {
+            if IsWindowVisible(hwnd).as_bool() {
+                cloak_native_toast_window(hwnd);
+            }
+            BOOL(1)
+        }
+        unsafe {
+            let _ = EnumWindows(Some(enum_toasts), LPARAM(0));
+        }
+    }
+
+    pub fn uncloak_native_toasts() {
+        use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
+        let hwnds: Vec<isize> = CLOAKED_TOAST_HWNDS
+            .lock()
+            .map(|mut g| std::mem::take(&mut *g))
+            .unwrap_or_default();
+        let uncloak: u32 = 0;
+        for raw in hwnds {
+            if raw == 0 {
+                continue;
+            }
+            let hwnd = HWND(raw as *mut c_void);
+            unsafe {
+                if IsWindow(Some(hwnd)).as_bool() {
+                    let _ = DwmSetWindowAttribute(
+                        hwnd,
+                        DWMWA_CLOAK,
+                        &uncloak as *const u32 as *const c_void,
+                        std::mem::size_of::<u32>() as u32,
+                    );
+                }
+            }
+        }
+    }
+
+    pub fn restore_on_exit() {
+        TOAST_SUPPRESSION_ACTIVE.store(false, Ordering::Relaxed);
+        uncloak_native_toasts();
+        if NECTAR_SUPPRESSED_TOASTS.swap(false, Ordering::Relaxed) {
+            let _ = set_toast_suppression(false);
+        }
     }
 
     const PUSH_NOTIF_SUBKEY: &str =
@@ -343,7 +624,8 @@ mod imp {
     }
 
     pub fn get_toast_suppression() -> bool {
-        read_reg_dword(PUSH_NOTIF_SUBKEY, PUSH_TOAST_VALUE_NAME) == Some(0)
+        TOAST_SUPPRESSION_ACTIVE.load(Ordering::Relaxed)
+            || read_reg_dword(PUSH_NOTIF_SUBKEY, PUSH_TOAST_VALUE_NAME) == Some(0)
             || read_reg_dword(TOAST_SETTINGS_SUBKEY, TOAST_VALUE_NAME) == Some(0)
     }
 
@@ -352,6 +634,14 @@ mod imp {
         use windows::Win32::UI::WindowsAndMessaging::{
             SendMessageTimeoutA, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE,
         };
+        TOAST_SUPPRESSION_ACTIVE.store(suppress, Ordering::Relaxed);
+        if suppress {
+            NECTAR_SUPPRESSED_TOASTS.store(true, Ordering::Relaxed);
+            cloak_existing_native_toasts();
+        } else {
+            NECTAR_SUPPRESSED_TOASTS.store(false, Ordering::Relaxed);
+            uncloak_native_toasts();
+        }
         // Suppress desktop toast popups via PushNotifications\ToastEnabled while keeping
         // NOC_GLOBAL_SETTING_TOASTS_ENABLED enabled so UserNotificationListener keeps receiving them.
         write_reg_dword(PUSH_NOTIF_SUBKEY, PUSH_TOAST_VALUE_NAME, if suppress { 0 } else { 1 })?;
@@ -398,12 +688,25 @@ mod imp {
     pub fn activate(_hwnd_raw: isize) -> Result<bool, String> {
         Ok(false)
     }
+    pub fn activate_app(_app_name: &str, _app_id: &str) -> Result<bool, String> {
+        Ok(false)
+    }
+    pub fn restore_on_exit() {}
     pub fn get_toast_suppression() -> bool {
         false
     }
     pub fn set_toast_suppression(_suppress: bool) -> Result<bool, String> {
         Ok(false)
     }
+}
+
+#[cfg(windows)]
+pub fn cloak_native_toast_window(hwnd: windows::Win32::Foundation::HWND) {
+    imp::cloak_native_toast_window(hwnd);
+}
+
+pub fn restore_on_exit() {
+    imp::restore_on_exit();
 }
 
 #[tauri::command]
@@ -434,6 +737,11 @@ pub fn set_native_notifications_enabled(app: tauri::AppHandle, enabled: bool) ->
 #[tauri::command]
 pub fn activate_notification_source(hwnd: isize) -> Result<bool, String> {
     imp::activate(hwnd)
+}
+
+#[tauri::command]
+pub fn activate_notification_app(app_name: String, app_id: String) -> Result<bool, String> {
+    imp::activate_app(&app_name, &app_id)
 }
 
 #[tauri::command]

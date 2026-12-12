@@ -39,7 +39,9 @@ export interface BlueBubblesNotification {
 export interface NativeNotificationItem {
   id: string;
   app_name: string;
+  app_id?: string;
   title: string;
+  body?: string;
   hwnd: number;
   timestamp_ms: number;
 }

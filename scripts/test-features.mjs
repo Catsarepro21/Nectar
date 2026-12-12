@@ -1311,3 +1311,43 @@ test("QoL and UI improvements: DND persistence/sync, Settings deep-linking & Ctr
   const tasksTsx = read("src/components/NotchTasks.tsx");
   assert.ok(tasksTsx.includes("notch-task-progress"));
 });
+
+test("fix recycle bin menu hit-test, notch scroll tab order, auto-expanding clickable notch notifications, and NekoDrop global file drag in notch", () => {
+  const dockTsx = read("src/Dock.tsx");
+  const appTsx = read("src/App.tsx");
+  const appCss = read("src/App.css");
+  const notifRs = read("src-tauri/src/notifications.rs");
+  const servicesRs = read("src-tauri/src/services.rs");
+  const mainWinRs = read("src-tauri/src/main_windows.rs");
+  const linuxAppRs = read("src-tauri/src/linux/app.rs");
+
+  // 1. Recycle Bin context menu hoisted + registered with set_menu_open hit-testing
+  assert.ok(dockTsx.includes("recycleMenuRef"));
+  assert.ok(dockTsx.includes("|| !!recycleMenu ||"));
+  assert.ok(dockTsx.includes("else if (recycleMenu && recycleMenuRef.current)"));
+
+  // 2. Notch scroll aligns with visual tab order and normalizes wheel deltas
+  assert.ok(appTsx.includes("DEFAULT_NOTCH_TAB_ORDER"));
+  assert.ok(appTsx.includes("e.deltaMode"));
+  assert.ok(appTsx.includes("const WHEEL_STEP_THRESHOLD = 75"));
+
+  // 3. Auto-expanding clickable notch notification card + native Windows toast cloaking + app focus
+  assert.ok(appTsx.includes("showNotifCard"));
+  assert.ok(appTsx.includes("notif-banner-card"));
+  assert.ok(appTsx.includes("activate_notification_app"));
+  assert.ok(appCss.includes(".notif-card-avatar"));
+  assert.ok(notifRs.includes("pub fn activate_notification_app"));
+  assert.ok(notifRs.includes("DWMWA_CLOAK"));
+  assert.ok(notifRs.includes("pub fn restore_on_exit"));
+  assert.ok(mainWinRs.includes("notifications::activate_notification_app"));
+  assert.ok(mainWinRs.includes("crate::notifications::restore_on_exit"));
+  assert.ok(linuxAppRs.includes("crate::notifications::activate_notification_app"));
+
+  // 4. Global file drag auto-opens NekoDrop drop bar inside the notch
+  assert.ok(servicesRs.includes("EVENT_SYSTEM_DRAGDROPSTART"));
+  assert.ok(servicesRs.includes("SysDragImage"));
+  assert.ok(servicesRs.includes("global-file-drag-start"));
+  assert.ok(appTsx.includes("global-file-drag-start"));
+  assert.ok(appTsx.includes("Drop here to send to nearby devices"));
+  assert.ok(appCss.includes(".notch-drop-banner"));
+});

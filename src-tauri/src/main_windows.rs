@@ -14,6 +14,7 @@ unsafe extern "system" fn ctrl_handler(ctrl_type: u32) -> BOOL {
     if ctrl_type == CTRL_C_EVENT || ctrl_type == CTRL_BREAK_EVENT || ctrl_type == CTRL_CLOSE_EVENT {
         SHUTTING_DOWN.store(true, Ordering::Relaxed);
         crate::nekodrop_companion::stop_managed();
+        crate::notifications::restore_on_exit();
         set_taskbar_visibility(true, true);
         NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
 
@@ -292,6 +293,7 @@ fn main() {
             notifications::dismiss_native_notification,
             notifications::set_native_notifications_enabled,
             notifications::activate_notification_source,
+            notifications::activate_notification_app,
             notifications::get_windows_toast_suppression,
             notifications::set_windows_toast_suppression,
             hardware_monitor::get_hardware_telemetry,
@@ -505,6 +507,7 @@ fn main() {
         if let tauri::RunEvent::Exit = event {
             services::shutdown_keyboard_hook();
             crate::nekodrop_companion::stop_managed();
+            crate::notifications::restore_on_exit();
             win_search::stop();
             set_taskbar_visibility(true, true);
             NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);

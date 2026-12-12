@@ -155,7 +155,16 @@ export function NotificationCenter({
       void openUrl(target).catch(() => {});
       return;
     }
-    void invoke("open_notification_center").catch(() => {});
+    void invoke<boolean>("activate_notification_app", {
+      appName: item.appName,
+      appId: item.appId ?? "",
+    })
+      .then((focused) => {
+        if (!focused) void invoke("open_notification_center").catch(() => {});
+      })
+      .catch(() => {
+        void invoke("open_notification_center").catch(() => {});
+      });
   };
 
   const renderAppIcon = (appName: string, source: "windows" | "bluebubbles" | "gmail") => {

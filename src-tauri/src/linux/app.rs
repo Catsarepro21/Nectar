@@ -284,6 +284,7 @@ pub fn run() {
             crate::notifications::dismiss_native_notification,
             crate::notifications::set_native_notifications_enabled,
             crate::notifications::activate_notification_source,
+            crate::notifications::activate_notification_app,
             crate::notifications::get_windows_toast_suppression,
             crate::notifications::set_windows_toast_suppression,
             crate::hardware_monitor::get_hardware_telemetry,

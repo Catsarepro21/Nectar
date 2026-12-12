@@ -4,7 +4,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::core::BOOL;
-use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, IsWindowVisible, GetWindowLongW, GWL_EXSTYLE, WS_EX_TOOLWINDOW, WH_MOUSE_LL, MSLLHOOKSTRUCT, WM_MOUSEMOVE, WM_LBUTTONDOWN, SetWindowsHookExW, CallNextHookEx};
+use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, IsWindowVisible, GetWindowLongW, GWL_EXSTYLE, WS_EX_TOOLWINDOW, WH_MOUSE_LL, MSLLHOOKSTRUCT, WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_RBUTTONUP, SetWindowsHookExW, CallNextHookEx};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_NAME_WIN32};
 use windows::Win32::Foundation::CloseHandle;
@@ -436,6 +436,36 @@ static VOLUME_MIXER_WATCHDOG_GATE: OnceLock<ParkGate> = OnceLock::new();
 static ELEVATED_FOREGROUND: AtomicBool = AtomicBool::new(false);
 static STYLE_GUARD_GATE: OnceLock<ParkGate> = OnceLock::new();
 static STYLE_GUARD_DIRTY: AtomicBool = AtomicBool::new(false);
+static GLOBAL_DRAG_ACTIVE: AtomicBool = AtomicBool::new(false);
+static DRAG_APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
+
+fn emit_global_file_drag(active: bool) {
+    let prev = GLOBAL_DRAG_ACTIVE.swap(active, Ordering::AcqRel);
+    if prev == active {
+        return;
+    }
+    if let Some(app) = DRAG_APP_HANDLE.get() {
+        let ev = if active { "global-file-drag-start" } else { "global-file-drag-end" };
+        for (label, _) in app.webview_windows() {
+            if crate::state::is_notch_label(&label) {
+                let _ = app.emit_to(label.as_str(), ev, ());
+            }
+        }
+    }
+}
+
+unsafe fn is_sys_drag_image_window(hwnd: HWND) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;
+    if hwnd.0.is_null() {
+        return false;
+    }
+    let mut buf = [0u16; 64];
+    let len = GetClassNameW(hwnd, &mut buf) as usize;
+    if len == 0 {
+        return false;
+    }
+    String::from_utf16_lossy(&buf[..len]) == "SysDragImage"
+}
 
 fn audio_viz_gate() -> &'static ParkGate {
     AUDIO_VIZ_GATE.get_or_init(ParkGate::new)
@@ -564,6 +594,7 @@ fn media_control_session(
 }
 
 pub fn setup_window_change_hook(app_handle: AppHandle) {
+    let _ = DRAG_APP_HANDLE.set(app_handle.clone());
     let debouncer = CoalescingDebouncer::new();
     let notify = std::sync::Arc::clone(&debouncer.notify);
     let generation = std::sync::Arc::clone(&debouncer.generation);
@@ -586,6 +617,7 @@ pub fn setup_window_change_hook(app_handle: AppHandle) {
             EVENT_OBJECT_CREATE, EVENT_OBJECT_DESTROY,
             EVENT_OBJECT_SHOW, EVENT_OBJECT_HIDE, EVENT_SYSTEM_MOVESIZEEND,
             EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED,
+            EVENT_SYSTEM_DRAGDROPSTART, EVENT_SYSTEM_DRAGDROPEND,
         };
 
         // Hook create and destroy events for top-level windows
@@ -619,6 +651,10 @@ pub fn setup_window_change_hook(app_handle: AppHandle) {
             EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED,
             None, Some(visibility_event_proc), 0, 0, WINEVENT_HOOK_FLAGS,
         );
+        let dragdrop_hook = SetWinEventHook(
+            EVENT_SYSTEM_DRAGDROPSTART, EVENT_SYSTEM_DRAGDROPEND,
+            None, Some(drag_drop_event_proc), 0, 0, WINEVENT_HOOK_FLAGS,
+        );
 
         if _create_hook.is_invalid() || destroy_hook.is_invalid()
             || show_hook.is_invalid()
@@ -631,7 +667,7 @@ pub fn setup_window_change_hook(app_handle: AppHandle) {
         }
 
         // Store hooks to prevent them from being dropped
-        Box::leak(Box::new((_create_hook, destroy_hook, show_hook, hide_hook, movesize_hook, location_hook, cloak_hook)));
+        Box::leak(Box::new((_create_hook, destroy_hook, show_hook, hide_hook, movesize_hook, location_hook, cloak_hook, dragdrop_hook)));
     }
 }
 
@@ -649,6 +685,32 @@ unsafe extern "system" fn visibility_event_proc(
     wake_visibility_worker(immediate);
 }
 
+unsafe extern "system" fn drag_drop_event_proc(
+    _hook: windows::Win32::UI::Accessibility::HWINEVENTHOOK,
+    event: u32,
+    hwnd: HWND,
+    _id_object: i32,
+    _id_child: i32,
+    _event_thread: u32,
+    _ms_event_time: u32,
+) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EVENT_SYSTEM_DRAGDROPEND, EVENT_SYSTEM_DRAGDROPSTART,
+    };
+    if !hwnd.0.is_null() {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == std::process::id() {
+            return;
+        }
+    }
+    if event == EVENT_SYSTEM_DRAGDROPSTART {
+        emit_global_file_drag(true);
+    } else if event == EVENT_SYSTEM_DRAGDROPEND {
+        emit_global_file_drag(false);
+    }
+}
+
 unsafe extern "system" fn window_change_event_proc(
     _hook: windows::Win32::UI::Accessibility::HWINEVENTHOOK,
     event: u32,
@@ -659,6 +721,26 @@ unsafe extern "system" fn window_change_event_proc(
     _ms_event_time: u32,
 ) {
     if !is_top_level_window_event(hwnd, id_object, id_child) { return; }
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            EVENT_OBJECT_CREATE, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_SHOW,
+        };
+        if event == EVENT_OBJECT_CREATE || event == EVENT_OBJECT_SHOW {
+            crate::notifications::cloak_native_toast_window(hwnd);
+        }
+        if event == EVENT_OBJECT_SHOW && is_sys_drag_image_window(hwnd) {
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if pid != std::process::id() {
+                emit_global_file_drag(true);
+            }
+        } else if (event == EVENT_OBJECT_HIDE || event == EVENT_OBJECT_DESTROY)
+            && GLOBAL_DRAG_ACTIVE.load(Ordering::Relaxed)
+            && is_sys_drag_image_window(hwnd)
+        {
+            emit_global_file_drag(false);
+        }
+    }
     if event == windows::Win32::UI::WindowsAndMessaging::EVENT_OBJECT_SHOW {
         suppress_taskbar_if_hidden(hwnd);
     }
@@ -3414,6 +3496,12 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPA
             std::thread::spawn(|| crate::commands::send_win_chord(windows::Win32::UI::Input::KeyboardAndMouse::VK_D));
         }
     }
+    if code >= 0
+        && (wparam.0 == WM_LBUTTONUP as usize || wparam.0 == WM_RBUTTONUP as usize)
+        && GLOBAL_DRAG_ACTIVE.load(Ordering::Relaxed)
+    {
+        emit_global_file_drag(false);
+    }
     CallNextHookEx(None, code, wparam, lparam)
 }
 
@@ -3717,7 +3805,7 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                                         is_click_interactive = true;
                                     }
 
-                                    if left_button_held() {
+                                    if left_button_held() || GLOBAL_DRAG_ACTIVE.load(Ordering::Relaxed) {
                                         let over_span = cursor.x >= rx - edge_pad && cursor.x <= rx + rw + edge_pad;
                                         let over_box = cursor.x >= rx && cursor.x <= rx + rw && cursor.y >= ry_top && cursor.y <= ry_bottom;
                                         if over_box || (in_top_band && over_span) {
