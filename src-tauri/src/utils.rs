@@ -538,6 +538,10 @@ pub fn init_settings_cache(app: &tauri::AppHandle) {
 
 /// Replace the entire settings cache (used by the file watcher on external changes).
 pub fn replace_settings_cache(new_settings: std::collections::HashMap<String, serde_json::Value>) {
+    let orbit_alt_tab = new_settings
+        .get("nectar-orbit-alt-tab-enabled")
+        .is_some_and(|v| v.as_bool() == Some(true) || v.as_str() == Some("true"));
+    crate::state::ORBIT_ALT_TAB_ENABLED.store(orbit_alt_tab, std::sync::atomic::Ordering::Relaxed);
     if let Ok(mut cache) = settings_cache().lock() {
         *cache = new_settings;
     }

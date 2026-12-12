@@ -248,6 +248,21 @@ export function NotchTab({
   const [clipboardPersist, setClipboardPersist] = useState(
     () => localStorage.getItem("nectar-clipboard-persist") === "true"
   );
+  const [panelNotifications, setPanelNotifications] = useState(
+    () => localStorage.getItem("nectar-panel-notifications-enabled") !== "false"
+  );
+  const [panelHardware, setPanelHardware] = useState(
+    () => localStorage.getItem("nectar-int-hardware-enabled") === "true"
+  );
+  const [panelSearch, setPanelSearch] = useState(
+    () => localStorage.getItem("nectar-int-search-enabled") === "true"
+  );
+  const [panelIntegrations, setPanelIntegrations] = useState(
+    () => localStorage.getItem("nectar-panel-integrations-enabled") !== "false"
+  );
+  const [panelDrop, setPanelDrop] = useState(
+    () => localStorage.getItem("nectar-panel-drop-enabled") !== "false"
+  );
 
   const saveClipboardFlag = (key: string, next: boolean) => {
     const val = String(next);
@@ -263,6 +278,31 @@ export function NotchTab({
     if (!next) {
       try { localStorage.removeItem("nectar-clipboard-items"); } catch {}
     }
+  };
+  const togglePanelNotifications = () => {
+    const next = !panelNotifications;
+    setPanelNotifications(next);
+    saveClipboardFlag("nectar-panel-notifications-enabled", next);
+  };
+  const togglePanelHardware = () => {
+    const next = !panelHardware;
+    setPanelHardware(next);
+    saveClipboardFlag("nectar-int-hardware-enabled", next);
+  };
+  const togglePanelSearch = () => {
+    const next = !panelSearch;
+    setPanelSearch(next);
+    saveClipboardFlag("nectar-int-search-enabled", next);
+  };
+  const togglePanelIntegrations = () => {
+    const next = !panelIntegrations;
+    setPanelIntegrations(next);
+    saveClipboardFlag("nectar-panel-integrations-enabled", next);
+  };
+  const togglePanelDrop = () => {
+    const next = !panelDrop;
+    setPanelDrop(next);
+    saveClipboardFlag("nectar-panel-drop-enabled", next);
   };
   const caldav = useCaldav();
   const sources = (caldav.account ? 1 : 0) + caldav.links.length;
@@ -286,6 +326,7 @@ export function NotchTab({
               onChange={setNotchModeValue}
               options={[
                 { value: "fixed", label: t("common.fixed") },
+                { value: "minimal", label: t("common.minimal") },
                 { value: "smart", label: t("common.smart") },
                 { value: "peek", label: t("common.peek") },
               ]}
@@ -338,6 +379,7 @@ export function NotchTab({
               onChange={(v) => setNotchModeForMonitor(m.id, v)}
               options={[
                 { value: "fixed", label: t("common.fixed") },
+                { value: "minimal", label: t("common.minimal") },
                 { value: "smart", label: t("common.smart") },
                 { value: "peek", label: t("common.peek") },
               ]}
@@ -540,8 +582,32 @@ export function NotchTab({
               return <Icon size={14} strokeWidth={2} />;
             }}
             onReorder={(order) => reorderPanels(order as PanelId[])}
-            enabled={(id) => ({ "command-center": panelControlCenter, status: panelStatus, shelf: panelShelf, clipboard: clipboardEnabled, music: musicModeEnabled, calendar: calendarEnabled } as Record<string, boolean>)[id] ?? true}
-            onToggle={(id) => ({ "command-center": togglePanelControlCenter, status: togglePanelStatus, shelf: togglePanelShelf, clipboard: toggleClipboardEnabled, music: toggleMusicMode, calendar: toggleCalendar } as Record<string, () => void>)[id]?.()}
+            enabled={(id) => ({
+              "command-center": panelControlCenter,
+              status: panelStatus,
+              shelf: panelShelf,
+              clipboard: clipboardEnabled,
+              music: musicModeEnabled,
+              calendar: calendarEnabled,
+              notifications: panelNotifications,
+              hardware: panelHardware,
+              search: panelSearch,
+              integrations: panelIntegrations,
+              drop: panelDrop,
+            } as Record<string, boolean>)[id] ?? true}
+            onToggle={(id) => ({
+              "command-center": togglePanelControlCenter,
+              status: togglePanelStatus,
+              shelf: togglePanelShelf,
+              clipboard: toggleClipboardEnabled,
+              music: toggleMusicMode,
+              calendar: toggleCalendar,
+              notifications: togglePanelNotifications,
+              hardware: togglePanelHardware,
+              search: togglePanelSearch,
+              integrations: togglePanelIntegrations,
+              drop: togglePanelDrop,
+            } as Record<string, () => void>)[id]?.()}
             onReset={panelOrder ? resetPanelOrder : undefined}
             resetLabel={t("notch.panelOrder.reset")}
           />

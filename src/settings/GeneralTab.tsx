@@ -69,6 +69,8 @@ interface GeneralTabProps {
 }
 
 export function GeneralTab({
+  autostart,
+  toggleAutostart,
   weekStart,
   changeWeekStart,
   timeFormat24h,
@@ -93,7 +95,12 @@ export function GeneralTab({
   return (
     <>
       <SettingSection id="general-system" title={t("general.system")} defaultOpen>
-        <SettingRow icon={Power} label={t("general.launchAtLogin")} desc={t("fork.autostart.disabled")} />
+        <SettingRow icon={Power} label={t("general.launchAtLogin")} desc={t("general.launchAtLogin.desc")}>
+          <label className="toggle-switch">
+            <input type="checkbox" checked={autostart} onChange={toggleAutostart} />
+            <span className="slider" />
+          </label>
+        </SettingRow>
         <SettingRow icon={Download} label={t("fork.builds")} desc={t("fork.builds.desc")} />
 
         <SettingRow icon={Languages} label={t("general.language")} desc={t("general.language.desc")}>

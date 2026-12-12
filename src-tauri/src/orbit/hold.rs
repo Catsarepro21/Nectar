@@ -129,20 +129,9 @@ fn clear_session(session: &Session) {
     }
 }
 
-fn enabled(wait: bool) -> Option<bool> {
-    crate::state::SETTINGS_CACHE.get().and_then(|cache| {
-        // Avoid blocking the shared low-level keyboard hook on settings work.
-        let cache = if wait {
-            cache.lock().ok()?
-        } else {
-            cache.try_lock().ok()?
-        };
-        Some(
-            cache.get(SETTING).is_some_and(|value| {
-                value.as_bool() == Some(true) || value.as_str() == Some("true")
-            }),
-        )
-    })
+fn enabled(_wait: bool) -> Option<bool> {
+    let _ = SETTING;
+    Some(crate::state::ORBIT_ALT_TAB_ENABLED.load(std::sync::atomic::Ordering::Relaxed))
 }
 
 fn pressed(key: VIRTUAL_KEY) -> bool {

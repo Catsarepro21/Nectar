@@ -410,7 +410,7 @@ function App() {
   useEffect(() => {
     if (hasBattery && isReady && prevChargingRef.current !== null && prevChargingRef.current !== isCharging) {
       setShowPowerPulse(true);
-      if (notchMode === 'peek') triggerEventPeek(4000);
+      if ((notchMode === 'peek' || notchMode === 'minimal') && !dndActive) triggerEventPeek(4000);
       if (powerPulseTimeoutRef.current) clearTimeout(powerPulseTimeoutRef.current);
       powerPulseTimeoutRef.current = setTimeout(() => {
         setShowPowerPulse(false);
@@ -423,7 +423,7 @@ function App() {
     // Trigger pulse when dropping below threshold while discharging
     if (hasBattery && isReady && batteryLevel <= lowBatteryThreshold && !isCharging && !lowBatteryPulseShownRef.current) {
       setShowLowBatteryPulse(true);
-      if (notchMode === 'peek') triggerEventPeek(5000);
+      if ((notchMode === 'peek' || notchMode === 'minimal') && !dndActive) triggerEventPeek(5000);
       lowBatteryPulseShownRef.current = true;
       setTimeout(() => setShowLowBatteryPulse(false), 5000);
     }
@@ -501,7 +501,7 @@ function App() {
         return;
       }
       setShowUpdatePulse(true);
-      if (notchMode === 'peek') triggerEventPeek(6000);
+      if ((notchMode === 'peek' || notchMode === 'minimal') && !dndActive) triggerEventPeek(6000);
       if (updatePulseTimerRef.current) clearTimeout(updatePulseTimerRef.current);
       updatePulseTimerRef.current = setTimeout(() => {
         setShowUpdatePulse(false);
@@ -533,6 +533,9 @@ function App() {
     return raw;
   });
   const [dndActive, setDndActive] = useState(false);
+  useEffect(() => {
+    invoke<boolean>("get_windows_toast_suppression").then(setSuppressWinToasts).catch(() => {});
+  }, []);
   const [dockEnabled, setDockEnabled] = useState(() => localStorage.getItem("nectar-dock-enabled") !== "false");
   const [isNotchHovered, setIsNotchHovered] = useState(false);
   const [agentActivity, setAgentActivity] = useState<AgentActivity | null>(null);
@@ -557,7 +560,7 @@ function App() {
   const [tourActive, setTourActive] = useState(false);
 
   const isAnyInteraction = isHovered || isNotchHovered || isEdgeHovered;
-  const isHidden = hotkeyHidden || ((notchMode === 'smart' || notchMode === 'peek') && isFullscreen) ||
+  const isHidden = hotkeyHidden || ((notchMode === 'smart' || notchMode === 'peek' || notchMode === 'minimal') && isFullscreen) ||
     (!startupAnimating && !tourActive && !(agentActivity && isNotchWindow) && (
       (notchMode === 'smart' && isOverlapped && interactionState === 'none') ||
       (notchMode === 'peek' && interactionState === 'none' && !eventPeek)
@@ -705,7 +708,7 @@ function App() {
   const [settingsStopwatchEnabled, setSettingsStopwatchEnabled] = useState(
     () => (localStorage.getItem("nectar-stopwatch-enabled") ?? localStorage.getItem("nectar-calendar-enabled")) !== "false",
   );
-  const showClockColumn = settingsTimerEnabled || settingsStopwatchEnabled;
+  const showClockColumn = true;
   const [settingsDualClockEnabled, setSettingsDualClockEnabled] = useState(() => localStorage.getItem("nectar-dual-clock-enabled") === "true");
   const [dualClockZone, setDualClockZone] = useState(() => localStorage.getItem("nectar-dual-clock-zone") || DEFAULT_DUAL_CLOCK_ZONE);
   const [dualClockLabel, setDualClockLabel] = useState(() => localStorage.getItem("nectar-dual-clock-label") || DEFAULT_DUAL_CLOCK_ZONE);
@@ -740,6 +743,10 @@ function App() {
   const [fanControlExe, setFanControlExe] = useState(() => localStorage.getItem("nectar-fc-exe-path") || "");
   const [intHardware, setIntHardware] = useState(() => localStorage.getItem("nectar-int-hardware-enabled") === "true");
   const [panelStatus, setPanelStatus] = useState(() => localStorage.getItem("nectar-panel-status-enabled") !== "false");
+  const [panelNotifications, setPanelNotifications] = useState(() => localStorage.getItem("nectar-panel-notifications-enabled") !== "false");
+  const [panelIntegrations, setPanelIntegrations] = useState(() => localStorage.getItem("nectar-panel-integrations-enabled") !== "false");
+  const [panelDrop, setPanelDrop] = useState(() => localStorage.getItem("nectar-panel-drop-enabled") !== "false");
+  const [suppressWinToasts, setSuppressWinToasts] = useState(false);
   const [panelOrder, setPanelOrder] = useState(() => parsePanelOrder(localStorage.getItem("nectar-panel-order")));
   const [ccLayout, setCcLayout] = useState(() => parseCcLayout(localStorage.getItem("nectar-cc-layout")));
   const ccResolved = resolveCcLayout(ccLayout);
@@ -1054,6 +1061,9 @@ function App() {
       "nectar-fc-exe-path": (v) => setFanControlExe(String(v ?? "")),
       "nectar-int-hardware-enabled": (v) => setIntHardware(v === true || v === "true"),
       "nectar-panel-status-enabled": (v) => setPanelStatus(v !== false && v !== "false"),
+        "nectar-panel-notifications-enabled": (v) => setPanelNotifications(v !== false && v !== "false"),
+        "nectar-panel-integrations-enabled": (v) => setPanelIntegrations(v !== false && v !== "false"),
+        "nectar-panel-drop-enabled": (v) => setPanelDrop(v !== false && v !== "false"),
       "nectar-panel-order": (v) => setPanelOrder(parsePanelOrder(v === null ? null : String(v))),
       "nectar-cc-layout": (v) => setCcLayout(parseCcLayout(v === null ? null : String(v))),
       "nectar-media-visualizer-enabled": setSettingsVisualizerEnabled,
@@ -1286,20 +1296,18 @@ function App() {
       if (m === 'shelf' && (!isNotchWindow || settingsLegacyMode || !panelShelf)) return false;
       if (m === 'clipboard' && (!isNotchWindow || settingsLegacyMode || !panelClipboard)) return false;
       if (m === 'search' && (!isNotchWindow || settingsLegacyMode || !intSearch)) return false;
-      if (m === 'notifications' && (!isNotchWindow || settingsLegacyMode || !notifPanelActive)) return false;
+      if (m === 'notifications' && (!isNotchWindow || settingsLegacyMode || !panelNotifications || !notifPanelActive)) return false;
       if (m === 'hardware' && (!isNotchWindow || settingsLegacyMode || !intHardware)) return false;
-      if (m === 'integrations' && (!isNotchWindow || settingsLegacyMode || !anyIntegration)) return false;
-      if (m === 'drop' && (!isNotchWindow || settingsLegacyMode)) return false;
+      if (m === 'integrations' && (!isNotchWindow || settingsLegacyMode || !panelIntegrations || !anyIntegration)) return false;
+      if (m === 'drop' && (!isNotchWindow || settingsLegacyMode || !panelDrop)) return false;
       if (m === 'command-center' && !panelControlCenter) return false;
       return true;
     });
   };
 
   const handleWheel = (e: React.WheelEvent) => {
-    // Visible tabs are the primary navigation; retain wheel cycling only in legacy mode.
-    if (isNotchWindow && !settingsLegacyMode && !tourActive) return;
     const target = e.target as HTMLElement;
-    const scroller = target.closest('.cal-scroll, .cv-list, .clip-list, .ni-chat-list, .nc-groups') as HTMLElement | null;
+    const scroller = target.closest('.cal-scroll, .cv-list, .clip-list, .ni-chat-list, .nc-groups, .notch-task-list, .nd-peer-list, .hw-grid, .ns-results') as HTMLElement | null;
     if (scroller && scroller.scrollHeight > scroller.clientHeight + 1) return;
 
     if (!isHovered) return;
@@ -1414,7 +1422,7 @@ function App() {
   useEffect(() => {
     if (isTimerFinished && !prevTimerFinishedRef.current) {
       if (settingsTimerSoundEnabled) playTimerChime();
-      if (notchMode === 'peek') triggerEventPeek(6000);
+      if ((notchMode === 'peek' || notchMode === 'minimal') && !dndActive) triggerEventPeek(6000);
     }
     prevTimerFinishedRef.current = isTimerFinished;
   }, [isTimerFinished, settingsTimerSoundEnabled, notchMode, triggerEventPeek]);
@@ -1436,7 +1444,7 @@ function App() {
     const justStartedPlaying = isPlaying && !lastPlayingRef.current;
 
     // Peek notch on media events (play start or track change)
-    if (notchMode === 'peek' && (isNewTrackWhilePlaying || justStartedPlaying)) {
+    if ((notchMode === 'peek' || notchMode === 'minimal') && (isNewTrackWhilePlaying || justStartedPlaying)) {
       triggerEventPeek(3000);
     }
 
@@ -2012,7 +2020,7 @@ function App() {
 
   const toggleNotchModeSetting = useCallback(async (e: React.MouseEvent) => {
     e.stopPropagation();
-    const nextMode = notchMode === "fixed" ? "smart" : notchMode === "smart" ? "peek" : "fixed";
+    const nextMode = notchMode === "fixed" ? "minimal" : notchMode === "minimal" ? "smart" : notchMode === "smart" ? "peek" : "fixed";
     setNotchMode(nextMode);
     tourSignalRef.current('mode');
     try {
@@ -2268,6 +2276,20 @@ function App() {
   const agentWings = !!agentActivity && isNotchWindow && !isHovered && (nectarMode === 'status' || isMusicMode);
 
   const tabsVisible = isHovered && isExpanded && !isHidden && isNotchWindow && !settingsLegacyMode && !tourActive && nectarMode !== 'agent';
+  const hasMinimalActivity =
+    isHovered ||
+    isNotchHovered ||
+    isEdgeHovered ||
+    (settingsMusicModeEnabled && mediaInfo.has_media && isPlaying) ||
+    isTimerRunning ||
+    isTimerFinished ||
+    showPowerPulse ||
+    showLowBatteryPulse ||
+    showUpdatePulse ||
+    eventPeek ||
+    Boolean(agentActivity && isNotchWindow) ||
+    tourActive;
+  const isThinLine = isNotchWindow && !settingsLegacyMode && notchMode === 'minimal' && isExpanded && !isHidden && !hasMinimalActivity;
   const tabHeaderHeight = 38;
   const tabOrder = panelOrder ?? (['status', 'command-center', 'notifications', 'music', 'calendar', 'hardware', 'search', 'clipboard', 'shelf', 'integrations', 'drop'] as const);
   const availableTabs = availableNotchModes();
@@ -2284,7 +2306,7 @@ function App() {
     if (nectarMode === 'hardware') return Math.max(400, widgetsRowWidth);
     if (nectarMode === 'integrations') return Math.max(380, widgetsRowWidth);
     if (nectarMode === 'drop') return 570;
-    if (isCalendarMode) return Math.max(settingsCalendarEnabled && showClockColumn ? 480 : settingsCalendarEnabled ? 310 : 270, 140 + dualClockExtra, widgetsRowWidth);
+    if (isCalendarMode) return Math.max(settingsCalendarEnabled && showClockColumn ? 590 : settingsCalendarEnabled ? 340 : 320, 140 + dualClockExtra, widgetsRowWidth);
     if (nectarMode === 'command-center' && isHovered) {
       const totalWidgets = Math.max(statusWidgets.left.length, statusWidgets.right.length) * 2;
       return Math.max(390, Math.min(200 + totalWidgets * 65, 530)) + dualClockExtra;
@@ -2333,7 +2355,7 @@ function App() {
       const count = Number(intBlueBubbles) + Number(intSignalRgb) + Number(intWinNotif) + Number(intGmail);
       return count >= 2 ? 252 : 176;
     }
-    if (nectarMode === 'calendar') return settingsCalendarEnabled ? (caldav.connected ? 350 : 310) : 262;
+    if (nectarMode === 'calendar') return settingsCalendarEnabled ? 356 : 310;
     if (nectarMode === 'command-center') {
       if (!isHovered) return 36;
       const tileRows = Math.ceil(ccResolved.tiles.length / 2);
@@ -2430,22 +2452,22 @@ function App() {
         <motion.div
           ref={nectarRef}
           onAnimationComplete={() => updateNotchBounds.current?.()}
-          className={`nectar ${isHovered ? 'expanded' : ''} ${isImpacted ? 'is-impacted' : ''} ${isPanelOpen ? 'panel-open' : ''} ${tabsVisible ? 'nectar-tabbed' : ''} ${nectarMode !== 'status' && nectarMode !== 'music' ? 'nectar-contained-panel' : ''}`}
+          className={`nectar ${isHovered ? 'expanded' : ''} ${isImpacted ? 'is-impacted' : ''} ${isPanelOpen ? 'panel-open' : ''} ${tabsVisible ? 'nectar-tabbed' : ''} ${isThinLine ? 'nectar-thin-line' : ''} ${nectarMode !== 'status' && nectarMode !== 'music' ? 'nectar-contained-panel' : ''}`}
           onMouseEnter={() => setIsNotchHovered(true)}
         onMouseLeave={() => setIsNotchHovered(false)}
         onWheel={handleWheel}
         initial={{ y: 250, width: 30.6, height: 44.2, borderTopLeftRadius: 18, borderTopRightRadius: 18, borderBottomLeftRadius: 18, borderBottomRightRadius: 18, scaleX: 1, scaleY: 1, opacity: 0 }}
         animate={{
           y: !isReady ? 250 : (isHidden ? -100 : 0),
-          width: !isReady ? 34 : (isExpanded && !isHidden ? (tabsVisible ? Math.min(Math.max(getDynamicWidth(), 570), Math.max(300, window.innerWidth / scale - 32)) : getDynamicWidth()) : (isImpacted ? 39.1 : 30.6)),
-          height: !isReady ? 34 : Math.min(desiredNotchHeight, Math.max(44, window.innerHeight / Math.max(scale, 0.1) - 4)),
+          width: !isReady ? 34 : (isThinLine ? 96 : (isExpanded && !isHidden ? (tabsVisible ? Math.min(Math.max(getDynamicWidth(), 570), Math.max(300, window.innerWidth / scale - 32)) : getDynamicWidth()) : (isImpacted ? 39.1 : 30.6))),
+          height: !isReady ? 34 : (isThinLine ? 7 : Math.min(desiredNotchHeight, Math.max(44, window.innerHeight / Math.max(scale, 0.1) - 4))),
           opacity: isReady ? 1 : 0,
           scaleX: 1,
           scaleY: 1,
-          borderTopLeftRadius: isImpacted ? 0 : 18,
-          borderTopRightRadius: isImpacted ? 0 : 18,
-          borderBottomLeftRadius: isCalendarMode ? 28 : 18,
-          borderBottomRightRadius: isCalendarMode ? 28 : 18,
+          borderTopLeftRadius: isImpacted || isThinLine ? 0 : 18,
+          borderTopRightRadius: isImpacted || isThinLine ? 0 : 18,
+          borderBottomLeftRadius: isThinLine ? 6 : (isCalendarMode ? 28 : 18),
+          borderBottomRightRadius: isThinLine ? 6 : (isCalendarMode ? 28 : 18),
         }}
         onClick={(e) => {
           e.stopPropagation();
@@ -2504,8 +2526,8 @@ function App() {
             >
               {tabsVisible && (
                 <nav className="nectar-tab-bar" aria-label={t("notch.panelOrder")} onClick={e => e.stopPropagation()}>
-                  {tabOrder.map(mode => {
-                    const available = mode === 'status' || availableTabs.includes(mode);
+                  {tabOrder.filter(mode => availableTabs.includes(mode) || nectarMode === mode).map(mode => {
+                    const available = true;
                     const TabIcon = STUDIO_TAB_ICONS[mode];
                     return (
                       <button key={mode} type="button"
@@ -3055,7 +3077,7 @@ function App() {
                         </div>
                         <div className="cc-pill-info">
                           <span className="cc-pill-title">{t("cc.notchMode")}</span>
-                          <span className="cc-pill-status">{notchMode === 'fixed' ? t('common.fixed') : notchMode === 'smart' ? t('common.smart') : t('common.peek')}</span>
+                          <span className="cc-pill-status">{notchMode === 'fixed' ? t('common.fixed') : notchMode === 'minimal' ? t('common.minimal') : notchMode === 'smart' ? t('common.smart') : t('common.peek')}</span>
                         </div>
                       </div>
                     </div>
@@ -3318,6 +3340,16 @@ function App() {
                         gmail.dismiss(gmailItems.map((item) => item.id.slice("gmail-".length)));
                         setBbLiveMessages([]);
                         setWinNotifications([]);
+                      }}
+                      dndActive={dndActive}
+                      onToggleDnd={() => setDndActive((prev) => !prev)}
+                      suppressWinToasts={suppressWinToasts}
+                      onToggleSuppressWinToasts={() => {
+                        const next = !suppressWinToasts;
+                        setSuppressWinToasts(next);
+                        invoke<boolean>("set_windows_toast_suppression", { suppress: next })
+                          .then(setSuppressWinToasts)
+                          .catch(() => setSuppressWinToasts(!next));
                       }}
                     />
                   </motion.div>

@@ -994,5 +994,10 @@
   "adaptive.localAi.nudgeOpenTasks": "Zadania",
   "tasks.syncGoogle": "Synchronizuj",
   "tasks.googleReconnect": "Połącz ponownie Google w Ustawienia > Integracje, aby włączyć Google Tasks.",
-  "adaptive.refreshEffects": "Odśwież efekty SignalRGB"
+  "adaptive.refreshEffects": "Odśwież efekty SignalRGB",
+  "common.minimal": "Cienka linia",
+  "nc.dnd": "Nie przeszkadzać",
+  "nc.notchOnly": "Tylko Notch",
+  "nc.notchOnlyDesc": "Ukrywa natywne banery Windows, aby powiadomienia pojawiały się tylko w Notchu",
+  "nc.clear": "Wyczyść"
 }

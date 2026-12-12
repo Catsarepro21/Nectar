@@ -994,5 +994,10 @@
   "adaptive.localAi.nudgeOpenTasks": "Görevler",
   "tasks.syncGoogle": "Eşitle",
   "tasks.googleReconnect": "Google Tasks için Ayarlar > Entegrasyonlar'dan Google'ı yeniden bağlayın.",
-  "adaptive.refreshEffects": "SignalRGB efektlerini yenile"
+  "adaptive.refreshEffects": "SignalRGB efektlerini yenile",
+  "common.minimal": "İnce Çizgi",
+  "nc.dnd": "Rahatsız Etme",
+  "nc.notchOnly": "Yalnızca Notch",
+  "nc.notchOnlyDesc": "Bildirimlerin yalnızca Notch'ta görünmesi için yerel Windows bildirimlerini gizler",
+  "nc.clear": "Temizle"
 }

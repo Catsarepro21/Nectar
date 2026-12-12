@@ -289,6 +289,8 @@ fn main() {
             notifications::dismiss_native_notification,
             notifications::set_native_notifications_enabled,
             notifications::activate_notification_source,
+            notifications::get_windows_toast_suppression,
+            notifications::set_windows_toast_suppression,
             hardware_monitor::get_hardware_telemetry,
             quick_actions::list_fancontrol_profiles,
             quick_actions::switch_fancontrol_profile,

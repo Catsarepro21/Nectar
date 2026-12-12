@@ -994,5 +994,10 @@
   "adaptive.localAi.nudgeOpenTasks": "المهام",
   "tasks.syncGoogle": "مزامنة",
   "tasks.googleReconnect": "أعد ربط Google من الإعدادات > التكاملات لتفعيل مهام Google.",
-  "adaptive.refreshEffects": "تحديث تأثيرات SignalRGB"
+  "adaptive.refreshEffects": "تحديث تأثيرات SignalRGB",
+  "common.minimal": "خط رفيع",
+  "nc.dnd": "عدم الإزعاج",
+  "nc.notchOnly": "النوتش فقط",
+  "nc.notchOnlyDesc": "إخفاء إشعارات ويندوز الأصلية لتظهر في النوتش فقط",
+  "nc.clear": "مسح"
 }

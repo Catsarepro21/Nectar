@@ -263,6 +263,83 @@ mod imp {
         }
         Ok(false)
     }
+
+    const TOAST_SETTINGS_SUBKEY: &str =
+        "Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings\0";
+    const TOAST_VALUE_NAME: &str = "NOC_GLOBAL_SETTING_TOASTS_ENABLED\0";
+
+    pub fn get_toast_suppression() -> bool {
+        use windows::core::PCSTR;
+        use windows::Win32::System::Registry::{
+            RegCloseKey, RegOpenKeyExA, RegQueryValueExA, HKEY, HKEY_CURRENT_USER, KEY_READ,
+            REG_VALUE_TYPE,
+        };
+        unsafe {
+            let mut hkey = HKEY::default();
+            if RegOpenKeyExA(
+                HKEY_CURRENT_USER,
+                PCSTR(TOAST_SETTINGS_SUBKEY.as_ptr()),
+                Some(0),
+                KEY_READ,
+                &mut hkey,
+            )
+            .is_err()
+            {
+                return false;
+            }
+            let mut val: u32 = 1;
+            let mut len = std::mem::size_of::<u32>() as u32;
+            let mut kind = REG_VALUE_TYPE::default();
+            let ok = RegQueryValueExA(
+                hkey,
+                PCSTR(TOAST_VALUE_NAME.as_ptr()),
+                None,
+                Some(&mut kind),
+                Some(&mut val as *mut u32 as *mut u8),
+                Some(&mut len),
+            )
+            .is_ok();
+            let _ = RegCloseKey(hkey);
+            ok && val == 0
+        }
+    }
+
+    pub fn set_toast_suppression(suppress: bool) -> Result<bool, String> {
+        use windows::core::PCSTR;
+        use windows::Win32::System::Registry::{
+            RegCloseKey, RegCreateKeyExA, RegSetValueExA, HKEY, HKEY_CURRENT_USER, KEY_WRITE,
+            REG_DWORD, REG_OPTION_NON_VOLATILE,
+        };
+        unsafe {
+            let mut hkey = HKEY::default();
+            RegCreateKeyExA(
+                HKEY_CURRENT_USER,
+                PCSTR(TOAST_SETTINGS_SUBKEY.as_ptr()),
+                Some(0),
+                PCSTR::null(),
+                REG_OPTION_NON_VOLATILE,
+                KEY_WRITE,
+                None,
+                &mut hkey,
+                None,
+            )
+            .ok()
+            .map_err(|e| format!("Could not open Windows notification settings: {e}"))?;
+            let val: u32 = if suppress { 0 } else { 1 };
+            let bytes = val.to_le_bytes();
+            let res = RegSetValueExA(
+                hkey,
+                PCSTR(TOAST_VALUE_NAME.as_ptr()),
+                Some(0),
+                REG_DWORD,
+                Some(&bytes),
+            );
+            let _ = RegCloseKey(hkey);
+            res.ok()
+                .map_err(|e| format!("Could not update Windows toast setting: {e}"))?;
+            Ok(suppress)
+        }
+    }
 }
 
 #[cfg(not(windows))]
@@ -289,6 +366,12 @@ mod imp {
         Ok(false)
     }
     pub fn activate(_hwnd_raw: isize) -> Result<bool, String> {
+        Ok(false)
+    }
+    pub fn get_toast_suppression() -> bool {
+        false
+    }
+    pub fn set_toast_suppression(_suppress: bool) -> Result<bool, String> {
         Ok(false)
     }
 }
@@ -321,4 +404,14 @@ pub fn set_native_notifications_enabled(app: tauri::AppHandle, enabled: bool) ->
 #[tauri::command]
 pub fn activate_notification_source(hwnd: isize) -> Result<bool, String> {
     imp::activate(hwnd)
+}
+
+#[tauri::command]
+pub fn get_windows_toast_suppression() -> bool {
+    imp::get_toast_suppression()
+}
+
+#[tauri::command]
+pub fn set_windows_toast_suppression(suppress: bool) -> Result<bool, String> {
+    imp::set_toast_suppression(suppress)
 }

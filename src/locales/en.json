@@ -1009,5 +1009,10 @@
   "adaptive.localAi.nudgeOpenTasks": "Tasks",
   "tasks.syncGoogle": "Sync",
   "tasks.googleReconnect": "Reconnect Google in Settings > Integrations to enable Google Tasks sync.",
-  "adaptive.refreshEffects": "Refresh SignalRGB effects"
+  "adaptive.refreshEffects": "Refresh SignalRGB effects",
+  "common.minimal": "Thin Line",
+  "nc.dnd": "DND",
+  "nc.notchOnly": "Notch only",
+  "nc.notchOnlyDesc": "Suppress native Windows toast popups so notifications appear only in the Notch",
+  "nc.clear": "Clear"
 }

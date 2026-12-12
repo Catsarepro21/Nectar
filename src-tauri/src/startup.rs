@@ -10,7 +10,7 @@ use windows::Win32::System::Threading::{
     PROCESS_CREATION_FLAGS,
 };
 
-pub const PORTABLE_DEV: bool = true;
+pub const PORTABLE_DEV: bool = false;
 
 const TASK_NAME: &str = "Nectar";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
