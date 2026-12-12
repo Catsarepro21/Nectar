@@ -1223,3 +1223,9 @@ test("one-click update action in Settings About tab", () => {
   assert.ok(aboutTsx.includes("handleOneClickUpdate"));
   assert.ok(aboutTsx.includes('invoke("install_update")'));
 });
+
+
+test("BlueBubbles accepts Tailscale CGNAT HTTP origins", () => {
+  const intRs = read("src-tauri/src/integrations.rs");
+  assert.ok(intRs.includes("is_tailscale_cgnat_ipv4"));
+});
