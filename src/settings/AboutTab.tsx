@@ -1,5 +1,5 @@
 import { emit } from "@tauri-apps/api/event";
-import { Compass, Download, FileDown, Upload, RotateCcw } from "lucide-react";
+import { Compass, Download, FileDown, Upload, RotateCcw, RefreshCw, ArrowUpCircle } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -29,6 +29,10 @@ interface AboutTabProps {
 
 export function AboutTab({
   appVersion,
+  updateStatus,
+  updateVersion,
+  checkForUpdates,
+  installUpdate,
   exportStatus,
   importStatus,
   handleExportSettings,
@@ -39,6 +43,8 @@ export function AboutTab({
   const t = useT();
 
   const [buildId, setBuildId] = useState<string | null>(null);
+  const [oneClickBusy, setOneClickBusy] = useState(false);
+  const [oneClickMessage, setOneClickMessage] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
     void invoke<string | null>("fork_current_build").then(id => {
@@ -46,6 +52,7 @@ export function AboutTab({
     }).catch(() => {});
     return () => { alive = false; };
   }, []);
+
   const [buildLinkError, setBuildLinkError] = useState(false);
   const openBuilds = async () => {
     setBuildLinkError(false);
@@ -54,6 +61,38 @@ export function AboutTab({
     } catch {
       setBuildLinkError(true);
     }
+  };
+
+  const handleOneClickUpdate = async () => {
+    if (oneClickBusy) return;
+    setOneClickBusy(true);
+    setOneClickMessage(null);
+    try {
+      checkForUpdates();
+      await invoke("install_update");
+      installUpdate();
+      setOneClickMessage(t("about.update.installing"));
+    } catch (err) {
+      setOneClickMessage(String(err || t("about.update.error")));
+    } finally {
+      setOneClickBusy(false);
+    }
+  };
+
+  const getOneClickLabel = () => {
+    if (oneClickBusy || updateStatus === "downloading" || updateStatus === "installing") {
+      return updateStatus === "installing" ? t("about.update.installing") : t("about.update.downloading");
+    }
+    if (updateVersion) {
+      return t("about.pill.update", { version: updateVersion });
+    }
+    return t("about.update.check");
+  };
+
+  const getOneClickDesc = () => {
+    if (oneClickMessage) return oneClickMessage;
+    if (updateVersion) return t("about.update.available.desc");
+    return t("about.update.current", { version: appVersion || "—" });
   };
 
   const getExportLabel = () => {
@@ -87,6 +126,13 @@ export function AboutTab({
 
       <div className="setting-group-label">{t("about.updates.group")}</div>
       <div className="setting-group">
+        <SettingRow
+          icon={updateVersion ? ArrowUpCircle : RefreshCw}
+          label={getOneClickLabel()}
+          desc={getOneClickDesc()}
+          action
+          onClick={() => void handleOneClickUpdate()}
+        />
         <SettingRow icon={Download} label={t("fork.builds")} desc={t("fork.builds.desc")} action divider={false} onClick={openBuilds} />
       </div>
       {buildLinkError && <p role="alert">{t("fork.builds.error")}</p>}
