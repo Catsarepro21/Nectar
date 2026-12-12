@@ -590,6 +590,25 @@ function App() {
 
   const [nectarMode, setNectarMode] = useState<'music' | 'calendar' | 'command-center' | 'status' | 'shelf' | 'clipboard' | 'search' | 'notifications' | 'hardware' | 'integrations' | 'drop' | 'agent'>('status');
   const [tourActive, setTourActive] = useState(false);
+  const [panelDrop, setPanelDrop] = useState(() => localStorage.getItem("nectar-panel-drop-enabled") !== "false");
+
+  const showGlobalDropPeek = globalFileDragActive && panelDrop && nectarMode !== 'drop' && nectarMode !== 'shelf';
+  const showNotifPeek = Boolean(activeNotifBanner) && !showGlobalDropPeek && nectarMode !== 'notifications';
+  const isAnyInteraction = isHovered || isNotchHovered || isEdgeHovered || showNotifPeek || showGlobalDropPeek;
+  const isHidden = hotkeyHidden || ((notchMode === 'smart' || notchMode === 'peek' || notchMode === 'minimal') && isFullscreen) ||
+    (!startupAnimating && !tourActive && !(agentActivity && isNotchWindow) && !showNotifPeek && !showGlobalDropPeek && (
+      (notchMode === 'smart' && isOverlapped && interactionState === 'none' && !eventPeek) ||
+      (notchMode === 'peek' && interactionState === 'none' && !eventPeek)
+    ));
+  const notchSurface: 'hidden' | 'idle' | 'peek_drop' | 'peek_alert' | 'expanded' = isHidden
+    ? 'hidden'
+    : showGlobalDropPeek
+      ? 'peek_drop'
+      : showNotifPeek
+        ? 'peek_alert'
+        : isHovered
+          ? 'expanded'
+          : 'idle';
 
 
   useEffect(() => {
@@ -806,25 +825,6 @@ function App() {
   const [panelStatus, setPanelStatus] = useState(() => localStorage.getItem("nectar-panel-status-enabled") !== "false");
   const [panelNotifications, setPanelNotifications] = useState(() => localStorage.getItem("nectar-panel-notifications-enabled") !== "false");
   const [panelIntegrations, setPanelIntegrations] = useState(() => localStorage.getItem("nectar-panel-integrations-enabled") !== "false");
-  const [panelDrop, setPanelDrop] = useState(() => localStorage.getItem("nectar-panel-drop-enabled") !== "false");
-
-  const showGlobalDropPeek = globalFileDragActive && panelDrop && nectarMode !== 'drop' && nectarMode !== 'shelf';
-  const showNotifPeek = Boolean(activeNotifBanner) && !showGlobalDropPeek && nectarMode !== 'notifications';
-  const isAnyInteraction = isHovered || isNotchHovered || isEdgeHovered || showNotifPeek || showGlobalDropPeek;
-  const isHidden = hotkeyHidden || ((notchMode === 'smart' || notchMode === 'peek' || notchMode === 'minimal') && isFullscreen) ||
-    (!startupAnimating && !tourActive && !(agentActivity && isNotchWindow) && !showNotifPeek && !showGlobalDropPeek && (
-      (notchMode === 'smart' && isOverlapped && interactionState === 'none' && !eventPeek) ||
-      (notchMode === 'peek' && interactionState === 'none' && !eventPeek)
-    ));
-  const notchSurface: 'hidden' | 'idle' | 'peek_drop' | 'peek_alert' | 'expanded' = isHidden
-    ? 'hidden'
-    : showGlobalDropPeek
-      ? 'peek_drop'
-      : showNotifPeek
-        ? 'peek_alert'
-        : isHovered
-          ? 'expanded'
-          : 'idle';
   const [suppressWinToasts, setSuppressWinToasts] = useState(false);
   const [panelOrder, setPanelOrder] = useState(() => parsePanelOrder(localStorage.getItem("nectar-panel-order")));
   const [ccLayout, setCcLayout] = useState(() => parseCcLayout(localStorage.getItem("nectar-cc-layout")));
