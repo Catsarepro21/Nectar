@@ -2030,3 +2030,106 @@ body {
     0 10px 24px rgba(45, 212, 191, 0.35);
   animation: nectarBinDropPulse 0.65s ease-in-out infinite;
 }
+
+
+/* Native 3D Windows Recycle Bin icon, drag-over wobble, drop splash & context menu */
+@keyframes nectarBinDropWobble {
+  0%, 100% { transform: scale(1.14) translateY(-5px) rotate(0deg); }
+  25% { transform: scale(1.18) translateY(-7px) rotate(-5deg); }
+  75% { transform: scale(1.18) translateY(-7px) rotate(5deg); }
+}
+@keyframes nectarBinSplashBounce {
+  0% { transform: scale(1) translateY(0); }
+  30% { transform: scale(1.24, 0.84) translateY(2px); }
+  62% { transform: scale(0.92, 1.14) translateY(-6px); }
+  82% { transform: scale(1.05, 0.96) translateY(-1px); }
+  100% { transform: scale(1) translateY(0); }
+}
+
+.dock-recycle-icon--native3d {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.dock-recycle-wrapper--native3d:hover .dock-recycle-icon--native3d {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
+}
+.dock-recycle-3d-img {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.36));
+  transition: transform 0.22s cubic-bezier(0.22, 1.4, 0.36, 1), filter 0.22s ease;
+  pointer-events: none;
+}
+.dock-recycle-wrapper:hover .dock-recycle-3d-img {
+  transform: translateY(-2px) scale(1.08);
+  filter: drop-shadow(0 6px 12px rgba(45, 212, 191, 0.28));
+}
+.dock-recycle-wrapper.drop-target .dock-recycle-3d-img {
+  animation: nectarBinDropWobble 0.55s ease-in-out infinite;
+  filter: drop-shadow(0 0 12px rgba(94, 234, 212, 0.65));
+}
+.dock-recycle-splash .dock-recycle-3d-img,
+.dock-recycle-splash .dock-recycle-icon {
+  animation: nectarBinSplashBounce 0.5s cubic-bezier(0.22, 1.35, 0.36, 1);
+}
+.dock-recycle-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--nectar-accent, #5eead4);
+  color: #091318;
+  font-size: 9px;
+  font-weight: 750;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+.dock-recycle-context {
+  position: fixed;
+  transform: translate(-50%, -100%);
+  z-index: 9999;
+  min-width: 164px;
+  padding: 5px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--nectar-bg-panel, #161822) 92%, transparent);
+  border: 1px solid var(--nectar-border, rgba(255, 255, 255, 0.16));
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(18px);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.dock-recycle-context-item {
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--nectar-text, #f4f5fa);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+.dock-recycle-context-item:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+}
+.dock-recycle-context-item--danger:hover:not(:disabled) {
+  background: rgba(255, 69, 58, 0.2);
+  color: #ff6961;
+}
+.dock-recycle-context-item:disabled {
+  opacity: 0.42;
+  cursor: default;
+}

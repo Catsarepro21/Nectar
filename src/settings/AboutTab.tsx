@@ -32,7 +32,6 @@ export function AboutTab({
   updateStatus,
   updateVersion,
   checkForUpdates,
-  installUpdate,
   exportStatus,
   importStatus,
   handleExportSettings,
@@ -68,9 +67,10 @@ export function AboutTab({
     setOneClickBusy(true);
     setOneClickMessage(null);
     try {
-      checkForUpdates();
+      if (!updateVersion) {
+        checkForUpdates();
+      }
       await invoke("install_update");
-      installUpdate();
       setOneClickMessage(t("about.update.installing"));
     } catch (err) {
       setOneClickMessage(String(err || t("about.update.error")));

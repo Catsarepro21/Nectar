@@ -598,6 +598,162 @@ pub fn open_dock_extra(target: String) -> Result<(), String> {
     std::process::Command::new("explorer.exe").arg(path).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
+#[derive(serde::Serialize, Clone)]
+pub struct RecycleBinState {
+    pub is_empty: bool,
+    pub item_count: u64,
+    pub size_bytes: u64,
+    pub icon: Option<String>,
+}
+
+fn query_native_recycle_bin_icon(is_empty: bool) -> Option<String> {
+    use windows::Win32::Foundation::SIZE;
+    use windows::Win32::UI::Shell::{
+        IShellItemImageFactory, SHCreateItemFromParsingName, SHGetStockIconInfo, SHGSI_ICON,
+        SHGSI_LARGEICON, SHSTOCKICONINFO, SIID_RECYCLER, SIID_RECYCLERFULL, SIIGBF,
+        SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::DestroyIcon;
+
+    unsafe {
+        let _ = windows::Win32::System::Com::CoInitializeEx(
+            None,
+            windows::Win32::System::Com::COINIT_MULTITHREADED,
+        );
+        // Primary: high-res native 3D Windows Shell Recycle Bin icon (auto-reflects empty/full).
+        if let Ok(factory) = SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(
+            &windows::core::HSTRING::from("shell:RecycleBinFolder"),
+            None,
+        ) {
+            if let Ok(hbitmap) = factory.GetImage(
+                SIZE { cx: 128, cy: 128 },
+                SIIGBF(SIIGBF_ICONONLY.0 | SIIGBF_BIGGERSIZEOK.0),
+            ) {
+                if !hbitmap.0.is_null() {
+                    let result = hbitmap_to_base64(hbitmap);
+                    let _ = windows::Win32::Graphics::Gdi::DeleteObject(hbitmap.into());
+                    if result.is_some() {
+                        return result;
+                    }
+                }
+            }
+        }
+
+        // Fallback: stock 3D Recycle Bin icon (empty vs full).
+        let mut sii = SHSTOCKICONINFO {
+            cbSize: std::mem::size_of::<SHSTOCKICONINFO>() as u32,
+            ..Default::default()
+        };
+        let siid = if is_empty { SIID_RECYCLER } else { SIID_RECYCLERFULL };
+        if SHGetStockIconInfo(siid, SHGSI_ICON | SHGSI_LARGEICON, &mut sii).is_ok()
+            && !sii.hIcon.is_invalid()
+        {
+            let b64 = icon_to_base64(sii.hIcon);
+            let _ = DestroyIcon(sii.hIcon);
+            return b64;
+        }
+    }
+    None
+}
+
+#[tauri::command]
+pub async fn get_recycle_bin_state() -> Result<RecycleBinState, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        use windows::Win32::UI::Shell::{SHQueryRecycleBinW, SHQUERYRBINFO};
+        let mut info = SHQUERYRBINFO {
+            cbSize: std::mem::size_of::<SHQUERYRBINFO>() as u32,
+            i64Size: 0,
+            i64NumItems: 0,
+        };
+        let (item_count, size_bytes) = unsafe {
+            if SHQueryRecycleBinW(windows::core::PCWSTR::null(), &mut info).is_ok() {
+                (info.i64NumItems.max(0) as u64, info.i64Size.max(0) as u64)
+            } else {
+                (0, 0)
+            }
+        };
+        let is_empty = item_count == 0;
+        let icon = query_native_recycle_bin_icon(is_empty);
+        RecycleBinState {
+            is_empty,
+            item_count,
+            size_bytes,
+            icon,
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn recycle_files(paths: Vec<String>) -> Result<u32, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use std::path::Path;
+        use windows::Win32::UI::Shell::{
+            SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
+            FO_DELETE, SHFILEOPSTRUCTW,
+        };
+
+        let valid: Vec<String> = paths
+            .into_iter()
+            .map(|p| p.trim().to_string())
+            .filter(|p| {
+                if p.is_empty() {
+                    return false;
+                }
+                let path = Path::new(p);
+                // Never allow drive roots (e.g. C:\) to be recycled accidentally.
+                path.exists() && path.parent().is_some()
+            })
+            .collect();
+
+        if valid.is_empty() {
+            return Ok(0);
+        }
+
+        let mut wide: Vec<u16> = Vec::new();
+        for p in &valid {
+            wide.extend(p.encode_utf16());
+            wide.push(0);
+        }
+        wide.push(0); // double-null terminated
+
+        let mut op = SHFILEOPSTRUCTW {
+            wFunc: FO_DELETE,
+            pFrom: windows::core::PCWSTR(wide.as_ptr()),
+            fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI) as u16,
+            ..Default::default()
+        };
+
+        let rc = unsafe { SHFileOperationW(&mut op) };
+        if rc != 0 || op.fAnyOperationsAborted.as_bool() {
+            return Err(format!("Could not move item(s) to Recycle Bin (code {rc})"));
+        }
+        Ok(valid.len() as u32)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn empty_recycle_bin() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        use windows::Win32::UI::Shell::{
+            SHEmptyRecycleBinW, SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI,
+        };
+        unsafe {
+            SHEmptyRecycleBinW(
+                None,
+                windows::core::PCWSTR::null(),
+                SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI,
+            )
+            .map_err(|e| format!("Could not empty Recycle Bin: {e}"))
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub async fn open_app(app: AppHandle, window: Window, app_name: String, args: Option<String>) {
     if app_name == "start" {

@@ -486,6 +486,34 @@ function App() {
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [showUpdateIndicator, setShowUpdateIndicator] = useState(() => localStorage.getItem("nectar-show-update-indicator") !== "false");
   const [showUpdatePulse, setShowUpdatePulse] = useState(false);
+  const [activeNotifBanner, setActiveNotifBanner] = useState<{
+    id: string;
+    appName: string;
+    title: string;
+    body: string;
+    source: "windows" | "bluebubbles";
+  } | null>(null);
+  const notifBannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const seenWinNotifIdsRef = useRef<Set<string> | null>(null);
+  const dndActiveRef = useRef(false);
+
+  const pushNotifBanner = useCallback((banner: {
+    id: string;
+    appName: string;
+    title: string;
+    body: string;
+    source: "windows" | "bluebubbles";
+  }) => {
+    if (dndActiveRef.current) return;
+    setActiveNotifBanner(banner);
+    if (notchMode === 'peek' || notchMode === 'minimal' || notchMode === 'fixed') {
+      triggerEventPeek(5200);
+    }
+    if (notifBannerTimerRef.current) clearTimeout(notifBannerTimerRef.current);
+    notifBannerTimerRef.current = setTimeout(() => {
+      setActiveNotifBanner((cur) => (cur?.id === banner.id ? null : cur));
+    }, 5200);
+  }, [notchMode, triggerEventPeek]);
 
   useEffect(() => {
     if (windowLabel !== 'main') return;
@@ -533,6 +561,7 @@ function App() {
     return raw;
   });
   const [dndActive, setDndActive] = useState(false);
+  dndActiveRef.current = dndActive;
   useEffect(() => {
     invoke<boolean>("get_windows_toast_suppression").then(setSuppressWinToasts).catch(() => {});
   }, []);
@@ -1686,6 +1715,13 @@ function App() {
     const unlistenMsg = listen<BlueBubblesNotification>("bluebubbles-new-message", (ev) => {
       if (!active || !ev.payload?.guid) return;
       setBbLiveMessages((prev) => [ev.payload, ...prev.filter((m) => m.guid !== ev.payload.guid)].slice(0, 8));
+      pushNotifBanner({
+        id: `bb-${ev.payload.guid}`,
+        appName: ev.payload.sender || "BlueBubbles",
+        title: ev.payload.sender || "BlueBubbles",
+        body: ev.payload.text || "",
+        source: "bluebubbles",
+      });
     });
     const unlistenSt = listen<string>("bluebubbles-stream-status", (ev) => {
       if (active && typeof ev.payload === "string") setBbStreamStatus(ev.payload);
@@ -1728,8 +1764,24 @@ function App() {
       "native-notifications-sync",
       (ev) => {
         if (!active || !Array.isArray(ev.payload)) return;
+        const incoming = ev.payload.slice(0, 20);
+        if (seenWinNotifIdsRef.current === null) {
+          seenWinNotifIdsRef.current = new Set(incoming.map((n) => n.id));
+        } else {
+          const newest = incoming.find((n) => !seenWinNotifIdsRef.current!.has(n.id));
+          for (const n of incoming) seenWinNotifIdsRef.current.add(n.id);
+          if (newest) {
+            pushNotifBanner({
+              id: newest.id,
+              appName: newest.app_name || "Windows",
+              title: newest.title || newest.app_name || "Notification",
+              body: newest.body || "",
+              source: "windows",
+            });
+          }
+        }
         setWinNotifications(
-          ev.payload.slice(0, 20).map((n) => ({
+          incoming.map((n) => ({
             id: n.id,
             app_name: n.app_name,
             title: n.body ? `${n.title}: ${n.body}` : n.title,
@@ -2291,6 +2343,7 @@ function App() {
     showPowerPulse ||
     showLowBatteryPulse ||
     showUpdatePulse ||
+    Boolean(activeNotifBanner) ||
     eventPeek ||
     Boolean(agentActivity && isNotchWindow) ||
     tourActive;
@@ -2321,6 +2374,7 @@ function App() {
       return Math.min(200 + totalWidgets * 65, 530) + dualClockExtra;
     }
     if (isMusicMode && isHovered) return mediaLayout === 'compact' ? 300 : 340;
+    if (activeNotifBanner && !isHovered) return 320;
     if ((showPowerPulse || showLowBatteryPulse || showUpdatePulse) && !isHovered) return 200;
 
     let w = 140 + dualClockExtra + (agentWings ? (isMusicMode ? 24 : 56) : 0);
@@ -2754,8 +2808,32 @@ function App() {
                   >
                     <div className="main-row">
                       <AnimatePresence mode="wait">
-                        {(showPowerPulse || showLowBatteryPulse || showUpdatePulse) && !isHovered ? (
-                          showUpdatePulse ? (
+                        {(activeNotifBanner || showPowerPulse || showLowBatteryPulse || showUpdatePulse) && !isHovered ? (
+                          activeNotifBanner ? (
+                            <motion.div
+                              key={`notif-banner-${activeNotifBanner.id}`}
+                              initial={{ opacity: 0, scale: 0.94, y: 4 }}
+                              animate={{ opacity: 1, scale: 1, y: 0 }}
+                              exit={{ opacity: 0, scale: 0.96, y: -4, transition: PANEL_EXIT }}
+                              transition={PANEL_SPRING}
+                              className="notif-banner-content"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setActiveNotifBanner(null);
+                                if (notifBannerTimerRef.current) clearTimeout(notifBannerTimerRef.current);
+                                setNectarMode("notifications");
+                                setIsHovered(true);
+                              }}
+                            >
+                              <span className={`notif-banner-dot${activeNotifBanner.source === "bluebubbles" ? " notif-banner-dot--bb" : ""}`} />
+                              <span className="notif-banner-app">{activeNotifBanner.appName}</span>
+                              <span className="notif-banner-text">
+                                {activeNotifBanner.body
+                                  ? `${activeNotifBanner.title} — ${activeNotifBanner.body}`
+                                  : activeNotifBanner.title}
+                              </span>
+                            </motion.div>
+                          ) : showUpdatePulse ? (
                             <motion.div
                               key="update-pulse-view"
                               initial={{ opacity: 0, scale: 0.96, y: 3 }}
@@ -3338,13 +3416,24 @@ function App() {
                         } else if (source === "bluebubbles") {
                           setBbLiveMessages((prev) => prev.filter((m) => (m.sender || "BlueBubbles") !== appName));
                         } else {
+                          for (const n of winNotifications) {
+                            if (n.app_name === appName && n.hwnd) {
+                              invoke("dismiss_native_notification", { nativeId: n.hwnd }).catch(() => {});
+                            }
+                          }
                           setWinNotifications((prev) => prev.filter((n) => n.app_name !== appName));
                         }
                       }}
                       onClearAll={() => {
                         gmail.dismiss(gmailItems.map((item) => item.id.slice("gmail-".length)));
+                        for (const n of winNotifications) {
+                          if (n.hwnd) {
+                            invoke("dismiss_native_notification", { nativeId: n.hwnd }).catch(() => {});
+                          }
+                        }
                         setBbLiveMessages([]);
                         setWinNotifications([]);
+                        setActiveNotifBanner(null);
                       }}
                       dndActive={dndActive}
                       onToggleDnd={() => setDndActive((prev) => !prev)}

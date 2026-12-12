@@ -1249,3 +1249,40 @@ test("Release workflow stages companion next to nectar.exe when built", () => {
   assert.ok(relYml.includes("Stage NekoDrop companion next to release binary"));
   assert.ok(relYml.includes("companion"));
 });
+
+
+test("bundled fixes: Orbit startup Alt+Tab sync & fast commit, Dynamic Island notification banner, native 3D Recycle Bin file drop, Tailscale BlueBubbles & single install_update", () => {
+  const utilsRs = read("src-tauri/src/utils.rs");
+  assert.ok(utilsRs.includes("ORBIT_ALT_TAB_ENABLED.store(orbit_alt_tab"));
+  assert.ok(utilsRs.includes("WGC_WINDOW_COOLDOWN_MS: i64 = 30_000"));
+
+  const holdRs = read("src-tauri/src/orbit/hold.rs");
+  assert.ok(holdRs.includes("session.finish(Phase::Committed)"));
+
+  const notifRs = read("src-tauri/src/notifications.rs");
+  assert.ok(notifRs.includes("PushNotifications"));
+  assert.ok(notifRs.includes("WM_SETTINGCHANGE"));
+
+  const shelfRs = read("src-tauri/src/shelf.rs");
+  assert.ok(shelfRs.includes("dock-file-drop"));
+
+  const cmdRs = read("src-tauri/src/commands.rs");
+  assert.ok(cmdRs.includes("pub async fn get_recycle_bin_state"));
+  assert.ok(cmdRs.includes("pub async fn recycle_files"));
+  assert.ok(cmdRs.includes("pub async fn empty_recycle_bin"));
+
+  const intRs = read("src-tauri/src/integrations.rs");
+  assert.ok(intRs.includes("is_tailscale_cgnat_ipv4"));
+
+  const appTsx = read("src/App.tsx");
+  assert.ok(appTsx.includes("notif-banner-content"));
+  assert.ok(appTsx.includes("pushNotifBanner"));
+
+  const dockTsx = read("src/Dock.tsx");
+  assert.ok(dockTsx.includes("get_recycle_bin_state"));
+  assert.ok(dockTsx.includes("recycle_files"));
+  assert.ok(dockTsx.includes("dock-recycle-3d-img"));
+
+  const aboutTsx = read("src/settings/AboutTab.tsx");
+  assert.ok(!aboutTsx.includes("installUpdate();"));
+});

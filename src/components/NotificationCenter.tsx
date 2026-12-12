@@ -43,11 +43,20 @@ interface NotificationCenterProps {
   onToggleSuppressWinToasts?: () => void;
 }
 
+function isTailscaleCgnatHost(hostname: string): boolean {
+  const parts = hostname.split(".");
+  if (parts.length !== 4) return false;
+  const nums = parts.map((p) => Number(p));
+  if (nums.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+  return nums[0] === 100 && (nums[1] & 0xc0) === 64;
+}
+
 function isSafeHttpOrigin(url: string): boolean {
   try {
     const u = new URL(url.trim());
     const loopback = u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname === "[::1]";
-    return u.protocol === "https:" || (u.protocol === "http:" && loopback);
+    const tailscale = isTailscaleCgnatHost(u.hostname);
+    return u.protocol === "https:" || (u.protocol === "http:" && (loopback || tailscale));
   } catch {
     return false;
   }

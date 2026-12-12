@@ -476,3 +476,16 @@ button:disabled {
 .orbit-radial .orbit-node.selected { box-shadow: 0 0 0 2px var(--nectar-accent), inset 0 1px 0 rgba(255,255,255,.25); }
 .orbit-radial .orbit-center { background: var(--nectar-bg-panel, #24252a); }
 @media(prefers-reduced-motion:reduce) { .orbit-radial .orbit-node { transition:none; } }
+
+
+/* Orbit UI polish: crisper preview framing & depth */
+.orbit-thumbnail {
+  border-radius: 10px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.34);
+}
+.orbit-node.selected {
+  transform: translateY(-1px);
+}
+.orbit-center strong {
+  letter-spacing: -0.015em;
+}

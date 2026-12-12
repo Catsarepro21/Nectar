@@ -235,8 +235,8 @@ mod imp {
                             let _ = app.emit("native-notifications-sync", &items);
                         }
                     }
-                    // Interruptible 4-second cadence when enabled (zero work when disabled or fullscreen).
-                    for _ in 0..16 {
+                    // Interruptible 1.25-second cadence when enabled for responsive Dynamic Island banners.
+                    for _ in 0..5 {
                         if stop_flag.load(Ordering::SeqCst) {
                             break;
                         }
@@ -264,11 +264,14 @@ mod imp {
         Ok(false)
     }
 
+    const PUSH_NOTIF_SUBKEY: &str =
+        "Software\\Microsoft\\Windows\\CurrentVersion\\PushNotifications\0";
+    const PUSH_TOAST_VALUE_NAME: &str = "ToastEnabled\0";
     const TOAST_SETTINGS_SUBKEY: &str =
         "Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings\0";
     const TOAST_VALUE_NAME: &str = "NOC_GLOBAL_SETTING_TOASTS_ENABLED\0";
 
-    pub fn get_toast_suppression() -> bool {
+    fn read_reg_dword(subkey: &str, name: &str) -> Option<u32> {
         use windows::core::PCSTR;
         use windows::Win32::System::Registry::{
             RegCloseKey, RegOpenKeyExA, RegQueryValueExA, HKEY, HKEY_CURRENT_USER, KEY_READ,
@@ -278,21 +281,21 @@ mod imp {
             let mut hkey = HKEY::default();
             if RegOpenKeyExA(
                 HKEY_CURRENT_USER,
-                PCSTR(TOAST_SETTINGS_SUBKEY.as_ptr()),
+                PCSTR(subkey.as_ptr()),
                 Some(0),
                 KEY_READ,
                 &mut hkey,
             )
             .is_err()
             {
-                return false;
+                return None;
             }
             let mut val: u32 = 1;
             let mut len = std::mem::size_of::<u32>() as u32;
             let mut kind = REG_VALUE_TYPE::default();
             let ok = RegQueryValueExA(
                 hkey,
-                PCSTR(TOAST_VALUE_NAME.as_ptr()),
+                PCSTR(name.as_ptr()),
                 None,
                 Some(&mut kind),
                 Some(&mut val as *mut u32 as *mut u8),
@@ -300,11 +303,11 @@ mod imp {
             )
             .is_ok();
             let _ = RegCloseKey(hkey);
-            ok && val == 0
+            ok.then_some(val)
         }
     }
 
-    pub fn set_toast_suppression(suppress: bool) -> Result<bool, String> {
+    fn write_reg_dword(subkey: &str, name: &str, val: u32) -> Result<(), String> {
         use windows::core::PCSTR;
         use windows::Win32::System::Registry::{
             RegCloseKey, RegCreateKeyExA, RegSetValueExA, HKEY, HKEY_CURRENT_USER, KEY_WRITE,
@@ -314,7 +317,7 @@ mod imp {
             let mut hkey = HKEY::default();
             RegCreateKeyExA(
                 HKEY_CURRENT_USER,
-                PCSTR(TOAST_SETTINGS_SUBKEY.as_ptr()),
+                PCSTR(subkey.as_ptr()),
                 Some(0),
                 PCSTR::null(),
                 REG_OPTION_NON_VOLATILE,
@@ -325,20 +328,47 @@ mod imp {
             )
             .ok()
             .map_err(|e| format!("Could not open Windows notification settings: {e}"))?;
-            let val: u32 = if suppress { 0 } else { 1 };
             let bytes = val.to_le_bytes();
             let res = RegSetValueExA(
                 hkey,
-                PCSTR(TOAST_VALUE_NAME.as_ptr()),
+                PCSTR(name.as_ptr()),
                 Some(0),
                 REG_DWORD,
                 Some(&bytes),
             );
             let _ = RegCloseKey(hkey);
             res.ok()
-                .map_err(|e| format!("Could not update Windows toast setting: {e}"))?;
-            Ok(suppress)
+                .map_err(|e| format!("Could not update Windows toast setting: {e}"))
         }
+    }
+
+    pub fn get_toast_suppression() -> bool {
+        read_reg_dword(PUSH_NOTIF_SUBKEY, PUSH_TOAST_VALUE_NAME) == Some(0)
+            || read_reg_dword(TOAST_SETTINGS_SUBKEY, TOAST_VALUE_NAME) == Some(0)
+    }
+
+    pub fn set_toast_suppression(suppress: bool) -> Result<bool, String> {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SendMessageTimeoutA, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE,
+        };
+        // Suppress desktop toast popups via PushNotifications\ToastEnabled while keeping
+        // NOC_GLOBAL_SETTING_TOASTS_ENABLED enabled so UserNotificationListener keeps receiving them.
+        write_reg_dword(PUSH_NOTIF_SUBKEY, PUSH_TOAST_VALUE_NAME, if suppress { 0 } else { 1 })?;
+        let _ = write_reg_dword(TOAST_SETTINGS_SUBKEY, TOAST_VALUE_NAME, 1);
+        unsafe {
+            let param = b"Policy\0";
+            let _ = SendMessageTimeoutA(
+                HWND_BROADCAST,
+                WM_SETTINGCHANGE,
+                WPARAM(0),
+                LPARAM(param.as_ptr() as isize),
+                SMTO_ABORTIFHUNG,
+                500,
+                None,
+            );
+        }
+        Ok(suppress)
     }
 }
 
