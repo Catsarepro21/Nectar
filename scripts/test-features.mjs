@@ -1232,3 +1232,20 @@ test("Recycle Bin has colored liquid-glass SVG and lid hover/drop animation", ()
   assert.ok(dockTsx.includes("nectar-bin-lid"));
   assert.ok(dockCss.includes("nectarBinDropPulse"));
 });
+
+
+test("Orbit preview fallback capture and slightly larger center thumbnail", () => {
+  const orbTsx = read("src/orbit-main.tsx");
+  const orbCss = read("src/orbit.css");
+  const utilsSrc = read("src-tauri/src/utils.rs");
+  assert.ok(orbTsx.includes("capture_window_thumbnail"));
+  assert.ok(orbCss.includes("height: 106px"));
+  assert.ok(!utilsSrc.includes("TOTAL.load(Ordering::Relaxed) >= 12"));
+});
+
+
+test("Release workflow stages companion next to nectar.exe when built", () => {
+  const relYml = read(".github/workflows/release.yml");
+  assert.ok(relYml.includes("Stage NekoDrop companion next to release binary"));
+  assert.ok(relYml.includes("companion"));
+});

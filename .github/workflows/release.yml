@@ -179,12 +179,26 @@ jobs:
       # tauri.conf.json). This adds a second, install-free artifact — the raw
       # compiled exe, zipped — for people who just want to run it without
       # installing anything.
+      - name: Stage NekoDrop companion next to release binary
+        shell: pwsh
+        run: |
+          $compDir = "src-tauri/target/release/companion"
+          New-Item -ItemType Directory -Force -Path $compDir | Out-Null
+          $found = Get-ChildItem -Path "src-tauri/target" -Filter "nekodrop.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($found) {
+            Copy-Item -Path $found.FullName -Destination (Join-Path $compDir "nekodrop.exe") -Force
+          }
+
       - name: Package portable build
         shell: bash
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           cd src-tauri/target/release
-          7z a "nectar-${VERSION}-portable-windows-x64.zip" nectar.exe
+          if [ -d companion ]; then
+            7z a "nectar-${VERSION}-portable-windows-x64.zip" nectar.exe companion
+          else
+            7z a "nectar-${VERSION}-portable-windows-x64.zip" nectar.exe
+          fi
           mv "nectar-${VERSION}-portable-windows-x64.zip" "$GITHUB_WORKSPACE/"
 
       - name: Upload portable build to release
@@ -202,7 +216,11 @@ jobs:
       - name: Package installer payload
         shell: pwsh
         run: |
-          Compress-Archive -Path "src-tauri/target/release/nectar.exe" -DestinationPath "installer-app/src-tauri/payload.zip" -Force
+          if (Test-Path "src-tauri/target/release/companion") {
+            Compress-Archive -Path "src-tauri/target/release/nectar.exe", "src-tauri/target/release/companion" -DestinationPath "installer-app/src-tauri/payload.zip" -Force
+          } else {
+            Compress-Archive -Path "src-tauri/target/release/nectar.exe" -DestinationPath "installer-app/src-tauri/payload.zip" -Force
+          }
 
       - name: Install installer-app dependencies
         working-directory: installer-app
