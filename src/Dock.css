@@ -1903,3 +1903,61 @@ body {
     transition: none !important;
   }
 }
+
+
+/* Compact right-side dock utility buttons & jitter-free clock pill */
+.dock-utility-cluster {
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.dock-utility-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  flex-shrink: 0;
+  border-radius: 9px;
+  border: 1px solid var(--nectar-border-subtle, rgba(255, 255, 255, 0.14));
+  background: var(--nectar-surface-card, rgba(255, 255, 255, 0.07));
+  color: var(--nectar-ink, #f2fafb);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.dock-utility-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.dock-utility-btn:hover {
+  background: var(--nectar-surface-hover, rgba(190, 245, 245, 0.15));
+  border-color: var(--nectar-border-strong, rgba(94, 234, 212, 0.42));
+  transform: translateY(-1px);
+}
+
+.light-mode .dock-utility-btn {
+  background: rgba(255, 255, 255, 0.65);
+  border-color: rgba(15, 36, 44, 0.14);
+  color: #0f242c;
+}
+
+.dock-clock-root {
+  flex-shrink: 0;
+}
+
+.dock-clock-pill {
+  flex-shrink: 0;
+  min-width: 72px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.dock-clock-time,
+.dock-clock-date {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}

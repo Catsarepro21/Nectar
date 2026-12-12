@@ -4,9 +4,10 @@ import type { Stopwatch } from "../hooks/useStopwatch";
 import { formatStopwatch, parseDuration } from "../clockFormat";
 import { useT } from "../i18n";
 import { setVisibleInterval } from "../hooks/visibleInterval";
+import { NotchTasks } from "./NotchTasks";
 import "./panels.css";
 
-type Tab = "timer" | "stopwatch";
+type Tab = "tasks" | "timer" | "stopwatch";
 
 const TAB_KEY = "nectar-clock-tab";
 const PRESETS = [5, 15, 25, 50];
@@ -34,9 +35,11 @@ function remember(key: string, value: string) {
 
 function readTab(): Tab {
   try {
-    return localStorage.getItem(TAB_KEY) === "stopwatch" ? "stopwatch" : "timer";
+    const saved = localStorage.getItem(TAB_KEY);
+    if (saved === "timer" || saved === "stopwatch" || saved === "tasks") return saved;
+    return "tasks";
   } catch {
-    return "timer";
+    return "tasks";
   }
 }
 
@@ -74,7 +77,7 @@ export function NotchClock({
   const setKeyboardFocus = (enabled: boolean) => invoke("set_window_keyboard_focus", { enabled }).catch(() => {});
   useEffect(() => () => void setKeyboardFocus(false), []);
 
-  const tab: Tab = savedTab === "stopwatch" && stopwatchEnabled ? "stopwatch" : timerEnabled ? "timer" : "stopwatch";
+  const tab: Tab = savedTab === "stopwatch" && stopwatchEnabled ? "stopwatch" : savedTab === "timer" && timerEnabled ? "timer" : "tasks";
 
   const pickTab = (next: Tab) => {
     setSavedTab(next);
@@ -102,11 +105,16 @@ export function NotchClock({
   return (
     <div className={`timer-column${solo ? " solo" : ""}`}>
       <div className="timer-section-new">
-        {timerEnabled && stopwatchEnabled && (
-          <div className="clock-tabs" role="tablist">
+        <div className="clock-tabs" role="tablist">
+          <button role="tab" aria-selected={tab === "tasks"} className={tab === "tasks" ? "active" : ""} onClick={() => pickTab("tasks")}>
+            {t("calendar.view.tasks")}
+          </button>
+          {timerEnabled && (
             <button role="tab" aria-selected={tab === "timer"} className={tab === "timer" ? "active" : ""} onClick={() => pickTab("timer")}>
               {t("clock.timer")}
             </button>
+          )}
+          {stopwatchEnabled && (
             <button
               role="tab"
               aria-selected={tab === "stopwatch"}
@@ -115,10 +123,12 @@ export function NotchClock({
             >
               {t("clock.stopwatch")}
             </button>
-          </div>
-        )}
+          )}
+        </div>
 
-        {tab === "timer" ? (
+        {tab === "tasks" ? (
+          <NotchTasks />
+        ) : tab === "timer" ? (
           <>
             <div className="timer-display-large">
               <span className="timer-time-large">{formatTimerTime(timerSeconds)}</span>

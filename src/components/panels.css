@@ -512,7 +512,7 @@
 }
 .notch-task-list {
   display: flex; flex-direction: column; gap: 4px; overflow-y: auto;
-  min-height: 0; max-height: 156px; padding-right: 2px;
+  min-height: 0; max-height: 215px; padding-right: 2px;
 }
 .notch-task-row {
   display: flex; align-items: center; gap: 7px; padding: 5px 7px;
@@ -564,3 +564,57 @@
   flex-shrink: 0;
 }
 .notch-task-footer-actions { display: inline-flex; align-items: center; gap: 6px; }
+
+
+/* Sleek glass scrollbar for Notch Tasks */
+.notch-task-list::-webkit-scrollbar { width: 4px; }
+.notch-task-list::-webkit-scrollbar-track { background: transparent; }
+.notch-task-list::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+}
+:root.light-mode .notch-task-list::-webkit-scrollbar-thumb {
+  background: rgba(15, 36, 44, 0.22);
+}
+
+/* Notification Center header quick actions (DND / Notch-only / Clear) */
+.nc-quick-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: 6px;
+}
+.nc-action-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid var(--panel-card-border);
+  background: var(--panel-card-bg);
+  color: var(--panel-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.nc-action-pill:hover {
+  color: var(--panel-text);
+  background: var(--panel-card-hover);
+}
+.nc-action-pill.active {
+  color: var(--panel-text);
+  background: var(--panel-accent-bg);
+  border-color: var(--panel-accent-border);
+}
+.nc-action-pill--danger:hover {
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.45);
+}
+
+/* Thin Line (minimal) idle notch mode */
+.nectar.nectar-thin-line > .notch-content-wrapper {
+  opacity: 0 !important;
+  pointer-events: none;
+}

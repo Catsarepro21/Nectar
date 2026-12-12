@@ -14,6 +14,8 @@ import {
   ShieldAlert,
   ExternalLink,
   Trash2,
+  Moon,
+  BellOff,
 } from "lucide-react";
 import { PANEL_SPRING, PANEL_EXIT } from "../motion";
 import {
@@ -35,6 +37,10 @@ interface NotificationCenterProps {
   onDismiss: (item: UnifiedNotification) => void;
   onDismissGroup: (appName: string, source: "windows" | "bluebubbles" | "gmail") => void;
   onClearAll: () => void;
+  dndActive?: boolean;
+  onToggleDnd?: () => void;
+  suppressWinToasts?: boolean;
+  onToggleSuppressWinToasts?: () => void;
 }
 
 function isSafeHttpOrigin(url: string): boolean {
@@ -55,6 +61,10 @@ export function NotificationCenter({
   onDismiss,
   onDismissGroup,
   onClearAll,
+  dndActive = false,
+  onToggleDnd,
+  suppressWinToasts = false,
+  onToggleSuppressWinToasts,
 }: NotificationCenterProps) {
   const t = useT();
   const [filter, setFilter] = useState<FilterMode>("all");
@@ -147,7 +157,48 @@ export function NotificationCenter({
 
   return (
     <div className="nc-panel" onClick={(e) => e.stopPropagation()}>
-      <div className="studio-nc-heading"><Bell size={14} aria-hidden="true" /><span>{t("nc.title")}</span><span className="studio-nc-total">{items.length}</span></div>
+      <div className="studio-nc-heading">
+        <Bell size={14} aria-hidden="true" />
+        <span>{t("nc.title")}</span>
+        <span className="studio-nc-total">{items.length}</span>
+        <div className="nc-quick-actions">
+          {onToggleDnd && (
+            <button
+              type="button"
+              className={`nc-action-pill${dndActive ? " active" : ""}`}
+              aria-pressed={dndActive}
+              onClick={onToggleDnd}
+              title={t("nc.dnd")}
+            >
+              <Moon size={11} />
+              <span>{t("nc.dnd")}</span>
+            </button>
+          )}
+          {onToggleSuppressWinToasts && (
+            <button
+              type="button"
+              className={`nc-action-pill${suppressWinToasts ? " active" : ""}`}
+              aria-pressed={suppressWinToasts}
+              onClick={onToggleSuppressWinToasts}
+              title={t("nc.notchOnlyDesc")}
+            >
+              <BellOff size={11} />
+              <span>{t("nc.notchOnly")}</span>
+            </button>
+          )}
+          {items.length > 0 && (
+            <button
+              type="button"
+              className="nc-action-pill nc-action-pill--danger"
+              onClick={onClearAll}
+              title={t("nc.clearAll")}
+            >
+              <Trash2 size={11} />
+              <span>{t("nc.clear")}</span>
+            </button>
+          )}
+        </div>
+      </div>
       <div className="nc-header">
         <div className="nc-filters" role="group" aria-label={t("nc.title")}>
           {(["all", "windows", "bluebubbles", "gmail", "codes"] as const).map((f) => (
