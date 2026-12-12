@@ -113,8 +113,12 @@ function SettingsApp() {
   }, []);
 
   useEffect(() => {
+    const validTabs = new Set<string>([...TABS.map((tab) => tab.id), "calendar-sync"]);
     const unlisten = listen<string>("settings-navigate", (e) => {
-      if (e.payload === "calendar-sync") setActiveTab("calendar-sync");
+      if (typeof e.payload === "string" && validTabs.has(e.payload)) {
+        setQuery("");
+        setActiveTab(e.payload as SettingsTab);
+      }
     });
     return () => {
       unlisten.then((fn) => fn());

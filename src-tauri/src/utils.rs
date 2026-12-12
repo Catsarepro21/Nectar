@@ -528,6 +528,10 @@ pub fn init_settings_cache(app: &tauri::AppHandle) {
     if let Some(path) = app.path().app_config_dir().ok().map(|p| p.join("settings.json")) {
         if let Ok(content) = std::fs::read_to_string(path) {
             if let Ok(settings) = serde_json::from_str::<std::collections::HashMap<String, serde_json::Value>>(&content) {
+                let orbit_alt_tab = settings
+                    .get("nectar-orbit-alt-tab-enabled")
+                    .is_some_and(|v| v.as_bool() == Some(true) || v.as_str() == Some("true"));
+                crate::state::ORBIT_ALT_TAB_ENABLED.store(orbit_alt_tab, std::sync::atomic::Ordering::Relaxed);
                 if let Ok(mut cache) = settings_cache().lock() {
                     *cache = settings;
                 }
@@ -636,7 +640,6 @@ fn compute_scaled_dimensions(src_w: u32, src_h: u32, max_w: u32, max_h: u32) -> 
 pub fn capture_hwnd_to_base64(hwnd: HWND, max_width: u32, max_height: u32) -> Option<String> {
     capture_hwnd_gdi(hwnd, max_width, max_height).or_else(|| {
         if !wgc_allowed(hwnd) { return None; }
-        crate::diagnostics::log("capture: window copy failed, using Graphics Capture");
         let (pixels, w, h) = crate::capture::capture_window_bgra(hwnd)?;
         if !mostly_painted(&pixels) { return None; }
         encode_thumbnail(pixels, w, h, max_width, max_height)
@@ -644,7 +647,7 @@ pub fn capture_hwnd_to_base64(hwnd: HWND, max_width: u32, max_height: u32) -> Op
 }
 
 /// Per-window cooldown (ms) for WGC fallback captures.
-const WGC_WINDOW_COOLDOWN_MS: i64 = 5_000;
+const WGC_WINDOW_COOLDOWN_MS: i64 = 30_000;
 
 fn wgc_rate_limit_allows(
     map: &mut std::collections::HashMap<isize, i64>,

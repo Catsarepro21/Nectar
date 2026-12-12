@@ -3,7 +3,7 @@ use super::{build_window, enumerate_entries, pid_for, OrbitEntry};
 use serde::Serialize;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, WebviewWindow};
 use tokio::sync::Notify;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_LCONTROL, VK_LMENU, VK_LWIN, VK_MENU,
@@ -250,8 +250,13 @@ async fn run(app: AppHandle, session: Arc<Session>) {
             Phase::Cancelled => break None,
             Phase::Holding => {}
         }
-        if !alt_pressed()
-            || enabled(false) == Some(false)
+        if !alt_pressed() {
+            // Fast Alt+Tab flick: Alt was released before LastAltUp woke this loop.
+            // Commit the user's selected window instead of cancelling back to the previous one.
+            session.finish(Phase::Committed);
+            continue;
+        }
+        if enabled(false) == Some(false)
             || crate::state::SHUTTING_DOWN.load(std::sync::atomic::Ordering::Relaxed)
             || (opened_at.elapsed() > Duration::from_secs(10)
                 && window

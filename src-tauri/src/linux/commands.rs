@@ -919,6 +919,29 @@ pub fn open_dock_extra(target: String) -> Result<(), String> {
     if crate::utils::spawn_detached("xdg-open", &[&target]) { Ok(()) } else { Err("xdg-open failed".into()) }
 }
 
+#[derive(serde::Serialize, Clone)]
+pub struct RecycleBinState {
+    pub is_empty: bool,
+    pub item_count: u64,
+    pub size_bytes: u64,
+    pub icon: Option<String>,
+}
+
+#[tauri::command]
+pub async fn get_recycle_bin_state() -> Result<RecycleBinState, String> {
+    Ok(RecycleBinState { is_empty: true, item_count: 0, size_bytes: 0, icon: None })
+}
+
+#[tauri::command]
+pub async fn recycle_files(_paths: Vec<String>) -> Result<u32, String> {
+    Ok(0)
+}
+
+#[tauri::command]
+pub async fn empty_recycle_bin() -> Result<(), String> {
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn pick_program(app: AppHandle) -> Result<Option<(String, String)>, String> {
     let apps_dir = std::path::PathBuf::from("/usr/share/applications");

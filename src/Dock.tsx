@@ -642,6 +642,44 @@ const Dock = memo(function Dock() {
     return ["search", "calendar", "tray", "taskview"];
   });
   const [dropTargetRecycle, setDropTargetRecycle] = useState(false);
+  const [recycleState, setRecycleState] = useState<{
+    is_empty: boolean;
+    item_count: number;
+    size_bytes: number;
+    icon: string | null;
+  }>({ is_empty: true, item_count: 0, size_bytes: 0, icon: null });
+  const [recycleAnimating, setRecycleAnimating] = useState(false);
+  const [recycleMenu, setRecycleMenu] = useState<{ x: number; y: number } | null>(null);
+
+  const refreshRecycleState = useCallback(() => {
+    invoke<{ is_empty: boolean; item_count: number; size_bytes: number; icon: string | null }>("get_recycle_bin_state")
+      .then((st) => {
+        if (st && typeof st.is_empty === "boolean") setRecycleState(st);
+      })
+      .catch(() => {});
+  }, []);
+
+  const triggerRecycleSplash = useCallback(() => {
+    setRecycleAnimating(true);
+    window.setTimeout(() => setRecycleAnimating(false), 520);
+  }, []);
+
+  useEffect(() => {
+    if (!dockRecycle || legacyMode) return;
+    refreshRecycleState();
+    return setGuardedInterval(refreshRecycleState, 15000);
+  }, [dockRecycle, legacyMode, refreshRecycleState]);
+
+  useEffect(() => {
+    if (!recycleMenu) return;
+    const dismiss = () => setRecycleMenu(null);
+    window.addEventListener("pointerdown", dismiss);
+    window.addEventListener("blur", dismiss);
+    return () => {
+      window.removeEventListener("pointerdown", dismiss);
+      window.removeEventListener("blur", dismiss);
+    };
+  }, [recycleMenu]);
   const [dockDrives, setDockDrives] = useState<string[]>(() => parseDrives(localStorage.getItem("nectar-dock-drives")));
   const [hiddenApps, setHiddenApps] = useState<HiddenApp[]>(() => parseHiddenApps(localStorage.getItem("nectar-dock-hidden-apps")));
   const [dockFolders, setDockFolders] = useState<DockFolder[]>(() => parseDockFolders(localStorage.getItem("nectar-dock-folders")));
@@ -1997,17 +2035,35 @@ const Dock = memo(function Dock() {
   useEffect(() => {
     let key: string | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const isPointOverRecycle = (x: number, y: number): boolean => {
+      const ratio = window.devicePixelRatio || 1;
+      const lx = x / ratio;
+      const ly = y / ratio;
+      const recycleEl = document.querySelector<HTMLElement>('[data-dock-recycle]');
+      if (!recycleEl) return false;
+      const r = recycleEl.getBoundingClientRect();
+      return lx >= r.left - 10 && lx <= r.right + 10 && ly >= r.top - 10 && ly <= r.bottom + 10;
+    };
     const clear = () => {
       key = null;
+      setDropTargetRecycle(false);
       if (timer) clearTimeout(timer);
       timer = undefined;
     };
     const over = (x: number, y: number) => {
+      const overBin = isPointOverRecycle(x, y);
+      setDropTargetRecycle(overBin);
+      if (overBin) {
+        key = null;
+        if (timer) { clearTimeout(timer); timer = undefined; }
+        return;
+      }
       const ratio = window.devicePixelRatio || 1;
       const el = document.elementFromPoint(x / ratio, y / ratio)?.closest('[data-app-key]');
       const next = el?.getAttribute('data-app-key') ?? null;
       if (next === key) return;
-      clear();
+      key = null;
+      if (timer) { clearTimeout(timer); timer = undefined; }
       if (!next) return;
       key = next;
       tourDockAction();
@@ -2017,21 +2073,39 @@ const Dock = memo(function Dock() {
         if (app?.is_running && hwnd) invoke('bring_window_forward', { hwnd }).catch(() => {});
       }, 650);
     };
+    const handleFileDrop = (paths: string[], x: number, y: number) => {
+      const overBin = isPointOverRecycle(x, y);
+      clear();
+      if (!overBin || !paths.length) return;
+      triggerRecycleSplash();
+      void invoke<number>('recycle_files', { paths })
+        .then(() => {
+          refreshRecycleState();
+          window.setTimeout(refreshRecycleState, 600);
+        })
+        .catch((err) => console.error('Failed to recycle files:', err));
+    };
     const unlistenDrop = getCurrentWebviewWindow().onDragDropEvent((event) => {
       const payload = event.payload;
       if (payload.type === 'over') over(payload.position.x, payload.position.y);
-      else clear();
+      else if (payload.type === 'drop' && Array.isArray(payload.paths)) {
+        handleFileDrop(payload.paths, payload.position.x, payload.position.y);
+      } else clear();
     });
     const unlistenOver = listen<{ x: number; y: number }>('dock-file-drag', (event) => over(event.payload.x, event.payload.y));
+    const unlistenFileDrop = listen<{ paths: string[]; x: number; y: number }>('dock-file-drop', (event) => {
+      handleFileDrop(event.payload.paths || [], event.payload.x, event.payload.y);
+    });
     const unlistenEnd = listen('dock-file-drag-end', clear);
     invoke('setup_shelf_drop').catch(() => {});
     return () => {
       clear();
       unlistenDrop.then((f) => f());
       unlistenOver.then((f) => f());
+      unlistenFileDrop.then((f) => f());
       unlistenEnd.then((f) => f());
     };
-  }, []);
+  }, [refreshRecycleState, triggerRecycleSplash]);
 
   const previewAppId = dockPreviewEnabled ? previewData?.id : undefined;
   useEffect(() => {
@@ -2528,15 +2602,24 @@ const Dock = memo(function Dock() {
                   <div className="dock-group-divider" />
                   <motion.div
                     data-dock-recycle="true"
-                    className={`dock-icon-wrapper dock-recycle-wrapper${dropTargetRecycle ? " folder-drop-target drop-target" : ""}`}
+                    className={`dock-icon-wrapper dock-recycle-wrapper${recycleState.icon ? " dock-recycle-wrapper--native3d" : ""}${dropTargetRecycle ? " folder-drop-target drop-target" : ""}${recycleAnimating ? " dock-recycle-splash" : ""}`}
                     onMouseEnter={() => setHoveredApp('recycle')}
                     onMouseLeave={() => { setHoveredApp(null); setPressedApp(null); }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const r = e.currentTarget.getBoundingClientRect();
+                      setRecycleMenu({ x: r.left + r.width / 2, y: r.top - 8 });
+                    }}
                   >
                     {(!dockPreviewEnabled || (dockPreviewEnabled && hoveredApp === 'recycle')) && (
-                      <div className="tooltip">{t('dockmenu.recycleBin')}</div>
+                      <div className="tooltip">
+                        {t('dockmenu.recycleBin')}
+                        {recycleState.item_count > 0 ? ` (${recycleState.item_count})` : ""}
+                      </div>
                     )}
                     <motion.div
-                      className="dock-icon dock-recycle-icon"
+                      className={`dock-icon dock-recycle-icon${recycleState.icon ? " dock-recycle-icon--native3d" : ""}`}
                       variants={ICON_VARIANTS}
                       animate={pressedApp === 'recycle' ? "tap" : (hoveredApp === 'recycle' || dropTargetRecycle ? "hover" : "idle")}
                       onPointerDown={() => setPressedApp('recycle')}
@@ -2544,13 +2627,63 @@ const Dock = memo(function Dock() {
                       onPointerCancel={() => setPressedApp(null)}
                       onClick={(e) => {
                         e.stopPropagation();
+                        setRecycleMenu(null);
                         invoke('open_dock_extra', { target: 'recycle' }).catch((err) => console.error('Failed to open Recycle Bin:', err));
                       }}
                     >
-                      <RecycleIcon active={hoveredApp === 'recycle' || dropTargetRecycle} />
+                      {recycleState.icon ? (
+                        <img
+                          className="dock-recycle-3d-img"
+                          src={recycleState.icon}
+                          alt={t('dockmenu.recycleBin')}
+                          draggable={false}
+                        />
+                      ) : (
+                        <RecycleIcon active={hoveredApp === 'recycle' || dropTargetRecycle} />
+                      )}
+                      {recycleState.item_count > 0 && (
+                        <span className="dock-recycle-badge" aria-hidden="true">
+                          {recycleState.item_count > 99 ? "99+" : recycleState.item_count}
+                        </span>
+                      )}
                     </motion.div>
                   </motion.div>
                 </>
+              )}
+              {recycleMenu && (
+                <div
+                  className="dock-recycle-context"
+                  style={{ left: recycleMenu.x, top: recycleMenu.y }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    className="dock-recycle-context-item"
+                    onClick={() => {
+                      setRecycleMenu(null);
+                      invoke('open_dock_extra', { target: 'recycle' }).catch(() => {});
+                    }}
+                  >
+                    Open Recycle Bin
+                  </button>
+                  <button
+                    type="button"
+                    className="dock-recycle-context-item dock-recycle-context-item--danger"
+                    disabled={recycleState.is_empty}
+                    onClick={() => {
+                      setRecycleMenu(null);
+                      triggerRecycleSplash();
+                      invoke('empty_recycle_bin')
+                        .then(() => {
+                          refreshRecycleState();
+                          window.setTimeout(refreshRecycleState, 500);
+                        })
+                        .catch((err) => console.error('Failed to empty Recycle Bin:', err));
+                    }}
+                  >
+                    Empty Recycle Bin{recycleState.item_count > 0 ? ` (${recycleState.item_count})` : ""}
+                  </button>
+                </div>
               )}
 
               {hasRightUtilities && (

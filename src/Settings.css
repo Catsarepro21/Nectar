@@ -3061,3 +3061,32 @@ input:checked + .slider:before {
 .adaptive-ai-status { font-size: 11px; color: var(--text-muted); margin-top: 4px; }
 .adaptive-ai-status--ok { color: #34d399; }
 .adaptive-ai-status--err { color: #f87171; }
+
+
+/* Settings UI polish: slim themed scrollbars, focus rings, and tactile sidebar transitions */
+.settings-sidebar::-webkit-scrollbar,
+.settings-content::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.settings-sidebar::-webkit-scrollbar-thumb,
+.settings-content::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+}
+.settings-sidebar::-webkit-scrollbar-thumb:hover,
+.settings-content::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+.sidebar-tab {
+  transition: background 0.16s ease, color 0.16s ease, transform 0.12s ease;
+}
+.sidebar-tab:active {
+  transform: scale(0.98);
+}
+.settings-container button:focus-visible,
+.settings-container input:focus-visible,
+.settings-container select:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--nectar-accent, #5eead4) 70%, transparent);
+  outline-offset: 2px;
+}

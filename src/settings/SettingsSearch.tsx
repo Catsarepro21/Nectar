@@ -25,7 +25,7 @@ export function SettingsSearchBox({ query, setQuery, onEnter }: { query: string;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "f" || e.key.toLowerCase() === "k")) {
         e.preventDefault();
         ref.current?.focus();
         ref.current?.select();

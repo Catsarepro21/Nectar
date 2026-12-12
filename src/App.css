@@ -3972,3 +3972,54 @@ img {
 .nectar-panel-frame .nc-perm-text { white-space: normal; }
 .nectar-panel-frame :is(.nc-groups,.ns-results),.nectar-panel-frame { scrollbar-width: thin; scrollbar-color: rgba(160,170,190,.48) transparent; }
 .nectar-tab-bar { flex-shrink: 0; }
+
+
+/* Dynamic Island live notification banner */
+.notif-banner-content {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  padding: 0 12px;
+  cursor: pointer;
+  min-width: 0;
+  border-radius: 999px;
+  transition: background 0.16s ease;
+}
+.notif-banner-content:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.notif-banner-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: var(--nectar-accent, #5eead4);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--nectar-accent, #5eead4) 75%, transparent);
+}
+.notif-banner-dot--bb {
+  background: #38bdf8;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.75);
+}
+.notif-banner-app {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--nectar-accent, #5eead4);
+  flex-shrink: 0;
+  max-width: 84px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notif-banner-text {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--nectar-text, #f4f5fa);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
+}

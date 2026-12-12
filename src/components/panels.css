@@ -639,3 +639,108 @@
   max-width: 100%;
   min-width: 0;
 }
+
+
+/* Notification Center UI polish */
+.nc-card {
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+.nc-card:hover {
+  border-color: color-mix(in srgb, var(--nectar-accent, #5eead4) 34%, var(--nectar-border, rgba(255, 255, 255, 0.16)));
+  transform: translateY(-1px);
+}
+.nc-filter-chip {
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.nc-action-pill {
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+.nc-action-pill:active {
+  transform: scale(0.96);
+}
+
+
+/* QoL & UI polish: Hardware Monitor semantic load/thermal indicators */
+.hw-val,
+.hw-sub,
+.hw-footer {
+  font-variant-numeric: tabular-nums;
+}
+.hw-bar span {
+  transition: width 0.32s cubic-bezier(0.22, 1, 0.36, 1), background 0.25s ease;
+}
+.hw-card {
+  transition: border-color 0.18s ease, background 0.18s ease, transform 0.16s ease;
+}
+.hw-card:hover {
+  border-color: color-mix(in srgb, var(--nectar-accent, #5eead4) 30%, var(--nectar-border, rgba(255, 255, 255, 0.16)));
+  transform: translateY(-1px);
+}
+.hw-level--warm .hw-bar span {
+  background: linear-gradient(90deg, #f59e0b, #fbbf24);
+}
+.hw-level--warm .hw-val,
+.hw-temp--warm {
+  color: #fbbf24;
+}
+.hw-level--hot .hw-bar span {
+  background: linear-gradient(90deg, #ef4444, #ff6961);
+}
+.hw-level--hot .hw-val,
+.hw-temp--hot {
+  color: #ff6961;
+}
+
+/* Clipboard search clear button & smoother rows */
+.clip-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+.clip-search-wrap .clip-search {
+  width: 100%;
+  padding-right: 26px;
+}
+.clip-search-clear {
+  position: absolute;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--nectar-text-muted, rgba(255, 255, 255, 0.72));
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.clip-search-clear:hover {
+  background: rgba(255, 255, 255, 0.2);
+  color: var(--nectar-text, #fff);
+}
+.clip-row {
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+/* Tasks completion progress bar & smoother row hover */
+.notch-task-progress {
+  width: 100%;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  margin: 2px 0 4px;
+}
+.notch-task-progress span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--nectar-accent, #5eead4);
+  transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.notch-task-row {
+  transition: background 0.14s ease, opacity 0.16s ease;
+}
