@@ -663,6 +663,7 @@ fn wgc_rate_limit_allows(
 }
 
 fn wgc_allowed(hwnd: HWND) -> bool {
+    static LAST: std::sync::Mutex<Option<std::collections::HashMap<isize, i64>>> = std::sync::Mutex::new(None);
     let now = crate::services::now_ms();
     let Ok(mut guard) = LAST.lock() else { return false };
     let map = guard.get_or_insert_with(Default::default);
