@@ -1961,3 +1961,15 @@ body {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+
+
+/* Full-size Recycle Bin slot to the right of apps and left of compact utilities */
+.dock-recycle-icon svg {
+  width: 24px;
+  height: 24px;
+}
+.dock-recycle-wrapper.drop-target .dock-recycle-icon,
+.dock-recycle-wrapper.folder-drop-target .dock-recycle-icon {
+  outline: 2px solid var(--nectar-accent, #5eead4);
+  background: color-mix(in srgb, var(--nectar-accent, #5eead4) 22%, transparent);
+}
