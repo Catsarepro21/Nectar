@@ -1223,3 +1223,12 @@ test("one-click update action in Settings About tab", () => {
   assert.ok(aboutTsx.includes("handleOneClickUpdate"));
   assert.ok(aboutTsx.includes('invoke("install_update")'));
 });
+
+
+test("Recycle Bin has colored liquid-glass SVG and lid hover/drop animation", () => {
+  const dockTsx = read("src/Dock.tsx");
+  const dockCss = read("src/Dock.css");
+  assert.ok(dockTsx.includes("nectarBinBodyGrad"));
+  assert.ok(dockTsx.includes("nectar-bin-lid"));
+  assert.ok(dockCss.includes("nectarBinDropPulse"));
+});
