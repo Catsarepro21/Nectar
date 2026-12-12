@@ -69,6 +69,8 @@ interface GeneralTabProps {
 }
 
 export function GeneralTab({
+  autostart,
+  toggleAutostart,
   weekStart,
   changeWeekStart,
   timeFormat24h,
