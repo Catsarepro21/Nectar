@@ -298,7 +298,7 @@ mod imp {
         }
         let norm_id = app_id.trim().to_lowercase();
         if !norm_id.is_empty() {
-            for seg in norm_id.split(['!', '\', '/', '_', '.']) {
+            for seg in norm_id.split(['!', '\\', '/', '_', '.']) {
                 let s = seg.trim_end_matches(".exe").trim();
                 if s.len() >= 3 && !matches!(s, "com" | "org" | "net" | "app" | "microsoft" | "windows" | "exe") {
                     tokens.push(s.to_string());
@@ -346,7 +346,7 @@ mod imp {
                 .is_ok()
                 {
                     let full = String::from_utf16_lossy(&buf[..len as usize]).to_lowercase();
-                    let file = full.rsplit(['\', '/']).next().unwrap_or("");
+                    let file = full.rsplit(['\\', '/']).next().unwrap_or("");
                     exe_stem = file.trim_end_matches(".exe").to_string();
                 }
                 let _ = CloseHandle(proc_h);
@@ -431,7 +431,7 @@ mod imp {
             let _ = CloseHandle(proc_h);
             if ok {
                 let full = String::from_utf16_lossy(&buf[..len as usize]).to_lowercase();
-                let exe = full.rsplit(['\', '/']).next().unwrap_or("");
+                let exe = full.rsplit(['\\', '/']).next().unwrap_or("");
                 exe == "shellexperiencehost.exe"
             } else {
                 false
