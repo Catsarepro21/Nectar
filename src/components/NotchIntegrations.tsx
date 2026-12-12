@@ -140,10 +140,20 @@ export function NotchIntegrations({
   }, [refresh]);
 
   const openChatGuid = (guid: string) => {
-    const clean = bbUrl.trim().replace(/\/+$/, "");
-    if (!clean) return;
-    const target = guid ? `${clean}/?chat=${encodeURIComponent(guid)}` : clean;
-    void openUrl(target).catch(() => {});
+    void invoke<boolean>("open_bluebubbles_chat", { chatGuid: guid, messageGuid: null })
+      .then((opened) => {
+        if (opened) return;
+        const clean = bbUrl.trim().replace(/\/+$/, "");
+        if (!clean) return;
+        const target = guid ? `${clean}/?chat=${encodeURIComponent(guid)}` : clean;
+        void openUrl(target).catch(() => {});
+      })
+      .catch(() => {
+        const clean = bbUrl.trim().replace(/\/+$/, "");
+        if (!clean) return;
+        const target = guid ? `${clean}/?chat=${encodeURIComponent(guid)}` : clean;
+        void openUrl(target).catch(() => {});
+      });
   };
 
   const activateWinNotif = async (notif: NativeNotificationItem) => {

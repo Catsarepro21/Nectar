@@ -275,16 +275,225 @@ mod imp {
         Ok(false)
     }
 
-    pub fn activate_app(app_name: &str, app_id: &str) -> Result<bool, String> {
-        use windows::core::BOOL;
-        use windows::Win32::Foundation::{CloseHandle, LPARAM};
+    unsafe fn focus_window_reliably(hwnd: HWND) -> bool {
+        use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            AllowSetForegroundWindow, BringWindowToTop, GetForegroundWindow,
+            GetWindowThreadProcessId, IsIconic, SW_SHOW,
+        };
+
+        if hwnd.0.is_null() || !IsWindow(Some(hwnd)).as_bool() {
+            return false;
+        }
+        let mut target_pid = 0u32;
+        let target_tid = GetWindowThreadProcessId(hwnd, Some(&mut target_pid));
+        if target_pid != 0 {
+            let _ = AllowSetForegroundWindow(target_pid);
+        }
+
+        let fg = GetForegroundWindow();
+        let fg_tid = if !fg.0.is_null() {
+            GetWindowThreadProcessId(fg, None)
+        } else {
+            0
+        };
+        let cur_tid = GetCurrentThreadId();
+        let attached_fg = fg_tid != 0 && fg_tid != cur_tid
+            && AttachThreadInput(cur_tid, fg_tid, true).as_bool();
+        let attached_target = target_tid != 0 && target_tid != cur_tid && target_tid != fg_tid
+            && AttachThreadInput(cur_tid, target_tid, true).as_bool();
+
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        } else {
+            let _ = ShowWindow(hwnd, SW_SHOW);
+        }
+        let _ = BringWindowToTop(hwnd);
+        let fg_ok = SetForegroundWindow(hwnd).as_bool();
+
+        if attached_target {
+            let _ = AttachThreadInput(cur_tid, target_tid, false);
+        }
+        if attached_fg {
+            let _ = AttachThreadInput(cur_tid, fg_tid, false);
+        }
+
+        fg_ok || GetForegroundWindow() == hwnd
+    }
+
+    unsafe fn is_window_cloaked(hwnd: HWND) -> bool {
+        use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+        let mut cloaked: u32 = 0;
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            &mut cloaked as *mut u32 as *mut c_void,
+            std::mem::size_of::<u32>() as u32,
+        )
+        .is_ok()
+            && cloaked != 0
+    }
+
+    unsafe fn process_exe_stem(pid: u32) -> String {
+        use windows::Win32::Foundation::CloseHandle;
         use windows::Win32::System::Threading::{
             OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
             PROCESS_QUERY_LIMITED_INFORMATION,
         };
+        if let Ok(proc_h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+            let mut buf = [0u16; 520];
+            let mut len = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(
+                proc_h,
+                PROCESS_NAME_WIN32,
+                windows::core::PWSTR(buf.as_mut_ptr()),
+                &mut len,
+            )
+            .is_ok();
+            let _ = CloseHandle(proc_h);
+            if ok {
+                let full = String::from_utf16_lossy(&buf[..len as usize]).to_lowercase();
+                let file = full.rsplit(['\\', '/']).next().unwrap_or("");
+                return file.trim_end_matches(".exe").to_string();
+            }
+        }
+        String::new()
+    }
+
+    /// Sends BlueBubbles Windows desktop's native WM_COPYDATA toast-activation payload
+    /// (`kToastActivationCopyDataId = 0x42424e54`) so the running Flutter app jumps directly
+    /// to the exact `chat_guid` even when hidden to the system tray.
+    pub fn open_bluebubbles_chat(chat_guid: &str, message_guid: &str) -> Result<bool, String> {
+        use base64::Engine;
+        use windows::core::BOOL;
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
         use windows::Win32::UI::WindowsAndMessaging::{
-            EnumWindows, GetWindowLongW, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
-            IsWindowVisible, GWL_EXSTYLE, SW_SHOW, WS_EX_TOOLWINDOW,
+            AllowSetForegroundWindow, EnumWindows, GetClassNameW, GetWindowTextW,
+            GetWindowThreadProcessId, SendMessageTimeoutW, SMTO_ABORTIFHUNG, WM_COPYDATA,
+        };
+
+        #[repr(C)]
+        struct CopyDataStruct {
+            dw_data: usize,
+            cb_data: u32,
+            lp_data: *const c_void,
+        }
+
+        const BB_TOAST_COPYDATA_ID: usize = 0x42424e54;
+
+        struct FindBbCtx {
+            self_pid: u32,
+            hwnd: Option<HWND>,
+            pid: u32,
+        }
+
+        unsafe extern "system" fn enum_bb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            let ctx = &mut *(lparam.0 as *mut FindBbCtx);
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if pid == 0 || pid == ctx.self_pid {
+                return BOOL(1);
+            }
+            let mut class_buf = [0u16; 128];
+            let clen = GetClassNameW(hwnd, &mut class_buf) as usize;
+            let class_name = String::from_utf16_lossy(&class_buf[..clen]);
+            if class_name != "FLUTTER_RUNNER_WIN32_WINDOW" {
+                return BOOL(1);
+            }
+            let mut title_buf = [0u16; 128];
+            let tlen = GetWindowTextW(hwnd, &mut title_buf) as usize;
+            let title = String::from_utf16_lossy(&title_buf[..tlen]);
+            let exe_stem = process_exe_stem(pid);
+            if exe_stem == "bluebubbles" || title.eq_ignore_ascii_case("BlueBubbles") {
+                ctx.hwnd = Some(hwnd);
+                ctx.pid = pid;
+                return BOOL(0);
+            }
+            BOOL(1)
+        }
+
+        let mut ctx = FindBbCtx {
+            self_pid: std::process::id(),
+            hwnd: None,
+            pid: 0,
+        };
+        unsafe {
+            let _ = EnumWindows(Some(enum_bb), LPARAM(&mut ctx as *mut FindBbCtx as isize));
+            let Some(hwnd) = ctx.hwnd else {
+                return Ok(false);
+            };
+            if ctx.pid != 0 {
+                let _ = AllowSetForegroundWindow(ctx.pid);
+            }
+
+            let trimmed_chat = chat_guid.trim();
+            if !trimmed_chat.is_empty() {
+                let mut map = serde_json::Map::new();
+                map.insert("v".to_string(), serde_json::Value::from(1));
+                map.insert("c".to_string(), serde_json::Value::from(trimmed_chat));
+                let trimmed_msg = message_guid.trim();
+                if !trimmed_msg.is_empty() {
+                    map.insert("m".to_string(), serde_json::Value::from(trimmed_msg));
+                }
+                map.insert("a".to_string(), serde_json::Value::Array(Vec::new()));
+                if let Ok(json_str) = serde_json::to_string(&serde_json::Value::Object(map)) {
+                    let encoded = base64::engine::general_purpose::URL_SAFE_NO_PAD
+                        .encode(json_str.as_bytes());
+                    let payload = format!("dm:{encoded}");
+                    let mut utf16: Vec<u16> = payload.encode_utf16().collect();
+                    utf16.push(0); // FlutterWindow::ForwardToastActivation splits on NUL
+                    let cds = CopyDataStruct {
+                        dw_data: BB_TOAST_COPYDATA_ID,
+                        cb_data: (utf16.len() * std::mem::size_of::<u16>()) as u32,
+                        lp_data: utf16.as_ptr() as *const c_void,
+                    };
+                    let _ = SendMessageTimeoutW(
+                        hwnd,
+                        WM_COPYDATA,
+                        WPARAM(0),
+                        LPARAM(&cds as *const CopyDataStruct as isize),
+                        SMTO_ABORTIFHUNG,
+                        3000,
+                        None,
+                    );
+                }
+            }
+
+            let _ = focus_window_reliably(hwnd);
+            Ok(true)
+        }
+    }
+
+    fn launch_aumid_app(app_id: &str) -> bool {
+        let trimmed = app_id.trim();
+        if trimmed.is_empty() || trimmed.len() > 260 {
+            return false;
+        }
+        // Only allow safe AUMID characters (no shell metacharacters).
+        if !trimmed.chars().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '!' | '\\' | '/' | ' ' | '{' | '}')
+        }) {
+            return false;
+        }
+        // Only launch genuine AppsFolder AUMIDs (e.g. Microsoft.OutlookForWindows_...!App or AppUserModelId).
+        if !trimmed.contains('!') && !trimmed.contains('.') {
+            return false;
+        }
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        std::process::Command::new("explorer.exe")
+            .arg(format!("shell:AppsFolder\\{trimmed}"))
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .is_ok()
+    }
+
+    pub fn activate_app(app_name: &str, app_id: &str) -> Result<bool, String> {
+        use windows::core::BOOL;
+        use windows::Win32::Foundation::{LPARAM, RECT};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            EnumWindows, GetWindowLongW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+            IsIconic, IsWindowVisible, GWL_EXSTYLE, WS_EX_TOOLWINDOW,
         };
 
         let mut tokens: Vec<String> = Vec::new();
@@ -306,52 +515,46 @@ mod imp {
             }
         }
         if tokens.is_empty() {
-            return Ok(false);
+            return Ok(launch_aumid_app(app_id));
         }
 
         struct SearchCtx {
             tokens: Vec<String>,
             self_pid: u32,
+            best_score: u8,
             matched: Option<HWND>,
         }
 
         unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
             let ctx = &mut *(lparam.0 as *mut SearchCtx);
-            if ctx.matched.is_some() {
-                return BOOL(0);
-            }
-            if !IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() {
+            let iconic = IsIconic(hwnd).as_bool();
+            let visible = IsWindowVisible(hwnd).as_bool();
+            if !visible && !iconic {
                 return BOOL(1);
             }
             let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
             if (ex & WS_EX_TOOLWINDOW.0) != 0 {
                 return BOOL(1);
             }
+            if !iconic && is_window_cloaked(hwnd) {
+                return BOOL(1);
+            }
+            if !iconic {
+                let mut rect = RECT::default();
+                if GetWindowRect(hwnd, &mut rect).is_ok() {
+                    if (rect.right - rect.left) < 40 || (rect.bottom - rect.top) < 40 {
+                        return BOOL(1);
+                    }
+                }
+            }
+
             let mut pid = 0u32;
             GetWindowThreadProcessId(hwnd, Some(&mut pid));
             if pid == 0 || pid == ctx.self_pid {
                 return BOOL(1);
             }
 
-            let mut exe_stem = String::new();
-            if let Ok(proc_h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
-                let mut buf = [0u16; 520];
-                let mut len = buf.len() as u32;
-                if QueryFullProcessImageNameW(
-                    proc_h,
-                    PROCESS_NAME_WIN32,
-                    windows::core::PWSTR(buf.as_mut_ptr()),
-                    &mut len,
-                )
-                .is_ok()
-                {
-                    let full = String::from_utf16_lossy(&buf[..len as usize]).to_lowercase();
-                    let file = full.rsplit(['\\', '/']).next().unwrap_or("");
-                    exe_stem = file.trim_end_matches(".exe").to_string();
-                }
-                let _ = CloseHandle(proc_h);
-            }
-
+            let exe_stem = process_exe_stem(pid);
             let mut title_buf = [0u16; 256];
             let tlen = GetWindowTextW(hwnd, &mut title_buf) as usize;
             let title = String::from_utf16_lossy(&title_buf[..tlen]).to_lowercase();
@@ -359,13 +562,26 @@ mod imp {
             if exe_stem.is_empty() && title.is_empty() {
                 return BOOL(1);
             }
-            let matched = ctx.tokens.iter().any(|tok| {
-                (!exe_stem.is_empty() && (exe_stem == *tok || exe_stem.contains(tok.as_str())))
-                    || (!title.is_empty() && title.contains(tok.as_str()))
-            });
-            if matched {
+
+            // Score matches so an exact executable match beats a browser tab whose title mentions the app.
+            let mut score = 0u8;
+            for tok in &ctx.tokens {
+                if !exe_stem.is_empty() && exe_stem == *tok {
+                    score = score.max(4);
+                } else if !exe_stem.is_empty() && exe_stem.contains(tok.as_str()) {
+                    score = score.max(3);
+                } else if !title.is_empty() && title == *tok {
+                    score = score.max(2);
+                } else if !title.is_empty() && title.contains(tok.as_str()) {
+                    score = score.max(1);
+                }
+            }
+            if score > ctx.best_score {
+                ctx.best_score = score;
                 ctx.matched = Some(hwnd);
-                return BOOL(0);
+                if score == 4 {
+                    return BOOL(0);
+                }
             }
             BOOL(1)
         }
@@ -373,19 +589,19 @@ mod imp {
         let mut ctx = SearchCtx {
             tokens,
             self_pid: std::process::id(),
+            best_score: 0,
             matched: None,
         };
         unsafe {
             let _ = EnumWindows(Some(enum_proc), LPARAM(&mut ctx as *mut SearchCtx as isize));
             if let Some(hwnd) = ctx.matched {
-                if IsIconic(hwnd).as_bool() {
-                    let _ = ShowWindow(hwnd, SW_RESTORE);
-                } else {
-                    let _ = ShowWindow(hwnd, SW_SHOW);
+                if focus_window_reliably(hwnd) {
+                    return Ok(true);
                 }
-                let _ = SetForegroundWindow(hwnd);
-                return Ok(true);
             }
+        }
+        if launch_aumid_app(app_id) {
+            return Ok(true);
         }
         Ok(false)
     }
@@ -691,6 +907,9 @@ mod imp {
     pub fn activate_app(_app_name: &str, _app_id: &str) -> Result<bool, String> {
         Ok(false)
     }
+    pub fn open_bluebubbles_chat(_chat_guid: &str, _message_guid: &str) -> Result<bool, String> {
+        Ok(false)
+    }
     pub fn restore_on_exit() {}
     pub fn get_toast_suppression() -> bool {
         false
@@ -742,6 +961,11 @@ pub fn activate_notification_source(hwnd: isize) -> Result<bool, String> {
 #[tauri::command]
 pub fn activate_notification_app(app_name: String, app_id: String) -> Result<bool, String> {
     imp::activate_app(&app_name, &app_id)
+}
+
+#[tauri::command]
+pub fn open_bluebubbles_chat(chat_guid: String, message_guid: Option<String>) -> Result<bool, String> {
+    imp::open_bluebubbles_chat(&chat_guid, message_guid.as_deref().unwrap_or(""))
 }
 
 #[tauri::command]

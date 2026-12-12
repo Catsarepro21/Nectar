@@ -30,7 +30,15 @@ export function isVerificationSource(
 ): boolean {
   if (source === "bluebubbles" || source === "gmail") return true;
   const hay = `${appName} ${appId}`.toLowerCase();
-  return hay.includes("outlook") || hay.includes("hxmail");
+  return (
+    hay.includes("outlook") ||
+    hay.includes("hxmail") ||
+    hay.includes("bluebubbles") ||
+    hay.includes("phone link") ||
+    hay.includes("yourphone") ||
+    hay.includes("messages") ||
+    hay.includes("thunderbird")
+  );
 }
 
 /**

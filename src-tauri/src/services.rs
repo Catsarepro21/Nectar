@@ -464,7 +464,27 @@ unsafe fn is_sys_drag_image_window(hwnd: HWND) -> bool {
     if len == 0 {
         return false;
     }
-    String::from_utf16_lossy(&buf[..len]) == "SysDragImage"
+    let name = String::from_utf16_lossy(&buf[..len]);
+    name == "SysDragImage" || name == "DragImage"
+}
+
+fn is_external_os_drag_visible() -> bool {
+    use windows::core::w;
+    use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+    unsafe {
+        for cls in [w!("SysDragImage"), w!("DragImage")] {
+            if let Ok(hwnd) = FindWindowW(cls, None) {
+                if !hwnd.0.is_null() && IsWindowVisible(hwnd).as_bool() {
+                    let mut pid = 0u32;
+                    GetWindowThreadProcessId(hwnd, Some(&mut pid));
+                    if pid != 0 && pid != std::process::id() {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
 }
 
 fn audio_viz_gate() -> &'static ParkGate {
@@ -3742,6 +3762,19 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
             {
                 if let Some(main_win) = app_handle.get_webview_window("main") {
                     if main_win.is_visible().unwrap_or(false) {
+                        // Poll Windows' shell drag image window only while the left mouse button is physically down
+                        // (zero idle CPU) so dragging a file from Explorer reliably pops out even a hidden notch.
+                        let lmb_down = is_left_button_down();
+                        let lmb_held = left_button_held();
+                        if lmb_down {
+                            if !GLOBAL_DRAG_ACTIVE.load(Ordering::Relaxed) && is_external_os_drag_visible() {
+                                emit_global_file_drag(true);
+                            }
+                        } else if GLOBAL_DRAG_ACTIVE.load(Ordering::Relaxed) {
+                            emit_global_file_drag(false);
+                        }
+                        let drag_active = GLOBAL_DRAG_ACTIVE.load(Ordering::Relaxed);
+
                         let notch_fs = notch_suppressed(app_handle, "main");
                         let in_notch_hover = !notch_fs && crate::state::get_flag(crate::state::notch_hovered(), "main");
                         let mut is_notch_hovered = false;
@@ -3805,7 +3838,7 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                                         is_click_interactive = true;
                                     }
 
-                                    if left_button_held() || GLOBAL_DRAG_ACTIVE.load(Ordering::Relaxed) {
+                                    if lmb_held || drag_active {
                                         let over_span = cursor.x >= rx - edge_pad && cursor.x <= rx + rw + edge_pad;
                                         let over_box = cursor.x >= rx && cursor.x <= rx + rw && cursor.y >= ry_top && cursor.y <= ry_bottom;
                                         if over_box || (in_top_band && over_span) {
@@ -3813,6 +3846,22 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                                         }
                                     }
                                 }
+                            }
+                        }
+
+                        // Even if the notch was hidden (stale/collapsed rect), keep the top-center drop target
+                        // interactive throughout an active OS file drag so WebView2 immediately receives onDrop.
+                        if !notch_fs && drag_active {
+                            let drop_w = (360.0 * scale) as i32;
+                            let drop_h = (92.0 * scale) as i32;
+                            let drop_left = notch_mon_x + (notch_mon_w - drop_w) / 2;
+                            let drop_right = drop_left + drop_w;
+                            if cursor.x >= drop_left
+                                && cursor.x <= drop_right
+                                && cursor.y >= notch_mon_y
+                                && cursor.y <= notch_mon_y + drop_h
+                            {
+                                is_click_interactive = true;
                             }
                         }
 
@@ -4334,6 +4383,11 @@ fn hit_test_extra_dock_windows(app_handle: &AppHandle, cursor: windows::Win32::F
     }
 }
 
+fn is_left_button_down() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+    unsafe { (GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0 }
+}
+
 /// Held long enough to be a drag rather than a click.
 fn left_button_held() -> bool {
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
@@ -4411,13 +4465,27 @@ fn hit_test_extra_notch_windows(app_handle: &AppHandle, cursor: windows::Win32::
                     is_click_interactive = true;
                 }
 
-                if left_button_held() {
+                if left_button_held() || GLOBAL_DRAG_ACTIVE.load(Ordering::Relaxed) {
                     let over_span = cursor.x >= rx - edge_pad && cursor.x <= rx + rw + edge_pad;
                     let over_box = cursor.x >= rx && cursor.x <= rx + rw && cursor.y >= ry_top && cursor.y <= ry_bottom;
                     if over_box || (in_top_band && over_span) {
                         is_click_interactive = true;
                     }
                 }
+            }
+        }
+
+        if !notch_fs && GLOBAL_DRAG_ACTIVE.load(Ordering::Relaxed) {
+            let drop_w = (360.0 * scale) as i32;
+            let drop_h = (92.0 * scale) as i32;
+            let drop_left = mon_x + (mon_w - drop_w) / 2;
+            let drop_right = drop_left + drop_w;
+            if cursor.x >= drop_left
+                && cursor.x <= drop_right
+                && cursor.y >= mon_y
+                && cursor.y <= mon_y + drop_h
+            {
+                is_click_interactive = true;
             }
         }
 
