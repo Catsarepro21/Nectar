@@ -643,8 +643,8 @@ pub fn capture_hwnd_to_base64(hwnd: HWND, max_width: u32, max_height: u32) -> Op
     })
 }
 
-/// Per-window cooldown (ms) to avoid back-to-back WGC fallback spam.
-const WGC_WINDOW_COOLDOWN_MS: i64 = 600_000;
+/// Per-window cooldown (ms) for WGC fallback captures.
+const WGC_WINDOW_COOLDOWN_MS: i64 = 5_000;
 
 fn wgc_rate_limit_allows(
     map: &mut std::collections::HashMap<isize, i64>,
@@ -662,18 +662,11 @@ fn wgc_rate_limit_allows(
     true
 }
 
-/// Preserve the existing process-wide safety budget until native Windows measurements prove WGC no longer leaks.
 fn wgc_allowed(hwnd: HWND) -> bool {
-    use std::sync::atomic::{AtomicU32, Ordering};
-    static TOTAL: AtomicU32 = AtomicU32::new(0);
-    static LAST: std::sync::Mutex<Option<std::collections::HashMap<isize, i64>>> = std::sync::Mutex::new(None);
     let now = crate::services::now_ms();
     let Ok(mut guard) = LAST.lock() else { return false };
     let map = guard.get_or_insert_with(Default::default);
-    if TOTAL.load(Ordering::Relaxed) >= 12 { return false; }
-    if !wgc_rate_limit_allows(map, hwnd.0 as isize, now, WGC_WINDOW_COOLDOWN_MS) { return false; }
-    TOTAL.fetch_add(1, Ordering::Relaxed);
-    true
+    wgc_rate_limit_allows(map, hwnd.0 as isize, now, WGC_WINDOW_COOLDOWN_MS)
 }
 
 fn is_chrome_window(hwnd: HWND) -> bool {

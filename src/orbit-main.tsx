@@ -103,9 +103,16 @@ function Orbit() {
   },[items,page]);
   useEffect(()=>{
     let alive=true;
-    if(selection) void invoke<string|null>("orbit_preview",{hwnd:selection.hwnd}).then(src=>{
-      if(alive) setPreview(src ? {hwnd:selection.hwnd,src}:null);
-    }).catch(()=>{if(alive)setPreview(null);});
+    if(!selection) { setPreview(null); return; }
+    const targetHwnd = selection.hwnd;
+    void invoke<string|null>("orbit_preview",{hwnd:targetHwnd}).then(async src=>{
+      if(!alive) return;
+      if(src) { setPreview({hwnd:targetHwnd,src}); return; }
+      try {
+        const cap = await invoke<[string, number] | null>("capture_window_thumbnail",{hwnd:targetHwnd,maxWidth:260,maxHeight:170});
+        if(alive && cap?.[0]) setPreview({hwnd:targetHwnd,src:cap[0]});
+      } catch {}
+    }).catch(()=>{});
     return ()=>{alive=false;};
   },[selection]);
   useEffect(()=>{
