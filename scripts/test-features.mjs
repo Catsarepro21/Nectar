@@ -1242,3 +1242,10 @@ test("Orbit preview fallback capture and slightly larger center thumbnail", () =
   assert.ok(orbCss.includes("height: 106px"));
   assert.ok(!utilsSrc.includes("TOTAL.load(Ordering::Relaxed) >= 12"));
 });
+
+
+test("Release workflow stages companion next to nectar.exe when built", () => {
+  const relYml = read(".github/workflows/release.yml");
+  assert.ok(relYml.includes("Stage NekoDrop companion next to release binary"));
+  assert.ok(relYml.includes("companion"));
+});
