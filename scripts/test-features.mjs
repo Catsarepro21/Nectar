@@ -1216,3 +1216,10 @@ test("v1.12.1 part 2 fixes: split-view layout, single-step wheel, BlueBubbles fa
   const intRs = read("src-tauri/src/integrations.rs");
   assert.ok(intRs.includes("read_bluebubbles_password"));
 });
+
+
+test("one-click update action in Settings About tab", () => {
+  const aboutTsx = read("src/settings/AboutTab.tsx");
+  assert.ok(aboutTsx.includes("handleOneClickUpdate"));
+  assert.ok(aboutTsx.includes('invoke("install_update")'));
+});
