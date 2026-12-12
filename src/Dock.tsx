@@ -240,14 +240,60 @@ function TaskViewIcon() {
   );
 }
 
-function RecycleIcon() {
+function RecycleIcon({ active = false }: { active?: boolean }) {
   return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M4 7h16" />
-      <path d="M9 7V4.5h6V7" />
-      <path d="M6 7l1 13h10l1-13" />
-      <line x1="10" y1="11" x2="10" y2="16" />
-      <line x1="14" y1="11" x2="14" y2="16" />
+    <svg
+      className={`nectar-bin-svg${active ? " nectar-bin-svg--active" : ""}`}
+      width="24"
+      height="24"
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id="nectarBinBodyGrad" x1="5" y1="7" x2="19" y2="21" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="rgba(255, 255, 255, 0.34)" />
+          <stop offset="48%" stopColor="rgba(94, 234, 212, 0.22)" />
+          <stop offset="100%" stopColor="rgba(20, 48, 56, 0.52)" />
+        </linearGradient>
+        <linearGradient id="nectarBinLidGrad" x1="3" y1="4" x2="21" y2="8" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#a7f3d0" />
+          <stop offset="55%" stopColor="#5eead4" />
+          <stop offset="100%" stopColor="#2dd4bf" />
+        </linearGradient>
+      </defs>
+      {/* Translucent glass bin body */}
+      <path
+        className="nectar-bin-body"
+        d="M6.2 8.2h11.6l-.9 11.4a1.6 1.6 0 0 1-1.6 1.4H8.7a1.6 1.6 0 0 1-1.6-1.4l-.9-11.4Z"
+        fill="url(#nectarBinBodyGrad)"
+        stroke="rgba(240, 253, 250, 0.78)"
+        strokeWidth="1.45"
+        strokeLinejoin="round"
+      />
+      {/* Vertical glass ribs */}
+      <line className="nectar-bin-rib" x1="10.2" y1="10.6" x2="10.5" y2="18.4" stroke="rgba(255,255,255,0.45)" strokeWidth="1.25" strokeLinecap="round" />
+      <line className="nectar-bin-rib" x1="13.8" y1="10.6" x2="13.5" y2="18.4" stroke="rgba(255,255,255,0.45)" strokeWidth="1.25" strokeLinecap="round" />
+      {/* Hinged lid + handle */}
+      <g className="nectar-bin-lid">
+        <path
+          d="M9.6 6.5V4.8c0-.5.4-.9.9-.9h3c.5 0 .9.4.9.9v1.7"
+          stroke="#99f6e4"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <rect
+          x="3.6"
+          y="6.2"
+          width="16.8"
+          height="2.1"
+          rx="1.05"
+          fill="url(#nectarBinLidGrad)"
+          stroke="rgba(255,255,255,0.72)"
+          strokeWidth="0.9"
+        />
+      </g>
     </svg>
   );
 }
@@ -2501,7 +2547,7 @@ const Dock = memo(function Dock() {
                         invoke('open_dock_extra', { target: 'recycle' }).catch((err) => console.error('Failed to open Recycle Bin:', err));
                       }}
                     >
-                      <RecycleIcon />
+                      <RecycleIcon active={hoveredApp === 'recycle' || dropTargetRecycle} />
                     </motion.div>
                   </motion.div>
                 </>
