@@ -621,6 +621,159 @@ fn emit_bluebubbles_event<T: Serialize + Clone>(
     }
 }
 
+
+#[tauri::command]
+pub async fn bluebubbles_send_message(
+    server_url: String,
+    chat_guid: String,
+    message: String,
+) -> Result<bool, String> {
+    let base = normalize_http_base(&server_url)?;
+    let chat = chat_guid.trim();
+    let text = message.trim();
+    if chat.is_empty() {
+        return Err("Missing chat GUID".to_string());
+    }
+    if text.is_empty() {
+        return Err("Message cannot be empty".to_string());
+    }
+    if text.chars().count() > 4000 {
+        return Err("Message exceeds maximum length".to_string());
+    }
+    let pw = read_bluebubbles_password_async(base.clone()).await?;
+    let url = format!(
+        "{base}/api/v1/message/text?password={}",
+        percent_encode_component(&pw)
+    );
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let client = async_http_client()?;
+
+    // Try Private API first for instant delivery, then fall back to apple-script if disabled.
+    for (idx, method) in ["private-api", "apple-script"].iter().enumerate() {
+        let payload = serde_json::json!({
+            "chatGuid": chat,
+            "tempGuid": format!("nectar-{now_ms}-{idx}"),
+            "message": text,
+            "method": method,
+        });
+        let resp = client
+            .post(&url)
+            .timeout(Duration::from_secs(8))
+            .header("Content-Type", "application/json")
+            .body(payload.to_string())
+            .send()
+            .await
+            .map_err(|_| "Could not reach BlueBubbles server".to_string())?;
+        if resp.status().is_success() {
+            return Ok(true);
+        }
+        if idx == 1 {
+            return Err(format!(
+                "BlueBubbles send failed with HTTP {}",
+                resp.status().as_u16()
+            ));
+        }
+    }
+    Ok(false)
+}
+
+#[tauri::command]
+pub async fn bluebubbles_react_message(
+    server_url: String,
+    chat_guid: String,
+    message_guid: String,
+    reaction: String,
+) -> Result<bool, String> {
+    let base = normalize_http_base(&server_url)?;
+    let chat = chat_guid.trim();
+    let msg = message_guid.trim();
+    let react = reaction.trim().to_lowercase();
+    if chat.is_empty() || msg.is_empty() {
+        return Err("Missing chat or message GUID".to_string());
+    }
+    if !matches!(
+        react.as_str(),
+        "love"
+            | "like"
+            | "dislike"
+            | "laugh"
+            | "emphasize"
+            | "question"
+            | "-love"
+            | "-like"
+            | "-dislike"
+            | "-laugh"
+            | "-emphasize"
+            | "-question"
+    ) {
+        return Err("Unsupported tapback reaction".to_string());
+    }
+    let pw = read_bluebubbles_password_async(base.clone()).await?;
+    let url = format!(
+        "{base}/api/v1/message/react?password={}",
+        percent_encode_component(&pw)
+    );
+    let payload = serde_json::json!({
+        "chatGuid": chat,
+        "selectedMessageGuid": msg,
+        "reaction": react,
+        "partIndex": 0,
+    });
+    let client = async_http_client()?;
+    let resp = client
+        .post(&url)
+        .timeout(Duration::from_secs(8))
+        .header("Content-Type", "application/json")
+        .body(payload.to_string())
+        .send()
+        .await
+        .map_err(|_| "Could not reach BlueBubbles server".to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!(
+            "BlueBubbles tapback failed with HTTP {}",
+            resp.status().as_u16()
+        ));
+    }
+    Ok(true)
+}
+
+#[tauri::command]
+pub async fn bluebubbles_mark_chat_read(
+    server_url: String,
+    chat_guid: String,
+) -> Result<bool, String> {
+    let base = normalize_http_base(&server_url)?;
+    let chat = chat_guid.trim();
+    if chat.is_empty() {
+        return Err("Missing chat GUID".to_string());
+    }
+    let pw = read_bluebubbles_password_async(base.clone()).await?;
+    let url = format!(
+        "{base}/api/v1/chat/{}/read?password={}",
+        percent_encode_component(chat),
+        percent_encode_component(&pw)
+    );
+    let client = async_http_client()?;
+    let resp = client
+        .post(&url)
+        .timeout(Duration::from_secs(6))
+        .header("Content-Type", "application/json")
+        .body("{}")
+        .send()
+        .await
+        .map_err(|_| "Could not reach BlueBubbles server".to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!(
+            "BlueBubbles mark-read failed with HTTP {}",
+            resp.status().as_u16()
+        ));
+    }
+    Ok(true)
+}
+
 #[tauri::command]
 pub fn bluebubbles_stream_stop(app: AppHandle) {
     let mut slot = BB_STREAM.lock().unwrap_or_else(|error| error.into_inner());

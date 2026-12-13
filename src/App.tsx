@@ -2,7 +2,6 @@ import { motion, AnimatePresence, MotionConfig, useAnimation } from "framer-moti
 import { useEffect, useState, useCallback, useRef, useMemo, memo } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { UpdateCheckResult } from "./updater";
@@ -47,6 +46,7 @@ import { AdaptiveSuggestionBanner } from "./components/AdaptiveSuggestionBanner"
 import { HardwareMonitor } from "./components/HardwareMonitor";
 import { ControlCenterQuickActions } from "./components/ControlCenterQuickActions";
 import type { UnifiedNotification } from "./notifications/verificationCode";
+import { NotchNotificationBanner, NotchDropBanner, liveNotifHasActions, type LiveNotifBanner } from "./components/NotchLiveBanner";
 import { useClipboardHistory } from "./hooks/useClipboardHistory";
 import { parseCcLayout, parsePanelOrder, resolveCcLayout, type CcKind } from "./panelOrder";
 import { NotchProgressBorder } from "./components/NotchProgressBorder";
@@ -88,11 +88,8 @@ import {
   PanelBottom,
   PanelTop,
   Bell,
-  MessageSquare,
-  Radio,
   RotateCw,
   BatteryCharging,
-  X,
 } from "lucide-react";
 import {
   createStartupVisibilityPoller,
@@ -490,17 +487,8 @@ function App() {
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [showUpdateIndicator, setShowUpdateIndicator] = useState(() => localStorage.getItem("nectar-show-update-indicator") !== "false");
   const [showUpdatePulse, setShowUpdatePulse] = useState(false);
-  const [activeNotifBanner, setActiveNotifBanner] = useState<{
-    id: string;
-    appName: string;
-    appId?: string;
-    nativeId?: number;
-    chatGuid?: string;
-    title: string;
-    body: string;
-    source: "windows" | "bluebubbles";
-    timestampMs?: number;
-  } | null>(null);
+  const [activeNotifBanner, setActiveNotifBanner] = useState<LiveNotifBanner | null>(null);
+  const [notifReplyOpen, setNotifReplyOpen] = useState(false);
   const notifBannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seenWinNotifIdsRef = useRef<Set<string> | null>(null);
   const dndActiveRef = useRef(false);
@@ -510,20 +498,11 @@ function App() {
   const [dropDragHovering, setDropDragHovering] = useState(false);
   const [dropOnlineCount, setDropOnlineCount] = useState<number | null>(null);
 
-  const pushNotifBanner = useCallback((banner: {
-    id: string;
-    appName: string;
-    appId?: string;
-    nativeId?: number;
-    chatGuid?: string;
-    title: string;
-    body: string;
-    source: "windows" | "bluebubbles";
-    timestampMs?: number;
-  }) => {
+  const pushNotifBanner = useCallback((banner: LiveNotifBanner) => {
     if (dndActiveRef.current) return;
+    setNotifReplyOpen(false);
     setActiveNotifBanner(banner);
-    triggerEventPeek(6000);
+    triggerEventPeek(6500);
   }, [triggerEventPeek]);
 
   useEffect(() => {
@@ -611,13 +590,26 @@ function App() {
 
   const [nectarMode, setNectarMode] = useState<'music' | 'calendar' | 'command-center' | 'status' | 'shelf' | 'clipboard' | 'search' | 'notifications' | 'hardware' | 'integrations' | 'drop' | 'agent'>('status');
   const [tourActive, setTourActive] = useState(false);
+  const [panelDrop, setPanelDrop] = useState(() => localStorage.getItem("nectar-panel-drop-enabled") !== "false");
 
-  const isAnyInteraction = isHovered || isNotchHovered || isEdgeHovered;
+  const showGlobalDropPeek = globalFileDragActive && panelDrop && nectarMode !== 'drop' && nectarMode !== 'shelf';
+  const showNotifPeek = Boolean(activeNotifBanner) && !showGlobalDropPeek && nectarMode !== 'notifications';
+  const isAnyInteraction = isHovered || isNotchHovered || isEdgeHovered || showNotifPeek || showGlobalDropPeek;
   const isHidden = hotkeyHidden || ((notchMode === 'smart' || notchMode === 'peek' || notchMode === 'minimal') && isFullscreen) ||
-    (!startupAnimating && !tourActive && !(agentActivity && isNotchWindow) && !activeNotifBanner && !globalFileDragActive && (
+    (!startupAnimating && !tourActive && !(agentActivity && isNotchWindow) && !showNotifPeek && !showGlobalDropPeek && (
       (notchMode === 'smart' && isOverlapped && interactionState === 'none' && !eventPeek) ||
       (notchMode === 'peek' && interactionState === 'none' && !eventPeek)
     ));
+  const notchSurface: 'hidden' | 'idle' | 'peek_drop' | 'peek_alert' | 'expanded' = isHidden
+    ? 'hidden'
+    : showGlobalDropPeek
+      ? 'peek_drop'
+      : showNotifPeek
+        ? 'peek_alert'
+        : isHovered
+          ? 'expanded'
+          : 'idle';
+
 
   useEffect(() => {
     if (isAnyInteraction) {
@@ -635,12 +627,24 @@ function App() {
     }
   }, [isNotchHovered, isNotchWindow]);
 
-  // Tell the backend when the notch is hidden (smart/peek) so it stays click-through.
+  // Tell the backend when the notch is hidden (smart/peek) so it stays click-through,
+  // and immediately clear hidden + push clamped target bounds when popping out for alerts or drags.
   useEffect(() => {
-    if (isNotchWindow) {
-      invoke('set_notch_hidden', { hidden: !isVisible || isHidden }).catch(() => { });
+    if (!isNotchWindow) return;
+    const effectiveHidden = !isVisible || isHidden;
+    invoke('set_notch_hidden', { hidden: effectiveHidden }).catch(() => { });
+    if (!effectiveHidden && (notchSurface === 'peek_alert' || notchSurface === 'peek_drop' || notchSurface === 'expanded')) {
+      if (nectarRef.current) {
+        const rect = nectarRef.current.getBoundingClientRect();
+        const clampedY = Math.max(0, Math.round(rect.y));
+        const w = Math.max(30, Math.round(rect.width));
+        const h = Math.max(20, Math.round(rect.height));
+        invoke('update_notch_rect', {
+          rect: { x: Math.round(rect.left), y: clampedY, width: w, height: h },
+        }).catch(() => { });
+      }
     }
-  }, [isVisible, isHidden, isNotchWindow]);
+  }, [isVisible, isHidden, isNotchWindow, notchSurface]);
 
   // Sync hidden and fullscreen gaming states to the shared guarded polling gate.
   useEffect(() => {
@@ -693,8 +697,11 @@ function App() {
       clearTimeout(notifBannerTimerRef.current);
       notifBannerTimerRef.current = null;
     }
-    if (!activeNotifBanner) return;
-    if (isNotchHovered) return;
+    if (!activeNotifBanner) {
+      setNotifReplyOpen(false);
+      return;
+    }
+    if (isNotchHovered || notifReplyOpen) return;
     const bannerId = activeNotifBanner.id;
     notifBannerTimerRef.current = setTimeout(() => {
       setActiveNotifBanner((cur) => (cur?.id === bannerId ? null : cur));
@@ -818,7 +825,6 @@ function App() {
   const [panelStatus, setPanelStatus] = useState(() => localStorage.getItem("nectar-panel-status-enabled") !== "false");
   const [panelNotifications, setPanelNotifications] = useState(() => localStorage.getItem("nectar-panel-notifications-enabled") !== "false");
   const [panelIntegrations, setPanelIntegrations] = useState(() => localStorage.getItem("nectar-panel-integrations-enabled") !== "false");
-  const [panelDrop, setPanelDrop] = useState(() => localStorage.getItem("nectar-panel-drop-enabled") !== "false");
   const [suppressWinToasts, setSuppressWinToasts] = useState(false);
   const [panelOrder, setPanelOrder] = useState(() => parsePanelOrder(localStorage.getItem("nectar-panel-order")));
   const [ccLayout, setCcLayout] = useState(() => parseCcLayout(localStorage.getItem("nectar-cc-layout")));
@@ -2457,8 +2463,8 @@ function App() {
   const agentNeedsYou = !!agentActivity && isNotchWindow && (agentActivity.state === 'needs_input' || agentActivity.state === 'error');
   const agentWings = !!agentActivity && isNotchWindow && !isHovered && (nectarMode === 'status' || isMusicMode);
 
-  const showGlobalDropBanner = globalFileDragActive && panelDrop && nectarMode !== 'drop' && nectarMode !== 'shelf';
-  const showNotifCard = Boolean(activeNotifBanner) && !showGlobalDropBanner && nectarMode !== 'notifications';
+  const showGlobalDropBanner = showGlobalDropPeek;
+  const showNotifCard = showNotifPeek;
 
   const tabsVisible = isHovered && isExpanded && !isHidden && isNotchWindow && !settingsLegacyMode && !tourActive && nectarMode !== 'agent' && !showNotifCard && !showGlobalDropBanner;
   const hasMinimalActivity =
@@ -2482,8 +2488,12 @@ function App() {
   const availableTabs = availableNotchModes();
 
   const getDynamicWidth = () => {
-    if (showGlobalDropBanner) return 408;
-    if (showNotifCard) return 396;
+    if (showGlobalDropBanner) return 320;
+    if (showNotifCard) {
+      if (activeNotifBanner?.source === 'bluebubbles') return 420;
+      if (liveNotifHasActions(activeNotifBanner)) return 384;
+      return activeNotifBanner?.body ? 364 : 340;
+    }
     const widgetsRowWidth = isHovered && statusWidgets.left.length + statusWidgets.right.length > 0
       ? Math.min(200 + Math.max(statusWidgets.left.length, statusWidgets.right.length) * 2 * 65, 530) + dualClockExtra
       : 0;
@@ -2524,8 +2534,12 @@ function App() {
     if (!isExpanded || isHidden) {
       return isImpacted ? 28.9 : 44.2;
     }
-    if (showGlobalDropBanner) return 68;
-    if (showNotifCard) return activeNotifBanner?.body ? 96 : 78;
+    if (showGlobalDropBanner) return 56;
+    if (showNotifCard) {
+      if (notifReplyOpen) return 112;
+      if (liveNotifHasActions(activeNotifBanner)) return 102;
+      return activeNotifBanner?.body ? 76 : 62;
+    }
     if (nectarMode === 'agent') {
       const ask = agentActivity?.ask;
       const qs = ask?.questions;
@@ -2746,133 +2760,47 @@ function App() {
               {/* Faster Waiting Transition Area */}
               <AnimatePresence mode="wait">
                 {showGlobalDropBanner ? (
-                  <motion.div
-                    key="nekodrop-notch-drop-bar"
-                    className={`notch-drop-banner${dropDragHovering ? " notch-drop-banner--active" : ""}`}
-                    initial={{ opacity: 0, scale: 0.94, y: -4 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
-                    exit={{ opacity: 0, scale: 0.96, y: -4, transition: PANEL_EXIT }}
-                    transition={PANEL_SPRING}
-                    onClick={(e) => {
-                      e.stopPropagation();
+                  <NotchDropBanner
+                    hovering={dropDragHovering}
+                    onlineCount={dropOnlineCount}
+                    onClick={() => {
                       setGlobalFileDragActive(false);
                       setNectarMode("drop");
                       setIsHovered(true);
                     }}
-                  >
-                    <div className="notch-drop-icon" aria-hidden="true">
-                      <Radio size={18} />
-                    </div>
-                    <div className="notch-drop-copy">
-                      <span className="notch-drop-title">
-                        {dropDragHovering ? "Release to send to nearby devices" : "Drop here to send to nearby devices"}
-                      </span>
-                      <span className="notch-drop-sub">Nectar Drop · AirDrop &amp; Nearby Share</span>
-                    </div>
-                    <span className="notch-drop-badge">
-                      {dropOnlineCount !== null && dropOnlineCount > 0 ? `${dropOnlineCount} online` : "Nearby"}
-                    </span>
-                  </motion.div>
+                  />
                 ) : showNotifCard && activeNotifBanner ? (
-                  <motion.div
-                    key={`notif-banner-${activeNotifBanner.id}`}
-                    className="notif-banner-content notif-banner-card"
-                    initial={{ opacity: 0, scale: 0.94, y: -4 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
-                    exit={{ opacity: 0, scale: 0.96, y: -4, transition: PANEL_EXIT }}
-                    transition={PANEL_SPRING}
-                    role="button"
-                    tabIndex={0}
-                    onClick={(e) => {
-                      e.stopPropagation();
+                  <NotchNotificationBanner
+                    banner={activeNotifBanner}
+                    bluebubblesUrl={intBlueBubblesUrl}
+                    replyOpen={notifReplyOpen}
+                    onReplyOpenChange={(open) => {
+                      setNotifReplyOpen(open);
+                      void invoke("set_window_keyboard_focus", { enabled: open }).catch(() => {});
+                    }}
+                    onDismiss={(dismissNative = false) => {
                       const banner = activeNotifBanner;
                       setActiveNotifBanner(null);
+                      setNotifReplyOpen(false);
+                      setIsHovered(false);
+                      void invoke("set_window_keyboard_focus", { enabled: false }).catch(() => {});
                       if (notifBannerTimerRef.current) clearTimeout(notifBannerTimerRef.current);
-                      if (banner.source === "bluebubbles") {
-                        void invoke<boolean>("activate_notification_app", {
-                          appName: "BlueBubbles",
-                          appId: "",
-                        })
-                          .then((focused) => {
-                            if (!focused && intBlueBubblesUrl.trim()) {
-                              const base = intBlueBubblesUrl.trim().replace(/\/+$/, "");
-                              const target = banner.chatGuid ? `${base}/?chat=${encodeURIComponent(banner.chatGuid)}` : base;
-                              void openUrl(target).catch(() => {});
-                            }
-                          })
-                          .catch(() => {
-                            setNectarMode("notifications");
-                            setIsHovered(true);
-                          });
-                      } else {
-                        void invoke<boolean>("activate_notification_app", {
-                          appName: banner.appName,
-                          appId: banner.appId ?? "",
-                        })
-                          .then((focused) => {
-                            if (!focused) {
-                              setNectarMode("notifications");
-                              setIsHovered(true);
-                            }
-                          })
-                          .catch(() => {
-                            setNectarMode("notifications");
-                            setIsHovered(true);
-                          });
+                      if (dismissNative && banner?.nativeId) {
+                        void invoke("dismiss_native_notification", { nativeId: banner.nativeId }).catch(() => {});
+                      }
+                      if (dismissNative && banner?.id) {
+                        setWinNotifications((prev) => prev.filter((n) => n.id !== banner.id));
                       }
                     }}
-                  >
-                    <div className={`notif-card-avatar${activeNotifBanner.source === "bluebubbles" || activeNotifBanner.appName.toLowerCase().includes("bluebubbles") ? " notif-card-avatar--bb" : ""}`} aria-hidden="true">
-                      {activeNotifBanner.source === "bluebubbles" || activeNotifBanner.appName.toLowerCase().includes("bluebubbles") ? (
-                        <MessageSquare size={17} />
-                      ) : (
-                        <Bell size={17} />
-                      )}
-                    </div>
-                    <div className="notif-card-body">
-                      <div className="notif-card-meta">
-                        <span className={`notif-banner-dot${activeNotifBanner.source === "bluebubbles" ? " notif-banner-dot--bb" : ""}`} />
-                        <span className="notif-banner-app">{activeNotifBanner.appName}</span>
-                        <span className="notif-card-time">now</span>
-                      </div>
-                      <div className="notif-card-title">{activeNotifBanner.title}</div>
-                      {activeNotifBanner.body && (
-                        <div className="notif-card-text notif-banner-text">{activeNotifBanner.body}</div>
-                      )}
-                    </div>
-                    <div className="notif-card-actions" onClick={(e) => e.stopPropagation()}>
-                      <button
-                        type="button"
-                        className="notif-card-open-btn"
-                        title="Open notifications panel"
-                        onClick={() => {
-                          setActiveNotifBanner(null);
-                          if (notifBannerTimerRef.current) clearTimeout(notifBannerTimerRef.current);
-                          setNectarMode("notifications");
-                          setIsHovered(true);
-                        }}
-                      >
-                        All
-                      </button>
-                      <button
-                        type="button"
-                        className="notif-card-dismiss-btn"
-                        aria-label="Dismiss notification"
-                        title="Dismiss"
-                        onClick={() => {
-                          const banner = activeNotifBanner;
-                          setActiveNotifBanner(null);
-                          if (notifBannerTimerRef.current) clearTimeout(notifBannerTimerRef.current);
-                          if (banner.nativeId) {
-                            void invoke("dismiss_native_notification", { nativeId: banner.nativeId }).catch(() => {});
-                          }
-                          setWinNotifications((prev) => prev.filter((n) => n.id !== banner.id));
-                        }}
-                      >
-                        <X size={13} />
-                      </button>
-                    </div>
-                  </motion.div>
+                    onOpenNotificationsPanel={() => {
+                      setActiveNotifBanner(null);
+                      setNotifReplyOpen(false);
+                      void invoke("set_window_keyboard_focus", { enabled: false }).catch(() => {});
+                      if (notifBannerTimerRef.current) clearTimeout(notifBannerTimerRef.current);
+                      setNectarMode("notifications");
+                      setIsHovered(true);
+                    }}
+                  />
                 ) : isHovered && isMusicMode && !isCalendarMode ? (
                   <motion.div
                     key="expanded-music"

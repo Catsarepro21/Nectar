@@ -149,6 +149,7 @@ export function NotificationCenter({
       return;
     }
     if (item.source === "bluebubbles") {
+      void invoke<boolean>("open_bluebubbles_chat", { chatGuid: item.chatGuid ?? "", messageGuid: null }).catch(() => false);
       if (!isSafeHttpOrigin(bbUrl)) return;
       const base = bbUrl.trim().replace(/\/+$/, "");
       const target = item.chatGuid ? `${base}/?chat=${encodeURIComponent(item.chatGuid)}` : base;
