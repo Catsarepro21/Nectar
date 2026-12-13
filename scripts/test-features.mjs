@@ -1343,11 +1343,17 @@ test("fix recycle bin menu hit-test, notch scroll tab order, auto-expanding clic
   assert.ok(mainWinRs.includes("crate::notifications::restore_on_exit"));
   assert.ok(linuxAppRs.includes("crate::notifications::activate_notification_app"));
 
-  // 4. Global file drag auto-opens NekoDrop drop bar inside the notch
+  // 4. Global file drag auto-opens NekoDrop drop bar inside the notch + release grace + NekoDrop corner cloak
   assert.ok(servicesRs.includes("EVENT_SYSTEM_DRAGDROPSTART"));
   assert.ok(servicesRs.includes("SysDragImage"));
   assert.ok(servicesRs.includes("global-file-drag-start"));
+  assert.ok(servicesRs.includes("GLOBAL_DRAG_RELEASE_GRACE_MS"));
+  assert.ok(servicesRs.includes("schedule_global_file_drag_end"));
+  assert.ok(servicesRs.includes("cloak_nekodrop_drag_float_window"));
+  assert.ok(servicesRs.includes("restore_nekodrop_floats_on_exit"));
+  assert.ok(mainWinRs.includes("crate::services::restore_nekodrop_floats_on_exit"));
   assert.ok(appTsx.includes("global-file-drag-start"));
+  assert.ok(appTsx.includes("dropDragLatched"));
   assert.ok(appTsx.includes("Drop here to send to nearby devices"));
   assert.ok(appCss.includes(".notch-drop-banner"));
 });

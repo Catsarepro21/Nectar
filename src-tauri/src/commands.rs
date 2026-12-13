@@ -3176,6 +3176,14 @@ pub fn save_setting(app: AppHandle, key: String, value: serde_json::Value) -> Re
         crate::memory_saver::set_ram_saver_enabled(enabled);
     }
 
+    if key == "nectar-panel-drop-enabled" {
+        let enabled = settings
+            .get(&key)
+            .and_then(|v| v.as_str().map(|s| s != "false").or_else(|| v.as_bool()))
+            .unwrap_or(true);
+        crate::services::set_nekodrop_float_suppression(enabled);
+    }
+
     if key == "nectar-scale" {
         re_register_appbars(&app, &settings);
     }
@@ -4329,12 +4337,23 @@ pub fn setup_settings_watcher(app: AppHandle) {
 
                 // Lock dropped — safe to emit without blocking save_setting
                 for (key, value) in &changed {
+                    if key == "nectar-panel-drop-enabled" {
+                        let enabled = value
+                            .as_str()
+                            .map(|s| s != "false")
+                            .or_else(|| value.as_bool())
+                            .unwrap_or(true);
+                        crate::services::set_nekodrop_float_suppression(enabled);
+                    }
                     let _ = app.emit(
                         "settings-external-changed",
                         serde_json::json!({ "key": key, "value": value }),
                     );
                 }
                 for key in removed {
+                    if key == "nectar-panel-drop-enabled" {
+                        crate::services::set_nekodrop_float_suppression(true);
+                    }
                     let _ = app.emit(
                         "settings-external-changed",
                         serde_json::json!({ "key": key, "value": null }),
