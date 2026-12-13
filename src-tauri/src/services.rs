@@ -516,6 +516,7 @@ fn is_nekodrop_process_path(path: &str) -> bool {
 /// tool-window flags (`WS_EX_TOOLWINDOW | WS_EX_LAYERED`, no `WS_CAPTION`).
 /// Main/Send/Finder/Confirm/Settings windows carry titles (and no `WS_EX_TOOLWINDOW`), and
 /// `TrayMenu` omits `WS_EX_TOOLWINDOW`, so they remain completely untouched.
+#[cfg_attr(not(test), allow(dead_code))]
 fn is_nekodrop_drag_float_meta(exe_path: &str, class_name: &str, title_len: usize, style: u32, ex_style: u32) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{WS_CAPTION, WS_EX_LAYERED};
     if !is_nekodrop_process_path(exe_path) {
@@ -534,26 +535,9 @@ fn is_nekodrop_drag_float_meta(exe_path: &str, class_name: &str, title_len: usiz
 }
 
 unsafe fn is_nekodrop_drag_float_window(hwnd: HWND) -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetWindowTextW, GWL_STYLE};
     if hwnd.0.is_null() {
         return false;
     }
-    let mut cls_buf = [0u16; 96];
-    let cls_len = GetClassNameW(hwnd, &mut cls_buf) as usize;
-    if cls_len == 0 {
-        return false;
-    }
-    let class_name = String::from_utf16_lossy(&cls_buf[..cls_len]);
-    if !class_name.starts_with("HwndWrapper[") {
-        return false;
-    }
-    let mut title_buf = [0u16; 8];
-    let title_len = GetWindowTextW(hwnd, &mut title_buf) as usize;
-    if title_len != 0 {
-        return false;
-    }
-    let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
-    let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
     let mut pid = 0u32;
     GetWindowThreadProcessId(hwnd, Some(&mut pid));
     if pid == 0 || pid == std::process::id() {
@@ -576,7 +560,7 @@ unsafe fn is_nekodrop_drag_float_window(hwnd: HWND) -> bool {
         return false;
     }
     let exe_path = String::from_utf16_lossy(&path_buf[..path_len as usize]);
-    is_nekodrop_drag_float_meta(&exe_path, &class_name, title_len, style, ex_style)
+    is_nekodrop_process_path(&exe_path)
 }
 
 pub fn cloak_nekodrop_drag_float_window(hwnd: HWND) {

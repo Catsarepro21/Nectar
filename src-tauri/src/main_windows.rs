@@ -102,6 +102,7 @@ fn main() {
             open_sound_settings,
             open_notification_center,
             set_ignore_cursor_events,
+            set_dock_cloaked,
             set_window_height,
             resize_settings_window,
             hide_overlay,
@@ -374,6 +375,11 @@ fn main() {
             for label in ["main", "dock", "overlay"] {
                 if let Some(w) = app.get_webview_window(label) {
                     crate::utils::set_webview_transparent_background(&w);
+                    if label == "dock" {
+                        if let Ok(hwnd) = w.hwnd() {
+                            crate::utils::set_window_cloaked(hwnd, true);
+                        }
+                    }
                     let _ = w.set_ignore_cursor_events(true);
                 }
             }

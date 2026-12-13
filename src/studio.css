@@ -455,16 +455,16 @@
 
 /* Apple Liquid Glass refinements — Dynamic Island segmented rail, Dock pills/popups, and macOS Settings */
 :root .nectar-tab-bar .nectar-tab.active {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.08));
-  border-color: rgba(255, 255, 255, 0.22);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 2px 8px rgba(0, 0, 0, 0.22);
-  color: var(--studio-ink);
+  background: color-mix(in srgb, var(--nectar-accent, #0a84ff) 22%, rgba(255, 255, 255, 0.06));
+  border-color: color-mix(in srgb, var(--nectar-accent, #0a84ff) 62%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nectar-accent, #0a84ff) 36%, rgba(255, 255, 255, 0.24)), 0 2px 8px color-mix(in srgb, var(--nectar-accent, #0a84ff) 22%, rgba(0, 0, 0, 0.3));
+  color: #ffffff;
 }
 :root.light-mode .nectar-tab-bar .nectar-tab.active {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(248, 249, 252, 0.86));
-  border-color: rgba(0, 0, 0, 0.09);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 2px 8px rgba(0, 0, 0, 0.08);
-  color: var(--studio-ink);
+  background: color-mix(in srgb, var(--nectar-accent, #007aff) 16%, rgba(255, 255, 255, 0.92));
+  border-color: color-mix(in srgb, var(--nectar-accent, #007aff) 48%, rgba(0, 0, 0, 0.08));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 2px 8px color-mix(in srgb, var(--nectar-accent, #007aff) 14%, rgba(0, 0, 0, 0.08));
+  color: #1d1d1f;
 }
 :root .dock .active-indicator {
   height: 3.5px;
@@ -814,4 +814,89 @@
   justify-content: flex-start;
   gap: 8px;
   padding-top: 2px;
+}
+
+
+/* Notch tab overflow popover */
+:root .nectar-tab-overflow-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+:root .nectar-tab-overflow {
+  width: 26px;
+  padding: 0;
+}
+
+:root .nectar-tab-overflow-plus {
+  font-size: 14px;
+  line-height: 1;
+  font-weight: 600;
+}
+
+:root .nectar-tab-overflow-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 60;
+  min-width: 144px;
+  padding: 5px;
+  border-radius: 12px;
+  background: rgba(18, 19, 24, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+:root.light-mode .nectar-tab-overflow-popover {
+  background: rgba(250, 251, 253, 0.96);
+  border-color: rgba(0, 0, 0, 0.1);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14);
+}
+
+:root .nectar-tab-overflow-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--studio-ink);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+}
+
+:root .nectar-tab-overflow-item:hover {
+  background: var(--studio-hover);
+}
+
+:root .nectar-tab-overflow-item.active {
+  background: color-mix(in srgb, var(--nectar-accent, #0a84ff) 22%, rgba(255, 255, 255, 0.06));
+  border-color: color-mix(in srgb, var(--nectar-accent, #0a84ff) 55%, transparent);
+}
+
+/* Control Center: snug zero-scrollbar container */
+:root .nectar-tab-content .command-center-content-minimal,
+:root .nectar-tab-content .cc-layout-root {
+  overflow: hidden !important;
+}
+
+/* Expanded Media: clean vertical breathing room and single-line ellipsis */
+:root .cmp.cmp-single-band {
+  padding: 6px 8px 8px;
+  gap: 8px;
+}
+
+:root .cmp.cmp-single-band .cmp-title,
+:root .cmp.cmp-single-band .cmp-artist {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

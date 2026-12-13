@@ -114,6 +114,16 @@ pub fn set_ignore_cursor_events(window: Window, ignore: bool) {
     let _ = window.set_ignore_cursor_events(ignore);
 }
 
+#[tauri::command]
+pub fn set_dock_cloaked(app: AppHandle, cloaked: bool) {
+    if let Some(dock_win) = app.get_webview_window("dock") {
+        if let Ok(hwnd) = dock_win.hwnd() {
+            crate::utils::set_window_cloaked(hwnd, cloaked);
+        }
+        let _ = dock_win.set_ignore_cursor_events(cloaked);
+    }
+}
+
 pub async fn wait_for_splash() {
     let waited = std::time::Instant::now();
     while !crate::state::SPLASH_FINISHED.load(Ordering::Relaxed) && waited.elapsed() < std::time::Duration::from_secs(8) {
@@ -128,7 +138,10 @@ pub async fn init_dock(app: AppHandle, mode: String) {
         .unwrap_or_else(|| "true".to_string());
     if enabled != "true" {
         if let Some(dock_win) = app.get_webview_window("dock") {
-            let _ = dock_win.hide();
+            if let Ok(hwnd) = dock_win.hwnd() {
+                crate::utils::set_window_cloaked(hwnd, true);
+            }
+            let _ = dock_win.set_ignore_cursor_events(true);
             crate::state::set_flag(crate::state::dock_appbar_registered(), "dock", false);
         }
         crate::startup::settle("dock disabled");
@@ -152,13 +165,10 @@ pub async fn init_dock_window(app: &AppHandle, dock_win: tauri::WebviewWindow, m
     if let Ok(hwnd) = dock_win.hwnd() { crate::utils::set_window_cloaked(hwnd, true); }
     if !dock_win.is_visible().unwrap_or(false) {
         let _ = dock_win.set_position(tauri::PhysicalPosition::new(-32000, -32000));
+        let _ = dock_win.show();
     }
-    let _ = dock_win.show();
     if let Ok(hwnd) = dock_win.hwnd() {
         re_assert_topmost(hwnd);
-        if mode != "fixed" {
-            crate::utils::set_window_cloaked(hwnd, false);
-        }
     }
 
     // 2. Register as appbar (fixed) or manually position (auto-hide)
@@ -202,9 +212,8 @@ pub async fn init_dock_window(app: &AppHandle, dock_win: tauri::WebviewWindow, m
                         }
                         // Re-assert topmost after repositioning
                         if let Ok(hwnd) = dock_clone.hwnd() { re_assert_topmost(hwnd); }
-                        // Ensure visible after positioning
+                        // Uncloak after positioning (keep swapchain alive without re-calling show())
                         if let Ok(h) = dock_clone.hwnd() { crate::utils::set_window_cloaked(h, false); }
-                        let _ = dock_clone.show();
                         crate::services::request_visibility_resync();
                         break;
                     }
@@ -245,7 +254,10 @@ pub async fn toggle_dock(app: AppHandle, enable: bool) {
                 .unwrap_or_else(|| "smart".to_string());
             init_dock(app.clone(), saved_mode).await;
         } else {
-            let _ = dock_win.hide();
+            if let Ok(hwnd) = dock_win.hwnd() {
+                crate::utils::set_window_cloaked(hwnd, true);
+            }
+            let _ = dock_win.set_ignore_cursor_events(true);
             if let Ok(hwnd) = dock_win.hwnd() {
                 let hwnd_val = hwnd.0 as isize;
                 tauri::async_runtime::spawn_blocking(move || {
@@ -315,7 +327,9 @@ async fn change_dock_mode_for_window(app: &AppHandle, dock_win: tauri::WebviewWi
     } else {
         crate::utils::set_webview_transparent_background(&dock_win);
         if let Ok(h) = dock_win.hwnd() { crate::utils::set_window_cloaked(h, true); }
-        let _ = dock_win.show();
+        if !dock_win.is_visible().unwrap_or(false) {
+            let _ = dock_win.show();
+        }
         if let Ok(hwnd) = dock_win.hwnd() {
             let hwnd_val = hwnd.0 as isize;
             tauri::async_runtime::spawn_blocking(move || {

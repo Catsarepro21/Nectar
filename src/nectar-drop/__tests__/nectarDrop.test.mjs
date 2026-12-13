@@ -369,3 +369,14 @@ test("Semicircular AirDrop radar removes Ready pill, supports drag-hover focus, 
   assert.match(dropCss, /\.nd-semicircle-radar\s*\{/);
   assert.match(dropCss, /\.nd-radar-pill--drop\s*\{/);
 });
+
+
+test("NekoDrop cloaks all nekodrop.exe windows and detects non-bridged upstream companion without popping GUI", () => {
+  const servicesRs = fs.readFileSync(path.join(repoRoot, "src-tauri/src/services.rs"), "utf8");
+  const companionRs = fs.readFileSync(path.join(repoRoot, "src-tauri/src/nekodrop_companion.rs"), "utf8");
+
+  assert.match(servicesRs, /is_nekodrop_process_path\(&exe_path\)/);
+  assert.doesNotMatch(companionRs, /"do":"open-send"/);
+  assert.doesNotMatch(companionRs, /"do":"open-receive"/);
+  assert.match(companionRs, /non-bridged upstream NekoDrop companion/);
+});
