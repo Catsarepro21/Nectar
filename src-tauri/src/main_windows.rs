@@ -368,6 +368,7 @@ fn main() {
 
             for label in ["main", "dock", "overlay"] {
                 if let Some(w) = app.get_webview_window(label) {
+                    crate::utils::set_webview_transparent_background(&w);
                     let _ = w.set_ignore_cursor_events(true);
                 }
             }

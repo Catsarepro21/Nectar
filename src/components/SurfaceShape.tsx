@@ -118,6 +118,7 @@ export function SurfaceShape({ edge, flare, radius, edgeRadius = 0, children, se
     right: horizontal ? -flare : 0,
     top: horizontal ? 0 : -flare,
     bottom: horizontal ? 0 : -flare,
+    clipPath: "inset(0 0 100% 0)",
   };
 
   return (

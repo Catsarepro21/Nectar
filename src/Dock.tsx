@@ -2212,7 +2212,7 @@ const Dock = memo(function Dock() {
           className={`dock ${isExpanded && !isHidden ? 'dock-expanded' : ''} ${isImpacted && !isExpanded && !isHidden ? 'dock-impacted' : ''} ${dockIconOnly ? 'dock-icon-only' : ''} ${dockMagnification ? 'dock-magnify' : ''} ${isAdaptive ? 'dock-adaptive' : ''} ${floating ? 'dock-floating' : ''}`}
           onMouseEnter={() => { if (!isHidden) setIsDockHovered(true); }}
           onMouseLeave={() => { setIsDockHovered(false); setHoveredApp(null); setPressedApp(null); clearMagnification(); }}
-        initial={{ y: -800, opacity: 1, width: 34, height: 34, borderTopLeftRadius: 17, borderTopRightRadius: 17, borderBottomLeftRadius: 17, borderBottomRightRadius: 17 }}
+        initial={{ y: -800, opacity: 0, width: 34, height: 34, borderTopLeftRadius: 17, borderTopRightRadius: 17, borderBottomLeftRadius: 17, borderBottomRightRadius: 17 }}
         animate={{
           y: !isReady ? -800 : (isHidden ? Math.max(140, Math.ceil((dockIconSize + 44) * scale)) + gap : 0),
           width: isExpanded && !isHidden ? (isAdaptive ? adaptiveWidth : 'auto') : 34,
@@ -2221,7 +2221,7 @@ const Dock = memo(function Dock() {
           borderTopRightRadius: (isImpacted || isExpanded) && !isHidden ? 18 : 17,
           borderBottomLeftRadius: (isImpacted || isExpanded) && !isHidden ? (floating ? 18 : 0) : 17,
           borderBottomRightRadius: (isImpacted || isExpanded) && !isHidden ? (floating ? 18 : 0) : 17,
-          opacity: isHidden ? 0 : 1,
+          opacity: !isReady || isHidden ? 0 : 1,
           scale: scale,
         }}
         transition={{

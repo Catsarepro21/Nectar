@@ -13,7 +13,9 @@ body,
 }
 
 body {
-  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font-family: var(--nectar-font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
   color: var(--nectar-text, #f4f5fa);
   user-select: none;
 }

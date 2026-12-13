@@ -126,6 +126,7 @@ fn build(app: &AppHandle, spec: &Spec) -> Option<WebviewWindow> {
         .build()
         .ok()?;
 
+    crate::utils::set_webview_transparent_background(&window);
     #[cfg(target_os = "windows")]
     {
         apply_native_backdrop(&window);

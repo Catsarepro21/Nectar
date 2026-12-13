@@ -18,7 +18,8 @@ body {
   position: relative;
   pointer-events: auto;
   /* Handled by backend ignore_cursor_events */
-  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--nectar-font-sans);
+  text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -36,7 +37,8 @@ body {
   padding: 4px 10px;
   border-radius: 6px;
   font-size: 12px;
-  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--nectar-font-sans);
+  text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   pointer-events: none;
   opacity: 0;
@@ -76,7 +78,8 @@ body {
   border-radius: 6px;
   font-size: 11px;
   font-weight: 500;
-  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--nectar-font-sans);
+  text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   white-space: nowrap;
   pointer-events: none;

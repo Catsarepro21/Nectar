@@ -153,6 +153,11 @@
     background-color: var(--surface-color, var(--nectar-bg, rgba(0, 0, 0, 0.8)));
 }
 
+:root:is(.style-frosted, .style-liquid):not(.has-backdrop) .dock > .surface-fill {
+    background-image: none;
+    box-shadow: none;
+}
+
 .nectar > .surface-fill {
     --surface-color: var(--notch-bg, var(--nectar-bg, rgba(0, 0, 0, 0.8)));
     --backdrop-y: var(--backdrop-top);

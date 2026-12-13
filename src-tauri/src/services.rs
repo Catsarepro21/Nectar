@@ -5086,6 +5086,7 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
                 }
             }
             
+            crate::utils::set_window_cloaked(hwnd, true);
             if !already_positioned {
                 let _ = SetWindowPos(hwnd, None, abd.rc.left, final_y, final_width, ph, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
             }
@@ -5097,6 +5098,7 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
             if !window.is_visible().unwrap_or(false) {
                 let _ = window.show();
             }
+            crate::utils::set_window_cloaked(hwnd, false);
         }
     } else {
         let w = window.clone();
@@ -5455,6 +5457,7 @@ pub fn create_monitor_window(app: &AppHandle, kind: crate::types::WindowKind, la
             Err(_) => return,
         };
 
+        crate::utils::set_webview_transparent_background(&window);
         let _ = window.set_ignore_cursor_events(true);
         wire_window_events(&app, &window, kind, true);
 
@@ -5547,14 +5550,17 @@ fn reposition_autohide_dock(app_handle: &AppHandle, dock_win: tauri::WebviewWind
                 unsafe {
                     use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_NOZORDER, SWP_NOACTIVATE, SWP_FRAMECHANGED};
                     use windows::Win32::Foundation::HWND;
+                    let h = HWND(hwnd_val as *mut _);
+                    crate::utils::set_window_cloaked(h, true);
                     let _ = SetWindowPos(
-                        HWND(hwnd_val as *mut _), None,
+                        h, None,
                         m_x, final_y, m_w, ph,
                         SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
                     );
+                    re_assert_topmost(h);
+                    let _ = dock_clone.show();
+                    crate::utils::set_window_cloaked(h, false);
                 }
-                if let Ok(hwnd) = dock_clone.hwnd() { re_assert_topmost(hwnd); }
-                let _ = dock_clone.show();
                 break;
             }
         }

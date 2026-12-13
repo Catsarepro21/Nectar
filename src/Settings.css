@@ -22,7 +22,8 @@
 body {
   margin: 0;
   padding: 0;
-  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--nectar-font-sans);
+  text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   background-color: transparent;
   color: var(--text-color);
@@ -3089,4 +3090,8 @@ input:checked + .slider:before {
 .settings-container select:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--nectar-accent, #5eead4) 70%, transparent);
   outline-offset: 2px;
+}
+
+.settings-title, .settings-section-title {
+  letter-spacing: -0.02em;
 }

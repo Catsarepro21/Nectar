@@ -1,11 +1,11 @@
 /* Nectar Design Tokens — Abyssal Mist / Deep Abyssal / Daylight Sea
  * Single source of truth shared across Dynamic Island, Floating Dock, and Settings.
- * Zero external font imports or runtime URLs; uses native Windows Segoe UI Variable typography.
+ * Loads Inter via HTML <link> tags; zero external font imports or URLs inside CSS.
  */
 
 :root {
-  --nectar-font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-  --nectar-font-mono: "Cascadia Code", "Segoe UI Mono", ui-monospace, SFMono-Regular, monospace;
+  --nectar-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, sans-serif;
+  --nectar-font-mono: "SF Mono", "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, monospace;
 
   --nectar-accent-sea: #5eead4;
   --nectar-accent-sea-deep: #38bdf8;
