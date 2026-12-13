@@ -148,11 +148,18 @@ pub async fn init_dock_window(app: &AppHandle, dock_win: tauri::WebviewWindow, m
     let label = dock_win.label().to_string();
 
     // 1. Always show first — idempotent, required before any positioning
+    crate::utils::set_webview_transparent_background(&dock_win);
+    if let Ok(hwnd) = dock_win.hwnd() { crate::utils::set_window_cloaked(hwnd, true); }
     if !dock_win.is_visible().unwrap_or(false) {
         let _ = dock_win.set_position(tauri::PhysicalPosition::new(-32000, -32000));
     }
     let _ = dock_win.show();
-    if let Ok(hwnd) = dock_win.hwnd() { re_assert_topmost(hwnd); }
+    if let Ok(hwnd) = dock_win.hwnd() {
+        re_assert_topmost(hwnd);
+        if mode != "fixed" {
+            crate::utils::set_window_cloaked(hwnd, false);
+        }
+    }
 
     // 2. Register as appbar (fixed) or manually position (auto-hide)
     if mode == "fixed" {
@@ -196,6 +203,7 @@ pub async fn init_dock_window(app: &AppHandle, dock_win: tauri::WebviewWindow, m
                         // Re-assert topmost after repositioning
                         if let Ok(hwnd) = dock_clone.hwnd() { re_assert_topmost(hwnd); }
                         // Ensure visible after positioning
+                        if let Ok(h) = dock_clone.hwnd() { crate::utils::set_window_cloaked(h, false); }
                         let _ = dock_clone.show();
                         crate::services::request_visibility_resync();
                         break;
@@ -305,6 +313,8 @@ async fn change_dock_mode_for_window(app: &AppHandle, dock_win: tauri::WebviewWi
     if mode == "fixed" {
         register_dock_appbar(dock_win.clone());
     } else {
+        crate::utils::set_webview_transparent_background(&dock_win);
+        if let Ok(h) = dock_win.hwnd() { crate::utils::set_window_cloaked(h, true); }
         let _ = dock_win.show();
         if let Ok(hwnd) = dock_win.hwnd() {
             let hwnd_val = hwnd.0 as isize;
@@ -340,7 +350,10 @@ async fn change_dock_mode_for_window(app: &AppHandle, dock_win: tauri::WebviewWi
                                 use windows::Win32::Foundation::HWND;
                                 let _ = SetWindowPos(HWND(hwnd_val as *mut _), None, m_pos.x, final_y, m_size.width as i32, ph, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
                             }
-                            if let Ok(hwnd) = dock_clone.hwnd() { re_assert_topmost(hwnd); }
+                            if let Ok(hwnd) = dock_clone.hwnd() {
+                                re_assert_topmost(hwnd);
+                                crate::utils::set_window_cloaked(hwnd, false);
+                            }
                             break;
                         }
                     }
@@ -3176,6 +3189,14 @@ pub fn save_setting(app: AppHandle, key: String, value: serde_json::Value) -> Re
         crate::memory_saver::set_ram_saver_enabled(enabled);
     }
 
+    if key == "nectar-panel-drop-enabled" {
+        let enabled = settings
+            .get(&key)
+            .and_then(|v| v.as_str().map(|s| s != "false").or_else(|| v.as_bool()))
+            .unwrap_or(true);
+        crate::services::set_nekodrop_float_suppression(enabled);
+    }
+
     if key == "nectar-scale" {
         re_register_appbars(&app, &settings);
     }
@@ -4329,12 +4350,23 @@ pub fn setup_settings_watcher(app: AppHandle) {
 
                 // Lock dropped — safe to emit without blocking save_setting
                 for (key, value) in &changed {
+                    if key == "nectar-panel-drop-enabled" {
+                        let enabled = value
+                            .as_str()
+                            .map(|s| s != "false")
+                            .or_else(|| value.as_bool())
+                            .unwrap_or(true);
+                        crate::services::set_nekodrop_float_suppression(enabled);
+                    }
                     let _ = app.emit(
                         "settings-external-changed",
                         serde_json::json!({ "key": key, "value": value }),
                     );
                 }
                 for key in removed {
+                    if key == "nectar-panel-drop-enabled" {
+                        crate::services::set_nekodrop_float_suppression(true);
+                    }
                     let _ = app.emit(
                         "settings-external-changed",
                         serde_json::json!({ "key": key, "value": null }),

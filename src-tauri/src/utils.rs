@@ -1172,3 +1172,39 @@ mod tests {
         assert!(wgc_rate_limit_allows(&mut map, 1, 10_000 + WGC_WINDOW_COOLDOWN_MS, WGC_WINDOW_COOLDOWN_MS));
     }
 }
+
+#[cfg(target_os = "windows")]
+pub fn set_webview_transparent_background(win: &tauri::WebviewWindow) {
+    let _ = win.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
+    let _ = win.with_webview(|webview| unsafe {
+        use webview2_com::Microsoft::Web::WebView2::Win32::{
+            ICoreWebView2Controller2, COREWEBVIEW2_COLOR,
+        };
+        use windows_core::Interface;
+        let Ok(ctrl2) = webview.controller().cast::<ICoreWebView2Controller2>() else { return; };
+        let transparent = COREWEBVIEW2_COLOR { A: 0, R: 0, G: 0, B: 0 };
+        let _ = ctrl2.SetDefaultBackgroundColor(transparent);
+    });
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn set_webview_transparent_background(win: &tauri::WebviewWindow) {
+    let _ = win.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
+}
+
+#[cfg(target_os = "windows")]
+pub fn set_window_cloaked(hwnd: windows::Win32::Foundation::HWND, cloaked: bool) {
+    unsafe {
+        use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
+        let val = windows::core::BOOL::from(cloaked);
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAK,
+            &val as *const _ as *const _,
+            std::mem::size_of::<windows::core::BOOL>() as u32,
+        );
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn set_window_cloaked(_hwnd: isize, _cloaked: bool) {}

@@ -32,7 +32,7 @@ function readSaved(): ShelfItem[] {
 }
 
 type ShelfCallbacks = {
-  onDragEnter: () => void;
+  onDragEnter: (paths?: string[]) => void;
   onDragLeave: () => void;
   onDrop: () => void;
   onDropIntercept?: (paths?: string[]) => boolean;
@@ -123,10 +123,10 @@ export function useShelf(windowLabel: string, enabled: boolean, persist: boolean
     invoke("setup_shelf_drop").catch(() => { });
 
     const unlistens: Promise<() => void>[] = [
-      listen<{ label: string }>("shelf-drag-enter", (e) => {
+      listen<{ label: string; paths?: string[]; text?: string }>("shelf-drag-enter", (e) => {
         if (e.payload.label === windowLabel) {
           setDropActive(true);
-          cbRef.current.onDragEnter();
+          cbRef.current.onDragEnter(e.payload.paths);
         }
       }),
       listen<{ label: string }>("shelf-drag-leave", (e) => {

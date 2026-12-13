@@ -117,7 +117,15 @@ test("Security invariants from integration-review remain intact", () => {
   assert.ok(intRs.includes('const KEYRING_PREFIX: &str = "nectar-dev-integration";'));
   assert.ok(intRs.includes(".redirect(reqwest::redirect::Policy::none())"));
   assert.ok(intRs.includes(".no_proxy()"));
-  assert.ok(!intCodeOnly.includes("/read"), "BlueBubbles code must never send automatic read receipts");
+  const intWithoutExplicitMarkRead = intCodeOnly.replace(
+    /#\[tauri::command\][\s\S]*?pub async fn bluebubbles_mark_chat_read\([\s\S]*?\n\}/,
+    ""
+  );
+  assert.ok(intCodeOnly.includes("pub async fn bluebubbles_mark_chat_read("));
+  assert.ok(
+    !intWithoutExplicitMarkRead.includes("/read"),
+    "BlueBubbles code must never send automatic read receipts outside explicit mark-read command"
+  );
 
   const clipRs = read("src-tauri/src/clipboard_listener.rs");
   assert.ok(clipRs.includes("GlobalSize(handle)"), "Clipboard listener must bound memory reads via GlobalSize");
@@ -1275,7 +1283,7 @@ test("bundled fixes: Orbit startup Alt+Tab sync & fast commit, Dynamic Island no
   assert.ok(intRs.includes("is_tailscale_cgnat_ipv4"));
 
   const appTsx = read("src/App.tsx");
-  assert.ok(appTsx.includes("notif-banner-content"));
+  assert.ok(appTsx.includes("<NotchNotificationBanner"));
   assert.ok(appTsx.includes("pushNotifBanner"));
 
   const dockTsx = read("src/Dock.tsx");
@@ -1315,6 +1323,7 @@ test("QoL and UI improvements: DND persistence/sync, Settings deep-linking & Ctr
 test("fix recycle bin menu hit-test, notch scroll tab order, auto-expanding clickable notch notifications, and NekoDrop global file drag in notch", () => {
   const dockTsx = read("src/Dock.tsx");
   const appTsx = read("src/App.tsx");
+  const notchLiveBannerTsx = read("src/components/NotchLiveBanner.tsx");
   const appCss = read("src/App.css");
   const notifRs = read("src-tauri/src/notifications.rs");
   const servicesRs = read("src-tauri/src/services.rs");
@@ -1333,9 +1342,10 @@ test("fix recycle bin menu hit-test, notch scroll tab order, auto-expanding clic
 
   // 3. Auto-expanding clickable notch notification card + native Windows toast cloaking + app focus
   assert.ok(appTsx.includes("showNotifCard"));
-  assert.ok(appTsx.includes("notif-banner-card"));
-  assert.ok(appTsx.includes("activate_notification_app"));
-  assert.ok(appCss.includes(".notif-card-avatar"));
+  assert.ok(appTsx.includes("<NotchNotificationBanner"));
+  assert.ok(notchLiveBannerTsx.includes("icn-notif-card"));
+  assert.ok(notchLiveBannerTsx.includes("activate_notification_app"));
+  assert.ok(appCss.includes(".icn-notif-glyph"));
   assert.ok(notifRs.includes("pub fn activate_notification_app"));
   assert.ok(notifRs.includes("DWMWA_CLOAK"));
   assert.ok(notifRs.includes("pub fn restore_on_exit"));
@@ -1343,11 +1353,47 @@ test("fix recycle bin menu hit-test, notch scroll tab order, auto-expanding clic
   assert.ok(mainWinRs.includes("crate::notifications::restore_on_exit"));
   assert.ok(linuxAppRs.includes("crate::notifications::activate_notification_app"));
 
-  // 4. Global file drag auto-opens NekoDrop drop bar inside the notch
+  // 4. Global file drag auto-opens NekoDrop drop bar inside the notch + release grace + NekoDrop corner cloak
   assert.ok(servicesRs.includes("EVENT_SYSTEM_DRAGDROPSTART"));
   assert.ok(servicesRs.includes("SysDragImage"));
   assert.ok(servicesRs.includes("global-file-drag-start"));
+  assert.ok(servicesRs.includes("GLOBAL_DRAG_RELEASE_GRACE_MS"));
+  assert.ok(servicesRs.includes("schedule_global_file_drag_end"));
+  assert.ok(servicesRs.includes("cloak_nekodrop_drag_float_window"));
+  assert.ok(servicesRs.includes("restore_nekodrop_floats_on_exit"));
+  assert.ok(mainWinRs.includes("crate::services::restore_nekodrop_floats_on_exit"));
   assert.ok(appTsx.includes("global-file-drag-start"));
-  assert.ok(appTsx.includes("Drop here to send to nearby devices"));
-  assert.ok(appCss.includes(".notch-drop-banner"));
+  assert.ok(appTsx.includes("dropDragLatched"));
+  assert.ok(appTsx.includes("<NotchDropBanner"));
+  assert.ok(notchLiveBannerTsx.includes("Drop to send"));
+  assert.ok(appCss.includes(".notch-drop-banner") && appCss.includes(".icn-drop-pill"));
+});
+
+test("Apple Liquid Glass overhaul: consolidated glass layer, one-time v2 migration, safe liquidGlass utils, and Step 2 guards", () => {
+  const tokens = read("src/tokens.css");
+  const surfaces = read("src/surfaces.css");
+  const studio = read("src/studio.css");
+  const theme = read("src/theme.ts");
+  const liquidGlass = read("src/utils/liquidGlass.ts");
+
+  // 1. Tokens use Apple Liquid Glass obsidian/frosted defaults and preserve Inter/SF Pro + zero external CSS URLs
+  assert.match(tokens, /--nectar-font-sans:.*Inter/);
+  assert.match(tokens, /rgba\(20, 20, 24,/);
+  assert.match(tokens, /rgba\(248, 249, 252,/);
+  assert.match(tokens, /#0a84ff/i);
+  assert.doesNotMatch(tokens.replace(/\/\*[\s\S]*?\*\//g, ""), /@import|url\(\s*["']?https?:/i);
+
+  // 2. One-time profile migration v2 exists and migrates to liquid + #0a84ff + wallpaper backdrop
+  assert.ok(theme.includes("nectar-ui-migration-v2"));
+  assert.match(theme, /"nectar-theme-style":\s*"liquid"/);
+  assert.match(theme, /"nectar-glass-wallpaper":\s*"true"/);
+  assert.match(theme, /DEFAULT_ACCENT_COLOR\s*=\s*"#0a84ff"/i);
+
+  // 3. No conflicting surface-fill overrides in studio.css; pink-flash guard preserved in surfaces.css
+  assert.doesNotMatch(studio, /:root\.style-liquid[^{]*\.surface-fill\s*\{/);
+  assert.match(surfaces, /:root:is\(\.style-frosted, \.style-liquid\):not\(\.has-backdrop\) \.dock > \.surface-fill\s*\{[^}]*background-image:\s*none;[^}]*box-shadow:\s*none;/s);
+
+  // 4. liquidGlass.ts avoids SVG chromatic aberration feDisplacementMap filters
+  assert.doesNotMatch(liquidGlass, /feDisplacementMap/);
+  assert.doesNotMatch(liquidGlass, /feColorMatrix/);
 });

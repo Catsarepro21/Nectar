@@ -495,7 +495,13 @@ function App() {
   const [globalFileDragActive, setGlobalFileDragActive] = useState(false);
   const globalFileDragActiveRef = useRef(false);
   globalFileDragActiveRef.current = globalFileDragActive;
+  const [dropDragLatched, setDropDragLatched] = useState(false);
+  const dropDragLatchedRef = useRef(false);
+  dropDragLatchedRef.current = dropDragLatched;
   const [dropDragHovering, setDropDragHovering] = useState(false);
+  const dropDragHoveringRef = useRef(false);
+  dropDragHoveringRef.current = dropDragHovering;
+  const dropDragEndTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [dropOnlineCount, setDropOnlineCount] = useState<number | null>(null);
 
   const pushNotifBanner = useCallback((banner: LiveNotifBanner) => {
@@ -592,7 +598,7 @@ function App() {
   const [tourActive, setTourActive] = useState(false);
   const [panelDrop, setPanelDrop] = useState(() => localStorage.getItem("nectar-panel-drop-enabled") !== "false");
 
-  const showGlobalDropPeek = globalFileDragActive && panelDrop && nectarMode !== 'drop' && nectarMode !== 'shelf';
+  const showGlobalDropPeek = (globalFileDragActive || dropDragLatched) && panelDrop && nectarMode !== 'drop' && nectarMode !== 'shelf';
   const showNotifPeek = Boolean(activeNotifBanner) && !showGlobalDropPeek && nectarMode !== 'notifications';
   const isAnyInteraction = isHovered || isNotchHovered || isEdgeHovered || showNotifPeek || showGlobalDropPeek;
   const isHidden = hotkeyHidden || ((notchMode === 'smart' || notchMode === 'peek' || notchMode === 'minimal') && isFullscreen) ||
@@ -2344,15 +2350,35 @@ function App() {
 
   // Auto-open the Notch NekoDrop drop bar whenever the user starts dragging a file in Windows.
   useEffect(() => {
-    if (!isNotchWindow || settingsLegacyMode || !panelDrop || gamingPaused) {
+    const clearDropDragState = () => {
+      if (dropDragEndTimerRef.current) {
+        clearTimeout(dropDragEndTimerRef.current);
+        dropDragEndTimerRef.current = undefined;
+      }
+      globalFileDragActiveRef.current = false;
+      dropDragLatchedRef.current = false;
+      dropDragHoveringRef.current = false;
       setGlobalFileDragActive(false);
+      setDropDragLatched(false);
       setDropDragHovering(false);
+    };
+    if (!isNotchWindow || settingsLegacyMode || !panelDrop || gamingPaused) {
+      clearDropDragState();
       return;
     }
     let active = true;
     const unlistenStart = listen("global-file-drag-start", () => {
       if (!active) return;
+      if (dropDragEndTimerRef.current) {
+        clearTimeout(dropDragEndTimerRef.current);
+        dropDragEndTimerRef.current = undefined;
+      }
+      globalFileDragActiveRef.current = true;
       setGlobalFileDragActive(true);
+      if (nectarModeRef.current !== 'shelf') {
+        dropDragLatchedRef.current = true;
+        setDropDragLatched(true);
+      }
       triggerEventPeek(15000);
       invoke<{ devices?: unknown[] }>("companion_snapshot", { manual: false })
         .then((snap) => {
@@ -2364,43 +2390,97 @@ function App() {
     });
     const unlistenEnd = listen("global-file-drag-end", () => {
       if (!active) return;
-      setGlobalFileDragActive(false);
-      setDropDragHovering(false);
+      if (dropDragEndTimerRef.current) {
+        clearTimeout(dropDragEndTimerRef.current);
+        dropDragEndTimerRef.current = undefined;
+      }
+      // If the pointer is still hovering over the notch drop banner, keep drop mode latched briefly
+      // so a racing `shelf-drag-drop` event still routes cleanly into Nectar Drop.
+      if (dropDragHoveringRef.current) {
+        dropDragEndTimerRef.current = setTimeout(() => {
+          dropDragEndTimerRef.current = undefined;
+          if (!active) return;
+          clearDropDragState();
+        }, 250);
+        return;
+      }
+      clearDropDragState();
     });
     return () => {
       active = false;
+      if (dropDragEndTimerRef.current) {
+        clearTimeout(dropDragEndTimerRef.current);
+        dropDragEndTimerRef.current = undefined;
+      }
       void unlistenStart.then((fn) => fn());
       void unlistenEnd.then((fn) => fn());
     };
   }, [isNotchWindow, settingsLegacyMode, panelDrop, gamingPaused, triggerEventPeek]);
 
   const shelf = useShelf(windowLabel, isNotchWindow && !settingsLegacyMode && (panelShelf || panelDrop), settingsShelfPersist, {
-    onDragEnter: () => {
+    onDragEnter: (paths) => {
       setIsHovered(true);
       setIsNotchHovered(true);
-      if (globalFileDragActiveRef.current && panelDropRef.current && nectarModeRef.current !== 'shelf') {
+      const isFileDrag = Boolean(paths && paths.length > 0);
+      if (
+        panelDropRef.current &&
+        nectarModeRef.current !== 'shelf' &&
+        (globalFileDragActiveRef.current || dropDragLatchedRef.current || isFileDrag)
+      ) {
+        if (dropDragEndTimerRef.current) {
+          clearTimeout(dropDragEndTimerRef.current);
+          dropDragEndTimerRef.current = undefined;
+        }
+        globalFileDragActiveRef.current = true;
+        dropDragLatchedRef.current = true;
+        dropDragHoveringRef.current = true;
+        setGlobalFileDragActive(true);
+        setDropDragLatched(true);
         setDropDragHovering(true);
         return;
       }
       if (nectarModeRef.current !== 'drop') setNectarMode('shelf');
     },
     onDragLeave: () => {
+      dropDragHoveringRef.current = false;
       setDropDragHovering(false);
-      if (globalFileDragActiveRef.current) return;
+      if (globalFileDragActiveRef.current || dropDragLatchedRef.current) return;
       collapseAfterShelfDrag();
     },
     onDrop: () => {
+      if (dropDragEndTimerRef.current) {
+        clearTimeout(dropDragEndTimerRef.current);
+        dropDragEndTimerRef.current = undefined;
+      }
+      dropDragHoveringRef.current = false;
+      globalFileDragActiveRef.current = false;
+      dropDragLatchedRef.current = false;
       setDropDragHovering(false);
       setGlobalFileDragActive(false);
+      setDropDragLatched(false);
       setNectarMode('shelf');
     },
     onDropIntercept: (paths) => {
+      const hasPaths = Boolean(paths && paths.length > 0);
       const routeToDrop =
-        (nectarModeRef.current === 'drop' || (globalFileDragActiveRef.current && panelDropRef.current && nectarModeRef.current !== 'shelf')) &&
-        paths && paths.length > 0;
-      if (routeToDrop) {
+        hasPaths &&
+        panelDropRef.current &&
+        nectarModeRef.current !== 'shelf' &&
+        (nectarModeRef.current === 'drop' ||
+          globalFileDragActiveRef.current ||
+          dropDragLatchedRef.current ||
+          dropDragHoveringRef.current);
+      if (routeToDrop && paths) {
+        if (dropDragEndTimerRef.current) {
+          clearTimeout(dropDragEndTimerRef.current);
+          dropDragEndTimerRef.current = undefined;
+        }
+        dropDragHoveringRef.current = false;
+        globalFileDragActiveRef.current = false;
+        dropDragLatchedRef.current = false;
         setDropDragHovering(false);
         setGlobalFileDragActive(false);
+        setDropDragLatched(false);
         setDropStagedPaths(paths);
         setNectarMode('drop');
         setIsHovered(true);
@@ -2764,7 +2844,16 @@ function App() {
                     hovering={dropDragHovering}
                     onlineCount={dropOnlineCount}
                     onClick={() => {
+                      if (dropDragEndTimerRef.current) {
+                        clearTimeout(dropDragEndTimerRef.current);
+                        dropDragEndTimerRef.current = undefined;
+                      }
+                      globalFileDragActiveRef.current = false;
+                      dropDragLatchedRef.current = false;
+                      dropDragHoveringRef.current = false;
                       setGlobalFileDragActive(false);
+                      setDropDragLatched(false);
+                      setDropDragHovering(false);
                       setNectarMode("drop");
                       setIsHovered(true);
                     }}

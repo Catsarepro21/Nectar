@@ -78,6 +78,7 @@ fn build_overlay(app: AppHandle) {
                 .visible(false)
                 .build()
             {
+                crate::utils::set_webview_transparent_background(&win);
                 let _ = win.set_ignore_cursor_events(true);
                 let handle = app.clone();
                 win.on_window_event(move |event| {

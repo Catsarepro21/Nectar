@@ -436,11 +436,19 @@ static VOLUME_MIXER_WATCHDOG_GATE: OnceLock<ParkGate> = OnceLock::new();
 static ELEVATED_FOREGROUND: AtomicBool = AtomicBool::new(false);
 static STYLE_GUARD_GATE: OnceLock<ParkGate> = OnceLock::new();
 static STYLE_GUARD_DIRTY: AtomicBool = AtomicBool::new(false);
+const GLOBAL_DRAG_RELEASE_GRACE_MS: i64 = 350;
 static GLOBAL_DRAG_ACTIVE: AtomicBool = AtomicBool::new(false);
+static GLOBAL_DRAG_RELEASE_DEADLINE_MS: AtomicI64 = AtomicI64::new(0);
 static DRAG_APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
+static NEKODROP_FLOAT_SUPPRESSION_ACTIVE: AtomicBool = AtomicBool::new(true);
+static CLOAKED_NEKODROP_HWNDS: Mutex<Vec<isize>> = Mutex::new(Vec::new());
 
 fn emit_global_file_drag(active: bool) {
+    GLOBAL_DRAG_RELEASE_DEADLINE_MS.store(0, Ordering::Release);
     let prev = GLOBAL_DRAG_ACTIVE.swap(active, Ordering::AcqRel);
+    if active {
+        cloak_existing_nekodrop_drag_floats();
+    }
     if prev == active {
         return;
     }
@@ -452,6 +460,210 @@ fn emit_global_file_drag(active: bool) {
             }
         }
     }
+}
+
+/// Schedules a short grace window before emitting `global-file-drag-end` so an OLE
+/// `ShelfDropTarget::Drop` arriving immediately after `WM_LBUTTONUP` still sees drop mode active.
+fn schedule_global_file_drag_end() {
+    if !GLOBAL_DRAG_ACTIVE.load(Ordering::Acquire) {
+        return;
+    }
+    let deadline = now_ms().saturating_add(GLOBAL_DRAG_RELEASE_GRACE_MS);
+    let _ = GLOBAL_DRAG_RELEASE_DEADLINE_MS.compare_exchange(
+        0,
+        deadline,
+        Ordering::AcqRel,
+        Ordering::Acquire,
+    );
+    MOUSE_DIRTY.store(true, Ordering::Relaxed);
+    if let Some(worker) = MOUSE_WORKER.get() {
+        worker.unpark();
+    }
+}
+
+/// Pure transition helper for the release grace window so unit tests can verify timing without Win32 hooks.
+fn should_expire_global_drag_release(drag_active: bool, lmb_down: bool, deadline_ms: i64, now: i64) -> bool {
+    drag_active && !lmb_down && deadline_ms != 0 && now >= deadline_ms
+}
+
+fn flush_global_file_drag_release(now: i64) {
+    let drag_active = GLOBAL_DRAG_ACTIVE.load(Ordering::Acquire);
+    let deadline = GLOBAL_DRAG_RELEASE_DEADLINE_MS.load(Ordering::Acquire);
+    if !drag_active {
+        if deadline != 0 {
+            GLOBAL_DRAG_RELEASE_DEADLINE_MS.store(0, Ordering::Release);
+        }
+        return;
+    }
+    if is_left_button_down() {
+        if deadline != 0 {
+            GLOBAL_DRAG_RELEASE_DEADLINE_MS.store(0, Ordering::Release);
+        }
+        return;
+    }
+    if should_expire_global_drag_release(drag_active, false, deadline, now) {
+        emit_global_file_drag(false);
+    }
+}
+
+fn is_nekodrop_process_path(path: &str) -> bool {
+    let exe = path.rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
+    exe == "nekodrop.exe"
+}
+
+/// Identifies NekoDrop's corner floating drag window (`NekoDrop.DragFloatWindow`) by its
+/// executable (`nekodrop.exe`), WPF `HwndWrapper` class, empty title, and frameless layered
+/// tool-window flags (`WS_EX_TOOLWINDOW | WS_EX_LAYERED`, no `WS_CAPTION`).
+/// Main/Send/Finder/Confirm/Settings windows carry titles (and no `WS_EX_TOOLWINDOW`), and
+/// `TrayMenu` omits `WS_EX_TOOLWINDOW`, so they remain completely untouched.
+fn is_nekodrop_drag_float_meta(exe_path: &str, class_name: &str, title_len: usize, style: u32, ex_style: u32) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{WS_CAPTION, WS_EX_LAYERED};
+    if !is_nekodrop_process_path(exe_path) {
+        return false;
+    }
+    if !class_name.starts_with("HwndWrapper[") {
+        return false;
+    }
+    if title_len != 0 {
+        return false;
+    }
+    if (style & WS_CAPTION.0) != 0 {
+        return false;
+    }
+    (ex_style & WS_EX_TOOLWINDOW.0) != 0 && (ex_style & WS_EX_LAYERED.0) != 0
+}
+
+unsafe fn is_nekodrop_drag_float_window(hwnd: HWND) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetWindowTextW, GWL_STYLE};
+    if hwnd.0.is_null() {
+        return false;
+    }
+    let mut cls_buf = [0u16; 96];
+    let cls_len = GetClassNameW(hwnd, &mut cls_buf) as usize;
+    if cls_len == 0 {
+        return false;
+    }
+    let class_name = String::from_utf16_lossy(&cls_buf[..cls_len]);
+    if !class_name.starts_with("HwndWrapper[") {
+        return false;
+    }
+    let mut title_buf = [0u16; 8];
+    let title_len = GetWindowTextW(hwnd, &mut title_buf) as usize;
+    if title_len != 0 {
+        return false;
+    }
+    let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+    let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    if pid == 0 || pid == std::process::id() {
+        return false;
+    }
+    let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+        return false;
+    };
+    let mut path_buf = [0u16; 520];
+    let mut path_len = path_buf.len() as u32;
+    let ok = QueryFullProcessImageNameW(
+        process,
+        PROCESS_NAME_WIN32,
+        windows::core::PWSTR(path_buf.as_mut_ptr()),
+        &mut path_len,
+    )
+    .is_ok();
+    let _ = CloseHandle(process);
+    if !ok {
+        return false;
+    }
+    let exe_path = String::from_utf16_lossy(&path_buf[..path_len as usize]);
+    is_nekodrop_drag_float_meta(&exe_path, &class_name, title_len, style, ex_style)
+}
+
+pub fn cloak_nekodrop_drag_float_window(hwnd: HWND) {
+    if !NEKODROP_FLOAT_SUPPRESSION_ACTIVE.load(Ordering::Relaxed) {
+        return;
+    }
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
+    unsafe {
+        if !is_nekodrop_drag_float_window(hwnd) {
+            return;
+        }
+        let cloak: u32 = 1;
+        if DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAK,
+            &cloak as *const u32 as *const std::ffi::c_void,
+            std::mem::size_of::<u32>() as u32,
+        )
+        .is_ok()
+        {
+            let raw = hwnd.0 as isize;
+            if let Ok(mut list) = CLOAKED_NEKODROP_HWNDS.lock() {
+                if !list.contains(&raw) {
+                    if list.len() >= 32 {
+                        list.remove(0);
+                    }
+                    list.push(raw);
+                }
+            }
+        }
+    }
+}
+
+pub fn cloak_existing_nekodrop_drag_floats() {
+    if !NEKODROP_FLOAT_SUPPRESSION_ACTIVE.load(Ordering::Relaxed) {
+        return;
+    }
+    use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
+    unsafe extern "system" fn enum_floats(hwnd: HWND, _lparam: LPARAM) -> BOOL {
+        if IsWindowVisible(hwnd).as_bool() {
+            cloak_nekodrop_drag_float_window(hwnd);
+        }
+        BOOL(1)
+    }
+    unsafe {
+        let _ = EnumWindows(Some(enum_floats), LPARAM(0));
+    }
+}
+
+pub fn uncloak_nekodrop_drag_floats() {
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
+    use windows::Win32::UI::WindowsAndMessaging::IsWindow;
+    let hwnds: Vec<isize> = CLOAKED_NEKODROP_HWNDS
+        .lock()
+        .map(|mut g| std::mem::take(&mut *g))
+        .unwrap_or_default();
+    let uncloak: u32 = 0;
+    for raw in hwnds {
+        if raw == 0 {
+            continue;
+        }
+        let hwnd = HWND(raw as *mut std::ffi::c_void);
+        unsafe {
+            if IsWindow(Some(hwnd)).as_bool() {
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_CLOAK,
+                    &uncloak as *const u32 as *const std::ffi::c_void,
+                    std::mem::size_of::<u32>() as u32,
+                );
+            }
+        }
+    }
+}
+
+pub fn set_nekodrop_float_suppression(enabled: bool) {
+    NEKODROP_FLOAT_SUPPRESSION_ACTIVE.store(enabled, Ordering::Relaxed);
+    if enabled {
+        cloak_existing_nekodrop_drag_floats();
+    } else {
+        uncloak_nekodrop_drag_floats();
+    }
+}
+
+pub fn restore_nekodrop_floats_on_exit() {
+    NEKODROP_FLOAT_SUPPRESSION_ACTIVE.store(false, Ordering::Relaxed);
+    uncloak_nekodrop_drag_floats();
 }
 
 unsafe fn is_sys_drag_image_window(hwnd: HWND) -> bool {
@@ -532,6 +744,7 @@ pub fn notify_media_refresh() {
 }
 
 pub fn notify_services_shutdown() {
+    restore_nekodrop_floats_on_exit();
     if let Some(tx) = crate::state::COMMAND_SENDER.get() {
         let _ = tx.send(SystemCommand::Shutdown);
     }
@@ -615,6 +828,10 @@ fn media_control_session(
 
 pub fn setup_window_change_hook(app_handle: AppHandle) {
     let _ = DRAG_APP_HANDLE.set(app_handle.clone());
+    let drop_enabled = crate::utils::get_setting_str(&app_handle, "nectar-panel-drop-enabled")
+        .map(|v| v != "false")
+        .unwrap_or(true);
+    set_nekodrop_float_suppression(drop_enabled);
     let debouncer = CoalescingDebouncer::new();
     let notify = std::sync::Arc::clone(&debouncer.notify);
     let generation = std::sync::Arc::clone(&debouncer.generation);
@@ -727,7 +944,7 @@ unsafe extern "system" fn drag_drop_event_proc(
     if event == EVENT_SYSTEM_DRAGDROPSTART {
         emit_global_file_drag(true);
     } else if event == EVENT_SYSTEM_DRAGDROPEND {
-        emit_global_file_drag(false);
+        schedule_global_file_drag_end();
     }
 }
 
@@ -747,6 +964,7 @@ unsafe extern "system" fn window_change_event_proc(
         };
         if event == EVENT_OBJECT_CREATE || event == EVENT_OBJECT_SHOW {
             crate::notifications::cloak_native_toast_window(hwnd);
+            cloak_nekodrop_drag_float_window(hwnd);
         }
         if event == EVENT_OBJECT_SHOW && is_sys_drag_image_window(hwnd) {
             let mut pid = 0u32;
@@ -757,8 +975,9 @@ unsafe extern "system" fn window_change_event_proc(
         } else if (event == EVENT_OBJECT_HIDE || event == EVENT_OBJECT_DESTROY)
             && GLOBAL_DRAG_ACTIVE.load(Ordering::Relaxed)
             && is_sys_drag_image_window(hwnd)
+            && !is_left_button_down()
         {
-            emit_global_file_drag(false);
+            schedule_global_file_drag_end();
         }
     }
     if event == windows::Win32::UI::WindowsAndMessaging::EVENT_OBJECT_SHOW {
@@ -1684,7 +1903,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
     let handle_system = app_handle.clone();
     std::thread::spawn(move || {
         use windows::core::Interface;
-        use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED, CoCreateInstance, CLSCTX_ALL};
+        use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
         use windows::Win32::Media::Audio::{IMMDeviceEnumerator, IMMNotificationClient, eRender, eConsole};
         use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioEndpointVolumeCallback};
         use windows::Media::Control::{GlobalSystemMediaTransportControlsSessionManager, GlobalSystemMediaTransportControlsSessionPlaybackStatus};
@@ -3379,7 +3598,9 @@ fn start_mouse_worker(app_handle: AppHandle) {
         .spawn(move || loop {
             // A pending dwell has to finish with a still cursor, but the hook only fires on movement,
             // so also wake on a timer.
-            if TOP_EDGE_PENDING.load(Ordering::Relaxed) {
+            if TOP_EDGE_PENDING.load(Ordering::Relaxed)
+                || GLOBAL_DRAG_RELEASE_DEADLINE_MS.load(Ordering::Acquire) != 0
+            {
                 std::thread::park_timeout(Duration::from_millis(TOP_EDGE_POLL_MS));
                 MOUSE_DIRTY.store(true, Ordering::Relaxed);
             } else {
@@ -3388,6 +3609,7 @@ fn start_mouse_worker(app_handle: AppHandle) {
             if !MOUSE_DIRTY.swap(false, Ordering::Relaxed) {
                 continue;
             }
+            flush_global_file_drag_release(now_ms());
             let cursor = windows::Win32::Foundation::POINT {
                 x: MOUSE_X.load(Ordering::Relaxed),
                 y: MOUSE_Y.load(Ordering::Relaxed),
@@ -3520,7 +3742,7 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPA
         && (wparam.0 == WM_LBUTTONUP as usize || wparam.0 == WM_RBUTTONUP as usize)
         && GLOBAL_DRAG_ACTIVE.load(Ordering::Relaxed)
     {
-        emit_global_file_drag(false);
+        schedule_global_file_drag_end();
     }
     CallNextHookEx(None, code, wparam, lparam)
 }
@@ -3767,11 +3989,18 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                         let lmb_down = is_left_button_down();
                         let lmb_held = left_button_held();
                         if lmb_down {
-                            if !GLOBAL_DRAG_ACTIVE.load(Ordering::Relaxed) && is_external_os_drag_visible() {
+                            if GLOBAL_DRAG_ACTIVE.load(Ordering::Relaxed) {
+                                GLOBAL_DRAG_RELEASE_DEADLINE_MS.store(0, Ordering::Release);
+                            } else if is_external_os_drag_visible() {
                                 emit_global_file_drag(true);
                             }
                         } else if GLOBAL_DRAG_ACTIVE.load(Ordering::Relaxed) {
-                            emit_global_file_drag(false);
+                            let deadline = GLOBAL_DRAG_RELEASE_DEADLINE_MS.load(Ordering::Acquire);
+                            if deadline == 0 {
+                                schedule_global_file_drag_end();
+                            } else if now >= deadline {
+                                emit_global_file_drag(false);
+                            }
                         }
                         let drag_active = GLOBAL_DRAG_ACTIVE.load(Ordering::Relaxed);
 
@@ -4857,6 +5086,7 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
                 }
             }
             
+            crate::utils::set_window_cloaked(hwnd, true);
             if !already_positioned {
                 let _ = SetWindowPos(hwnd, None, abd.rc.left, final_y, final_width, ph, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
             }
@@ -4868,6 +5098,7 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
             if !window.is_visible().unwrap_or(false) {
                 let _ = window.show();
             }
+            crate::utils::set_window_cloaked(hwnd, false);
         }
     } else {
         let w = window.clone();
@@ -5226,6 +5457,7 @@ pub fn create_monitor_window(app: &AppHandle, kind: crate::types::WindowKind, la
             Err(_) => return,
         };
 
+        crate::utils::set_webview_transparent_background(&window);
         let _ = window.set_ignore_cursor_events(true);
         wire_window_events(&app, &window, kind, true);
 
@@ -5318,14 +5550,17 @@ fn reposition_autohide_dock(app_handle: &AppHandle, dock_win: tauri::WebviewWind
                 unsafe {
                     use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_NOZORDER, SWP_NOACTIVATE, SWP_FRAMECHANGED};
                     use windows::Win32::Foundation::HWND;
+                    let h = HWND(hwnd_val as *mut _);
+                    crate::utils::set_window_cloaked(h, true);
                     let _ = SetWindowPos(
-                        HWND(hwnd_val as *mut _), None,
+                        h, None,
                         m_x, final_y, m_w, ph,
                         SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
                     );
+                    re_assert_topmost(h);
+                    let _ = dock_clone.show();
+                    crate::utils::set_window_cloaked(h, false);
                 }
-                if let Ok(hwnd) = dock_clone.hwnd() { re_assert_topmost(hwnd); }
-                let _ = dock_clone.show();
                 break;
             }
         }
@@ -6241,5 +6476,74 @@ mod tests {
             debouncer.shutdown();
             let _ = handle.await;
         });
+    }
+
+    #[test]
+    fn global_drag_release_grace_waits_for_deadline() {
+        use super::{should_expire_global_drag_release, GLOBAL_DRAG_RELEASE_GRACE_MS};
+
+        let release_at = 10_000;
+        let deadline = release_at + GLOBAL_DRAG_RELEASE_GRACE_MS;
+
+        // Still held: never expire
+        assert!(!should_expire_global_drag_release(true, true, deadline, deadline + 100));
+        // Released but inside grace window: do not expire yet so OLE Drop can land
+        assert!(!should_expire_global_drag_release(true, false, deadline, release_at + 50));
+        assert!(!should_expire_global_drag_release(true, false, deadline, deadline - 1));
+        // No deadline scheduled yet: do not expire
+        assert!(!should_expire_global_drag_release(true, false, 0, deadline + 100));
+        // Once deadline elapses with button up: expire cleanly
+        assert!(should_expire_global_drag_release(true, false, deadline, deadline));
+        assert!(should_expire_global_drag_release(true, false, deadline, deadline + 10));
+        // Already inactive: no-op
+        assert!(!should_expire_global_drag_release(false, false, deadline, deadline + 10));
+    }
+
+    #[test]
+    fn nekodrop_drag_float_matcher_targets_only_corner_float() {
+        use super::is_nekodrop_drag_float_meta;
+        use windows::Win32::UI::WindowsAndMessaging::{WS_CAPTION, WS_EX_LAYERED, WS_EX_TOOLWINDOW};
+
+        let float_ex = WS_EX_TOOLWINDOW.0 | WS_EX_LAYERED.0;
+        // Exact match: DragFloatWindow (nekodrop.exe, WPF HwndWrapper, untitled, frameless layered tool window)
+        assert!(is_nekodrop_drag_float_meta(
+            r"C:\Program Files\Nectar\nekodrop.exe",
+            "HwndWrapper[nekodrop;;abc123]",
+            0,
+            0,
+            float_ex,
+        ));
+        // Untouched: MainWindow / SendWindow / ConfirmWindow (have window titles)
+        assert!(!is_nekodrop_drag_float_meta(
+            r"C:\Program Files\Nectar\nekodrop.exe",
+            "HwndWrapper[nekodrop;;abc123]",
+            8,
+            0,
+            float_ex,
+        ));
+        // Untouched: TrayMenu (frameless layered untitled, but NOT WS_EX_TOOLWINDOW)
+        assert!(!is_nekodrop_drag_float_meta(
+            r"C:\Program Files\Nectar\nekodrop.exe",
+            "HwndWrapper[nekodrop;;abc123]",
+            0,
+            0,
+            WS_EX_LAYERED.0,
+        ));
+        // Untouched: standard captioned window
+        assert!(!is_nekodrop_drag_float_meta(
+            r"C:\Program Files\Nectar\nekodrop.exe",
+            "HwndWrapper[nekodrop;;abc123]",
+            0,
+            WS_CAPTION.0,
+            float_ex,
+        ));
+        // Untouched: other processes
+        assert!(!is_nekodrop_drag_float_meta(
+            r"C:\Windows\explorer.exe",
+            "HwndWrapper[other;;abc123]",
+            0,
+            0,
+            float_ex,
+        ));
     }
 }
