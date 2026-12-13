@@ -1357,3 +1357,32 @@ test("fix recycle bin menu hit-test, notch scroll tab order, auto-expanding clic
   assert.ok(appTsx.includes("Drop here to send to nearby devices"));
   assert.ok(appCss.includes(".notch-drop-banner"));
 });
+
+test("Apple Liquid Glass overhaul: consolidated glass layer, one-time v2 migration, safe liquidGlass utils, and Step 2 guards", () => {
+  const tokens = read("src/tokens.css");
+  const surfaces = read("src/surfaces.css");
+  const studio = read("src/studio.css");
+  const theme = read("src/theme.ts");
+  const liquidGlass = read("src/utils/liquidGlass.ts");
+
+  // 1. Tokens use Apple Liquid Glass obsidian/frosted defaults and preserve Inter/SF Pro + zero external CSS URLs
+  assert.match(tokens, /--nectar-font-sans:.*Inter/);
+  assert.match(tokens, /rgba\(20, 20, 24,/);
+  assert.match(tokens, /rgba\(248, 249, 252,/);
+  assert.match(tokens, /#0a84ff/i);
+  assert.doesNotMatch(tokens.replace(/\/\*[\s\S]*?\*\//g, ""), /@import|url\(\s*["']?https?:/i);
+
+  // 2. One-time profile migration v2 exists and migrates to liquid + #0a84ff + wallpaper backdrop
+  assert.ok(theme.includes("nectar-ui-migration-v2"));
+  assert.match(theme, /"nectar-theme-style":\s*"liquid"/);
+  assert.match(theme, /"nectar-glass-wallpaper":\s*"true"/);
+  assert.match(theme, /DEFAULT_ACCENT_COLOR\s*=\s*"#0a84ff"/i);
+
+  // 3. No conflicting surface-fill overrides in studio.css; pink-flash guard preserved in surfaces.css
+  assert.doesNotMatch(studio, /:root\.style-liquid[^{]*\.surface-fill\s*\{/);
+  assert.match(surfaces, /:root:is\(\.style-frosted, \.style-liquid\):not\(\.has-backdrop\) \.dock > \.surface-fill\s*\{[^}]*background-image:\s*none;[^}]*box-shadow:\s*none;/s);
+
+  // 4. liquidGlass.ts avoids SVG chromatic aberration feDisplacementMap filters
+  assert.doesNotMatch(liquidGlass, /feDisplacementMap/);
+  assert.doesNotMatch(liquidGlass, /feColorMatrix/);
+});

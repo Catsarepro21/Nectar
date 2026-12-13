@@ -128,8 +128,22 @@ export const THEME_STYLES = ["solid", "frosted", "liquid", "material"] as const;
 export const STYLE_OPACITY: Record<string, number> = {
   solid: 0.8,
   frosted: 0.6,
-  liquid: 0.45,
+  liquid: 0.56,
   material: 0.96,
+};
+
+export const UI_MIGRATION_V2_KEY = "nectar-ui-migration-v2";
+
+const APPLE_LIQUID_GLASS_DEFAULTS: Record<string, string> = {
+  "nectar-theme-mode": "dark",
+  "nectar-theme-color": "#141418",
+  "nectar-theme-opacity": "0.56",
+  "nectar-theme-saturation": "0.08",
+  "nectar-theme-brightness": "0.09",
+  "nectar-theme-style": "liquid",
+  "nectar-theme-accent": "custom",
+  "nectar-theme-accent-color": DEFAULT_ACCENT_COLOR,
+  "nectar-glass-wallpaper": "true",
 };
 
 const darkScheme = typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
@@ -235,23 +249,23 @@ export async function applyTheme(
 
   // Legacy Mode keeps the classic look: no glass or Material You, and monochrome highlights.
   const legacy = localStorage.getItem("nectar-legacy-mode") === "true";
-  const style = legacy ? "solid" : localStorage.getItem("nectar-theme-style") || "solid";
+  const style = legacy ? "solid" : localStorage.getItem("nectar-theme-style") || "liquid";
   root.classList.remove(...THEME_STYLES.map((s) => `style-${s}`));
-  root.classList.add(`style-${(THEME_STYLES as readonly string[]).includes(style) ? style : "solid"}`);
+  root.classList.add(`style-${(THEME_STYLES as readonly string[]).includes(style) ? style : "liquid"}`);
 
   if (opacity === undefined || opacity === null) {
     const cachedOpacity = localStorage.getItem('nectar-theme-opacity');
-    opacity = cachedOpacity !== null ? parseFloat(cachedOpacity) : 0.80;
+    opacity = cachedOpacity !== null ? parseFloat(cachedOpacity) : 0.56;
   }
 
   if (saturation === undefined || saturation === null) {
     const cachedSaturation = localStorage.getItem('nectar-theme-saturation');
-    saturation = cachedSaturation !== null ? parseFloat(cachedSaturation) : 0.50;
+    saturation = cachedSaturation !== null ? parseFloat(cachedSaturation) : 0.08;
   }
 
   if (brightness === undefined || brightness === null) {
     const cachedBrightness = localStorage.getItem('nectar-theme-brightness');
-    brightness = cachedBrightness !== null ? parseFloat(cachedBrightness) : 0.15;
+    brightness = cachedBrightness !== null ? parseFloat(cachedBrightness) : 0.09;
   }
 
   const op = opacity;
@@ -263,16 +277,16 @@ export async function applyTheme(
   root.style.setProperty('--nectar-opacity-expanded', String(opExpanded));
 
   if (mode === 'light') {
-    surface = '#f5f5f7';
-    root.style.setProperty('--nectar-bg', `rgba(250, 250, 252, ${op})`);
-    root.style.setProperty('--nectar-bg-expanded', `rgba(245, 245, 248, ${opExpanded})`);
-    root.style.setProperty('--nectar-bg-panel', `rgba(245, 245, 247, ${opPanel})`);
-    root.style.setProperty('--nectar-text', '#1c1c1e');
-    root.style.setProperty('--nectar-text-muted', 'rgba(28, 28, 30, 0.65)');
-    root.style.setProperty('--nectar-border', 'rgba(0, 0, 0, 0.12)');
-    root.style.setProperty('--nectar-group-bg', 'rgba(0, 0, 0, 0.05)');
+    surface = '#f8f9fc';
+    root.style.setProperty('--nectar-bg', `rgba(248, 249, 252, ${op})`);
+    root.style.setProperty('--nectar-bg-expanded', `rgba(248, 249, 252, ${opExpanded})`);
+    root.style.setProperty('--nectar-bg-panel', `rgba(246, 247, 251, ${opPanel})`);
+    root.style.setProperty('--nectar-text', '#1d1d1f');
+    root.style.setProperty('--nectar-text-muted', 'rgba(29, 29, 31, 0.62)');
+    root.style.setProperty('--nectar-border', 'rgba(0, 0, 0, 0.10)');
+    root.style.setProperty('--nectar-group-bg', 'rgba(0, 0, 0, 0.045)');
     root.style.setProperty('--nectar-accent', '#007aff');
-    root.style.setProperty('--nectar-scrollbar-thumb', 'rgba(0, 0, 0, 0.15)');
+    root.style.setProperty('--nectar-scrollbar-thumb', 'rgba(0, 0, 0, 0.16)');
     root.classList.add('light-mode');
     root.classList.remove('dark-mode');
     root.classList.add('theme-light');
@@ -336,16 +350,17 @@ export async function applyTheme(
       return applyTheme('dark', customColor, op, saturation, brightness);
     }
   } else {
-    // default/dark
-    root.style.setProperty('--nectar-bg', `rgba(0, 0, 0, ${op})`);
-    root.style.setProperty('--nectar-bg-expanded', `rgba(0, 0, 0, ${opExpanded})`);
-    root.style.setProperty('--nectar-bg-panel', `rgba(0, 0, 0, ${opPanel})`);
-    root.style.setProperty('--nectar-text', '#ffffff');
-    root.style.setProperty('--nectar-text-muted', 'rgba(255, 255, 255, 0.6)');
-    root.style.setProperty('--nectar-border', 'rgba(255, 255, 255, 0.1)');
-    root.style.setProperty('--nectar-group-bg', 'rgba(255, 255, 255, 0.04)');
-    root.style.setProperty('--nectar-accent', '#007aff');
-    root.style.setProperty('--nectar-scrollbar-thumb', 'rgba(255, 255, 255, 0.1)');
+    // default/dark — neutral Apple Liquid Glass obsidian
+    surface = '#141418';
+    root.style.setProperty('--nectar-bg', `rgba(20, 20, 24, ${op})`);
+    root.style.setProperty('--nectar-bg-expanded', `rgba(20, 20, 24, ${opExpanded})`);
+    root.style.setProperty('--nectar-bg-panel', `rgba(20, 20, 24, ${opPanel})`);
+    root.style.setProperty('--nectar-text', '#f5f5f7');
+    root.style.setProperty('--nectar-text-muted', 'rgba(235, 235, 245, 0.65)');
+    root.style.setProperty('--nectar-border', 'rgba(255, 255, 255, 0.14)');
+    root.style.setProperty('--nectar-group-bg', 'rgba(255, 255, 255, 0.06)');
+    root.style.setProperty('--nectar-accent', DEFAULT_ACCENT_COLOR);
+    root.style.setProperty('--nectar-scrollbar-thumb', 'rgba(255, 255, 255, 0.18)');
     root.classList.add('dark-mode');
     root.classList.remove('light-mode');
     root.classList.add('theme-dark');
@@ -364,35 +379,62 @@ export async function applyTheme(
 }
 
 // `backdrop`: this window draws the notch or dock, which show the wallpaper in the glass styles.
+function applyAppleLiquidGlassDefaultsToStorage() {
+  for (const [key, value] of Object.entries(APPLE_LIQUID_GLASS_DEFAULTS)) {
+    localStorage.setItem(key, value);
+  }
+  localStorage.setItem(UI_MIGRATION_V2_KEY, "done");
+}
+
+function persistAppleLiquidGlassMigration() {
+  const entries: Array<[string, string]> = [
+    ...Object.entries(APPLE_LIQUID_GLASS_DEFAULTS),
+    [UI_MIGRATION_V2_KEY, "done"],
+  ];
+  for (const [key, value] of entries) {
+    invoke("save_setting", { key, value }).catch(() => {});
+  }
+}
+
 export function initTheme(options: { backdrop?: boolean } = {}) {
   if (options.backdrop) enableBackdrop();
   const isFreshProfile =
     localStorage.getItem('nectar-theme-mode') === null &&
     localStorage.getItem('nectar-theme-style') === null;
-  if (isFreshProfile) {
-    localStorage.setItem('nectar-theme-mode', 'custom');
-    localStorage.setItem('nectar-theme-color', '#2d6e78');
-    localStorage.setItem('nectar-theme-opacity', '0.56');
-    localStorage.setItem('nectar-theme-saturation', '0.42');
-    localStorage.setItem('nectar-theme-brightness', '0.14');
-    localStorage.setItem('nectar-theme-style', 'liquid');
-    localStorage.setItem('nectar-theme-accent', 'custom');
-    localStorage.setItem('nectar-theme-accent-color', '#5eead4');
+  const needsLocalMigration = localStorage.getItem(UI_MIGRATION_V2_KEY) !== "done";
+  if (isFreshProfile || needsLocalMigration) {
+    applyAppleLiquidGlassDefaultsToStorage();
   }
-  const syncMode = localStorage.getItem('nectar-theme-mode') || (isFreshProfile ? 'custom' : 'dark');
-  const syncColor = localStorage.getItem('nectar-theme-color') || (isFreshProfile ? '#2d6e78' : '#007aff');
+
+  const syncMode = localStorage.getItem('nectar-theme-mode') || APPLE_LIQUID_GLASS_DEFAULTS['nectar-theme-mode'];
+  const syncColor = localStorage.getItem('nectar-theme-color') || APPLE_LIQUID_GLASS_DEFAULTS['nectar-theme-color'];
   const syncOpacityVal = localStorage.getItem('nectar-theme-opacity');
-  const syncOpacity = syncOpacityVal !== null ? parseFloat(syncOpacityVal) : (isFreshProfile ? 0.56 : 0.80);
+  const syncOpacity = syncOpacityVal !== null ? parseFloat(syncOpacityVal) : parseFloat(APPLE_LIQUID_GLASS_DEFAULTS['nectar-theme-opacity']);
   const syncSaturationVal = localStorage.getItem('nectar-theme-saturation');
-  const syncSaturation = syncSaturationVal !== null ? parseFloat(syncSaturationVal) : (isFreshProfile ? 0.42 : 0.50);
+  const syncSaturation = syncSaturationVal !== null ? parseFloat(syncSaturationVal) : parseFloat(APPLE_LIQUID_GLASS_DEFAULTS['nectar-theme-saturation']);
   const syncBrightnessVal = localStorage.getItem('nectar-theme-brightness');
-  const syncBrightness = syncBrightnessVal !== null ? parseFloat(syncBrightnessVal) : (isFreshProfile ? 0.14 : 0.15);
+  const syncBrightness = syncBrightnessVal !== null ? parseFloat(syncBrightnessVal) : parseFloat(APPLE_LIQUID_GLASS_DEFAULTS['nectar-theme-brightness']);
 
   // Fast synchronous draw using cached localStorage
   applyTheme(syncMode, syncColor, syncOpacity, syncSaturation, syncBrightness);
 
   // Sync settings.json in background to avoid flickers
   loadSettings().then((settings) => {
+    const persistedMigrationDone = String(settings[UI_MIGRATION_V2_KEY] ?? "") === "done";
+    if (!persistedMigrationDone) {
+      // One-time migration for existing installs so Apple Liquid Glass applies once while preserving future user edits
+      applyAppleLiquidGlassDefaultsToStorage();
+      persistAppleLiquidGlassMigration();
+      applyTheme(
+        APPLE_LIQUID_GLASS_DEFAULTS['nectar-theme-mode'],
+        APPLE_LIQUID_GLASS_DEFAULTS['nectar-theme-color'],
+        parseFloat(APPLE_LIQUID_GLASS_DEFAULTS['nectar-theme-opacity']),
+        parseFloat(APPLE_LIQUID_GLASS_DEFAULTS['nectar-theme-saturation']),
+        parseFloat(APPLE_LIQUID_GLASS_DEFAULTS['nectar-theme-brightness']),
+      );
+      return;
+    }
+
     const mode = settings['nectar-theme-mode'] ? String(settings['nectar-theme-mode']) : syncMode;
     const color = settings['nectar-theme-color'] ? String(settings['nectar-theme-color']) : syncColor;
     const opacityVal = settings['nectar-theme-opacity'] ? parseFloat(String(settings['nectar-theme-opacity'])) : syncOpacity;
@@ -427,11 +469,11 @@ export function initTheme(options: { backdrop?: boolean } = {}) {
 
   // Helper: read all theme values from localStorage and apply
   const applyThemeFromStorage = () => {
-    const mode = localStorage.getItem('nectar-theme-mode') || 'dark';
-    const color = localStorage.getItem('nectar-theme-color') || '#007aff';
-    const opacity = parseFloat(localStorage.getItem('nectar-theme-opacity') || '0.80');
-    const saturation = parseFloat(localStorage.getItem('nectar-theme-saturation') || '0.50');
-    const brightness = parseFloat(localStorage.getItem('nectar-theme-brightness') || '0.15');
+    const mode = localStorage.getItem('nectar-theme-mode') || APPLE_LIQUID_GLASS_DEFAULTS['nectar-theme-mode'];
+    const color = localStorage.getItem('nectar-theme-color') || APPLE_LIQUID_GLASS_DEFAULTS['nectar-theme-color'];
+    const opacity = parseFloat(localStorage.getItem('nectar-theme-opacity') || APPLE_LIQUID_GLASS_DEFAULTS['nectar-theme-opacity']);
+    const saturation = parseFloat(localStorage.getItem('nectar-theme-saturation') || APPLE_LIQUID_GLASS_DEFAULTS['nectar-theme-saturation']);
+    const brightness = parseFloat(localStorage.getItem('nectar-theme-brightness') || APPLE_LIQUID_GLASS_DEFAULTS['nectar-theme-brightness']);
     applyTheme(mode, color, opacity, saturation, brightness);
   };
 
