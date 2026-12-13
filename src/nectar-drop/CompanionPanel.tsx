@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   Laptop,
   Monitor,
@@ -14,10 +15,12 @@ import {
   Inbox,
   CheckCircle2,
   AlertCircle,
+  ExternalLink,
+  FolderOpen,
   X,
 } from "lucide-react";
 import { TransferProgressRing } from "./components/TransferProgressRing";
-import { getOfflineBackoffMs, isStandaloneConflictError, shouldContinueOfflinePolling, shouldKeepSnapshotOnError } from "./companionState";
+import { getOfflineBackoffMs, isMissingCompanionError, isStandaloneConflictError, shouldContinueOfflinePolling, shouldKeepSnapshotOnError } from "./companionState";
 import "./nectarDrop.css";
 
 type Peer = {
@@ -256,17 +259,42 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
   }
   const connected = status === "connected";
   const incomingCount = snapshot?.pendingIncomingCount ?? 0;
+  const missingCompanion = !connected && status !== "disconnected" && isMissingCompanionError(error);
+
+  const handleOpenReleases = async () => {
+    try {
+      await openUrl("https://github.com/Catsarepro21/Nectar/releases/latest");
+      setHint("Opened Nectar releases — install the latest package or place nekodrop.exe in your companion folder. Auto-checking…");
+      offlineRetriesRef.current = 0;
+      conflictPausedRef.current = false;
+      manualDisconnectRef.current = false;
+      setManualDisconnect(false);
+    } catch {
+      setError("Could not open browser. Visit github.com/Catsarepro21/Nectar/releases/latest");
+    }
+  };
+
+  const handleOpenCompanionFolder = async () => {
+    try {
+      const folder = await invoke<string>("companion_open_folder");
+      setHint(`Opened ${folder} — drop nekodrop.exe here and click Check Again.`);
+    } catch (cause) {
+      setError(typeof cause === "string" ? cause : "Could not open companion folder.");
+    }
+  };
 
   const statusLabel =
     status === "connected"
       ? snapshot?.looking
         ? "Discovering"
         : "Connected"
-      : status === "connecting"
-        ? "Connecting…"
-        : status === "offline"
-          ? "Companion Offline"
-          : "Disconnected";
+      : missingCompanion
+        ? "Setup Required"
+        : status === "connecting"
+          ? "Connecting…"
+          : status === "offline"
+            ? "Companion Offline"
+            : "Disconnected";
 
   return (
     <section
@@ -357,26 +385,62 @@ export function CompanionPanel({ stagedPaths = [], onClearStagedPaths, paused = 
             <Radio size={20} />
           </div>
           <h3>
-            {status === "connecting"
-              ? "Looking for NekoDrop Companion…"
-              : status === "offline"
-                ? "NekoDrop Companion is Offline"
-                : "Nectar Drop Disconnected"}
+            {missingCompanion
+              ? "NekoDrop Companion Required"
+              : status === "connecting"
+                ? "Looking for NekoDrop Companion…"
+                : status === "offline"
+                  ? "NekoDrop Companion is Offline"
+                  : "Nectar Drop Disconnected"}
           </h3>
           <p>
-            {status === "offline"
-              ? "Nectar starts its bundled transfer helper automatically. Close any conflicting standalone NekoDrop client and retry. Native AirDrop requires the existing compatible radio setup."
-              : "Connect to discover nearby Apple & Android devices. Transfers always require your explicit confirmation."}
+            {missingCompanion
+              ? "AirDrop & Android Nearby Share require the NekoDrop helper. Download the latest Nectar release (with bundled companion) or drop nekodrop.exe into your companion folder."
+              : status === "offline"
+                ? "Nectar starts its bundled transfer helper automatically. Close any conflicting standalone NekoDrop client and retry. Native AirDrop requires the existing compatible radio setup."
+                : "Connect to discover nearby Apple & Android devices. Transfers always require your explicit confirmation."}
           </p>
-          <button
-            className="nd-btn nd-btn--primary"
-            type="button"
-            disabled={busy}
-            onClick={handleConnect}
-          >
-            <PlugZap size={13} />
-            <span>{status === "connecting" ? "Retry Now" : "Connect"}</span>
-          </button>
+          {missingCompanion ? (
+            <div className="nd-setup-actions">
+              <button
+                className="nd-btn nd-btn--primary"
+                type="button"
+                disabled={busy}
+                onClick={() => void handleOpenReleases()}
+              >
+                <ExternalLink size={13} />
+                <span>Get Companion</span>
+              </button>
+              <button
+                className="nd-btn nd-btn--ghost"
+                type="button"
+                disabled={busy}
+                onClick={() => void handleOpenCompanionFolder()}
+              >
+                <FolderOpen size={13} />
+                <span>Open Folder</span>
+              </button>
+              <button
+                className="nd-btn nd-btn--ghost"
+                type="button"
+                disabled={busy}
+                onClick={handleConnect}
+              >
+                <RefreshCw size={12} />
+                <span>Check Again</span>
+              </button>
+            </div>
+          ) : (
+            <button
+              className="nd-btn nd-btn--primary"
+              type="button"
+              disabled={busy}
+              onClick={handleConnect}
+            >
+              <PlugZap size={13} />
+              <span>{status === "connecting" ? "Retry Now" : "Connect"}</span>
+            </button>
+          )}
         </div>
       ) : (
         <>

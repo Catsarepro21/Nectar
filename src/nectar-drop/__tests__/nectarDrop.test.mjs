@@ -325,3 +325,27 @@ test("Companion pipe retries preserve managed job isolation and explicit disconn
   assert.match(panel, /connectionGenerationRef/);
   assert.match(panel, /shouldContinueOfflinePolling/);
 });
+
+test("NekoDrop companion discovery checks Windows install paths, exposes in-notch setup, and release workflow bundles nekodrop.exe", () => {
+  const native = fs.readFileSync(path.join(repoRoot, "src-tauri/src/nekodrop_companion.rs"), "utf8");
+  const mainWin = fs.readFileSync(path.join(repoRoot, "src-tauri/src/main_windows.rs"), "utf8");
+  const companionTsx = fs.readFileSync(path.join(dropRoot, "CompanionPanel.tsx"), "utf8");
+  const stateTs = fs.readFileSync(path.join(dropRoot, "companionState.ts"), "utf8");
+  const releaseYml = fs.readFileSync(path.join(repoRoot, ".github/workflows/release.yml"), "utf8");
+
+  assert.match(native, /fn find_companion_executable\(/);
+  assert.match(native, /LOCALAPPDATA/);
+  assert.match(native, /ProgramFiles/);
+  assert.match(native, /NekoDropCompanion/);
+  assert.match(native, /pub async fn companion_open_folder\(/);
+  assert.match(mainWin, /nekodrop_companion::companion_open_folder/);
+
+  assert.match(stateTs, /export function isMissingCompanionError\(/);
+  assert.match(companionTsx, /Get Companion/);
+  assert.match(companionTsx, /Open Folder/);
+  assert.match(companionTsx, /Check Again/);
+  assert.match(companionTsx, /companion_open_folder/);
+
+  assert.match(releaseYml, /Apply-Bridge\.ps1/);
+  assert.match(releaseYml, /dotnet publish upstream-nekodrop\/app\/client\/NekoDrop\.csproj/);
+});

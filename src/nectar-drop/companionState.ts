@@ -11,6 +11,16 @@ export function isStandaloneConflictError(message: string): boolean {
   return lower.includes("standalone nekodrop") || lower.includes("another standalone");
 }
 
+export function isMissingCompanionError(message: string): boolean {
+  const lower = message.toLowerCase();
+  return (
+    lower.includes("not installed") ||
+    lower.includes("missing") ||
+    lower.includes("not found") ||
+    lower.includes("no companion")
+  );
+}
+
 export function shouldKeepSnapshotOnError(
   hasSnapshot: boolean,
   status: string,

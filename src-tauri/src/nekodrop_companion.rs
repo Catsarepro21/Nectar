@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -149,13 +149,83 @@ pub struct Peer { id: String, name: String, model: String, protocol: String, bus
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CompanionSnapshot { state: String, looking: bool, devices: Vec<Peer>, pending_incoming_count: u32, send_to_supported: bool, send_files_supported: bool }
+fn companion_candidate_paths(
+    exe_dir: Option<&Path>,
+    local_app_data: Option<&Path>,
+    program_files: Option<&Path>,
+    path_env: Option<&std::ffi::OsStr>,
+) -> Vec<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Some(dir) = exe_dir {
+        candidates.push(dir.join("companion").join("nekodrop.exe"));
+        candidates.push(dir.join("nekodrop.exe"));
+    }
+    if let Some(local) = local_app_data {
+        candidates.push(local.join("Nectar").join("companion").join("nekodrop.exe"));
+        candidates.push(local.join("Nectar").join("NekoDropCompanion").join("nekodrop.exe"));
+        candidates.push(local.join("Programs").join("Nectar").join("companion").join("nekodrop.exe"));
+        candidates.push(local.join("NekoDrop").join("nekodrop.exe"));
+        let winget_pkgs = local.join("Microsoft").join("WinGet").join("Packages");
+        if let Ok(entries) = std::fs::read_dir(&winget_pkgs) {
+            for entry in entries.flatten().take(128) {
+                let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                if name.contains("nekodrop") {
+                    candidates.push(entry.path().join("nekodrop.exe"));
+                }
+            }
+        }
+    }
+    if let Some(pf) = program_files {
+        candidates.push(pf.join("Nectar").join("companion").join("nekodrop.exe"));
+        candidates.push(pf.join("NekoDrop").join("nekodrop.exe"));
+    }
+    if let Some(raw_path) = path_env {
+        for dir in std::env::split_paths(raw_path).take(64) {
+            if !dir.as_os_str().is_empty() {
+                candidates.push(dir.join("nekodrop.exe"));
+            }
+        }
+    }
+    candidates
+}
+
+fn find_companion_executable(
+    exe_dir: Option<&Path>,
+    local_app_data: Option<&Path>,
+    program_files: Option<&Path>,
+    path_env: Option<&std::ffi::OsStr>,
+) -> Option<PathBuf> {
+    companion_candidate_paths(exe_dir, local_app_data, program_files, path_env)
+        .into_iter()
+        .find(|p| p.is_file())
+}
+
 fn bundled_executable() -> Result<PathBuf, String> {
     let base = std::env::current_exe().map_err(|_| "Cannot locate Nectar")?;
-    let directory = base.parent().ok_or("Cannot locate Nectar directory")?.join("companion");
-    let executable = directory.join("nekodrop.exe");
-    // Only the explicitly packaged adjacent executable, never PATH, downloads or a user-supplied path.
-    if !executable.is_file() { return Err("Bundled NekoDrop is missing. Extract the complete Nectar package.".into()); }
-    Ok(executable)
+    let exe_dir = base.parent();
+    let local_app_data = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    let program_files = std::env::var_os("ProgramFiles").map(PathBuf::from);
+    let path_env = std::env::var_os("PATH");
+    find_companion_executable(
+        exe_dir,
+        local_app_data.as_deref(),
+        program_files.as_deref(),
+        path_env.as_deref(),
+    )
+    .ok_or_else(|| {
+        "NekoDrop companion is not installed. Download the complete Nectar package or place nekodrop.exe in your Nectar companion folder.".to_string()
+    })
+}
+
+fn default_companion_install_dir() -> Result<PathBuf, String> {
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        return Ok(PathBuf::from(local).join("Nectar").join("companion"));
+    }
+    let base = std::env::current_exe().map_err(|_| "Cannot locate Nectar")?;
+    Ok(base
+        .parent()
+        .ok_or("Cannot locate Nectar directory")?
+        .join("companion"))
 }
 
 fn create_kill_on_close_job() -> Result<JobHandle, String> {
@@ -509,6 +579,18 @@ pub async fn companion_disconnect() -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+pub async fn companion_open_folder() -> Result<String, String> {
+    let dir = default_companion_install_dir()?;
+    std::fs::create_dir_all(&dir)
+        .map_err(|_| "Could not create Nectar companion folder".to_string())?;
+    Command::new("explorer.exe")
+        .arg(&dir)
+        .spawn()
+        .map_err(|_| "Could not open companion folder".to_string())?;
+    Ok(dir.to_string_lossy().into_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -615,5 +697,63 @@ mod tests {
         }))
         .unwrap();
         assert!(s.send_files_supported);
+    }
+
+    #[test]
+    fn find_companion_executable_prefers_bundled_and_falls_back_to_install_dirs() {
+        let unique = format!(
+            "nectar-companion-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        );
+        let root = std::env::temp_dir().join(unique);
+        let exe_dir = root.join("app");
+        let bundled = exe_dir.join("companion").join("nekodrop.exe");
+        let local_app_data = root.join("local");
+        let local_fallback = local_app_data
+            .join("Nectar")
+            .join("NekoDropCompanion")
+            .join("nekodrop.exe");
+        let path_dir = root.join("bin");
+        let path_fallback = path_dir.join("nekodrop.exe");
+
+        std::fs::create_dir_all(bundled.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(local_fallback.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(&path_dir).unwrap();
+
+        // 1. Falls back to PATH when only PATH has nekodrop.exe
+        std::fs::write(&path_fallback, b"stub").unwrap();
+        let found_path = find_companion_executable(
+            Some(&exe_dir),
+            Some(&local_app_data),
+            None,
+            Some(path_dir.as_os_str()),
+        );
+        assert_eq!(found_path.as_deref(), Some(path_fallback.as_path()));
+
+        // 2. LocalAppData install path beats PATH
+        std::fs::write(&local_fallback, b"stub").unwrap();
+        let found_local = find_companion_executable(
+            Some(&exe_dir),
+            Some(&local_app_data),
+            None,
+            Some(path_dir.as_os_str()),
+        );
+        assert_eq!(found_local.as_deref(), Some(local_fallback.as_path()));
+
+        // 3. Bundled <exe_dir>/companion/nekodrop.exe wins over all fallbacks
+        std::fs::write(&bundled, b"stub").unwrap();
+        let found_bundled = find_companion_executable(
+            Some(&exe_dir),
+            Some(&local_app_data),
+            None,
+            Some(path_dir.as_os_str()),
+        );
+        assert_eq!(found_bundled.as_deref(), Some(bundled.as_path()));
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

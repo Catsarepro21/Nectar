@@ -179,14 +179,29 @@ jobs:
       # tauri.conf.json). This adds a second, install-free artifact — the raw
       # compiled exe, zipped — for people who just want to run it without
       # installing anything.
+      - name: Check out pinned NekoDrop companion source
+        uses: actions/checkout@v4
+        with:
+          repository: zheznanohana/nekodrop
+          ref: d37d6bf3bba450afc4d8e314bdbd2ed65b9605ee
+          path: upstream-nekodrop
+          persist-credentials: false
+
+      - name: Set up .NET 8 for NekoDrop companion
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
       - name: Stage NekoDrop companion next to release binary
         shell: pwsh
         run: |
           $compDir = "src-tauri/target/release/companion"
           New-Item -ItemType Directory -Force -Path $compDir | Out-Null
-          $found = Get-ChildItem -Path "src-tauri/target" -Filter "nekodrop.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($found) {
-            Copy-Item -Path $found.FullName -Destination (Join-Path $compDir "nekodrop.exe") -Force
+          ./companions/nekodrop/Apply-Bridge.ps1 -Checkout ./upstream-nekodrop
+          dotnet publish upstream-nekodrop/app/client/NekoDrop.csproj -c Release -r win-x64 --self-contained true -o $compDir
+          Copy-Item -Path "upstream-nekodrop/LICENSE" -Destination (Join-Path $compDir "LICENSE-GPL-2.0.txt") -Force
+          if (-not (Test-Path (Join-Path $compDir "nekodrop.exe"))) {
+            throw "Compiled NekoDrop companion executable missing from $compDir"
           }
 
       - name: Package portable build
