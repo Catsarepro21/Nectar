@@ -121,6 +121,23 @@ export const THEME_PRESETS: ThemePreset[] = [
 ];
 
 export const DEFAULT_ACCENT_COLOR = "#0a84ff";
+export const WINDOWS_ACCENT_FALLBACK = "#3b82f6";
+
+export interface AccentSwatch {
+  id: string;
+  name: string;
+  hex: string;
+}
+
+export const ACCENT_SWATCHES: readonly AccentSwatch[] = [
+  { id: "amber", name: "Nectar Amber", hex: "#f59e0b" },
+  { id: "cobalt", name: "Cobalt Blue", hex: "#3b82f6" },
+  { id: "emerald", name: "Emerald", hex: "#10b981" },
+  { id: "violet", name: "Violet", hex: "#8b5cf6" },
+  { id: "graphite", name: "Graphite", hex: "#6b7280" },
+] as const;
+
+export const ACCENT_SYNC_WINDOWS_KEY = "nectar-accent-sync-windows";
 
 export const THEME_STYLES = ["solid", "frosted", "liquid", "material"] as const;
 
@@ -141,8 +158,9 @@ const APPLE_LIQUID_GLASS_DEFAULTS: Record<string, string> = {
   "nectar-theme-saturation": "0.08",
   "nectar-theme-brightness": "0.09",
   "nectar-theme-style": "liquid",
-  "nectar-theme-accent": "custom",
+  "nectar-theme-accent": "system",
   "nectar-theme-accent-color": DEFAULT_ACCENT_COLOR,
+  "nectar-accent-sync-windows": "true",
   "nectar-glass-wallpaper": "true",
 };
 
@@ -212,12 +230,20 @@ async function applyAccent(
   legacy: boolean
 ) {
   const generation = ++accentGeneration;
-  const accentMode = legacy ? "mono" : localStorage.getItem("nectar-theme-accent") || "mono";
+  const syncWindowsPref = localStorage.getItem(ACCENT_SYNC_WINDOWS_KEY);
+  const syncWindows = !legacy && syncWindowsPref !== "false";
+  const accentMode = legacy ? "mono" : (localStorage.getItem("nectar-theme-accent") || (syncWindows ? "system" : "custom"));
   let color: string | null = null;
-  if (accentMode === "custom") {
+  if (syncWindows && accentMode !== "mono") {
+    color = await invoke<string>("get_windows_accent_color")
+      .catch(() => invoke<string>("get_system_accent_color").catch(() => WINDOWS_ACCENT_FALLBACK));
+    if (generation !== accentGeneration) return;
+    if (!isHex(color)) color = WINDOWS_ACCENT_FALLBACK;
+  } else if (accentMode === "custom") {
     color = localStorage.getItem("nectar-theme-accent-color") || DEFAULT_ACCENT_COLOR;
   } else if (accentMode === "system" || material) {
-    color = await invoke<string>("get_system_accent_color").catch(() => null);
+    color = await invoke<string>("get_windows_accent_color")
+      .catch(() => invoke<string>("get_system_accent_color").catch(() => WINDOWS_ACCENT_FALLBACK));
     if (generation !== accentGeneration) return;
   }
   if (material) {
@@ -442,7 +468,7 @@ export function initTheme(options: { backdrop?: boolean } = {}) {
     const brightnessVal = settings['nectar-theme-brightness'] ? parseFloat(String(settings['nectar-theme-brightness'])) : syncBrightness;
 
     let styleOrAccentChanged = false;
-    for (const key of ['nectar-theme-accent', 'nectar-theme-accent-color', 'nectar-theme-style', 'nectar-glass-wallpaper', 'nectar-legacy-mode']) {
+    for (const key of ['nectar-theme-accent', 'nectar-theme-accent-color', 'nectar-accent-sync-windows', 'nectar-theme-style', 'nectar-glass-wallpaper', 'nectar-legacy-mode']) {
       const val = settings[key];
       if (val !== undefined && val !== null && String(val) !== localStorage.getItem(key)) {
         localStorage.setItem(key, String(val));
@@ -485,6 +511,7 @@ export function initTheme(options: { backdrop?: boolean } = {}) {
     'nectar-theme-brightness',
     'nectar-theme-accent',
     'nectar-theme-accent-color',
+    'nectar-accent-sync-windows',
     'nectar-theme-style',
     'nectar-glass-wallpaper',
     'nectar-legacy-mode',

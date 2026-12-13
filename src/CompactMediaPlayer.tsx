@@ -203,139 +203,169 @@ export function CompactMediaPlayer({
     setDisplayPosition(backendPosRef.current);
   }, []);
 
+  const [outputDeviceName, setOutputDeviceName] = useState<string>("");
+
+  useEffect(() => {
+    let active = true;
+    invoke<Array<{ id: string; name: string; is_default: boolean }>>("get_audio_devices")
+      .then((devices) => {
+        if (!active || !Array.isArray(devices)) return;
+        const activeDev = devices.find((d) => d.is_default);
+        setOutputDeviceName(activeDev?.name?.trim() || "");
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const progressPercent = durationMs > 0 ? Math.max(0, Math.min(100, (displayPosition / durationMs) * 100)) : 0;
 
   return (
-    <div className="cmp">
-      {/* Row 1: Album art + Title/Artist + Visualizer */}
-      <div className="cmp-row cmp-row-info">
-        <button type="button" className="cmp-art" aria-label={t("media.switchLayout")} title={t("media.switchLayout")} onClick={(e) => { e.stopPropagation(); onLayoutChange('classic'); }}>
-          <AnimatePresence mode="wait" initial={false}>
-            {albumArtUrl ? (
-              <motion.img
-                key={`art-${albumArtKey}`}
-                src={albumArtUrl}
-                alt={t("media.art")}
-                draggable={false}
-                initial={{ scale: 0.94, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.97, opacity: 0 }}
-                transition={FADE_FAST}
-              />
-            ) : (
-              <motion.div
-                key="placeholder"
-                className="cmp-art-placeholder"
-                initial={{ scale: 0.94, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.97, opacity: 0 }}
-                transition={FADE_FAST}
-              >
-                <MusicNoteIcon size={22} />
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </button>
-        <div className="cmp-track">
-          <TitleMarquee title={mediaInfo.title} />
-          <span className="cmp-artist" title={mediaInfo.artist}>{mediaInfo.artist}</span>
-        </div>
-        <MediaSourceButton sessions={sessions} />
-        <button className="music-calendar-btn" onClick={onNextPanel} title={t("music.nextPanel")} aria-label={t("music.nextPanel")}>
-          <ChevronRight size={16} strokeWidth={1.75} />
-        </button>
-        <div className="cmp-visualizer">
-          <Visualizer isPlaying={isPlaying} bars={5} height={16} />
-        </div>
-      </div>
+    <div className="cmp cmp-single-band">
+      <div className="cmp-band-main">
+        {/* Left: Album art + Title / Artist / Audio output pill */}
+        <div className="cmp-band-left">
+          <button
+            type="button"
+            className="cmp-art"
+            aria-label={t("media.switchLayout")}
+            title={t("media.switchLayout")}
+            onClick={(e) => { e.stopPropagation(); onLayoutChange('classic'); }}
+          >
+            <AnimatePresence mode="wait" initial={false}>
+              {albumArtUrl ? (
+                <motion.img
+                  key={`art-${albumArtKey}`}
+                  src={albumArtUrl}
+                  alt={t("media.art")}
+                  draggable={false}
+                  initial={{ scale: 0.94, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  exit={{ scale: 0.97, opacity: 0 }}
+                  transition={FADE_FAST}
+                />
+              ) : (
+                <motion.div
+                  key="placeholder"
+                  className="cmp-art-placeholder"
+                  initial={{ scale: 0.94, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  exit={{ scale: 0.97, opacity: 0 }}
+                  transition={FADE_FAST}
+                >
+                  <MusicNoteIcon size={22} />
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </button>
 
-      {/* Row 2: Progress bar */}
-      {durationMs > 0 && (
-        <div className="cmp-row cmp-row-progress">
-          <span className="cmp-time">{formatTime(displayPosition)}</span>
-          <div className="cmp-track-bar">
-            <div className="cmp-track-fill" style={{ width: `${progressPercent}%` }} />
-            {seekEnabled && (
-              <input
-                ref={seekRef}
-                type="range"
-                className="cmp-seek"
-                min={0}
-                max={durationMs}
-                step={100}
-                value={displayPosition}
-                aria-label={t("media.seek")}
-                aria-valuetext={formatTime(displayPosition)}
-                onPointerDown={handleSeekStart}
-                onChange={handleSeekChange}
-                onPointerUp={handleSeekEnd}
-                onPointerCancel={cancelSeek}
-                onBlur={cancelSeek}
-                onClick={(e) => e.stopPropagation()}
-              />
+          <div className="cmp-track">
+            <TitleMarquee title={mediaInfo.title} />
+            <span className="cmp-artist" title={mediaInfo.artist}>{mediaInfo.artist}</span>
+            {outputDeviceName && (
+              <button
+                type="button"
+                className="cmp-output-pill"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  invoke('open_sound_settings').catch(() => {});
+                }}
+                title={outputDeviceName}
+                aria-label={t("media.audioOutput")}
+              >
+                <AudioOutputIcon size={11} />
+                <span>{outputDeviceName}</span>
+              </button>
             )}
           </div>
-          <span className="cmp-time">{formatRemaining(displayPosition, durationMs)}</span>
-        </div>
-      )}
-
-      {/* Row 3: Controls */}
-      <div className="cmp-row cmp-row-controls">
-        <motion.button
-          className="cmp-btn cmp-btn-side"
-          aria-label={t("cc.volume")}
-          aria-expanded={volumeExpanded}
-          onClick={(e) => { e.stopPropagation(); onVolumeExpandedChange(!volumeExpanded); }}
-          onWheel={scrollVolume}
-          whileTap={{ scale: 0.9 }}
-          data-tooltip={t("cc.volume")}
-        >
-          <SpeakerIcon size={22} muted={volume === 0} />
-        </motion.button>
-
-        <div className="cmp-main-controls">
-          <motion.button className="cmp-btn" aria-label={t("media.previous")} onClick={(e) => { e.stopPropagation(); onAnimatePrev(); }} whileTap={{ scale: 0.9 }}>
-            <div className="cmp-slide-wrap">
-              <motion.div animate={prevBack} className="cmp-slide-layer"><SkipBackIcon size={30} /></motion.div>
-              <motion.div animate={prevFront} className="cmp-slide-layer"><SkipBackIcon size={30} /></motion.div>
-            </div>
-          </motion.button>
-
-          <motion.button className="cmp-btn cmp-play" aria-label={t(isPlaying ? "media.pause" : "media.play")} onClick={(e) => { e.stopPropagation(); onTogglePlayPause(); }} whileTap={{ scale: 0.95 }}>
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.div
-                key={isPlaying ? "pause" : "play"}
-                initial={{ opacity: 0, scale: 0.7 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.7 }}
-                transition={{ duration: 0.12 }}
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-              >
-                {isPlaying ? <PauseIcon size={26} /> : <PlayIcon size={26} />}
-              </motion.div>
-            </AnimatePresence>
-          </motion.button>
-
-          <motion.button className="cmp-btn" aria-label={t("media.next")} onClick={(e) => { e.stopPropagation(); onAnimateNext(); }} whileTap={{ scale: 0.9 }}>
-            <div className="cmp-slide-wrap">
-              <motion.div animate={nextBack} className="cmp-slide-layer"><SkipForwardIcon size={30} /></motion.div>
-              <motion.div animate={nextFront} className="cmp-slide-layer"><SkipForwardIcon size={30} /></motion.div>
-            </div>
-          </motion.button>
         </div>
 
-        <motion.button
-          className="cmp-btn cmp-btn-side"
-          onClick={(e) => {
-            e.stopPropagation();
-            invoke('open_sound_settings').catch(() => {});
-          }}
-          whileTap={{ scale: 0.9 }}
-          aria-label={t("media.audioOutput")}
-          data-tooltip={t("media.audioOutput")}
-        >
-          <AudioOutputIcon size={22} />
-        </motion.button>
+        {/* Center-right: Transport controls above thin accent scrub bar */}
+        <div className="cmp-band-center">
+          <div className="cmp-main-controls">
+            <motion.button className="cmp-btn" aria-label={t("media.previous")} onClick={(e) => { e.stopPropagation(); onAnimatePrev(); }} whileTap={{ scale: 0.9 }}>
+              <div className="cmp-slide-wrap">
+                <motion.div animate={prevBack} className="cmp-slide-layer"><SkipBackIcon size={24} /></motion.div>
+                <motion.div animate={prevFront} className="cmp-slide-layer"><SkipBackIcon size={24} /></motion.div>
+              </div>
+            </motion.button>
+
+            <motion.button className="cmp-btn cmp-play cmp-play-circle" aria-label={t(isPlaying ? "media.pause" : "media.play")} onClick={(e) => { e.stopPropagation(); onTogglePlayPause(); }} whileTap={{ scale: 0.95 }}>
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={isPlaying ? "pause" : "play"}
+                  initial={{ opacity: 0, scale: 0.7 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.7 }}
+                  transition={{ duration: 0.12 }}
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                >
+                  {isPlaying ? <PauseIcon size={18} /> : <PlayIcon size={18} />}
+                </motion.div>
+              </AnimatePresence>
+            </motion.button>
+
+            <motion.button className="cmp-btn" aria-label={t("media.next")} onClick={(e) => { e.stopPropagation(); onAnimateNext(); }} whileTap={{ scale: 0.9 }}>
+              <div className="cmp-slide-wrap">
+                <motion.div animate={nextBack} className="cmp-slide-layer"><SkipForwardIcon size={24} /></motion.div>
+                <motion.div animate={nextFront} className="cmp-slide-layer"><SkipForwardIcon size={24} /></motion.div>
+              </div>
+            </motion.button>
+
+            <motion.button
+              className="cmp-btn cmp-btn-side"
+              aria-label={t("cc.volume")}
+              aria-expanded={volumeExpanded}
+              onClick={(e) => { e.stopPropagation(); onVolumeExpandedChange(!volumeExpanded); }}
+              onWheel={scrollVolume}
+              whileTap={{ scale: 0.9 }}
+              data-tooltip={t("cc.volume")}
+            >
+              <SpeakerIcon size={16} muted={volume === 0} />
+            </motion.button>
+            <MediaSourceButton sessions={sessions} />
+          </div>
+
+          {durationMs > 0 && (
+            <div className="cmp-row cmp-row-progress">
+              <span className="cmp-time">{formatTime(displayPosition)}</span>
+              <div className="cmp-track-bar">
+                <div className="cmp-track-fill" style={{ width: `${progressPercent}%` }} />
+                {seekEnabled && (
+                  <input
+                    ref={seekRef}
+                    type="range"
+                    className="cmp-seek"
+                    min={0}
+                    max={durationMs}
+                    step={100}
+                    value={displayPosition}
+                    aria-label={t("media.seek")}
+                    aria-valuetext={formatTime(displayPosition)}
+                    onPointerDown={handleSeekStart}
+                    onChange={handleSeekChange}
+                    onPointerUp={handleSeekEnd}
+                    onPointerCancel={cancelSeek}
+                    onBlur={cancelSeek}
+                    onClick={(e) => e.stopPropagation()}
+                  />
+                )}
+              </div>
+              <span className="cmp-time">{formatRemaining(displayPosition, durationMs)}</span>
+            </div>
+          )}
+        </div>
+
+        {/* Far right: vertical equalizer bars */}
+        <div className="cmp-band-right">
+          <div className="cmp-visualizer">
+            <Visualizer isPlaying={isPlaying} bars={5} height={18} />
+          </div>
+          <button className="music-calendar-btn" onClick={onNextPanel} title={t("music.nextPanel")} aria-label={t("music.nextPanel")}>
+            <ChevronRight size={14} strokeWidth={1.75} />
+          </button>
+        </div>
       </div>
 
       {/* Volume expansion */}
@@ -344,7 +374,7 @@ export function CompactMediaPlayer({
           <motion.div
             className="cmp-expand"
             initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 36, opacity: 1 }}
+            animate={{ height: 32, opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ type: "spring", stiffness: 500, damping: 30 }}
           >
@@ -366,7 +396,6 @@ export function CompactMediaPlayer({
           </motion.div>
         )}
       </AnimatePresence>
-
     </div>
   );
 }

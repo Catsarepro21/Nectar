@@ -3199,3 +3199,48 @@ input:checked + .slider:before {
   accent-color: var(--nectar-accent, #0a84ff);
 }
 
+
+/* Windows-native Accent Swatches */
+.accent-swatches-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.accent-swatches-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.accent-swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.24);
+  background: var(--swatch-color, #3b82f6);
+  padding: 0;
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+
+.accent-swatch:hover {
+  transform: scale(1.12);
+  border-color: rgba(255, 255, 255, 0.65);
+}
+
+.accent-swatch.active {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--swatch-color, #3b82f6) 65%, transparent);
+  transform: scale(1.08);
+}
+
+.light-mode .accent-swatch {
+  border-color: rgba(0, 0, 0, 0.16);
+}
+
+.light-mode .accent-swatch.active {
+  border-color: #1d1d1f;
+}

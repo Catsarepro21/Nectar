@@ -7,7 +7,7 @@ import { useT } from "../i18n";
 import { WindowsAccentSync } from "./WindowsAccentSync";
 import { GlassWallpaper } from "./GlassWallpaper";
 import { AppearancePreview } from "./AppearancePreview";
-import { THEME_PRESETS, hexToHsl, hslToHex, type ThemePreset } from "../theme";
+import { ACCENT_SWATCHES, THEME_PRESETS, hexToHsl, hslToHex, type ThemePreset } from "../theme";
 
 const STYLES = ["solid", "frosted", "liquid", "material"];
 
@@ -32,6 +32,8 @@ interface AppearanceTabProps {
   handleScaleChange: (val: number) => void;
   themeStyle: string;
   handleThemeStyleChange: (style: string) => void;
+  accentSyncWindows: boolean;
+  handleAccentSyncWindowsChange: (enabled: boolean) => void;
   themeAccent: string;
   handleAccentChange: (accent: string) => void;
   themeAccentColor: string;
@@ -57,8 +59,10 @@ export function AppearanceTab({
   handleScaleChange,
   themeStyle,
   handleThemeStyleChange,
-  themeAccent,
-  handleAccentChange,
+  accentSyncWindows,
+  handleAccentSyncWindowsChange,
+  themeAccent: _themeAccent,
+  handleAccentChange: _handleAccentChange,
   themeAccentColor,
   handleAccentColorChange,
   applyThemePreset,
@@ -159,37 +163,62 @@ export function AppearanceTab({
         </SettingRow>
 
         {!legacyMode && (
-          <SettingRow
-            icon={Highlighter}
-            label={t("appearance.accent")}
-            desc={isMaterial ? t("appearance.accent.descMaterial") : t("appearance.accent.desc")}
-          >
-            <Dropdown
-              value={isMaterial && themeAccent === "mono" ? "system" : themeAccent}
-              onChange={handleAccentChange}
-              options={[
-                ...(isMaterial ? [] : [{ value: "mono", label: t("appearance.accent.mono") }]),
-                { value: "system", label: t("appearance.accent.system") },
-                { value: "custom", label: t("appearance.accent.custom") },
-              ]}
-            />
-          </SettingRow>
-        )}
-
-        {!legacyMode && themeAccent === "custom" && (
           <>
-          <SettingRow icon={Droplet} label={t("appearance.accentColor")} desc={t("appearance.accentColor.desc")}>
-            <div className="color-picker-row">
-              <input
-                type="color"
-                value={themeAccentColor}
-                onChange={(e) => handleAccentColorChange(e.target.value)}
-                className="color-picker-input"
-              />
-              <span className="color-picker-label">{themeAccentColor.toUpperCase()}</span>
-            </div>
-          </SettingRow>
-          {!isLinux && <WindowsAccentSync color={themeAccentColor} />}
+            <SettingRow
+              icon={Highlighter}
+              label="Match Windows Accent"
+              desc="Sync highlights with your Windows 11 system accent color (falls back to Cobalt Blue)"
+            >
+              <label className="toggle-switch">
+                <input
+                  type="checkbox"
+                  checked={accentSyncWindows}
+                  onChange={(e) => handleAccentSyncWindowsChange(e.target.checked)}
+                  aria-label="Match Windows Accent"
+                />
+                <span className="slider" />
+              </label>
+            </SettingRow>
+
+            <SettingRow
+              icon={Droplet}
+              label={t("appearance.accentColor")}
+              desc={t("appearance.accentColor.desc")}
+            >
+              <div className="accent-swatches-wrap">
+                <div className="accent-swatches-row" role="radiogroup" aria-label="Accent color swatches">
+                  {ACCENT_SWATCHES.map((swatch) => {
+                    const selected = !accentSyncWindows && themeAccentColor.toLowerCase() === swatch.hex.toLowerCase();
+                    return (
+                      <button
+                        key={swatch.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        aria-label={swatch.name}
+                        title={`${swatch.name} (${swatch.hex})`}
+                        className={`accent-swatch${selected ? " active" : ""}`}
+                        style={{ "--swatch-color": swatch.hex } as React.CSSProperties}
+                        onClick={() => handleAccentColorChange(swatch.hex)}
+                      />
+                    );
+                  })}
+                </div>
+                <div className="color-picker-row">
+                  <input
+                    type="color"
+                    value={themeAccentColor}
+                    onChange={(e) => handleAccentColorChange(e.target.value)}
+                    className="color-picker-input"
+                    aria-label={t("appearance.accentColor")}
+                  />
+                  <span className="color-picker-label">
+                    {accentSyncWindows ? "WINDOWS" : themeAccentColor.toUpperCase()}
+                  </span>
+                </div>
+              </div>
+            </SettingRow>
+            {!isLinux && !accentSyncWindows && <WindowsAccentSync color={themeAccentColor} />}
           </>
         )}
 

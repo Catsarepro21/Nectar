@@ -349,3 +349,23 @@ test("NekoDrop companion discovery checks Windows install paths, exposes in-notc
   assert.match(releaseYml, /Apply-Bridge\.ps1/);
   assert.match(releaseYml, /dotnet publish upstream-nekodrop\/app\/client\/NekoDrop\.csproj/);
 });
+
+test("Semicircular AirDrop radar removes Ready pill, supports drag-hover focus, and merges native LAN peers", () => {
+  const companionTsx = fs.readFileSync(path.join(dropRoot, "CompanionPanel.tsx"), "utf8");
+  const dropCss = fs.readFileSync(path.join(dropRoot, "nectarDrop.css"), "utf8");
+  const liveBannerTsx = fs.readFileSync(path.join(repoRoot, "src/components/NotchLiveBanner.tsx"), "utf8");
+
+  assert.match(companionTsx, /className="nd-semicircle-radar"/);
+  assert.match(companionTsx, /className="nd-radar-svg"/);
+  assert.match(companionTsx, /className="nd-radar-arc-peers"/);
+  assert.match(companionTsx, /className="nd-radar-overflow-row"/);
+  assert.match(companionTsx, /Release to send/);
+  assert.match(companionTsx, /Searching for nearby devices\.\.\./);
+  assert.match(companionTsx, /Enable Native AirDrop/);
+  assert.match(companionTsx, /fetchDropPeers/);
+  assert.doesNotMatch(companionTsx, /nd-status-pill/);
+  assert.doesNotMatch(companionTsx, /nd-dropzone/);
+  assert.doesNotMatch(liveBannerTsx, /"Ready"/);
+  assert.match(dropCss, /\.nd-semicircle-radar\s*\{/);
+  assert.match(dropCss, /\.nd-radar-pill--drop\s*\{/);
+});

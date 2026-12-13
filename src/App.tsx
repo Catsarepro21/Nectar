@@ -2547,6 +2547,7 @@ function App() {
   const showNotifCard = showNotifPeek;
 
   const tabsVisible = isHovered && isExpanded && !isHidden && isNotchWindow && !settingsLegacyMode && !tourActive && nectarMode !== 'agent' && !showNotifCard && !showGlobalDropBanner;
+  const showCompactMediaPill = !isHovered && !showGlobalDropBanner && !showNotifCard && !(showPowerPulse || showLowBatteryPulse || showUpdatePulse) && isMusicMode && isPlaying && !isTimerRunning && !isTimerFinished && !batteryLow;
   const hasMinimalActivity =
     isHovered ||
     isNotchHovered ||
@@ -2586,15 +2587,15 @@ function App() {
     if (nectarMode === 'integrations') return Math.max(380, widgetsRowWidth);
     if (nectarMode === 'drop') return 620;
     if (isCalendarMode) return Math.max(settingsCalendarEnabled && showClockColumn ? 660 : settingsCalendarEnabled ? 360 : 340, 140 + dualClockExtra, widgetsRowWidth);
+    if (showCompactMediaPill) return 132;
     if (nectarMode === 'command-center' && isHovered) {
-      const totalWidgets = Math.max(statusWidgets.left.length, statusWidgets.right.length) * 2;
-      return Math.max(390, Math.min(200 + totalWidgets * 65, 530)) + dualClockExtra;
+      return 560;
     }
     if (nectarMode === 'status' && isHovered) {
       const totalWidgets = Math.max(statusWidgets.left.length, statusWidgets.right.length) * 2;
       return Math.max(480, Math.min(200 + totalWidgets * 65, 530)) + dualClockExtra;
     }
-    if (isMusicMode && isHovered) return mediaLayout === 'compact' ? 300 : 340;
+    if (isMusicMode && isHovered) return 560;
     if ((showPowerPulse || showLowBatteryPulse || showUpdatePulse) && !isHovered) return 200;
 
     let w = 140 + dualClockExtra + (agentWings ? (isMusicMode ? 24 : 56) : 0);
@@ -2641,21 +2642,18 @@ function App() {
       return count >= 2 ? 252 : 176;
     }
     if (nectarMode === 'calendar') return settingsCalendarEnabled ? 356 : 310;
+    if (showCompactMediaPill) return 34;
     if (nectarMode === 'command-center') {
       if (!isHovered) return 36;
-      const tileRows = Math.ceil(ccResolved.tiles.length / 2);
-      const tilesH = tileRows ? tileRows * 42 + (tileRows - 1) * 10 + 14 : 0;
-      const buttonsH = ccResolved.buttons.length ? 44 : 0;
-      const slidersH = ccResolved.sliders.length ? ccResolved.sliders.length * 22 + (ccResolved.sliders.length - 1) * 12 + 14 : 0;
-      return 46 + tilesH + buttonsH + slidersH;
+      const tileRows = Math.max(1, Math.ceil(ccResolved.tiles.length / 2));
+      const colH = Math.max(tileRows * 48 + (tileRows - 1) * 8, ccResolved.sliders.length * 46 + Math.max(0, ccResolved.sliders.length - 1) * 8);
+      const buttonsH = ccResolved.buttons.length ? 38 : 0;
+      return Math.max(118, colH + buttonsH + 20);
     }
     if (nectarMode === 'status') return tabsVisible ? 92 : 36;
     if (isMusicMode && isHovered) {
-      const hasProgressBar = (mediaInfo.duration_ms ?? 0) > 0;
-      let h = mediaLayout === 'compact' ? (hasProgressBar ? 142 : 122) : 120;
-      if (mediaLayout === 'compact') {
-        if (compactVolumeExpanded) h += 36;
-      }
+      let h = 98;
+      if (mediaLayout === 'compact' && compactVolumeExpanded) h += 34;
       return h;
     }
     return 36;
@@ -3208,6 +3206,26 @@ function App() {
                               </span>
                             </motion.div>
                           )
+                        ) : showCompactMediaPill ? (
+                          <motion.div
+                            key="compact-media-pill"
+                            className="compact-media-pill"
+                            initial={{ opacity: 0, scale: 0.96 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.1 } }}
+                            transition={PANEL_SPRING}
+                          >
+                            <div className="compact-media-pill-art">
+                              {albumArtUrl ? (
+                                <img src={albumArtUrl} alt={t("media.art")} draggable={false} />
+                              ) : (
+                                <MusicNoteIcon size={12} />
+                              )}
+                            </div>
+                            <div className="compact-media-pill-eq" aria-hidden="true">
+                              <Visualizer isPlaying={isPlaying} bars={4} height={14} />
+                            </div>
+                          </motion.div>
                         ) : (
                           <motion.div
                             key="standard-view"
@@ -3434,8 +3452,9 @@ function App() {
                       />
                     )}
 
-                    <div style={{ display: showConnections ? 'none' : 'contents' }}>
-                    {/* Pills Grid */}
+                    <div className="cc-layout-root" style={{ display: showConnections ? 'none' : 'flex' }}>
+                    <div className="cc-two-col">
+                    {/* Left: 2x2 Quick-Toggle Tiles */}
                     <div className="cc-pills-grid" style={ccResolved.tiles.length ? undefined : { display: 'none' }}>
                       {/* Wi-Fi Pill */}
                       <div
@@ -3510,58 +3529,6 @@ function App() {
                       </div>
                     </div>
 
-                    {/* Circular Actions Row */}
-                    <div className="cc-circular-actions-row" style={ccResolved.buttons.length ? undefined : { display: 'none' }}>
-                      <button
-                        className={`cc-circular-btn ${dndActive ? 'active' : ''}`}
-                        style={ccStyle("buttons", "dnd")}
-                        {...tip(t("cc.dnd"))}
-                        onClick={(e) => { e.stopPropagation(); setDndActive(prev => !prev); }}
-                      >
-                        <MoonIcon />
-                      </button>
-                      <button
-                        className={`cc-circular-btn ${batterySaverEnabled ? 'active' : ''}`}
-                        style={ccStyle("buttons", "battery-saver")}
-                        {...tip(t("cc.batterySaver"))}
-                        onClick={(e) => { e.stopPropagation(); openBatterySaverSettings(); }}
-                      >
-                        <BatterySaverIcon />
-                      </button>
-                      <button
-                        className="cc-circular-btn"
-                        style={ccStyle("buttons", "tray")}
-                        {...tip(t("cc.tray"))}
-                        onClick={(e) => { e.stopPropagation(); invoke("open_tray_window"); }}
-                      >
-                        <TrayIcon />
-                      </button>
-                      <button
-                        className="cc-circular-btn"
-                        style={ccStyle("buttons", "notifications")}
-                        {...tip(t("cc.notifications"))}
-                        onClick={(e) => { e.stopPropagation(); invoke("open_notification_center"); }}
-                      >
-                        <BellIcon />
-                      </button>
-                      <button
-                        className="cc-circular-btn"
-                        style={ccStyle("buttons", "settings")}
-                        {...tip(t("cc.settings"))}
-                        onClick={(e) => { e.stopPropagation(); openSettingsWindow(); }}
-                      >
-                        <SettingsIcon />
-                      </button>
-                      <button
-                        className="cc-circular-btn"
-                        style={ccStyle("buttons", "restart")}
-                        {...tip(t("general.restart"))}
-                        onClick={(e) => { e.stopPropagation(); invoke("restart_nectar"); }}
-                      >
-                        <ReloadIcon />
-                      </button>
-                    </div>
-
                     {/* Classic Sliders Area */}
                     <div className="cc-classic-sliders-area" style={ccResolved.sliders.length ? undefined : { display: 'none' }}>
                       {/* Volume Slider */}
@@ -3614,7 +3581,61 @@ function App() {
                         </div>
                         <span className="cc-classic-percentage">{currentBrightness}%</span>
                       </div>
+
                     </div>
+                    </div>
+                    {/* Circular Actions Row */}
+                    <div className="cc-circular-actions-row" style={ccResolved.buttons.length ? undefined : { display: 'none' }}>
+                      <button
+                        className={`cc-circular-btn ${dndActive ? 'active' : ''}`}
+                        style={ccStyle("buttons", "dnd")}
+                        {...tip(t("cc.dnd"))}
+                        onClick={(e) => { e.stopPropagation(); setDndActive(prev => !prev); }}
+                      >
+                        <MoonIcon />
+                      </button>
+                      <button
+                        className={`cc-circular-btn ${batterySaverEnabled ? 'active' : ''}`}
+                        style={ccStyle("buttons", "battery-saver")}
+                        {...tip(t("cc.batterySaver"))}
+                        onClick={(e) => { e.stopPropagation(); openBatterySaverSettings(); }}
+                      >
+                        <BatterySaverIcon />
+                      </button>
+                      <button
+                        className="cc-circular-btn"
+                        style={ccStyle("buttons", "tray")}
+                        {...tip(t("cc.tray"))}
+                        onClick={(e) => { e.stopPropagation(); invoke("open_tray_window"); }}
+                      >
+                        <TrayIcon />
+                      </button>
+                      <button
+                        className="cc-circular-btn"
+                        style={ccStyle("buttons", "notifications")}
+                        {...tip(t("cc.notifications"))}
+                        onClick={(e) => { e.stopPropagation(); invoke("open_notification_center"); }}
+                      >
+                        <BellIcon />
+                      </button>
+                      <button
+                        className="cc-circular-btn"
+                        style={ccStyle("buttons", "settings")}
+                        {...tip(t("cc.settings"))}
+                        onClick={(e) => { e.stopPropagation(); openSettingsWindow(); }}
+                      >
+                        <SettingsIcon />
+                      </button>
+                      <button
+                        className="cc-circular-btn"
+                        style={ccStyle("buttons", "restart")}
+                        {...tip(t("general.restart"))}
+                        onClick={(e) => { e.stopPropagation(); invoke("restart_nectar"); }}
+                      >
+                        <ReloadIcon />
+                      </button>
+                    </div>
+
                     </div>
                   </motion.div>
                 )}

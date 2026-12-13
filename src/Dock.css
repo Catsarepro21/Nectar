@@ -581,16 +581,19 @@ body {
 }
 
 .active-indicator {
-  width: 14px;
+  width: 12px;
   height: 3px;
-  background: var(--nectar-highlight, white);
-  border-radius: 2px;
-  box-shadow: 0 0 4px var(--nectar-highlight, rgba(255, 255, 255, 0.6));
-  transition: width 0.15s ease;
+  background: var(--nectar-accent, #3b82f6);
+  border-radius: 999px;
+  box-shadow: none;
+  transition: width 0.16s var(--nectar-ease, ease), background-color 0.16s ease;
 }
 
-.window-dots.multi .active-indicator {
-  width: 20px;
+.window-dots.is-focused .active-indicator,
+.window-dots.multi .active-indicator,
+.dock-item:hover .active-indicator,
+.dock-item.focused .active-indicator {
+  width: 16px;
 }
 
 .window-dots.dots {
@@ -598,11 +601,11 @@ body {
 }
 
 .window-dot {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--nectar-highlight, white);
-  box-shadow: 0 0 4px var(--nectar-highlight, rgba(255, 255, 255, 0.6));
+  width: 12px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--nectar-accent, #3b82f6);
+  box-shadow: none;
 }
 
 /* An app flashed for attention (a dot) or shows an unread count in its title (the number) */

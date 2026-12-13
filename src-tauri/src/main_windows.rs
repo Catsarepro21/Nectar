@@ -217,6 +217,7 @@ fn main() {
             has_battery,
             open_battery_saver_settings,
             get_system_accent_color,
+            get_windows_accent_color,
             attention::get_attention_windows,
             wallpaper::get_wallpaper_backdrop,
             sync_windows_accent,

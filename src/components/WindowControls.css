@@ -1,56 +1,60 @@
 .wc {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 2px;
   -webkit-app-region: no-drag;
 }
 
 .wc-btn {
   position: relative;
-  width: 12px;
-  height: 12px;
+  width: 34px;
+  height: 26px;
   padding: 0;
   border: none;
-  border-radius: 50%;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--nectar-ink, rgba(245, 245, 247, 0.86));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
   -webkit-app-region: no-drag;
-  transition: background-color 0.15s ease, filter 0.15s ease;
+  transition: background-color 0.14s ease, color 0.14s ease, opacity 0.14s ease;
 }
 
-.wc-btn::before {
-  content: "";
-  position: absolute;
-  inset: -8px;
-  border-radius: 50%;
-  -webkit-app-region: no-drag;
+.wc-btn:hover {
+  background: rgba(255, 255, 255, 0.10);
+  color: var(--nectar-ink, #f5f5f7);
 }
 
-.wc-btn.close {
-  background: #ff5f57;
-}
-
-.wc-btn.minimize {
-  background: #febc2e;
-}
-
-.wc-btn.zoom {
-  background: #28c840;
-}
-
-.wc-btn:not(:disabled):hover {
-  filter: brightness(1.1);
-}
-
-.wc-btn:not(:disabled):active {
-  filter: brightness(0.75);
-}
-
-.wc-btn:disabled,
-.wc.blurred .wc-btn {
+.wc-btn:active {
   background: rgba(255, 255, 255, 0.16);
 }
 
-.light-mode .wc-btn:disabled,
-.light-mode .wc.blurred .wc-btn {
-  background: rgba(0, 0, 0, 0.14);
+.wc-btn.close:hover {
+  background: #c42b1c;
+  color: #ffffff;
+}
+
+.wc-btn.close:active {
+  background: #a82417;
+  color: #ffffff;
+}
+
+.wc.blurred .wc-btn {
+  opacity: 0.52;
+}
+
+.light-mode .wc-btn {
+  color: rgba(29, 29, 31, 0.82);
+}
+
+.light-mode .wc-btn:hover {
+  background: rgba(0, 0, 0, 0.06);
+  color: #1d1d1f;
+}
+
+.light-mode .wc-btn.close:hover {
+  background: #c42b1c;
+  color: #ffffff;
 }

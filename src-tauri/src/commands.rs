@@ -3881,73 +3881,114 @@ pub fn get_network_speed() -> Result<(u64, u64), String> {
     Ok((sent_per_sec, recv_per_sec))
 }
 
-#[tauri::command]
-pub fn get_windows_accent_color() -> Option<String> {
+const DEFAULT_WINDOWS_ACCENT_HEX: &str = "#3b82f6";
+
+fn abgr_dword_to_hex(color_val: u32) -> String {
+    let r = (color_val & 0xff) as u8;
+    let g = ((color_val >> 8) & 0xff) as u8;
+    let b = ((color_val >> 16) & 0xff) as u8;
+    format!("#{:02x}{:02x}{:02x}", r, g, b)
+}
+
+fn argb_dword_to_hex(color_val: u32) -> String {
+    let r = ((color_val >> 16) & 0xff) as u8;
+    let g = ((color_val >> 8) & 0xff) as u8;
+    let b = (color_val & 0xff) as u8;
+    format!("#{:02x}{:02x}{:02x}", r, g, b)
+}
+
+#[cfg(target_os = "windows")]
+fn read_windows_accent_color() -> Option<String> {
     unsafe {
-        use windows::Win32::System::Registry::{RegOpenKeyExW, RegQueryValueExW, RegCloseKey, HKEY_CURRENT_USER, KEY_READ, REG_BINARY, REG_DWORD};
-        
-        // 1. Try reading AccentPalette from Explorer\Accent for the true system accent color
+        use windows::Win32::System::Registry::{
+            RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY_CURRENT_USER, KEY_READ, REG_BINARY,
+            REG_DWORD,
+        };
+
+        // 1. Primary: HKCU\Software\Microsoft\Windows\DWM\AccentColor (0xAABBGGRR)
+        let dwm_key = windows::core::w!("Software\\Microsoft\\Windows\\DWM");
+        let mut hkey = windows::Win32::System::Registry::HKEY::default();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, dwm_key, Some(0), KEY_READ, &mut hkey).is_ok() {
+            let mut value_type = REG_DWORD;
+            let mut color_val = 0u32;
+            let mut value_size = std::mem::size_of::<u32>() as u32;
+            if RegQueryValueExW(
+                hkey,
+                windows::core::w!("AccentColor"),
+                None,
+                Some(&mut value_type),
+                Some(&mut color_val as *mut u32 as *mut u8),
+                Some(&mut value_size),
+            )
+            .is_ok()
+            {
+                let _ = RegCloseKey(hkey);
+                return Some(abgr_dword_to_hex(color_val));
+            }
+
+            // 2. Fallback: HKCU\Software\Microsoft\Windows\DWM\ColorizationColor (0xAARRGGBB)
+            let mut value_type = REG_DWORD;
+            let mut color_val = 0u32;
+            let mut value_size = std::mem::size_of::<u32>() as u32;
+            if RegQueryValueExW(
+                hkey,
+                windows::core::w!("ColorizationColor"),
+                None,
+                Some(&mut value_type),
+                Some(&mut color_val as *mut u32 as *mut u8),
+                Some(&mut value_size),
+            )
+            .is_ok()
+            {
+                let _ = RegCloseKey(hkey);
+                return Some(argb_dword_to_hex(color_val));
+            }
+            let _ = RegCloseKey(hkey);
+        }
+
+        // 3. Fallback: Explorer\Accent\AccentPalette (bytes 12..15 = R, G, B)
         let subkey = windows::core::w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent");
         let mut hkey = windows::Win32::System::Registry::HKEY::default();
         if RegOpenKeyExW(HKEY_CURRENT_USER, subkey, Some(0), KEY_READ, &mut hkey).is_ok() {
             let mut value_type = REG_BINARY;
             let mut palette = [0u8; 32];
             let mut value_size = 32u32;
-            let val_name = windows::core::w!("AccentPalette");
             if RegQueryValueExW(
                 hkey,
-                val_name,
+                windows::core::w!("AccentPalette"),
                 None,
                 Some(&mut value_type),
                 Some(palette.as_mut_ptr()),
-                Some(&mut value_size)
-            ).is_ok() {
+                Some(&mut value_size),
+            )
+            .is_ok()
+            {
                 let _ = RegCloseKey(hkey);
                 if value_size >= 15 {
-                    // bytes 12, 13, 14 are R, G, B of the active accent color
-                    let r = palette[12];
-                    let g = palette[13];
-                    let b = palette[14];
-                    return Some(format!("#{:02x}{:02x}{:02x}", r, g, b));
+                    return Some(format!("#{:02x}{:02x}{:02x}", palette[12], palette[13], palette[14]));
                 }
             } else {
                 let _ = RegCloseKey(hkey);
             }
         }
-
-        // 2. Fallback to DWM\AccentColor
-        let subkey = windows::core::w!("Software\\Microsoft\\Windows\\DWM");
-        let mut hkey = windows::Win32::System::Registry::HKEY::default();
-        if RegOpenKeyExW(HKEY_CURRENT_USER, subkey, Some(0), KEY_READ, &mut hkey).is_ok() {
-            let mut value_type = REG_DWORD;
-            let mut color_val = 0u32;
-            let mut value_size = std::mem::size_of::<u32>() as u32;
-            let val_name = windows::core::w!("AccentColor");
-            if RegQueryValueExW(
-                hkey,
-                val_name,
-                None,
-                Some(&mut value_type),
-                Some(&mut color_val as *mut u32 as *mut u8),
-                Some(&mut value_size)
-            ).is_ok() {
-                let _ = RegCloseKey(hkey);
-                // color_val is AABBGGRR (ABGR format)
-                let r = (color_val & 0xff) as u8;
-                let g = ((color_val >> 8) & 0xff) as u8;
-                let b = ((color_val >> 16) & 0xff) as u8;
-                return Some(format!("#{:02x}{:02x}{:02x}", r, g, b));
-            }
-            let _ = RegCloseKey(hkey);
-        }
     }
     None
+}
+
+#[cfg(not(target_os = "windows"))]
+fn read_windows_accent_color() -> Option<String> {
+    None
+}
+
+#[tauri::command]
+pub fn get_windows_accent_color() -> String {
+    read_windows_accent_color().unwrap_or_else(|| DEFAULT_WINDOWS_ACCENT_HEX.to_string())
 }
 
 #[tauri::command]
 pub fn get_system_accent_color() -> Result<String, String> {
     // Try reading registry first for exact Windows accent color
-    if let Some(color) = get_windows_accent_color() {
+    if let Some(color) = read_windows_accent_color() {
         return Ok(color);
     }
 
@@ -4985,7 +5026,7 @@ pub fn is_dwm_composition_enabled() -> Result<bool, String> {
 
 #[cfg(test)]
 mod command_line_tests {
-    use super::process_command_line;
+    use super::{abgr_dword_to_hex, argb_dword_to_hex, process_command_line, DEFAULT_WINDOWS_ACCENT_HEX};
 
     #[test]
     fn process_command_line_matches_current_executable() {
@@ -5003,5 +5044,12 @@ mod command_line_tests {
             cmd,
             exe_name
         );
+    }
+
+    #[test]
+    fn windows_accent_dword_conversion_matches_dwm_formats() {
+        assert_eq!(abgr_dword_to_hex(0xFF_F6_82_3B), "#3b82f6");
+        assert_eq!(argb_dword_to_hex(0xC4_3B_82_F6), "#3b82f6");
+        assert_eq!(DEFAULT_WINDOWS_ACCENT_HEX, "#3b82f6");
     }
 }

@@ -478,7 +478,7 @@ export function NotchDropBanner({
         className="icn-drop-status"
         style={{ backdropFilter: badgeGlass, WebkitBackdropFilter: badgeGlass }}
       >
-        {onlineCount !== null && onlineCount > 0 ? `${onlineCount} online` : "Ready"}
+        {onlineCount !== null && onlineCount > 0 ? `${onlineCount} nearby` : "AirDrop"}
       </span>
     </motion.div>
   );
