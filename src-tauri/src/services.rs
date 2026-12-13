@@ -1903,7 +1903,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
     let handle_system = app_handle.clone();
     std::thread::spawn(move || {
         use windows::core::Interface;
-        use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED, CoCreateInstance, CLSCTX_ALL};
+        use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
         use windows::Win32::Media::Audio::{IMMDeviceEnumerator, IMMNotificationClient, eRender, eConsole};
         use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioEndpointVolumeCallback};
         use windows::Media::Control::{GlobalSystemMediaTransportControlsSessionManager, GlobalSystemMediaTransportControlsSessionPlaybackStatus};

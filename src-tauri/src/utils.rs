@@ -1196,12 +1196,12 @@ pub fn set_webview_transparent_background(win: &tauri::WebviewWindow) {
 pub fn set_window_cloaked(hwnd: windows::Win32::Foundation::HWND, cloaked: bool) {
     unsafe {
         use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
-        let val: windows::Win32::Foundation::BOOL = if cloaked { true.into() } else { false.into() };
+        let val = windows::core::BOOL::from(cloaked);
         let _ = DwmSetWindowAttribute(
             hwnd,
             DWMWA_CLOAK,
             &val as *const _ as *const _,
-            std::mem::size_of::<windows::Win32::Foundation::BOOL>() as u32,
+            std::mem::size_of::<windows::core::BOOL>() as u32,
         );
     }
 }
