@@ -36,22 +36,46 @@
   outline-offset: -2px;
 }
 
-/* NOTCH: single-row contextual icon rail (38px) — active tab expands into a sea-glass pill. */
+/* NOTCH: single-row contextual icon rail (38px) — grouped primary rail + right utility divider. */
 :root .nectar-tabbed .nectar-tab-bar {
   display: flex;
   flex-direction: row;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
   flex-wrap: nowrap;
   height: 38px; flex-basis: 38px;
-  gap: 3px;
-  padding: 4px 6px 6px;
+  gap: 6px;
+  padding: 5px 4px 6px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--studio-line);
+  user-select: none;
+  -webkit-user-select: none;
+}
+:root .nectar-tab-bar .nectar-tab-group {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
-  border-bottom: 1px solid var(--studio-line);
 }
-:root .nectar-tabbed .nectar-tab-bar::-webkit-scrollbar { display: none; }
+:root .nectar-tab-bar .nectar-tab-group::-webkit-scrollbar { display: none; }
+:root .nectar-tab-bar .nectar-tab-utility {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+:root .nectar-tab-bar .nectar-tab-divider {
+  width: 1px;
+  height: 14px;
+  background: var(--studio-line);
+  opacity: 0.9;
+  flex-shrink: 0;
+}
 :root .nectar-tab-bar .nectar-tab {
   display: inline-flex;
   align-items: center;
@@ -68,6 +92,8 @@
   font-weight: 550;
   box-shadow: none;
   background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .nectar-tab .studio-tab-icon { flex: 0 0 13px; width: 13px; height: 13px; stroke-width: 1.85; }
 .nectar-tab .studio-tab-label { display: none; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -76,13 +102,21 @@
 :root .nectar-tab-bar .nectar-tab:hover { color:var(--studio-ink); background:var(--studio-hover); }
 :root .nectar-tab-bar .nectar-tab.active {
   color: var(--studio-ink);
-  background: linear-gradient(180deg,var(--studio-sheen),transparent),var(--studio-card);
-  border-color: var(--studio-line);
-  box-shadow: inset 0 1px 0 var(--studio-sheen),0 2px 4px var(--studio-shadow);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--studio-accent) 24%, rgba(255,255,255,.16)), color-mix(in srgb, var(--studio-accent) 12%, transparent)),
+    var(--studio-card);
+  border-color: color-mix(in srgb, var(--studio-accent) 52%, var(--studio-line));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--studio-accent) 28%, var(--studio-sheen)), 0 2px 6px color-mix(in srgb, var(--studio-accent) 16%, var(--studio-shadow));
   font-weight: 650;
 }
-:root .nectar-tab.active .studio-tab-icon { color: var(--studio-accent); }
-:root.light-mode .nectar-tab.active .studio-tab-icon { color: var(--studio-ink); }
+:root.light-mode .nectar-tab-bar .nectar-tab.active {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--studio-accent) 16%, rgba(255,255,255,.94)), color-mix(in srgb, var(--studio-accent) 9%, rgba(248,250,252,.86)));
+  border-color: color-mix(in srgb, var(--studio-accent) 44%, rgba(0,0,0,.08));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.95), 0 1px 4px color-mix(in srgb, var(--studio-accent) 14%, rgba(15,23,42,.10));
+}
+:root .nectar-tab.active .studio-tab-icon { color: color-mix(in srgb, var(--studio-accent) 82%, #ffffff); }
+:root.light-mode .nectar-tab.active .studio-tab-icon { color: var(--studio-accent); }
 :root .nectar-tab[data-available="false"] { color:var(--studio-muted); }
 :root .nectar-tab .nectar-tab-disabled-dot { flex:0 0 4px; margin-inline-start:0; opacity:.7; }
 :root .nectar .time { font-variant-numeric:tabular-nums; letter-spacing:-.025em; }
@@ -111,7 +145,9 @@
   background:transparent; color:var(--studio-muted); border-radius:8px;
 }
 :root .nectar-tab-content :is(.nc-filter-chip.active,.ns-cat-pill--active) {
-  background:var(--studio-selected); color:var(--studio-ink); border-color:var(--studio-line);
+  background: color-mix(in srgb, var(--studio-accent) 20%, transparent);
+  color: var(--studio-ink);
+  border-color: color-mix(in srgb, var(--studio-accent) 48%, var(--studio-line));
 }
 :root .nectar-tab-content :is(.nc-otp-btn,.clip-icon-btn) { border-radius:8px; }
 :root .nectar-tab-content :is(.ns-form,.clip-search) {
@@ -137,8 +173,22 @@
 :root .nectar-tab-content .cc-pill-tile:not(.active):hover { background:var(--studio-hover); }
 :root .nectar-tab-content .cc-pill-icon-wrapper { border-radius:50%; }
 :root .nectar-tab-content .cc-pill-title { font-weight:650; letter-spacing:-.01em; }
+:root .nectar-tab-content .cc-pill-tile.active {
+  background: color-mix(in srgb, var(--studio-accent) 22%, var(--studio-card));
+  border-color: color-mix(in srgb, var(--studio-accent) 52%, var(--studio-line));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--studio-accent) 26%, var(--studio-sheen));
+}
+:root .nectar-tab-content .cc-pill-tile.active .cc-pill-icon-wrapper {
+  color: color-mix(in srgb, var(--studio-accent) 80%, #ffffff);
+}
+:root.light-mode .nectar-tab-content .cc-pill-tile.active .cc-pill-icon-wrapper {
+  color: var(--studio-accent);
+}
 :root .nectar-tab-content .cc-classic-slider-track { border-radius:999px; }
-:root .nectar-tab-content .cc-classic-fill { border-radius:999px; }
+:root .nectar-tab-content .cc-classic-fill {
+  border-radius:999px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--studio-accent) 82%, #ffffff), var(--studio-accent));
+}
 :root .nectar-tab-content .cmp-art { border-radius:12px; box-shadow:0 5px 12px var(--studio-shadow); }
 :root .nectar-tab-content .cmp-title { font-weight:650; letter-spacing:-.02em; }
 :root .nectar-tab-content .cmp-artist { color:var(--studio-muted); opacity:1; }
@@ -460,4 +510,308 @@
 }
 :root .settings-container .settings-sidebar-group:first-of-type {
   margin-top: 4px;
+}
+
+/* Unfocused Compact Media Pill (album art + accent/white waveform only) */
+.compact-media-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 100%;
+  padding: 0 10px;
+  gap: 10px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.compact-media-pill-art {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.10);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.compact-media-pill-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.compact-media-pill-eq {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+:root .visualizer-horizontal .bar-horizontal:nth-child(odd) {
+  background: var(--nectar-accent, #3b82f6);
+}
+:root .visualizer-horizontal .bar-horizontal:nth-child(even) {
+  background: rgba(255, 255, 255, 0.92);
+}
+:root.light-mode .visualizer-horizontal .bar-horizontal:nth-child(even) {
+  background: rgba(29, 29, 31, 0.85);
+}
+
+/* Snug Single-Band Expanded Media View */
+:root .expanded-music-container {
+  width: 100%;
+  padding: 8px 6px 6px;
+  box-sizing: border-box;
+}
+
+:root .cmp.cmp-single-band {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 4px;
+  box-sizing: border-box;
+}
+
+:root .cmp-band-main {
+  display: grid;
+  grid-template-columns: minmax(170px, 1.15fr) minmax(200px, 1.35fr) auto;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+}
+
+:root .cmp-band-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+:root .cmp.cmp-single-band .cmp-art {
+  width: 54px;
+  height: 54px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid var(--studio-line);
+}
+
+:root .cmp.cmp-single-band .cmp-track {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+:root .cmp-output-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  width: fit-content;
+  margin-top: 2px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--studio-line);
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--studio-muted);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root .cmp-output-pill span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root .cmp-output-pill:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--studio-ink);
+}
+
+:root .cmp-band-center {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+}
+
+:root .cmp.cmp-single-band .cmp-main-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+:root .cmp-play-circle {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+:root .cmp-play-circle:hover {
+  background: color-mix(in srgb, var(--nectar-accent, #3b82f6) 26%, rgba(255, 255, 255, 0.14));
+  border-color: color-mix(in srgb, var(--nectar-accent, #3b82f6) 60%, transparent);
+}
+
+:root .cmp.cmp-single-band .cmp-row-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+:root .cmp.cmp-single-band .cmp-time {
+  font-variant-numeric: tabular-nums;
+  font-size: 10px;
+  color: var(--studio-muted);
+  min-width: 28px;
+}
+
+:root .cmp.cmp-single-band .cmp-track-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+:root .cmp.cmp-single-band .cmp-track-fill {
+  background: var(--nectar-accent, #3b82f6);
+  border-radius: 999px;
+}
+
+:root .cmp-band-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* Control Center: Balanced 2-Column Layout (2x2 Toggle Grid + Stacked Sliders) */
+:root .nectar-tab-content .cc-layout-root {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 2px 4px;
+  box-sizing: border-box;
+}
+
+:root .nectar-tab-content .cc-two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.95fr);
+  gap: 10px;
+  align-items: stretch;
+  width: 100%;
+}
+
+:root .nectar-tab-content .cc-pills-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+}
+
+:root .nectar-tab-content .cc-pill-tile {
+  border-radius: 12px;
+  min-height: 46px;
+  padding: 7px 9px;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+:root .nectar-tab-content .cc-pill-tile.active {
+  background: color-mix(in srgb, var(--nectar-accent, #3b82f6) 22%, transparent);
+  border: 1px solid color-mix(in srgb, var(--nectar-accent, #3b82f6) 65%, transparent);
+  color: var(--studio-ink);
+}
+
+:root .nectar-tab-content .cc-pill-tile.active .cc-pill-title,
+:root .nectar-tab-content .cc-pill-tile.active .cc-pill-status {
+  color: var(--studio-ink);
+}
+
+:root .nectar-tab-content .cc-pill-tile.active .cc-pill-status {
+  opacity: 0.78;
+}
+
+:root .nectar-tab-content .cc-classic-sliders-area {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  width: 100%;
+}
+
+:root .nectar-tab-content .cc-classic-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  min-height: 44px;
+  box-sizing: border-box;
+}
+
+:root .nectar-tab-content .cc-classic-slider-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--studio-muted);
+}
+
+:root .nectar-tab-content .cc-classic-slider-label span:not(.cc-label-more) {
+  display: none;
+}
+
+:root .nectar-tab-content .cc-classic-slider-track {
+  flex: 1 1 auto;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+:root .nectar-tab-content .cc-classic-fill {
+  background: var(--nectar-accent, #3b82f6);
+  border-radius: 999px;
+}
+
+:root .nectar-tab-content .cc-classic-percentage {
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 600;
+  min-width: 32px;
+  text-align: right;
+  color: var(--studio-ink);
+}
+
+:root .nectar-tab-content .cc-circular-actions-row {
+  justify-content: flex-start;
+  gap: 8px;
+  padding-top: 2px;
 }

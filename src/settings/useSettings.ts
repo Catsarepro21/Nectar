@@ -271,7 +271,12 @@ export function useSettings() {
     return val !== null ? parseFloat(val) : 0.15;
   });
   const [themeStyle, setThemeStyle] = useState(() => localStorage.getItem("nectar-theme-style") || "solid");
-  const [themeAccent, setThemeAccent] = useState(() => localStorage.getItem("nectar-theme-accent") || "mono");
+  const [accentSyncWindows, setAccentSyncWindows] = useState(
+    () => localStorage.getItem("nectar-accent-sync-windows") !== "false"
+  );
+  const [themeAccent, setThemeAccent] = useState(
+    () => localStorage.getItem("nectar-theme-accent") || (localStorage.getItem("nectar-accent-sync-windows") !== "false" ? "system" : "custom")
+  );
   const [themeAccentColor, setThemeAccentColor] = useState(
     () => localStorage.getItem("nectar-theme-accent-color") || DEFAULT_ACCENT_COLOR
   );
@@ -403,6 +408,7 @@ export function useSettings() {
       apply(getVal("nectar-theme-style"), setThemeStyle, (v) => v);
       apply(getVal("nectar-theme-accent"), setThemeAccent, (v) => v);
       apply(getVal("nectar-theme-accent-color"), setThemeAccentColor, (v) => v);
+      apply(getVal("nectar-accent-sync-windows"), setAccentSyncWindows, (v) => v !== "false");
 
       const widgetsVal = getVal("nectar-status-widgets");
       if (widgetsVal) {
@@ -543,6 +549,7 @@ export function useSettings() {
     "nectar-theme-style": (v) => setThemeStyle(String(v)),
     "nectar-theme-accent": (v) => setThemeAccent(String(v)),
     "nectar-theme-accent-color": (v) => setThemeAccentColor(String(v)),
+    "nectar-accent-sync-windows": (v) => setAccentSyncWindows(v !== false && v !== "false"),
     "nectar-weather-city": (v) => {
       setCityName(v || "");
       setCityQuery(v || "");
@@ -1204,12 +1211,27 @@ export function useSettings() {
     }
   };
 
+  const handleAccentSyncWindowsChange = (enabled: boolean) => {
+    setAccentSyncWindows(enabled);
+    saveSetting("nectar-accent-sync-windows", String(enabled));
+    const nextMode = enabled ? "system" : "custom";
+    setThemeAccent(nextMode);
+    saveSetting("nectar-theme-accent", nextMode);
+  };
+
   const handleAccentChange = (accent: string) => {
     setThemeAccent(accent);
     saveSetting("nectar-theme-accent", accent);
+    const nextSync = accent === "system";
+    setAccentSyncWindows(nextSync);
+    saveSetting("nectar-accent-sync-windows", String(nextSync));
   };
 
   const handleAccentColorChange = (color: string) => {
+    setAccentSyncWindows(false);
+    saveSetting("nectar-accent-sync-windows", "false");
+    setThemeAccent("custom");
+    saveSetting("nectar-theme-accent", "custom");
     setThemeAccentColor(color);
     saveSetting("nectar-theme-accent-color", color);
   };
@@ -1387,6 +1409,8 @@ export function useSettings() {
     handleBrightnessChange,
     themeStyle,
     handleThemeStyleChange,
+    accentSyncWindows,
+    handleAccentSyncWindowsChange,
     themeAccent,
     handleAccentChange,
     themeAccentColor,

@@ -333,18 +333,9 @@ function AttentionBadge({ count }: { count: number }) {
   );
 }
 
-function WindowDots({ count, mode }: { count: number; mode: string }) {
-  if (mode === "dots") {
-    return (
-      <div className="window-dots dots">
-        {Array.from({ length: Math.min(Math.max(count, 1), 4) }, (_, i) => (
-          <div key={i} className="window-dot" />
-        ))}
-      </div>
-    );
-  }
+function WindowDots({ count, focused = false }: { count: number; mode: string; focused?: boolean }) {
   return (
-    <div className={`window-dots${mode === "bar" && count > 1 ? " multi" : ""}`}>
+    <div className={`window-dots${focused ? " is-focused" : ""}${count > 1 ? " multi" : ""}`}>
       <div className="active-indicator" />
     </div>
   );

@@ -1397,3 +1397,75 @@ test("Apple Liquid Glass overhaul: consolidated glass layer, one-time v2 migrati
   assert.doesNotMatch(liquidGlass, /feDisplacementMap/);
   assert.doesNotMatch(liquidGlass, /feColorMatrix/);
 });
+
+test("Notch Status Hero, customizable Liquid Glass accent highlights, and Drop banner ergonomics", () => {
+  const appTsx = read("src/App.tsx");
+  const appCss = read("src/App.css");
+  const studio = read("src/studio.css");
+  const dropCss = read("src/nectar-drop/nectarDrop.css");
+
+  // 1. Status screen renders structured two-column hero with snug height and no +40px dead void
+  assert.match(appTsx, /className="nectar-status-hero"/);
+  assert.match(appTsx, /if \(nectarMode === 'status'\) return tabsVisible \? 92 : 36;/);
+  assert.doesNotMatch(appTsx, /nectarMode === 'status' \? 40 : 0/);
+  assert.match(appTsx, /className="nectar-tab-group"/);
+  assert.match(appTsx, /className="nectar-tab-divider"/);
+  assert.match(appCss, /\.nectar\.is-impacted\s*\{[^}]*padding:\s*0px 18px;/s);
+
+  // 2. Customizable --nectar-accent / --studio-accent tinting via color-mix on active tabs, pills, and top glint
+  assert.match(studio, /:root \.nectar-tab-bar \.nectar-tab\.active\s*\{[^}]*color-mix\(in srgb, var\(--studio-accent\)/s);
+  assert.doesNotMatch(studio, /\.nectar-content-frame::before/);
+  assert.match(appCss, /\.icn-drop-status\s*\{[^}]*color-mix\(in srgb, var\(--nectar-accent, #0a84ff\)/s);
+
+  // 3. Text selection disabled on notch shell, tab bar, drop banner, and Nectar Drop shell; generous drop dimensions
+  assert.match(appCss, /\.nectar\s*\{[^}]*user-select:\s*none;/s);
+  assert.match(appCss, /\.icn-drop-pill\s*\{[^}]*user-select:\s*none;/s);
+  assert.match(studio, /:root \.nectar-tabbed \.nectar-tab-bar\s*\{[^}]*user-select:\s*none;/s);
+  assert.match(dropCss, /\.nd-shell\s*\{[^}]*user-select:\s*none;/s);
+  assert.match(appTsx, /if \(nectarMode === 'drop'\) return 620;/);
+  assert.match(appTsx, /if \(nectarMode === 'drop'\) return 400;/);
+});
+
+test("Windows-native Liquid Glass media pill, Control Center, Dock bars, Settings chrome, and DWM accent sync", () => {
+  const appTsx = read("src/App.tsx");
+  const mediaTsx = read("src/CompactMediaPlayer.tsx");
+  const studio = read("src/studio.css");
+  const dockCss = read("src/Dock.css");
+  const wcTsx = read("src/components/WindowControls.tsx");
+  const wcCss = read("src/components/WindowControls.css");
+  const themeTs = read("src/theme.ts");
+  const appearanceTsx = read("src/settings/AppearanceTab.tsx");
+  const commandsRs = read("src-tauri/src/commands.rs");
+  const mainWinRs = read("src-tauri/src/main_windows.rs");
+
+  // 1. Unfocused compact media pill (album art + waveform only) + single-band expanded media view
+  assert.match(appTsx, /const showCompactMediaPill =/);
+  assert.match(appTsx, /className="compact-media-pill"/);
+  assert.match(mediaTsx, /className="cmp cmp-single-band"/);
+  assert.match(mediaTsx, /get_audio_devices/);
+
+  // 2. Two-column Control Center layout (2x2 toggle grid + stacked pill sliders)
+  assert.match(appTsx, /className="cc-two-col"/);
+  assert.match(studio, /:root \.nectar-tab-content \.cc-two-col\s*\{/);
+  assert.match(studio, /:root \.nectar-tab-content \.cc-pill-tile\.active\s*\{[^}]*color-mix\(in srgb, var\(--nectar-accent, #3b82f6\) 22%/s);
+
+  // 3. Windows-native horizontal Dock pill indicators (12px running, 16px focused, 3px height, 999px radius, no neon glow)
+  assert.match(dockCss, /\.active-indicator\s*\{[^}]*width:\s*12px;[^}]*height:\s*3px;[^}]*border-radius:\s*999px;[^}]*box-shadow:\s*none;/s);
+  assert.match(dockCss, /\.window-dots\.is-focused \.active-indicator[^}]*width:\s*16px;/s);
+
+  // 4. Windows 11 Settings window controls (minimize, maximize, close; no macOS traffic light colors)
+  assert.match(wcTsx, /className="wc-btn maximize"/);
+  assert.doesNotMatch(wcCss, /#ff5f57|#febc2e|#28c840/i);
+
+  // 5. Windows 11 DWM accent sync + 5 swatches + no colored top-edge glow seam
+  assert.match(commandsRs, /pub fn get_windows_accent_color\(\) -> String/);
+  assert.match(commandsRs, /Software\\\\Microsoft\\\\Windows\\\\DWM/);
+  assert.match(mainWinRs, /get_windows_accent_color,/);
+  assert.match(themeTs, /ACCENT_SWATCHES/);
+  for (const hex of ["#f59e0b", "#3b82f6", "#10b981", "#8b5cf6", "#6b7280"]) {
+    assert.ok(themeTs.includes(hex), `Expected accent swatch ${hex} in src/theme.ts`);
+  }
+  assert.match(themeTs, /nectar-accent-sync-windows/);
+  assert.match(appearanceTsx, /Match Windows Accent/);
+  assert.doesNotMatch(studio, /\.nectar-content-frame::before/);
+});
