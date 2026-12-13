@@ -1469,3 +1469,32 @@ test("Windows-native Liquid Glass media pill, Control Center, Dock bars, Setting
   assert.match(appearanceTsx, /Match Windows Accent/);
   assert.doesNotMatch(studio, /\.nectar-content-frame::before/);
 });
+
+
+test("In-app Local Source Builder backend registration, CREATE_NO_WINDOW, and Settings UI", () => {
+  const mainRs = read("src-tauri/src/main.rs");
+  const mainWinRs = read("src-tauri/src/main_windows.rs");
+  const builderRs = read("src-tauri/src/local_builder.rs");
+  const aboutTsx = read("src/settings/AboutTab.tsx");
+  const cardTsx = read("src/settings/LocalSourceBuilderCard.tsx");
+  const settingsCss = read("src/Settings.css");
+
+  assert.match(mainRs, /mod local_builder;/);
+  assert.match(mainWinRs, /local_builder::detect_local_repo_path,/);
+  assert.match(mainWinRs, /local_builder::check_local_updates,/);
+  assert.match(mainWinRs, /local_builder::run_local_build,/);
+
+  assert.match(builderRs, /const CREATE_NO_WINDOW: u32 = 0x08000000;/);
+  assert.match(builderRs, /#\[cfg\(target_os = "windows"\)\]/);
+  assert.match(builderRs, /cmd\.creation_flags\(CREATE_NO_WINDOW\)/);
+  assert.match(builderRs, /local-build-stage/);
+  assert.match(builderRs, /local-build-log/);
+  assert.match(builderRs, /nectar-local-swap\.ps1/);
+
+  assert.match(aboutTsx, /<LocalSourceBuilderCard \/>/);
+  assert.match(cardTsx, /Local Source Builder/);
+  assert.match(cardTsx, /check_local_updates/);
+  assert.match(cardTsx, /run_local_build/);
+  assert.match(cardTsx, /Live Build Console/);
+  assert.match(settingsCss, /\.local-builder-card\s*\{/);
+});

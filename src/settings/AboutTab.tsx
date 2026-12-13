@@ -4,6 +4,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { SettingRow } from "./SettingRow";
+import { LocalSourceBuilderCard } from "./LocalSourceBuilderCard";
 import { useT } from "../i18n";
 
 interface AboutTabProps {
@@ -136,6 +137,8 @@ export function AboutTab({
         <SettingRow icon={Download} label={t("fork.builds")} desc={t("fork.builds.desc")} action divider={false} onClick={openBuilds} />
       </div>
       {buildLinkError && <p role="alert">{t("fork.builds.error")}</p>}
+
+      <LocalSourceBuilderCard />
 
       <div className="setting-group-label setting-group-label--spaced">
         {t("about.data.group")}
