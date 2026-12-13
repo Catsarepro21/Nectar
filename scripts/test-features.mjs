@@ -1397,3 +1397,31 @@ test("Apple Liquid Glass overhaul: consolidated glass layer, one-time v2 migrati
   assert.doesNotMatch(liquidGlass, /feDisplacementMap/);
   assert.doesNotMatch(liquidGlass, /feColorMatrix/);
 });
+
+test("Notch Status Hero, customizable Liquid Glass accent highlights, and Drop banner ergonomics", () => {
+  const appTsx = read("src/App.tsx");
+  const appCss = read("src/App.css");
+  const studio = read("src/studio.css");
+  const dropCss = read("src/nectar-drop/nectarDrop.css");
+
+  // 1. Status screen renders structured two-column hero with snug height and no +40px dead void
+  assert.match(appTsx, /className="nectar-status-hero"/);
+  assert.match(appTsx, /if \(nectarMode === 'status'\) return tabsVisible \? 92 : 36;/);
+  assert.doesNotMatch(appTsx, /nectarMode === 'status' \? 40 : 0/);
+  assert.match(appTsx, /className="nectar-tab-group"/);
+  assert.match(appTsx, /className="nectar-tab-divider"/);
+  assert.match(appCss, /\.nectar\.is-impacted\s*\{[^}]*padding:\s*0px 18px;/s);
+
+  // 2. Customizable --nectar-accent / --studio-accent tinting via color-mix on active tabs, pills, and top glint
+  assert.match(studio, /:root \.nectar-tab-bar \.nectar-tab\.active\s*\{[^}]*color-mix\(in srgb, var\(--studio-accent\)/s);
+  assert.match(studio, /:root \.nectar-tabbed \.nectar-content-frame::before\s*\{[^}]*color-mix\(in srgb, var\(--studio-accent\)/s);
+  assert.match(appCss, /\.icn-drop-status\s*\{[^}]*color-mix\(in srgb, var\(--nectar-accent, #0a84ff\)/s);
+
+  // 3. Text selection disabled on notch shell, tab bar, drop banner, and Nectar Drop shell; generous drop dimensions
+  assert.match(appCss, /\.nectar\s*\{[^}]*user-select:\s*none;/s);
+  assert.match(appCss, /\.icn-drop-pill\s*\{[^}]*user-select:\s*none;/s);
+  assert.match(studio, /:root \.nectar-tabbed \.nectar-tab-bar\s*\{[^}]*user-select:\s*none;/s);
+  assert.match(dropCss, /\.nd-shell\s*\{[^}]*user-select:\s*none;/s);
+  assert.match(appTsx, /if \(nectarMode === 'drop'\) return 620;/);
+  assert.match(appTsx, /if \(nectarMode === 'drop'\) return 400;/);
+});

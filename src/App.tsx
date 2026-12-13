@@ -2568,7 +2568,7 @@ function App() {
   const availableTabs = availableNotchModes();
 
   const getDynamicWidth = () => {
-    if (showGlobalDropBanner) return 320;
+    if (showGlobalDropBanner) return 368;
     if (showNotifCard) {
       if (activeNotifBanner?.source === 'bluebubbles') return 420;
       if (liveNotifHasActions(activeNotifBanner)) return 384;
@@ -2584,7 +2584,7 @@ function App() {
     if (nectarMode === 'notifications') return Math.max(400, widgetsRowWidth);
     if (nectarMode === 'hardware') return Math.max(400, widgetsRowWidth);
     if (nectarMode === 'integrations') return Math.max(380, widgetsRowWidth);
-    if (nectarMode === 'drop') return 570;
+    if (nectarMode === 'drop') return 620;
     if (isCalendarMode) return Math.max(settingsCalendarEnabled && showClockColumn ? 660 : settingsCalendarEnabled ? 360 : 340, 140 + dualClockExtra, widgetsRowWidth);
     if (nectarMode === 'command-center' && isHovered) {
       const totalWidgets = Math.max(statusWidgets.left.length, statusWidgets.right.length) * 2;
@@ -2592,7 +2592,7 @@ function App() {
     }
     if (nectarMode === 'status' && isHovered) {
       const totalWidgets = Math.max(statusWidgets.left.length, statusWidgets.right.length) * 2;
-      return Math.min(200 + totalWidgets * 65, 530) + dualClockExtra;
+      return Math.max(480, Math.min(200 + totalWidgets * 65, 530)) + dualClockExtra;
     }
     if (isMusicMode && isHovered) return mediaLayout === 'compact' ? 300 : 340;
     if ((showPowerPulse || showLowBatteryPulse || showUpdatePulse) && !isHovered) return 200;
@@ -2614,7 +2614,7 @@ function App() {
     if (!isExpanded || isHidden) {
       return isImpacted ? 28.9 : 44.2;
     }
-    if (showGlobalDropBanner) return 56;
+    if (showGlobalDropBanner) return 62;
     if (showNotifCard) {
       if (notifReplyOpen) return 112;
       if (liveNotifHasActions(activeNotifBanner)) return 102;
@@ -2635,7 +2635,7 @@ function App() {
     if (nectarMode === 'search') return 340;
     if (nectarMode === 'notifications') return 340;
     if (nectarMode === 'hardware') return 340;
-    if (nectarMode === 'drop') return 340;
+    if (nectarMode === 'drop') return 400;
     if (nectarMode === 'integrations') {
       const count = Number(intBlueBubbles) + Number(intSignalRgb) + Number(intWinNotif) + Number(intGmail);
       return count >= 2 ? 252 : 176;
@@ -2649,7 +2649,7 @@ function App() {
       const slidersH = ccResolved.sliders.length ? ccResolved.sliders.length * 22 + (ccResolved.sliders.length - 1) * 12 + 14 : 0;
       return 46 + tilesH + buttonsH + slidersH;
     }
-    if (nectarMode === 'status') return 36;
+    if (nectarMode === 'status') return tabsVisible ? 92 : 36;
     if (isMusicMode && isHovered) {
       const hasProgressBar = (mediaInfo.duration_ms ?? 0) > 0;
       let h = mediaLayout === 'compact' ? (hasProgressBar ? 142 : 122) : 120;
@@ -2664,7 +2664,7 @@ function App() {
   const isCalendarMode = nectarMode === 'calendar';
   // Calendar, command center and shelf are big, dense panels; glass styles thicken the fill for them
   const isPanelOpen = isHovered && (isCalendarMode || nectarMode === 'command-center' || nectarMode === 'shelf' || nectarMode === 'clipboard' || nectarMode === 'search' || nectarMode === 'notifications' || nectarMode === 'hardware' || nectarMode === 'integrations' || nectarMode === 'drop');
-  const desiredNotchHeight = getDynamicHeight() + (tabsVisible ? tabHeaderHeight + (nectarMode === 'status' ? 40 : 0) : 0);
+  const desiredNotchHeight = getDynamicHeight() + (tabsVisible ? tabHeaderHeight : 0);
   const lastWindowHeightRef = useRef<number>(420);
 
   useEffect(() => {
@@ -2812,28 +2812,33 @@ function App() {
             >
               {tabsVisible && (
                 <nav className="nectar-tab-bar" aria-label={t("notch.panelOrder")} onClick={e => e.stopPropagation()}>
-                  {tabOrder.filter(mode => availableTabs.includes(mode) || nectarMode === mode).map(mode => {
-                    const available = true;
-                    const TabIcon = STUDIO_TAB_ICONS[mode];
-                    return (
-                      <button key={mode} type="button"
-                        className={nectarMode === mode ? "nectar-tab active" : "nectar-tab"}
-                        aria-pressed={nectarMode === mode}
-                        aria-label={t(`panel.${mode}`)}
-                        data-available={available}
-                        title={available ? t(`panel.${mode}`) : `${t(`panel.${mode}`)} · ${t("settings.title")}`}
-                        onClick={() => {
-                          if (!available) { void openSettingsWindow(); return; }
-                          manualMusicRef.current = mode === 'music';
-                          setNectarMode(mode);
-                          tourSignal('panel');
-                        }}>
-                        <TabIcon className="studio-tab-icon" aria-hidden="true" />
-                        <span className="studio-tab-label">{t(`panel.${mode}`)}</span>{!available && <span className="nectar-tab-disabled-dot" aria-hidden="true" />}
-                      </button>
-                    );
-                  })}
-                  <button className="nectar-tab nectar-tab-settings" type="button" aria-label={t("settings.title")} title={t("settings.title")} onClick={() => void openSettingsWindow()}><SettingsLucide className="studio-tab-icon" aria-hidden="true" /><span className="studio-tab-label">{t("settings.title")}</span></button>
+                  <div className="nectar-tab-group">
+                    {tabOrder.filter(mode => availableTabs.includes(mode) || nectarMode === mode).map(mode => {
+                      const available = true;
+                      const TabIcon = STUDIO_TAB_ICONS[mode];
+                      return (
+                        <button key={mode} type="button"
+                          className={nectarMode === mode ? "nectar-tab active" : "nectar-tab"}
+                          aria-pressed={nectarMode === mode}
+                          aria-label={t(`panel.${mode}`)}
+                          data-available={available}
+                          title={available ? t(`panel.${mode}`) : `${t(`panel.${mode}`)} · ${t("settings.title")}`}
+                          onClick={() => {
+                            if (!available) { void openSettingsWindow(); return; }
+                            manualMusicRef.current = mode === 'music';
+                            setNectarMode(mode);
+                            tourSignal('panel');
+                          }}>
+                          <TabIcon className="studio-tab-icon" aria-hidden="true" />
+                          <span className="studio-tab-label">{t(`panel.${mode}`)}</span>{!available && <span className="nectar-tab-disabled-dot" aria-hidden="true" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="nectar-tab-utility">
+                    <span className="nectar-tab-divider" aria-hidden="true" />
+                    <button className="nectar-tab nectar-tab-settings" type="button" aria-label={t("settings.title")} title={t("settings.title")} onClick={() => void openSettingsWindow()}><SettingsLucide className="studio-tab-icon" aria-hidden="true" /><span className="studio-tab-label">{t("settings.title")}</span></button>
+                  </div>
                 </nav>
               )}
               <div className="nectar-tab-content" style={{ flex: 1, minHeight: 0, width: '100%', position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
@@ -3073,6 +3078,92 @@ function App() {
 
                     </div>
                     )}
+                  </motion.div>
+                ) : tabsVisible && nectarMode === 'status' ? (
+                  <motion.div
+                    key="status-hero-view"
+                    className="nectar-status-hero"
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4, transition: { duration: 0.1 } }}
+                    transition={{ duration: 0.18 }}
+                    onClick={e => e.stopPropagation()}
+                  >
+                    <div className="status-hero-clock">
+                      <button type="button" className="status-hero-time-btn" onClick={toggleCalendarMode} title={t("panel.calendar")}>
+                        <span className="status-hero-time"><TimeDisplay hour12={!timeFormat24h} /></span>
+                        <span className="status-hero-date">
+                          {dateText || new Date().toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
+                          {showDualClock && dualTime ? ` · ${dualClockLabel} ${dualTime}` : ""}
+                        </span>
+                      </button>
+                    </div>
+
+                    <div className="status-hero-meta">
+                      {settingsWeatherEnabled && temperature !== null && (
+                        <div className="status-hero-weather" {...tip(cityName ? `${conditionLabel(weatherCondition)} — ${cityName}` : conditionLabel(weatherCondition))}>
+                          <span className="status-hero-weather-icon" aria-hidden="true">
+                            <WeatherIcon size={16} strokeWidth={2.1} />
+                          </span>
+                          <span className="status-hero-temp">{temperature}°{tempUnit === "fahrenheit" ? "F" : "C"}</span>
+                          <span className="status-hero-cond">{cityName || conditionLabel(weatherCondition)}</span>
+                        </div>
+                      )}
+
+                      <div className="status-hero-chips">
+                        <button
+                          type="button"
+                          className={`status-hero-chip${(showLan || wifiConnected) ? " is-active" : ""}`}
+                          onClick={() => { if (showLan) invoke("open_ethernet_settings"); else toggleWifi(); }}
+                          {...tip(t(showLan ? "cc.tip.ethernet" : "cc.tip.wifi"))}
+                        >
+                          {showLan ? <EthernetPort size={11} strokeWidth={2.1} /> : (wifiConnected ? <Wifi size={11} strokeWidth={2.1} /> : <WifiOff size={11} strokeWidth={2.1} />)}
+                          <span>{showLan ? t("cc.ethernet") : (wifiConnected ? t("cc.wifi") : t("common.off"))}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          className={`status-hero-chip${bluetoothEnabled ? " is-active" : ""}`}
+                          onClick={toggleBluetooth}
+                          {...tip(t("cc.bluetooth"))}
+                        >
+                          <BluetoothLucide size={11} strokeWidth={2.1} />
+                          <span>{bluetoothEnabled ? t("common.on") : t("common.off")}</span>
+                        </button>
+
+                        {hasBattery && (
+                          <div
+                            className={`status-hero-chip${isCharging ? " is-active" : ""}`}
+                            {...tip(batteryTooltip(isCharging, batteryLevel, batterySecondsLeft))}
+                          >
+                            {isCharging ? <BatteryCharging size={11} strokeWidth={2.1} /> : <BatteryIcon charging={false} level={batteryLevel} threshold={lowBatteryThreshold} />}
+                            <span>{batteryLevel}%</span>
+                          </div>
+                        )}
+
+                        {(isTimerRunning || isTimerFinished) && (
+                          <button
+                            type="button"
+                            className="status-hero-chip is-active"
+                            onClick={() => setNectarMode("calendar")}
+                          >
+                            <span>{formatTimerTime(timerSeconds)}</span>
+                          </button>
+                        )}
+
+                        {mediaInfo.has_media && (
+                          <button
+                            type="button"
+                            className={`status-hero-chip status-hero-chip--media${isPlaying ? " is-active" : ""}`}
+                            onClick={() => setNectarMode("music")}
+                            title={mediaInfo.title || t("panel.music")}
+                          >
+                            <MusicNoteIcon size={11} />
+                            <span className="status-hero-media-title">{mediaInfo.title || t("panel.music")}</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </motion.div>
                 ) : (
                   <motion.div

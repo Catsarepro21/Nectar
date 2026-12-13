@@ -36,22 +36,57 @@
   outline-offset: -2px;
 }
 
-/* NOTCH: single-row contextual icon rail (38px) — active tab expands into a sea-glass pill. */
+/* NOTCH: single-row contextual icon rail (38px) — grouped primary rail + right utility divider. */
+:root .nectar-tabbed .nectar-content-frame::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 16%;
+  right: 16%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--studio-accent) 44%, transparent), transparent);
+  pointer-events: none;
+  z-index: 6;
+}
 :root .nectar-tabbed .nectar-tab-bar {
   display: flex;
   flex-direction: row;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
   flex-wrap: nowrap;
   height: 38px; flex-basis: 38px;
-  gap: 3px;
-  padding: 4px 6px 6px;
+  gap: 6px;
+  padding: 5px 4px 6px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--studio-line);
+  user-select: none;
+  -webkit-user-select: none;
+}
+:root .nectar-tab-bar .nectar-tab-group {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
-  border-bottom: 1px solid var(--studio-line);
 }
-:root .nectar-tabbed .nectar-tab-bar::-webkit-scrollbar { display: none; }
+:root .nectar-tab-bar .nectar-tab-group::-webkit-scrollbar { display: none; }
+:root .nectar-tab-bar .nectar-tab-utility {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+:root .nectar-tab-bar .nectar-tab-divider {
+  width: 1px;
+  height: 14px;
+  background: var(--studio-line);
+  opacity: 0.9;
+  flex-shrink: 0;
+}
 :root .nectar-tab-bar .nectar-tab {
   display: inline-flex;
   align-items: center;
@@ -68,6 +103,8 @@
   font-weight: 550;
   box-shadow: none;
   background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .nectar-tab .studio-tab-icon { flex: 0 0 13px; width: 13px; height: 13px; stroke-width: 1.85; }
 .nectar-tab .studio-tab-label { display: none; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -76,13 +113,21 @@
 :root .nectar-tab-bar .nectar-tab:hover { color:var(--studio-ink); background:var(--studio-hover); }
 :root .nectar-tab-bar .nectar-tab.active {
   color: var(--studio-ink);
-  background: linear-gradient(180deg,var(--studio-sheen),transparent),var(--studio-card);
-  border-color: var(--studio-line);
-  box-shadow: inset 0 1px 0 var(--studio-sheen),0 2px 4px var(--studio-shadow);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--studio-accent) 24%, rgba(255,255,255,.16)), color-mix(in srgb, var(--studio-accent) 12%, transparent)),
+    var(--studio-card);
+  border-color: color-mix(in srgb, var(--studio-accent) 52%, var(--studio-line));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--studio-accent) 28%, var(--studio-sheen)), 0 2px 6px color-mix(in srgb, var(--studio-accent) 16%, var(--studio-shadow));
   font-weight: 650;
 }
-:root .nectar-tab.active .studio-tab-icon { color: var(--studio-accent); }
-:root.light-mode .nectar-tab.active .studio-tab-icon { color: var(--studio-ink); }
+:root.light-mode .nectar-tab-bar .nectar-tab.active {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--studio-accent) 16%, rgba(255,255,255,.94)), color-mix(in srgb, var(--studio-accent) 9%, rgba(248,250,252,.86)));
+  border-color: color-mix(in srgb, var(--studio-accent) 44%, rgba(0,0,0,.08));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.95), 0 1px 4px color-mix(in srgb, var(--studio-accent) 14%, rgba(15,23,42,.10));
+}
+:root .nectar-tab.active .studio-tab-icon { color: color-mix(in srgb, var(--studio-accent) 82%, #ffffff); }
+:root.light-mode .nectar-tab.active .studio-tab-icon { color: var(--studio-accent); }
 :root .nectar-tab[data-available="false"] { color:var(--studio-muted); }
 :root .nectar-tab .nectar-tab-disabled-dot { flex:0 0 4px; margin-inline-start:0; opacity:.7; }
 :root .nectar .time { font-variant-numeric:tabular-nums; letter-spacing:-.025em; }
@@ -111,7 +156,9 @@
   background:transparent; color:var(--studio-muted); border-radius:8px;
 }
 :root .nectar-tab-content :is(.nc-filter-chip.active,.ns-cat-pill--active) {
-  background:var(--studio-selected); color:var(--studio-ink); border-color:var(--studio-line);
+  background: color-mix(in srgb, var(--studio-accent) 20%, transparent);
+  color: var(--studio-ink);
+  border-color: color-mix(in srgb, var(--studio-accent) 48%, var(--studio-line));
 }
 :root .nectar-tab-content :is(.nc-otp-btn,.clip-icon-btn) { border-radius:8px; }
 :root .nectar-tab-content :is(.ns-form,.clip-search) {
@@ -137,8 +184,22 @@
 :root .nectar-tab-content .cc-pill-tile:not(.active):hover { background:var(--studio-hover); }
 :root .nectar-tab-content .cc-pill-icon-wrapper { border-radius:50%; }
 :root .nectar-tab-content .cc-pill-title { font-weight:650; letter-spacing:-.01em; }
+:root .nectar-tab-content .cc-pill-tile.active {
+  background: color-mix(in srgb, var(--studio-accent) 22%, var(--studio-card));
+  border-color: color-mix(in srgb, var(--studio-accent) 52%, var(--studio-line));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--studio-accent) 26%, var(--studio-sheen));
+}
+:root .nectar-tab-content .cc-pill-tile.active .cc-pill-icon-wrapper {
+  color: color-mix(in srgb, var(--studio-accent) 80%, #ffffff);
+}
+:root.light-mode .nectar-tab-content .cc-pill-tile.active .cc-pill-icon-wrapper {
+  color: var(--studio-accent);
+}
 :root .nectar-tab-content .cc-classic-slider-track { border-radius:999px; }
-:root .nectar-tab-content .cc-classic-fill { border-radius:999px; }
+:root .nectar-tab-content .cc-classic-fill {
+  border-radius:999px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--studio-accent) 82%, #ffffff), var(--studio-accent));
+}
 :root .nectar-tab-content .cmp-art { border-radius:12px; box-shadow:0 5px 12px var(--studio-shadow); }
 :root .nectar-tab-content .cmp-title { font-weight:650; letter-spacing:-.02em; }
 :root .nectar-tab-content .cmp-artist { color:var(--studio-muted); opacity:1; }
