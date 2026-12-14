@@ -1885,6 +1885,17 @@ const Dock = memo(function Dock() {
     }
   }, [isHidden]);
 
+  useEffect(() => {
+    if (!isReady) return;
+    if (isHidden) {
+      const timer = window.setTimeout(() => {
+        invoke('set_dock_cloaked', { cloaked: true }).catch(() => {});
+      }, 220);
+      return () => window.clearTimeout(timer);
+    }
+    invoke('set_dock_cloaked', { cloaked: false }).catch(() => {});
+  }, [isReady, isHidden]);
+
   const clearMagnification = () => {
     if (magRafRef.current !== null) {
       cancelAnimationFrame(magRafRef.current);

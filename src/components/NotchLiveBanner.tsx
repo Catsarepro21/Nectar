@@ -443,11 +443,6 @@ export function NotchDropBanner({
   onlineCount,
   onClick,
 }: NotchDropBannerProps) {
-  const badgeGlass = useMemo(
-    () => getLiquidGlassBackdrop({ width: 76, height: 26, radius: 13, depth: 4, strength: 14, blur: 8 }),
-    []
-  );
-
   return (
     <motion.div
       key="nekodrop-notch-drop-bar"
@@ -467,19 +462,12 @@ export function NotchDropBanner({
 
       <div className="icn-drop-copy">
         <span className="icn-drop-subtitle">
-          {hovering ? "Nectar Drop" : "Nearby Share"}
+          {onlineCount !== null && onlineCount > 0 ? `AirDrop · ${onlineCount} nearby` : "AirDrop"}
         </span>
         <span className="icn-drop-title">
-          {hovering ? "Release to send" : "Drop to send"}
+          {hovering ? "Release to send" : "Drop files onto a device"}
         </span>
       </div>
-
-      <span
-        className="icn-drop-status"
-        style={{ backdropFilter: badgeGlass, WebkitBackdropFilter: badgeGlass }}
-      >
-        {onlineCount !== null && onlineCount > 0 ? `${onlineCount} nearby` : "AirDrop"}
-      </span>
     </motion.div>
   );
 }

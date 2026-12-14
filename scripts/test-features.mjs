@@ -1365,7 +1365,7 @@ test("fix recycle bin menu hit-test, notch scroll tab order, auto-expanding clic
   assert.ok(appTsx.includes("global-file-drag-start"));
   assert.ok(appTsx.includes("dropDragLatched"));
   assert.ok(appTsx.includes("<NotchDropBanner"));
-  assert.ok(notchLiveBannerTsx.includes("Drop to send"));
+  assert.ok(notchLiveBannerTsx.includes("Drop files onto a device"));
   assert.ok(appCss.includes(".notch-drop-banner") && appCss.includes(".icn-drop-pill"));
 });
 
@@ -1413,7 +1413,7 @@ test("Notch Status Hero, customizable Liquid Glass accent highlights, and Drop b
   assert.match(appCss, /\.nectar\.is-impacted\s*\{[^}]*padding:\s*0px 18px;/s);
 
   // 2. Customizable --nectar-accent / --studio-accent tinting via color-mix on active tabs, pills, and top glint
-  assert.match(studio, /:root \.nectar-tab-bar \.nectar-tab\.active\s*\{[^}]*color-mix\(in srgb, var\(--studio-accent\)/s);
+  assert.match(studio, /:root \.nectar-tab-bar \.nectar-tab\.active\s*\{[^}]*color-mix\(in srgb, var\(--nectar-accent, #0a84ff\) 22%/s);
   assert.doesNotMatch(studio, /\.nectar-content-frame::before/);
   assert.match(appCss, /\.icn-drop-status\s*\{[^}]*color-mix\(in srgb, var\(--nectar-accent, #0a84ff\)/s);
 
@@ -1497,4 +1497,47 @@ test("In-app Local Source Builder backend registration, CREATE_NO_WINDOW, and Se
   assert.match(cardTsx, /run_local_build/);
   assert.match(cardTsx, /Live Build Console/);
   assert.match(settingsCss, /\.local-builder-card\s*\{/);
+});
+
+
+test("Polish pass: trimmed tab rail, clean Control Center, media persistence, accent pills, NekoDrop cloak, and Dock DWMWA_CLOAK", () => {
+  const appTsx = read("src/App.tsx");
+  const studio = read("src/studio.css");
+  const appCss = read("src/App.css");
+  const settingsCss = read("src/Settings.css");
+  const bannerTsx = read("src/components/NotchLiveBanner.tsx");
+  const servicesRs = read("src-tauri/src/services.rs");
+  const companionRs = read("src-tauri/src/nekodrop_companion.rs");
+  const commandsRs = read("src-tauri/src/commands.rs");
+  const mainWinRs = read("src-tauri/src/main_windows.rs");
+  const dockCss = read("src/Dock.css");
+  const dockTsx = read("src/Dock.tsx");
+
+  // 1. Trimmed tab rail with overflow popover & clean Control Center without circular row or scrollbar
+  assert.match(appTsx, /const CORE_NOTCH_TABS/);
+  assert.match(appTsx, /nectar-tab-overflow-popover/);
+  assert.doesNotMatch(appTsx, /cc-circular-actions-row/);
+  assert.match(appTsx, /\(nectarMode === 'command-center' && isHovered\) \? null/);
+  assert.match(studio, /\.cc-layout-root\s*\{[^}]*overflow:\s*hidden\s*!important;/s);
+
+  // 2. Expanded media height, no ambient glow box, compact media pill persistence in Smart mode
+  assert.doesNotMatch(appTsx, /className="notch-ambient-glow"/);
+  assert.match(appTsx, /notchMode === 'smart' && !isPlaying && isOverlapped/);
+  assert.match(appTsx, /let h = 108;/);
+
+  // 3. Visible accent tint on active notch tab pill and unified Settings sidebar
+  assert.match(studio, /:root \.nectar-tab-bar \.nectar-tab\.active\s*\{[^}]*color-mix\(in srgb, var\(--nectar-accent, #0a84ff\) 22%/s);
+  assert.match(settingsCss, /\.sidebar-tab\.active\s*\{[^}]*color-mix\(in srgb, var\(--nectar-accent\) 22%/s);
+
+  // 4. Seamless Drop peek banner without box-in-box border or redundant badge, plus process-wide NekoDrop cloaking
+  assert.doesNotMatch(bannerTsx, /className="icn-drop-status"/);
+  assert.match(appCss, /\.icn-drop-pill\s*\{[^}]*border:\s*none;[^}]*background:\s*transparent;/s);
+  assert.match(servicesRs, /is_nekodrop_process_path\(&exe_path\)/);
+  assert.match(companionRs, /non-bridged upstream NekoDrop companion/);
+
+  // 5. Native Dock DWMWA_CLOAK anti-flash + transparent !important
+  assert.match(dockCss, /background:\s*transparent\s*!important;/);
+  assert.match(commandsRs, /pub fn set_dock_cloaked/);
+  assert.match(mainWinRs, /set_dock_cloaked,/);
+  assert.match(dockTsx, /invoke\('set_dock_cloaked'/);
 });

@@ -322,7 +322,13 @@ fn ensure_managed_started(manual: bool) -> Result<(), String> {
         Some(child.try_wait().map_err(|_| "Cannot check NekoDrop process".to_string())?)
     } else { None };
     match child_status {
-        Some(None) => return Ok(()), // Never kill a live child on a snapshot failure: it may be transferring files.
+        Some(None) => {
+            crate::services::cloak_existing_nekodrop_drag_floats();
+            if state.last_start.is_some_and(|t| now.saturating_duration_since(t) >= Duration::from_secs(6)) {
+                return Err("Detected a non-bridged upstream NekoDrop companion that does not expose Nectar's local pipe. Use Nectar's bundled bridged companion (companion/nekodrop.exe) so AirDrop stays inside Nectar.".into());
+            }
+            return Ok(()); // Never kill a live child on a snapshot failure: it may be transferring files.
+        }
         Some(Some(status)) => {
             let ran_for = state.last_start.map(|t| now.saturating_duration_since(t));
             state.process = None;
@@ -516,10 +522,16 @@ pub async fn companion_snapshot(manual: Option<bool>) -> Result<CompanionSnapsho
 }
 #[cfg(windows)]
 #[tauri::command]
-pub async fn companion_open_send() -> Result<(),String> { exchange(json!({"do":"open-send"})).await.map(|_| ()).map_err(ExchangeError::into_user_message) }
+pub async fn companion_open_send() -> Result<(),String> {
+    crate::services::cloak_existing_nekodrop_drag_floats();
+    Ok(())
+}
 #[cfg(windows)]
 #[tauri::command]
-pub async fn companion_open_receive() -> Result<(),String> { exchange(json!({"do":"open-receive"})).await.map(|_| ()).map_err(ExchangeError::into_user_message) }
+pub async fn companion_open_receive() -> Result<(),String> {
+    crate::services::cloak_existing_nekodrop_drag_floats();
+    Ok(())
+}
 fn validate_handoff_paths(paths: &[String]) -> Result<Vec<String>, String> {
     if paths.is_empty() || paths.len() > MAX_HANDOFF_FILES {
         return Err("Select between 1 and 50 local files".into());

@@ -13,7 +13,6 @@ import { PlayIcon, PauseIcon, SkipBackIcon, SkipForwardIcon, VolumeLowIcon, Volu
 import { CompactMediaPlayer } from "./CompactMediaPlayer";
 import { artTheme, FALLBACK_THEME, type ArtTheme } from "./music/palette";
 import { HashedLruCache } from "./utils/boundedCache";
-import { preblurAlbumArt } from "./music/ambientGlow";
 import {
   closeTimerChimeCtx,
   getTimerChimeCtx,
@@ -81,14 +80,10 @@ import {
   Wifi,
   WifiOff,
   EthernetPort,
-  LayoutGrid,
   Bluetooth as BluetoothLucide,
   Settings as SettingsLucide,
-  Moon,
   PanelBottom,
   PanelTop,
-  Bell,
-  RotateCw,
   BatteryCharging,
 } from "lucide-react";
 import {
@@ -131,10 +126,6 @@ function batteryTooltip(charging: boolean, level: number, secondsLeft: number | 
 
 function EthernetIcon() {
   return <EthernetPort size={16} strokeWidth={2} />;
-}
-
-function TrayIcon() {
-  return <LayoutGrid size={16} strokeWidth={2} />;
 }
 
 function BatteryIcon({ charging, level, threshold = 20 }: { charging: boolean; level: number; threshold?: number }) {
@@ -463,7 +454,7 @@ function App() {
   const showConnections = !settingsLegacyMode && ccView !== 'main';
   const [lanStatus, setLanStatus] = useState<{ present: boolean; connected: boolean; name: string } | null>(null);
   const showLan = !settingsLegacyMode && !!lanStatus?.connected && !(wifiStatus?.enabled && wifiStatus.connected);
-  const [batterySaverEnabled, setBatterySaverEnabled] = useState(false);
+  const [, setBatterySaverEnabled] = useState(false);
   const [currentBrightness, setCurrentBrightness] = useState(50);
 
   // System metrics for status widgets
@@ -597,13 +588,14 @@ function App() {
   const [nectarMode, setNectarMode] = useState<'music' | 'calendar' | 'command-center' | 'status' | 'shelf' | 'clipboard' | 'search' | 'notifications' | 'hardware' | 'integrations' | 'drop' | 'agent'>('status');
   const [tourActive, setTourActive] = useState(false);
   const [panelDrop, setPanelDrop] = useState(() => localStorage.getItem("nectar-panel-drop-enabled") !== "false");
+  const [tabOverflowOpen, setTabOverflowOpen] = useState(false);
 
   const showGlobalDropPeek = (globalFileDragActive || dropDragLatched) && panelDrop && nectarMode !== 'drop' && nectarMode !== 'shelf';
   const showNotifPeek = Boolean(activeNotifBanner) && !showGlobalDropPeek && nectarMode !== 'notifications';
   const isAnyInteraction = isHovered || isNotchHovered || isEdgeHovered || showNotifPeek || showGlobalDropPeek;
   const isHidden = hotkeyHidden || ((notchMode === 'smart' || notchMode === 'peek' || notchMode === 'minimal') && isFullscreen) ||
     (!startupAnimating && !tourActive && !(agentActivity && isNotchWindow) && !showNotifPeek && !showGlobalDropPeek && (
-      (notchMode === 'smart' && isOverlapped && interactionState === 'none' && !eventPeek) ||
+      (notchMode === 'smart' && !isPlaying && isOverlapped && interactionState === 'none' && !eventPeek) ||
       (notchMode === 'peek' && interactionState === 'none' && !eventPeek)
     ));
   const notchSurface: 'hidden' | 'idle' | 'peek_drop' | 'peek_alert' | 'expanded' = isHidden
@@ -842,7 +834,7 @@ function App() {
   const rememberedModeRef = useRef<"command-center" | "calendar" | null>(null);
   const [settingsVisualizerEnabled, setSettingsVisualizerEnabled] = useState(() => localStorage.getItem("nectar-visualizer-enabled") !== "false");
   const [settingsAlbumArtEnabled, setSettingsAlbumArtEnabled] = useState(() => localStorage.getItem("nectar-media-album-art-enabled") !== "false");
-  const [settingsAmbienceEnabled, setSettingsAmbienceEnabled] = useState(() => localStorage.getItem("nectar-media-ambience-enabled") !== "false");
+  const [, setSettingsAmbienceEnabled] = useState(() => localStorage.getItem("nectar-media-ambience-enabled") !== "false");
   const [settingsCompactGlowEnabled, setSettingsCompactGlowEnabled] = useState(() => localStorage.getItem("nectar-media-compact-glow-enabled") !== "false");
   const [settingsArtworkTheme, setSettingsArtworkTheme] = useState(() => localStorage.getItem("nectar-media-artwork-theme") === "true");
   const [settingsCornersEnabled, setSettingsCornersEnabled] = useState(() => localStorage.getItem("nectar-corners-enabled") === "true");
@@ -2107,16 +2099,6 @@ function App() {
     }
   }, [bluetoothEnabled]);
 
-  // Battery Saver - opens settings (no public API to toggle without admin)
-  const openBatterySaverSettings = useCallback(async () => {
-    try {
-      await invoke("open_battery_saver_settings");
-    } catch (e) {
-      console.error("Failed to open Battery Saver settings:", e);
-    }
-  }, []);
-
-
   // Brightness change with throttling
   const sendBrightness = useTrailingThrottle((newVal: number) => {
     invoke("set_brightness", { brightness: newVal }).catch(() => {});
@@ -2513,16 +2495,6 @@ function App() {
 
   // Music mode shows any time we have media info (playing or paused) and music mode setting is enabled
   const isMusicMode = mediaInfo.has_media && nectarMode === 'music' && settingsMusicModeEnabled;
-  const [blurredArtUrl, setBlurredArtUrl] = useState<string | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    setBlurredArtUrl(null);
-    if (isMusicMode && settingsAmbienceEnabled && !settingsArtworkTheme && albumArtUrl && isHovered && !gamingPaused) {
-      void preblurAlbumArt(albumArtUrl).then(url => { if (!cancelled) setBlurredArtUrl(url); });
-    }
-    return () => { cancelled = true; };
-  }, [isMusicMode, settingsAmbienceEnabled, settingsArtworkTheme, albumArtUrl, isHovered, gamingPaused]);
-
   // Second clock beside the time
   const showDualClock = settingsDualClockEnabled && !settingsLegacyMode && dualTime !== "";
   const dualClockSize = useMemo(
@@ -2547,7 +2519,7 @@ function App() {
   const showNotifCard = showNotifPeek;
 
   const tabsVisible = isHovered && isExpanded && !isHidden && isNotchWindow && !settingsLegacyMode && !tourActive && nectarMode !== 'agent' && !showNotifCard && !showGlobalDropBanner;
-  const showCompactMediaPill = !isHovered && !showGlobalDropBanner && !showNotifCard && !(showPowerPulse || showLowBatteryPulse || showUpdatePulse) && isMusicMode && isPlaying && !isTimerRunning && !isTimerFinished && !batteryLow;
+  const showCompactMediaPill = !isHovered && !showGlobalDropBanner && !showNotifCard && !(showPowerPulse || showLowBatteryPulse || showUpdatePulse) && isPlaying && !isTimerRunning && !isTimerFinished && !batteryLow;
   const hasMinimalActivity =
     isHovered ||
     isNotchHovered ||
@@ -2647,12 +2619,11 @@ function App() {
       if (!isHovered) return 36;
       const tileRows = Math.max(1, Math.ceil(ccResolved.tiles.length / 2));
       const colH = Math.max(tileRows * 48 + (tileRows - 1) * 8, ccResolved.sliders.length * 46 + Math.max(0, ccResolved.sliders.length - 1) * 8);
-      const buttonsH = ccResolved.buttons.length ? 38 : 0;
-      return Math.max(118, colH + buttonsH + 20);
+      return Math.max(114, colH + 18);
     }
     if (nectarMode === 'status') return tabsVisible ? 92 : 36;
     if (isMusicMode && isHovered) {
-      let h = 98;
+      let h = 108;
       if (mediaLayout === 'compact' && compactVolumeExpanded) h += 34;
       return h;
     }
@@ -2808,10 +2779,18 @@ function App() {
               transition={{ duration: 0.1 }}
               style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', position: 'relative', borderRadius: 'inherit' }}
             >
-              {tabsVisible && (
+              {tabsVisible && (() => {
+                const CORE_NOTCH_TABS: readonly string[] = ['status', 'command-center', 'music', 'notifications', 'calendar', 'drop'];
+                const visibleTabs = tabOrder.filter(mode => availableTabs.includes(mode) || nectarMode === mode);
+                const primaryTabs = visibleTabs.filter(mode =>
+                  CORE_NOTCH_TABS.includes(mode) && (mode !== 'music' || isPlaying || mediaInfo.has_media || nectarMode === 'music')
+                );
+                const overflowTabs = visibleTabs.filter(mode => !primaryTabs.includes(mode));
+                const overflowHasActive = overflowTabs.includes(nectarMode);
+                return (
                 <nav className="nectar-tab-bar" aria-label={t("notch.panelOrder")} onClick={e => e.stopPropagation()}>
                   <div className="nectar-tab-group">
-                    {tabOrder.filter(mode => availableTabs.includes(mode) || nectarMode === mode).map(mode => {
+                    {primaryTabs.map(mode => {
                       const available = true;
                       const TabIcon = STUDIO_TAB_ICONS[mode];
                       return (
@@ -2820,25 +2799,64 @@ function App() {
                           aria-pressed={nectarMode === mode}
                           aria-label={t(`panel.${mode}`)}
                           data-available={available}
-                          title={available ? t(`panel.${mode}`) : `${t(`panel.${mode}`)} · ${t("settings.title")}`}
+                          title={t(`panel.${mode}`)}
                           onClick={() => {
-                            if (!available) { void openSettingsWindow(); return; }
+                            setTabOverflowOpen(false);
                             manualMusicRef.current = mode === 'music';
                             setNectarMode(mode);
                             tourSignal('panel');
                           }}>
                           <TabIcon className="studio-tab-icon" aria-hidden="true" />
-                          <span className="studio-tab-label">{t(`panel.${mode}`)}</span>{!available && <span className="nectar-tab-disabled-dot" aria-hidden="true" />}
+                          <span className="studio-tab-label">{t(`panel.${mode}`)}</span>
                         </button>
                       );
                     })}
                   </div>
                   <div className="nectar-tab-utility">
+                    {overflowTabs.length > 0 && (
+                      <div className="nectar-tab-overflow-wrap">
+                        <button
+                          type="button"
+                          className={`nectar-tab nectar-tab-overflow${tabOverflowOpen || overflowHasActive ? " active" : ""}`}
+                          aria-expanded={tabOverflowOpen}
+                          aria-label="More panels"
+                          title="More panels"
+                          onClick={() => setTabOverflowOpen(v => !v)}
+                        >
+                          <span className="nectar-tab-overflow-plus" aria-hidden="true">+</span>
+                        </button>
+                        {tabOverflowOpen && (
+                          <div className="nectar-tab-overflow-popover" role="menu">
+                            {overflowTabs.map(mode => {
+                              const TabIcon = STUDIO_TAB_ICONS[mode];
+                              return (
+                                <button
+                                  key={mode}
+                                  type="button"
+                                  role="menuitem"
+                                  className={`nectar-tab-overflow-item${nectarMode === mode ? " active" : ""}`}
+                                  onClick={() => {
+                                    setTabOverflowOpen(false);
+                                    manualMusicRef.current = mode === 'music';
+                                    setNectarMode(mode);
+                                    tourSignal('panel');
+                                  }}
+                                >
+                                  <TabIcon className="studio-tab-icon" aria-hidden="true" />
+                                  <span>{t(`panel.${mode}`)}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
                     <span className="nectar-tab-divider" aria-hidden="true" />
-                    <button className="nectar-tab nectar-tab-settings" type="button" aria-label={t("settings.title")} title={t("settings.title")} onClick={() => void openSettingsWindow()}><SettingsLucide className="studio-tab-icon" aria-hidden="true" /><span className="studio-tab-label">{t("settings.title")}</span></button>
+                    <button className="nectar-tab nectar-tab-settings" type="button" aria-label={t("settings.title")} title={t("settings.title")} onClick={() => { setTabOverflowOpen(false); void openSettingsWindow(); }}><SettingsLucide className="studio-tab-icon" aria-hidden="true" /><span className="studio-tab-label">{t("settings.title")}</span></button>
                   </div>
                 </nav>
-              )}
+                );
+              })()}
               <div className="nectar-tab-content" style={{ flex: 1, minHeight: 0, width: '100%', position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
               {/* Faster Waiting Transition Area */}
               <AnimatePresence mode="wait">
@@ -3163,7 +3181,7 @@ function App() {
                       </div>
                     </div>
                   </motion.div>
-                ) : (
+                ) : (nectarMode === 'command-center' && isHovered) ? null : (
                   <motion.div
                     key="standard-view-group"
                     className="nectar-standard-header"
@@ -3584,58 +3602,6 @@ function App() {
 
                     </div>
                     </div>
-                    {/* Circular Actions Row */}
-                    <div className="cc-circular-actions-row" style={ccResolved.buttons.length ? undefined : { display: 'none' }}>
-                      <button
-                        className={`cc-circular-btn ${dndActive ? 'active' : ''}`}
-                        style={ccStyle("buttons", "dnd")}
-                        {...tip(t("cc.dnd"))}
-                        onClick={(e) => { e.stopPropagation(); setDndActive(prev => !prev); }}
-                      >
-                        <MoonIcon />
-                      </button>
-                      <button
-                        className={`cc-circular-btn ${batterySaverEnabled ? 'active' : ''}`}
-                        style={ccStyle("buttons", "battery-saver")}
-                        {...tip(t("cc.batterySaver"))}
-                        onClick={(e) => { e.stopPropagation(); openBatterySaverSettings(); }}
-                      >
-                        <BatterySaverIcon />
-                      </button>
-                      <button
-                        className="cc-circular-btn"
-                        style={ccStyle("buttons", "tray")}
-                        {...tip(t("cc.tray"))}
-                        onClick={(e) => { e.stopPropagation(); invoke("open_tray_window"); }}
-                      >
-                        <TrayIcon />
-                      </button>
-                      <button
-                        className="cc-circular-btn"
-                        style={ccStyle("buttons", "notifications")}
-                        {...tip(t("cc.notifications"))}
-                        onClick={(e) => { e.stopPropagation(); invoke("open_notification_center"); }}
-                      >
-                        <BellIcon />
-                      </button>
-                      <button
-                        className="cc-circular-btn"
-                        style={ccStyle("buttons", "settings")}
-                        {...tip(t("cc.settings"))}
-                        onClick={(e) => { e.stopPropagation(); openSettingsWindow(); }}
-                      >
-                        <SettingsIcon />
-                      </button>
-                      <button
-                        className="cc-circular-btn"
-                        style={ccStyle("buttons", "restart")}
-                        {...tip(t("general.restart"))}
-                        onClick={(e) => { e.stopPropagation(); invoke("restart_nectar"); }}
-                      >
-                        <ReloadIcon />
-                      </button>
-                    </div>
-
                     </div>
                   </motion.div>
                 )}
@@ -3964,30 +3930,6 @@ function App() {
         </AnimatePresence>
 
         <SurfaceShape edge="top" flare={isImpacted ? 13 : 0} radius={isCalendarMode ? 28 : 18} edgeRadius={18}>
-            <AnimatePresence>
-              {isMusicMode && settingsAmbienceEnabled && !settingsArtworkTheme && blurredArtUrl && isHovered && !isCalendarMode && (
-                <motion.div
-                  className="notch-ambient-glow"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.15 }}
-                >
-                  <AnimatePresence mode="wait">
-                    <motion.img
-                      key={blurredArtUrl}
-                      src={blurredArtUrl}
-                      alt=""
-                      draggable={false}
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
-                      transition={{ duration: 0.3 }}
-                    />
-                  </AnimatePresence>
-                </motion.div>
-              )}
-            </AnimatePresence>
         </SurfaceShape>
 
         {showTimerProgressBar && (
@@ -4014,10 +3956,6 @@ function BluetoothIcon() {
   return <BluetoothLucide size={16} strokeWidth={2} />;
 }
 
-function SettingsIcon() {
-  return <SettingsLucide size={16} strokeWidth={2} />;
-}
-
 function BrightnessIcon({ level }: { level: number }) {
   const rays = [[12, 2.5, 12, 5], [12, 19, 12, 21.5], [2.5, 12, 5, 12], [19, 12, 21.5, 12], [5.3, 5.3, 7, 7], [17, 17, 18.7, 18.7], [5.3, 18.7, 7, 17], [17, 7, 18.7, 5.3]];
   return (
@@ -4030,28 +3968,12 @@ function BrightnessIcon({ level }: { level: number }) {
   );
 }
 
-function MoonIcon() {
-  return <Moon size={16} strokeWidth={2} />;
-}
-
 function DockIcon() {
   return <PanelBottom size={16} strokeWidth={2} />;
 }
 
 function NotchIcon() {
   return <PanelTop size={16} strokeWidth={2} />;
-}
-
-function BellIcon() {
-  return <Bell size={16} strokeWidth={2} />;
-}
-
-function ReloadIcon() {
-  return <RotateCw size={16} strokeWidth={2} />;
-}
-
-function BatterySaverIcon() {
-  return <BatteryCharging size={16} strokeWidth={2} />;
 }
 
 export default App;

@@ -4267,8 +4267,8 @@ img {
   user-select: none;
   -webkit-user-select: none;
   border-radius: inherit;
-  border: 1px solid var(--panel-card-border, rgba(255, 255, 255, 0.16));
-  background: var(--panel-card-bg, rgba(255, 255, 255, 0.06));
+  border: none;
+  background: transparent;
   transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
 }
 
@@ -4399,24 +4399,16 @@ img {
 /* Sharp AirDrop / Nectar Drop pill */
 .notch-drop-banner,
 .icn-drop-pill {
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.03)),
-    rgba(20, 20, 24, 0.62);
-  border: 1px solid rgba(255, 255, 255, 0.20);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.26),
-    0 8px 24px rgba(0, 0, 0, 0.30);
+  background: transparent;
+  border: none;
+  box-shadow: none;
 }
 
 .icn-drop-pill.is-active,
 .notch-drop-banner.is-active {
-  border-color: color-mix(in srgb, var(--nectar-accent, #0a84ff) 72%, rgba(255, 255, 255, 0.2));
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--nectar-accent, #0a84ff) 24%, transparent), color-mix(in srgb, var(--nectar-accent, #0a84ff) 10%, transparent)),
-    rgba(20, 20, 24, 0.72);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.30),
-    0 0 0 1px color-mix(in srgb, var(--nectar-accent, #0a84ff) 32%, transparent);
+  border: none;
+  background: color-mix(in srgb, var(--nectar-accent, #0a84ff) 16%, transparent);
+  box-shadow: none;
 }
 
 /* ── Redesigned Expanded Status Hero (balanced two-column Liquid Glass layout) ── */
@@ -4599,12 +4591,8 @@ img {
 
 :root.light-mode .notch-drop-banner,
 :root.light-mode .icn-drop-pill {
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.88), rgba(248, 249, 252, 0.72)),
-    rgba(248, 249, 252, 0.82);
-  border-color: rgba(0, 0, 0, 0.10);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.92),
-    0 6px 18px rgba(0, 0, 0, 0.10);
+  background: transparent;
+  border: none;
+  box-shadow: none;
 }
 
