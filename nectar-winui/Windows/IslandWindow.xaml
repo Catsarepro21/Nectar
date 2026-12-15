@@ -1,0 +1,218 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="Nectar.WinUI.Windows.IslandWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Nectar Island">
+    <Grid
+        x:Name="RootGrid"
+        Background="Transparent"
+        PointerEntered="OnPointerEntered"
+        PointerExited="OnPointerExited"
+        PointerPressed="OnPointerPressed">
+        <Border
+            x:Name="PillSurface"
+            Background="#CC0E0F14"
+            BorderBrush="#26FFFFFF"
+            BorderThickness="1"
+            CornerRadius="20">
+            <Grid>
+                <!-- State 1: Compact Media Pill (album art + animated equalizer bars only) -->
+                <Grid
+                    x:Name="CompactMediaView"
+                    Visibility="Collapsed"
+                    Padding="8,5">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border
+                        Width="24"
+                        Height="24"
+                        CornerRadius="6"
+                        Background="#28FFFFFF"
+                        VerticalAlignment="Center">
+                        <Grid>
+                            <FontIcon
+                                x:Name="MediaFallbackIcon"
+                                Glyph="&#xE8D6;"
+                                FontSize="12"
+                                Foreground="#CCFFFFFF"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center" />
+                            <Image
+                                x:Name="AlbumArtImage"
+                                Stretch="UniformToFill" />
+                        </Grid>
+                    </Border>
+                    <StackPanel
+                        Grid.Column="1"
+                        Orientation="Horizontal"
+                        Spacing="3"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Center"
+                        Margin="10,0,4,0">
+                        <Border x:Name="EqBar1" Width="3" Height="10" CornerRadius="1.5" Background="White" VerticalAlignment="Bottom" />
+                        <Border x:Name="EqBar2" Width="3" Height="16" CornerRadius="1.5" Background="White" VerticalAlignment="Bottom" />
+                        <Border x:Name="EqBar3" Width="3" Height="12" CornerRadius="1.5" Background="White" VerticalAlignment="Bottom" />
+                        <Border x:Name="EqBar4" Width="3" Height="8" CornerRadius="1.5" Background="White" VerticalAlignment="Bottom" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- State 2: Compact Idle Pill (clock + weather placeholder) -->
+                <Grid
+                    x:Name="CompactIdleView"
+                    Visibility="Visible"
+                    Padding="14,6">
+                    <StackPanel
+                        Orientation="Horizontal"
+                        Spacing="10"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center">
+                        <TextBlock
+                            x:Name="IdleClockText"
+                            Text="12:00"
+                            FontSize="13"
+                            FontWeight="SemiBold"
+                            Foreground="White"
+                            Typography.NumeralAlignment="Tabular" />
+                        <Border Width="1" Height="12" Background="#28FFFFFF" VerticalAlignment="Center" />
+                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                            <FontIcon Glyph="&#xE706;" FontSize="12" Foreground="#D0FFFFFF" />
+                            <TextBlock
+                                Text="72&#176;"
+                                FontSize="12"
+                                Foreground="#D0FFFFFF" />
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+
+                <!-- State 3: Expanded Status Panel -->
+                <Grid
+                    x:Name="ExpandedView"
+                    Visibility="Collapsed"
+                    Padding="16,12"
+                    RowSpacing="12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Top icon rail: 5 core tabs + vertical divider + Settings gear -->
+                    <Grid Grid.Row="0">
+                        <StackPanel
+                            x:Name="TabRail"
+                            Orientation="Horizontal"
+                            Spacing="6"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center">
+                            <Button x:Name="TabHome" Tag="0" Click="OnTabClick" Style="{StaticResource DefaultButtonStyle}" Background="Transparent" BorderThickness="1" CornerRadius="10" Padding="9,6" ToolTipService.ToolTip="Status">
+                                <FontIcon Glyph="&#xE80F;" FontSize="13" />
+                            </Button>
+                            <Button x:Name="TabMedia" Tag="1" Click="OnTabClick" Style="{StaticResource DefaultButtonStyle}" Background="Transparent" BorderThickness="1" CornerRadius="10" Padding="9,6" ToolTipService.ToolTip="Media">
+                                <FontIcon Glyph="&#xE8D6;" FontSize="13" />
+                            </Button>
+                            <Button x:Name="TabFocus" Tag="2" Click="OnTabClick" Style="{StaticResource DefaultButtonStyle}" Background="Transparent" BorderThickness="1" CornerRadius="10" Padding="9,6" ToolTipService.ToolTip="Focus">
+                                <FontIcon Glyph="&#xE708;" FontSize="13" />
+                            </Button>
+                            <Button x:Name="TabNotes" Tag="3" Click="OnTabClick" Style="{StaticResource DefaultButtonStyle}" Background="Transparent" BorderThickness="1" CornerRadius="10" Padding="9,6" ToolTipService.ToolTip="Notes">
+                                <FontIcon Glyph="&#xE70B;" FontSize="13" />
+                            </Button>
+                            <Button x:Name="TabDrop" Tag="4" Click="OnTabClick" Style="{StaticResource DefaultButtonStyle}" Background="Transparent" BorderThickness="1" CornerRadius="10" Padding="9,6" ToolTipService.ToolTip="Nectar Drop">
+                                <FontIcon Glyph="&#xE898;" FontSize="13" />
+                            </Button>
+                            <Border Width="1" Height="18" Background="#28FFFFFF" Margin="4,0" VerticalAlignment="Center" />
+                            <Button x:Name="SettingsGearButton" Click="OnSettingsClick" Style="{StaticResource DefaultButtonStyle}" Background="Transparent" BorderThickness="0" CornerRadius="10" Padding="9,6" ToolTipService.ToolTip="Settings">
+                                <FontIcon Glyph="&#xE713;" FontSize="13" />
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Main Expanded Body: Left tabular clock/date + Right inset weather & status pills -->
+                    <Grid Grid.Row="1" ColumnSpacing="14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.05*" />
+                            <ColumnDefinition Width="1.15*" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="4">
+                            <TextBlock
+                                x:Name="ExpandedClockText"
+                                Text="12:00"
+                                FontSize="36"
+                                FontWeight="SemiBold"
+                                Foreground="White"
+                                Typography.NumeralAlignment="Tabular" />
+                            <TextBlock
+                                x:Name="ExpandedDateText"
+                                Text="Tuesday, Dec 15"
+                                FontSize="13"
+                                Foreground="#A8FFFFFF" />
+                            <TextBlock
+                                x:Name="ExpandedMediaLine"
+                                Text="No media playing"
+                                FontSize="12"
+                                Foreground="#88FFFFFF"
+                                TextTrimming="CharacterEllipsis"
+                                Margin="0,6,0,0" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="8">
+                            <Border
+                                Background="#26FFFFFF"
+                                BorderBrush="#1CFFFFFF"
+                                BorderThickness="1"
+                                CornerRadius="12"
+                                Padding="12,8">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon Glyph="&#xE706;" FontSize="20" Foreground="#F59E0B" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock Text="72&#176; Clear" FontSize="14" FontWeight="SemiBold" Foreground="White" />
+                                        <TextBlock Text="Local weather placeholder" FontSize="11" Foreground="#99FFFFFF" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Button
+                                    x:Name="FocusPillButton"
+                                    Grid.Column="0"
+                                    HorizontalAlignment="Stretch"
+                                    CornerRadius="10"
+                                    Padding="8,6"
+                                    BorderThickness="1"
+                                    Click="OnFocusPillClick">
+                                    <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                                        <FontIcon Glyph="&#xE708;" FontSize="12" />
+                                        <TextBlock Text="Focus" FontSize="12" />
+                                    </StackPanel>
+                                </Button>
+                                <Button
+                                    x:Name="MediaPillButton"
+                                    Grid.Column="1"
+                                    HorizontalAlignment="Stretch"
+                                    CornerRadius="10"
+                                    Padding="8,6"
+                                    BorderThickness="1"
+                                    Click="OnPlayPauseClick">
+                                    <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                                        <FontIcon x:Name="MediaPlayIcon" Glyph="&#xE768;" FontSize="12" />
+                                        <TextBlock x:Name="MediaPlayLabel" Text="Play" FontSize="12" />
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="Nectar.WinUI.Windows.DockWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Nectar Dock">
+    <Grid
+        x:Name="RootGrid"
+        Background="Transparent"
+        SizeChanged="OnRootSizeChanged">
+        <!-- Obsidian Acrylic base clipped by CompositionPathGeometry concave-ear Bezier path -->
+        <Grid
+            x:Name="DockClipHost"
+            Background="#CC0E0F14">
+            <!-- 1px top specular highlight following the curved-ear silhouette -->
+            <Path
+                x:Name="TopSpecularPath"
+                Stroke="#2AFFFFFF"
+                StrokeThickness="1"
+                IsHitTestVisible="False" />
+
+            <!-- Dock icons + divider + right tray/clock cluster -->
+            <StackPanel
+                Orientation="Horizontal"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Spacing="8"
+                Margin="34,6,34,2">
+                <Button Tag="0" Click="OnDockAppClick" Background="Transparent" BorderThickness="0" Padding="6,4" CornerRadius="10" ToolTipService.ToolTip="Explorer">
+                    <StackPanel Spacing="4" HorizontalAlignment="Center">
+                        <Border Width="34" Height="34" CornerRadius="9" Background="#24FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1">
+                            <FontIcon Glyph="&#xE8B7;" FontSize="16" Foreground="White" />
+                        </Border>
+                        <Border x:Name="Indicator0" Width="16" Height="3" CornerRadius="2" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+
+                <Button Tag="1" Click="OnDockAppClick" Background="Transparent" BorderThickness="0" Padding="6,4" CornerRadius="10" ToolTipService.ToolTip="Browser">
+                    <StackPanel Spacing="4" HorizontalAlignment="Center">
+                        <Border Width="34" Height="34" CornerRadius="9" Background="#24FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1">
+                            <FontIcon Glyph="&#xE774;" FontSize="16" Foreground="White" />
+                        </Border>
+                        <Border x:Name="Indicator1" Width="12" Height="3" CornerRadius="2" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+
+                <Button Tag="2" Click="OnDockAppClick" Background="Transparent" BorderThickness="0" Padding="6,4" CornerRadius="10" ToolTipService.ToolTip="Terminal">
+                    <StackPanel Spacing="4" HorizontalAlignment="Center">
+                        <Border Width="34" Height="34" CornerRadius="9" Background="#24FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1">
+                            <FontIcon Glyph="&#xE756;" FontSize="16" Foreground="White" />
+                        </Border>
+                        <Border x:Name="Indicator2" Width="12" Height="3" CornerRadius="2" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+
+                <Button Tag="3" Click="OnDockAppClick" Background="Transparent" BorderThickness="0" Padding="6,4" CornerRadius="10" ToolTipService.ToolTip="Notes">
+                    <StackPanel Spacing="4" HorizontalAlignment="Center">
+                        <Border Width="34" Height="34" CornerRadius="9" Background="#1CFFFFFF" BorderBrush="#18FFFFFF" BorderThickness="1">
+                            <FontIcon Glyph="&#xE70B;" FontSize="16" Foreground="#D8FFFFFF" />
+                        </Border>
+                        <Border x:Name="Indicator3" Width="12" Height="3" CornerRadius="2" HorizontalAlignment="Center" Opacity="0" />
+                    </StackPanel>
+                </Button>
+
+                <Border
+                    Width="1"
+                    Height="28"
+                    Background="#28FFFFFF"
+                    Margin="4,0"
+                    VerticalAlignment="Center" />
+
+                <Button
+                    Click="OnSettingsClick"
+                    Background="#1AFFFFFF"
+                    BorderBrush="#1EFFFFFF"
+                    BorderThickness="1"
+                    CornerRadius="10"
+                    Padding="10,6"
+                    VerticalAlignment="Center"
+                    ToolTipService.ToolTip="Nectar Settings">
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <FontIcon Glyph="&#xE701;" FontSize="12" Foreground="#CCFFFFFF" />
+                        <FontIcon Glyph="&#xE767;" FontSize="12" Foreground="#CCFFFFFF" />
+                        <TextBlock
+                            x:Name="DockClockText"
+                            Text="12:00"
+                            FontSize="12"
+                            FontWeight="SemiBold"
+                            Foreground="White"
+                            Typography.NumeralAlignment="Tabular" />
+                        <FontIcon Glyph="&#xE713;" FontSize="12" Foreground="#CCFFFFFF" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

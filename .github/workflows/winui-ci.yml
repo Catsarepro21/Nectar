@@ -1,0 +1,46 @@
+name: WinUI 3 CI
+
+on:
+  push:
+    paths:
+      - 'nectar-winui/**'
+      - '.github/workflows/winui-ci.yml'
+  pull_request:
+    paths:
+      - 'nectar-winui/**'
+      - '.github/workflows/winui-ci.yml'
+  workflow_dispatch:
+
+jobs:
+  build-winui:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore WinUI 3 dependencies
+        run: dotnet restore nectar-winui/Nectar.WinUI.csproj -r win-x64
+
+      - name: Build unpackaged WinUI 3 (x64 Release)
+        run: dotnet build nectar-winui/Nectar.WinUI.csproj -c Release -p:Platform=x64 --no-restore
+
+      - name: Stage build output
+        shell: pwsh
+        run: |
+          $outDir = Get-ChildItem -Path "nectar-winui/bin" -Recurse -Filter "Nectar.exe" | Select-Object -First 1 -ExpandProperty DirectoryName
+          if (-not $outDir) { throw "Nectar.exe was not found in nectar-winui/bin" }
+          New-Item -ItemType Directory -Path "nectar-winui-dist" -Force | Out-Null
+          Copy-Item -Path (Join-Path $outDir "*") -Destination "nectar-winui-dist" -Recurse -Force
+          Write-Host "Staged WinUI 3 output from $outDir"
+
+      - name: Upload Nectar WinUI 3 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nectar-winui-x64
+          path: nectar-winui-dist
+          retention-days: 14
