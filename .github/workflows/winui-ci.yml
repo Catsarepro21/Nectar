@@ -158,15 +158,16 @@ jobs:
             $expX = $screen.X + [int](($screen.Width - $expW) / 2)
             Save-ScreenCrop -X $expX -Y $screen.Y -Width $expW -Height 520 -OutPath (Join-Path $artifactsDir "island-expanded.png")
 
-            # Click through remaining 4 top-rail tabs (ExpandedWidth=540, PaddingLeft=16, ActiveW=92, IdleW=34, Gap=6)
-            $railStart = $screen.X + [int](($screen.Width - 540) / 2) + 16
+            # Click through remaining 5 top-rail tabs (ExpandedWidth=580, PaddingLeft=16, ActiveW=92, IdleW=34, Gap=6)
+            $railStart = $screen.X + [int](($screen.Width - 580) / 2) + 16
             $railY = $screen.Y + 38
 
             $tabTargets = @(
               @{ Name = "Media";    X = $railStart + 115; File = "island-tab-media.png" },
               @{ Name = "Controls"; X = $railStart + 155; File = "island-tab-controls.png" },
-              @{ Name = "Focus";    X = $railStart + 195; File = "island-tab-focus.png" },
-              @{ Name = "Drop";     X = $railStart + 235; File = "island-tab-drop.png" }
+              @{ Name = "Clips";    X = $railStart + 195; File = "island-tab-clips.png" },
+              @{ Name = "Focus";    X = $railStart + 235; File = "island-tab-focus.png" },
+              @{ Name = "Drop";     X = $railStart + 275; File = "island-tab-drop.png" }
             )
 
             foreach ($tab in $tabTargets) {
@@ -190,7 +191,7 @@ jobs:
                 if (-not $proc.HasExited) {
                   Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
                   $proc.WaitForExit(3000) | Out-Null
-                  $exitStatusSummary += " -> Alive through all 8 captures; terminated cleanly in finally"
+                  $exitStatusSummary += " -> Alive through all 9 captures; terminated cleanly in finally"
                 } else {
                   $exitStatusSummary += " -> Already exited (ExitCode: $($proc.ExitCode))"
                 }

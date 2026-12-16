@@ -9,7 +9,6 @@ public sealed class TaskbarService
 
     private readonly object _sync = new();
     private bool _hideTaskbar = true;
-    private bool _isHidden;
     private bool _hotkeyStarted;
 
     public event EventHandler<bool>? HideTaskbarChanged;
@@ -42,7 +41,6 @@ public sealed class TaskbarService
         lock (_sync)
         {
             SetTaskbarsVisible(false);
-            _isHidden = true;
         }
     }
 
@@ -51,7 +49,6 @@ public sealed class TaskbarService
         lock (_sync)
         {
             SetTaskbarsVisible(true);
-            _isHidden = false;
         }
     }
 

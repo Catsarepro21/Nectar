@@ -6,6 +6,9 @@ namespace Nectar.WinUI.Services;
 public sealed record WeatherSnapshot(
     bool IsLoaded,
     int TempFahrenheit,
+    int FeelsLikeF,
+    int HighF,
+    int LowF,
     string Condition,
     string Location,
     string Glyph);
@@ -15,7 +18,7 @@ public sealed class WeatherService
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(6) };
     private DateTimeOffset _lastUpdated = DateTimeOffset.MinValue;
 
-    public WeatherSnapshot Current { get; private set; } = new(false, 0, "Loading...", "Local Weather", "\uE706");
+    public WeatherSnapshot Current { get; private set; } = new(false, 0, 0, 0, 0, "Loading...", "Local Weather", "\uE706");
 
     public event EventHandler<WeatherSnapshot>? WeatherChanged;
 
@@ -29,7 +32,7 @@ public sealed class WeatherService
         try
         {
             (double lat, double lon, string city) = await ResolveCoordinatesAsync();
-            string url = $"https://api.open-meteo.com/v1/forecast?latitude={lat:F4}&longitude={lon:F4}&current=temperature_2m,weather_code,is_day&temperature_unit=fahrenheit";
+            string url = $"https://api.open-meteo.com/v1/forecast?latitude={lat:F4}&longitude={lon:F4}&current=temperature_2m,apparent_temperature,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&temperature_unit=fahrenheit";
             using var resp = await Http.GetAsync(url);
             resp.EnsureSuccessStatusCode();
             string json = await resp.Content.ReadAsStringAsync();
@@ -37,11 +40,25 @@ public sealed class WeatherService
             using var doc = JsonDocument.Parse(json);
             var current = doc.RootElement.GetProperty("current");
             int tempF = (int)Math.Round(current.GetProperty("temperature_2m").GetDouble());
+            int feelsF = current.TryGetProperty("apparent_temperature", out var appEl)
+                ? (int)Math.Round(appEl.GetDouble())
+                : tempF;
             int code = current.GetProperty("weather_code").GetInt32();
             bool isDay = !current.TryGetProperty("is_day", out var dayEl) || dayEl.GetInt32() == 1;
+
+            int highF = tempF;
+            int lowF = tempF;
+            if (doc.RootElement.TryGetProperty("daily", out var daily))
+            {
+                if (daily.TryGetProperty("temperature_2m_max", out var hiArr) && hiArr.GetArrayLength() > 0)
+                    highF = (int)Math.Round(hiArr[0].GetDouble());
+                if (daily.TryGetProperty("temperature_2m_min", out var loArr) && loArr.GetArrayLength() > 0)
+                    lowF = (int)Math.Round(loArr[0].GetDouble());
+            }
+
             (string condition, string glyph) = MapWmoCode(code, isDay);
 
-            Current = new WeatherSnapshot(true, tempF, condition, city, glyph);
+            Current = new WeatherSnapshot(true, tempF, feelsF, highF, lowF, condition, city, glyph);
             _lastUpdated = DateTimeOffset.UtcNow;
             WeatherChanged?.Invoke(this, Current);
         }
@@ -50,7 +67,7 @@ public sealed class WeatherService
             if (!Current.IsLoaded)
             {
                 bool isNight = DateTime.Now.Hour < 6 || DateTime.Now.Hour >= 19;
-                Current = new WeatherSnapshot(false, 0, "Unavailable", "Offline", isNight ? "\uE708" : "\uE753");
+                Current = new WeatherSnapshot(false, 0, 0, 0, 0, "Unavailable", "Offline", isNight ? "\uE708" : "\uE753");
                 WeatherChanged?.Invoke(this, Current);
             }
         }
@@ -58,7 +75,6 @@ public sealed class WeatherService
 
     private static async Task<(double Lat, double Lon, string City)> ResolveCoordinatesAsync()
     {
-        // 1. Primary: ipwho.is
         try
         {
             using var resp = await Http.GetAsync("https://ipwho.is/");
@@ -78,7 +94,6 @@ public sealed class WeatherService
         }
         catch { }
 
-        // 2. Fallback: ipapi.co
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, "https://ipapi.co/json/");
@@ -99,7 +114,6 @@ public sealed class WeatherService
         }
         catch { }
 
-        // 3. Fallback: ip-api.com
         try
         {
             using var resp = await Http.GetAsync("http://ip-api.com/json/");

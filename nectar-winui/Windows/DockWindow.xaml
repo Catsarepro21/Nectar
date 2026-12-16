@@ -5,12 +5,30 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="Nectar Dock">
 
-    <Grid x:Name="RootGrid" Background="Transparent">
-        <Border x:Name="DockSurface"
-                Background="#CC0D0F14"
-                BorderBrush="#1CFFFFFF"
-                BorderThickness="1,1,1,0"
-                Padding="26,6,26,4">
+    <Grid x:Name="RootGrid"
+          Background="Transparent"
+          PointerEntered="RootGrid_PointerEntered"
+          PointerExited="RootGrid_PointerExited">
+
+        <!-- Curved-Ear Silhouette & 1.25px Top-Lit Gradient Rim -->
+        <Path x:Name="DockOutlinePath"
+              IsHitTestVisible="False"
+              StrokeThickness="1.25"
+              Fill="#E8090B10">
+            <Path.Stroke>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                    <GradientStop Color="#42FFFFFF" Offset="0" />
+                    <GradientStop Color="#22FFFFFF" Offset="1" />
+                </LinearGradientBrush>
+            </Path.Stroke>
+        </Path>
+
+        <!-- Dock Content Bar (sits below 28px transparent headroom for parabolic hover lift) -->
+        <Grid x:Name="DockSurface"
+              Margin="28,28,28,0"
+              Height="60"
+              Padding="12,4,12,4"
+              Background="Transparent">
             <StackPanel Orientation="Horizontal"
                         VerticalAlignment="Center"
                         HorizontalAlignment="Center"
@@ -18,11 +36,55 @@
                 <StackPanel x:Name="DockItemsPanel"
                             Orientation="Horizontal"
                             VerticalAlignment="Center"
-                            Spacing="4" />
+                            Spacing="4"
+                            PointerExited="DockItemsPanel_PointerExited" />
 
                 <Border Width="1"
                         Height="28"
-                        Margin="6,0,6,0"
+                        Margin="4,0,4,0"
+                        Background="#1FFFFFFF"
+                        VerticalAlignment="Center" />
+
+                <!-- Live Recycle Bin -->
+                <Button x:Name="RecycleBinButton"
+                        Click="RecycleBinButton_Click"
+                        Width="44"
+                        Height="44"
+                        Padding="0"
+                        CornerRadius="10"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        ToolTipService.ToolTip="Recycle Bin">
+                    <Button.ContextFlyout>
+                        <MenuFlyout>
+                            <MenuFlyoutItem Text="Open Recycle Bin" Click="RecycleBinOpen_Click">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE8E5;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem Text="Empty Recycle Bin" Click="RecycleBinEmpty_Click">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE74D;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                        </MenuFlyout>
+                    </Button.ContextFlyout>
+                    <Grid>
+                        <Image x:Name="RecycleBinImage"
+                               Width="28"
+                               Height="28"
+                               Stretch="Uniform" />
+                        <FontIcon x:Name="RecycleBinFallbackIcon"
+                                  Glyph="&#xE74D;"
+                                  FontSize="20"
+                                  Foreground="#E6ECF5"
+                                  Visibility="Collapsed" />
+                    </Grid>
+                </Button>
+
+                <Border Width="1"
+                        Height="28"
+                        Margin="4,0,4,0"
                         Background="#1FFFFFFF"
                         VerticalAlignment="Center" />
 
@@ -30,16 +92,28 @@
                 <StackPanel Orientation="Horizontal"
                             VerticalAlignment="Center"
                             Spacing="2">
+                    <Button x:Name="TrayOverflowButton"
+                            Click="TrayOverflowButton_Click"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Padding="6,6"
+                            CornerRadius="8"
+                            ToolTipService.ToolTip="Tray &amp; Nectar Menu">
+                        <FontIcon Glyph="&#xE70E;"
+                                  FontSize="12"
+                                  Foreground="#9AA3B2" />
+                    </Button>
+
                     <Button x:Name="NetworkStatusButton"
                             Click="ControlsCluster_Click"
                             Background="Transparent"
                             BorderThickness="0"
-                            Padding="7,6"
+                            Padding="6,6"
                             CornerRadius="10"
                             ToolTipService.ToolTip="Network &amp; Controls">
                         <FontIcon x:Name="NetworkIcon"
                                   Glyph="&#xE701;"
-                                  FontSize="16"
+                                  FontSize="15"
                                   Foreground="#E6ECF5" />
                     </Button>
 
@@ -47,12 +121,12 @@
                             Click="ControlsCluster_Click"
                             Background="Transparent"
                             BorderThickness="0"
-                            Padding="7,6"
+                            Padding="6,6"
                             CornerRadius="10"
                             ToolTipService.ToolTip="Volume &amp; Controls">
                         <FontIcon x:Name="VolumeIcon"
                                   Glyph="&#xE767;"
-                                  FontSize="16"
+                                  FontSize="15"
                                   Foreground="#E6ECF5" />
                     </Button>
 
@@ -61,13 +135,13 @@
                             Visibility="Collapsed"
                             Background="Transparent"
                             BorderThickness="0"
-                            Padding="7,5"
+                            Padding="6,5"
                             CornerRadius="10"
                             ToolTipService.ToolTip="Battery">
                         <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
                             <FontIcon x:Name="BatteryIcon"
                                       Glyph="&#xE83F;"
-                                      FontSize="16"
+                                      FontSize="15"
                                       Foreground="#E6ECF5" />
                             <TextBlock x:Name="BatteryPercentText"
                                        Text="100%"
@@ -107,6 +181,6 @@
                     </Button>
                 </StackPanel>
             </StackPanel>
-        </Border>
+        </Grid>
     </Grid>
 </Window>

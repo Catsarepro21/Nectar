@@ -42,6 +42,14 @@
                         <ToggleSwitch x:Name="AltTabToggle"
                                       Header="Custom Native Alt+Tab Switcher (Live DWM Previews)"
                                       Toggled="AltTabToggle_Toggled" />
+                        <ComboBox x:Name="DockVisibilityCombo"
+                                  Header="Dock Visibility Mode"
+                                  SelectionChanged="DockVisibilityCombo_SelectionChanged"
+                                  Width="240">
+                            <ComboBoxItem Content="Smart Auto-Hide" Tag="0" />
+                            <ComboBoxItem Content="Always Auto-Hide" Tag="1" />
+                            <ComboBoxItem Content="Always Visible" Tag="2" />
+                        </ComboBox>
                         <ToggleSwitch x:Name="StartupToggle"
                                       Header="Launch Nectar on Windows Startup"
                                       Toggled="StartupToggle_Toggled" />

@@ -1,38 +1,46 @@
+using System.Diagnostics;
 using System.Numerics;
-using Microsoft.Graphics.Canvas;
-using Microsoft.Graphics.Canvas.Geometry;
 using Microsoft.UI;
 using Microsoft.UI.Composition;
-using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Nectar.WinUI.Interop;
 using Nectar.WinUI.Services;
+using Windows.Foundation;
 using Windows.UI;
-using WinRT;
 using WinRT.Interop;
 
 namespace Nectar.WinUI.Windows;
 
 public sealed partial class DockWindow : Window
 {
-    private const double DockHeightDip = 58.0;
-    private const double EarWidthDip = 18.0;
+    private const double HeadroomDip = 28.0;
+    private const double DockBarHeightDip = 60.0;
+    private const double DockHostHeightDip = HeadroomDip + DockBarHeightDip; // 88.0
+    private const double EarWidthDip = 28.0;
     private const double TopCornerRadiusDip = 16.0;
-    private const double MinDockWidthDip = 360.0;
+    private const double MinDockWidthDip = 420.0;
 
     private readonly IntPtr _hwnd;
-    private DesktopAcrylicController? _acrylicController;
-    private SystemBackdropConfiguration? _backdropConfig;
     private readonly DispatcherTimer _refreshTimer;
     private readonly DispatcherTimer _clockTimer;
+    private readonly DispatcherTimer _autoHideTimer;
+    private readonly List<Button> _dockButtons = [];
+
     private string _lastSignature = string.Empty;
     private IReadOnlyList<DockItem> _currentItems = [];
-    private double _currentWidthDip = 520.0;
+    private double _currentWidthDip = 580.0;
     private bool _isInitialized;
+    private bool _isPointerInside;
+    private bool _isAutoHidden;
+    private DateTimeOffset _lastPointerInsideTime = DateTimeOffset.UtcNow;
+    private int _dockLeftPx;
+    private int _dockTopPx;
+    private int _dockRightPx;
 
     public DockWindow()
     {
@@ -42,11 +50,11 @@ public sealed partial class DockWindow : Window
         try
         {
             ConfigureWindowChrome();
-            ConfigureDarkObsidianAcrylic();
 
             // Render pinned apps synchronously on frame 1 before EnumWindows runs
             _currentItems = App.Dock.GetPinnedFallbackSnapshot();
             RebuildDockButtons(_currentItems);
+            RefreshRecycleBin();
             UpdateStatusCluster();
             PositionAndClipDock();
             _isInitialized = true;
@@ -57,14 +65,23 @@ public sealed partial class DockWindow : Window
         }
 
         App.Accent.AccentChanged += OnAccentChanged;
+        App.Dock.VisibilityModeChanged += OnVisibilityModeChanged;
 
         _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
-        _refreshTimer.Tick += (_, _) => RefreshDockItems();
+        _refreshTimer.Tick += (_, _) =>
+        {
+            RefreshDockItems();
+            RefreshRecycleBin();
+        };
         _refreshTimer.Start();
 
         _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _clockTimer.Tick += (_, _) => UpdateStatusCluster();
         _clockTimer.Start();
+
+        _autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+        _autoHideTimer.Tick += (_, _) => EvaluateAutoHide();
+        _autoHideTimer.Start();
 
         Activated += (_, _) =>
         {
@@ -77,9 +94,9 @@ public sealed partial class DockWindow : Window
         {
             _refreshTimer.Stop();
             _clockTimer.Stop();
+            _autoHideTimer.Stop();
             App.Accent.AccentChanged -= OnAccentChanged;
-            _acrylicController?.Dispose();
-            _acrylicController = null;
+            App.Dock.VisibilityModeChanged -= OnVisibilityModeChanged;
         };
     }
 
@@ -99,33 +116,6 @@ public sealed partial class DockWindow : Window
         Win32InteropHelper.ExtendFrameForAcrylic(_hwnd);
     }
 
-    private void ConfigureDarkObsidianAcrylic()
-    {
-        if (!DesktopAcrylicController.IsSupported())
-        {
-            DockSurface.Background = new SolidColorBrush(Color.FromArgb(240, 13, 15, 20));
-            return;
-        }
-
-        _backdropConfig = new SystemBackdropConfiguration
-        {
-            IsInputActive = true,
-            Theme = SystemBackdropTheme.Dark
-        };
-
-        _acrylicController = new DesktopAcrylicController
-        {
-            Kind = DesktopAcrylicKind.Thin,
-            TintColor = Color.FromArgb(255, 14, 16, 22),
-            TintOpacity = 0.82f,
-            LuminosityOpacity = 0.90f,
-            FallbackColor = Color.FromArgb(240, 13, 15, 20)
-        };
-
-        _acrylicController.AddSystemBackdropTarget(this.As<ICompositionSupportsSystemBackdrop>());
-        _acrylicController.SetSystemBackdropConfiguration(_backdropConfig);
-    }
-
     private void OnAccentChanged(object? sender, Color color)
     {
         DispatcherQueue.TryEnqueue(() =>
@@ -133,6 +123,107 @@ public sealed partial class DockWindow : Window
             _lastSignature = string.Empty;
             RebuildDockButtons(_currentItems);
         });
+    }
+
+    private void OnVisibilityModeChanged(object? sender, DockVisibilityMode mode)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (mode == DockVisibilityMode.AlwaysVisible)
+            {
+                SetAutoHidden(false);
+            }
+            else
+            {
+                EvaluateAutoHide();
+            }
+        });
+    }
+
+    private void RootGrid_PointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        _isPointerInside = true;
+        _lastPointerInsideTime = DateTimeOffset.UtcNow;
+        if (_isAutoHidden)
+        {
+            SetAutoHidden(false);
+        }
+    }
+
+    private void RootGrid_PointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        _isPointerInside = false;
+        _lastPointerInsideTime = DateTimeOffset.UtcNow;
+        ApplyParabolicHover(-1);
+    }
+
+    private void DockItemsPanel_PointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        ApplyParabolicHover(-1);
+    }
+
+    private void EvaluateAutoHide()
+    {
+        if (!_isInitialized) return;
+
+        try
+        {
+            if (App.Dock.VisibilityMode == DockVisibilityMode.AlwaysVisible)
+            {
+                if (_isAutoHidden) SetAutoHidden(false);
+                return;
+            }
+
+            if (Win32InteropHelper.GetCursorPos(out var pt))
+            {
+                var monitor = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
+                bool atBottomEdge = pt.Y >= monitor.rcMonitor.Bottom - 3
+                    && pt.X >= _dockLeftPx
+                    && pt.X <= _dockRightPx;
+
+                if (atBottomEdge || _isPointerInside)
+                {
+                    _lastPointerInsideTime = DateTimeOffset.UtcNow;
+                    if (_isAutoHidden) SetAutoHidden(false);
+                    return;
+                }
+            }
+
+            bool shouldHide = App.Dock.ShouldAutoHideDock(_hwnd, _dockTopPx, _dockLeftPx, _dockRightPx);
+            if (!shouldHide)
+            {
+                if (_isAutoHidden) SetAutoHidden(false);
+                return;
+            }
+
+            if ((DateTimeOffset.UtcNow - _lastPointerInsideTime).TotalMilliseconds >= 600)
+            {
+                if (!_isAutoHidden) SetAutoHidden(true);
+            }
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"DockWindow.EvaluateAutoHide error: {ex.Message}");
+        }
+    }
+
+    private void SetAutoHidden(bool hide)
+    {
+        _isAutoHidden = hide;
+        try
+        {
+            var visual = ElementCompositionPreview.GetElementVisual(RootGrid);
+            var compositor = visual.Compositor;
+            var anim = compositor.CreateSpringVector3NaturalMotionAnimation();
+            anim.DampingRatio = 0.80f;
+            anim.Period = TimeSpan.FromMilliseconds(42);
+            anim.FinalValue = new Vector3(0f, hide ? (float)(DockBarHeightDip + 12.0) : 0f, 0f);
+            visual.StartAnimation(nameof(visual.Offset), anim);
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"DockWindow.SetAutoHidden spring error: {ex.Message}");
+        }
     }
 
     private void RefreshDockItems()
@@ -160,11 +251,14 @@ public sealed partial class DockWindow : Window
     private void RebuildDockButtons(IReadOnlyList<DockItem> items)
     {
         DockItemsPanel.Children.Clear();
+        _dockButtons.Clear();
+
         var accentBrush = App.Accent.CreateSolidBrush(255);
         var runningBrush = new SolidColorBrush(Color.FromArgb(165, 255, 255, 255));
 
-        foreach (var item in items)
+        for (int i = 0; i < items.Count; i++)
         {
+            var item = items[i];
             var container = new StackPanel
             {
                 Spacing = 3,
@@ -225,17 +319,178 @@ public sealed partial class DockWindow : Window
             ToolTipService.SetToolTip(btn, item.Title);
 
             var captured = item;
+            int capturedIdx = i;
             btn.Click += (_, _) => App.Dock.ActivateOrLaunch(captured);
             btn.ContextFlyout = BuildItemContextMenu(captured);
+            btn.PointerEntered += (_, _) => ApplyParabolicHover(capturedIdx);
 
+            var visual = ElementCompositionPreview.GetElementVisual(btn);
+            visual.CenterPoint = new Vector3(22f, 40f, 0f);
+
+            _dockButtons.Add(btn);
             DockItemsPanel.Children.Add(btn);
         }
 
-        // Compute target width dynamically based on item count + right cluster
+        // Compute target width dynamically based on item count + recycle bin + right cluster + 28px ears
         double itemsWidth = Math.Max(1, items.Count) * 48.0;
-        double clusterWidth = BatteryStatusButton.Visibility == Visibility.Visible ? 215.0 : 162.0;
-        double desired = Math.Max(MinDockWidthDip, itemsWidth + clusterWidth + 64.0);
+        double recycleWidth = 58.0;
+        double clusterWidth = BatteryStatusButton.Visibility == Visibility.Visible ? 245.0 : 192.0;
+        double desired = Math.Max(MinDockWidthDip, itemsWidth + recycleWidth + clusterWidth + (EarWidthDip * 2.0) + 40.0);
         _currentWidthDip = desired;
+    }
+
+    private void ApplyParabolicHover(int hoveredIdx)
+    {
+        try
+        {
+            for (int i = 0; i < _dockButtons.Count; i++)
+            {
+                var btn = _dockButtons[i];
+                var visual = ElementCompositionPreview.GetElementVisual(btn);
+                var compositor = visual.Compositor;
+
+                float targetScale = 1.0f;
+                float targetLiftY = 0.0f;
+
+                if (hoveredIdx >= 0)
+                {
+                    int dist = Math.Abs(i - hoveredIdx);
+                    if (dist == 0)
+                    {
+                        targetScale = 1.36f;
+                        targetLiftY = -8.0f;
+                    }
+                    else if (dist == 1)
+                    {
+                        targetScale = 1.16f;
+                        targetLiftY = -3.5f;
+                    }
+                    else if (dist == 2)
+                    {
+                        targetScale = 1.05f;
+                        targetLiftY = -1.0f;
+                    }
+                }
+
+                var scaleAnim = compositor.CreateSpringVector3NaturalMotionAnimation();
+                scaleAnim.DampingRatio = 0.72f;
+                scaleAnim.Period = TimeSpan.FromMilliseconds(36);
+                scaleAnim.FinalValue = new Vector3(targetScale, targetScale, 1.0f);
+
+                var offsetAnim = compositor.CreateSpringVector3NaturalMotionAnimation();
+                offsetAnim.DampingRatio = 0.72f;
+                offsetAnim.Period = TimeSpan.FromMilliseconds(36);
+                offsetAnim.FinalValue = new Vector3(0.0f, targetLiftY, 0.0f);
+
+                visual.StartAnimation(nameof(visual.Scale), scaleAnim);
+                visual.StartAnimation(nameof(visual.Offset), offsetAnim);
+            }
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"DockWindow.ApplyParabolicHover error: {ex.Message}");
+        }
+    }
+
+    private void RefreshRecycleBin()
+    {
+        try
+        {
+            var snap = App.RecycleBin.Query();
+            if (snap.Icon is not null)
+            {
+                RecycleBinImage.Source = snap.Icon;
+                RecycleBinImage.Visibility = Visibility.Visible;
+                RecycleBinFallbackIcon.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                RecycleBinImage.Visibility = Visibility.Collapsed;
+                RecycleBinFallbackIcon.Visibility = Visibility.Visible;
+            }
+
+            string tip = snap.ItemCount == 0
+                ? "Recycle Bin (Empty)"
+                : snap.ItemCount == 1
+                    ? "Recycle Bin (1 item)"
+                    : $"Recycle Bin ({snap.ItemCount} items)";
+            ToolTipService.SetToolTip(RecycleBinButton, tip);
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"DockWindow.RefreshRecycleBin error: {ex.Message}");
+        }
+    }
+
+    private void RecycleBinButton_Click(object sender, RoutedEventArgs e)
+    {
+        App.RecycleBin.OpenRecycleBin();
+    }
+
+    private void RecycleBinOpen_Click(object sender, RoutedEventArgs e)
+    {
+        App.RecycleBin.OpenRecycleBin();
+    }
+
+    private async void RecycleBinEmpty_Click(object sender, RoutedEventArgs e)
+    {
+        await App.RecycleBin.EmptyAsync();
+        RefreshRecycleBin();
+    }
+
+    private void TrayOverflowButton_Click(object sender, RoutedEventArgs e)
+    {
+        var flyout = new MenuFlyout();
+
+        var trayItem = new MenuFlyoutItem
+        {
+            Text = "Windows Taskbar Settings",
+            Icon = new FontIcon { Glyph = "\uE713" }
+        };
+        trayItem.Click += (_, _) =>
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo("ms-settings:taskbar") { UseShellExecute = true });
+            }
+            catch { }
+        };
+        flyout.Items.Add(trayItem);
+
+        var settingsItem = new MenuFlyoutItem
+        {
+            Text = "Nectar Settings",
+            Icon = new FontIcon { Glyph = "\uE713" }
+        };
+        settingsItem.Click += (_, _) =>
+        {
+            if (Application.Current is App app) app.OpenSettings();
+        };
+        flyout.Items.Add(settingsItem);
+
+        var restoreItem = new MenuFlyoutItem
+        {
+            Text = "Restore Native Taskbar",
+            Icon = new FontIcon { Glyph = "\uE73F" }
+        };
+        restoreItem.Click += (_, _) => App.Taskbar.Restore();
+        flyout.Items.Add(restoreItem);
+
+        flyout.Items.Add(new MenuFlyoutSeparator());
+
+        var exitItem = new MenuFlyoutItem
+        {
+            Text = "Exit Nectar",
+            Icon = new FontIcon { Glyph = "\uE7E8" }
+        };
+        exitItem.Click += (_, _) =>
+        {
+            App.CleanupGlobalHooks();
+            Application.Current.Exit();
+        };
+        flyout.Items.Add(exitItem);
+
+        flyout.ShowAt(TrayOverflowButton);
     }
 
     private MenuFlyout BuildItemContextMenu(DockItem item)
@@ -355,11 +610,15 @@ public sealed partial class DockWindow : Window
 
             double maxDip = Math.Max(MinDockWidthDip, (monitorWidthPx / scale) - 48.0);
             double widthDip = Math.Clamp(_currentWidthDip, MinDockWidthDip, maxDip);
-            int widthPx = Math.Max(200, (int)Math.Round(widthDip * scale));
-            int heightPx = Math.Max(44, (int)Math.Round(DockHeightDip * scale));
+            int widthPx = Math.Max(240, (int)Math.Round(widthDip * scale));
+            int heightPx = Math.Max(64, (int)Math.Round(DockHostHeightDip * scale));
 
             int x = monitor.rcMonitor.Left + (monitorWidthPx - widthPx) / 2;
             int y = monitor.rcMonitor.Bottom - heightPx;
+
+            _dockLeftPx = x;
+            _dockRightPx = x + widthPx;
+            _dockTopPx = monitor.rcMonitor.Bottom - (int)Math.Round(DockBarHeightDip * scale);
 
             Win32InteropHelper.SetWindowPos(
                 _hwnd,
@@ -370,7 +629,8 @@ public sealed partial class DockWindow : Window
                 heightPx,
                 Win32InteropHelper.SWP_NOACTIVATE | Win32InteropHelper.SWP_SHOWWINDOW | Win32InteropHelper.SWP_FRAMECHANGED);
 
-            ApplyCurvedEarClip(widthDip, DockHeightDip, widthPx, heightPx, scale);
+            UpdateDockOutlinePath(widthDip);
+            ApplyCurvedEarRegion(widthPx, heightPx, scale);
         }
         catch (Exception ex)
         {
@@ -378,49 +638,74 @@ public sealed partial class DockWindow : Window
         }
     }
 
-    private void ApplyCurvedEarClip(double wDip, double hDip, int wPx, int hPx, double scale)
+    private void UpdateDockOutlinePath(double w)
+    {
+        double h = DockHostHeightDip;
+        double top = HeadroomDip;
+        double ear = EarWidthDip;
+        double r = TopCornerRadiusDip;
+
+        var figure = new PathFigure
+        {
+            StartPoint = new Point(0, h),
+            IsClosed = true,
+            IsFilled = true
+        };
+
+        // Left concave ear: (0, h) -> (ear, h - ear)
+        figure.Segments.Add(new BezierSegment
+        {
+            Point1 = new Point(ear * 0.65, h),
+            Point2 = new Point(ear, h - ear * 0.35),
+            Point3 = new Point(ear, h - ear)
+        });
+        figure.Segments.Add(new LineSegment { Point = new Point(ear, top + r) });
+
+        // Top-left convex corner
+        figure.Segments.Add(new BezierSegment
+        {
+            Point1 = new Point(ear, top),
+            Point2 = new Point(ear + r * 0.45, top),
+            Point3 = new Point(ear + r, top)
+        });
+        figure.Segments.Add(new LineSegment { Point = new Point(w - ear - r, top) });
+
+        // Top-right convex corner
+        figure.Segments.Add(new BezierSegment
+        {
+            Point1 = new Point(w - ear - r * 0.45, top),
+            Point2 = new Point(w - ear, top),
+            Point3 = new Point(w - ear, top + r)
+        });
+        figure.Segments.Add(new LineSegment { Point = new Point(w - ear, h - ear) });
+
+        // Right concave ear
+        figure.Segments.Add(new BezierSegment
+        {
+            Point1 = new Point(w - ear, h - ear * 0.35),
+            Point2 = new Point(w - ear * 0.65, h),
+            Point3 = new Point(w, h)
+        });
+
+        var geo = new PathGeometry();
+        geo.Figures.Add(figure);
+        DockOutlinePath.Data = geo;
+    }
+
+    private void ApplyCurvedEarRegion(int wPx, int hPx, double scale)
     {
         if (wPx <= 0 || hPx <= 0)
         {
             return;
         }
 
-        // 1. Win2D CompositionGeometricClip on the XAML root visual
         try
         {
-            var visual = ElementCompositionPreview.GetElementVisual(RootGrid);
-            var compositor = visual.Compositor;
+            double ear = EarWidthDip * scale;
+            double r = TopCornerRadiusDip * scale;
+            double headroom = HeadroomDip * scale;
 
-            float w = (float)wDip;
-            float h = (float)hDip;
-            float ear = (float)EarWidthDip;
-            float r = (float)TopCornerRadiusDip;
-
-            using var builder = new CanvasPathBuilder(CanvasDevice.GetSharedDevice());
-            builder.BeginFigure(0, h);
-            builder.AddCubicBezier(new Vector2(ear * 0.65f, h), new Vector2(ear, h - ear * 0.35f), new Vector2(ear, h - ear));
-            builder.AddLine(ear, r);
-            builder.AddCubicBezier(new Vector2(ear, 0), new Vector2(ear + r * 0.45f, 0), new Vector2(ear + r, 0));
-            builder.AddLine(w - ear - r, 0);
-            builder.AddCubicBezier(new Vector2(w - ear - r * 0.45f, 0), new Vector2(w - ear, 0), new Vector2(w - ear, r));
-            builder.AddLine(w - ear, h - ear);
-            builder.AddCubicBezier(new Vector2(w - ear, h - ear * 0.35f), new Vector2(w - ear * 0.65f, h), new Vector2(w, h));
-            builder.EndFigure(CanvasFigureLoop.Closed);
-
-            using var canvasGeo = CanvasGeometry.CreatePath(builder);
-            var compPath = new CompositionPath(canvasGeo);
-            var pathGeo = compositor.CreatePathGeometry(compPath);
-            visual.Clip = compositor.CreateGeometricClip(pathGeo);
-        }
-        catch (Exception ex)
-        {
-            Win32InteropHelper.Log($"DockWindow composition clip warning: {ex.Message}");
-        }
-
-        // 2. Physical-pixel Win32 SetWindowRgn so Acrylic and hit-testing follow the curved-ear silhouette
-        try
-        {
-            var pts = BuildCurvedEarPolygonPx(wPx, hPx, EarWidthDip * scale, TopCornerRadiusDip * scale);
+            var pts = BuildCurvedEarPolygonWithHeadroomPx(wPx, hPx, headroom, ear, r);
             if (pts.Length >= 6)
             {
                 IntPtr rgn = Win32InteropHelper.CreatePolygonRgn(pts, pts.Length, Win32InteropHelper.WINDING);
@@ -436,10 +721,10 @@ public sealed partial class DockWindow : Window
         }
     }
 
-    private static Win32InteropHelper.POINT[] BuildCurvedEarPolygonPx(int w, int h, double ear, double r)
+    private static Win32InteropHelper.POINT[] BuildCurvedEarPolygonWithHeadroomPx(int w, int h, double headroom, double ear, double r)
     {
-        var pts = new List<Win32InteropHelper.POINT>(64);
-        const int steps = 28;
+        var pts = new List<Win32InteropHelper.POINT>(160);
+        const int steps = 32;
 
         static Win32InteropHelper.POINT Cubic(double t, double x0, double y0, double x1, double y1, double x2, double y2, double x3, double y3)
         {
@@ -449,28 +734,18 @@ public sealed partial class DockWindow : Window
             return new Win32InteropHelper.POINT { X = (int)Math.Round(x), Y = (int)Math.Round(y) };
         }
 
-        // Left concave ear (0, h) -> (ear, h - ear)
+        // Left concave ear: (0, h) -> (ear, h - ear)
         for (int i = 0; i <= steps; i++)
         {
             double t = (double)i / steps;
             pts.Add(Cubic(t, 0, h, ear * 0.65, h, ear, h - ear * 0.35, ear, h - ear));
         }
 
-        // Top-left convex corner (ear, r) -> (ear + r, 0)
-        for (int i = 0; i <= steps; i++)
-        {
-            double t = (double)i / steps;
-            pts.Add(Cubic(t, ear, r, ear, 0, ear + r * 0.45, 0, ear + r, 0));
-        }
+        // Extend straight up through the 28px transparent headroom over the central bar so magnified icons never clip
+        pts.Add(new Win32InteropHelper.POINT { X = (int)Math.Round(ear), Y = 0 });
+        pts.Add(new Win32InteropHelper.POINT { X = (int)Math.Round(w - ear), Y = 0 });
 
-        // Top-right convex corner (w - ear - r, 0) -> (w - ear, r)
-        for (int i = 0; i <= steps; i++)
-        {
-            double t = (double)i / steps;
-            pts.Add(Cubic(t, w - ear - r, 0, w - ear - r * 0.45, 0, w - ear, 0, w - ear, r));
-        }
-
-        // Right concave ear (w - ear, h - ear) -> (w, h)
+        // Right concave ear: (w - ear, h - ear) -> (w, h)
         for (int i = 0; i <= steps; i++)
         {
             double t = (double)i / steps;

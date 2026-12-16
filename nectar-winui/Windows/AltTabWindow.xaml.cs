@@ -1,9 +1,11 @@
+using System.Numerics;
 using Microsoft.UI;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Nectar.WinUI.Interop;
 using Nectar.WinUI.Services;
@@ -15,19 +17,19 @@ namespace Nectar.WinUI.Windows;
 
 public sealed partial class AltTabWindow : Window
 {
-    private const double CardWidthDip = 216.0;
-    private const double CardHeightDip = 152.0;
-    private const double CardGapDip = 12.0;
-    private const double PreviewHeightDip = 104.0;
-    private const int MaxCols = 5;
-    private const int MaxCards = 10;
+    private const double OrbitSizeDip = 460.0;
+    private const double OrbitRadiusDip = 168.0;
+    private const double CenterDip = OrbitSizeDip / 2.0;
+    private const double NodeSlotDip = 60.0;
+    private const int MaxVisibleSlots = 12;
 
     private readonly IntPtr _hwnd;
     private DesktopAcrylicController? _acrylicController;
     private SystemBackdropConfiguration? _backdropConfig;
-    private readonly List<IntPtr> _thumbnails = [];
-    private readonly List<Border> _cardBorders = [];
+
+    private readonly List<Border> _nodeContainers = [];
     private IReadOnlyList<AltTabEntry> _entries = [];
+    private IntPtr _activeThumb = IntPtr.Zero;
     private int _selectedIndex;
     private bool _isVisible;
     private bool _isInitialized;
@@ -38,15 +40,14 @@ public sealed partial class AltTabWindow : Window
         _hwnd = WindowNative.GetWindowHandle(this);
 
         ConfigureWindowChrome();
-        ConfigureDarkObsidianAcrylic();
+        ConfigureObsidianAcrylic();
 
-        // Keep hidden at startup until Alt+Tab is pressed
         Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
         _isInitialized = true;
 
         Closed += (_, _) =>
         {
-            UnregisterAllThumbnails();
+            UnregisterActiveThumbnail();
             _acrylicController?.Dispose();
             _acrylicController = null;
         };
@@ -68,11 +69,11 @@ public sealed partial class AltTabWindow : Window
         Win32InteropHelper.ExtendFrameForAcrylic(_hwnd);
     }
 
-    private void ConfigureDarkObsidianAcrylic()
+    private void ConfigureObsidianAcrylic()
     {
         if (!DesktopAcrylicController.IsSupported())
         {
-            OverlaySurface.Background = new SolidColorBrush(Color.FromArgb(240, 13, 15, 20));
+            OrbitCircleSurface.Background = new SolidColorBrush(Color.FromArgb(242, 9, 11, 16));
             return;
         }
 
@@ -85,10 +86,10 @@ public sealed partial class AltTabWindow : Window
         _acrylicController = new DesktopAcrylicController
         {
             Kind = DesktopAcrylicKind.Thin,
-            TintColor = Color.FromArgb(255, 14, 16, 22),
-            TintOpacity = 0.82f,
+            TintColor = Color.FromArgb(255, 9, 11, 16),
+            TintOpacity = 0.84f,
             LuminosityOpacity = 0.90f,
-            FallbackColor = Color.FromArgb(240, 13, 15, 20)
+            FallbackColor = Color.FromArgb(242, 9, 11, 16)
         };
 
         _acrylicController.AddSystemBackdropTarget(this.As<ICompositionSupportsSystemBackdrop>());
@@ -102,9 +103,9 @@ public sealed partial class AltTabWindow : Window
         {
             try
             {
-                UnregisterAllThumbnails();
+                UnregisterActiveThumbnail();
 
-                var list = App.Dock.GetAltTabWindows().Take(MaxCards).ToList();
+                var list = App.Dock.GetAltTabWindows().ToList();
                 if (list.Count == 0)
                 {
                     App.AltTabHook.NotifyHidden();
@@ -116,40 +117,30 @@ public sealed partial class AltTabWindow : Window
                     ? (delta >= 0 ? 1 : list.Count - 1)
                     : 0;
 
-                int cols = Math.Min(MaxCols, list.Count);
-                int rows = (int)Math.Ceiling(list.Count / (double)cols);
-
-                BuildCardsGrid(list, cols, rows);
-
-                double contentW = cols * CardWidthDip + Math.Max(0, cols - 1) * CardGapDip + 40.0;
-                double contentH = rows * CardHeightDip + Math.Max(0, rows - 1) * CardGapDip + 62.0;
-
                 var monitor = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
                 double scale = Win32InteropHelper.GetScaleFactor(_hwnd);
-                int wPx = (int)Math.Round(contentW * scale);
-                int hPx = (int)Math.Round(contentH * scale);
-                int x = monitor.rcMonitor.Left + (monitor.rcMonitor.Width - wPx) / 2;
-                int y = monitor.rcMonitor.Top + (monitor.rcMonitor.Height - hPx) / 2;
+                int sizePx = (int)Math.Round(OrbitSizeDip * scale);
+                int x = monitor.rcMonitor.Left + (monitor.rcMonitor.Width - sizePx) / 2;
+                int y = monitor.rcMonitor.Top + (monitor.rcMonitor.Height - sizePx) / 2;
 
                 Win32InteropHelper.SetWindowPos(
                     _hwnd,
                     Win32InteropHelper.HWND_TOPMOST,
                     x,
                     y,
-                    wPx,
-                    hPx,
+                    sizePx,
+                    sizePx,
                     Win32InteropHelper.SWP_NOACTIVATE | Win32InteropHelper.SWP_SHOWWINDOW | Win32InteropHelper.SWP_FRAMECHANGED);
 
-                int radiusPx = (int)Math.Round(16.0 * scale);
-                IntPtr rgn = Win32InteropHelper.CreateRoundRectRgn(0, 0, wPx + 1, hPx + 1, radiusPx * 2, radiusPx * 2);
+                IntPtr rgn = Win32InteropHelper.CreateEllipticRgn(0, 0, sizePx + 1, sizePx + 1);
                 if (rgn != IntPtr.Zero)
                 {
                     Win32InteropHelper.SetWindowRgn(_hwnd, rgn, true);
                 }
 
+                BuildOrbitalNodes(list);
                 _isVisible = true;
-                UpdateSelectionHighlight();
-                RegisterThumbnails(list, cols, scale);
+                UpdateOrbitLayoutAndPreview(animate: false, scale);
             }
             catch (Exception ex)
             {
@@ -163,18 +154,13 @@ public sealed partial class AltTabWindow : Window
     {
         DispatcherQueue.TryEnqueue(() =>
         {
-            if (!_isVisible || _entries.Count == 0)
-            {
-                return;
-            }
+            if (!_isVisible || _entries.Count == 0) return;
 
             _selectedIndex = (_selectedIndex + delta) % _entries.Count;
-            if (_selectedIndex < 0)
-            {
-                _selectedIndex += _entries.Count;
-            }
+            if (_selectedIndex < 0) _selectedIndex += _entries.Count;
 
-            UpdateSelectionHighlight();
+            double scale = Win32InteropHelper.GetScaleFactor(_hwnd);
+            UpdateOrbitLayoutAndPreview(animate: true, scale);
         });
     }
 
@@ -202,225 +188,210 @@ public sealed partial class AltTabWindow : Window
         DispatcherQueue.TryEnqueue(HideOverlayCore);
     }
 
-    private void BuildCardsGrid(IReadOnlyList<AltTabEntry> entries, int cols, int rows)
+    private void BuildOrbitalNodes(IReadOnlyList<AltTabEntry> entries)
     {
-        CardsHost.Children.Clear();
-        CardsHost.RowDefinitions.Clear();
-        CardsHost.ColumnDefinitions.Clear();
-        _cardBorders.Clear();
+        OrbitNodesCanvas.Children.Clear();
+        _nodeContainers.Clear();
 
-        for (int r = 0; r < rows; r++)
+        int visibleCount = Math.Min(entries.Count, MaxVisibleSlots);
+        if (entries.Count > MaxVisibleSlots)
         {
-            CardsHost.RowDefinitions.Add(new RowDefinition { Height = new GridLength(CardHeightDip) });
+            OverflowBadge.Visibility = Visibility.Visible;
+            OverflowBadgeText.Text = $"+{entries.Count - MaxVisibleSlots} more";
+        }
+        else
+        {
+            OverflowBadge.Visibility = Visibility.Collapsed;
         }
 
-        for (int c = 0; c < cols; c++)
-        {
-            CardsHost.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(CardWidthDip) });
-        }
+        double iconSize = visibleCount > 9 ? 26.0 : 30.0;
 
-        CardsHost.RowSpacing = CardGapDip;
-        CardsHost.ColumnSpacing = CardGapDip;
-
-        for (int i = 0; i < entries.Count; i++)
+        for (int i = 0; i < visibleCount; i++)
         {
             var entry = entries[i];
-            int r = i / cols;
-            int c = i % cols;
 
-            var header = new StackPanel
+            FrameworkElement iconEl = entry.Icon is not null
+                ? new Image { Source = entry.Icon, Width = iconSize, Height = iconSize, Stretch = Stretch.Uniform }
+                : new FontIcon { Glyph = "\uE737", FontSize = 20, Foreground = new SolidColorBrush(Colors.White) };
+
+            var node = new Border
             {
-                Orientation = Orientation.Horizontal,
-                Spacing = 6,
-                VerticalAlignment = VerticalAlignment.Center
+                Width = NodeSlotDip,
+                Height = NodeSlotDip,
+                CornerRadius = new CornerRadius(NodeSlotDip / 2.0),
+                Background = new SolidColorBrush(Color.FromArgb(230, 21, 24, 33)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(32, 255, 255, 255)),
+                BorderThickness = new Thickness(1.25),
+                Child = iconEl
             };
 
-            if (entry.Icon is not null)
-            {
-                header.Children.Add(new Image
-                {
-                    Source = entry.Icon,
-                    Width = 16,
-                    Height = 16,
-                    Stretch = Stretch.Uniform
-                });
-            }
-            else
-            {
-                header.Children.Add(new FontIcon
-                {
-                    Glyph = "\uE737",
-                    FontSize = 13,
-                    Foreground = new SolidColorBrush(Colors.White)
-                });
-            }
-
-            header.Children.Add(new TextBlock
-            {
-                Text = entry.Title,
-                FontSize = 11.5,
-                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                Foreground = new SolidColorBrush(Color.FromArgb(240, 255, 255, 255)),
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = CardWidthDip - 46
-            });
-
-            var previewPlaceholder = new Border
-            {
-                Height = PreviewHeightDip,
-                CornerRadius = new CornerRadius(8),
-                Background = new SolidColorBrush(Color.FromArgb(40, 0, 0, 0)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255)),
-                BorderThickness = new Thickness(1)
-            };
-
-            var stack = new StackPanel { Spacing = 8 };
-            stack.Children.Add(header);
-            stack.Children.Add(previewPlaceholder);
-
-            var card = new Border
-            {
-                Width = CardWidthDip,
-                Height = CardHeightDip,
-                CornerRadius = new CornerRadius(12),
-                Padding = new Thickness(10, 8, 10, 8),
-                Background = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(28, 255, 255, 255)),
-                BorderThickness = new Thickness(1.5),
-                Child = stack
-            };
+            ToolTipService.SetToolTip(node, entry.Title);
 
             int capturedIdx = i;
-            card.PointerPressed += (_, _) =>
+            node.PointerEntered += (_, _) =>
+            {
+                if (_isVisible && _selectedIndex != capturedIdx)
+                {
+                    _selectedIndex = capturedIdx;
+                    UpdateOrbitLayoutAndPreview(animate: true, Win32InteropHelper.GetScaleFactor(_hwnd));
+                }
+            };
+            node.PointerPressed += (_, _) =>
             {
                 _selectedIndex = capturedIdx;
                 CommitAndHide();
             };
-            card.PointerEntered += (_, _) =>
-            {
-                _selectedIndex = capturedIdx;
-                UpdateSelectionHighlight();
-            };
 
-            Grid.SetRow(card, r);
-            Grid.SetColumn(card, c);
-            CardsHost.Children.Add(card);
-            _cardBorders.Add(card);
+            // Position via Composition Visual Offset from (0,0)
+            Canvas.SetLeft(node, 0);
+            Canvas.SetTop(node, 0);
+            OrbitNodesCanvas.Children.Add(node);
+            _nodeContainers.Add(node);
         }
     }
 
-    private void RegisterThumbnails(IReadOnlyList<AltTabEntry> entries, int cols, double scale)
+    private void UpdateOrbitLayoutAndPreview(bool animate, double scale)
     {
-        // Card area origin inside OverlaySurface: padding (20, 16) + header (~30 DIP)
-        const double originXDip = 20.0;
-        const double originYDip = 46.0;
+        int count = _nodeContainers.Count;
+        if (count == 0) return;
 
-        for (int i = 0; i < entries.Count; i++)
-        {
-            var srcHwnd = entries[i].Hwnd;
-            if (srcHwnd == IntPtr.Zero || srcHwnd == _hwnd)
-            {
-                continue;
-            }
-
-            if (Win32InteropHelper.DwmRegisterThumbnail(_hwnd, srcHwnd, out IntPtr thumb) != 0 || thumb == IntPtr.Zero)
-            {
-                continue;
-            }
-
-            _thumbnails.Add(thumb);
-
-            int r = i / cols;
-            int c = i % cols;
-
-            double cardX = originXDip + c * (CardWidthDip + CardGapDip);
-            double cardY = originYDip + r * (CardHeightDip + CardGapDip);
-
-            // Preview slot inside each card: x + 10, y + 34, width = CardWidthDip - 20, height = PreviewHeightDip - 4
-            double slotX = cardX + 10.0;
-            double slotY = cardY + 34.0;
-            double slotW = CardWidthDip - 20.0;
-            double slotH = PreviewHeightDip - 4.0;
-
-            double drawX = slotX;
-            double drawY = slotY;
-            double drawW = slotW;
-            double drawH = slotH;
-
-            if (Win32InteropHelper.DwmQueryThumbnailSourceSize(thumb, out var srcSize) == 0 && srcSize.x > 0 && srcSize.y > 0)
-            {
-                double aspect = (double)srcSize.x / srcSize.y;
-                double slotAspect = slotW / slotH;
-                if (aspect > slotAspect)
-                {
-                    drawH = slotW / aspect;
-                    drawY = slotY + (slotH - drawH) / 2.0;
-                }
-                else
-                {
-                    drawW = slotH * aspect;
-                    drawX = slotX + (slotW - drawW) / 2.0;
-                }
-            }
-
-            var props = new Win32InteropHelper.DWM_THUMBNAIL_PROPERTIES
-            {
-                dwFlags = Win32InteropHelper.DWM_TNP_RECTDESTINATION
-                        | Win32InteropHelper.DWM_TNP_VISIBLE
-                        | Win32InteropHelper.DWM_TNP_OPACITY
-                        | Win32InteropHelper.DWM_TNP_SOURCECLIENTAREAONLY,
-                rcDestination = new Win32InteropHelper.RECT
-                {
-                    Left = (int)Math.Round(drawX * scale),
-                    Top = (int)Math.Round(drawY * scale),
-                    Right = (int)Math.Round((drawX + drawW) * scale),
-                    Bottom = (int)Math.Round((drawY + drawH) * scale)
-                },
-                opacity = 255,
-                fVisible = true,
-                fSourceClientAreaOnly = false
-            };
-
-            Win32InteropHelper.DwmUpdateThumbnailProperties(thumb, ref props);
-        }
-    }
-
-    private void UpdateSelectionHighlight()
-    {
+        int activeVisibleIdx = _selectedIndex % count;
         var accent = App.Accent.CurrentAccent;
-        var selectedBorder = new SolidColorBrush(accent);
-        var selectedBg = new SolidColorBrush(Color.FromArgb(46, accent.R, accent.G, accent.B));
-        var idleBorder = new SolidColorBrush(Color.FromArgb(20, 255, 255, 255));
-        var idleBg = new SolidColorBrush(Color.FromArgb(255, 21, 24, 33));
+        var activeBorder = new SolidColorBrush(accent);
+        var activeBg = new SolidColorBrush(Color.FromArgb(245, 28, 32, 44));
+        var idleBorder = new SolidColorBrush(Color.FromArgb(32, 255, 255, 255));
+        var idleBg = new SolidColorBrush(Color.FromArgb(228, 21, 24, 33));
 
-        for (int i = 0; i < _cardBorders.Count; i++)
+        for (int i = 0; i < count; i++)
         {
-            bool sel = i == _selectedIndex;
-            _cardBorders[i].BorderBrush = sel ? selectedBorder : idleBorder;
-            _cardBorders[i].Background = sel ? selectedBg : idleBg;
+            var node = _nodeContainers[i];
+            bool isApex = i == activeVisibleIdx;
+
+            double angleDeg = -90.0 + (i - activeVisibleIdx) * (360.0 / count);
+            double rad = angleDeg * Math.PI / 180.0;
+
+            float x = (float)(CenterDip + OrbitRadiusDip * Math.Cos(rad) - NodeSlotDip / 2.0);
+            float y = (float)(CenterDip + OrbitRadiusDip * Math.Sin(rad) - NodeSlotDip / 2.0);
+            float nodeScale = isApex ? 1.0f : (count > 9 ? 0.76f : 0.80f);
+
+            node.BorderBrush = isApex ? activeBorder : idleBorder;
+            node.BorderThickness = new Thickness(isApex ? 2.0 : 1.25);
+            node.Background = isApex ? activeBg : idleBg;
+
+            var visual = ElementCompositionPreview.GetElementVisual(node);
+            visual.CenterPoint = new Vector3((float)(NodeSlotDip / 2.0), (float)(NodeSlotDip / 2.0), 0f);
+
+            if (!animate)
+            {
+                visual.Offset = new Vector3(x, y, 0f);
+                visual.Scale = new Vector3(nodeScale, nodeScale, 1f);
+            }
+            else
+            {
+                var compositor = visual.Compositor;
+                var offsetSpring = compositor.CreateSpringVector3Animation();
+                offsetSpring.FinalValue = new Vector3(x, y, 0f);
+                offsetSpring.DampingRatio = 0.76f;
+                offsetSpring.Period = TimeSpan.FromMilliseconds(36);
+                visual.StartAnimation(nameof(visual.Offset), offsetSpring);
+
+                var scaleSpring = compositor.CreateSpringVector3Animation();
+                scaleSpring.FinalValue = new Vector3(nodeScale, nodeScale, 1f);
+                scaleSpring.DampingRatio = 0.76f;
+                scaleSpring.Period = TimeSpan.FromMilliseconds(36);
+                visual.StartAnimation(nameof(visual.Scale), scaleSpring);
+            }
         }
+
+        // Update Central Metadata & DWM Thumbnail
+        var sel = _entries[Math.Clamp(_selectedIndex, 0, _entries.Count - 1)];
+        SelectedTitleText.Text = sel.Title;
+        SelectedAppText.Text = !string.IsNullOrWhiteSpace(sel.ExecutablePath)
+            ? System.IO.Path.GetFileNameWithoutExtension(sel.ExecutablePath)
+            : "Window";
+        CounterText.Text = $"{_selectedIndex + 1} / {_entries.Count}";
+
+        UpdateCentralThumbnail(sel.Hwnd, scale);
+    }
+
+    private void UpdateCentralThumbnail(IntPtr srcHwnd, double scale)
+    {
+        UnregisterActiveThumbnail();
+        if (srcHwnd == IntPtr.Zero || srcHwnd == _hwnd) return;
+
+        if (Win32InteropHelper.DwmRegisterThumbnail(_hwnd, srcHwnd, out IntPtr thumb) != 0 || thumb == IntPtr.Zero)
+        {
+            return;
+        }
+
+        _activeThumb = thumb;
+
+        // PreviewFrame is centered at (230, 230 + 24 - ~18) => top-left ~(125, 166) inside 460x460 circle
+        const double slotW = 202.0;
+        const double slotH = 124.0;
+        const double slotX = (OrbitSizeDip - slotW) / 2.0;
+        const double slotY = 172.0;
+
+        double drawX = slotX;
+        double drawY = slotY;
+        double drawW = slotW;
+        double drawH = slotH;
+
+        if (Win32InteropHelper.DwmQueryThumbnailSourceSize(thumb, out var srcSize) == 0 && srcSize.x > 0 && srcSize.y > 0)
+        {
+            double aspect = (double)srcSize.x / srcSize.y;
+            double slotAspect = slotW / slotH;
+            if (aspect > slotAspect)
+            {
+                drawH = slotW / aspect;
+                drawY = slotY + (slotH - drawH) / 2.0;
+            }
+            else
+            {
+                drawW = slotH * aspect;
+                drawX = slotX + (slotW - drawW) / 2.0;
+            }
+        }
+
+        var props = new Win32InteropHelper.DWM_THUMBNAIL_PROPERTIES
+        {
+            dwFlags = Win32InteropHelper.DWM_TNP_RECTDESTINATION
+                    | Win32InteropHelper.DWM_TNP_VISIBLE
+                    | Win32InteropHelper.DWM_TNP_OPACITY
+                    | Win32InteropHelper.DWM_TNP_SOURCECLIENTAREAONLY,
+            rcDestination = new Win32InteropHelper.RECT
+            {
+                Left = (int)Math.Round(drawX * scale),
+                Top = (int)Math.Round(drawY * scale),
+                Right = (int)Math.Round((drawX + drawW) * scale),
+                Bottom = (int)Math.Round((drawY + drawH) * scale)
+            },
+            opacity = 255,
+            fVisible = true,
+            fSourceClientAreaOnly = false
+        };
+
+        Win32InteropHelper.DwmUpdateThumbnailProperties(thumb, ref props);
     }
 
     private void HideOverlayCore()
     {
-        UnregisterAllThumbnails();
+        UnregisterActiveThumbnail();
         _isVisible = false;
         Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
         App.AltTabHook.NotifyHidden();
     }
 
-    private void UnregisterAllThumbnails()
+    private void UnregisterActiveThumbnail()
     {
-        foreach (var thumb in _thumbnails)
+        if (_activeThumb != IntPtr.Zero)
         {
             try
             {
-                Win32InteropHelper.DwmUnregisterThumbnail(thumb);
+                Win32InteropHelper.DwmUnregisterThumbnail(_activeThumb);
             }
-            catch
-            {
-            }
+            catch { }
+            _activeThumb = IntPtr.Zero;
         }
-        _thumbnails.Clear();
     }
 }

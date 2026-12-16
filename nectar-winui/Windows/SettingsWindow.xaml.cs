@@ -27,6 +27,7 @@ public sealed partial class SettingsWindow : Window
         HideTaskbarToggle.IsOn = App.Taskbar.HideTaskbar;
         AltTabToggle.IsOn = App.AltTabHook.IsEnabled;
         StartupToggle.IsOn = App.SystemControl.GetLaunchOnStartup();
+        DockVisibilityCombo.SelectedIndex = (int)App.Dock.VisibilityMode;
 
         BuildAccentSwatches();
         ApplyNekoStatus(App.NekoDrop.Current);
@@ -149,6 +150,13 @@ public sealed partial class SettingsWindow : Window
     {
         if (_initializing || AltTabToggle is null) return;
         App.AltTabHook.IsEnabled = AltTabToggle.IsOn;
+    }
+
+    private void DockVisibilityCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_initializing || DockVisibilityCombo is null) return;
+        int idx = Math.Clamp(DockVisibilityCombo.SelectedIndex, 0, 2);
+        App.Dock.VisibilityMode = (DockVisibilityMode)idx;
     }
 
     private void StartupToggle_Toggled(object sender, RoutedEventArgs e)

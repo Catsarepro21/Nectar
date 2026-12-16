@@ -1,5 +1,7 @@
+using Windows.Graphics.Imaging;
 using Windows.Media.Control;
 using Windows.Storage.Streams;
+using Windows.UI;
 
 namespace Nectar.WinUI.Services;
 
@@ -51,6 +53,57 @@ public sealed class MediaService
     {
         if (_currentSession is null) return;
         try { await _currentSession.TrySkipPreviousAsync(); } catch { }
+    }
+
+
+    public async Task SeekAsync(TimeSpan position)
+    {
+        if (_currentSession is null) return;
+        try
+        {
+            await _currentSession.TryChangePlaybackPositionAsync(Math.Max(0, position.Ticks));
+            await RefreshSnapshotAsync();
+        }
+        catch { }
+    }
+
+    public static async Task<Color?> SampleDominantColorAsync(IRandomAccessStreamReference? thumbRef)
+    {
+        if (thumbRef is null) return null;
+        try
+        {
+            using var stream = await thumbRef.OpenReadAsync();
+            var decoder = await BitmapDecoder.CreateAsync(stream);
+            var transform = new BitmapTransform { ScaledWidth = 16, ScaledHeight = 16, InterpolationMode = BitmapInterpolationMode.Linear };
+            var provider = await decoder.GetPixelDataAsync(
+                BitmapPixelFormat.Bgra8,
+                BitmapAlphaMode.Premultiplied,
+                transform,
+                ExifOrientationMode.IgnoreExifOrientation,
+                ColorManagementMode.DoNotColorManage);
+
+            byte[] pixels = provider.DetachPixelData();
+            long rSum = 0, gSum = 0, bSum = 0, count = 0;
+            for (int i = 0; i + 3 < pixels.Length; i += 4)
+            {
+                byte b = pixels[i];
+                byte g = pixels[i + 1];
+                byte r = pixels[i + 2];
+                byte a = pixels[i + 3];
+                if (a < 128) continue;
+                int max = Math.Max(r, Math.Max(g, b));
+                int min = Math.Min(r, Math.Min(g, b));
+                if (max < 28 || (max - min) < 16) continue;
+                rSum += r; gSum += g; bSum += b; count++;
+            }
+
+            if (count == 0) return null;
+            return Color.FromArgb(255, (byte)(rSum / count), (byte)(gSum / count), (byte)(bSum / count));
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     public void RefreshTimelineOnly()

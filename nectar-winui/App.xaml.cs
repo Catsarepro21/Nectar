@@ -17,6 +17,8 @@ public partial class App : Application
     public static NotificationService Notifications { get; } = new();
     public static NekoDropService NekoDrop { get; } = new();
     public static AltTabHookService AltTabHook { get; } = new();
+    public static ClipboardHistoryService ClipboardHistory { get; } = new();
+    public static RecycleBinService RecycleBin { get; } = new();
 
     private IslandWindow? _islandWindow;
     private DockWindow? _dockWindow;
@@ -55,6 +57,7 @@ public partial class App : Application
 
         _altTabWindow = new AltTabWindow();
         AltTabHook.Initialize(_altTabWindow, enabledByDefault: true);
+        ClipboardHistory.Initialize();
     }
 
     public void OpenIslandTab(int tabIndex)

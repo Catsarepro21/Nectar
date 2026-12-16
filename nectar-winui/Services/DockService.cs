@@ -18,6 +18,13 @@ public sealed record DockItem(
     bool IsFocused,
     string? ExecutablePath);
 
+public enum DockVisibilityMode
+{
+    SmartAutoHide = 0,
+    AlwaysAutoHide = 1,
+    AlwaysVisible = 2
+}
+
 public sealed record AltTabEntry(IntPtr Hwnd, string Title, string? ExecutablePath, WriteableBitmap? Icon);
 
 public sealed class DockService
@@ -146,6 +153,40 @@ public sealed class DockService
         }
 
         return null;
+    }
+
+
+    private DockVisibilityMode _visibilityMode = DockVisibilityMode.SmartAutoHide;
+    public event EventHandler<DockVisibilityMode>? VisibilityModeChanged;
+
+    public DockVisibilityMode VisibilityMode
+    {
+        get => _visibilityMode;
+        set
+        {
+            if (_visibilityMode == value) return;
+            _visibilityMode = value;
+            VisibilityModeChanged?.Invoke(this, _visibilityMode);
+        }
+    }
+
+    public bool ShouldAutoHideDock(IntPtr selfDockHwnd, int dockTopPx, int dockLeftPx, int dockRightPx)
+    {
+        if (_visibilityMode == DockVisibilityMode.AlwaysVisible) return false;
+        if (_visibilityMode == DockVisibilityMode.AlwaysAutoHide) return true;
+
+        IntPtr fg = Win32InteropHelper.GetForegroundWindow();
+        if (fg == IntPtr.Zero || fg == selfDockHwnd) return false;
+
+        if (Win32InteropHelper.IsZoomed(fg)) return true;
+
+        if (Win32InteropHelper.GetWindowRect(fg, out var r))
+        {
+            bool overlapsY = r.Bottom > dockTopPx && r.Top < dockTopPx + 120;
+            bool overlapsX = r.Right > dockLeftPx && r.Left < dockRightPx;
+            if (overlapsY && overlapsX) return true;
+        }
+        return false;
     }
 
     public IReadOnlyList<DockItem> GetPinnedFallbackSnapshot() =>
