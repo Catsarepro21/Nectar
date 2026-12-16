@@ -42,6 +42,8 @@ public sealed partial class DockWindow : Window
     private double _currentWidthDip = 580.0;
     private bool _isInitialized;
     private bool _isPointerInside;
+    private int _openFlyoutCount;
+    private bool _startRevealPinned;
     private bool _isAutoHidden;
     private DateTimeOffset _lastPointerInsideTime = DateTimeOffset.UtcNow;
     private DateTimeOffset _lastRecycleBinCheck = DateTimeOffset.MinValue;
@@ -73,9 +75,10 @@ public sealed partial class DockWindow : Window
             ConfigureWindowChrome();
             ConfigureObsidianAcrylic();
 
-            // Attach Nectar utility menu to right-click on ^ chevron and clock cluster
+            // Attach tracked flyouts to ^ chevron and clock cluster
             TrayOverflowButton.ContextFlyout = BuildNectarUtilityMenu();
-            ClockClusterButton.ContextFlyout = BuildNectarUtilityMenu();
+            ClockClusterButton.ContextFlyout = BuildClockPowerMenu();
+            ApplyGlassPreset(App.Settings.CurrentPreset);
 
             // Render pinned apps synchronously on frame 1 before EnumWindows runs
             _currentItems = App.Dock.GetPinnedFallbackSnapshot();
@@ -93,6 +96,9 @@ public sealed partial class DockWindow : Window
         App.Accent.AccentChanged += OnAccentChanged;
         App.Dock.VisibilityModeChanged += OnVisibilityModeChanged;
         App.Dock.WindowsChanged += OnWindowsChanged;
+        App.Settings.PresetChanged += OnPresetChanged;
+        App.GamingMode.StartOrSearchForegroundChanged += OnStartOrSearchChanged;
+        App.AltTabHook.BareWinKeyTapped += OnBareWinKeyTapped;
 
         // Event-driven debounce for SetWinEventHook notifications
         _winEventDebounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
@@ -138,6 +144,9 @@ public sealed partial class DockWindow : Window
             App.Accent.AccentChanged -= OnAccentChanged;
             App.Dock.VisibilityModeChanged -= OnVisibilityModeChanged;
             App.Dock.WindowsChanged -= OnWindowsChanged;
+            App.Settings.PresetChanged -= OnPresetChanged;
+            App.GamingMode.StartOrSearchForegroundChanged -= OnStartOrSearchChanged;
+            App.AltTabHook.BareWinKeyTapped -= OnBareWinKeyTapped;
             _acrylicController?.Dispose();
             _acrylicController = null;
         };
@@ -271,6 +280,21 @@ public sealed partial class DockWindow : Window
             {
                 if (_isAutoHidden) StartHwndSlide(hide: false);
                 _autoHideTimer.Stop();
+                return;
+            }
+
+            // Never auto-hide while a right-click context menu, Windows tray overflow, or Start/Search is open
+            if (_openFlyoutCount > 0 || _startRevealPinned || App.GamingMode.IsStartOrSearchOpen || App.Taskbar.IsTrayOverflowVisible())
+            {
+                _lastPointerInsideTime = DateTimeOffset.UtcNow;
+                if (_isAutoHidden) StartHwndSlide(hide: false);
+                return;
+            }
+
+            // Suppress bottom-edge auto-hide trigger during Gaming Mode
+            if (App.GamingMode.IsActive)
+            {
+                if (!_isAutoHidden && !_isPointerInside) StartHwndSlide(hide: true);
                 return;
             }
 
@@ -629,9 +653,128 @@ public sealed partial class DockWindow : Window
         }
     }
 
+    private MenuFlyout TrackFlyout(MenuFlyout flyout)
+    {
+        flyout.Opening += TrackedFlyout_Opening;
+        flyout.Closed += TrackedFlyout_Closed;
+        return flyout;
+    }
+
+    private void TrackedFlyout_Opening(object? sender, object e)
+    {
+        _openFlyoutCount++;
+        _lastPointerInsideTime = DateTimeOffset.UtcNow;
+        if (_isAutoHidden) StartHwndSlide(hide: false);
+    }
+
+    private void TrackedFlyout_Closed(object? sender, object e)
+    {
+        _openFlyoutCount = Math.Max(0, _openFlyoutCount - 1);
+        _lastPointerInsideTime = DateTimeOffset.UtcNow;
+    }
+
+    private void OnPresetChanged(object? sender, GlassPresetSpec spec)
+    {
+        DispatcherQueue.TryEnqueue(() => ApplyGlassPreset(spec));
+    }
+
+    private void ApplyGlassPreset(GlassPresetSpec spec)
+    {
+        DockOutlinePath.Fill = new SolidColorBrush(spec.DockSurfaceFill);
+        DockOutlinePath.Stroke = new SolidColorBrush(spec.SpecularBorder);
+        if (_acrylicController is not null)
+        {
+            _acrylicController.TintColor = spec.TintColor;
+            _acrylicController.TintOpacity = spec.DockTintOpacity;
+            _acrylicController.LuminosityOpacity = spec.DockLuminosityOpacity;
+            _acrylicController.FallbackColor = spec.FallbackColor;
+        }
+    }
+
+    private void OnStartOrSearchChanged(object? sender, bool isOpen)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _startRevealPinned = isOpen;
+            if (isOpen)
+            {
+                _lastPointerInsideTime = DateTimeOffset.UtcNow;
+                if (_isAutoHidden) StartHwndSlide(hide: false);
+            }
+            else
+            {
+                _lastPointerInsideTime = DateTimeOffset.UtcNow;
+            }
+        });
+    }
+
+    private void OnBareWinKeyTapped(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _lastPointerInsideTime = DateTimeOffset.UtcNow;
+            if (_isAutoHidden) StartHwndSlide(hide: false);
+        });
+    }
+
+    private void VolumeFlyout_Click(object sender, RoutedEventArgs e)
+    {
+        if (Application.Current is App app) app.ToggleVolumeFlyout();
+    }
+
+    private void ClockCluster_Click(object sender, RoutedEventArgs e)
+    {
+        if (Application.Current is App app) app.OpenCalendarAgenda();
+    }
+
+    private MenuFlyout BuildClockPowerMenu()
+    {
+        var flyout = TrackFlyout(new MenuFlyout());
+
+        var calItem = new MenuFlyoutItem { Text = "Open Calendar Agenda", Icon = new FontIcon { Glyph = "" } };
+        calItem.Click += (_, _) => { if (Application.Current is App app) app.OpenCalendarAgenda(); };
+        flyout.Items.Add(calItem);
+
+        flyout.Items.Add(new MenuFlyoutSeparator());
+
+        var lockItem = new MenuFlyoutItem { Text = "Lock PC", Icon = new FontIcon { Glyph = "" } };
+        lockItem.Click += (_, _) => _ = Win32InteropHelper.LockWorkStation();
+        flyout.Items.Add(lockItem);
+
+        var sleepItem = new MenuFlyoutItem { Text = "Sleep", Icon = new FontIcon { Glyph = "" } };
+        sleepItem.Click += (_, _) => _ = Win32InteropHelper.SetSuspendState(false, false, false);
+        flyout.Items.Add(sleepItem);
+
+        var restartSub = new MenuFlyoutSubItem { Text = "Restart", Icon = new FontIcon { Glyph = "" } };
+        var restartConfirm = new MenuFlyoutItem { Text = "Confirm Restart Now", Icon = new FontIcon { Glyph = "" } };
+        restartConfirm.Click += (_, _) =>
+        {
+            try { Process.Start(new ProcessStartInfo("shutdown.exe", "/r /t 0") { CreateNoWindow = true, UseShellExecute = false }); } catch { }
+        };
+        restartSub.Items.Add(restartConfirm);
+        flyout.Items.Add(restartSub);
+
+        var shutdownSub = new MenuFlyoutSubItem { Text = "Shut Down", Icon = new FontIcon { Glyph = "" } };
+        var shutdownConfirm = new MenuFlyoutItem { Text = "Confirm Shut Down Now", Icon = new FontIcon { Glyph = "" } };
+        shutdownConfirm.Click += (_, _) =>
+        {
+            try { Process.Start(new ProcessStartInfo("shutdown.exe", "/s /t 0") { CreateNoWindow = true, UseShellExecute = false }); } catch { }
+        };
+        shutdownSub.Items.Add(shutdownConfirm);
+        flyout.Items.Add(shutdownSub);
+
+        flyout.Items.Add(new MenuFlyoutSeparator());
+
+        var settingsItem = new MenuFlyoutItem { Text = "Nectar Settings", Icon = new FontIcon { Glyph = "" } };
+        settingsItem.Click += (_, _) => { if (Application.Current is App app) app.OpenSettings(); };
+        flyout.Items.Add(settingsItem);
+
+        return flyout;
+    }
+
     private MenuFlyout BuildNectarUtilityMenu()
     {
-        var flyout = new MenuFlyout();
+        var flyout = TrackFlyout(new MenuFlyout());
 
         var trayItem = new MenuFlyoutItem
         {
@@ -686,7 +829,7 @@ public sealed partial class DockWindow : Window
 
     private MenuFlyout BuildItemContextMenu(DockItem item)
     {
-        var flyout = new MenuFlyout();
+        var flyout = TrackFlyout(new MenuFlyout());
 
         var pinItem = new MenuFlyoutItem
         {

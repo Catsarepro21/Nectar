@@ -65,18 +65,57 @@
         </Grid.Resources>
 
         <!-- Primary Obsidian Frosted Capsule (Live DesktopAcrylic shines through) -->
-        <Border x:Name="PillSurface"
-                Background="#780B0D12"
-                BorderThickness="1"
-                CornerRadius="19"
-                Padding="12,4">
-            <Border.BorderBrush>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                    <GradientStop Color="#34FFFFFF" Offset="0" />
-                    <GradientStop Color="#12FFFFFF" Offset="1" />
-                </LinearGradientBrush>
-            </Border.BorderBrush>
+        <Grid x:Name="NotchHost"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Top"
+              Width="252"
+              Height="32">
+            <!-- Flush top-bezel hardware silhouette with concave shoulders -->
+            <Path x:Name="NotchOutlinePath"
+                  Fill="#600C0F16"
+                  Stroke="#2EFFFFFF"
+                  StrokeThickness="1"
+                  IsHitTestVisible="False" />
+
+            <Border x:Name="PillSurface"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    Margin="14,0,14,0"
+                    Padding="10,2">
             <Grid>
+                <!-- EPHEMERAL HARDWARE HUD (Caps/Num Lock, Bluetooth Connect/Battery) -->
+                <Grid x:Name="HardwareHudView" Visibility="Collapsed" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
+                        <Border x:Name="HudIconBadge" Width="22" Height="22" CornerRadius="11" Background="#1CFFFFFF">
+                            <FontIcon x:Name="HudGlyph" Glyph="&#xE702;" FontSize="11" Foreground="#60A5FA" />
+                        </Border>
+                        <TextBlock x:Name="HudTitleText" Text="Caps Lock" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Foreground="#F5F7FA" VerticalAlignment="Center" />
+                        <TextBlock Text="·" FontFamily="Segoe UI Variable" FontSize="12" Foreground="#6E7787" VerticalAlignment="Center" />
+                        <TextBlock x:Name="HudSubtitleText" Text="ON" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Foreground="#93C5FD" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- EPHEMERAL LIVE NOTIFICATION BANNER (4s auto-collapse, hover pauses) -->
+                <Grid x:Name="NotificationBannerView" Visibility="Collapsed" ColumnSpacing="10" VerticalAlignment="Center" Padding="4,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Border Grid.Column="0" Width="32" Height="32" CornerRadius="10" Background="#1AFFFFFF" VerticalAlignment="Center">
+                        <FontIcon Glyph="&#xEA8F;" FontSize="14" Foreground="#93C5FD" />
+                    </Border>
+                    <Button Grid.Column="1" Click="NotifBannerOpen_Click" Background="Transparent" BorderThickness="0" Padding="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+                        <StackPanel Spacing="1">
+                            <TextBlock x:Name="BannerAppNameText" Text="App" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#93C5FD" />
+                            <TextBlock x:Name="BannerTitleText" Text="Notification" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Foreground="#F5F7FA" TextTrimming="CharacterEllipsis" MaxLines="1" />
+                            <TextBlock x:Name="BannerBodyText" Text="" FontFamily="Segoe UI Variable" FontSize="11" Foreground="#A0AABA" TextTrimming="CharacterEllipsis" MaxLines="1" />
+                        </StackPanel>
+                    </Button>
+                    <Button Grid.Column="2" Click="NotifBannerDismiss_Click" Width="26" Height="26" Padding="0" CornerRadius="13" Background="#18FFFFFF" BorderThickness="0" VerticalAlignment="Center" ToolTipService.ToolTip="Dismiss">
+                        <FontIcon Glyph="&#xE711;" FontSize="10" Foreground="#D0D7E2" />
+                    </Button>
+                </Grid>
                 <!-- COLLAPSED COMPACT VIEW -->
                 <Grid x:Name="CollapsedView"
                       PointerPressed="CollapsedView_PointerPressed"
@@ -222,18 +261,27 @@
                             </Button>
                         </StackPanel>
 
-                        <Button Grid.Column="1"
-                                Click="CollapseButton_Click"
-                                Width="28"
-                                Height="28"
-                                Padding="0"
-                                CornerRadius="14"
-                                Background="#0DFFFFFF"
-                                BorderThickness="0"
-                                VerticalAlignment="Center"
-                                ToolTipService.ToolTip="Collapse">
-                            <FontIcon Glyph="&#xE70E;" FontSize="11" Foreground="#9AA3B2" />
-                        </Button>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                            <Button x:Name="TabBtnAlerts" Tag="6" Click="TabButton_Click" Width="28" Height="28" Padding="0" CornerRadius="14" Background="#0DFFFFFF" BorderThickness="0" ToolTipService.ToolTip="Notifications">
+                                <Grid>
+                                    <FontIcon x:Name="TabIconAlerts" Glyph="&#xEA8F;" FontSize="11" Foreground="#A0AABA" />
+                                    <Ellipse x:Name="AlertsUnreadDot" Width="5" Height="5" Fill="#60A5FA" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,4,0" Visibility="Collapsed" />
+                                </Grid>
+                            </Button>
+                            <Button x:Name="TabBtnCalendar" Tag="7" Click="TabButton_Click" Width="28" Height="28" Padding="0" CornerRadius="14" Background="#0DFFFFFF" BorderThickness="0" ToolTipService.ToolTip="Calendar Agenda">
+                                <FontIcon x:Name="TabIconCalendar" Glyph="&#xE787;" FontSize="11" Foreground="#A0AABA" />
+                            </Button>
+                            <Button Click="CollapseButton_Click"
+                                    Width="28"
+                                    Height="28"
+                                    Padding="0"
+                                    CornerRadius="14"
+                                    Background="#0DFFFFFF"
+                                    BorderThickness="0"
+                                    ToolTipService.ToolTip="Collapse Notch">
+                                <FontIcon Glyph="&#xE70E;" FontSize="11" Foreground="#A0AABA" />
+                            </Button>
+                        </StackPanel>
                     </Grid>
 
                     <!-- TAB 0: STATUS (Sleek ~178px borderless split with 1px hairline, zero dead void) -->
@@ -537,14 +585,54 @@
                                     </StackPanel>
                                 </Button>
 
-                                <Button Grid.Row="1" Grid.Column="2" Click="OpenSettings_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="#0DFFFFFF" BorderThickness="0" CornerRadius="10" Padding="10,8">
+                                <Button x:Name="CtrlGamingBtn" Grid.Row="1" Grid.Column="2" Click="CtrlGaming_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="#0DFFFFFF" BorderThickness="0" CornerRadius="10" Padding="10,8">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <FontIcon Glyph="&#xE713;" FontSize="13" Foreground="#F5F7FA" />
+                                        <FontIcon Glyph="&#xE7FC;" FontSize="13" Foreground="#F5F7FA" />
                                         <StackPanel Spacing="0">
-                                            <TextBlock Text="Settings" FontFamily="Segoe UI Variable" FontSize="11.5" FontWeight="SemiBold" Foreground="#F5F7FA" />
-                                            <TextBlock Text="Open" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#8C96A8" />
+                                            <TextBlock Text="Gaming" FontFamily="Segoe UI Variable" FontSize="11.5" FontWeight="SemiBold" Foreground="#F5F7FA" />
+                                            <TextBlock x:Name="CtrlGamingSub" Text="Off" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#8C96A8" />
                                         </StackPanel>
                                     </StackPanel>
+                                </Button>
+                            </Grid>
+
+                            <Border Height="1" Background="#14FFFFFF" />
+
+                            <!-- Power Quick Actions + Settings -->
+                            <Grid ColumnSpacing="6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Button Grid.Column="0" Click="PowerLock_Click" HorizontalAlignment="Stretch" Height="28" Padding="6,0" CornerRadius="8" Background="#0DFFFFFF" BorderThickness="0">
+                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
+                                        <FontIcon Glyph="&#xE72E;" FontSize="11" Foreground="#E6ECF5" />
+                                        <TextBlock Text="Lock" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#E6ECF5" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Grid.Column="1" Click="PowerSleep_Click" HorizontalAlignment="Stretch" Height="28" Padding="6,0" CornerRadius="8" Background="#0DFFFFFF" BorderThickness="0">
+                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
+                                        <FontIcon Glyph="&#xE708;" FontSize="11" Foreground="#E6ECF5" />
+                                        <TextBlock Text="Sleep" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#E6ECF5" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="PowerRestartBtn" Grid.Column="2" Click="PowerRestart_Click" HorizontalAlignment="Stretch" Height="28" Padding="6,0" CornerRadius="8" Background="#0DFFFFFF" BorderThickness="0">
+                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
+                                        <FontIcon Glyph="&#xE777;" FontSize="11" Foreground="#FBBF24" />
+                                        <TextBlock x:Name="PowerRestartText" Text="Restart" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#E6ECF5" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="PowerShutdownBtn" Grid.Column="3" Click="PowerShutdown_Click" HorizontalAlignment="Stretch" Height="28" Padding="6,0" CornerRadius="8" Background="#0DFFFFFF" BorderThickness="0">
+                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
+                                        <FontIcon Glyph="&#xE7E8;" FontSize="11" Foreground="#F87171" />
+                                        <TextBlock x:Name="PowerShutdownText" Text="Power" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#E6ECF5" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Grid.Column="4" Click="OpenSettings_Click" Width="28" Height="28" Padding="0" CornerRadius="8" Background="#0DFFFFFF" BorderThickness="0" ToolTipService.ToolTip="Nectar Settings">
+                                    <FontIcon Glyph="&#xE713;" FontSize="11" Foreground="#A0AABA" />
                                 </Button>
                             </Grid>
                         </StackPanel>
@@ -679,8 +767,66 @@
                             </StackPanel>
                         </Grid>
                     </Grid>
+
+                    <!-- TAB 6: LIVE NOTIFICATIONS INBOX (RAM-only, explicit permission flow) -->
+                    <Grid x:Name="PanelAlerts" Grid.Row="1" Visibility="Collapsed" RowSpacing="8" Padding="2,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Grid Grid.Row="0">
+                            <TextBlock x:Name="AlertsHeaderText" Text="Notifications" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Foreground="#F5F7FA" VerticalAlignment="Center" />
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6">
+                                <Button x:Name="AlertsSuppressBtn" Click="AlertsSuppressToggle_Click" Height="24" Padding="8,0" CornerRadius="8" Background="#0DFFFFFF" BorderThickness="0">
+                                    <TextBlock x:Name="AlertsSuppressText" Text="Native Toasts: Shown" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#A0AABA" />
+                                </Button>
+                                <Button Click="AlertsClearAll_Click" Height="24" Padding="8,0" CornerRadius="8" Background="#0DFFFFFF" BorderThickness="0">
+                                    <TextBlock Text="Clear All" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#E6ECF5" />
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                        <StackPanel x:Name="AlertsPermissionPanel" Grid.Row="1" Spacing="8" VerticalAlignment="Center" Visibility="Collapsed">
+                            <TextBlock x:Name="AlertsPermissionStatusText" Text="Grant notification access to receive live alerts in the Notch." FontFamily="Segoe UI Variable" FontSize="11.5" Foreground="#A0AABA" TextWrapping="Wrap" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Click="AlertsGrantAccess_Click" Height="28" Padding="12,0" CornerRadius="8" Background="#24FFFFFF" BorderThickness="0">
+                                    <TextBlock Text="Grant Notification Access" FontFamily="Segoe UI Variable" FontSize="11" FontWeight="SemiBold" Foreground="#F5F7FA" />
+                                </Button>
+                                <Button Click="AlertsOpenPrivacy_Click" Height="28" Padding="12,0" CornerRadius="8" Background="#0DFFFFFF" BorderThickness="0">
+                                    <TextBlock Text="Open Privacy Settings" FontFamily="Segoe UI Variable" FontSize="11" Foreground="#93C5FD" />
+                                </Button>
+                            </StackPanel>
+                        </StackPanel>
+                        <ScrollViewer x:Name="AlertsScrollViewer" Grid.Row="1" VerticalScrollBarVisibility="Auto" MaxHeight="168">
+                            <StackPanel x:Name="AlertsListPanel" Spacing="6" />
+                        </ScrollViewer>
+                    </Grid>
+
+                    <!-- TAB 7: CALENDAR AGENDA (.ics zero-OAuth RAM feed + 7-day strip) -->
+                    <Grid x:Name="PanelCalendar" Grid.Row="1" Visibility="Collapsed" RowSpacing="8" Padding="2,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Grid Grid.Row="0">
+                            <TextBlock x:Name="CalendarMonthTitleText" Text="December 2026" FontFamily="Segoe UI Variable" FontSize="12.5" FontWeight="SemiBold" Foreground="#F5F7FA" VerticalAlignment="Center" />
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6">
+                                <Button Click="CalendarRefresh_Click" Height="24" Padding="8,0" CornerRadius="8" Background="#0DFFFFFF" BorderThickness="0">
+                                    <TextBlock Text="Refresh" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#A0AABA" />
+                                </Button>
+                                <Button Click="OpenSettings_Click" Height="24" Padding="8,0" CornerRadius="8" Background="#0DFFFFFF" BorderThickness="0">
+                                    <TextBlock Text="Feeds" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#93C5FD" />
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                        <Grid x:Name="CalendarDayStripGrid" Grid.Row="1" ColumnSpacing="4" />
+                        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" MaxHeight="126">
+                            <StackPanel x:Name="CalendarEventsListPanel" Spacing="5" />
+                        </ScrollViewer>
+                    </Grid>
                 </Grid>
             </Grid>
         </Border>
+        </Grid>
     </Grid>
 </Window>

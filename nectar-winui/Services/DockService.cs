@@ -81,6 +81,10 @@ public sealed class DockService : IDisposable
     {
         // Only react to top-level window events (OBJID_WINDOW = 0)
         if (idObject != 0 || idChild != 0 || hwnd == IntPtr.Zero) return;
+        if (eventType == Win32InteropHelper.EVENT_SYSTEM_FOREGROUND)
+        {
+            App.GamingMode.OnForegroundWindowChanged(hwnd);
+        }
         if (eventType == Win32InteropHelper.EVENT_SYSTEM_FOREGROUND ||
             eventType == Win32InteropHelper.EVENT_OBJECT_CREATE ||
             eventType == Win32InteropHelper.EVENT_OBJECT_DESTROY ||
@@ -474,6 +478,95 @@ public sealed class DockService : IDisposable
             return icon;
         icon = Win32InteropHelper.GetClassLongPtr(hwnd, Win32InteropHelper.GCLP_HICON);
         return icon != IntPtr.Zero ? icon : Win32InteropHelper.GetClassLongPtr(hwnd, Win32InteropHelper.GCLP_HICONSM);
+    }
+
+    public static bool TryExtractFileIconBgra(string filePath, out byte[]? bgra, out int width, out int height)
+    {
+        bgra = null;
+        width = 0;
+        height = 0;
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath)) return false;
+
+        IntPtr hIcon = TryGetShellFileIcon(filePath);
+        if (hIcon == IntPtr.Zero) return false;
+
+        try
+        {
+            if (!Win32InteropHelper.GetIconInfo(hIcon, out var iconInfo)) return false;
+            try
+            {
+                IntPtr hBmp = iconInfo.hbmColor != IntPtr.Zero ? iconInfo.hbmColor : iconInfo.hbmMask;
+                if (hBmp == IntPtr.Zero) return false;
+
+                var bmp = new Win32InteropHelper.BITMAP();
+                if (Win32InteropHelper.GetObject(hBmp, Marshal.SizeOf<Win32InteropHelper.BITMAP>(), ref bmp) == 0)
+                    return false;
+
+                int w = Math.Max(1, bmp.bmWidth);
+                int h = Math.Max(1, iconInfo.hbmColor != IntPtr.Zero ? bmp.bmHeight : bmp.bmHeight / 2);
+
+                var bmi = new Win32InteropHelper.BITMAPINFO
+                {
+                    bmiHeader = new Win32InteropHelper.BITMAPINFOHEADER
+                    {
+                        biSize = (uint)Marshal.SizeOf<Win32InteropHelper.BITMAPINFOHEADER>(),
+                        biWidth = w,
+                        biHeight = -h,
+                        biPlanes = 1,
+                        biBitCount = 32,
+                        biCompression = 0
+                    }
+                };
+
+                byte[] pixels = new byte[w * h * 4];
+                IntPtr hdc = Win32InteropHelper.GetDC(IntPtr.Zero);
+                try
+                {
+                    int lines = Win32InteropHelper.GetDIBits(hdc, hBmp, 0, (uint)h, pixels, ref bmi, 0);
+                    if (lines == 0) return false;
+                }
+                finally
+                {
+                    _ = Win32InteropHelper.ReleaseDC(IntPtr.Zero, hdc);
+                }
+
+                // Premultiply alpha for WinUI WriteableBitmap
+                bool anyAlpha = false;
+                for (int i = 3; i < pixels.Length; i += 4)
+                {
+                    if (pixels[i] != 0) { anyAlpha = true; break; }
+                }
+                for (int i = 0; i < pixels.Length; i += 4)
+                {
+                    byte a = anyAlpha ? pixels[i + 3] : (byte)255;
+                    pixels[i + 3] = a;
+                    if (a < 255)
+                    {
+                        pixels[i] = (byte)(pixels[i] * a / 255);
+                        pixels[i + 1] = (byte)(pixels[i + 1] * a / 255);
+                        pixels[i + 2] = (byte)(pixels[i + 2] * a / 255);
+                    }
+                }
+
+                bgra = pixels;
+                width = w;
+                height = h;
+                return true;
+            }
+            finally
+            {
+                if (iconInfo.hbmColor != IntPtr.Zero) _ = Win32InteropHelper.DeleteObject(iconInfo.hbmColor);
+                if (iconInfo.hbmMask != IntPtr.Zero) _ = Win32InteropHelper.DeleteObject(iconInfo.hbmMask);
+            }
+        }
+        catch
+        {
+            return false;
+        }
+        finally
+        {
+            _ = Win32InteropHelper.DestroyIcon(hIcon);
+        }
     }
 
     private static IntPtr TryGetShellFileIcon(string path)

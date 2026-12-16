@@ -41,6 +41,8 @@ public sealed partial class AltTabWindow : Window
 
         ConfigureWindowChrome();
         ConfigureObsidianAcrylic();
+        ApplyGlassPreset(App.Settings.CurrentPreset);
+        App.Settings.PresetChanged += OnPresetChanged;
 
         Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
         _isInitialized = true;
@@ -50,6 +52,7 @@ public sealed partial class AltTabWindow : Window
         Closed += (_, _) =>
         {
             UnregisterActiveThumbnail();
+            App.Settings.PresetChanged -= OnPresetChanged;
             _acrylicController?.Dispose();
             _acrylicController = null;
         };
@@ -69,6 +72,22 @@ public sealed partial class AltTabWindow : Window
         AppWindow.IsShownInSwitchers = false;
         Win32InteropHelper.ApplyBorderlessOverlayStyles(_hwnd, Win32InteropHelper.DWMWCP_DONOTROUND, nonActivating: true);
         Win32InteropHelper.ExtendFrameForAcrylic(_hwnd);
+    }
+
+    private void OnPresetChanged(object? sender, GlassPresetSpec spec)
+    {
+        DispatcherQueue.TryEnqueue(() => ApplyGlassPreset(spec));
+    }
+
+    private void ApplyGlassPreset(GlassPresetSpec spec)
+    {
+        if (_acrylicController is not null)
+        {
+            _acrylicController.TintColor = spec.TintColor;
+            _acrylicController.TintOpacity = spec.AltTabTintOpacity;
+            _acrylicController.LuminosityOpacity = spec.AltTabLuminosityOpacity;
+            _acrylicController.FallbackColor = spec.FallbackColor;
+        }
     }
 
     private void ConfigureObsidianAcrylic()

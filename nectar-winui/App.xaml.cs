@@ -7,14 +7,19 @@ namespace Nectar.WinUI;
 
 public partial class App : Application
 {
+    public static SettingsService Settings { get; } = new();
+    public static GamingModeService GamingMode { get; } = new();
     public static AccentService Accent { get; } = new();
     public static MediaService Media { get; } = new();
     public static LocalBuilderService LocalBuilder { get; } = new();
     public static TaskbarService Taskbar { get; } = new();
     public static WeatherService Weather { get; } = new();
     public static SystemControlService SystemControl { get; } = new();
+    public static AudioMixerService AudioMixer { get; } = new();
     public static DockService Dock { get; } = new();
     public static NotificationService Notifications { get; } = new();
+    public static HardwareHudService HardwareHud { get; } = new();
+    public static CalendarService Calendar { get; } = new();
     public static NekoDropService NekoDrop { get; } = new();
     public static AltTabHookService AltTabHook { get; } = new();
     public static ClipboardHistoryService ClipboardHistory { get; } = new();
@@ -23,13 +28,14 @@ public partial class App : Application
     private IslandWindow? _islandWindow;
     private DockWindow? _dockWindow;
     private AltTabWindow? _altTabWindow;
+    private VolumeFlyoutWindow? _volumeFlyoutWindow;
     private SettingsWindow? _settingsWindow;
 
     public App()
     {
         InitializeComponent();
 
-        // Always restore taskbar and unhook global keyboard hook on any exit or crash
+        // Always restore taskbar, uncloak/restore native toasts, and unhook global hooks on any exit or crash
         AppDomain.CurrentDomain.ProcessExit += (_, _) => CleanupGlobalHooks();
         AppDomain.CurrentDomain.UnhandledException += (_, _) => CleanupGlobalHooks();
         Console.CancelKeyPress += (_, _) => CleanupGlobalHooks();
@@ -57,13 +63,16 @@ public partial class App : Application
 
         _altTabWindow = new AltTabWindow();
         AltTabHook.Initialize(_altTabWindow, enabledByDefault: true);
+        HardwareHud.Initialize();
+
+        _volumeFlyoutWindow = new VolumeFlyoutWindow();
         ClipboardHistory.Initialize();
     }
 
-    public void OpenIslandTab(int tabIndex)
-    {
-        _islandWindow?.OpenExpandedTab(tabIndex);
-    }
+    public void OpenIslandTab(int tabIndex) => _islandWindow?.OpenExpandedTab(tabIndex);
+    public void OpenCalendarAgenda() => _islandWindow?.OpenCalendarAgenda();
+    public void OpenAlertsInbox() => _islandWindow?.OpenAlertsInbox();
+    public void ToggleVolumeFlyout() => _volumeFlyoutWindow?.TogglePinned();
 
     public void OpenSettings()
     {
@@ -82,6 +91,9 @@ public partial class App : Application
     public static void CleanupGlobalHooks()
     {
         AltTabHook.Dispose();
+        HardwareHud.Dispose();
+        Notifications.Dispose();
+        Calendar.Dispose();
         Dock.Dispose();
         Taskbar.Dispose();
     }

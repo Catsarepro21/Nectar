@@ -690,6 +690,140 @@ internal static class Win32InteropHelper
         catch { }
     }
 
+    public const int VK_CAPITAL = 0x14;
+    public const int VK_NUMLOCK = 0x90;
+    public const int VK_RWIN = 0x5C;
+    public const int VK_VOLUME_MUTE = 0xAD;
+    public const int VK_VOLUME_DOWN = 0xAE;
+    public const int VK_VOLUME_UP = 0xAF;
+
+    public const uint WM_COPYDATA = 0x004A;
+    public const uint SMTO_ABORTIFHUNG = 0x0002;
+
+    public const int QUNS_NOT_PRESENT = 1;
+    public const int QUNS_BUSY = 2;
+    public const int QUNS_RUNNING_D3D_FULL_SCREEN = 3;
+    public const int QUNS_PRESENTATION_MODE = 4;
+    public const int QUNS_ACCEPTS_NOTIFICATIONS = 5;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct COPYDATASTRUCT
+    {
+        public IntPtr dwData;
+        public int cbData;
+        public IntPtr lpData;
+    }
+
+    [DllImport("user32.dll")]
+    public static extern short GetKeyState(int nVirtKey);
+
+    [DllImport("shell32.dll")]
+    public static extern int SHQueryUserNotificationState(out int pquns);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool LockWorkStation();
+
+    [DllImport("powrprof.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool SetSuspendState(
+        [MarshalAs(UnmanagedType.Bool)] bool hibernate,
+        [MarshalAs(UnmanagedType.Bool)] bool forceCritical,
+        [MarshalAs(UnmanagedType.Bool)] bool disableWakeEvent);
+
+    public static string GetWindowProcessName(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return string.Empty;
+        _ = GetWindowThreadProcessId(hwnd, out uint pid);
+        if (pid == 0) return string.Empty;
+        string? path = TryGetProcessPath(pid);
+        return string.IsNullOrWhiteSpace(path)
+            ? string.Empty
+            : Path.GetFileName(path).ToLowerInvariant();
+    }
+
+    /// <summary>
+    /// Creates a flush-top bezel notch HRGN with concave top-bezel shoulders (earRadiusPx)
+    /// and rounded bottom corners (bottomRadiusPx) positioned at (pillLeftPx, 0).
+    /// Caller must hand ownership to SetWindowRgn via ApplyWindowRegion.
+    /// </summary>
+    public static IntPtr CreateNotchRegion(int pillLeftPx, int pillWidthPx, int pillHeightPx, int bottomRadiusPx, int earRadiusPx)
+    {
+        int ear = Math.Clamp(earRadiusPx, 0, Math.Min(pillWidthPx / 4, pillHeightPx / 2));
+        int br = Math.Clamp(bottomRadiusPx, 4, Math.Min((pillWidthPx - ear * 2) / 2, pillHeightPx - ear));
+        int x0 = pillLeftPx;
+        int x1 = pillLeftPx + pillWidthPx;
+        int bodyLeft = x0 + ear;
+        int bodyRight = x1 - ear;
+        int h = Math.Max(16, pillHeightPx);
+
+        var pts = new List<POINT>(64);
+        const int segs = 8;
+
+        // Top-left outer flare point (y = 0)
+        pts.Add(new POINT { X = x0, Y = 0 });
+
+        // Left concave bezel shoulder: cubic from (x0, 0) -> (bodyLeft, ear) curving inward
+        if (ear > 0)
+        {
+            for (int i = 1; i <= segs; i++)
+            {
+                double t = i / (double)segs;
+                double u = 1.0 - t;
+                // Control points pull toward (bodyLeft, 0) for crisp inverted bezel flare
+                double px = u * u * x0 + 2 * u * t * bodyLeft + t * t * bodyLeft;
+                double py = u * u * 0 + 2 * u * t * 0 + t * t * ear;
+                pts.Add(new POINT { X = (int)Math.Round(px), Y = (int)Math.Round(py) });
+            }
+        }
+
+        // Left vertical edge down to bottom-left arc start
+        pts.Add(new POINT { X = bodyLeft, Y = h - br });
+
+        // Bottom-left rounded corner
+        for (int i = 1; i <= segs; i++)
+        {
+            double angle = Math.PI - (i / (double)segs) * (Math.PI / 2.0); // PI -> PI/2
+            int px = (int)Math.Round(bodyLeft + br + Math.Cos(angle) * br);
+            int py = (int)Math.Round(h - br + Math.Sin(angle) * br);
+            pts.Add(new POINT { X = px, Y = py });
+        }
+
+        // Bottom horizontal edge to bottom-right arc start
+        pts.Add(new POINT { X = bodyRight - br, Y = h });
+
+        // Bottom-right rounded corner
+        for (int i = 1; i <= segs; i++)
+        {
+            double angle = (Math.PI / 2.0) - (i / (double)segs) * (Math.PI / 2.0); // PI/2 -> 0
+            int px = (int)Math.Round(bodyRight - br + Math.Cos(angle) * br);
+            int py = (int)Math.Round(h - br + Math.Sin(angle) * br);
+            pts.Add(new POINT { X = px, Y = py });
+        }
+
+        // Right vertical edge up to right concave shoulder
+        pts.Add(new POINT { X = bodyRight, Y = ear });
+
+        // Right concave bezel shoulder: (bodyRight, ear) -> (x1, 0)
+        if (ear > 0)
+        {
+            for (int i = 1; i <= segs; i++)
+            {
+                double t = i / (double)segs;
+                double u = 1.0 - t;
+                double px = u * u * bodyRight + 2 * u * t * bodyRight + t * t * x1;
+                double py = u * u * ear + 2 * u * t * 0 + t * t * 0;
+                pts.Add(new POINT { X = (int)Math.Round(px), Y = (int)Math.Round(py) });
+            }
+        }
+        else
+        {
+            pts.Add(new POINT { X = x1, Y = 0 });
+        }
+
+        return CreatePolygonRgn(pts.ToArray(), pts.Count, 1); // ALTERNATE = 1
+    }
+
     public static string? TryGetProcessPath(uint pid)
     {
         IntPtr hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);

@@ -268,6 +268,12 @@ public sealed class TaskbarService : IDisposable
         catch { }
     }
 
+    public bool IsTrayOverflowVisible()
+    {
+        IntPtr overflow = FindOverflowWindow();
+        return overflow != IntPtr.Zero && Win32InteropHelper.IsWindowVisible(overflow);
+    }
+
     private static IntPtr FindOverflowWindow()
     {
         IntPtr win11 = Win32InteropHelper.FindWindowW("TopLevelWindowForOverflowXamlIsland", null);

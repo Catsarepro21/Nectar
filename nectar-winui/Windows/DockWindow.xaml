@@ -56,7 +56,7 @@
                         BorderThickness="0"
                         ToolTipService.ToolTip="Recycle Bin">
                     <Button.ContextFlyout>
-                        <MenuFlyout>
+                        <MenuFlyout Opening="TrackedFlyout_Opening" Closed="TrackedFlyout_Closed">
                             <MenuFlyoutItem Text="Open Recycle Bin" Click="RecycleBinOpen_Click">
                                 <MenuFlyoutItem.Icon>
                                     <FontIcon Glyph="&#xE8E5;" />
@@ -118,12 +118,12 @@
                     </Button>
 
                     <Button x:Name="VolumeStatusButton"
-                            Click="ControlsCluster_Click"
+                            Click="VolumeFlyout_Click"
                             Background="Transparent"
                             BorderThickness="0"
                             Padding="6,6"
                             CornerRadius="10"
-                            ToolTipService.ToolTip="Volume &amp; Controls">
+                            ToolTipService.ToolTip="Volume &amp; App Mixer">
                         <FontIcon x:Name="VolumeIcon"
                                   Glyph="&#xE767;"
                                   FontSize="15"
@@ -155,12 +155,12 @@
                     </Button>
 
                     <Button x:Name="ClockClusterButton"
-                            Click="StatusCluster_Click"
+                            Click="ClockCluster_Click"
                             Background="Transparent"
                             BorderThickness="0"
                             Padding="8,4"
                             CornerRadius="10"
-                            ToolTipService.ToolTip="Open Nectar Status (Right-click for Nectar Menu)">
+                            ToolTipService.ToolTip="Open Calendar Agenda (Right-click for Power &amp; Menu)">
                         <StackPanel Spacing="0" VerticalAlignment="Center">
                             <TextBlock x:Name="DockClockText"
                                        Text="12:00 PM"

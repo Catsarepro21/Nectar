@@ -109,6 +109,52 @@
                                  PlaceholderText="Build output will appear here..." />
                     </StackPanel>
                 </Border>
+                <!-- GLASS PRESETS, GAMING MODE, NOTIFICATIONS, CALENDAR & BACKUP -->
+                <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Shell Material, Focus &amp; Feeds" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Glass Preset (updates Dock, Notch, Alt+Tab &amp; Volume Flyout live)" FontSize="12" Foreground="#B3FFFFFF" />
+                            <ComboBox x:Name="GlassPresetCombo" Width="240" SelectionChanged="GlassPresetCombo_SelectionChanged">
+                                <ComboBoxItem Content="Deep Obsidian" />
+                                <ComboBoxItem Content="Frosted Glass" />
+                                <ComboBoxItem Content="Daylight" />
+                            </ComboBox>
+                        </StackPanel>
+
+                        <ToggleSwitch x:Name="SuppressToastsToggle"
+                                      Header="Suppress Native Windows Toasts"
+                                      OffContent="Off"
+                                      OnContent="On (Nectar Notch only)"
+                                      Toggled="SuppressToastsToggle_Toggled" />
+
+                        <ToggleSwitch x:Name="GamingModeToggle"
+                                      Header="Gaming Mode Override (suppresses auto-hide &amp; Notch popups)"
+                                      OffContent="Auto-detect D3D fullscreen"
+                                      OnContent="Forced On"
+                                      Toggled="GamingModeToggle_Toggled" />
+
+                        <StackPanel Spacing="6">
+                            <TextBox x:Name="CalendarIcsUrlsBox"
+                                     Header="Calendar .ics Feed URL(s) (one per line, RAM-only, 30m lazy refresh)"
+                                     AcceptsReturn="True"
+                                     Height="64"
+                                     PlaceholderText="https://calendar.google.com/calendar/ical/.../basic.ics" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="Apply Calendar Feeds" Click="ApplyCalendarFeeds_Click" CornerRadius="8" />
+                                <TextBlock x:Name="CalendarSettingsStatusText" Text="" FontSize="12" Foreground="#93C5FD" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Button Content="Export Settings JSON" Click="ExportSettings_Click" CornerRadius="8" />
+                            <Button Content="Import Settings JSON" Click="ImportSettings_Click" CornerRadius="8" />
+                            <TextBlock x:Name="BackupStatusText" Text="" FontSize="12" Foreground="#B3FFFFFF" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
             </StackPanel>
         </ScrollViewer>
 

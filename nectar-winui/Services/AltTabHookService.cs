@@ -13,6 +13,11 @@ public sealed class AltTabHookService : IDisposable
     private AltTabWindow? _window;
     private bool _isEnabled = true;
     private bool _switcherVisible;
+    private bool _winKeyDownAlone;
+
+    public event EventHandler? BareWinKeyTapped;
+    public event EventHandler<(string KeyName, bool IsOn)>? LockKeyToggled;
+    public event EventHandler<int>? HardwareVolumeKeyPressed;
 
     public bool IsEnabled
     {
@@ -21,8 +26,12 @@ public sealed class AltTabHookService : IDisposable
         {
             if (_isEnabled == value) return;
             _isEnabled = value;
-            if (_isEnabled) InstallHook();
-            else UninstallHook();
+            // Keep hook alive for Win tap / Caps-Num HUD / Hardware Volume keys; only Alt+Tab interception respects _isEnabled
+            if (!_isEnabled && _switcherVisible)
+            {
+                _switcherVisible = false;
+                _window?.CancelAndHide();
+            }
         }
     }
 
@@ -30,10 +39,7 @@ public sealed class AltTabHookService : IDisposable
     {
         _window = window;
         _isEnabled = enabledByDefault;
-        if (_isEnabled)
-        {
-            InstallHook();
-        }
+        InstallHook();
     }
 
     private void InstallHook()
@@ -74,56 +80,102 @@ public sealed class AltTabHookService : IDisposable
         }
         _proc = null;
         _switcherVisible = false;
+        _winKeyDownAlone = false;
     }
 
     private IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
-        if (nCode >= 0 && _isEnabled && _window is not null)
+        if (nCode >= 0)
         {
             int msg = wParam.ToInt32();
             var info = Marshal.PtrToStructure<Win32InteropHelper.KBDLLHOOKSTRUCT>(lParam);
             int vk = (int)info.vkCode;
-            bool altDown = (info.flags & 0x20) != 0 || (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_MENU) & 0x8000) != 0;
+            bool isKeyDown = msg == Win32InteropHelper.WM_KEYDOWN || msg == Win32InteropHelper.WM_SYSKEYDOWN;
+            bool isKeyUp = msg == Win32InteropHelper.WM_KEYUP || msg == Win32InteropHelper.WM_SYSKEYUP;
 
-            if ((msg == Win32InteropHelper.WM_SYSKEYDOWN || msg == Win32InteropHelper.WM_KEYDOWN) && vk == Win32InteropHelper.VK_TAB && altDown)
+            // 1. Bare Win key tap detection (reveals Dock when Start opens)
+            if (vk == Win32InteropHelper.VK_LWIN || vk == Win32InteropHelper.VK_RWIN)
             {
-                bool shiftDown = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_SHIFT) & 0x8000) != 0;
-                int delta = shiftDown ? -1 : 1;
-                if (!_switcherVisible)
+                if (isKeyDown)
                 {
-                    _switcherVisible = true;
-                    _window.ShowAndCycle(delta);
+                    _winKeyDownAlone = true;
                 }
-                else
+                else if (isKeyUp && _winKeyDownAlone)
                 {
-                    _window.CycleSelection(delta);
+                    _winKeyDownAlone = false;
+                    ThreadPool.QueueUserWorkItem(_ => BareWinKeyTapped?.Invoke(this, EventArgs.Empty));
                 }
+            }
+            else if (isKeyDown && _winKeyDownAlone)
+            {
+                _winKeyDownAlone = false;
+            }
+
+            // 2. Caps Lock / Num Lock HUD (zero polling, off-hook thread)
+            if (isKeyDown && (vk == Win32InteropHelper.VK_CAPITAL || vk == Win32InteropHelper.VK_NUMLOCK))
+            {
+                int capturedVk = vk;
+                string keyName = vk == Win32InteropHelper.VK_CAPITAL ? "Caps Lock" : "Num Lock";
+                _ = Task.Run(async () =>
+                {
+                    await Task.Delay(25);
+                    bool isOn = (Win32InteropHelper.GetKeyState(capturedVk) & 0x0001) != 0;
+                    LockKeyToggled?.Invoke(this, (keyName, isOn));
+                });
+            }
+
+            // 3. Hardware Volume Keys -> Right-Edge Obsidian Volume Flyout (suppress legacy OSD)
+            if (isKeyDown && (vk == Win32InteropHelper.VK_VOLUME_UP || vk == Win32InteropHelper.VK_VOLUME_DOWN || vk == Win32InteropHelper.VK_VOLUME_MUTE))
+            {
+                int capturedVk = vk;
+                ThreadPool.QueueUserWorkItem(_ => HardwareVolumeKeyPressed?.Invoke(this, capturedVk));
                 return (IntPtr)1;
             }
 
-            if (_switcherVisible)
+            // 4. Kinetic Orbit Alt+Tab interception
+            if (_isEnabled && _window is not null)
             {
-                if ((msg == Win32InteropHelper.WM_KEYUP || msg == Win32InteropHelper.WM_SYSKEYUP) &&
-                    (vk == Win32InteropHelper.VK_MENU || vk == Win32InteropHelper.VK_LMENU || vk == Win32InteropHelper.VK_RMENU))
+                bool altDown = (info.flags & 0x20) != 0 || (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_MENU) & 0x8000) != 0;
+
+                if (isKeyDown && vk == Win32InteropHelper.VK_TAB && altDown)
                 {
-                    _switcherVisible = false;
-                    _window.CommitAndHide();
-                }
-                else if ((msg == Win32InteropHelper.WM_KEYDOWN || msg == Win32InteropHelper.WM_SYSKEYDOWN) && vk == Win32InteropHelper.VK_ESCAPE)
-                {
-                    _switcherVisible = false;
-                    _window.CancelAndHide();
+                    bool shiftDown = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_SHIFT) & 0x8000) != 0;
+                    int delta = shiftDown ? -1 : 1;
+                    if (!_switcherVisible)
+                    {
+                        _switcherVisible = true;
+                        _window.ShowAndCycle(delta);
+                    }
+                    else
+                    {
+                        _window.CycleSelection(delta);
+                    }
                     return (IntPtr)1;
                 }
-                else if ((msg == Win32InteropHelper.WM_KEYDOWN || msg == Win32InteropHelper.WM_SYSKEYDOWN) && vk == Win32InteropHelper.VK_LEFT)
+
+                if (_switcherVisible)
                 {
-                    _window.CycleSelection(-1);
-                    return (IntPtr)1;
-                }
-                else if ((msg == Win32InteropHelper.WM_KEYDOWN || msg == Win32InteropHelper.WM_SYSKEYDOWN) && vk == Win32InteropHelper.VK_RIGHT)
-                {
-                    _window.CycleSelection(1);
-                    return (IntPtr)1;
+                    if (isKeyUp && (vk == Win32InteropHelper.VK_MENU || vk == Win32InteropHelper.VK_LMENU || vk == Win32InteropHelper.VK_RMENU))
+                    {
+                        _switcherVisible = false;
+                        _window.CommitAndHide();
+                    }
+                    else if (isKeyDown && vk == Win32InteropHelper.VK_ESCAPE)
+                    {
+                        _switcherVisible = false;
+                        _window.CancelAndHide();
+                        return (IntPtr)1;
+                    }
+                    else if (isKeyDown && vk == Win32InteropHelper.VK_LEFT)
+                    {
+                        _window.CycleSelection(-1);
+                        return (IntPtr)1;
+                    }
+                    else if (isKeyDown && vk == Win32InteropHelper.VK_RIGHT)
+                    {
+                        _window.CycleSelection(1);
+                        return (IntPtr)1;
+                    }
                 }
             }
         }

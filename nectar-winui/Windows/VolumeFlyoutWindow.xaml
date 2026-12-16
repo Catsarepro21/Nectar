@@ -1,0 +1,149 @@
+<Window
+    x:Class="Nectar.WinUI.Windows.VolumeFlyoutWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Nectar Volume">
+
+    <Grid
+        x:Name="RootGrid"
+        Background="Transparent"
+        PointerEntered="RootGrid_PointerEntered"
+        PointerExited="RootGrid_PointerExited">
+
+        <Border
+            x:Name="FlyoutCard"
+            Background="#660C0F16"
+            BorderBrush="#2EFFFFFF"
+            BorderThickness="1"
+            CornerRadius="20"
+            Padding="12,14,12,14">
+
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Left: Expandable Per-App Mixer Panel -->
+                <Grid
+                    x:Name="AppMixerPanel"
+                    Grid.Column="0"
+                    Width="216"
+                    Visibility="Collapsed"
+                    RowSpacing="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0">
+                        <TextBlock
+                            Text="App Mixer"
+                            FontFamily="Segoe UI Variable"
+                            FontSize="12"
+                            FontWeight="SemiBold"
+                            Foreground="#F5F7FA"
+                            VerticalAlignment="Center" />
+                        <Button
+                            HorizontalAlignment="Right"
+                            Width="24"
+                            Height="24"
+                            Padding="0"
+                            CornerRadius="12"
+                            Background="#14FFFFFF"
+                            BorderThickness="0"
+                            Click="CloseFlyout_Click"
+                            ToolTipService.ToolTip="Close">
+                            <FontIcon Glyph="&#xE711;" FontSize="9" Foreground="#C8D0DC" />
+                        </Button>
+                    </Grid>
+
+                    <!-- Compact Output Device Switcher -->
+                    <ComboBox
+                        x:Name="OutputDeviceCombo"
+                        Grid.Row="1"
+                        HorizontalAlignment="Stretch"
+                        FontFamily="Segoe UI Variable"
+                        FontSize="11"
+                        Height="30"
+                        CornerRadius="8"
+                        Background="#12FFFFFF"
+                        BorderBrush="#20FFFFFF"
+                        Foreground="#F5F7FA"
+                        PlaceholderText="Output device"
+                        SelectionChanged="OutputDeviceCombo_SelectionChanged" />
+
+                    <!-- Active App Sessions -->
+                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" MaxHeight="208">
+                        <StackPanel x:Name="AppSessionsList" Spacing="8" />
+                    </ScrollViewer>
+                </Grid>
+
+                <!-- Right: Compact Vertical Master Volume Rail -->
+                <Grid Grid.Column="1" Width="46" RowSpacing="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Expand/Collapse App Mixer Toggle -->
+                    <Button
+                        x:Name="ExpandMixerButton"
+                        Grid.Row="0"
+                        Width="34"
+                        Height="30"
+                        HorizontalAlignment="Center"
+                        Padding="0"
+                        CornerRadius="10"
+                        Background="#14FFFFFF"
+                        BorderThickness="0"
+                        Click="ExpandMixer_Click"
+                        ToolTipService.ToolTip="App Mixer &amp; Output">
+                        <FontIcon x:Name="ExpandMixerIcon" Glyph="&#xE9E9;" FontSize="12" Foreground="#DCE3EE" />
+                    </Button>
+
+                    <!-- Vertical Master Volume Slider -->
+                    <Slider
+                        x:Name="MasterVolumeSlider"
+                        Grid.Row="1"
+                        Orientation="Vertical"
+                        Minimum="0"
+                        Maximum="100"
+                        Height="168"
+                        HorizontalAlignment="Center"
+                        ValueChanged="MasterVolumeSlider_ValueChanged" />
+
+                    <!-- Percent Readout -->
+                    <TextBlock
+                        x:Name="MasterVolumeText"
+                        Grid.Row="2"
+                        Text="50"
+                        FontFamily="Segoe UI Variable"
+                        FontSize="11.5"
+                        FontWeight="SemiBold"
+                        Foreground="#F5F7FA"
+                        HorizontalAlignment="Center" />
+
+                    <!-- Mute Button -->
+                    <Button
+                        x:Name="MasterMuteButton"
+                        Grid.Row="3"
+                        Width="34"
+                        Height="34"
+                        HorizontalAlignment="Center"
+                        Padding="0"
+                        CornerRadius="17"
+                        Background="#16FFFFFF"
+                        BorderThickness="0"
+                        Click="MasterMute_Click"
+                        ToolTipService.ToolTip="Mute / Unmute">
+                        <FontIcon x:Name="MasterMuteIcon" Glyph="&#xE767;" FontSize="14" Foreground="#F5F7FA" />
+                    </Button>
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

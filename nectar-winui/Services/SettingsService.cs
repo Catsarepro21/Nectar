@@ -1,0 +1,161 @@
+using System.Text.Json;
+using Windows.UI;
+
+namespace Nectar.WinUI.Services;
+
+public enum GlassPresetId
+{
+    DeepObsidian = 0,
+    FrostedGlass = 1,
+    Daylight = 2
+}
+
+public sealed record GlassPresetSpec(
+    GlassPresetId Id,
+    string DisplayName,
+    Color TintColor,
+    float NotchTintOpacity,
+    float NotchLuminosityOpacity,
+    float DockTintOpacity,
+    float DockLuminosityOpacity,
+    float AltTabTintOpacity,
+    float AltTabLuminosityOpacity,
+    Color NotchSurfaceFill,
+    Color DockSurfaceFill,
+    Color SpecularBorder,
+    Color FallbackColor,
+    bool IsLight);
+
+public sealed class NectarSettingsSnapshot
+{
+    public string GlassPreset { get; set; } = nameof(GlassPresetId.FrostedGlass);
+    public bool MatchWindowsAccent { get; set; } = true;
+    public bool HideTaskbar { get; set; } = true;
+    public bool AltTabEnabled { get; set; } = true;
+    public string DockVisibilityMode { get; set; } = nameof(Services.DockVisibilityMode.SmartAutoHide);
+    public bool SuppressNativeToasts { get; set; }
+    public bool GamingModeManualOverride { get; set; }
+    public List<string> CalendarIcsUrls { get; set; } = [];
+}
+
+public sealed class SettingsService
+{
+    private GlassPresetId _activePreset = GlassPresetId.FrostedGlass;
+
+    public static readonly IReadOnlyList<GlassPresetSpec> AllPresets =
+    [
+        new GlassPresetSpec(
+            GlassPresetId.DeepObsidian,
+            "Deep Obsidian",
+            TintColor: Color.FromArgb(255, 9, 11, 16),
+            NotchTintOpacity: 0.62f,
+            NotchLuminosityOpacity: 0.74f,
+            DockTintOpacity: 0.60f,
+            DockLuminosityOpacity: 0.72f,
+            AltTabTintOpacity: 0.18f,
+            AltTabLuminosityOpacity: 0.28f,
+            NotchSurfaceFill: Color.FromArgb(148, 9, 11, 16),
+            DockSurfaceFill: Color.FromArgb(136, 9, 11, 16),
+            SpecularBorder: Color.FromArgb(34, 255, 255, 255),
+            FallbackColor: Color.FromArgb(236, 9, 11, 16),
+            IsLight: false),
+        new GlassPresetSpec(
+            GlassPresetId.FrostedGlass,
+            "Frosted Glass",
+            TintColor: Color.FromArgb(255, 14, 18, 26),
+            NotchTintOpacity: 0.42f,
+            NotchLuminosityOpacity: 0.54f,
+            DockTintOpacity: 0.46f,
+            DockLuminosityOpacity: 0.58f,
+            AltTabTintOpacity: 0.14f,
+            AltTabLuminosityOpacity: 0.22f,
+            NotchSurfaceFill: Color.FromArgb(96, 12, 15, 22),
+            DockSurfaceFill: Color.FromArgb(100, 11, 14, 20),
+            SpecularBorder: Color.FromArgb(46, 255, 255, 255),
+            FallbackColor: Color.FromArgb(224, 14, 18, 26),
+            IsLight: false),
+        new GlassPresetSpec(
+            GlassPresetId.Daylight,
+            "Daylight",
+            TintColor: Color.FromArgb(255, 36, 44, 60),
+            NotchTintOpacity: 0.28f,
+            NotchLuminosityOpacity: 0.44f,
+            DockTintOpacity: 0.30f,
+            DockLuminosityOpacity: 0.46f,
+            AltTabTintOpacity: 0.12f,
+            AltTabLuminosityOpacity: 0.20f,
+            NotchSurfaceFill: Color.FromArgb(72, 24, 30, 44),
+            DockSurfaceFill: Color.FromArgb(78, 24, 30, 44),
+            SpecularBorder: Color.FromArgb(64, 255, 255, 255),
+            FallbackColor: Color.FromArgb(210, 32, 40, 54),
+            IsLight: false)
+    ];
+
+    public event EventHandler<GlassPresetSpec>? PresetChanged;
+
+    public GlassPresetId ActivePresetId => _activePreset;
+    public GlassPresetSpec CurrentPreset => AllPresets[(int)_activePreset];
+
+    public void SelectPreset(GlassPresetId id)
+    {
+        if (_activePreset == id) return;
+        _activePreset = id;
+        PresetChanged?.Invoke(this, CurrentPreset);
+    }
+
+    public string ExportToJson()
+    {
+        var snapshot = new NectarSettingsSnapshot
+        {
+            GlassPreset = _activePreset.ToString(),
+            MatchWindowsAccent = App.Accent.MatchWindowsAccent,
+            HideTaskbar = App.Taskbar.HideTaskbar,
+            AltTabEnabled = App.AltTabHook.IsEnabled,
+            DockVisibilityMode = App.Dock.VisibilityMode.ToString(),
+            SuppressNativeToasts = App.Notifications.SuppressNativeToasts,
+            GamingModeManualOverride = App.GamingMode.ManualOverride,
+            CalendarIcsUrls = [.. App.Calendar.FeedUrls]
+        };
+
+        return JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    public bool TryImportFromJson(string json, out string statusMessage)
+    {
+        try
+        {
+            var snap = JsonSerializer.Deserialize<NectarSettingsSnapshot>(json);
+            if (snap is null)
+            {
+                statusMessage = "Invalid settings JSON.";
+                return false;
+            }
+
+            if (Enum.TryParse<GlassPresetId>(snap.GlassPreset, ignoreCase: true, out var preset))
+            {
+                SelectPreset(preset);
+            }
+
+            App.Accent.MatchWindowsAccent = snap.MatchWindowsAccent;
+            App.Taskbar.HideTaskbar = snap.HideTaskbar;
+            App.AltTabHook.IsEnabled = snap.AltTabEnabled;
+
+            if (Enum.TryParse<DockVisibilityMode>(snap.DockVisibilityMode, ignoreCase: true, out var mode))
+            {
+                App.Dock.VisibilityMode = mode;
+            }
+
+            App.Notifications.SetSuppressNativeToasts(snap.SuppressNativeToasts);
+            App.GamingMode.ManualOverride = snap.GamingModeManualOverride;
+            App.Calendar.SetFeedUrls(snap.CalendarIcsUrls ?? []);
+
+            statusMessage = "Imported settings successfully.";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            statusMessage = $"Import failed: {ex.Message}";
+            return false;
+        }
+    }
+}

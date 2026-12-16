@@ -6,6 +6,7 @@ using Nectar.WinUI.Interop;
 using Nectar.WinUI.Services;
 using WinRT.Interop;
 using Windows.Graphics;
+using Windows.Storage.Pickers;
 using Windows.UI;
 
 namespace Nectar.WinUI.Windows;
@@ -28,6 +29,10 @@ public sealed partial class SettingsWindow : Window
         AltTabToggle.IsOn = App.AltTabHook.IsEnabled;
         StartupToggle.IsOn = App.SystemControl.GetLaunchOnStartup();
         DockVisibilityCombo.SelectedIndex = (int)App.Dock.VisibilityMode;
+        GlassPresetCombo.SelectedIndex = (int)App.Settings.ActivePresetId;
+        SuppressToastsToggle.IsOn = App.Notifications.SuppressNativeToasts;
+        GamingModeToggle.IsOn = App.GamingMode.ManualOverride;
+        CalendarIcsUrlsBox.Text = string.Join(Environment.NewLine, App.Calendar.FeedUrls);
 
         BuildAccentSwatches();
         ApplyNekoStatus(App.NekoDrop.Current);
@@ -226,4 +231,95 @@ public sealed partial class SettingsWindow : Window
             PullBuildRestartBtn.IsEnabled = true;
         }
     }
+
+    private void GlassPresetCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_initializing || GlassPresetCombo is null) return;
+        int idx = GlassPresetCombo.SelectedIndex;
+        if (idx is >= 0 and <= 2)
+        {
+            App.Settings.SelectPreset((GlassPresetId)idx);
+        }
+    }
+
+    private void SuppressToastsToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_initializing || SuppressToastsToggle is null) return;
+        App.Notifications.SetSuppressNativeToasts(SuppressToastsToggle.IsOn);
+    }
+
+    private void GamingModeToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_initializing || GamingModeToggle is null) return;
+        App.GamingMode.ManualOverride = GamingModeToggle.IsOn;
+    }
+
+    private void ApplyCalendarFeeds_Click(object sender, RoutedEventArgs e)
+    {
+        string raw = CalendarIcsUrlsBox.Text ?? string.Empty;
+        var urls = raw.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        App.Calendar.SetFeedUrls(urls);
+        CalendarSettingsStatusText.Text = App.Calendar.HasFeeds
+            ? $"Active ({App.Calendar.FeedUrls.Count} feed{(App.Calendar.FeedUrls.Count == 1 ? "" : "s")})"
+            : "Dormant (no feeds)";
+    }
+
+    private async void ExportSettings_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var picker = new FileSavePicker
+            {
+                SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+                SuggestedFileName = "nectar-settings"
+            };
+            picker.FileTypeChoices.Add("JSON File", [".json"]);
+            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+            var file = await picker.PickSaveFileAsync();
+            if (file is null) return;
+
+            string json = App.Settings.ExportToJson();
+            await File.WriteAllTextAsync(file.Path, json);
+            BackupStatusText.Text = $"Exported to {file.Name}";
+        }
+        catch (Exception ex)
+        {
+            BackupStatusText.Text = $"Export failed: {ex.Message}";
+        }
+    }
+
+    private async void ImportSettings_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
+            picker.FileTypeFilter.Add(".json");
+            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+            var file = await picker.PickSingleFileAsync();
+            if (file is null) return;
+
+            string json = await File.ReadAllTextAsync(file.Path);
+            bool ok = App.Settings.TryImportFromJson(json, out string msg);
+            BackupStatusText.Text = msg;
+
+            if (ok)
+            {
+                _initializing = true;
+                GlassPresetCombo.SelectedIndex = (int)App.Settings.ActivePresetId;
+                MatchAccentToggle.IsOn = App.Accent.MatchWindowsAccent;
+                HideTaskbarToggle.IsOn = App.Taskbar.HideTaskbar;
+                AltTabToggle.IsOn = App.AltTabHook.IsEnabled;
+                DockVisibilityCombo.SelectedIndex = (int)App.Dock.VisibilityMode;
+                SuppressToastsToggle.IsOn = App.Notifications.SuppressNativeToasts;
+                GamingModeToggle.IsOn = App.GamingMode.ManualOverride;
+                CalendarIcsUrlsBox.Text = string.Join(Environment.NewLine, App.Calendar.FeedUrls);
+                _initializing = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            BackupStatusText.Text = $"Import failed: {ex.Message}";
+        }
+    }
 }
+
