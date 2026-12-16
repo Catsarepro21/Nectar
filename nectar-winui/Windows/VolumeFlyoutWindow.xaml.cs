@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI;
+using Microsoft.UI.Composition;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -281,7 +282,7 @@ public sealed partial class VolumeFlyoutWindow : Window
 
             Win32InteropHelper.SetWindowPos(
                 _hwnd, Win32InteropHelper.HWND_TOPMOST, x, y, wPx, hPx,
-                Win32InteropHelper.SWP_NOACTIVATE | Win32InteropHelper.SWP_NOOWNERZORDER);
+                Win32InteropHelper.SWP_NOACTIVATE);
 
             IntPtr rgn = Win32InteropHelper.CreateRoundRectRgn(0, 0, wPx + 1, hPx + 1, radPx * 2, radPx * 2);
             Win32InteropHelper.ApplyWindowRegion(_hwnd, rgn, redraw: true);

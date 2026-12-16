@@ -279,7 +279,7 @@ public sealed class NotificationService : IDisposable
                     Marshal.Copy(utf16Bytes, 0, unmanaged, utf16Bytes.Length);
                     var cds = new Win32InteropHelper.COPYDATASTRUCT
                     {
-                        dwData = (IntPtr)BlueBubblesCopyDataId,
+                        dwData = unchecked((IntPtr)(long)BlueBubblesCopyDataId),
                         cbData = utf16Bytes.Length,
                         lpData = unmanaged
                     };

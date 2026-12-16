@@ -498,28 +498,26 @@ public sealed class DockService : IDisposable
                 IntPtr hBmp = iconInfo.hbmColor != IntPtr.Zero ? iconInfo.hbmColor : iconInfo.hbmMask;
                 if (hBmp == IntPtr.Zero) return false;
 
-                var bmp = new Win32InteropHelper.BITMAP();
-                if (Win32InteropHelper.GetObject(hBmp, Marshal.SizeOf<Win32InteropHelper.BITMAP>(), ref bmp) == 0)
+                if (Win32InteropHelper.GetObjectW(hBmp, Marshal.SizeOf<Win32InteropHelper.BITMAP>(), out var bmp) == 0)
                     return false;
 
                 int w = Math.Max(1, bmp.bmWidth);
                 int h = Math.Max(1, iconInfo.hbmColor != IntPtr.Zero ? bmp.bmHeight : bmp.bmHeight / 2);
+                if (w > 256 || h > 256) return false;
 
-                var bmi = new Win32InteropHelper.BITMAPINFO
+                var bmi = new Win32InteropHelper.BITMAPINFOHEADER
                 {
-                    bmiHeader = new Win32InteropHelper.BITMAPINFOHEADER
-                    {
-                        biSize = (uint)Marshal.SizeOf<Win32InteropHelper.BITMAPINFOHEADER>(),
-                        biWidth = w,
-                        biHeight = -h,
-                        biPlanes = 1,
-                        biBitCount = 32,
-                        biCompression = 0
-                    }
+                    biSize = (uint)Marshal.SizeOf<Win32InteropHelper.BITMAPINFOHEADER>(),
+                    biWidth = w,
+                    biHeight = -h,
+                    biPlanes = 1,
+                    biBitCount = 32,
+                    biCompression = 0
                 };
 
                 byte[] pixels = new byte[w * h * 4];
-                IntPtr hdc = Win32InteropHelper.GetDC(IntPtr.Zero);
+                IntPtr hdc = Win32InteropHelper.CreateCompatibleDC(IntPtr.Zero);
+                if (hdc == IntPtr.Zero) return false;
                 try
                 {
                     int lines = Win32InteropHelper.GetDIBits(hdc, hBmp, 0, (uint)h, pixels, ref bmi, 0);
@@ -527,7 +525,7 @@ public sealed class DockService : IDisposable
                 }
                 finally
                 {
-                    _ = Win32InteropHelper.ReleaseDC(IntPtr.Zero, hdc);
+                    _ = Win32InteropHelper.DeleteDC(hdc);
                 }
 
                 // Premultiply alpha for WinUI WriteableBitmap
