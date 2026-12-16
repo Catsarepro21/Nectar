@@ -12,7 +12,7 @@
                     <TextBlock Text="Native WinUI 3 shell preferences and local source builder." FontSize="13" Foreground="#99FFFFFF" />
                 </StackPanel>
 
-                <!-- Appearance Section -->
+                <!-- Appearance & Shell Section -->
                 <Border
                     Background="#1C1E26"
                     BorderBrush="#22FFFFFF"
@@ -20,7 +20,7 @@
                     CornerRadius="12"
                     Padding="18">
                     <StackPanel Spacing="14">
-                        <TextBlock Text="Appearance" FontSize="16" FontWeight="SemiBold" Foreground="White" />
+                        <TextBlock Text="Appearance &amp; Shell" FontSize="16" FontWeight="SemiBold" Foreground="White" />
                         <ToggleSwitch
                             x:Name="MatchAccentToggle"
                             Header="Match Windows Accent"
@@ -33,6 +33,20 @@
                                 x:Name="SwatchPanel"
                                 Orientation="Horizontal"
                                 Spacing="12" />
+                        </StackPanel>
+                        <Border Height="1" Background="#1AFFFFFF" Margin="0,4" />
+                        <StackPanel Spacing="4">
+                            <ToggleSwitch
+                                x:Name="HideTaskbarToggle"
+                                Header="Hide Native Windows Taskbar"
+                                OnContent="Hidden while Nectar Dock is active"
+                                OffContent="Visible"
+                                Toggled="OnHideTaskbarToggled" />
+                            <TextBlock
+                                Text="Emergency restore shortcut: Ctrl + Alt + Shift + T (taskbar also restores automatically on exit or crash)."
+                                FontSize="11"
+                                Foreground="#88FFFFFF"
+                                TextWrapping="Wrap" />
                         </StackPanel>
                     </StackPanel>
                 </Border>

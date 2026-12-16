@@ -19,48 +19,18 @@
                 StrokeThickness="1"
                 IsHitTestVisible="False" />
 
-            <!-- Dock icons + divider + right tray/clock cluster -->
+            <!-- Live Dock apps + divider + right tray/clock cluster -->
             <StackPanel
                 Orientation="Horizontal"
                 HorizontalAlignment="Center"
                 VerticalAlignment="Center"
                 Spacing="8"
                 Margin="34,6,34,2">
-                <Button Tag="0" Click="OnDockAppClick" Background="Transparent" BorderThickness="0" Padding="6,4" CornerRadius="10" ToolTipService.ToolTip="Explorer">
-                    <StackPanel Spacing="4" HorizontalAlignment="Center">
-                        <Border Width="34" Height="34" CornerRadius="9" Background="#24FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1">
-                            <FontIcon Glyph="&#xE8B7;" FontSize="16" Foreground="White" />
-                        </Border>
-                        <Border x:Name="Indicator0" Width="16" Height="3" CornerRadius="2" HorizontalAlignment="Center" />
-                    </StackPanel>
-                </Button>
-
-                <Button Tag="1" Click="OnDockAppClick" Background="Transparent" BorderThickness="0" Padding="6,4" CornerRadius="10" ToolTipService.ToolTip="Browser">
-                    <StackPanel Spacing="4" HorizontalAlignment="Center">
-                        <Border Width="34" Height="34" CornerRadius="9" Background="#24FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1">
-                            <FontIcon Glyph="&#xE774;" FontSize="16" Foreground="White" />
-                        </Border>
-                        <Border x:Name="Indicator1" Width="12" Height="3" CornerRadius="2" HorizontalAlignment="Center" />
-                    </StackPanel>
-                </Button>
-
-                <Button Tag="2" Click="OnDockAppClick" Background="Transparent" BorderThickness="0" Padding="6,4" CornerRadius="10" ToolTipService.ToolTip="Terminal">
-                    <StackPanel Spacing="4" HorizontalAlignment="Center">
-                        <Border Width="34" Height="34" CornerRadius="9" Background="#24FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1">
-                            <FontIcon Glyph="&#xE756;" FontSize="16" Foreground="White" />
-                        </Border>
-                        <Border x:Name="Indicator2" Width="12" Height="3" CornerRadius="2" HorizontalAlignment="Center" />
-                    </StackPanel>
-                </Button>
-
-                <Button Tag="3" Click="OnDockAppClick" Background="Transparent" BorderThickness="0" Padding="6,4" CornerRadius="10" ToolTipService.ToolTip="Notes">
-                    <StackPanel Spacing="4" HorizontalAlignment="Center">
-                        <Border Width="34" Height="34" CornerRadius="9" Background="#1CFFFFFF" BorderBrush="#18FFFFFF" BorderThickness="1">
-                            <FontIcon Glyph="&#xE70B;" FontSize="16" Foreground="#D8FFFFFF" />
-                        </Border>
-                        <Border x:Name="Indicator3" Width="12" Height="3" CornerRadius="2" HorizontalAlignment="Center" Opacity="0" />
-                    </StackPanel>
-                </Button>
+                <StackPanel
+                    x:Name="DockItemsPanel"
+                    Orientation="Horizontal"
+                    Spacing="4"
+                    VerticalAlignment="Center" />
 
                 <Border
                     Width="1"

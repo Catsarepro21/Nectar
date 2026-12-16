@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Nectar.WinUI.Interop;
+using Nectar.WinUI.Services;
 using Windows.Foundation;
 using Windows.Graphics;
 using Windows.UI;
@@ -19,7 +20,6 @@ namespace Nectar.WinUI.Windows;
 
 public sealed partial class DockWindow : Window
 {
-    private const int DockWidthDip = 440;
     private const int DockHeightDip = 58;
     private const float EarWidthDip = 28f;
     private const float TopRadiusDip = 18f;
@@ -27,9 +27,13 @@ public sealed partial class DockWindow : Window
     private readonly IntPtr _hwnd;
     private readonly AppWindow _appWindow;
     private readonly DispatcherTimer _clockTimer;
+    private readonly DispatcherTimer _windowPollTimer;
+    private readonly List<(DockItem Item, Border Indicator)> _renderedItems = [];
+
     private DesktopAcrylicController? _acrylicController;
     private SystemBackdropConfiguration? _backdropConfig;
-    private int _focusedIndex;
+    private string _lastWindowSignature = string.Empty;
+    private int _currentWidthDip = 440;
 
     public DockWindow()
     {
@@ -41,16 +45,19 @@ public sealed partial class DockWindow : Window
 
         ConfigureWindowChrome();
         ConfigureAcrylicBackdrop();
-        PositionBottomCenter();
 
         _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _clockTimer.Tick += (_, _) => UpdateClock();
         _clockTimer.Start();
 
+        _windowPollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        _windowPollTimer.Tick += (_, _) => RefreshDockItems();
+        _windowPollTimer.Start();
+
         App.Accent.AccentChanged += OnAccentChanged;
 
         UpdateClock();
-        ApplyAccentIndicators();
+        RefreshDockItems();
 
         Closed += OnWindowClosed;
     }
@@ -67,9 +74,7 @@ public sealed partial class DockWindow : Window
         }
 
         _appWindow.IsShownInSwitchers = false;
-        Win32InteropHelper.ApplyNonActivatingOverlayStyles(_hwnd);
-        Win32InteropHelper.SetCornerPreference(_hwnd, Win32InteropHelper.DWMWCP_DONOTROUND);
-        Win32InteropHelper.ExtendFrameForAcrylic(_hwnd);
+        Win32InteropHelper.ApplyBorderlessOverlayStyles(_hwnd, Win32InteropHelper.DWMWCP_DONOTROUND);
     }
 
     private void ConfigureAcrylicBackdrop()
@@ -95,18 +100,131 @@ public sealed partial class DockWindow : Window
         _acrylicController.SetSystemBackdropConfiguration(_backdropConfig);
     }
 
-    private void PositionBottomCenter()
+    private void PositionBottomCenter(int widthDip)
     {
+        _currentWidthDip = widthDip;
         double scale = Win32InteropHelper.GetScaleFactor(_hwnd);
         var monitor = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
 
-        int widthPx = (int)Math.Round(DockWidthDip * scale);
+        int widthPx = (int)Math.Round(widthDip * scale);
         int heightPx = (int)Math.Round(DockHeightDip * scale);
         int screenWidth = monitor.rcMonitor.Right - monitor.rcMonitor.Left;
         int leftPx = monitor.rcMonitor.Left + (screenWidth - widthPx) / 2;
+
+        // Pin to the true bottom screen edge (rcMonitor.Bottom, NOT rcWork.Bottom)
         int topPx = monitor.rcMonitor.Bottom - heightPx;
 
         _appWindow.MoveAndResize(new RectInt32(leftPx, topPx, widthPx, heightPx));
+    }
+
+    private void RefreshDockItems()
+    {
+        IReadOnlyList<DockItem> snapshot = App.Dock.GetSnapshot();
+        string signature = string.Join("|", snapshot.Select(i => $"{i.Key}:{i.Hwnd.ToInt64()}:{i.IsRunning}"));
+
+        if (signature != _lastWindowSignature)
+        {
+            _lastWindowSignature = signature;
+            RebuildDockButtons(snapshot);
+        }
+        else
+        {
+            UpdateFocusStates(snapshot);
+        }
+    }
+
+    private void RebuildDockButtons(IReadOnlyList<DockItem> snapshot)
+    {
+        DockItemsPanel.Children.Clear();
+        _renderedItems.Clear();
+
+        foreach (DockItem item in snapshot)
+        {
+            var iconHost = new Border
+            {
+                Width = 34,
+                Height = 34,
+                CornerRadius = new CornerRadius(9),
+                Background = new SolidColorBrush(item.IsRunning
+                    ? Color.FromArgb(36, 255, 255, 255)
+                    : Color.FromArgb(24, 255, 255, 255)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(28, 255, 255, 255)),
+                BorderThickness = new Thickness(1)
+            };
+
+            var bitmap = App.Dock.GetOrExtractIcon(item);
+            if (bitmap is not null)
+            {
+                iconHost.Child = new Image
+                {
+                    Source = bitmap,
+                    Width = 22,
+                    Height = 22,
+                    Stretch = Stretch.Uniform,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+            }
+            else
+            {
+                iconHost.Child = new FontIcon
+                {
+                    Glyph = item.FallbackGlyph,
+                    FontSize = 16,
+                    Foreground = new SolidColorBrush(Colors.White),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+            }
+
+            var indicator = new Border
+            {
+                Width = item.IsFocused ? 16 : 12,
+                Height = 3,
+                CornerRadius = new CornerRadius(2),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Opacity = item.IsRunning ? 1.0 : 0.0
+            };
+
+            var stack = new StackPanel
+            {
+                Spacing = 4,
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+            stack.Children.Add(iconHost);
+            stack.Children.Add(indicator);
+
+            var button = new Button
+            {
+                Content = stack,
+                Background = new SolidColorBrush(Colors.Transparent),
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(5, 4, 5, 4),
+                CornerRadius = new CornerRadius(10)
+            };
+            ToolTipService.SetToolTip(button, item.Title);
+
+            DockItem captured = item;
+            button.Click += (_, _) => App.Dock.ActivateOrLaunch(captured);
+
+            _renderedItems.Add((item, indicator));
+            DockItemsPanel.Children.Add(button);
+        }
+
+        ApplyAccentIndicators();
+
+        // Dynamically size dock width to fit items + tray cluster + curved ears
+        int desiredWidthDip = Math.Clamp((snapshot.Count * 48) + 216, 360, 960);
+        PositionBottomCenter(desiredWidthDip);
+    }
+
+    private void UpdateFocusStates(IReadOnlyList<DockItem> snapshot)
+    {
+        for (int i = 0; i < Math.Min(_renderedItems.Count, snapshot.Count); i++)
+        {
+            _renderedItems[i] = (snapshot[i], _renderedItems[i].Indicator);
+        }
+        ApplyAccentIndicators();
     }
 
     private void OnRootSizeChanged(object sender, SizeChangedEventArgs e)
@@ -218,42 +336,24 @@ public sealed partial class DockWindow : Window
             Y = (int)Math.Round(pt.Y * scale)
         };
 
-    private void UpdateClock()
-    {
-        DockClockText.Text = DateTime.Now.ToString("h:mm");
-    }
+    private void UpdateClock() => DockClockText.Text = DateTime.Now.ToString("h:mm");
 
     private void ApplyAccentIndicators()
     {
         var accent = App.Accent.CreateSolidBrush();
         var running = App.Accent.CreateSolidBrush(165);
-        Border[] bars = [Indicator0, Indicator1, Indicator2, Indicator3];
 
-        for (int i = 0; i < bars.Length; i++)
+        foreach ((DockItem item, Border bar) in _renderedItems)
         {
-            bool focused = i == _focusedIndex;
-            bool isRunning = i <= 2 || focused;
-            bars[i].Width = focused ? 16 : 12;
-            bars[i].Height = 3;
-            bars[i].CornerRadius = new CornerRadius(2);
-            bars[i].Opacity = isRunning ? 1.0 : 0.0;
-            bars[i].Background = focused ? accent : running;
+            bar.Width = item.IsFocused ? 16 : 12;
+            bar.Height = 3;
+            bar.CornerRadius = new CornerRadius(2);
+            bar.Opacity = item.IsRunning ? 1.0 : 0.0;
+            bar.Background = item.IsFocused ? accent : running;
         }
     }
 
-    private void OnAccentChanged(object? sender, Color e)
-    {
-        DispatcherQueue.TryEnqueue(ApplyAccentIndicators);
-    }
-
-    private void OnDockAppClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button btn && btn.Tag is string tag && int.TryParse(tag, out int idx))
-        {
-            _focusedIndex = idx;
-            ApplyAccentIndicators();
-        }
-    }
+    private void OnAccentChanged(object? sender, Color e) => DispatcherQueue.TryEnqueue(ApplyAccentIndicators);
 
     private void OnSettingsClick(object sender, RoutedEventArgs e)
     {
@@ -266,7 +366,9 @@ public sealed partial class DockWindow : Window
     private void OnWindowClosed(object sender, WindowEventArgs args)
     {
         _clockTimer.Stop();
+        _windowPollTimer.Stop();
         App.Accent.AccentChanged -= OnAccentChanged;
+        App.Taskbar.Restore();
         _acrylicController?.Dispose();
         _acrylicController = null;
         _backdropConfig = null;

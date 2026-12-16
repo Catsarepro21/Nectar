@@ -4,6 +4,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Nectar.WinUI.Interop;
 using Nectar.WinUI.Services;
 using Windows.Graphics;
 using Windows.UI;
@@ -13,6 +14,7 @@ namespace Nectar.WinUI.Windows;
 
 public sealed partial class SettingsWindow : Window
 {
+    private readonly IntPtr _hwnd;
     private readonly List<(AccentPreset Preset, Border Ring)> _swatches = [];
     private readonly StringBuilder _logBuffer = new();
     private bool _isInitializing = true;
@@ -22,20 +24,33 @@ public sealed partial class SettingsWindow : Window
     {
         InitializeComponent();
 
-        IntPtr hwnd = WindowNative.GetWindowHandle(this);
-        var windowId = Win32Interop.GetWindowIdFromWindow(hwnd);
+        _hwnd = WindowNative.GetWindowHandle(this);
+        var windowId = Win32Interop.GetWindowIdFromWindow(_hwnd);
         var appWindow = AppWindow.GetFromWindowId(windowId);
-        appWindow.Resize(new SizeInt32(760, 740));
+        appWindow.Resize(new SizeInt32(760, 820));
 
         BuildSwatches();
         MatchAccentToggle.IsOn = App.Accent.MatchWindowsAccent;
+        HideTaskbarToggle.IsOn = App.Taskbar.HideTaskbar;
         RepoPathBox.Text = App.LocalBuilder.DetectRepoPath();
 
         App.Accent.AccentChanged += OnAccentChanged;
+        App.Taskbar.HideTaskbarChanged += OnTaskbarChanged;
         UpdateSwatchSelection();
         _isInitializing = false;
 
-        Closed += (_, _) => App.Accent.AccentChanged -= OnAccentChanged;
+        Closed += (_, _) =>
+        {
+            App.Accent.AccentChanged -= OnAccentChanged;
+            App.Taskbar.HideTaskbarChanged -= OnTaskbarChanged;
+        };
+    }
+
+    public void BringToFront()
+    {
+        _ = Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_RESTORE);
+        _ = Win32InteropHelper.SetForegroundWindow(_hwnd);
+        Activate();
     }
 
     private void BuildSwatches()
@@ -97,9 +112,16 @@ public sealed partial class SettingsWindow : Window
         }
     }
 
-    private void OnAccentChanged(object? sender, Color e)
+    private void OnAccentChanged(object? sender, Color e) => DispatcherQueue.TryEnqueue(UpdateSwatchSelection);
+
+    private void OnTaskbarChanged(object? sender, bool hidden)
     {
-        DispatcherQueue.TryEnqueue(UpdateSwatchSelection);
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _isInitializing = true;
+            HideTaskbarToggle.IsOn = hidden;
+            _isInitializing = false;
+        });
     }
 
     private void OnMatchAccentToggled(object sender, RoutedEventArgs e)
@@ -107,6 +129,12 @@ public sealed partial class SettingsWindow : Window
         if (_isInitializing) return;
         App.Accent.MatchWindowsAccent = MatchAccentToggle.IsOn;
         UpdateSwatchSelection();
+    }
+
+    private void OnHideTaskbarToggled(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+        App.Taskbar.HideTaskbar = HideTaskbarToggle.IsOn;
     }
 
     private async void OnCheckLatestClick(object sender, RoutedEventArgs e)
@@ -148,6 +176,7 @@ public sealed partial class SettingsWindow : Window
             RepoStatusTitle.Text = message;
             if (success)
             {
+                App.Taskbar.Restore();
                 await Task.Delay(400);
                 Application.Current.Exit();
             }

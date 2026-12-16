@@ -13,9 +13,9 @@
         <Border
             x:Name="PillSurface"
             Background="#CC0E0F14"
-            BorderBrush="#26FFFFFF"
+            BorderBrush="#24FFFFFF"
             BorderThickness="1"
-            CornerRadius="20">
+            CornerRadius="18">
             <Grid>
                 <!-- State 1: Compact Media Pill (album art + animated equalizer bars only) -->
                 <Grid
@@ -59,7 +59,7 @@
                     </StackPanel>
                 </Grid>
 
-                <!-- State 2: Compact Idle Pill (clock + weather placeholder) -->
+                <!-- State 2: Compact Idle Pill (clock + live cached weather) -->
                 <Grid
                     x:Name="CompactIdleView"
                     Visibility="Visible"
@@ -78,8 +78,9 @@
                             Typography.NumeralAlignment="Tabular" />
                         <Border Width="1" Height="12" Background="#28FFFFFF" VerticalAlignment="Center" />
                         <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                            <FontIcon Glyph="&#xE706;" FontSize="12" Foreground="#D0FFFFFF" />
+                            <FontIcon x:Name="IdleWeatherGlyph" Glyph="&#xE706;" FontSize="12" Foreground="#D0FFFFFF" />
                             <TextBlock
+                                x:Name="IdleWeatherTemp"
                                 Text="72&#176;"
                                 FontSize="12"
                                 Foreground="#D0FFFFFF" />
@@ -87,7 +88,7 @@
                     </StackPanel>
                 </Grid>
 
-                <!-- State 3: Expanded Status Panel -->
+                <!-- State 3: Expanded Panel with Working 5-Tab Switcher -->
                 <Grid
                     x:Name="ExpandedView"
                     Visibility="Collapsed"
@@ -99,37 +100,35 @@
                     </Grid.RowDefinitions>
 
                     <!-- Top icon rail: 5 core tabs + vertical divider + Settings gear -->
-                    <Grid Grid.Row="0">
-                        <StackPanel
-                            x:Name="TabRail"
-                            Orientation="Horizontal"
-                            Spacing="6"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center">
-                            <Button x:Name="TabHome" Tag="0" Click="OnTabClick" Style="{StaticResource DefaultButtonStyle}" Background="Transparent" BorderThickness="1" CornerRadius="10" Padding="9,6" ToolTipService.ToolTip="Status">
-                                <FontIcon Glyph="&#xE80F;" FontSize="13" />
-                            </Button>
-                            <Button x:Name="TabMedia" Tag="1" Click="OnTabClick" Style="{StaticResource DefaultButtonStyle}" Background="Transparent" BorderThickness="1" CornerRadius="10" Padding="9,6" ToolTipService.ToolTip="Media">
-                                <FontIcon Glyph="&#xE8D6;" FontSize="13" />
-                            </Button>
-                            <Button x:Name="TabFocus" Tag="2" Click="OnTabClick" Style="{StaticResource DefaultButtonStyle}" Background="Transparent" BorderThickness="1" CornerRadius="10" Padding="9,6" ToolTipService.ToolTip="Focus">
-                                <FontIcon Glyph="&#xE708;" FontSize="13" />
-                            </Button>
-                            <Button x:Name="TabNotes" Tag="3" Click="OnTabClick" Style="{StaticResource DefaultButtonStyle}" Background="Transparent" BorderThickness="1" CornerRadius="10" Padding="9,6" ToolTipService.ToolTip="Notes">
-                                <FontIcon Glyph="&#xE70B;" FontSize="13" />
-                            </Button>
-                            <Button x:Name="TabDrop" Tag="4" Click="OnTabClick" Style="{StaticResource DefaultButtonStyle}" Background="Transparent" BorderThickness="1" CornerRadius="10" Padding="9,6" ToolTipService.ToolTip="Nectar Drop">
-                                <FontIcon Glyph="&#xE898;" FontSize="13" />
-                            </Button>
-                            <Border Width="1" Height="18" Background="#28FFFFFF" Margin="4,0" VerticalAlignment="Center" />
-                            <Button x:Name="SettingsGearButton" Click="OnSettingsClick" Style="{StaticResource DefaultButtonStyle}" Background="Transparent" BorderThickness="0" CornerRadius="10" Padding="9,6" ToolTipService.ToolTip="Settings">
-                                <FontIcon Glyph="&#xE713;" FontSize="13" />
-                            </Button>
-                        </StackPanel>
-                    </Grid>
+                    <StackPanel
+                        Grid.Row="0"
+                        Orientation="Horizontal"
+                        Spacing="6"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center">
+                        <Button x:Name="TabStatus" Tag="0" Click="OnTabClick" Style="{StaticResource DefaultButtonStyle}" Background="Transparent" BorderThickness="1" CornerRadius="10" Padding="9,6" ToolTipService.ToolTip="Status">
+                            <FontIcon Glyph="&#xE80F;" FontSize="13" />
+                        </Button>
+                        <Button x:Name="TabMedia" Tag="1" Click="OnTabClick" Style="{StaticResource DefaultButtonStyle}" Background="Transparent" BorderThickness="1" CornerRadius="10" Padding="9,6" ToolTipService.ToolTip="Media">
+                            <FontIcon Glyph="&#xE8D6;" FontSize="13" />
+                        </Button>
+                        <Button x:Name="TabControls" Tag="2" Click="OnTabClick" Style="{StaticResource DefaultButtonStyle}" Background="Transparent" BorderThickness="1" CornerRadius="10" Padding="9,6" ToolTipService.ToolTip="Controls">
+                            <FontIcon Glyph="&#xE9E9;" FontSize="13" />
+                        </Button>
+                        <Button x:Name="TabFocus" Tag="3" Click="OnTabClick" Style="{StaticResource DefaultButtonStyle}" Background="Transparent" BorderThickness="1" CornerRadius="10" Padding="9,6" ToolTipService.ToolTip="Focus">
+                            <FontIcon Glyph="&#xE708;" FontSize="13" />
+                        </Button>
+                        <Button x:Name="TabDrop" Tag="4" Click="OnTabClick" Style="{StaticResource DefaultButtonStyle}" Background="Transparent" BorderThickness="1" CornerRadius="10" Padding="9,6" ToolTipService.ToolTip="Nectar Drop">
+                            <FontIcon Glyph="&#xE898;" FontSize="13" />
+                        </Button>
+                        <Border Width="1" Height="18" Background="#28FFFFFF" Margin="4,0" VerticalAlignment="Center" />
+                        <Button x:Name="SettingsGearButton" Click="OnSettingsClick" Style="{StaticResource DefaultButtonStyle}" Background="Transparent" BorderThickness="0" CornerRadius="10" Padding="9,6" ToolTipService.ToolTip="Settings">
+                            <FontIcon Glyph="&#xE713;" FontSize="13" />
+                        </Button>
+                    </StackPanel>
 
-                    <!-- Main Expanded Body: Left tabular clock/date + Right inset weather & status pills -->
-                    <Grid Grid.Row="1" ColumnSpacing="14">
+                    <!-- Tab 0: Status Panel -->
+                    <Grid x:Name="StatusPanel" Grid.Row="1" ColumnSpacing="14" Visibility="Visible">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="1.05*" />
                             <ColumnDefinition Width="1.15*" />
@@ -159,7 +158,7 @@
 
                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="8">
                             <Border
-                                Background="#26FFFFFF"
+                                Background="#24FFFFFF"
                                 BorderBrush="#1CFFFFFF"
                                 BorderThickness="1"
                                 CornerRadius="12"
@@ -169,10 +168,10 @@
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <FontIcon Glyph="&#xE706;" FontSize="20" Foreground="#F59E0B" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                    <FontIcon x:Name="WeatherTileGlyph" Glyph="&#xE706;" FontSize="20" Foreground="#F59E0B" VerticalAlignment="Center" Margin="0,0,10,0" />
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                        <TextBlock Text="72&#176; Clear" FontSize="14" FontWeight="SemiBold" Foreground="White" />
-                                        <TextBlock Text="Local weather placeholder" FontSize="11" Foreground="#99FFFFFF" />
+                                        <TextBlock x:Name="WeatherTileTemp" Text="72&#176; Clear" FontSize="14" FontWeight="SemiBold" Foreground="White" />
+                                        <TextBlock x:Name="WeatherTileLocation" Text="Updating weather..." FontSize="11" Foreground="#99FFFFFF" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
                                 </Grid>
                             </Border>
@@ -192,7 +191,7 @@
                                     Click="OnFocusPillClick">
                                     <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
                                         <FontIcon Glyph="&#xE708;" FontSize="12" />
-                                        <TextBlock Text="Focus" FontSize="12" />
+                                        <TextBlock x:Name="FocusPillLabel" Text="Focus" FontSize="12" />
                                     </StackPanel>
                                 </Button>
                                 <Button
@@ -210,6 +209,208 @@
                                 </Button>
                             </Grid>
                         </StackPanel>
+                    </Grid>
+
+                    <!-- Tab 1: Media Panel (Full SMTC Controls) -->
+                    <Grid x:Name="MediaPanel" Grid.Row="1" ColumnSpacing="14" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border
+                            Grid.Column="0"
+                            Width="86"
+                            Height="86"
+                            CornerRadius="14"
+                            Background="#24FFFFFF"
+                            BorderBrush="#1EFFFFFF"
+                            BorderThickness="1"
+                            VerticalAlignment="Center">
+                            <Grid>
+                                <FontIcon
+                                    x:Name="MediaTabFallbackIcon"
+                                    Glyph="&#xE8D6;"
+                                    FontSize="28"
+                                    Foreground="#AAFFFFFF"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center" />
+                                <Image
+                                    x:Name="MediaTabArtImage"
+                                    Stretch="UniformToFill" />
+                            </Grid>
+                        </Border>
+
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                            <TextBlock
+                                x:Name="MediaTabTitle"
+                                Text="Nothing Playing"
+                                FontSize="16"
+                                FontWeight="SemiBold"
+                                Foreground="White"
+                                TextTrimming="CharacterEllipsis" />
+                            <TextBlock
+                                x:Name="MediaTabArtist"
+                                Text="Start audio in any Windows app"
+                                FontSize="12"
+                                Foreground="#99FFFFFF"
+                                TextTrimming="CharacterEllipsis" />
+                            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,10,0,0">
+                                <Button
+                                    Click="OnPreviousClick"
+                                    Background="#22FFFFFF"
+                                    BorderBrush="#22FFFFFF"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="12,7"
+                                    ToolTipService.ToolTip="Previous">
+                                    <FontIcon Glyph="&#xE892;" FontSize="13" />
+                                </Button>
+                                <Button
+                                    x:Name="MediaTabPlayPauseButton"
+                                    Click="OnPlayPauseClick"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="18,7"
+                                    ToolTipService.ToolTip="Play / Pause">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <FontIcon x:Name="MediaTabPlayIcon" Glyph="&#xE768;" FontSize="13" />
+                                        <TextBlock x:Name="MediaTabPlayLabel" Text="Play" FontSize="12" FontWeight="SemiBold" />
+                                    </StackPanel>
+                                </Button>
+                                <Button
+                                    Click="OnNextClick"
+                                    Background="#22FFFFFF"
+                                    BorderBrush="#22FFFFFF"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="12,7"
+                                    ToolTipService.ToolTip="Next">
+                                    <FontIcon Glyph="&#xE893;" FontSize="13" />
+                                </Button>
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Tab 2: Control Center (2-column, zero overflow, zero scrollbar) -->
+                    <Grid x:Name="ControlsPanel" Grid.Row="1" ColumnSpacing="14" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.15*" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Left column: Volume & Brightness sliders -->
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="10">
+                            <Border Background="#20FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="10,6">
+                                <StackPanel Spacing="2">
+                                    <Grid>
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon Glyph="&#xE767;" FontSize="12" Foreground="#CCFFFFFF" />
+                                            <TextBlock Text="Volume" FontSize="12" Foreground="#CCFFFFFF" />
+                                        </StackPanel>
+                                        <TextBlock x:Name="VolumePercentText" Text="50%" FontSize="12" Foreground="White" HorizontalAlignment="Right" Typography.NumeralAlignment="Tabular" />
+                                    </Grid>
+                                    <Slider x:Name="VolumeSlider" Minimum="0" Maximum="100" Value="50" ValueChanged="OnVolumeSliderChanged" />
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="#20FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="10,6">
+                                <StackPanel Spacing="2">
+                                    <Grid>
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon Glyph="&#xE706;" FontSize="12" Foreground="#CCFFFFFF" />
+                                            <TextBlock Text="Brightness" FontSize="12" Foreground="#CCFFFFFF" />
+                                        </StackPanel>
+                                        <TextBlock x:Name="BrightnessPercentText" Text="80%" FontSize="12" Foreground="White" HorizontalAlignment="Right" Typography.NumeralAlignment="Tabular" />
+                                    </Grid>
+                                    <Slider x:Name="BrightnessSlider" Minimum="0" Maximum="100" Value="80" ValueChanged="OnBrightnessSliderChanged" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- Right column: 2x2 Quick Action Tiles -->
+                        <Grid Grid.Column="1" VerticalAlignment="Center" RowSpacing="8" ColumnSpacing="8">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <Button x:Name="MuteTileButton" Grid.Row="0" Grid.Column="0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" CornerRadius="12" Padding="8,10" BorderThickness="1" Click="OnMuteTileClick">
+                                <StackPanel Spacing="4" HorizontalAlignment="Center">
+                                    <FontIcon x:Name="MuteTileIcon" Glyph="&#xE74F;" FontSize="15" />
+                                    <TextBlock x:Name="MuteTileLabel" Text="Mute" FontSize="11" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button x:Name="ControlsFocusTile" Grid.Row="0" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" CornerRadius="12" Padding="8,10" BorderThickness="1" Click="OnFocusPillClick">
+                                <StackPanel Spacing="4" HorizontalAlignment="Center">
+                                    <FontIcon Glyph="&#xE708;" FontSize="15" />
+                                    <TextBlock Text="Focus" FontSize="11" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button x:Name="TaskbarTileButton" Grid.Row="1" Grid.Column="0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" CornerRadius="12" Padding="8,10" BorderThickness="1" Click="OnTaskbarTileClick">
+                                <StackPanel Spacing="4" HorizontalAlignment="Center">
+                                    <FontIcon Glyph="&#xE75B;" FontSize="15" />
+                                    <TextBlock x:Name="TaskbarTileLabel" Text="Taskbar" FontSize="11" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="#20FFFFFF" BorderBrush="#1CFFFFFF" CornerRadius="12" Padding="8,10" BorderThickness="1" Click="OnSettingsClick">
+                                <StackPanel Spacing="4" HorizontalAlignment="Center">
+                                    <FontIcon Glyph="&#xE713;" FontSize="15" />
+                                    <TextBlock Text="Settings" FontSize="11" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                    </Grid>
+
+                    <!-- Tab 3: Focus / DND Panel -->
+                    <Grid x:Name="FocusPanel" Grid.Row="1" ColumnSpacing="14" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="4">
+                            <TextBlock x:Name="FocusTimerText" Text="25:00" FontSize="34" FontWeight="SemiBold" Foreground="White" Typography.NumeralAlignment="Tabular" />
+                            <TextBlock x:Name="FocusStatusSubtext" Text="Focus mode inactive" FontSize="12" Foreground="#A0FFFFFF" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="8">
+                            <Button x:Name="FocusToggleLargeButton" Click="OnFocusPillClick" BorderThickness="1" CornerRadius="10" Padding="14,7" HorizontalAlignment="Stretch">
+                                <TextBlock x:Name="FocusToggleLargeLabel" Text="Enable Focus" FontSize="12" FontWeight="SemiBold" />
+                            </Button>
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Button x:Name="FocusTimerStartButton" Click="OnFocusTimerToggleClick" Background="#22FFFFFF" BorderBrush="#22FFFFFF" BorderThickness="1" CornerRadius="10" Padding="12,6">
+                                    <TextBlock x:Name="FocusTimerStartLabel" Text="Start" FontSize="12" />
+                                </Button>
+                                <Button Click="OnFocusTimerResetClick" Background="#22FFFFFF" BorderBrush="#22FFFFFF" BorderThickness="1" CornerRadius="10" Padding="12,6">
+                                    <TextBlock Text="Reset" FontSize="12" />
+                                </Button>
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Tab 4: Nectar Drop Panel -->
+                    <Grid x:Name="DropPanel" Grid.Row="1" Visibility="Collapsed">
+                        <Border Background="#1EFFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="14,10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon Glyph="&#xE898;" FontSize="22" Foreground="#CCFFFFFF" VerticalAlignment="Center" />
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="Nectar Drop" FontSize="14" FontWeight="SemiBold" Foreground="White" />
+                                    <TextBlock Text="Native companion transfer integration is staged for the next milestone." FontSize="11" Foreground="#99FFFFFF" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <Button Grid.Column="2" Content="Settings" Click="OnSettingsClick" VerticalAlignment="Center" CornerRadius="10" Padding="12,6" />
+                            </Grid>
+                        </Border>
                     </Grid>
                 </Grid>
             </Grid>
