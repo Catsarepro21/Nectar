@@ -16,11 +16,14 @@ internal static class Win32InteropHelper
     public const long WS_EX_APPWINDOW = 0x00040000L;
     public const long WS_EX_NOACTIVATE = 0x08000000L;
 
+    public static readonly IntPtr HWND_TOPMOST = new(-1);
+
     public const uint SWP_NOSIZE = 0x0001;
     public const uint SWP_NOMOVE = 0x0002;
     public const uint SWP_NOZORDER = 0x0004;
     public const uint SWP_NOACTIVATE = 0x0010;
     public const uint SWP_FRAMECHANGED = 0x0020;
+    public const uint SWP_SHOWWINDOW = 0x0040;
 
     public const int DWMWA_CLOAKED = 14;
     public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
@@ -305,20 +308,33 @@ internal static class Win32InteropHelper
     [DllImport("user32.dll")]
     public static extern int GetMessageW(out MSG lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
 
+    public static void Log(string message)
+    {
+        try
+        {
+            string dir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Nectar");
+            Directory.CreateDirectory(dir);
+            string path = Path.Combine(dir, "winui.log");
+            File.AppendAllText(path, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {message}{Environment.NewLine}");
+        }
+        catch
+        {
+        }
+    }
+
     public static void ApplyBorderlessOverlayStyles(IntPtr hwnd, int cornerPreference)
     {
-        // Strip WS_BORDER, WS_THICKFRAME, and WS_CAPTION to kill Windows 11's white wireframe
         long style = GetWindowLongPtr(hwnd, GWL_STYLE).ToInt64();
         style &= ~(WS_BORDER | WS_THICKFRAME | WS_CAPTION);
         SetWindowLongPtr(hwnd, GWL_STYLE, new IntPtr(style));
 
-        // Non-activating tool window (never steals focus or appears in Alt+Tab)
         long exStyle = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
         exStyle |= WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
         exStyle &= ~WS_EX_APPWINDOW;
         SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(exStyle));
 
-        // Disable DWM border stroke (DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE)
         uint noBorder = DWMWA_COLOR_NONE;
         _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref noBorder, sizeof(uint));
 
@@ -326,8 +342,8 @@ internal static class Win32InteropHelper
         _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref pref, sizeof(int));
 
         ExtendFrameForAcrylic(hwnd);
-        _ = SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        _ = SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
     }
 
     public static void ExtendFrameForAcrylic(IntPtr hwnd)

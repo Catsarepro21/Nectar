@@ -86,6 +86,8 @@ public sealed partial class IslandWindow : Window
         App.Weather.WeatherChanged += OnWeatherChanged;
         App.Taskbar.HideTaskbarChanged += OnTaskbarChanged;
 
+        Activated += (_, _) => Win32InteropHelper.ApplyBorderlessOverlayStyles(_hwnd, Win32InteropHelper.DWMWCP_DONOTROUND);
+
         UpdateClock();
         ApplyWeather(App.Weather.Current);
         SyncSystemControls();
@@ -108,7 +110,7 @@ public sealed partial class IslandWindow : Window
         }
 
         _appWindow.IsShownInSwitchers = false;
-        Win32InteropHelper.ApplyBorderlessOverlayStyles(_hwnd, Win32InteropHelper.DWMWCP_ROUND);
+        Win32InteropHelper.ApplyBorderlessOverlayStyles(_hwnd, Win32InteropHelper.DWMWCP_DONOTROUND);
     }
 
     private void ConfigureAcrylicBackdrop()
@@ -136,11 +138,11 @@ public sealed partial class IslandWindow : Window
 
     private (int WidthDip, int HeightDip) GetExpandedDimensionsForTab(int tabIndex) => tabIndex switch
     {
-        1 => (440, 168), // Media
-        2 => (480, 206), // Control Center (2-col, no overflow)
-        3 => (420, 158), // Focus
-        4 => (430, 142), // Drop
-        _ => (460, 168), // Status
+        1 => (440, 168),
+        2 => (480, 206),
+        3 => (420, 158),
+        4 => (430, 142),
+        _ => (460, 168),
     };
 
     private void TransitionTo(IslandState nextState, bool animateSpring = true)
@@ -179,17 +181,18 @@ public sealed partial class IslandWindow : Window
         double scale = Win32InteropHelper.GetScaleFactor(_hwnd);
         var monitor = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
 
-        int widthPx = (int)Math.Round(widthDip * scale);
-        int heightPx = (int)Math.Round(heightDip * scale);
+        int widthPx = Math.Max(1, (int)Math.Round(widthDip * scale));
+        int heightPx = Math.Max(1, (int)Math.Round(heightDip * scale));
         int topPx = monitor.rcMonitor.Top + (int)Math.Round(TopDetachDip * scale);
         int screenWidth = monitor.rcMonitor.Right - monitor.rcMonitor.Left;
         int leftPx = monitor.rcMonitor.Left + (screenWidth - widthPx) / 2;
 
         _appWindow.MoveAndResize(new RectInt32(leftPx, topPx, widthPx, heightPx));
+        _ = Win32InteropHelper.SetWindowPos(_hwnd, Win32InteropHelper.HWND_TOPMOST, leftPx, topPx, widthPx, heightPx,
+            Win32InteropHelper.SWP_NOACTIVATE);
 
-        // Clip HWND to the exact pill silhouette so no rectangular corners or border bleed
-        int radiusPx = (int)Math.Round(cornerRadiusDip * 2 * scale);
-        IntPtr rgn = Win32InteropHelper.CreateRoundRectRgn(0, 0, widthPx + 1, heightPx + 1, radiusPx, radiusPx);
+        int diameterPx = (int)Math.Round(cornerRadiusDip * 2 * scale);
+        IntPtr rgn = Win32InteropHelper.CreateRoundRectRgn(0, 0, widthPx + 1, heightPx + 1, diameterPx, diameterPx);
         if (rgn != IntPtr.Zero)
         {
             _ = Win32InteropHelper.SetWindowRgn(_hwnd, rgn, true);
@@ -309,7 +312,7 @@ public sealed partial class IslandWindow : Window
         IdleWeatherGlyph.Glyph = weather.Glyph;
         IdleWeatherTemp.Text = weather.IsLoaded ? $"{weather.TempFahrenheit}\u00B0" : "--\u00B0";
         WeatherTileGlyph.Glyph = weather.Glyph;
-        WeatherTileTemp.Text = weather.IsLoaded ? $"{weather.TempFahrenheit}\u00B0 {weather.Condition}" : weather.Condition;
+        WeatherTileTemp.Text = weather.IsLoaded ? $"{weather.TempFahrenheit}\u00B0 {weather.Condition}" : $"--\u00B0 {weather.Condition}";
         WeatherTileLocation.Text = weather.Location;
     }
 
@@ -533,10 +536,7 @@ public sealed partial class IslandWindow : Window
         ApplyAccentStyling();
     }
 
-    private void OnTaskbarTileClick(object sender, RoutedEventArgs e)
-    {
-        App.Taskbar.HideTaskbar = !App.Taskbar.HideTaskbar;
-    }
+    private void OnTaskbarTileClick(object sender, RoutedEventArgs e) => App.Taskbar.HideTaskbar = !App.Taskbar.HideTaskbar;
 
     private void OnSettingsClick(object sender, RoutedEventArgs e)
     {

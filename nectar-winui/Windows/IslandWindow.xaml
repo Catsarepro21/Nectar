@@ -13,7 +13,7 @@
         <Border
             x:Name="PillSurface"
             Background="#CC0E0F14"
-            BorderBrush="#24FFFFFF"
+            BorderBrush="#1AFFFFFF"
             BorderThickness="1"
             CornerRadius="18">
             <Grid>
@@ -81,7 +81,7 @@
                             <FontIcon x:Name="IdleWeatherGlyph" Glyph="&#xE706;" FontSize="12" Foreground="#D0FFFFFF" />
                             <TextBlock
                                 x:Name="IdleWeatherTemp"
-                                Text="72&#176;"
+                                Text="--&#176;"
                                 FontSize="12"
                                 Foreground="#D0FFFFFF" />
                         </StackPanel>
@@ -170,8 +170,8 @@
                                     </Grid.ColumnDefinitions>
                                     <FontIcon x:Name="WeatherTileGlyph" Glyph="&#xE706;" FontSize="20" Foreground="#F59E0B" VerticalAlignment="Center" Margin="0,0,10,0" />
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                        <TextBlock x:Name="WeatherTileTemp" Text="72&#176; Clear" FontSize="14" FontWeight="SemiBold" Foreground="White" />
-                                        <TextBlock x:Name="WeatherTileLocation" Text="Updating weather..." FontSize="11" Foreground="#99FFFFFF" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="WeatherTileTemp" Text="--&#176; Loading..." FontSize="14" FontWeight="SemiBold" Foreground="White" />
+                                        <TextBlock x:Name="WeatherTileLocation" Text="Local Weather" FontSize="11" Foreground="#99FFFFFF" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
                                 </Grid>
                             </Border>

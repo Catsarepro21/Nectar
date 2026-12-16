@@ -1,4 +1,5 @@
 using System.Numerics;
+using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Geometry;
 using Microsoft.UI;
 using Microsoft.UI.Composition;
@@ -55,6 +56,11 @@ public sealed partial class DockWindow : Window
         _windowPollTimer.Start();
 
         App.Accent.AccentChanged += OnAccentChanged;
+        Activated += (_, _) =>
+        {
+            Win32InteropHelper.ApplyBorderlessOverlayStyles(_hwnd, Win32InteropHelper.DWMWCP_DONOTROUND);
+            PositionBottomCenter(_currentWidthDip);
+        };
 
         UpdateClock();
         RefreshDockItems();
@@ -64,72 +70,106 @@ public sealed partial class DockWindow : Window
 
     private void ConfigureWindowChrome()
     {
-        if (_appWindow.Presenter is OverlappedPresenter presenter)
+        try
         {
-            presenter.SetBorderAndTitleBar(false, false);
-            presenter.IsAlwaysOnTop = true;
-            presenter.IsResizable = false;
-            presenter.IsMaximizable = false;
-            presenter.IsMinimizable = false;
-        }
+            if (_appWindow.Presenter is OverlappedPresenter presenter)
+            {
+                presenter.SetBorderAndTitleBar(false, false);
+                presenter.IsAlwaysOnTop = true;
+                presenter.IsResizable = false;
+                presenter.IsMaximizable = false;
+                presenter.IsMinimizable = false;
+            }
 
-        _appWindow.IsShownInSwitchers = false;
-        Win32InteropHelper.ApplyBorderlessOverlayStyles(_hwnd, Win32InteropHelper.DWMWCP_DONOTROUND);
+            _appWindow.IsShownInSwitchers = false;
+            Win32InteropHelper.ApplyBorderlessOverlayStyles(_hwnd, Win32InteropHelper.DWMWCP_DONOTROUND);
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"DockWindow.ConfigureWindowChrome failed: {ex}");
+        }
     }
 
     private void ConfigureAcrylicBackdrop()
     {
         if (!DesktopAcrylicController.IsSupported()) return;
 
-        _backdropConfig = new SystemBackdropConfiguration
+        try
         {
-            IsInputActive = true,
-            Theme = SystemBackdropTheme.Dark
-        };
+            _backdropConfig = new SystemBackdropConfiguration
+            {
+                IsInputActive = true,
+                Theme = SystemBackdropTheme.Dark
+            };
 
-        _acrylicController = new DesktopAcrylicController
+            _acrylicController = new DesktopAcrylicController
+            {
+                Kind = DesktopAcrylicKind.Thin,
+                TintColor = Color.FromArgb(255, 12, 13, 18),
+                TintOpacity = 0.80f,
+                LuminosityOpacity = 0.88f,
+                FallbackColor = Color.FromArgb(242, 12, 13, 18)
+            };
+
+            _acrylicController.AddSystemBackdropTarget(this.As<ICompositionSupportsSystemBackdrop>());
+            _acrylicController.SetSystemBackdropConfiguration(_backdropConfig);
+        }
+        catch (Exception ex)
         {
-            Kind = DesktopAcrylicKind.Thin,
-            TintColor = Color.FromArgb(255, 12, 13, 18),
-            TintOpacity = 0.80f,
-            LuminosityOpacity = 0.88f,
-            FallbackColor = Color.FromArgb(242, 12, 13, 18)
-        };
-
-        _acrylicController.AddSystemBackdropTarget(this.As<ICompositionSupportsSystemBackdrop>());
-        _acrylicController.SetSystemBackdropConfiguration(_backdropConfig);
+            Win32InteropHelper.Log($"DockWindow.ConfigureAcrylicBackdrop failed: {ex}");
+        }
     }
 
     private void PositionBottomCenter(int widthDip)
     {
-        _currentWidthDip = widthDip;
-        double scale = Win32InteropHelper.GetScaleFactor(_hwnd);
-        var monitor = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
+        try
+        {
+            _currentWidthDip = Math.Max(320, widthDip);
+            double scale = Win32InteropHelper.GetScaleFactor(_hwnd);
+            var monitor = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
 
-        int widthPx = (int)Math.Round(widthDip * scale);
-        int heightPx = (int)Math.Round(DockHeightDip * scale);
-        int screenWidth = monitor.rcMonitor.Right - monitor.rcMonitor.Left;
-        int leftPx = monitor.rcMonitor.Left + (screenWidth - widthPx) / 2;
+            int widthPx = Math.Max(1, (int)Math.Round(_currentWidthDip * scale));
+            int heightPx = Math.Max(1, (int)Math.Round(DockHeightDip * scale));
+            int screenWidth = monitor.rcMonitor.Right - monitor.rcMonitor.Left;
+            int leftPx = monitor.rcMonitor.Left + (screenWidth - widthPx) / 2;
+            int topPx = monitor.rcMonitor.Bottom - heightPx;
 
-        // Pin to the true bottom screen edge (rcMonitor.Bottom, NOT rcWork.Bottom)
-        int topPx = monitor.rcMonitor.Bottom - heightPx;
-
-        _appWindow.MoveAndResize(new RectInt32(leftPx, topPx, widthPx, heightPx));
+            _appWindow.MoveAndResize(new RectInt32(leftPx, topPx, widthPx, heightPx));
+            _ = Win32InteropHelper.SetWindowPos(
+                _hwnd,
+                Win32InteropHelper.HWND_TOPMOST,
+                leftPx,
+                topPx,
+                widthPx,
+                heightPx,
+                Win32InteropHelper.SWP_NOACTIVATE | Win32InteropHelper.SWP_SHOWWINDOW);
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"DockWindow.PositionBottomCenter failed: {ex}");
+        }
     }
 
     private void RefreshDockItems()
     {
-        IReadOnlyList<DockItem> snapshot = App.Dock.GetSnapshot();
-        string signature = string.Join("|", snapshot.Select(i => $"{i.Key}:{i.Hwnd.ToInt64()}:{i.IsRunning}"));
+        try
+        {
+            IReadOnlyList<DockItem> snapshot = App.Dock.GetSnapshot();
+            string signature = string.Join("|", snapshot.Select(i => $"{i.Key}:{i.Hwnd.ToInt64()}:{i.IsRunning}"));
 
-        if (signature != _lastWindowSignature)
-        {
-            _lastWindowSignature = signature;
-            RebuildDockButtons(snapshot);
+            if (signature != _lastWindowSignature)
+            {
+                _lastWindowSignature = signature;
+                RebuildDockButtons(snapshot);
+            }
+            else
+            {
+                UpdateFocusStates(snapshot);
+            }
         }
-        else
+        catch (Exception ex)
         {
-            UpdateFocusStates(snapshot);
+            Win32InteropHelper.Log($"DockWindow.RefreshDockItems failed: {ex}");
         }
     }
 
@@ -213,7 +253,6 @@ public sealed partial class DockWindow : Window
 
         ApplyAccentIndicators();
 
-        // Dynamically size dock width to fit items + tray cluster + curved ears
         int desiredWidthDip = Math.Clamp((snapshot.Count * 48) + 216, 360, 960);
         PositionBottomCenter(desiredWidthDip);
     }
@@ -231,61 +270,68 @@ public sealed partial class DockWindow : Window
     {
         float w = (float)e.NewSize.Width;
         float h = (float)e.NewSize.Height;
-        if (w <= EarWidthDip * 2 || h <= TopRadiusDip) return;
+        if (w <= EarWidthDip * 2 + TopRadiusDip * 2 || h <= TopRadiusDip) return;
         ApplyCurvedEarClipAndRegion(w, h);
     }
 
     private void ApplyCurvedEarClipAndRegion(float w, float h)
     {
-        Visual visual = ElementCompositionPreview.GetElementVisual(DockClipHost);
-        Compositor compositor = visual.Compositor;
-
-        using var pathBuilder = new CanvasPathBuilder(null);
-        pathBuilder.BeginFigure(0f, h);
-        pathBuilder.AddCubicBezier(
-            new Vector2(EarWidthDip * 0.65f, h),
-            new Vector2(EarWidthDip * 0.55f, 0f),
-            new Vector2(EarWidthDip + TopRadiusDip, 0f));
-        pathBuilder.AddLine(w - EarWidthDip - TopRadiusDip, 0f);
-        pathBuilder.AddCubicBezier(
-            new Vector2(w - EarWidthDip * 0.55f, 0f),
-            new Vector2(w - EarWidthDip * 0.65f, h),
-            new Vector2(w, h));
-        pathBuilder.EndFigure(CanvasFigureLoop.Closed);
-
-        using var geometry = CanvasGeometry.CreatePath(pathBuilder);
-        var compositionPath = new CompositionPath(geometry);
-        CompositionPathGeometry pathGeometry = compositor.CreatePathGeometry(compositionPath);
-        visual.Clip = compositor.CreateGeometricClip(pathGeometry);
-
-        var figure = new PathFigure
+        try
         {
-            StartPoint = new Point(0, h),
-            IsClosed = false,
-            IsFilled = false
-        };
-        figure.Segments.Add(new BezierSegment
-        {
-            Point1 = new Point(EarWidthDip * 0.65, h),
-            Point2 = new Point(EarWidthDip * 0.55, 0.5),
-            Point3 = new Point(EarWidthDip + TopRadiusDip, 0.5)
-        });
-        figure.Segments.Add(new LineSegment
-        {
-            Point = new Point(w - EarWidthDip - TopRadiusDip, 0.5)
-        });
-        figure.Segments.Add(new BezierSegment
-        {
-            Point1 = new Point(w - EarWidthDip * 0.55, 0.5),
-            Point2 = new Point(w - EarWidthDip * 0.65, h),
-            Point3 = new Point(w, h)
-        });
+            Visual visual = ElementCompositionPreview.GetElementVisual(DockClipHost);
+            Compositor compositor = visual.Compositor;
 
-        var xamlGeo = new PathGeometry();
-        xamlGeo.Figures.Add(figure);
-        TopSpecularPath.Data = xamlGeo;
+            using var pathBuilder = new CanvasPathBuilder(CanvasDevice.GetSharedDevice());
+            pathBuilder.BeginFigure(0f, h);
+            pathBuilder.AddCubicBezier(
+                new Vector2(EarWidthDip * 0.65f, h),
+                new Vector2(EarWidthDip * 0.55f, 0f),
+                new Vector2(EarWidthDip + TopRadiusDip, 0f));
+            pathBuilder.AddLine(w - EarWidthDip - TopRadiusDip, 0f);
+            pathBuilder.AddCubicBezier(
+                new Vector2(w - EarWidthDip * 0.55f, 0f),
+                new Vector2(w - EarWidthDip * 0.65f, h),
+                new Vector2(w, h));
+            pathBuilder.EndFigure(CanvasFigureLoop.Closed);
 
-        ApplyWindowRegion(w, h);
+            using var geometry = CanvasGeometry.CreatePath(pathBuilder);
+            var compositionPath = new CompositionPath(geometry);
+            CompositionPathGeometry pathGeometry = compositor.CreatePathGeometry(compositionPath);
+            visual.Clip = compositor.CreateGeometricClip(pathGeometry);
+
+            var figure = new PathFigure
+            {
+                StartPoint = new Point(0, h),
+                IsClosed = false,
+                IsFilled = false
+            };
+            figure.Segments.Add(new BezierSegment
+            {
+                Point1 = new Point(EarWidthDip * 0.65, h),
+                Point2 = new Point(EarWidthDip * 0.55, 0.5),
+                Point3 = new Point(EarWidthDip + TopRadiusDip, 0.5)
+            });
+            figure.Segments.Add(new LineSegment
+            {
+                Point = new Point(w - EarWidthDip - TopRadiusDip, 0.5)
+            });
+            figure.Segments.Add(new BezierSegment
+            {
+                Point1 = new Point(w - EarWidthDip * 0.55, 0.5),
+                Point2 = new Point(w - EarWidthDip * 0.65, h),
+                Point3 = new Point(w, h)
+            });
+
+            var xamlGeo = new PathGeometry();
+            xamlGeo.Figures.Add(figure);
+            TopSpecularPath.Data = xamlGeo;
+
+            ApplyWindowRegion(w, h);
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"DockWindow.ApplyCurvedEarClipAndRegion failed: {ex}");
+        }
     }
 
     private void ApplyWindowRegion(float w, float h)
@@ -316,6 +362,7 @@ public sealed partial class DockWindow : Window
             points.Add(ToPixelPoint(EvalCubic(q0, q1, q2, q3, t), scale));
         }
 
+        if (points.Count < 3) return;
         IntPtr hrgn = Win32InteropHelper.CreatePolygonRgn(points.ToArray(), points.Count, 1);
         if (hrgn != IntPtr.Zero)
         {
