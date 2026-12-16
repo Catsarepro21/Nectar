@@ -580,13 +580,16 @@ public sealed partial class IslandWindow : Window
 
     private async void ApplyMedia(MediaSnapshot s)
     {
-        if (s.IsPlaying)
+        if (_mediaTickTimer is not null)
         {
-            if (!_mediaTickTimer.IsEnabled) _mediaTickTimer.Start();
-        }
-        else if (_mediaTickTimer.IsEnabled)
-        {
-            _mediaTickTimer.Stop();
+            if (s.IsPlaying)
+            {
+                if (!_mediaTickTimer.IsEnabled) _mediaTickTimer.Start();
+            }
+            else if (_mediaTickTimer.IsEnabled)
+            {
+                _mediaTickTimer.Stop();
+            }
         }
 
         CompactIdlePanel.Visibility = s.HasSession ? Visibility.Collapsed : Visibility.Visible;
