@@ -698,7 +698,6 @@ internal static class Win32InteropHelper
     public const int VK_VOLUME_UP = 0xAF;
 
     public const uint WM_COPYDATA = 0x004A;
-    public const uint SMTO_ABORTIFHUNG = 0x0002;
 
     public const int QUNS_NOT_PRESENT = 1;
     public const int QUNS_BUSY = 2;
