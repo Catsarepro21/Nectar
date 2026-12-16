@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Nectar.WinUI.Interop;
 using Nectar.WinUI.Services;
 using Nectar.WinUI.Windows;
 
@@ -13,20 +14,28 @@ public partial class App : Application
     public static WeatherService Weather { get; } = new();
     public static SystemControlService SystemControl { get; } = new();
     public static DockService Dock { get; } = new();
+    public static NotificationService Notifications { get; } = new();
+    public static NekoDropService NekoDrop { get; } = new();
+    public static AltTabHookService AltTabHook { get; } = new();
 
     private IslandWindow? _islandWindow;
     private DockWindow? _dockWindow;
+    private AltTabWindow? _altTabWindow;
     private SettingsWindow? _settingsWindow;
 
     public App()
     {
         InitializeComponent();
 
-        // Always restore the native Windows taskbar on any exit or crash
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => Taskbar.Restore();
-        AppDomain.CurrentDomain.UnhandledException += (_, _) => Taskbar.Restore();
-        Console.CancelKeyPress += (_, _) => Taskbar.Restore();
-        UnhandledException += (_, _) => Taskbar.Restore();
+        // Always restore taskbar and unhook global keyboard hook on any exit or crash
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => CleanupGlobalHooks();
+        AppDomain.CurrentDomain.UnhandledException += (_, _) => CleanupGlobalHooks();
+        Console.CancelKeyPress += (_, _) => CleanupGlobalHooks();
+        UnhandledException += (_, e) =>
+        {
+            Win32InteropHelper.Log($"UnhandledException: {e.Exception}");
+            CleanupGlobalHooks();
+        };
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
@@ -35,12 +44,22 @@ public partial class App : Application
         Taskbar.Initialize(hideByDefault: true);
         _ = Media.InitializeAsync();
         _ = Weather.RefreshAsync();
+        _ = Notifications.InitializeAsync();
+        _ = NekoDrop.RefreshSnapshotAsync();
 
         _islandWindow = new IslandWindow();
         _islandWindow.Activate();
 
         _dockWindow = new DockWindow();
         _dockWindow.Activate();
+
+        _altTabWindow = new AltTabWindow();
+        AltTabHook.Initialize(_altTabWindow, enabledByDefault: true);
+    }
+
+    public void OpenIslandTab(int tabIndex)
+    {
+        _islandWindow?.OpenExpandedTab(tabIndex);
     }
 
     public void OpenSettings()
@@ -55,5 +74,11 @@ public partial class App : Application
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow.Activate();
         _settingsWindow.BringToFront();
+    }
+
+    public static void CleanupGlobalHooks()
+    {
+        AltTabHook.Dispose();
+        Taskbar.Restore();
     }
 }

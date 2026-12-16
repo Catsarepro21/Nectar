@@ -23,4 +23,23 @@
     <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.3.0" />
     <PackageReference Include="System.Management" Version="8.0.0" />
   </ItemGroup>
+
+  <Target Name="GenerateBuildWatermark" BeforeTargets="CoreCompile">
+    <Exec Command="git rev-parse --short HEAD" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="Low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="GitShortSha" />
+    </Exec>
+    <PropertyGroup>
+      <GitShortSha Condition="'$(GitShortSha)' == ''">dev</GitShortSha>
+      <BuildTimestampUtc>$([System.DateTime]::UtcNow.ToString('yyyy-MM-dd HH:mm')) UTC</BuildTimestampUtc>
+      <BuildInfoFile>$(IntermediateOutputPath)BuildInfo.g.cs</BuildInfoFile>
+    </PropertyGroup>
+    <ItemGroup>
+      <BuildInfoLines Include='[assembly: System.Reflection.AssemblyMetadata("GitShortSha", "$(GitShortSha)")]' />
+      <BuildInfoLines Include='[assembly: System.Reflection.AssemblyMetadata("BuildTimestampUtc", "$(BuildTimestampUtc)")]' />
+    </ItemGroup>
+    <WriteLinesToFile File="$(BuildInfoFile)" Lines="@(BuildInfoLines)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(BuildInfoFile)" />
+    </ItemGroup>
+  </Target>
 </Project>

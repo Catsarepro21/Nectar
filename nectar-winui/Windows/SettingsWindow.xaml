@@ -4,127 +4,113 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="Nectar Settings">
-    <Grid Background="#14151B" Padding="24">
-        <ScrollViewer VerticalScrollBarVisibility="Auto">
-            <StackPanel Spacing="22" MaxWidth="680">
-                <StackPanel Spacing="4">
-                    <TextBlock Text="Nectar Settings" FontSize="24" FontWeight="SemiBold" Foreground="White" />
-                    <TextBlock Text="Native WinUI 3 shell preferences and local source builder." FontSize="13" Foreground="#99FFFFFF" />
+
+    <Grid Background="#FF101216" Padding="24,20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="18" MaxWidth="680" HorizontalAlignment="Stretch">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Nectar Shell Settings" FontSize="24" FontWeight="Bold" Foreground="#FFFFFFFF" />
+                    <TextBlock Text="Native WinUI 3 Dynamic Island, Curved Dock, Alt+Tab Switcher &amp; Local Builder" FontSize="12.5" Foreground="#99FFFFFF" />
                 </StackPanel>
 
-                <!-- Appearance & Shell Section -->
-                <Border
-                    Background="#1C1E26"
-                    BorderBrush="#22FFFFFF"
-                    BorderThickness="1"
-                    CornerRadius="12"
-                    Padding="18">
-                    <StackPanel Spacing="14">
-                        <TextBlock Text="Appearance &amp; Shell" FontSize="16" FontWeight="SemiBold" Foreground="White" />
-                        <ToggleSwitch
-                            x:Name="MatchAccentToggle"
-                            Header="Match Windows Accent"
-                            OnContent="Synced with Windows DWM"
-                            OffContent="Custom preset"
-                            Toggled="OnMatchAccentToggled" />
-                        <StackPanel Spacing="8">
-                            <TextBlock Text="Accent Presets" FontSize="12" Foreground="#A0FFFFFF" />
-                            <StackPanel
-                                x:Name="SwatchPanel"
-                                Orientation="Horizontal"
-                                Spacing="12" />
-                        </StackPanel>
-                        <Border Height="1" Background="#1AFFFFFF" Margin="0,4" />
-                        <StackPanel Spacing="4">
-                            <ToggleSwitch
-                                x:Name="HideTaskbarToggle"
-                                Header="Hide Native Windows Taskbar"
-                                OnContent="Hidden while Nectar Dock is active"
-                                OffContent="Visible"
-                                Toggled="OnHideTaskbarToggled" />
-                            <TextBlock
-                                Text="Emergency restore shortcut: Ctrl + Alt + Shift + T (taskbar also restores automatically on exit or crash)."
-                                FontSize="11"
-                                Foreground="#88FFFFFF"
-                                TextWrapping="Wrap" />
+                <!-- APPEARANCE -->
+                <Border Background="#12FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Appearance" FontSize="15" FontWeight="SemiBold" Foreground="#FFFFFFFF" />
+                        <ToggleSwitch x:Name="MatchAccentToggle"
+                                      Header="Match Windows 11 DWM Accent Color"
+                                      Toggled="MatchAccentToggle_Toggled" />
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Accent Presets" FontSize="12" Foreground="#B3FFFFFF" />
+                            <StackPanel x:Name="AccentSwatchesPanel" Orientation="Horizontal" Spacing="10" />
                         </StackPanel>
                     </StackPanel>
                 </Border>
 
-                <!-- Local Source Builder Section -->
-                <Border
-                    Background="#1C1E26"
-                    BorderBrush="#22FFFFFF"
-                    BorderThickness="1"
-                    CornerRadius="12"
-                    Padding="18">
-                    <StackPanel Spacing="14">
-                        <TextBlock Text="Local Source Builder" FontSize="16" FontWeight="SemiBold" Foreground="White" />
-                        <StackPanel Spacing="6">
-                            <TextBlock Text="Local Nectar Repository Path" FontSize="12" Foreground="#A0FFFFFF" />
-                            <TextBox
-                                x:Name="RepoPathBox"
-                                PlaceholderText="C:\Users\...\Nectar" />
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Spacing="10">
-                            <Button
-                                x:Name="CheckLatestButton"
-                                Content="Check Latest"
-                                Click="OnCheckLatestClick" />
-                            <Button
-                                x:Name="PullAndBuildButton"
-                                Content="Pull &amp; Build Locally"
-                                Style="{StaticResource AccentButtonStyle}"
-                                Click="OnPullAndBuildClick" />
-                        </StackPanel>
-                        <Border
-                            Background="#13151B"
-                            BorderBrush="#1EFFFFFF"
-                            BorderThickness="1"
-                            CornerRadius="8"
-                            Padding="12,10">
-                            <StackPanel Spacing="4">
-                                <TextBlock
-                                    x:Name="RepoStatusTitle"
-                                    Text="Click Check Latest to inspect branch, commits behind, and toolchain."
-                                    FontSize="13"
-                                    FontWeight="SemiBold"
-                                    Foreground="White"
-                                    TextWrapping="Wrap" />
-                                <TextBlock
-                                    x:Name="RepoToolchainText"
-                                    Text=""
-                                    FontSize="12"
-                                    Foreground="#99FFFFFF"
-                                    TextWrapping="Wrap" />
-                            </StackPanel>
-                        </Border>
+                <!-- SHELL & BEHAVIOR -->
+                <Border Background="#12FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Shell &amp; Behavior" FontSize="15" FontWeight="SemiBold" Foreground="#FFFFFFFF" />
+                        <ToggleSwitch x:Name="HideTaskbarToggle"
+                                      Header="Hide Native Windows Taskbar (Emergency Restore: Ctrl+Alt+Shift+T)"
+                                      Toggled="HideTaskbarToggle_Toggled" />
+                        <ToggleSwitch x:Name="AltTabToggle"
+                                      Header="Custom Native Alt+Tab Switcher (Live DWM Previews)"
+                                      Toggled="AltTabToggle_Toggled" />
+                        <ToggleSwitch x:Name="StartupToggle"
+                                      Header="Launch Nectar on Windows Startup"
+                                      Toggled="StartupToggle_Toggled" />
+                    </StackPanel>
+                </Border>
 
-                        <!-- Live auto-scrolling monospace console -->
-                        <Border
-                            Background="#0C0D12"
-                            BorderBrush="#22FFFFFF"
-                            BorderThickness="1"
-                            CornerRadius="8"
-                            Height="220"
-                            Padding="10">
-                            <ScrollViewer
-                                x:Name="ConsoleScrollViewer"
-                                VerticalScrollBarVisibility="Auto"
-                                HorizontalScrollBarVisibility="Auto">
-                                <TextBlock
-                                    x:Name="ConsoleOutputText"
-                                    FontFamily="Cascadia Mono, Consolas"
-                                    FontSize="12"
-                                    Foreground="#D8E2F0"
-                                    IsTextSelectionEnabled="True"
-                                    TextWrapping="NoWrap"
-                                    Text="[ready] Build output will stream here..." />
-                            </ScrollViewer>
-                        </Border>
+                <!-- INTEGRATIONS -->
+                <Border Background="#12FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Integrations" FontSize="15" FontWeight="SemiBold" Foreground="#FFFFFFFF" />
+
+                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <TextBlock Text="NekoDrop Companion (\\.\pipe\nekodrop-nectar-v1)" FontSize="13" FontWeight="SemiBold" Foreground="#FFFFFFFF" />
+                                <TextBlock x:Name="SettingsNekoStatusText" Text="Checking..." FontSize="11.5" Foreground="#99FFFFFF" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Content="Launch" Click="LaunchNekoDrop_Click" CornerRadius="8" />
+                            <Button Grid.Column="2" Content="Refresh" Click="RefreshNekoDrop_Click" CornerRadius="8" />
+                        </Grid>
+
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <TextBlock Text="Live Weather (Open-Meteo)" FontSize="13" FontWeight="SemiBold" Foreground="#FFFFFFFF" />
+                                <TextBlock x:Name="SettingsWeatherStatusText" Text="Loading..." FontSize="11.5" Foreground="#99FFFFFF" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Content="Refresh" Click="RefreshWeather_Click" CornerRadius="8" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- LOCAL SOURCE BUILDER -->
+                <Border Background="#12FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Local Source Builder" FontSize="15" FontWeight="SemiBold" Foreground="#FFFFFFFF" />
+                        <TextBox x:Name="RepoPathBox"
+                                 Header="Local Nectar Repository Path"
+                                 PlaceholderText="C:\path\to\Nectar" />
+
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Button x:Name="CheckUpdatesBtn" Content="Check for Updates" Click="CheckUpdates_Click" CornerRadius="8" />
+                            <Button x:Name="PullBuildRestartBtn" Content="Pull, Build &amp; Restart" Click="PullBuildRestart_Click" CornerRadius="8" />
+                        </StackPanel>
+
+                        <TextBlock x:Name="BuilderStatusText"
+                                   Text="Ready to check feat/winui3-shell."
+                                   FontSize="12"
+                                   Foreground="#B3FFFFFF"
+                                   TextWrapping="Wrap" />
+
+                        <TextBox x:Name="BuilderLogBox"
+                                 IsReadOnly="True"
+                                 AcceptsReturn="True"
+                                 TextWrapping="Wrap"
+                                 Height="110"
+                                 FontFamily="Cascadia Mono, Consolas"
+                                 FontSize="11"
+                                 PlaceholderText="Build output will appear here..." />
                     </StackPanel>
                 </Border>
             </StackPanel>
         </ScrollViewer>
+
+        <!-- COMPILE-TIME FOOTER WATERMARK -->
+        <Grid Grid.Row="1" Margin="0,12,0,0">
+            <TextBlock x:Name="BuildWatermarkText"
+                       Text="Build: local"
+                       FontSize="11"
+                       Foreground="#66FFFFFF"
+                       HorizontalAlignment="Right" />
+        </Grid>
     </Grid>
 </Window>

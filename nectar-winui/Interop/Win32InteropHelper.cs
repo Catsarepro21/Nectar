@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -11,6 +12,7 @@ internal static class Win32InteropHelper
     public const long WS_BORDER = 0x00800000L;
     public const long WS_THICKFRAME = 0x00040000L;
     public const long WS_CAPTION = 0x00C00000L;
+    public const long WS_DLGFRAME = 0x00400000L;
 
     public const long WS_EX_TOOLWINDOW = 0x00000080L;
     public const long WS_EX_APPWINDOW = 0x00040000L;
@@ -25,6 +27,7 @@ internal static class Win32InteropHelper
     public const uint SWP_FRAMECHANGED = 0x0020;
     public const uint SWP_SHOWWINDOW = 0x0040;
 
+    public const int DWMWA_CLOAK = 13;
     public const int DWMWA_CLOAKED = 14;
     public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
     public const int DWMWA_BORDER_COLOR = 34;
@@ -33,8 +36,17 @@ internal static class Win32InteropHelper
     public const int DWMWCP_ROUND = 2;
     public const uint DWMWA_COLOR_NONE = 0xFFFFFFFE;
 
+    public const uint DWM_TNP_RECTDESTINATION = 0x00000001;
+    public const uint DWM_TNP_OPACITY = 0x00000004;
+    public const uint DWM_TNP_VISIBLE = 0x00000008;
+    public const uint DWM_TNP_SOURCECLIENTAREAONLY = 0x00000010;
+
     public const uint MONITOR_DEFAULTTOPRIMARY = 0x00000001;
     public const uint RRF_RT_REG_DWORD = 0x00000010;
+    public const uint RRF_RT_REG_SZ = 0x00000002;
+    public const uint REG_SZ = 1;
+    public const uint KEY_SET_VALUE = 0x0002;
+    public const uint KEY_QUERY_VALUE = 0x0001;
     public static readonly IntPtr HKEY_CURRENT_USER = new(unchecked((int)0x80000001));
 
     public const int SW_HIDE = 0;
@@ -43,6 +55,7 @@ internal static class Win32InteropHelper
     public const int SW_RESTORE = 9;
 
     public const uint GW_OWNER = 4;
+    public const uint WM_CLOSE = 0x0010;
     public const uint WM_GETICON = 0x007F;
     public const uint ICON_SMALL = 0;
     public const uint ICON_BIG = 1;
@@ -60,7 +73,23 @@ internal static class Win32InteropHelper
     public const uint MOD_SHIFT = 0x0004;
     public const uint WM_HOTKEY = 0x0312;
 
+    public const int WH_KEYBOARD_LL = 13;
+    public const int WM_KEYDOWN = 0x0100;
+    public const int WM_KEYUP = 0x0101;
+    public const int WM_SYSKEYDOWN = 0x0104;
+    public const int WM_SYSKEYUP = 0x0105;
+
+    public const int VK_TAB = 0x09;
+    public const int VK_SHIFT = 0x10;
+    public const int VK_MENU = 0x12;
+    public const int VK_LMENU = 0xA4;
+    public const int VK_RMENU = 0xA5;
+    public const int VK_ESCAPE = 0x1B;
+    public const int VK_LEFT = 0x25;
+    public const int VK_RIGHT = 0x27;
+
     public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+    public delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
 
     [StructLayout(LayoutKind.Sequential)]
     public struct POINT
@@ -79,6 +108,13 @@ internal static class Win32InteropHelper
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct PSIZE
+    {
+        public int x;
+        public int y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct MONITORINFO
     {
         public int cbSize;
@@ -94,6 +130,40 @@ internal static class Win32InteropHelper
         public int cxRightWidth;
         public int cyTopHeight;
         public int cyBottomHeight;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DWM_THUMBNAIL_PROPERTIES
+    {
+        public uint dwFlags;
+        public RECT rcDestination;
+        public RECT rcSource;
+        public byte opacity;
+        [MarshalAs(UnmanagedType.Bool)]
+        public bool fVisible;
+        [MarshalAs(UnmanagedType.Bool)]
+        public bool fSourceClientAreaOnly;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct KBDLLHOOKSTRUCT
+    {
+        public uint vkCode;
+        public uint scanCode;
+        public uint flags;
+        public uint time;
+        public UIntPtr dwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SYSTEM_POWER_STATUS
+    {
+        public byte ACLineStatus;
+        public byte BatteryFlag;
+        public byte BatteryLifePercent;
+        public byte SystemStatusFlag;
+        public uint BatteryLifeTime;
+        public uint BatteryFullLifeTime;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -200,15 +270,37 @@ internal static class Win32InteropHelper
     [DllImport("dwmapi.dll")]
     public static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref MARGINS pMarInset);
 
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmRegisterThumbnail(IntPtr dest, IntPtr src, out IntPtr thumb);
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmUnregisterThumbnail(IntPtr thumb);
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmUpdateThumbnailProperties(IntPtr hThumbnail, ref DWM_THUMBNAIL_PROPERTIES props);
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmQueryThumbnailSourceSize(IntPtr thumb, out PSIZE size);
+
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
     public static extern int RegGetValueW(
-        IntPtr hkey,
-        string? lpSubKey,
-        string? lpValue,
-        uint dwFlags,
-        out uint pdwType,
-        out uint pvData,
-        ref uint pcbData);
+        IntPtr hkey, string? lpSubKey, string? lpValue, uint dwFlags,
+        out uint pdwType, out uint pvData, ref uint pcbData);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
+    public static extern int RegOpenKeyExW(IntPtr hKey, string lpSubKey, uint ulOptions, uint samDesired, out IntPtr phkResult);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
+    public static extern int RegSetValueExW(IntPtr hKey, string lpValueName, uint Reserved, uint dwType, byte[] lpData, uint cbData);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
+    public static extern int RegDeleteValueW(IntPtr hKey, string lpValueName);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
+    public static extern int RegQueryValueExW(IntPtr hKey, string lpValueName, IntPtr lpReserved, out uint lpType, IntPtr lpData, ref uint lpcbData);
+
+    [DllImport("advapi32.dll")]
+    public static extern int RegCloseKey(IntPtr hKey);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern IntPtr FindWindowW(string? lpClassName, string? lpWindowName);
@@ -250,14 +342,11 @@ internal static class Win32InteropHelper
     public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
     [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool PostMessageW(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", SetLastError = true)]
     public static extern IntPtr SendMessageTimeoutW(
-        IntPtr hWnd,
-        uint Msg,
-        IntPtr wParam,
-        IntPtr lParam,
-        uint fuFlags,
-        uint uTimeout,
-        out IntPtr lpdwResult);
+        IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam, uint fuFlags, uint uTimeout, out IntPtr lpdwResult);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, uint dwProcessId);
@@ -267,6 +356,12 @@ internal static class Win32InteropHelper
 
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern bool CloseHandle(IntPtr hObject);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr GetModuleHandleW(string? lpModuleName);
+
+    [DllImport("kernel32.dll")]
+    public static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS lpSystemPowerStatus);
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     public static extern IntPtr SHGetFileInfoW(string pszPath, uint dwFileAttributes, ref SHFILEINFO psfi, uint cbFileInfo, uint uFlags);
@@ -291,13 +386,7 @@ internal static class Win32InteropHelper
 
     [DllImport("gdi32.dll")]
     public static extern int GetDIBits(
-        IntPtr hdc,
-        IntPtr hbm,
-        uint start,
-        uint cLines,
-        [Out] byte[] lpvBits,
-        ref BITMAPINFOHEADER lpbmi,
-        uint usage);
+        IntPtr hdc, IntPtr hbm, uint start, uint cLines, [Out] byte[] lpvBits, ref BITMAPINFOHEADER lpbmi, uint usage);
 
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
@@ -308,6 +397,18 @@ internal static class Win32InteropHelper
     [DllImport("user32.dll")]
     public static extern int GetMessageW(out MSG lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
 
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern IntPtr SetWindowsHookExW(int idHook, LowLevelKeyboardProc lpfn, IntPtr hMod, uint dwThreadId);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool UnhookWindowsHookEx(IntPtr hhk);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    public static extern short GetAsyncKeyState(int vKey);
+
     public static void Log(string message)
     {
         try
@@ -316,22 +417,20 @@ internal static class Win32InteropHelper
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "Nectar");
             Directory.CreateDirectory(dir);
-            string path = Path.Combine(dir, "winui.log");
-            File.AppendAllText(path, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {message}{Environment.NewLine}");
+            File.AppendAllText(Path.Combine(dir, "winui.log"), $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {message}{Environment.NewLine}");
         }
-        catch
-        {
-        }
+        catch { }
     }
 
-    public static void ApplyBorderlessOverlayStyles(IntPtr hwnd, int cornerPreference)
+    public static void ApplyBorderlessOverlayStyles(IntPtr hwnd, int cornerPreference, bool nonActivating = true)
     {
         long style = GetWindowLongPtr(hwnd, GWL_STYLE).ToInt64();
-        style &= ~(WS_BORDER | WS_THICKFRAME | WS_CAPTION);
+        style &= ~(WS_BORDER | WS_THICKFRAME | WS_CAPTION | WS_DLGFRAME);
         SetWindowLongPtr(hwnd, GWL_STYLE, new IntPtr(style));
 
         long exStyle = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
-        exStyle |= WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+        exStyle |= WS_EX_TOOLWINDOW;
+        if (nonActivating) exStyle |= WS_EX_NOACTIVATE;
         exStyle &= ~WS_EX_APPWINDOW;
         SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(exStyle));
 
@@ -348,13 +447,7 @@ internal static class Win32InteropHelper
 
     public static void ExtendFrameForAcrylic(IntPtr hwnd)
     {
-        var margins = new MARGINS
-        {
-            cxLeftWidth = -1,
-            cxRightWidth = -1,
-            cyTopHeight = -1,
-            cyBottomHeight = -1
-        };
+        var margins = new MARGINS { cxLeftWidth = -1, cxRightWidth = -1, cyTopHeight = -1, cyBottomHeight = -1 };
         _ = DwmExtendFrameIntoClientArea(hwnd, ref margins);
     }
 
@@ -376,13 +469,8 @@ internal static class Win32InteropHelper
     {
         uint size = sizeof(uint);
         int status = RegGetValueW(
-            HKEY_CURRENT_USER,
-            @"Software\Microsoft\Windows\DWM",
-            "AccentColor",
-            RRF_RT_REG_DWORD,
-            out _,
-            out abgr,
-            ref size);
+            HKEY_CURRENT_USER, @"Software\Microsoft\Windows\DWM", "AccentColor",
+            RRF_RT_REG_DWORD, out _, out abgr, ref size);
         return status == 0;
     }
 
@@ -390,6 +478,27 @@ internal static class Win32InteropHelper
     {
         int hr = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out int cloaked, sizeof(int));
         return hr == 0 && cloaked != 0;
+    }
+
+    public static void CloakProcessWindows(string processNameWithoutExt)
+    {
+        try
+        {
+            var pids = Process.GetProcessesByName(processNameWithoutExt).Select(p => (uint)p.Id).ToHashSet();
+            if (pids.Count == 0) return;
+            int cloak = 1;
+            EnumWindows((hwnd, _) =>
+            {
+                GetWindowThreadProcessId(hwnd, out uint pid);
+                if (pids.Contains(pid))
+                {
+                    _ = DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, ref cloak, sizeof(int));
+                    _ = ShowWindow(hwnd, SW_HIDE);
+                }
+                return true;
+            }, IntPtr.Zero);
+        }
+        catch { }
     }
 
     public static string? TryGetProcessPath(uint pid)

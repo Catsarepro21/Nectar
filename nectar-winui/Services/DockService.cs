@@ -18,9 +18,11 @@ public sealed record DockItem(
     bool IsFocused,
     string? ExecutablePath);
 
+public sealed record AltTabEntry(IntPtr Hwnd, string Title, string? ExecutablePath, WriteableBitmap? Icon);
+
 public sealed class DockService
 {
-    private static readonly (string Key, string Title, string ExeName, string LaunchTarget, string Glyph)[] PinnedDefaults =
+    private readonly List<(string Key, string Title, string ExeName, string LaunchTarget, string Glyph)> _pinnedApps =
     [
         ("explorer", "File Explorer", "explorer", "explorer.exe", "\uE8B7"),
         ("msedge", "Microsoft Edge", "msedge", "msedge.exe", "\uE774"),
@@ -30,50 +32,26 @@ public sealed class DockService
 
     private static readonly HashSet<string> ExcludedClasses = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Progman",
-        "WorkerW",
-        "Shell_TrayWnd",
-        "Shell_SecondaryTrayWnd",
-        "Windows.UI.Core.CoreWindow",
-        "ForegroundStaging",
-        "ApplicationManager_DesktopShellWindow",
-        "MultitaskingViewFrame",
+        "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd",
+        "Windows.UI.Core.CoreWindow", "ForegroundStaging",
+        "ApplicationManager_DesktopShellWindow", "MultitaskingViewFrame",
     };
 
     private readonly uint _selfPid = (uint)Environment.ProcessId;
     private readonly Dictionary<string, WriteableBitmap?> _iconCache = new(StringComparer.OrdinalIgnoreCase);
 
+    public IReadOnlyList<DockItem> GetPinnedFallbackSnapshot() =>
+        _pinnedApps.Select(p => new DockItem(p.Key, p.Title, IntPtr.Zero, p.LaunchTarget, p.Glyph, true, false, false, null)).ToList();
+
     public IReadOnlyList<DockItem> GetSnapshot()
     {
         IntPtr foreground = Win32InteropHelper.GetForegroundWindow();
-        var runningWindows = new List<(IntPtr Hwnd, string Title, string? ExePath, string ExeKey)>();
-
-        Win32InteropHelper.EnumWindows((hwnd, _) =>
-        {
-            if (!IsTaskbarEligibleWindow(hwnd)) return true;
-
-            int len = Win32InteropHelper.GetWindowTextLengthW(hwnd);
-            if (len <= 0) return true;
-
-            var titleSb = new StringBuilder(len + 1);
-            _ = Win32InteropHelper.GetWindowTextW(hwnd, titleSb, titleSb.Capacity);
-            string title = titleSb.ToString().Trim();
-            if (string.IsNullOrWhiteSpace(title)) return true;
-
-            Win32InteropHelper.GetWindowThreadProcessId(hwnd, out uint pid);
-            string? exePath = Win32InteropHelper.TryGetProcessPath(pid);
-            string exeKey = !string.IsNullOrWhiteSpace(exePath)
-                ? Path.GetFileNameWithoutExtension(exePath).ToLowerInvariant()
-                : $"hwnd:{hwnd.ToInt64()}";
-
-            runningWindows.Add((hwnd, title, exePath, exeKey));
-            return true;
-        }, IntPtr.Zero);
+        var runningWindows = EnumerateRunningWindows();
 
         var items = new List<DockItem>();
         var consumedHwnds = new HashSet<IntPtr>();
 
-        foreach (var pin in PinnedDefaults)
+        foreach (var pin in _pinnedApps)
         {
             var match = runningWindows.FirstOrDefault(w =>
                 string.Equals(w.ExeKey, pin.ExeName, StringComparison.OrdinalIgnoreCase) &&
@@ -82,53 +60,68 @@ public sealed class DockService
             if (match.Hwnd != IntPtr.Zero)
             {
                 consumedHwnds.Add(match.Hwnd);
-                items.Add(new DockItem(
-                    Key: pin.Key,
-                    Title: match.Title,
-                    Hwnd: match.Hwnd,
-                    LaunchTarget: pin.LaunchTarget,
-                    FallbackGlyph: pin.Glyph,
-                    IsPinned: true,
-                    IsRunning: true,
-                    IsFocused: match.Hwnd == foreground,
-                    ExecutablePath: match.ExePath));
+                items.Add(new DockItem(pin.Key, match.Title, match.Hwnd, pin.LaunchTarget, pin.Glyph, true, true, match.Hwnd == foreground, match.ExePath));
             }
             else
             {
-                items.Add(new DockItem(
-                    Key: pin.Key,
-                    Title: pin.Title,
-                    Hwnd: IntPtr.Zero,
-                    LaunchTarget: pin.LaunchTarget,
-                    FallbackGlyph: pin.Glyph,
-                    IsPinned: true,
-                    IsRunning: false,
-                    IsFocused: false,
-                    ExecutablePath: null));
+                items.Add(new DockItem(pin.Key, pin.Title, IntPtr.Zero, pin.LaunchTarget, pin.Glyph, true, false, false, null));
             }
         }
 
-        // Add remaining unpinned running windows (capped at 8 extra to keep dock compact)
         int extraCount = 0;
         foreach (var win in runningWindows)
         {
             if (consumedHwnds.Contains(win.Hwnd)) continue;
             if (extraCount >= 8) break;
             extraCount++;
-
-            items.Add(new DockItem(
-                Key: $"{win.ExeKey}:{win.Hwnd.ToInt64()}",
-                Title: win.Title,
-                Hwnd: win.Hwnd,
-                LaunchTarget: win.ExePath,
-                FallbackGlyph: "\uE737",
-                IsPinned: false,
-                IsRunning: true,
-                IsFocused: win.Hwnd == foreground,
-                ExecutablePath: win.ExePath));
+            items.Add(new DockItem($"{win.ExeKey}:{win.Hwnd.ToInt64()}", win.Title, win.Hwnd, win.ExePath, "\uE737", false, true, win.Hwnd == foreground, win.ExePath));
         }
 
         return items;
+    }
+
+    public IReadOnlyList<AltTabEntry> GetAltTabWindows()
+    {
+        var running = EnumerateRunningWindows();
+        var result = new List<AltTabEntry>(running.Count);
+        foreach (var w in running)
+        {
+            var dummy = new DockItem(w.ExeKey, w.Title, w.Hwnd, w.ExePath, "\uE737", false, true, false, w.ExePath);
+            result.Add(new AltTabEntry(w.Hwnd, w.Title, w.ExePath, GetOrExtractIcon(dummy)));
+        }
+        return result;
+    }
+
+    public void PinItem(DockItem item)
+    {
+        if (item.IsPinned || string.IsNullOrWhiteSpace(item.ExecutablePath)) return;
+        string exeKey = Path.GetFileNameWithoutExtension(item.ExecutablePath).ToLowerInvariant();
+        if (_pinnedApps.Any(p => string.Equals(p.ExeName, exeKey, StringComparison.OrdinalIgnoreCase))) return;
+        _pinnedApps.Add((exeKey, item.Title, exeKey, item.ExecutablePath, "\uE737"));
+    }
+
+    public void UnpinItem(DockItem item)
+    {
+        _pinnedApps.RemoveAll(p => string.Equals(p.Key, item.Key, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public void LaunchNewWindow(DockItem item)
+    {
+        string? target = item.LaunchTarget ?? item.ExecutablePath;
+        if (string.IsNullOrWhiteSpace(target)) return;
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = target, UseShellExecute = true });
+        }
+        catch { }
+    }
+
+    public void CloseWindow(DockItem item)
+    {
+        if (item.Hwnd != IntPtr.Zero)
+        {
+            _ = Win32InteropHelper.PostMessageW(item.Hwnd, Win32InteropHelper.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+        }
     }
 
     public void ActivateOrLaunch(DockItem item)
@@ -141,50 +134,31 @@ public sealed class DockService
                 _ = Win32InteropHelper.ShowWindow(item.Hwnd, Win32InteropHelper.SW_MINIMIZE);
                 return;
             }
-
-            if (Win32InteropHelper.IsIconic(item.Hwnd))
-            {
-                _ = Win32InteropHelper.ShowWindow(item.Hwnd, Win32InteropHelper.SW_RESTORE);
-            }
-            _ = Win32InteropHelper.SetForegroundWindow(item.Hwnd);
+            FocusWindow(item.Hwnd);
             return;
         }
+        LaunchNewWindow(item);
+    }
 
-        if (!string.IsNullOrWhiteSpace(item.LaunchTarget))
+    public static void FocusWindow(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        if (Win32InteropHelper.IsIconic(hwnd))
         {
-            try
-            {
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = item.LaunchTarget,
-                    UseShellExecute = true,
-                });
-            }
-            catch
-            {
-            }
+            _ = Win32InteropHelper.ShowWindow(hwnd, Win32InteropHelper.SW_RESTORE);
         }
+        _ = Win32InteropHelper.SetForegroundWindow(hwnd);
     }
 
     public WriteableBitmap? GetOrExtractIcon(DockItem item)
     {
-        string cacheKey = !string.IsNullOrWhiteSpace(item.ExecutablePath)
-            ? item.ExecutablePath
-            : item.Key;
-
-        if (_iconCache.TryGetValue(cacheKey, out WriteableBitmap? cached))
-        {
-            return cached;
-        }
+        string cacheKey = !string.IsNullOrWhiteSpace(item.ExecutablePath) ? item.ExecutablePath : item.Key;
+        if (_iconCache.TryGetValue(cacheKey, out WriteableBitmap? cached)) return cached;
 
         IntPtr hIcon = IntPtr.Zero;
         bool shouldDestroy = false;
 
-        if (item.Hwnd != IntPtr.Zero)
-        {
-            hIcon = TryGetWindowIcon(item.Hwnd);
-        }
-
+        if (item.Hwnd != IntPtr.Zero) hIcon = TryGetWindowIcon(item.Hwnd);
         if (hIcon == IntPtr.Zero && !string.IsNullOrWhiteSpace(item.ExecutablePath))
         {
             hIcon = TryGetShellFileIcon(item.ExecutablePath);
@@ -194,34 +168,43 @@ public sealed class DockService
         WriteableBitmap? bitmap = null;
         if (hIcon != IntPtr.Zero)
         {
-            try
-            {
-                bitmap = ConvertHIconToWriteableBitmap(hIcon);
-            }
-            catch
-            {
-                bitmap = null;
-            }
-            finally
-            {
-                if (shouldDestroy)
-                {
-                    _ = Win32InteropHelper.DestroyIcon(hIcon);
-                }
-            }
+            try { bitmap = ConvertHIconToPremultipliedBitmap(hIcon); }
+            catch { bitmap = null; }
+            finally { if (shouldDestroy) _ = Win32InteropHelper.DestroyIcon(hIcon); }
         }
 
-        if (bitmap is not null || item.IsRunning)
-        {
-            _iconCache[cacheKey] = bitmap;
-        }
+        if (bitmap is not null || item.IsRunning) _iconCache[cacheKey] = bitmap;
         return bitmap;
+    }
+
+    private List<(IntPtr Hwnd, string Title, string? ExePath, string ExeKey)> EnumerateRunningWindows()
+    {
+        var list = new List<(IntPtr, string, string?, string)>();
+        Win32InteropHelper.EnumWindows((hwnd, _) =>
+        {
+            if (!IsTaskbarEligibleWindow(hwnd)) return true;
+            int len = Win32InteropHelper.GetWindowTextLengthW(hwnd);
+            if (len <= 0) return true;
+            var titleSb = new StringBuilder(len + 1);
+            _ = Win32InteropHelper.GetWindowTextW(hwnd, titleSb, titleSb.Capacity);
+            string title = titleSb.ToString().Trim();
+            if (string.IsNullOrWhiteSpace(title)) return true;
+
+            Win32InteropHelper.GetWindowThreadProcessId(hwnd, out uint pid);
+            string? exePath = Win32InteropHelper.TryGetProcessPath(pid);
+            string exeKey = !string.IsNullOrWhiteSpace(exePath)
+                ? Path.GetFileNameWithoutExtension(exePath).ToLowerInvariant()
+                : $"hwnd:{hwnd.ToInt64()}";
+
+            list.Add((hwnd, title, exePath, exeKey));
+            return true;
+        }, IntPtr.Zero);
+        return list;
     }
 
     private bool IsTaskbarEligibleWindow(IntPtr hwnd)
     {
         if (!Win32InteropHelper.IsWindowVisible(hwnd)) return false;
-
         Win32InteropHelper.GetWindowThreadProcessId(hwnd, out uint pid);
         if (pid == _selfPid) return false;
 
@@ -236,59 +219,35 @@ public sealed class DockService
 
         IntPtr owner = Win32InteropHelper.GetWindow(hwnd, Win32InteropHelper.GW_OWNER);
         if (owner != IntPtr.Zero && !isAppWindow) return false;
-
         if (Win32InteropHelper.IsWindowCloaked(hwnd)) return false;
-
         return true;
     }
 
     private static IntPtr TryGetWindowIcon(IntPtr hwnd)
     {
-        if (Win32InteropHelper.SendMessageTimeoutW(
-                hwnd, Win32InteropHelper.WM_GETICON, (IntPtr)Win32InteropHelper.ICON_BIG, IntPtr.Zero,
-                Win32InteropHelper.SMTO_ABORTIFHUNG, 100, out IntPtr icon) != IntPtr.Zero && icon != IntPtr.Zero)
-        {
+        if (Win32InteropHelper.SendMessageTimeoutW(hwnd, Win32InteropHelper.WM_GETICON, (IntPtr)Win32InteropHelper.ICON_BIG, IntPtr.Zero, Win32InteropHelper.SMTO_ABORTIFHUNG, 100, out IntPtr icon) != IntPtr.Zero && icon != IntPtr.Zero)
             return icon;
-        }
-
-        if (Win32InteropHelper.SendMessageTimeoutW(
-                hwnd, Win32InteropHelper.WM_GETICON, (IntPtr)Win32InteropHelper.ICON_SMALL2, IntPtr.Zero,
-                Win32InteropHelper.SMTO_ABORTIFHUNG, 100, out icon) != IntPtr.Zero && icon != IntPtr.Zero)
-        {
+        if (Win32InteropHelper.SendMessageTimeoutW(hwnd, Win32InteropHelper.WM_GETICON, (IntPtr)Win32InteropHelper.ICON_SMALL2, IntPtr.Zero, Win32InteropHelper.SMTO_ABORTIFHUNG, 100, out icon) != IntPtr.Zero && icon != IntPtr.Zero)
             return icon;
-        }
-
         icon = Win32InteropHelper.GetClassLongPtr(hwnd, Win32InteropHelper.GCLP_HICON);
-        if (icon != IntPtr.Zero) return icon;
-
-        return Win32InteropHelper.GetClassLongPtr(hwnd, Win32InteropHelper.GCLP_HICONSM);
+        return icon != IntPtr.Zero ? icon : Win32InteropHelper.GetClassLongPtr(hwnd, Win32InteropHelper.GCLP_HICONSM);
     }
 
     private static IntPtr TryGetShellFileIcon(string path)
     {
         var shfi = new Win32InteropHelper.SHFILEINFO();
-        IntPtr res = Win32InteropHelper.SHGetFileInfoW(
-            path,
-            0,
-            ref shfi,
-            (uint)Marshal.SizeOf<Win32InteropHelper.SHFILEINFO>(),
-            Win32InteropHelper.SHGFI_ICON | Win32InteropHelper.SHGFI_LARGEICON);
+        IntPtr res = Win32InteropHelper.SHGetFileInfoW(path, 0, ref shfi, (uint)Marshal.SizeOf<Win32InteropHelper.SHFILEINFO>(), Win32InteropHelper.SHGFI_ICON | Win32InteropHelper.SHGFI_LARGEICON);
         return res != IntPtr.Zero ? shfi.hIcon : IntPtr.Zero;
     }
 
-    private static WriteableBitmap? ConvertHIconToWriteableBitmap(IntPtr hIcon)
+    private static WriteableBitmap? ConvertHIconToPremultipliedBitmap(IntPtr hIcon)
     {
         if (!Win32InteropHelper.GetIconInfo(hIcon, out var iconInfo)) return null;
-
         try
         {
             IntPtr hbm = iconInfo.hbmColor != IntPtr.Zero ? iconInfo.hbmColor : iconInfo.hbmMask;
             if (hbm == IntPtr.Zero) return null;
-
-            if (Win32InteropHelper.GetObjectW(hbm, Marshal.SizeOf<Win32InteropHelper.BITMAP>(), out var bmp) == 0)
-            {
-                return null;
-            }
+            if (Win32InteropHelper.GetObjectW(hbm, Marshal.SizeOf<Win32InteropHelper.BITMAP>(), out var bmp) == 0) return null;
 
             int width = bmp.bmWidth;
             int height = iconInfo.hbmColor != IntPtr.Zero ? bmp.bmHeight : bmp.bmHeight / 2;
@@ -299,7 +258,7 @@ public sealed class DockService
             {
                 biSize = (uint)Marshal.SizeOf<Win32InteropHelper.BITMAPINFOHEADER>(),
                 biWidth = width,
-                biHeight = -height, // top-down BGRA
+                biHeight = -height, // Top-down BGRA
                 biPlanes = 1,
                 biBitCount = 32,
                 biCompression = 0,
@@ -307,20 +266,14 @@ public sealed class DockService
 
             IntPtr hdc = Win32InteropHelper.CreateCompatibleDC(IntPtr.Zero);
             if (hdc == IntPtr.Zero) return null;
-
             try
             {
-                int rows = Win32InteropHelper.GetDIBits(hdc, hbm, 0, (uint)height, pixels, ref bmi, 0);
-                if (rows == 0) return null;
+                if (Win32InteropHelper.GetDIBits(hdc, hbm, 0, (uint)height, pixels, ref bmi, 0) == 0) return null;
 
                 bool hasAlpha = false;
                 for (int i = 3; i < pixels.Length; i += 4)
                 {
-                    if (pixels[i] != 0)
-                    {
-                        hasAlpha = true;
-                        break;
-                    }
+                    if (pixels[i] != 0) { hasAlpha = true; break; }
                 }
 
                 if (!hasAlpha)
@@ -331,11 +284,23 @@ public sealed class DockService
                         pixels[i + 3] = nonBlack ? (byte)255 : (byte)0;
                     }
                 }
+                else
+                {
+                    // Premultiply RGB by alpha for WinUI 3 WriteableBitmap (BGRA8888 premultiplied)
+                    for (int i = 0; i < pixels.Length; i += 4)
+                    {
+                        byte a = pixels[i + 3];
+                        if (a == 0) { pixels[i] = 0; pixels[i + 1] = 0; pixels[i + 2] = 0; }
+                        else if (a < 255)
+                        {
+                            pixels[i] = (byte)((pixels[i] * a) / 255);
+                            pixels[i + 1] = (byte)((pixels[i + 1] * a) / 255);
+                            pixels[i + 2] = (byte)((pixels[i + 2] * a) / 255);
+                        }
+                    }
+                }
             }
-            finally
-            {
-                _ = Win32InteropHelper.DeleteDC(hdc);
-            }
+            finally { _ = Win32InteropHelper.DeleteDC(hdc); }
 
             var wb = new WriteableBitmap(width, height);
             using (Stream stream = wb.PixelBuffer.AsStream())

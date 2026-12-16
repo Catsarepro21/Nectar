@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="Nectar.WinUI.Windows.AltTabWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Nectar Switcher">
+
+    <Grid Background="Transparent">
+        <Border x:Name="OverlaySurface"
+                Background="#14101216"
+                BorderBrush="#1FFFFFFF"
+                BorderThickness="1"
+                CornerRadius="22"
+                Padding="20,16">
+            <Grid RowDefinitions="Auto,*">
+                <Grid Grid.Row="0" Margin="2,0,2,12">
+                    <TextBlock Text="Window Switcher"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="#99FFFFFF" />
+                    <TextBlock x:Name="HintText"
+                               Text="Tab / Arrows to cycle  •  Esc to cancel"
+                               FontSize="11"
+                               Foreground="#66FFFFFF"
+                               HorizontalAlignment="Right" />
+                </Grid>
+
+                <Grid x:Name="CardsHost"
+                      Grid.Row="1"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center" />
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

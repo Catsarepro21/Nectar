@@ -1,207 +1,208 @@
-using System.Text;
 using Microsoft.UI;
-using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Nectar.WinUI.Interop;
 using Nectar.WinUI.Services;
 using Windows.Graphics;
 using Windows.UI;
-using WinRT.Interop;
 
 namespace Nectar.WinUI.Windows;
 
 public sealed partial class SettingsWindow : Window
 {
-    private readonly IntPtr _hwnd;
-    private readonly List<(AccentPreset Preset, Border Ring)> _swatches = [];
-    private readonly StringBuilder _logBuffer = new();
-    private bool _isInitializing = true;
-    private bool _isBusy;
+    private bool _initializing = true;
+    private bool _buildRunning;
 
     public SettingsWindow()
     {
         InitializeComponent();
+        AppWindow.Resize(new SizeInt32(760, 740));
 
-        _hwnd = WindowNative.GetWindowHandle(this);
-        var windowId = Win32Interop.GetWindowIdFromWindow(_hwnd);
-        var appWindow = AppWindow.GetFromWindowId(windowId);
-        appWindow.Resize(new SizeInt32(760, 820));
-
-        BuildSwatches();
-        MatchAccentToggle.IsOn = App.Accent.MatchWindowsAccent;
-        HideTaskbarToggle.IsOn = App.Taskbar.HideTaskbar;
+        BuildWatermarkText.Text = App.LocalBuilder.GetBuildWatermark();
         RepoPathBox.Text = App.LocalBuilder.DetectRepoPath();
 
+        MatchAccentToggle.IsOn = App.Accent.MatchWindowsAccent;
+        HideTaskbarToggle.IsOn = App.Taskbar.HideTaskbar;
+        AltTabToggle.IsOn = App.AltTabHook.IsEnabled;
+        StartupToggle.IsOn = App.SystemControl.GetLaunchOnStartup();
+
+        BuildAccentSwatches();
+        ApplyNekoStatus(App.NekoDrop.Current);
+        ApplyWeatherStatus(App.Weather.Current);
+
         App.Accent.AccentChanged += OnAccentChanged;
-        App.Taskbar.HideTaskbarChanged += OnTaskbarChanged;
-        UpdateSwatchSelection();
-        _isInitializing = false;
+        App.Taskbar.HideTaskbarChanged += OnHideTaskbarChanged;
+        App.NekoDrop.SnapshotChanged += OnNekoDropChanged;
+        App.Weather.WeatherChanged += OnWeatherChanged;
 
         Closed += (_, _) =>
         {
             App.Accent.AccentChanged -= OnAccentChanged;
-            App.Taskbar.HideTaskbarChanged -= OnTaskbarChanged;
+            App.Taskbar.HideTaskbarChanged -= OnHideTaskbarChanged;
+            App.NekoDrop.SnapshotChanged -= OnNekoDropChanged;
+            App.Weather.WeatherChanged -= OnWeatherChanged;
         };
+
+        _initializing = false;
     }
 
-    public void BringToFront()
+    private void BuildAccentSwatches()
     {
-        _ = Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_RESTORE);
-        _ = Win32InteropHelper.SetForegroundWindow(_hwnd);
-        Activate();
-    }
+        AccentSwatchesPanel.Children.Clear();
+        var current = App.Accent.CurrentAccent;
 
-    private void BuildSwatches()
-    {
-        SwatchPanel.Children.Clear();
-        _swatches.Clear();
-
-        foreach (AccentPreset preset in App.Accent.Presets)
-        {
-            var ring = new Border
-            {
-                Width = 34,
-                Height = 34,
-                CornerRadius = new CornerRadius(17),
-                Padding = new Thickness(3),
-                BorderThickness = new Thickness(2),
-                BorderBrush = new SolidColorBrush(Colors.Transparent),
-                Child = new Border
-                {
-                    CornerRadius = new CornerRadius(14),
-                    Background = new SolidColorBrush(preset.Color)
-                }
-            };
-
-            var button = new Button
-            {
-                Content = ring,
-                Padding = new Thickness(0),
-                Background = new SolidColorBrush(Colors.Transparent),
-                BorderThickness = new Thickness(0),
-                CornerRadius = new CornerRadius(17)
-            };
-            ToolTipService.SetToolTip(button, $"{preset.Name} ({preset.Hex})");
-
-            AccentPreset captured = preset;
-            button.Click += (_, _) =>
-            {
-                App.Accent.SelectPreset(captured);
-                _isInitializing = true;
-                MatchAccentToggle.IsOn = false;
-                _isInitializing = false;
-                UpdateSwatchSelection();
-            };
-
-            _swatches.Add((preset, ring));
-            SwatchPanel.Children.Add(button);
-        }
-    }
-
-    private void UpdateSwatchSelection()
-    {
-        Color current = App.Accent.CurrentAccent;
-        foreach ((AccentPreset preset, Border ring) in _swatches)
+        foreach (var preset in App.Accent.Presets)
         {
             bool selected = !App.Accent.MatchWindowsAccent && preset.Color == current;
-            ring.BorderBrush = selected
-                ? new SolidColorBrush(Colors.White)
-                : new SolidColorBrush(Color.FromArgb(40, 255, 255, 255));
+            var btn = new Button
+            {
+                Width = 36,
+                Height = 36,
+                CornerRadius = new CornerRadius(18),
+                Background = new SolidColorBrush(preset.Color),
+                BorderBrush = new SolidColorBrush(selected ? Colors.White : Color.FromArgb(64, 255, 255, 255)),
+                BorderThickness = new Thickness(selected ? 2.5 : 1),
+                Padding = new Thickness(0)
+            };
+            ToolTipService.SetToolTip(btn, $"{preset.Name} ({preset.Hex})");
+
+            var captured = preset;
+            btn.Click += (_, _) =>
+            {
+                _initializing = true;
+                MatchAccentToggle.IsOn = false;
+                _initializing = false;
+                App.Accent.SelectPreset(captured);
+                BuildAccentSwatches();
+            };
+
+            AccentSwatchesPanel.Children.Add(btn);
         }
     }
 
-    private void OnAccentChanged(object? sender, Color e) => DispatcherQueue.TryEnqueue(UpdateSwatchSelection);
+    private void OnAccentChanged(object? sender, Color color)
+    {
+        DispatcherQueue.TryEnqueue(BuildAccentSwatches);
+    }
 
-    private void OnTaskbarChanged(object? sender, bool hidden)
+    private void OnHideTaskbarChanged(object? sender, bool hidden)
     {
         DispatcherQueue.TryEnqueue(() =>
         {
-            _isInitializing = true;
+            _initializing = true;
             HideTaskbarToggle.IsOn = hidden;
-            _isInitializing = false;
+            _initializing = false;
         });
     }
 
-    private void OnMatchAccentToggled(object sender, RoutedEventArgs e)
+    private void OnNekoDropChanged(object? sender, NekoSnapshot snapshot)
     {
-        if (_isInitializing) return;
-        App.Accent.MatchWindowsAccent = MatchAccentToggle.IsOn;
-        UpdateSwatchSelection();
+        DispatcherQueue.TryEnqueue(() => ApplyNekoStatus(snapshot));
     }
 
-    private void OnHideTaskbarToggled(object sender, RoutedEventArgs e)
+    private void OnWeatherChanged(object? sender, WeatherSnapshot snapshot)
     {
-        if (_isInitializing) return;
+        DispatcherQueue.TryEnqueue(() => ApplyWeatherStatus(snapshot));
+    }
+
+    private void ApplyNekoStatus(NekoSnapshot snapshot)
+    {
+        SettingsNekoStatusText.Text = snapshot.Connected
+            ? $"Connected • {snapshot.Devices.Count} nearby device(s) ({snapshot.State})"
+            : snapshot.StatusText;
+    }
+
+    private void ApplyWeatherStatus(WeatherSnapshot snapshot)
+    {
+        SettingsWeatherStatusText.Text = snapshot.IsLoaded
+            ? $"{snapshot.TempFahrenheit}°F • {snapshot.Condition} • {snapshot.Location}"
+            : $"{snapshot.Condition} ({snapshot.Location})";
+    }
+
+    private void MatchAccentToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        App.Accent.MatchWindowsAccent = MatchAccentToggle.IsOn;
+        BuildAccentSwatches();
+    }
+
+    private void HideTaskbarToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
         App.Taskbar.HideTaskbar = HideTaskbarToggle.IsOn;
     }
 
-    private async void OnCheckLatestClick(object sender, RoutedEventArgs e)
+    private void AltTabToggle_Toggled(object sender, RoutedEventArgs e)
     {
-        if (_isBusy) return;
-        SetBusy(true);
-        RepoStatusTitle.Text = "Checking repository status...";
-        RepoToolchainText.Text = string.Empty;
-
-        try
-        {
-            RepoCheckResult result = await App.LocalBuilder.CheckLatestAsync(RepoPathBox.Text.Trim());
-            RepoStatusTitle.Text = result.Summary;
-            string gitState = result.HasGit ? "git: OK" : "git: missing";
-            string dotnetState = result.HasDotnet ? "dotnet: OK" : "dotnet: missing";
-            string dirtyState = result.IsDirty ? "dirty tree" : "clean tree";
-            RepoToolchainText.Text = $"{gitState}  |  {dotnetState}  |  {dirtyState}";
-            AppendLog($"[check] {result.Summary} ({gitState}, {dotnetState})");
-        }
-        finally
-        {
-            SetBusy(false);
-        }
+        if (_initializing) return;
+        App.AltTabHook.IsEnabled = AltTabToggle.IsOn;
     }
 
-    private async void OnPullAndBuildClick(object sender, RoutedEventArgs e)
+    private void StartupToggle_Toggled(object sender, RoutedEventArgs e)
     {
-        if (_isBusy) return;
-        SetBusy(true);
-        _logBuffer.Clear();
-        ConsoleOutputText.Text = string.Empty;
+        if (_initializing) return;
+        App.SystemControl.SetLaunchOnStartup(StartupToggle.IsOn);
+    }
+
+    private async void LaunchNekoDrop_Click(object sender, RoutedEventArgs e)
+    {
+        bool launched = App.NekoDrop.TryLaunchCompanionHeadless();
+        SettingsNekoStatusText.Text = launched
+            ? "Launching headless NekoDrop companion..."
+            : "nekodrop.exe not found in standard companion directories.";
+        await Task.Delay(700);
+        await App.NekoDrop.RefreshSnapshotAsync();
+    }
+
+    private async void RefreshNekoDrop_Click(object sender, RoutedEventArgs e)
+    {
+        await App.NekoDrop.RefreshSnapshotAsync();
+    }
+
+    private async void RefreshWeather_Click(object sender, RoutedEventArgs e)
+    {
+        await App.Weather.RefreshAsync(force: true);
+    }
+
+    private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        if (_buildRunning) return;
+        string path = RepoPathBox.Text.Trim();
+        BuilderStatusText.Text = "Checking remote branch...";
+
+        var result = await App.LocalBuilder.CheckLatestAsync(path);
+        BuilderStatusText.Text = result.Summary;
+    }
+
+    private async void PullBuildRestart_Click(object sender, RoutedEventArgs e)
+    {
+        if (_buildRunning) return;
+        _buildRunning = true;
+        CheckUpdatesBtn.IsEnabled = false;
+        PullBuildRestartBtn.IsEnabled = false;
+        BuilderLogBox.Text = string.Empty;
+        BuilderStatusText.Text = "Pulling & building WinUI 3 shell...";
 
         try
         {
-            (bool success, string message) = await App.LocalBuilder.PullAndBuildAsync(
-                RepoPathBox.Text.Trim(),
-                AppendLog);
+            string path = RepoPathBox.Text.Trim();
+            var progress = new Progress<string>(line =>
+            {
+                BuilderLogBox.Text += line + Environment.NewLine;
+            });
 
-            RepoStatusTitle.Text = message;
+            var (success, message) = await App.LocalBuilder.PullAndBuildAsync(path, progress);
+            BuilderStatusText.Text = message;
             if (success)
             {
-                App.Taskbar.Restore();
-                await Task.Delay(400);
                 Application.Current.Exit();
             }
         }
         finally
         {
-            SetBusy(false);
+            _buildRunning = false;
+            CheckUpdatesBtn.IsEnabled = true;
+            PullBuildRestartBtn.IsEnabled = true;
         }
-    }
-
-    private void SetBusy(bool busy)
-    {
-        _isBusy = busy;
-        CheckLatestButton.IsEnabled = !busy;
-        PullAndBuildButton.IsEnabled = !busy;
-    }
-
-    private void AppendLog(string line)
-    {
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            _logBuffer.AppendLine(line);
-            ConsoleOutputText.Text = _logBuffer.ToString();
-            ConsoleScrollViewer.UpdateLayout();
-            ConsoleScrollViewer.ChangeView(null, ConsoleScrollViewer.ScrollableHeight, null, true);
-        });
     }
 }
