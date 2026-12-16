@@ -14,7 +14,7 @@
         <Path x:Name="DockOutlinePath"
               IsHitTestVisible="False"
               StrokeThickness="1.25"
-              Fill="#A6090B10">
+              Fill="#68090B10">
             <Path.Stroke>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                     <GradientStop Color="#42FFFFFF" Offset="0" />

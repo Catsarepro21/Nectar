@@ -83,6 +83,6 @@ public partial class App : Application
     {
         AltTabHook.Dispose();
         Dock.Dispose();
-        Taskbar.Restore();
+        Taskbar.Dispose();
     }
 }

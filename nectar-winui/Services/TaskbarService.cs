@@ -1,9 +1,10 @@
 using System.Runtime.InteropServices;
+using System.Text;
 using Nectar.WinUI.Interop;
 
 namespace Nectar.WinUI.Services;
 
-public sealed class TaskbarService
+public sealed class TaskbarService : IDisposable
 {
     private const int EmergencyHotkeyId = 0x4E54; // 'NT'
     private const uint VkT = 0x54;
@@ -11,6 +12,13 @@ public sealed class TaskbarService
     private readonly object _sync = new();
     private bool _hideTaskbar = true;
     private bool _hotkeyStarted;
+    private int _suppressTaskbarRehide;
+
+    private Win32InteropHelper.WinEventDelegate? _trayEventProc;
+    private GCHandle _trayEventPin;
+    private IntPtr _trayShowHook = IntPtr.Zero;
+    private IntPtr _trayUncloakHook = IntPtr.Zero;
+    private IntPtr _primaryTrayHwnd = IntPtr.Zero;
 
     public event EventHandler<bool>? HideTaskbarChanged;
 
@@ -42,6 +50,7 @@ public sealed class TaskbarService
         lock (_sync)
         {
             SetTaskbarsVisible(false);
+            InstallTrayVisibilityGuard();
         }
     }
 
@@ -49,6 +58,7 @@ public sealed class TaskbarService
     {
         lock (_sync)
         {
+            UninstallTrayVisibilityGuard();
             SetTaskbarsVisible(true);
         }
     }
@@ -60,14 +70,98 @@ public sealed class TaskbarService
         HideTaskbarChanged?.Invoke(this, false);
     }
 
+    private void InstallTrayVisibilityGuard()
+    {
+        if (_trayShowHook != IntPtr.Zero) return;
+        try
+        {
+            IntPtr primary = Win32InteropHelper.FindWindowW("Shell_TrayWnd", null);
+            if (primary == IntPtr.Zero) return;
+            _primaryTrayHwnd = primary;
+            _ = Win32InteropHelper.GetWindowThreadProcessId(primary, out uint explorerPid);
+            if (explorerPid == 0) return;
+
+            _trayEventProc = OnExplorerTrayEvent;
+            if (!_trayEventPin.IsAllocated)
+            {
+                _trayEventPin = GCHandle.Alloc(_trayEventProc);
+            }
+
+            // Scoped strictly to explorer.exe PID: zero timer polling, zero idle CPU
+            _trayShowHook = Win32InteropHelper.SetWinEventHook(
+                Win32InteropHelper.EVENT_OBJECT_SHOW,
+                Win32InteropHelper.EVENT_OBJECT_SHOW,
+                IntPtr.Zero, _trayEventProc, explorerPid, 0,
+                Win32InteropHelper.WINEVENT_OUTOFCONTEXT);
+
+            _trayUncloakHook = Win32InteropHelper.SetWinEventHook(
+                Win32InteropHelper.EVENT_OBJECT_UNCLOAKED,
+                Win32InteropHelper.EVENT_OBJECT_UNCLOAKED,
+                IntPtr.Zero, _trayEventProc, explorerPid, 0,
+                Win32InteropHelper.WINEVENT_OUTOFCONTEXT);
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"TaskbarService.InstallTrayVisibilityGuard error: {ex.Message}");
+        }
+    }
+
+    private void UninstallTrayVisibilityGuard()
+    {
+        if (_trayShowHook != IntPtr.Zero)
+        {
+            _ = Win32InteropHelper.UnhookWinEvent(_trayShowHook);
+            _trayShowHook = IntPtr.Zero;
+        }
+        if (_trayUncloakHook != IntPtr.Zero)
+        {
+            _ = Win32InteropHelper.UnhookWinEvent(_trayUncloakHook);
+            _trayUncloakHook = IntPtr.Zero;
+        }
+        if (_trayEventPin.IsAllocated)
+        {
+            _trayEventPin.Free();
+        }
+        _trayEventProc = null;
+    }
+
+    private void OnExplorerTrayEvent(
+        IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime)
+    {
+        if (idObject != 0 || idChild != 0 || hwnd == IntPtr.Zero) return;
+        if (!_hideTaskbar || Volatile.Read(ref _suppressTaskbarRehide) != 0) return;
+
+        if (hwnd == _primaryTrayHwnd)
+        {
+            _ = Win32InteropHelper.ShowWindow(hwnd, Win32InteropHelper.SW_HIDE);
+            return;
+        }
+
+        var sb = new StringBuilder(64);
+        if (Win32InteropHelper.GetClassNameW(hwnd, sb, sb.Capacity) > 0)
+        {
+            string cls = sb.ToString();
+            if (cls == "Shell_TrayWnd" || cls == "Shell_SecondaryTrayWnd")
+            {
+                if (cls == "Shell_TrayWnd") _primaryTrayHwnd = hwnd;
+                _ = Win32InteropHelper.ShowWindow(hwnd, Win32InteropHelper.SW_HIDE);
+            }
+        }
+    }
+
     /// <summary>
     /// Opens or closes Windows' real system tray overflow popup (Discord, Steam, background tray icons)
-    /// and positions it cleanly above Nectar's chevron button without leaving Shell_TrayWnd stranded visible.
+    /// by temporarily cloaking Shell_TrayWnd (invisible to user), showing it so Win11 allows spawning
+    /// TopLevelWindowForOverflowXamlIsland, invoking the chevron, positioning the popup above Nectar's ^,
+    /// and immediately re-hiding + uncloaking Shell_TrayWnd.
+    /// Returns true if Windows' overflow was shown/dismissed, false if fallback flyout should open.
     /// </summary>
-    public async Task ToggleWindowsTrayOverflowAsync(int chevronScreenX, int dockTopPx)
+    public async Task<bool> ToggleWindowsTrayOverflowAsync(int chevronScreenX, int dockTopPx)
     {
-        await Task.Run(async () =>
+        return await Task.Run(async () =>
         {
+            IntPtr shellTray = IntPtr.Zero;
+            bool cloaked = false;
             try
             {
                 // 1. If Windows' overflow popup is already visible, dismiss it cleanly
@@ -75,57 +169,103 @@ public sealed class TaskbarService
                 if (existingOverflow != IntPtr.Zero && Win32InteropHelper.IsWindowVisible(existingOverflow))
                 {
                     _ = Win32InteropHelper.ShowWindow(existingOverflow, Win32InteropHelper.SW_HIDE);
-                    return;
+                    return true;
                 }
 
-                IntPtr shellTray = Win32InteropHelper.FindWindowW("Shell_TrayWnd", null);
-                if (shellTray == IntPtr.Zero) return;
+                shellTray = Win32InteropHelper.FindWindowW("Shell_TrayWnd", null);
+                if (shellTray == IntPtr.Zero) return false;
 
-                bool triggered = false;
+                Volatile.Write(ref _suppressTaskbarRehide, 1);
 
-                // 2. Classic / Win10 / ExplorerPatcher path: TrayNotifyWnd -> Button -> BM_CLICK
-                IntPtr trayNotify = Win32InteropHelper.FindWindowExW(shellTray, IntPtr.Zero, "TrayNotifyWnd", null);
-                if (trayNotify != IntPtr.Zero)
+                // Cloak Shell_TrayWnd so it stays 100% invisible to the user while Win11 spawns the overflow island
+                int cloakOn = 1;
+                _ = Win32InteropHelper.DwmSetWindowAttribute(shellTray, Win32InteropHelper.DWMWA_CLOAK, ref cloakOn, sizeof(int));
+                cloaked = true;
+                _ = Win32InteropHelper.ShowWindow(shellTray, Win32InteropHelper.SW_SHOWNA);
+
+                bool triggered = TryInvokeWin11OverflowButtonViaUia(shellTray);
+
+                if (!triggered)
                 {
-                    IntPtr chevronBtn = Win32InteropHelper.FindWindowExW(trayNotify, IntPtr.Zero, "Button", null);
-                    if (chevronBtn != IntPtr.Zero)
+                    IntPtr trayNotify = Win32InteropHelper.FindWindowExW(shellTray, IntPtr.Zero, "TrayNotifyWnd", null);
+                    if (trayNotify != IntPtr.Zero)
                     {
-                        _ = Win32InteropHelper.SendMessageTimeoutW(
-                            chevronBtn, Win32InteropHelper.BM_CLICK, IntPtr.Zero, IntPtr.Zero,
-                            Win32InteropHelper.SMTO_ABORTIFHUNG, 200, out _);
-                        triggered = true;
+                        IntPtr chevronBtn = Win32InteropHelper.FindWindowExW(trayNotify, IntPtr.Zero, "Button", null);
+                        if (chevronBtn != IntPtr.Zero)
+                        {
+                            _ = Win32InteropHelper.SendMessageTimeoutW(
+                                chevronBtn, Win32InteropHelper.BM_CLICK, IntPtr.Zero, IntPtr.Zero,
+                                Win32InteropHelper.SMTO_ABORTIFHUNG, 200, out _);
+                            triggered = true;
+                        }
                     }
                 }
 
-                // 3. Windows 11 XAML Taskbar path: invoke the Show Hidden Icons button via UI Automation
                 if (!triggered)
                 {
-                    triggered = TryInvokeWin11OverflowButtonViaUia(shellTray);
+                    SendWinBThenSpace();
                 }
 
-                // Wait briefly for Windows to show the overflow island, then position it right above Nectar's ^ button
-                for (int i = 0; i < 10; i++)
+                // Poll every 20ms up to 450ms for TopLevelWindowForOverflowXamlIsland / NotifyIconOverflowWindow
+                for (int i = 0; i < 23; i++)
                 {
                     IntPtr overflow = FindOverflowWindow();
                     if (overflow != IntPtr.Zero && Win32InteropHelper.IsWindowVisible(overflow))
                     {
                         PositionOverflowAboveChevron(overflow, chevronScreenX, dockTopPx);
-                        break;
+                        return true;
                     }
-                    await Task.Delay(25);
+                    await Task.Delay(20);
                 }
 
-                // Guarantee Shell_TrayWnd does not remain stranded visible when Nectar hides it
-                if (_hideTaskbar)
-                {
-                    Hide();
-                }
+                return false;
             }
             catch (Exception ex)
             {
                 Win32InteropHelper.Log($"TaskbarService.ToggleWindowsTrayOverflowAsync error: {ex.Message}");
+                return false;
+            }
+            finally
+            {
+                if (shellTray != IntPtr.Zero)
+                {
+                    if (_hideTaskbar)
+                    {
+                        _ = Win32InteropHelper.ShowWindow(shellTray, Win32InteropHelper.SW_HIDE);
+                    }
+                    if (cloaked)
+                    {
+                        int cloakOff = 0;
+                        _ = Win32InteropHelper.DwmSetWindowAttribute(shellTray, Win32InteropHelper.DWMWA_CLOAK, ref cloakOff, sizeof(int));
+                    }
+                }
+                Volatile.Write(ref _suppressTaskbarRehide, 0);
             }
         });
+    }
+
+    private static void SendWinBThenSpace()
+    {
+        try
+        {
+            int size = Marshal.SizeOf<Win32InteropHelper.INPUT>();
+            var winB = new Win32InteropHelper.INPUT[]
+            {
+                new() { type = Win32InteropHelper.INPUT_KEYBOARD, u = new() { ki = new() { wVk = Win32InteropHelper.VK_LWIN } } },
+                new() { type = Win32InteropHelper.INPUT_KEYBOARD, u = new() { ki = new() { wVk = Win32InteropHelper.VK_B } } },
+                new() { type = Win32InteropHelper.INPUT_KEYBOARD, u = new() { ki = new() { wVk = Win32InteropHelper.VK_B, dwFlags = Win32InteropHelper.KEYEVENTF_KEYUP } } },
+                new() { type = Win32InteropHelper.INPUT_KEYBOARD, u = new() { ki = new() { wVk = Win32InteropHelper.VK_LWIN, dwFlags = Win32InteropHelper.KEYEVENTF_KEYUP } } },
+            };
+            _ = Win32InteropHelper.SendInput((uint)winB.Length, winB, size);
+            Thread.Sleep(50);
+            var space = new Win32InteropHelper.INPUT[]
+            {
+                new() { type = Win32InteropHelper.INPUT_KEYBOARD, u = new() { ki = new() { wVk = Win32InteropHelper.VK_SPACE } } },
+                new() { type = Win32InteropHelper.INPUT_KEYBOARD, u = new() { ki = new() { wVk = Win32InteropHelper.VK_SPACE, dwFlags = Win32InteropHelper.KEYEVENTF_KEYUP } } },
+            };
+            _ = Win32InteropHelper.SendInput((uint)space.Length, space, size);
+        }
+        catch { }
     }
 
     private static IntPtr FindOverflowWindow()
@@ -160,8 +300,6 @@ public sealed class TaskbarService
     {
         IUIAutomation? uia = null;
         IUIAutomationElement? root = null;
-        IUIAutomationCondition? cond = null;
-        IUIAutomationElement? target = null;
         try
         {
             var uiaType = Type.GetTypeFromCLSID(new Guid("FF48DBA4-60EF-4201-AA87-54103EEF594E"));
@@ -171,13 +309,29 @@ public sealed class TaskbarService
 
             if (uia.ElementFromHandle(shellTrayHwnd, out root) != 0 || root is null) return false;
 
-            // UIA_AutomationIdPropertyId = 30011, Win11 overflow chevron AutomationId = "SystemTrayIcon"
-            if (uia.CreatePropertyCondition(30011, "SystemTrayIcon", out cond) == 0 && cond is not null)
+            // Try AutomationId="SystemTrayIcon" first, then Name="Show Hidden Icons"
+            if (TryFindAndInvoke(uia, root, 30011, "SystemTrayIcon")) return true;
+            if (TryFindAndInvoke(uia, root, 30005, "Show Hidden Icons")) return true;
+        }
+        catch { }
+        finally
+        {
+            if (root is not null) Marshal.ReleaseComObject(root);
+            if (uia is not null) Marshal.ReleaseComObject(uia);
+        }
+        return false;
+    }
+
+    private static bool TryFindAndInvoke(IUIAutomation uia, IUIAutomationElement root, int propId, string propVal)
+    {
+        IUIAutomationCondition? cond = null;
+        IUIAutomationElement? target = null;
+        try
+        {
+            if (uia.CreatePropertyCondition(propId, propVal, out cond) == 0 && cond is not null)
             {
-                // TreeScope_Descendants = 4
                 if (root.FindFirst(4, cond, out target) == 0 && target is not null)
                 {
-                    // UIA_InvokePatternId = 10000
                     if (target.GetCurrentPattern(10000, out object? patternObj) == 0 && patternObj is IUIAutomationInvokePattern invoker)
                     {
                         try
@@ -197,8 +351,6 @@ public sealed class TaskbarService
         {
             if (target is not null) Marshal.ReleaseComObject(target);
             if (cond is not null) Marshal.ReleaseComObject(cond);
-            if (root is not null) Marshal.ReleaseComObject(root);
-            if (uia is not null) Marshal.ReleaseComObject(uia);
         }
         return false;
     }
@@ -255,6 +407,11 @@ public sealed class TaskbarService
             Name = "Nectar.TaskbarEmergencyHotkey"
         };
         thread.Start();
+    }
+
+    public void Dispose()
+    {
+        Restore();
     }
 
     [ComImport]

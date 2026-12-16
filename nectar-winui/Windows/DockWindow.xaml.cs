@@ -24,7 +24,8 @@ public sealed partial class DockWindow : Window
     private const double EarWidthDip = 26.0;
     private const double TopCornerRadiusDip = 16.0;
     private const double MinDockWidthDip = 420.0;
-    private const double AutoHideDurationMs = 150.0;
+    private const double AutoHideShowMs = 220.0;
+    private const double AutoHideHideMs = 180.0;
 
     private readonly IntPtr _hwnd;
     private DesktopAcrylicController? _acrylicController;
@@ -33,7 +34,6 @@ public sealed partial class DockWindow : Window
     private readonly DispatcherTimer _winEventDebounceTimer;
     private readonly DispatcherTimer _clockTimer;
     private readonly DispatcherTimer _autoHideTimer;
-    private readonly DispatcherTimer _hwndSlideTimer;
     private readonly List<Button> _dockButtons = [];
 
     private string _lastSignature = string.Empty;
@@ -59,7 +59,9 @@ public sealed partial class DockWindow : Window
     private int _slideStartY;
     private int _slideTargetY;
     private bool _slideHideOnComplete;
-    private DateTimeOffset _slideStartTime;
+    private readonly Stopwatch _slideWatch = new();
+    private double _slideDurationMs = AutoHideHideMs;
+    private bool _isSlideRendering;
 
     public DockWindow()
     {
@@ -119,12 +121,9 @@ public sealed partial class DockWindow : Window
         _autoHideTimer.Tick += (_, _) => EvaluateAutoHide();
         UpdateAutoHideTimerState();
 
-        // Smooth ~60fps HWND slide timer (only runs during the 150ms slide transition)
-        _hwndSlideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
-        _hwndSlideTimer.Tick += OnHwndSlideTick;
-
         Activated += (_, _) =>
         {
+            if (_backdropConfig is not null) _backdropConfig.IsInputActive = true;
             if (!_isInitialized) return;
             Win32InteropHelper.ApplyBorderlessOverlayStyles(_hwnd, Win32InteropHelper.DWMWCP_DONOTROUND, nonActivating: true);
         };
@@ -135,7 +134,7 @@ public sealed partial class DockWindow : Window
             _winEventDebounceTimer.Stop();
             _clockTimer.Stop();
             _autoHideTimer.Stop();
-            _hwndSlideTimer.Stop();
+            StopHwndSlideRendering();
             App.Accent.AccentChanged -= OnAccentChanged;
             App.Dock.VisibilityModeChanged -= OnVisibilityModeChanged;
             App.Dock.WindowsChanged -= OnWindowsChanged;
@@ -178,8 +177,8 @@ public sealed partial class DockWindow : Window
         {
             Kind = DesktopAcrylicKind.Thin,
             TintColor = Color.FromArgb(255, 11, 14, 20),
-            TintOpacity = 0.72f,
-            LuminosityOpacity = 0.84f,
+            TintOpacity = 0.56f,
+            LuminosityOpacity = 0.68f,
             FallbackColor = Color.FromArgb(240, 9, 11, 16)
         };
 
@@ -315,18 +314,23 @@ public sealed partial class DockWindow : Window
     {
         _isAutoHidden = hide;
         _slideHideOnComplete = hide;
-        _slideStartTime = DateTimeOffset.UtcNow;
+        _slideDurationMs = hide ? AutoHideHideMs : AutoHideShowMs;
 
         int visibleY = _monitorBottomPx - _dockHeightPx;
         int hiddenY = _monitorBottomPx + 4;
+
+        var rootVisual = ElementCompositionPreview.GetElementVisual(RootGrid);
+        rootVisual.CenterPoint = new Vector3((float)(_currentWidthDip * 0.5), (float)DockHeightDip, 0f);
 
         if (!hide)
         {
             _slideStartY = hiddenY;
             _slideTargetY = visibleY;
+            rootVisual.Opacity = 0.0f;
+            rootVisual.Scale = new Vector3(1.0f, 0.94f, 1.0f);
             _ = Win32InteropHelper.SetWindowPos(
-                _hwnd, Win32InteropHelper.HWND_TOPMOST, _dockLeftPx, hiddenY, _dockWidthPx, _dockHeightPx,
-                Win32InteropHelper.SWP_NOACTIVATE);
+                _hwnd, IntPtr.Zero, _dockLeftPx, hiddenY, 0, 0,
+                Win32InteropHelper.SWP_NOZORDER | Win32InteropHelper.SWP_NOACTIVATE | Win32InteropHelper.SWP_NOSIZE);
             _ = Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNA);
         }
         else
@@ -335,27 +339,51 @@ public sealed partial class DockWindow : Window
             _slideTargetY = hiddenY;
         }
 
-        _hwndSlideTimer.Start();
+        _slideWatch.Restart();
+        if (!_isSlideRendering)
+        {
+            _isSlideRendering = true;
+            CompositionTarget.Rendering += OnHwndSlideRendering;
+        }
     }
 
-    private void OnHwndSlideTick(object? sender, object e)
+    private void StopHwndSlideRendering()
     {
-        double elapsed = (DateTimeOffset.UtcNow - _slideStartTime).TotalMilliseconds;
-        double t = Math.Clamp(elapsed / AutoHideDurationMs, 0.0, 1.0);
-        // Ease-out cubic
+        if (_isSlideRendering)
+        {
+            CompositionTarget.Rendering -= OnHwndSlideRendering;
+            _isSlideRendering = false;
+        }
+        _slideWatch.Stop();
+    }
+
+    private void OnHwndSlideRendering(object? sender, object e)
+    {
+        double t = Math.Clamp(_slideWatch.Elapsed.TotalMilliseconds / _slideDurationMs, 0.0, 1.0);
+        // Smooth ease-out cubic synced to native display refresh rate (60/120/144/240Hz)
         double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
         int curY = (int)Math.Round(_slideStartY + (_slideTargetY - _slideStartY) * eased);
 
         _ = Win32InteropHelper.SetWindowPos(
-            _hwnd, Win32InteropHelper.HWND_TOPMOST, _dockLeftPx, curY, _dockWidthPx, _dockHeightPx,
-            Win32InteropHelper.SWP_NOACTIVATE | Win32InteropHelper.SWP_NOSIZE);
+            _hwnd, IntPtr.Zero, _dockLeftPx, curY, 0, 0,
+            Win32InteropHelper.SWP_NOZORDER | Win32InteropHelper.SWP_NOACTIVATE | Win32InteropHelper.SWP_NOSIZE);
+
+        var rootVisual = ElementCompositionPreview.GetElementVisual(RootGrid);
+        float progress = (float)(_slideHideOnComplete ? (1.0 - eased) : eased);
+        rootVisual.Opacity = progress;
+        rootVisual.Scale = new Vector3(1.0f, 0.94f + (0.06f * progress), 1.0f);
 
         if (t >= 1.0)
         {
-            _hwndSlideTimer.Stop();
+            StopHwndSlideRendering();
             if (_slideHideOnComplete)
             {
                 _ = Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+            }
+            else
+            {
+                rootVisual.Opacity = 1.0f;
+                rootVisual.Scale = Vector3.One;
             }
         }
     }
@@ -580,7 +608,7 @@ public sealed partial class DockWindow : Window
         RefreshRecycleBin(force: true);
     }
 
-    private void TrayOverflowButton_Click(object sender, RoutedEventArgs e)
+    private async void TrayOverflowButton_Click(object sender, RoutedEventArgs e)
     {
         // Left-click opens Windows' real background system tray overflow popup right above ^
         double scale = Win32InteropHelper.GetScaleFactor(_hwnd);
@@ -593,7 +621,12 @@ public sealed partial class DockWindow : Window
         }
         catch { }
 
-        _ = App.Taskbar.ToggleWindowsTrayOverflowAsync(chevronScreenX, _dockTopPx);
+        bool opened = await App.Taskbar.ToggleWindowsTrayOverflowAsync(chevronScreenX, _dockTopPx);
+        if (!opened)
+        {
+            // Clean fallback if Windows refuses to spawn overflow island
+            BuildNectarUtilityMenu().ShowAt(TrayOverflowButton);
+        }
     }
 
     private MenuFlyout BuildNectarUtilityMenu()

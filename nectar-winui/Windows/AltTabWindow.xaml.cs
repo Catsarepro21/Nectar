@@ -45,6 +45,8 @@ public sealed partial class AltTabWindow : Window
         Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
         _isInitialized = true;
 
+        Activated += (_, _) => { if (_backdropConfig is not null) _backdropConfig.IsInputActive = true; };
+
         Closed += (_, _) =>
         {
             UnregisterActiveThumbnail();
@@ -86,10 +88,10 @@ public sealed partial class AltTabWindow : Window
         _acrylicController = new DesktopAcrylicController
         {
             Kind = DesktopAcrylicKind.Thin,
-            TintColor = Color.FromArgb(255, 12, 15, 22),
-            TintOpacity = 0.36f,
-            LuminosityOpacity = 0.48f,
-            FallbackColor = Color.FromArgb(215, 12, 15, 22)
+            TintColor = Color.FromArgb(255, 10, 13, 20),
+            TintOpacity = 0.14f,
+            LuminosityOpacity = 0.22f,
+            FallbackColor = Color.FromArgb(200, 10, 13, 20)
         };
 
         _acrylicController.AddSystemBackdropTarget(this.As<ICompositionSupportsSystemBackdrop>());

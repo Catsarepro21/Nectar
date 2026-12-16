@@ -15,14 +15,14 @@
 
         <Grid.Resources>
             <Style x:Key="ObsidianSliderStyle" TargetType="Slider">
-                <Setter Property="MinHeight" Value="24" />
+                <Setter Property="MinHeight" Value="22" />
                 <Setter Property="Foreground" Value="#F5F7FA" />
-                <Setter Property="Background" Value="#1E222D" />
+                <Setter Property="Background" Value="#1EFFFFFF" />
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Slider">
                             <Grid x:Name="SliderContainer" Background="Transparent">
-                                <Grid x:Name="HorizontalTemplate" MinHeight="24">
+                                <Grid x:Name="HorizontalTemplate" MinHeight="22">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="Auto" />
@@ -30,31 +30,29 @@
                                     </Grid.ColumnDefinitions>
                                     <Rectangle x:Name="HorizontalTrackRect"
                                                Grid.ColumnSpan="3"
-                                               Height="6"
-                                               RadiusX="3"
-                                               RadiusY="3"
+                                               Height="4"
+                                               RadiusX="2"
+                                               RadiusY="2"
                                                Fill="{TemplateBinding Background}"
                                                VerticalAlignment="Center" />
                                     <Rectangle x:Name="HorizontalDecreaseRect"
                                                Grid.Column="0"
-                                               Height="6"
-                                               RadiusX="3"
-                                               RadiusY="3"
+                                               Height="4"
+                                               RadiusX="2"
+                                               RadiusY="2"
                                                Fill="{TemplateBinding Foreground}"
                                                VerticalAlignment="Center" />
                                     <Thumb x:Name="HorizontalThumb"
                                            Grid.Column="1"
-                                           Width="14"
-                                           Height="14"
+                                           Width="12"
+                                           Height="12"
                                            VerticalAlignment="Center">
                                         <Thumb.Template>
                                             <ControlTemplate TargetType="Thumb">
-                                                <Border Width="14"
-                                                        Height="14"
-                                                        CornerRadius="7"
-                                                        Background="#F5F7FA"
-                                                        BorderBrush="#40090B10"
-                                                        BorderThickness="1" />
+                                                <Border Width="12"
+                                                        Height="12"
+                                                        CornerRadius="6"
+                                                        Background="#F5F7FA" />
                                             </ControlTemplate>
                                         </Thumb.Template>
                                     </Thumb>
@@ -66,15 +64,16 @@
             </Style>
         </Grid.Resources>
 
+        <!-- Primary Obsidian Frosted Capsule (Live DesktopAcrylic shines through) -->
         <Border x:Name="PillSurface"
-                Background="#E6090B10"
+                Background="#780B0D12"
                 BorderThickness="1"
                 CornerRadius="19"
                 Padding="12,4">
             <Border.BorderBrush>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                    <GradientStop Color="#38FFFFFF" Offset="0" />
-                    <GradientStop Color="#10FFFFFF" Offset="1" />
+                    <GradientStop Color="#34FFFFFF" Offset="0" />
+                    <GradientStop Color="#12FFFFFF" Offset="1" />
                 </LinearGradientBrush>
             </Border.BorderBrush>
             <Grid>
@@ -101,7 +100,7 @@
                                            VerticalAlignment="Center" />
                             </StackPanel>
 
-                            <Border Width="1" Height="12" Background="#24FFFFFF" VerticalAlignment="Center" />
+                            <Border Width="1" Height="12" Background="#22FFFFFF" VerticalAlignment="Center" />
 
                             <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
                                 <FontIcon x:Name="CompactWeatherIcon"
@@ -132,7 +131,7 @@
                                 Width="22"
                                 Height="22"
                                 CornerRadius="5"
-                                Background="#1E222D"
+                                Background="#1AFFFFFF"
                                 VerticalAlignment="Center">
                             <Grid>
                                 <FontIcon x:Name="CompactAlbumFallbackIcon"
@@ -170,14 +169,14 @@
                     </Grid>
                 </Grid>
 
-                <!-- EXPANDED 6-TAB SHELL -->
+                <!-- EXPANDED 6-TAB BORDERLESS OBSIDIAN SHELL -->
                 <Grid x:Name="ExpandedView" Visibility="Collapsed">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
-                    <!-- Top Expanding Active-Pill Tab Rail -->
+                    <!-- Top Translucent-Glass Tab Rail (Single Collapse Chevron on Right) -->
                     <Grid Grid.Row="0" Margin="0,0,0,10">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -185,7 +184,7 @@
                         </Grid.ColumnDefinitions>
 
                         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                            <Button x:Name="TabBtnStatus" Tag="0" Click="TabButton_Click" Height="32" Width="92" Padding="10,0" CornerRadius="16" BorderThickness="0">
+                            <Button x:Name="TabBtnStatus" Tag="0" Click="TabButton_Click" Height="32" Width="92" Padding="10,0" CornerRadius="16" BorderThickness="1">
                                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                     <FontIcon x:Name="TabIconStatus" Glyph="&#xE706;" FontSize="13" />
                                     <TextBlock x:Name="TabLabelStatus" Text="Status" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" />
@@ -223,148 +222,163 @@
                             </Button>
                         </StackPanel>
 
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                            <Button Click="OpenSettings_Click" Width="30" Height="30" Padding="0" CornerRadius="15" Background="#161922" BorderBrush="#1CFFFFFF" BorderThickness="1" ToolTipService.ToolTip="Settings">
-                                <FontIcon Glyph="&#xE713;" FontSize="12" Foreground="#9AA3B2" />
-                            </Button>
-                            <Button Click="CollapseButton_Click" Width="30" Height="30" Padding="0" CornerRadius="15" Background="#161922" BorderBrush="#1CFFFFFF" BorderThickness="1" ToolTipService.ToolTip="Collapse">
-                                <FontIcon Glyph="&#xE70E;" FontSize="11" Foreground="#9AA3B2" />
-                            </Button>
+                        <Button Grid.Column="1"
+                                Click="CollapseButton_Click"
+                                Width="28"
+                                Height="28"
+                                Padding="0"
+                                CornerRadius="14"
+                                Background="#0DFFFFFF"
+                                BorderThickness="0"
+                                VerticalAlignment="Center"
+                                ToolTipService.ToolTip="Collapse">
+                            <FontIcon Glyph="&#xE70E;" FontSize="11" Foreground="#9AA3B2" />
+                        </Button>
+                    </Grid>
+
+                    <!-- TAB 0: STATUS (Sleek ~178px borderless split with 1px hairline, zero dead void) -->
+                    <Grid x:Name="PanelStatus" Grid.Row="1" Visibility="Visible" Padding="2,0,2,2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.05*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="1.25*" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Left: Clock + Date + Two Borderless Inline Status Chips -->
+                        <StackPanel Grid.Column="0" Spacing="10" VerticalAlignment="Top">
+                            <StackPanel Spacing="1">
+                                <TextBlock x:Name="StatusClockText"
+                                           Text="12:00 PM"
+                                           FontFamily="Segoe UI Variable"
+                                           FontSize="26"
+                                           FontWeight="Bold"
+                                           Typography.NumeralAlignment="Tabular"
+                                           Foreground="#F5F7FA" />
+                                <TextBlock x:Name="StatusDateText"
+                                           Text="Wednesday, Dec 16"
+                                           FontFamily="Segoe UI Variable"
+                                           FontSize="11.5"
+                                           Foreground="#8C96A8" />
+                            </StackPanel>
+
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Button Click="StatusFocusCard_Click"
+                                        Background="#0DFFFFFF"
+                                        BorderThickness="0"
+                                        CornerRadius="8"
+                                        Padding="8,5">
+                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                        <FontIcon Glyph="&#xE916;" FontSize="11" Foreground="#60A5FA" />
+                                        <TextBlock x:Name="StatusFocusPillText" Text="Focus 25m" FontFamily="Segoe UI Variable" FontSize="11" Foreground="#E6ECF5" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button Click="StatusMediaCard_Click"
+                                        Background="#0DFFFFFF"
+                                        BorderThickness="0"
+                                        CornerRadius="8"
+                                        Padding="8,5">
+                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                        <FontIcon Glyph="&#xE8D6;" FontSize="11" Foreground="#9AA3B2" />
+                                        <TextBlock x:Name="StatusMediaPillText" Text="Idle" FontFamily="Segoe UI Variable" FontSize="11" Foreground="#C8D0DE" TextTrimming="CharacterEllipsis" MaxWidth="105" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <!-- Crisp 1px Hairline Vertical Divider -->
+                        <Border Grid.Column="1" Width="1" Background="#14FFFFFF" Margin="14,2,14,2" />
+
+                        <!-- Right: Borderless Weather Header + Tight 3px CPU/RAM Micro-Readouts -->
+                        <StackPanel Grid.Column="2" Spacing="12" VerticalAlignment="Top">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2">
+                                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                        <FontIcon x:Name="StatusWeatherIcon" Glyph="&#xE706;" FontSize="18" Foreground="#F5F7FA" />
+                                        <TextBlock x:Name="StatusTempText" Text="--°F" FontFamily="Segoe UI Variable" FontSize="22" FontWeight="Bold" Typography.NumeralAlignment="Tabular" Foreground="#F5F7FA" />
+                                        <TextBlock x:Name="StatusConditionText" Text="Loading" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Foreground="#C8D0DE" VerticalAlignment="Center" Margin="2,2,0,0" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="StatusWeatherHighLowText"
+                                               Text="Local Weather · H:--° L:--°"
+                                               FontFamily="Segoe UI Variable"
+                                               FontSize="11"
+                                               Typography.NumeralAlignment="Tabular"
+                                               Foreground="#8C96A8"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <Button Grid.Column="1"
+                                        Click="RefreshWeather_Click"
+                                        VerticalAlignment="Top"
+                                        Width="24"
+                                        Height="24"
+                                        Padding="0"
+                                        CornerRadius="12"
+                                        Background="#0DFFFFFF"
+                                        BorderThickness="0"
+                                        ToolTipService.ToolTip="Refresh Weather">
+                                    <FontIcon Glyph="&#xE72C;" FontSize="10" Foreground="#9AA3B2" />
+                                </Button>
+                            </Grid>
+
+                            <StackPanel Spacing="6">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="30" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="32" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="CPU" FontFamily="Segoe UI Variable" FontSize="10.5" FontWeight="SemiBold" Foreground="#7A8496" VerticalAlignment="Center" />
+                                    <ProgressBar x:Name="StatusCpuBar" Grid.Column="1" Minimum="0" Maximum="100" Value="12" Height="3" CornerRadius="1.5" Foreground="#60A5FA" Background="#18FFFFFF" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="StatusCpuText" Grid.Column="2" Text="12%" FontFamily="Segoe UI Variable" FontSize="10.5" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="#D0D7E2" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                </Grid>
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="30" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="32" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="RAM" FontFamily="Segoe UI Variable" FontSize="10.5" FontWeight="SemiBold" Foreground="#7A8496" VerticalAlignment="Center" />
+                                    <ProgressBar x:Name="StatusRamBar" Grid.Column="1" Minimum="0" Maximum="100" Value="42" Height="3" CornerRadius="1.5" Foreground="#34D399" Background="#18FFFFFF" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="StatusRamText" Grid.Column="2" Text="42%" FontFamily="Segoe UI Variable" FontSize="10.5" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="#D0D7E2" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                </Grid>
+                            </StackPanel>
                         </StackPanel>
                     </Grid>
 
-                    <!-- TAB 0: STATUS -->
-                    <Grid x:Name="PanelStatus" Grid.Row="1" Visibility="Visible">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="1.1*" />
-                            <ColumnDefinition Width="10" />
-                            <ColumnDefinition Width="1.2*" />
-                        </Grid.ColumnDefinitions>
-
-                        <!-- Left: Clock + Date + Quick Status Pills -->
-                        <Border Grid.Column="0" Background="#12151E" BorderBrush="#18FFFFFF" BorderThickness="1" CornerRadius="16" Padding="14,12">
-                            <StackPanel Spacing="10" VerticalAlignment="Center">
-                                <StackPanel Spacing="2">
-                                    <TextBlock x:Name="StatusClockText"
-                                               Text="12:00 PM"
-                                               FontFamily="Segoe UI Variable"
-                                               FontSize="28"
-                                               FontWeight="Bold"
-                                               Typography.NumeralAlignment="Tabular"
-                                               Foreground="#F5F7FA" />
-                                    <TextBlock x:Name="StatusDateText"
-                                               Text="Wednesday, Dec 16"
-                                               FontFamily="Segoe UI Variable"
-                                               FontSize="12"
-                                               Foreground="#9AA3B2" />
-                                </StackPanel>
-
-                                <StackPanel Spacing="6">
-                                    <Button Click="StatusFocusCard_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="#1A1E2A" BorderBrush="#18FFFFFF" BorderThickness="1" CornerRadius="10" Padding="10,7">
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <FontIcon Glyph="&#xE916;" FontSize="12" Foreground="#60A5FA" />
-                                            <TextBlock x:Name="StatusFocusPillText" Text="Focus: Ready (25m)" FontFamily="Segoe UI Variable" FontSize="11.5" Foreground="#E6ECF5" />
-                                        </StackPanel>
-                                    </Button>
-
-                                    <Button Click="StatusMediaCard_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="#1A1E2A" BorderBrush="#18FFFFFF" BorderThickness="1" CornerRadius="10" Padding="10,7">
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <FontIcon Glyph="&#xE8D6;" FontSize="12" Foreground="#9AA3B2" />
-                                            <TextBlock x:Name="StatusMediaPillText" Text="No media active" FontFamily="Segoe UI Variable" FontSize="11.5" Foreground="#D0D7E2" TextTrimming="CharacterEllipsis" MaxWidth="175" />
-                                        </StackPanel>
-                                    </Button>
-                                </StackPanel>
-                            </StackPanel>
-                        </Border>
-
-                        <!-- Right: Weather (with High/Low & Feels-Like) + Live CPU/RAM Mini Bars -->
-                        <Grid Grid.Column="2" RowSpacing="10">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="*" />
-                            </Grid.RowDefinitions>
-
-                            <Border Grid.Row="0" Background="#12151E" BorderBrush="#18FFFFFF" BorderThickness="1" CornerRadius="16" Padding="14,12">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" Spacing="2">
-                                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                            <FontIcon x:Name="StatusWeatherIcon" Glyph="&#xE706;" FontSize="20" Foreground="#F5F7FA" />
-                                            <TextBlock x:Name="StatusTempText" Text="--°F" FontFamily="Segoe UI Variable" FontSize="24" FontWeight="Bold" Typography.NumeralAlignment="Tabular" Foreground="#F5F7FA" />
-                                        </StackPanel>
-                                        <TextBlock x:Name="StatusConditionText" Text="Fetching weather..." FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Foreground="#E6ECF5" />
-                                        <TextBlock x:Name="StatusWeatherHighLowText" Text="H:--°  L:--°  Feels --°" FontFamily="Segoe UI Variable" FontSize="11" Typography.NumeralAlignment="Tabular" Foreground="#9AA3B2" />
-                                        <TextBlock x:Name="StatusLocationText" Text="Local Weather" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#7A8496" TextTrimming="CharacterEllipsis" />
-                                    </StackPanel>
-                                    <Button Grid.Column="1" Click="RefreshWeather_Click" VerticalAlignment="Top" Width="28" Height="28" Padding="0" CornerRadius="14" Background="#1A1E2A" BorderThickness="0" ToolTipService.ToolTip="Refresh Weather">
-                                        <FontIcon Glyph="&#xE72C;" FontSize="11" Foreground="#9AA3B2" />
-                                    </Button>
-                                </Grid>
-                            </Border>
-
-                            <!-- Live CPU & RAM Mini Bars -->
-                            <Border Grid.Row="1" Background="#12151E" BorderBrush="#18FFFFFF" BorderThickness="1" CornerRadius="16" Padding="14,10">
-                                <StackPanel Spacing="8" VerticalAlignment="Center">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="40" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="38" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="CPU" FontFamily="Segoe UI Variable" FontSize="11" FontWeight="SemiBold" Foreground="#9AA3B2" VerticalAlignment="Center" />
-                                        <ProgressBar x:Name="StatusCpuBar" Grid.Column="1" Minimum="0" Maximum="100" Value="12" Height="6" CornerRadius="3" Foreground="#3B82F6" Background="#1E222D" VerticalAlignment="Center" />
-                                        <TextBlock x:Name="StatusCpuText" Grid.Column="2" Text="12%" FontFamily="Segoe UI Variable" FontSize="11" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="#E6ECF5" HorizontalAlignment="Right" VerticalAlignment="Center" />
-                                    </Grid>
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="40" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="38" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="RAM" FontFamily="Segoe UI Variable" FontSize="11" FontWeight="SemiBold" Foreground="#9AA3B2" VerticalAlignment="Center" />
-                                        <ProgressBar x:Name="StatusRamBar" Grid.Column="1" Minimum="0" Maximum="100" Value="42" Height="6" CornerRadius="3" Foreground="#10B981" Background="#1E222D" VerticalAlignment="Center" />
-                                        <TextBlock x:Name="StatusRamText" Grid.Column="2" Text="42%" FontFamily="Segoe UI Variable" FontSize="11" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="#E6ECF5" HorizontalAlignment="Right" VerticalAlignment="Center" />
-                                    </Grid>
-                                </StackPanel>
-                            </Border>
-                        </Grid>
-                    </Grid>
-
-                    <!-- TAB 1: MEDIA -->
+                    <!-- TAB 1: MEDIA (Borderless ambient bleed directly on obsidian capsule) -->
                     <Grid x:Name="PanelMedia" Grid.Row="1" Visibility="Collapsed">
-                        <Border x:Name="MediaAmbientCard" Background="#12151E" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="18" Padding="14">
-                            <StackPanel Spacing="10">
-                                <!-- Top Row: Art + Track Info -->
+                        <Border x:Name="MediaAmbientCard" Background="Transparent" BorderThickness="0" CornerRadius="14" Padding="4,2">
+                            <StackPanel Spacing="9">
                                 <Grid ColumnSpacing="12">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
 
-                                    <Border Grid.Column="0" Width="60" Height="60" CornerRadius="12" Background="#1E222D" BorderBrush="#24FFFFFF" BorderThickness="1">
+                                    <Border Grid.Column="0" Width="52" Height="52" CornerRadius="10" Background="#14FFFFFF">
                                         <Grid>
-                                            <FontIcon x:Name="ExpandedAlbumFallbackIcon" Glyph="&#xE8D6;" FontSize="22" Foreground="#9AA3B2" />
+                                            <FontIcon x:Name="ExpandedAlbumFallbackIcon" Glyph="&#xE8D6;" FontSize="20" Foreground="#9AA3B2" />
                                             <Image x:Name="ExpandedAlbumArt" Stretch="UniformToFill" Visibility="Collapsed" />
                                         </Grid>
                                     </Border>
 
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                                        <TextBlock x:Name="MediaTitleText" Text="Nothing Playing" FontFamily="Segoe UI Variable" FontSize="15" FontWeight="Bold" Foreground="#F5F7FA" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock x:Name="MediaArtistText" Text="Start music or video in any app" FontFamily="Segoe UI Variable" FontSize="12" Foreground="#9AA3B2" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="MediaTitleText" Text="Nothing Playing" FontFamily="Segoe UI Variable" FontSize="14.5" FontWeight="Bold" Foreground="#F5F7FA" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="MediaArtistText" Text="Start music or video in any app" FontFamily="Segoe UI Variable" FontSize="11.5" Foreground="#8C96A8" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
                                 </Grid>
 
-                                <!-- Scrubbable Timeline -->
                                 <Grid ColumnSpacing="8">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock x:Name="MediaPositionText" Grid.Column="0" Text="0:00" FontFamily="Segoe UI Variable" FontSize="11" Typography.NumeralAlignment="Tabular" Foreground="#9AA3B2" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="MediaPositionText" Grid.Column="0" Text="0:00" FontFamily="Segoe UI Variable" FontSize="10.5" Typography.NumeralAlignment="Tabular" Foreground="#8C96A8" VerticalAlignment="Center" />
                                     <Slider x:Name="MediaTimelineSlider"
                                             Grid.Column="1"
                                             Style="{StaticResource ObsidianSliderStyle}"
@@ -373,25 +387,24 @@
                                             Value="0"
                                             PointerCaptureLost="MediaTimelineSlider_PointerCaptureLost"
                                             ValueChanged="MediaTimelineSlider_ValueChanged" />
-                                    <TextBlock x:Name="MediaDurationText" Grid.Column="2" Text="0:00" FontFamily="Segoe UI Variable" FontSize="11" Typography.NumeralAlignment="Tabular" Foreground="#9AA3B2" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="MediaDurationText" Grid.Column="2" Text="0:00" FontFamily="Segoe UI Variable" FontSize="10.5" Typography.NumeralAlignment="Tabular" Foreground="#8C96A8" VerticalAlignment="Center" />
                                 </Grid>
 
-                                <!-- Transport Controls + Volume -->
                                 <Grid ColumnSpacing="10">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
 
-                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                        <Button Click="MediaPrev_Click" Width="34" Height="34" Padding="0" CornerRadius="17" Background="#1A1E2A" BorderThickness="0">
-                                            <FontIcon Glyph="&#xE892;" FontSize="13" Foreground="#E6ECF5" />
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <Button Click="MediaPrev_Click" Width="32" Height="32" Padding="0" CornerRadius="16" Background="#0DFFFFFF" BorderThickness="0">
+                                            <FontIcon Glyph="&#xE892;" FontSize="12" Foreground="#E6ECF5" />
                                         </Button>
-                                        <Button x:Name="MediaPlayPauseButton" Click="MediaPlayPause_Click" Width="40" Height="40" Padding="0" CornerRadius="20" Background="#F5F7FA" BorderThickness="0">
-                                            <FontIcon x:Name="MediaPlayPauseIcon" Glyph="&#xE768;" FontSize="15" Foreground="#090B10" Margin="1,0,0,0" />
+                                        <Button x:Name="MediaPlayPauseButton" Click="MediaPlayPause_Click" Width="36" Height="36" Padding="0" CornerRadius="18" Background="#24FFFFFF" BorderBrush="#26FFFFFF" BorderThickness="1">
+                                            <FontIcon x:Name="MediaPlayPauseIcon" Glyph="&#xE768;" FontSize="14" Foreground="#F5F7FA" Margin="1,0,0,0" />
                                         </Button>
-                                        <Button Click="MediaNext_Click" Width="34" Height="34" Padding="0" CornerRadius="17" Background="#1A1E2A" BorderThickness="0">
-                                            <FontIcon Glyph="&#xE893;" FontSize="13" Foreground="#E6ECF5" />
+                                        <Button Click="MediaNext_Click" Width="32" Height="32" Padding="0" CornerRadius="16" Background="#0DFFFFFF" BorderThickness="0">
+                                            <FontIcon Glyph="&#xE893;" FontSize="12" Foreground="#E6ECF5" />
                                         </Button>
                                     </StackPanel>
 
@@ -401,71 +414,68 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="34" />
                                         </Grid.ColumnDefinitions>
-                                        <FontIcon Grid.Column="0" Glyph="&#xE767;" FontSize="13" Foreground="#9AA3B2" VerticalAlignment="Center" />
+                                        <FontIcon Grid.Column="0" Glyph="&#xE767;" FontSize="12" Foreground="#8C96A8" VerticalAlignment="Center" />
                                         <Slider x:Name="MediaVolumeSlider" Grid.Column="1" Style="{StaticResource ObsidianSliderStyle}" Minimum="0" Maximum="100" Value="50" ValueChanged="VolumeSlider_ValueChanged" />
-                                        <TextBlock x:Name="MediaVolumeLabel" Grid.Column="2" Text="50%" FontFamily="Segoe UI Variable" FontSize="11" Typography.NumeralAlignment="Tabular" Foreground="#9AA3B2" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                                        <TextBlock x:Name="MediaVolumeLabel" Grid.Column="2" Text="50%" FontFamily="Segoe UI Variable" FontSize="10.5" Typography.NumeralAlignment="Tabular" Foreground="#8C96A8" VerticalAlignment="Center" HorizontalAlignment="Right" />
                                     </Grid>
                                 </Grid>
 
-                                <!-- Live Audio Output Device Switcher -->
                                 <Grid ColumnSpacing="8">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                        <FontIcon Glyph="&#xE7F5;" FontSize="12" Foreground="#9AA3B2" />
-                                        <TextBlock Text="Output" FontFamily="Segoe UI Variable" FontSize="11.5" Foreground="#9AA3B2" />
+                                        <FontIcon Glyph="&#xE7F5;" FontSize="12" Foreground="#8C96A8" />
+                                        <TextBlock Text="Output" FontFamily="Segoe UI Variable" FontSize="11" Foreground="#8C96A8" />
                                     </StackPanel>
                                     <ComboBox x:Name="MediaOutputDeviceCombo"
                                               Grid.Column="1"
                                               HorizontalAlignment="Stretch"
-                                              Height="30"
+                                              Height="28"
                                               FontFamily="Segoe UI Variable"
-                                              FontSize="11.5"
-                                              Background="#1A1E2A"
-                                              BorderBrush="#1CFFFFFF"
+                                              FontSize="11"
+                                              Background="#0DFFFFFF"
+                                              BorderThickness="0"
                                               SelectionChanged="MediaOutputDeviceCombo_SelectionChanged" />
                                 </Grid>
                             </StackPanel>
                         </Border>
                     </Grid>
 
-                    <!-- TAB 2: CONTROLS -->
-                    <Grid x:Name="PanelControls" Grid.Row="1" Visibility="Collapsed">
+                    <!-- TAB 2: CONTROLS (Borderless sliders + hairline + tonal tiles) -->
+                    <Grid x:Name="PanelControls" Grid.Row="1" Visibility="Collapsed" Padding="2,0">
                         <StackPanel Spacing="10">
-                            <!-- Sliders Card -->
-                            <Border Background="#12151E" BorderBrush="#18FFFFFF" BorderThickness="1" CornerRadius="16" Padding="14,10">
-                                <StackPanel Spacing="8">
-                                    <Grid ColumnSpacing="10">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="38" />
-                                        </Grid.ColumnDefinitions>
-                                        <Button x:Name="CtrlMuteInlineBtn" Grid.Column="0" Click="CtrlMute_Click" Width="28" Height="28" Padding="0" CornerRadius="8" Background="#1A1E2A" BorderThickness="0">
-                                            <FontIcon x:Name="CtrlMuteIcon" Glyph="&#xE767;" FontSize="13" Foreground="#E6ECF5" />
-                                        </Button>
-                                        <Slider x:Name="CtrlVolumeSlider" Grid.Column="1" Style="{StaticResource ObsidianSliderStyle}" Minimum="0" Maximum="100" Value="50" ValueChanged="VolumeSlider_ValueChanged" />
-                                        <TextBlock x:Name="CtrlVolumeText" Grid.Column="2" Text="50%" FontFamily="Segoe UI Variable" FontSize="11.5" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="#E6ECF5" VerticalAlignment="Center" HorizontalAlignment="Right" />
-                                    </Grid>
+                            <StackPanel Spacing="6">
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="38" />
+                                    </Grid.ColumnDefinitions>
+                                    <Button x:Name="CtrlMuteInlineBtn" Grid.Column="0" Click="CtrlMute_Click" Width="26" Height="26" Padding="0" CornerRadius="8" Background="#0DFFFFFF" BorderThickness="0">
+                                        <FontIcon x:Name="CtrlMuteIcon" Glyph="&#xE767;" FontSize="12" Foreground="#E6ECF5" />
+                                    </Button>
+                                    <Slider x:Name="CtrlVolumeSlider" Grid.Column="1" Style="{StaticResource ObsidianSliderStyle}" Minimum="0" Maximum="100" Value="50" ValueChanged="VolumeSlider_ValueChanged" />
+                                    <TextBlock x:Name="CtrlVolumeText" Grid.Column="2" Text="50%" FontFamily="Segoe UI Variable" FontSize="11" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="#E6ECF5" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                                </Grid>
 
-                                    <Grid ColumnSpacing="10">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="38" />
-                                        </Grid.ColumnDefinitions>
-                                        <Border Grid.Column="0" Width="28" Height="28" CornerRadius="8" Background="#1A1E2A">
-                                            <FontIcon Glyph="&#xE706;" FontSize="13" Foreground="#E6ECF5" />
-                                        </Border>
-                                        <Slider x:Name="CtrlBrightnessSlider" Grid.Column="1" Style="{StaticResource ObsidianSliderStyle}" Minimum="0" Maximum="100" Value="80" ValueChanged="BrightnessSlider_ValueChanged" />
-                                        <TextBlock x:Name="CtrlBrightnessText" Grid.Column="2" Text="80%" FontFamily="Segoe UI Variable" FontSize="11.5" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="#E6ECF5" VerticalAlignment="Center" HorizontalAlignment="Right" />
-                                    </Grid>
-                                </StackPanel>
-                            </Border>
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="38" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column="0" Width="26" Height="26" CornerRadius="8" Background="#0DFFFFFF">
+                                        <FontIcon Glyph="&#xE706;" FontSize="12" Foreground="#E6ECF5" />
+                                    </Border>
+                                    <Slider x:Name="CtrlBrightnessSlider" Grid.Column="1" Style="{StaticResource ObsidianSliderStyle}" Minimum="0" Maximum="100" Value="80" ValueChanged="BrightnessSlider_ValueChanged" />
+                                    <TextBlock x:Name="CtrlBrightnessText" Grid.Column="2" Text="80%" FontFamily="Segoe UI Variable" FontSize="11" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="#E6ECF5" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                                </Grid>
+                            </StackPanel>
 
-                            <!-- Quick Action Tiles (3x2 Grid) -->
+                            <Border Height="1" Background="#14FFFFFF" />
+
                             <Grid ColumnSpacing="8" RowSpacing="8">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -477,62 +487,62 @@
                                     <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
 
-                                <Button x:Name="CtrlWifiBtn" Grid.Row="0" Grid.Column="0" Click="CtrlWifi_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="#12151E" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="14" Padding="10,9">
+                                <Button x:Name="CtrlWifiBtn" Grid.Row="0" Grid.Column="0" Click="CtrlWifi_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="#0DFFFFFF" BorderThickness="0" CornerRadius="10" Padding="10,8">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <FontIcon Glyph="&#xE701;" FontSize="14" Foreground="#F5F7FA" />
+                                        <FontIcon Glyph="&#xE701;" FontSize="13" Foreground="#F5F7FA" />
                                         <StackPanel Spacing="0">
-                                            <TextBlock Text="Wi-Fi" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Foreground="#F5F7FA" />
-                                            <TextBlock x:Name="CtrlWifiSub" Text="Connected" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#9AA3B2" />
+                                            <TextBlock Text="Wi-Fi" FontFamily="Segoe UI Variable" FontSize="11.5" FontWeight="SemiBold" Foreground="#F5F7FA" />
+                                            <TextBlock x:Name="CtrlWifiSub" Text="Connected" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#8C96A8" />
                                         </StackPanel>
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="CtrlBtBtn" Grid.Row="0" Grid.Column="1" Click="CtrlBt_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="#12151E" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="14" Padding="10,9">
+                                <Button x:Name="CtrlBtBtn" Grid.Row="0" Grid.Column="1" Click="CtrlBt_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="#0DFFFFFF" BorderThickness="0" CornerRadius="10" Padding="10,8">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <FontIcon Glyph="&#xE702;" FontSize="14" Foreground="#F5F7FA" />
+                                        <FontIcon Glyph="&#xE702;" FontSize="13" Foreground="#F5F7FA" />
                                         <StackPanel Spacing="0">
-                                            <TextBlock Text="Bluetooth" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Foreground="#F5F7FA" />
-                                            <TextBlock x:Name="CtrlBtSub" Text="Ready" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#9AA3B2" />
+                                            <TextBlock Text="Bluetooth" FontFamily="Segoe UI Variable" FontSize="11.5" FontWeight="SemiBold" Foreground="#F5F7FA" />
+                                            <TextBlock x:Name="CtrlBtSub" Text="Ready" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#8C96A8" />
                                         </StackPanel>
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="CtrlDndBtn" Grid.Row="0" Grid.Column="2" Click="CtrlDnd_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="#12151E" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="14" Padding="10,9">
+                                <Button x:Name="CtrlDndBtn" Grid.Row="0" Grid.Column="2" Click="CtrlDnd_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="#0DFFFFFF" BorderThickness="0" CornerRadius="10" Padding="10,8">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <FontIcon Glyph="&#xE708;" FontSize="14" Foreground="#F5F7FA" />
+                                        <FontIcon Glyph="&#xE708;" FontSize="13" Foreground="#F5F7FA" />
                                         <StackPanel Spacing="0">
-                                            <TextBlock Text="Focus / DND" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Foreground="#F5F7FA" />
-                                            <TextBlock x:Name="CtrlDndSub" Text="Off" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#9AA3B2" />
+                                            <TextBlock Text="Focus / DND" FontFamily="Segoe UI Variable" FontSize="11.5" FontWeight="SemiBold" Foreground="#F5F7FA" />
+                                            <TextBlock x:Name="CtrlDndSub" Text="Off" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#8C96A8" />
                                         </StackPanel>
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="CtrlDockAutoHideBtn" Grid.Row="1" Grid.Column="0" Click="CtrlDockAutoHide_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="#12151E" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="14" Padding="10,9">
+                                <Button x:Name="CtrlDockAutoHideBtn" Grid.Row="1" Grid.Column="0" Click="CtrlDockAutoHide_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="#0DFFFFFF" BorderThickness="0" CornerRadius="10" Padding="10,8">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <FontIcon Glyph="&#xE740;" FontSize="14" Foreground="#F5F7FA" />
+                                        <FontIcon Glyph="&#xE740;" FontSize="13" Foreground="#F5F7FA" />
                                         <StackPanel Spacing="0">
-                                            <TextBlock Text="Dock Hide" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Foreground="#F5F7FA" />
-                                            <TextBlock x:Name="CtrlDockAutoHideSub" Text="Smart" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#9AA3B2" />
+                                            <TextBlock Text="Dock Hide" FontFamily="Segoe UI Variable" FontSize="11.5" FontWeight="SemiBold" Foreground="#F5F7FA" />
+                                            <TextBlock x:Name="CtrlDockAutoHideSub" Text="Smart" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#8C96A8" />
                                         </StackPanel>
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="CtrlTaskbarBtn" Grid.Row="1" Grid.Column="1" Click="CtrlTaskbar_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="#12151E" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="14" Padding="10,9">
+                                <Button x:Name="CtrlTaskbarBtn" Grid.Row="1" Grid.Column="1" Click="CtrlTaskbar_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="#0DFFFFFF" BorderThickness="0" CornerRadius="10" Padding="10,8">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <FontIcon Glyph="&#xE73F;" FontSize="14" Foreground="#F5F7FA" />
+                                        <FontIcon Glyph="&#xE73F;" FontSize="13" Foreground="#F5F7FA" />
                                         <StackPanel Spacing="0">
-                                            <TextBlock Text="Win Taskbar" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Foreground="#F5F7FA" />
-                                            <TextBlock x:Name="CtrlTaskbarSub" Text="Hidden" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#9AA3B2" />
+                                            <TextBlock Text="Win Taskbar" FontFamily="Segoe UI Variable" FontSize="11.5" FontWeight="SemiBold" Foreground="#F5F7FA" />
+                                            <TextBlock x:Name="CtrlTaskbarSub" Text="Hidden" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#8C96A8" />
                                         </StackPanel>
                                     </StackPanel>
                                 </Button>
 
-                                <Button Grid.Row="1" Grid.Column="2" Click="OpenSettings_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="#12151E" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="14" Padding="10,9">
+                                <Button Grid.Row="1" Grid.Column="2" Click="OpenSettings_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="#0DFFFFFF" BorderThickness="0" CornerRadius="10" Padding="10,8">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <FontIcon Glyph="&#xE713;" FontSize="14" Foreground="#F5F7FA" />
+                                        <FontIcon Glyph="&#xE713;" FontSize="13" Foreground="#F5F7FA" />
                                         <StackPanel Spacing="0">
-                                            <TextBlock Text="Settings" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Foreground="#F5F7FA" />
-                                            <TextBlock Text="Open" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#9AA3B2" />
+                                            <TextBlock Text="Settings" FontFamily="Segoe UI Variable" FontSize="11.5" FontWeight="SemiBold" Foreground="#F5F7FA" />
+                                            <TextBlock Text="Open" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#8C96A8" />
                                         </StackPanel>
                                     </StackPanel>
                                 </Button>
@@ -540,136 +550,134 @@
                         </StackPanel>
                     </Grid>
 
-                    <!-- TAB 3: CLIPS (Live Clipboard History) -->
-                    <Grid x:Name="PanelClips" Grid.Row="1" Visibility="Collapsed">
+                    <!-- TAB 3: CLIPS (Borderless live clipboard stream) -->
+                    <Grid x:Name="PanelClips" Grid.Row="1" Visibility="Collapsed" Padding="2,0">
                         <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
-                        <Grid Grid.Row="0" Margin="0,0,0,8">
-                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                <FontIcon Glyph="&#xE77F;" FontSize="13" Foreground="#9AA3B2" />
-                                <TextBlock x:Name="ClipsHeaderText" Text="Clipboard History (0 / 15)" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Foreground="#E6ECF5" />
-                            </StackPanel>
-                            <Button Click="ClipsClear_Click" HorizontalAlignment="Right" Background="#1A1E2A" BorderBrush="#18FFFFFF" BorderThickness="1" CornerRadius="10" Padding="10,4">
-                                <TextBlock Text="Clear Unpinned" FontFamily="Segoe UI Variable" FontSize="11" Foreground="#9AA3B2" />
+                        <Grid Grid.Row="0" Margin="0,0,0,6">
+                            <TextBlock x:Name="ClipsHeaderText" Text="Clipboard History (0 / 15)" FontFamily="Segoe UI Variable" FontSize="11.5" FontWeight="SemiBold" Foreground="#C8D0DE" VerticalAlignment="Center" />
+                            <Button Click="ClipsClear_Click" HorizontalAlignment="Right" Background="#0DFFFFFF" BorderThickness="0" CornerRadius="8" Padding="8,3">
+                                <TextBlock Text="Clear Unpinned" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#9AA3B2" />
                             </Button>
                         </Grid>
 
-                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-                            <StackPanel x:Name="ClipsListPanel" Spacing="6" />
+                        <Border Grid.Row="1" Height="1" Background="#14FFFFFF" Margin="0,0,0,6" />
+
+                        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="ClipsListPanel" Spacing="5" />
                         </ScrollViewer>
                     </Grid>
 
-                    <!-- TAB 4: FOCUS -->
-                    <Grid x:Name="PanelFocus" Grid.Row="1" Visibility="Collapsed">
+                    <!-- TAB 4: FOCUS (Borderless ring + hairline + controls) -->
+                    <Grid x:Name="PanelFocus" Grid.Row="1" Visibility="Collapsed" Padding="2,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="14" />
+                            <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
 
-                        <Border Grid.Column="0" Background="#12151E" BorderBrush="#18FFFFFF" BorderThickness="1" CornerRadius="16" Padding="14">
-                            <Grid Width="130" Height="130">
-                                <Canvas x:Name="FocusRingCanvas" Width="130" Height="130" />
-                                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="2">
-                                    <TextBlock x:Name="FocusCountdownText" Text="25:00" FontFamily="Segoe UI Variable" FontSize="26" FontWeight="Bold" Typography.NumeralAlignment="Tabular" Foreground="#F5F7FA" HorizontalAlignment="Center" />
-                                    <TextBlock x:Name="FocusDndBadge" Text="DND OFF" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#9AA3B2" HorizontalAlignment="Center" />
-                                </StackPanel>
-                            </Grid>
-                        </Border>
+                        <Grid Grid.Column="0" Width="116" Height="116" VerticalAlignment="Center">
+                            <Canvas x:Name="FocusRingCanvas" Width="116" Height="116" />
+                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="1">
+                                <TextBlock x:Name="FocusCountdownText" Text="25:00" FontFamily="Segoe UI Variable" FontSize="23" FontWeight="Bold" Typography.NumeralAlignment="Tabular" Foreground="#F5F7FA" HorizontalAlignment="Center" />
+                                <TextBlock x:Name="FocusDndBadge" Text="DND OFF" FontFamily="Segoe UI Variable" FontSize="9.5" FontWeight="SemiBold" Foreground="#8C96A8" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
 
-                        <StackPanel Grid.Column="2" Spacing="10" VerticalAlignment="Center">
+                        <Border Grid.Column="1" Width="1" Background="#14FFFFFF" Margin="16,4,16,4" />
+
+                        <StackPanel Grid.Column="2" Spacing="9" VerticalAlignment="Center">
                             <TextBox x:Name="FocusGoalBox"
                                      PlaceholderText="What are you focusing on?"
                                      FontFamily="Segoe UI Variable"
                                      FontSize="12"
-                                     Background="#12151E"
-                                     BorderBrush="#1CFFFFFF"
-                                     CornerRadius="10"
-                                     TextChanged="FocusGoalBox_TextChanged" LostFocus="FocusGoalBox_LostFocus" KeyDown="FocusGoalBox_KeyDown" />
+                                     Background="#0DFFFFFF"
+                                     BorderThickness="0"
+                                     CornerRadius="8"
+                                     TextChanged="FocusGoalBox_TextChanged"
+                                     LostFocus="FocusGoalBox_LostFocus"
+                                     KeyDown="FocusGoalBox_KeyDown" />
 
                             <StackPanel Orientation="Horizontal" Spacing="6">
-                                <Button x:Name="PresetBtn15" Tag="15" Click="FocusPreset_Click" Content="15m" Height="28" Padding="10,0" CornerRadius="14" FontSize="11.5" BorderThickness="1" />
-                                <Button x:Name="PresetBtn25" Tag="25" Click="FocusPreset_Click" Content="25m" Height="28" Padding="10,0" CornerRadius="14" FontSize="11.5" BorderThickness="1" />
-                                <Button x:Name="PresetBtn45" Tag="45" Click="FocusPreset_Click" Content="45m" Height="28" Padding="10,0" CornerRadius="14" FontSize="11.5" BorderThickness="1" />
-                                <Button x:Name="PresetBtn60" Tag="60" Click="FocusPreset_Click" Content="60m" Height="28" Padding="10,0" CornerRadius="14" FontSize="11.5" BorderThickness="1" />
+                                <Button x:Name="PresetBtn15" Tag="15" Click="FocusPreset_Click" Content="15m" Height="26" Padding="10,0" CornerRadius="13" FontSize="11" BorderThickness="0" />
+                                <Button x:Name="PresetBtn25" Tag="25" Click="FocusPreset_Click" Content="25m" Height="26" Padding="10,0" CornerRadius="13" FontSize="11" BorderThickness="0" />
+                                <Button x:Name="PresetBtn45" Tag="45" Click="FocusPreset_Click" Content="45m" Height="26" Padding="10,0" CornerRadius="13" FontSize="11" BorderThickness="0" />
+                                <Button x:Name="PresetBtn60" Tag="60" Click="FocusPreset_Click" Content="60m" Height="26" Padding="10,0" CornerRadius="13" FontSize="11" BorderThickness="0" />
                             </StackPanel>
 
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button x:Name="FocusStartPauseBtn" Click="FocusStartPause_Click" Content="Start" Background="#3B82F6" Foreground="#FFFFFF" FontWeight="SemiBold" CornerRadius="12" Padding="16,7" BorderThickness="0" />
-                                <Button Click="FocusReset_Click" Content="Reset" Background="#1A1E2A" Foreground="#E6ECF5" CornerRadius="12" Padding="12,7" BorderBrush="#1CFFFFFF" BorderThickness="1" />
-                                <Button x:Name="FocusDndToggleBtn" Click="CtrlDnd_Click" Content="DND" Background="#1A1E2A" Foreground="#E6ECF5" CornerRadius="12" Padding="12,7" BorderBrush="#1CFFFFFF" BorderThickness="1" />
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Button x:Name="FocusStartPauseBtn" Click="FocusStartPause_Click" Content="Start" Background="#3B82F6" Foreground="#FFFFFF" FontWeight="SemiBold" CornerRadius="10" Padding="14,6" BorderThickness="0" />
+                                <Button Click="FocusReset_Click" Content="Reset" Background="#0DFFFFFF" Foreground="#E6ECF5" CornerRadius="10" Padding="12,6" BorderThickness="0" />
+                                <Button x:Name="FocusDndToggleBtn" Click="CtrlDnd_Click" Content="DND" Background="#0DFFFFFF" Foreground="#E6ECF5" CornerRadius="10" Padding="12,6" BorderThickness="0" />
                             </StackPanel>
                         </StackPanel>
                     </Grid>
 
-                    <!-- TAB 5: DROP (File Holding Shelf + NekoDrop Radar) -->
-                    <Grid x:Name="PanelDrop" Grid.Row="1" Visibility="Collapsed">
+                    <!-- TAB 5: DROP (Borderless File Holding Shelf + hairline + NekoDrop Radar) -->
+                    <Grid x:Name="PanelDrop" Grid.Row="1" Visibility="Collapsed" Padding="2,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="1.15*" />
-                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
 
-                        <!-- Left: File Holding Shelf -->
-                        <Border Grid.Column="0" Background="#12151E" BorderBrush="#18FFFFFF" BorderThickness="1" CornerRadius="16" Padding="12">
-                            <Grid RowSpacing="8">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="*" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
+                        <Grid Grid.Column="0" RowSpacing="6">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
 
-                                <Grid Grid.Row="0">
-                                    <TextBlock Text="File Holding Shelf" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Foreground="#F5F7FA" VerticalAlignment="Center" />
-                                    <Button Click="DropClearShelf_Click" HorizontalAlignment="Right" Background="Transparent" BorderThickness="0" Padding="6,2">
-                                        <TextBlock Text="Clear" FontFamily="Segoe UI Variable" FontSize="11" Foreground="#9AA3B2" />
-                                    </Button>
-                                </Grid>
-
-                                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-                                    <StackPanel x:Name="DropShelfPanel" Spacing="5">
-                                        <TextBlock x:Name="DropShelfEmptyText" Text="Drag files onto the Island or click Add Files to stage them here." TextWrapping="Wrap" FontFamily="Segoe UI Variable" FontSize="11" Foreground="#7A8496" />
-                                    </StackPanel>
-                                </ScrollViewer>
-
-                                <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="6">
-                                    <Button Click="DropPickFiles_Click" Background="#1E2433" BorderBrush="#24FFFFFF" BorderThickness="1" CornerRadius="10" Padding="10,6">
-                                        <TextBlock Text="Add Files" FontFamily="Segoe UI Variable" FontSize="11.5" FontWeight="SemiBold" Foreground="#F5F7FA" />
-                                    </Button>
-                                    <Button Click="DropReceive_Click" Background="#1A1E2A" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="10" Padding="10,6">
-                                        <TextBlock Text="Received" FontFamily="Segoe UI Variable" FontSize="11.5" Foreground="#D0D7E2" />
-                                    </Button>
-                                </StackPanel>
+                            <Grid Grid.Row="0">
+                                <TextBlock Text="File Holding Shelf" FontFamily="Segoe UI Variable" FontSize="11.5" FontWeight="SemiBold" Foreground="#E6ECF5" VerticalAlignment="Center" />
+                                <Button Click="DropClearShelf_Click" HorizontalAlignment="Right" Background="Transparent" BorderThickness="0" Padding="4,1">
+                                    <TextBlock Text="Clear" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#8C96A8" />
+                                </Button>
                             </Grid>
-                        </Border>
 
-                        <!-- Right: NekoDrop Semicircular Radar -->
-                        <Border Grid.Column="2" Background="#12151E" BorderBrush="#18FFFFFF" BorderThickness="1" CornerRadius="16" Padding="12">
-                            <Grid RowSpacing="6">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="*" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-
-                                <Grid Grid.Row="0">
-                                    <TextBlock x:Name="DropRadarTitle" Text="NekoDrop Radar" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Foreground="#F5F7FA" VerticalAlignment="Center" />
-                                    <Button x:Name="DropRefreshBtn" Grid.Row="0" Click="DropRefresh_Click" HorizontalAlignment="Right" Width="26" Height="26" Padding="0" CornerRadius="13" Background="#1A1E2A" BorderThickness="0">
-                                        <FontIcon Glyph="&#xE72C;" FontSize="11" Foreground="#9AA3B2" />
-                                    </Button>
-                                </Grid>
-
-                                <Canvas x:Name="RadarCanvas" Grid.Row="1" Width="210" Height="112" HorizontalAlignment="Center" VerticalAlignment="Center" />
-
-                                <StackPanel Grid.Row="2" Spacing="2">
-                                    <TextBlock x:Name="DropStatusSubtitle" Text="Scanning nearby devices..." FontFamily="Segoe UI Variable" FontSize="11" Foreground="#9AA3B2" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock x:Name="DropSelectedFilesText" Text="0 staged files" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#7A8496" />
+                            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                                <StackPanel x:Name="DropShelfPanel" Spacing="4">
+                                    <TextBlock x:Name="DropShelfEmptyText" Text="Drag files here or click Add Files to stage." TextWrapping="Wrap" FontFamily="Segoe UI Variable" FontSize="11" Foreground="#7A8496" />
                                 </StackPanel>
+                            </ScrollViewer>
+
+                            <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="6">
+                                <Button Click="DropPickFiles_Click" Background="#16FFFFFF" BorderThickness="0" CornerRadius="8" Padding="10,5">
+                                    <TextBlock Text="Add Files" FontFamily="Segoe UI Variable" FontSize="11" FontWeight="SemiBold" Foreground="#F5F7FA" />
+                                </Button>
+                                <Button Click="DropReceive_Click" Background="#0DFFFFFF" BorderThickness="0" CornerRadius="8" Padding="10,5">
+                                    <TextBlock Text="Received" FontFamily="Segoe UI Variable" FontSize="11" Foreground="#C8D0DE" />
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+
+                        <Border Grid.Column="1" Width="1" Background="#14FFFFFF" Margin="14,2,14,2" />
+
+                        <Grid Grid.Column="2" RowSpacing="4">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <Grid Grid.Row="0">
+                                <TextBlock x:Name="DropRadarTitle" Text="NekoDrop Radar" FontFamily="Segoe UI Variable" FontSize="11.5" FontWeight="SemiBold" Foreground="#E6ECF5" VerticalAlignment="Center" />
+                                <Button x:Name="DropRefreshBtn" Click="DropRefresh_Click" HorizontalAlignment="Right" Width="22" Height="22" Padding="0" CornerRadius="11" Background="#0DFFFFFF" BorderThickness="0">
+                                    <FontIcon Glyph="&#xE72C;" FontSize="10" Foreground="#9AA3B2" />
+                                </Button>
                             </Grid>
-                        </Border>
+
+                            <Canvas x:Name="RadarCanvas" Grid.Row="1" Width="210" Height="100" HorizontalAlignment="Center" VerticalAlignment="Center" />
+
+                            <StackPanel Grid.Row="2" Spacing="1">
+                                <TextBlock x:Name="DropStatusSubtitle" Text="Scanning nearby devices..." FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#8C96A8" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="DropSelectedFilesText" Text="0 staged files" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#6E7787" />
+                            </StackPanel>
+                        </Grid>
                     </Grid>
                 </Grid>
             </Grid>

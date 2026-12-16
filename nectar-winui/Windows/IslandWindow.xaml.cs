@@ -191,6 +191,10 @@ public sealed partial class IslandWindow : Window
         Activated += (_, _) =>
         {
             if (!_isInitialized) return;
+            if (_backdropConfig is not null)
+            {
+                _backdropConfig.IsInputActive = true;
+            }
             Win32InteropHelper.ApplyBorderlessOverlayStyles(_hwnd, Win32InteropHelper.DWMWCP_DONOTROUND, nonActivating: true);
         };
 
@@ -254,10 +258,10 @@ public sealed partial class IslandWindow : Window
         _acrylicController = new DesktopAcrylicController
         {
             Kind = DesktopAcrylicKind.Thin,
-            TintColor = Color.FromArgb(255, 9, 11, 16),
-            TintOpacity = 0.86f,
-            LuminosityOpacity = 0.92f,
-            FallbackColor = Color.FromArgb(242, 9, 11, 16)
+            TintColor = Color.FromArgb(255, 11, 13, 18),
+            TintOpacity = 0.62f,
+            LuminosityOpacity = 0.72f,
+            FallbackColor = Color.FromArgb(230, 11, 13, 18)
         };
 
         _acrylicController.AddSystemBackdropTarget(this.As<ICompositionSupportsSystemBackdrop>());
@@ -284,13 +288,13 @@ public sealed partial class IslandWindow : Window
 
     private double GetExpandedHeightForTab(int tab) => tab switch
     {
-        0 => 320.0, // Status
-        1 => 328.0, // Media
-        2 => 332.0, // Controls
-        3 => 348.0, // Clips
-        4 => 296.0, // Focus
-        5 => 332.0, // Drop
-        _ => 320.0
+        0 => 178.0, // Status
+        1 => 236.0, // Media
+        2 => 236.0, // Controls
+        3 => 260.0, // Clips
+        4 => 208.0, // Focus
+        5 => 236.0, // Drop
+        _ => 178.0
     };
 
     private void ResizeAndPositionIsland()
@@ -350,10 +354,11 @@ public sealed partial class IslandWindow : Window
         FontIcon[] icons = [TabIconStatus, TabIconMedia, TabIconControls, TabIconClips, TabIconFocus, TabIconDrop];
         Grid[] panels = [PanelStatus, PanelMedia, PanelControls, PanelClips, PanelFocus, PanelDrop];
 
-        var activeBg = new SolidColorBrush(Color.FromArgb(255, 245, 247, 250));
-        var activeFg = new SolidColorBrush(Color.FromArgb(255, 9, 11, 16));
-        var idleBg = new SolidColorBrush(Color.FromArgb(255, 22, 25, 34));
-        var idleFg = new SolidColorBrush(Color.FromArgb(255, 160, 170, 186));
+        var activeBg = new SolidColorBrush(Color.FromArgb(30, 255, 255, 255));
+        var activeBorder = new SolidColorBrush(Color.FromArgb(38, 255, 255, 255));
+        var activeFg = new SolidColorBrush(Color.FromArgb(255, 245, 247, 250));
+        var idleBg = new SolidColorBrush(Colors.Transparent);
+        var idleFg = new SolidColorBrush(Color.FromArgb(255, 154, 163, 178));
 
         for (int i = 0; i < btns.Length; i++)
         {
@@ -361,6 +366,8 @@ public sealed partial class IslandWindow : Window
             btns[i].Width = active ? 92 : 34;
             btns[i].Padding = active ? new Thickness(10, 0, 10, 0) : new Thickness(0);
             btns[i].Background = active ? activeBg : idleBg;
+            btns[i].BorderBrush = active ? activeBorder : idleBg;
+            btns[i].BorderThickness = active ? new Thickness(1) : new Thickness(0);
             labels[i].Visibility = active ? Visibility.Visible : Visibility.Collapsed;
             labels[i].Foreground = active ? activeFg : idleFg;
             icons[i].Foreground = active ? activeFg : idleFg;
@@ -563,9 +570,8 @@ public sealed partial class IslandWindow : Window
         StatusTempText.Text = s.IsLoaded ? $"{s.TempFahrenheit}°F" : "--°F";
         StatusConditionText.Text = s.Condition;
         StatusWeatherHighLowText.Text = s.IsLoaded
-            ? $"H:{s.HighF}°  L:{s.LowF}°  Feels {s.FeelsLikeF}°"
-            : "H:--°  L:--°  Feels --°";
-        StatusLocationText.Text = s.Location;
+            ? $"{s.Location} · H:{s.HighF}° L:{s.LowF}° · Feels {s.FeelsLikeF}°"
+            : $"{s.Location} · H:--° L:--°";
     }
 
     private void RefreshWeather_Click(object sender, RoutedEventArgs e)
@@ -595,10 +601,7 @@ public sealed partial class IslandWindow : Window
         CompactIdlePanel.Visibility = s.HasSession ? Visibility.Collapsed : Visibility.Visible;
         CompactMediaPanel.Visibility = s.HasSession ? Visibility.Visible : Visibility.Collapsed;
 
-        string mediaSummary = s.HasSession
-            ? (string.IsNullOrWhiteSpace(s.Artist) ? s.Title : $"{s.Title} — {s.Artist}")
-            : "No media active";
-        StatusMediaPillText.Text = mediaSummary;
+        StatusMediaPillText.Text = s.HasSession ? s.Title : "Idle";
 
         CompactMediaTitle.Text = string.IsNullOrWhiteSpace(s.Title) ? "Playing" : s.Title;
         MediaTitleText.Text = s.HasSession ? s.Title : "Nothing Playing";
@@ -669,7 +672,7 @@ public sealed partial class IslandWindow : Window
     {
         if (dominant is null)
         {
-            MediaAmbientCard.Background = new SolidColorBrush(Color.FromArgb(255, 18, 21, 30));
+            MediaAmbientCard.Background = new SolidColorBrush(Colors.Transparent);
             return;
         }
 
@@ -679,8 +682,8 @@ public sealed partial class IslandWindow : Window
             StartPoint = new global::Windows.Foundation.Point(0, 0),
             EndPoint = new global::Windows.Foundation.Point(1, 1)
         };
-        bleed.GradientStops.Add(new GradientStop { Color = Color.FromArgb(46, c.R, c.G, c.B), Offset = 0.0 });
-        bleed.GradientStops.Add(new GradientStop { Color = Color.FromArgb(255, 18, 21, 30), Offset = 0.72 });
+        bleed.GradientStops.Add(new GradientStop { Color = Color.FromArgb(41, c.R, c.G, c.B), Offset = 0.0 });
+        bleed.GradientStops.Add(new GradientStop { Color = Color.FromArgb(0, c.R, c.G, c.B), Offset = 0.78 });
         MediaAmbientCard.Background = bleed;
     }
 
@@ -1085,10 +1088,9 @@ public sealed partial class IslandWindow : Window
 
             var card = new Border
             {
-                Background = new SolidColorBrush(Color.FromArgb(255, 18, 21, 30)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255)),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(12),
+                Background = new SolidColorBrush(Color.FromArgb(13, 255, 255, 255)),
+                BorderThickness = new Thickness(0),
+                CornerRadius = new CornerRadius(10),
                 Child = row
             };
             ClipsListPanel.Children.Add(card);
@@ -1119,17 +1121,17 @@ public sealed partial class IslandWindow : Window
     private void UpdateFocusPresetVisuals()
     {
         Button[] presets = [PresetBtn15, PresetBtn25, PresetBtn45, PresetBtn60];
-        var activeBg = new SolidColorBrush(Color.FromArgb(255, 245, 247, 250));
-        var activeFg = new SolidColorBrush(Color.FromArgb(255, 9, 11, 16));
-        var idleBg = new SolidColorBrush(Color.FromArgb(255, 22, 25, 34));
-        var idleFg = new SolidColorBrush(Color.FromArgb(255, 208, 215, 226));
+        var activeBg = new SolidColorBrush(Color.FromArgb(36, 255, 255, 255));
+        var activeFg = new SolidColorBrush(Color.FromArgb(255, 245, 247, 250));
+        var idleBg = new SolidColorBrush(Color.FromArgb(13, 255, 255, 255));
+        var idleFg = new SolidColorBrush(Color.FromArgb(255, 168, 178, 194));
 
         foreach (var p in presets)
         {
             bool active = p.Tag?.ToString() == _focusPresetMinutes.ToString();
             p.Background = active ? activeBg : idleBg;
             p.Foreground = active ? activeFg : idleFg;
-            p.BorderBrush = new SolidColorBrush(Color.FromArgb(28, 255, 255, 255));
+            p.BorderThickness = new Thickness(0);
         }
     }
 
@@ -1243,7 +1245,7 @@ public sealed partial class IslandWindow : Window
     {
         string mmss = $"{(int)_focusRemaining.TotalMinutes:D2}:{_focusRemaining.Seconds:D2}";
         FocusCountdownText.Text = mmss;
-        StatusFocusPillText.Text = _focusRunning ? $"Focus: {mmss} active" : $"Focus: Ready ({_focusPresetMinutes}m)";
+        StatusFocusPillText.Text = _focusRunning ? $"Focus {mmss}" : $"Focus {_focusPresetMinutes}m";
     }
 
     private void RenderFocusRing()
@@ -1251,17 +1253,17 @@ public sealed partial class IslandWindow : Window
         if (FocusRingCanvas is null) return;
         FocusRingCanvas.Children.Clear();
 
-        double size = 130;
+        double size = 116;
         double cx = size / 2.0;
         double cy = size / 2.0;
-        double r = 56;
+        double r = 50;
 
         var track = new Ellipse
         {
             Width = r * 2,
             Height = r * 2,
-            Stroke = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
-            StrokeThickness = 6
+            Stroke = new SolidColorBrush(Color.FromArgb(32, 255, 255, 255)),
+            StrokeThickness = 5
         };
         Canvas.SetLeft(track, cx - r);
         Canvas.SetTop(track, cy - r);
@@ -1295,7 +1297,7 @@ public sealed partial class IslandWindow : Window
             {
                 Data = geo,
                 Stroke = App.Accent.CreateSolidBrush(255),
-                StrokeThickness = 6,
+                StrokeThickness = 5,
                 StrokeStartLineCap = PenLineCap.Round,
                 StrokeEndLineCap = PenLineCap.Round
             };
@@ -1399,9 +1401,8 @@ public sealed partial class IslandWindow : Window
 
             DropShelfPanel.Children.Add(new Border
             {
-                Background = new SolidColorBrush(Color.FromArgb(255, 22, 26, 36)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255)),
-                BorderThickness = new Thickness(1),
+                Background = new SolidColorBrush(Color.FromArgb(13, 255, 255, 255)),
+                BorderThickness = new Thickness(0),
                 CornerRadius = new CornerRadius(10),
                 Child = row
             });
@@ -1414,8 +1415,8 @@ public sealed partial class IslandWindow : Window
         RadarCanvas.Children.Clear();
 
         double cx = 105.0;
-        double cy = 104.0;
-        double[] radii = [34.0, 62.0, 90.0];
+        double cy = 50.0;
+        double[] radii = [18.0, 32.0, 46.0];
 
         foreach (double rad in radii)
         {
