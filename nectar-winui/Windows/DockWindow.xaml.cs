@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Numerics;
 using Microsoft.UI;
 using Microsoft.UI.Composition;
+using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -12,35 +13,53 @@ using Nectar.WinUI.Interop;
 using Nectar.WinUI.Services;
 using Windows.Foundation;
 using Windows.UI;
+using WinRT;
 using WinRT.Interop;
 
 namespace Nectar.WinUI.Windows;
 
 public sealed partial class DockWindow : Window
 {
-    private const double HeadroomDip = 28.0;
-    private const double DockBarHeightDip = 60.0;
-    private const double DockHostHeightDip = HeadroomDip + DockBarHeightDip; // 88.0
-    private const double EarWidthDip = 28.0;
+    private const double DockHeightDip = 66.0;
+    private const double EarWidthDip = 26.0;
     private const double TopCornerRadiusDip = 16.0;
     private const double MinDockWidthDip = 420.0;
+    private const double AutoHideDurationMs = 150.0;
 
     private readonly IntPtr _hwnd;
-    private readonly DispatcherTimer _refreshTimer;
+    private DesktopAcrylicController? _acrylicController;
+    private SystemBackdropConfiguration? _backdropConfig;
+    private readonly DispatcherTimer _reconcileTimer;
+    private readonly DispatcherTimer _winEventDebounceTimer;
     private readonly DispatcherTimer _clockTimer;
     private readonly DispatcherTimer _autoHideTimer;
+    private readonly DispatcherTimer _hwndSlideTimer;
     private readonly List<Button> _dockButtons = [];
 
     private string _lastSignature = string.Empty;
+    private string _lastClockText = string.Empty;
     private IReadOnlyList<DockItem> _currentItems = [];
     private double _currentWidthDip = 580.0;
     private bool _isInitialized;
     private bool _isPointerInside;
     private bool _isAutoHidden;
     private DateTimeOffset _lastPointerInsideTime = DateTimeOffset.UtcNow;
+    private DateTimeOffset _lastRecycleBinCheck = DateTimeOffset.MinValue;
+    private DateTimeOffset _lastStatusPoll = DateTimeOffset.MinValue;
+
+    // Last applied HWND geometry (physical pixels)
     private int _dockLeftPx;
     private int _dockTopPx;
     private int _dockRightPx;
+    private int _dockWidthPx;
+    private int _dockHeightPx;
+    private int _monitorBottomPx;
+
+    // HWND slide animation state
+    private int _slideStartY;
+    private int _slideTargetY;
+    private bool _slideHideOnComplete;
+    private DateTimeOffset _slideStartTime;
 
     public DockWindow()
     {
@@ -50,13 +69,18 @@ public sealed partial class DockWindow : Window
         try
         {
             ConfigureWindowChrome();
+            ConfigureObsidianAcrylic();
+
+            // Attach Nectar utility menu to right-click on ^ chevron and clock cluster
+            TrayOverflowButton.ContextFlyout = BuildNectarUtilityMenu();
+            ClockClusterButton.ContextFlyout = BuildNectarUtilityMenu();
 
             // Render pinned apps synchronously on frame 1 before EnumWindows runs
             _currentItems = App.Dock.GetPinnedFallbackSnapshot();
             RebuildDockButtons(_currentItems);
-            RefreshRecycleBin();
-            UpdateStatusCluster();
-            PositionAndClipDock();
+            RefreshRecycleBin(force: true);
+            UpdateStatusCluster(forceSystemPoll: true);
+            PositionAndClipDock(force: true);
             _isInitialized = true;
         }
         catch (Exception ex)
@@ -66,37 +90,57 @@ public sealed partial class DockWindow : Window
 
         App.Accent.AccentChanged += OnAccentChanged;
         App.Dock.VisibilityModeChanged += OnVisibilityModeChanged;
+        App.Dock.WindowsChanged += OnWindowsChanged;
 
-        _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
-        _refreshTimer.Tick += (_, _) =>
+        // Event-driven debounce for SetWinEventHook notifications
+        _winEventDebounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+        _winEventDebounceTimer.Tick += (_, _) =>
+        {
+            _winEventDebounceTimer.Stop();
+            RefreshDockItems();
+        };
+
+        // Slow 10s reconciliation fallback (zero 1Hz EnumWindows churn)
+        _reconcileTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+        _reconcileTimer.Tick += (_, _) =>
         {
             RefreshDockItems();
-            RefreshRecycleBin();
+            RefreshRecycleBin(force: false);
         };
-        _refreshTimer.Start();
+        _reconcileTimer.Start();
 
-        _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _clockTimer.Tick += (_, _) => UpdateStatusCluster();
+        // Low-overhead clock check (updates text only when minute changes; polls status every 5s)
+        _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _clockTimer.Tick += (_, _) => UpdateStatusCluster(forceSystemPoll: false);
         _clockTimer.Start();
 
-        _autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+        // Auto-hide polling timer (disabled completely when AlwaysVisible)
+        _autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         _autoHideTimer.Tick += (_, _) => EvaluateAutoHide();
-        _autoHideTimer.Start();
+        UpdateAutoHideTimerState();
+
+        // Smooth ~60fps HWND slide timer (only runs during the 150ms slide transition)
+        _hwndSlideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        _hwndSlideTimer.Tick += OnHwndSlideTick;
 
         Activated += (_, _) =>
         {
             if (!_isInitialized) return;
             Win32InteropHelper.ApplyBorderlessOverlayStyles(_hwnd, Win32InteropHelper.DWMWCP_DONOTROUND, nonActivating: true);
-            PositionAndClipDock();
         };
 
         Closed += (_, _) =>
         {
-            _refreshTimer.Stop();
+            _reconcileTimer.Stop();
+            _winEventDebounceTimer.Stop();
             _clockTimer.Stop();
             _autoHideTimer.Stop();
+            _hwndSlideTimer.Stop();
             App.Accent.AccentChanged -= OnAccentChanged;
             App.Dock.VisibilityModeChanged -= OnVisibilityModeChanged;
+            App.Dock.WindowsChanged -= OnWindowsChanged;
+            _acrylicController?.Dispose();
+            _acrylicController = null;
         };
     }
 
@@ -116,6 +160,44 @@ public sealed partial class DockWindow : Window
         Win32InteropHelper.ExtendFrameForAcrylic(_hwnd);
     }
 
+    private void ConfigureObsidianAcrylic()
+    {
+        if (!DesktopAcrylicController.IsSupported())
+        {
+            DockOutlinePath.Fill = new SolidColorBrush(Color.FromArgb(240, 9, 11, 16));
+            return;
+        }
+
+        _backdropConfig = new SystemBackdropConfiguration
+        {
+            IsInputActive = true,
+            Theme = SystemBackdropTheme.Dark
+        };
+
+        _acrylicController = new DesktopAcrylicController
+        {
+            Kind = DesktopAcrylicKind.Thin,
+            TintColor = Color.FromArgb(255, 11, 14, 20),
+            TintOpacity = 0.72f,
+            LuminosityOpacity = 0.84f,
+            FallbackColor = Color.FromArgb(240, 9, 11, 16)
+        };
+
+        _acrylicController.AddSystemBackdropTarget(this.As<ICompositionSupportsSystemBackdrop>());
+        _acrylicController.SetSystemBackdropConfiguration(_backdropConfig);
+    }
+
+    private void OnWindowsChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!_winEventDebounceTimer.IsEnabled)
+            {
+                _winEventDebounceTimer.Start();
+            }
+        });
+    }
+
     private void OnAccentChanged(object? sender, Color color)
     {
         DispatcherQueue.TryEnqueue(() =>
@@ -129,9 +211,10 @@ public sealed partial class DockWindow : Window
     {
         DispatcherQueue.TryEnqueue(() =>
         {
+            UpdateAutoHideTimerState();
             if (mode == DockVisibilityMode.AlwaysVisible)
             {
-                SetAutoHidden(false);
+                if (_isAutoHidden) StartHwndSlide(hide: false);
             }
             else
             {
@@ -140,13 +223,30 @@ public sealed partial class DockWindow : Window
         });
     }
 
+    private void UpdateAutoHideTimerState()
+    {
+        if (App.Dock.VisibilityMode == DockVisibilityMode.AlwaysVisible)
+        {
+            _autoHideTimer.Stop();
+        }
+        else if (!_autoHideTimer.IsEnabled)
+        {
+            _autoHideTimer.Start();
+        }
+    }
+
     private void RootGrid_PointerEntered(object sender, PointerRoutedEventArgs e)
     {
         _isPointerInside = true;
         _lastPointerInsideTime = DateTimeOffset.UtcNow;
         if (_isAutoHidden)
         {
-            SetAutoHidden(false);
+            StartHwndSlide(hide: false);
+        }
+        // Lazy Recycle Bin check on dock hover (throttled to >= 3s)
+        if ((DateTimeOffset.UtcNow - _lastRecycleBinCheck).TotalSeconds >= 3.0)
+        {
+            RefreshRecycleBin(force: true);
         }
     }
 
@@ -170,21 +270,21 @@ public sealed partial class DockWindow : Window
         {
             if (App.Dock.VisibilityMode == DockVisibilityMode.AlwaysVisible)
             {
-                if (_isAutoHidden) SetAutoHidden(false);
+                if (_isAutoHidden) StartHwndSlide(hide: false);
+                _autoHideTimer.Stop();
                 return;
             }
 
             if (Win32InteropHelper.GetCursorPos(out var pt))
             {
-                var monitor = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
-                bool atBottomEdge = pt.Y >= monitor.rcMonitor.Bottom - 3
+                bool atBottomEdge = pt.Y >= _monitorBottomPx - 3
                     && pt.X >= _dockLeftPx
                     && pt.X <= _dockRightPx;
 
                 if (atBottomEdge || _isPointerInside)
                 {
                     _lastPointerInsideTime = DateTimeOffset.UtcNow;
-                    if (_isAutoHidden) SetAutoHidden(false);
+                    if (_isAutoHidden) StartHwndSlide(hide: false);
                     return;
                 }
             }
@@ -192,13 +292,13 @@ public sealed partial class DockWindow : Window
             bool shouldHide = App.Dock.ShouldAutoHideDock(_hwnd, _dockTopPx, _dockLeftPx, _dockRightPx);
             if (!shouldHide)
             {
-                if (_isAutoHidden) SetAutoHidden(false);
+                if (_isAutoHidden) StartHwndSlide(hide: false);
                 return;
             }
 
             if ((DateTimeOffset.UtcNow - _lastPointerInsideTime).TotalMilliseconds >= 600)
             {
-                if (!_isAutoHidden) SetAutoHidden(true);
+                if (!_isAutoHidden) StartHwndSlide(hide: true);
             }
         }
         catch (Exception ex)
@@ -207,22 +307,56 @@ public sealed partial class DockWindow : Window
         }
     }
 
-    private void SetAutoHidden(bool hide)
+    /// <summary>
+    /// Animates the actual Win32 HWND position off-screen and calls SW_HIDE once off-screen,
+    /// so zero black tombstone window is ever left parked at the bottom of the screen.
+    /// </summary>
+    private void StartHwndSlide(bool hide)
     {
         _isAutoHidden = hide;
-        try
+        _slideHideOnComplete = hide;
+        _slideStartTime = DateTimeOffset.UtcNow;
+
+        int visibleY = _monitorBottomPx - _dockHeightPx;
+        int hiddenY = _monitorBottomPx + 4;
+
+        if (!hide)
         {
-            var visual = ElementCompositionPreview.GetElementVisual(RootGrid);
-            var compositor = visual.Compositor;
-            var anim = compositor.CreateSpringVector3Animation();
-            anim.DampingRatio = 0.80f;
-            anim.Period = TimeSpan.FromMilliseconds(42);
-            anim.FinalValue = new Vector3(0f, hide ? (float)(DockBarHeightDip + 12.0) : 0f, 0f);
-            visual.StartAnimation(nameof(visual.Offset), anim);
+            _slideStartY = hiddenY;
+            _slideTargetY = visibleY;
+            _ = Win32InteropHelper.SetWindowPos(
+                _hwnd, Win32InteropHelper.HWND_TOPMOST, _dockLeftPx, hiddenY, _dockWidthPx, _dockHeightPx,
+                Win32InteropHelper.SWP_NOACTIVATE);
+            _ = Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNA);
         }
-        catch (Exception ex)
+        else
         {
-            Win32InteropHelper.Log($"DockWindow.SetAutoHidden spring error: {ex.Message}");
+            _slideStartY = visibleY;
+            _slideTargetY = hiddenY;
+        }
+
+        _hwndSlideTimer.Start();
+    }
+
+    private void OnHwndSlideTick(object? sender, object e)
+    {
+        double elapsed = (DateTimeOffset.UtcNow - _slideStartTime).TotalMilliseconds;
+        double t = Math.Clamp(elapsed / AutoHideDurationMs, 0.0, 1.0);
+        // Ease-out cubic
+        double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
+        int curY = (int)Math.Round(_slideStartY + (_slideTargetY - _slideStartY) * eased);
+
+        _ = Win32InteropHelper.SetWindowPos(
+            _hwnd, Win32InteropHelper.HWND_TOPMOST, _dockLeftPx, curY, _dockWidthPx, _dockHeightPx,
+            Win32InteropHelper.SWP_NOACTIVATE | Win32InteropHelper.SWP_NOSIZE);
+
+        if (t >= 1.0)
+        {
+            _hwndSlideTimer.Stop();
+            if (_slideHideOnComplete)
+            {
+                _ = Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+            }
         }
     }
 
@@ -240,7 +374,7 @@ public sealed partial class DockWindow : Window
             _lastSignature = sig;
             _currentItems = items;
             RebuildDockButtons(items);
-            PositionAndClipDock();
+            PositionAndClipDock(force: false);
         }
         catch (Exception ex)
         {
@@ -324,14 +458,16 @@ public sealed partial class DockWindow : Window
             btn.ContextFlyout = BuildItemContextMenu(captured);
             btn.PointerEntered += (_, _) => ApplyParabolicHover(capturedIdx);
 
+            // Enable Translation property so hover animation NEVER overwrites StackPanel's layout Offset.X
+            ElementCompositionPreview.SetIsTranslationEnabled(btn, true);
             var visual = ElementCompositionPreview.GetElementVisual(btn);
-            visual.CenterPoint = new Vector3(22f, 40f, 0f);
+            visual.CenterPoint = new Vector3(22f, 34f, 0f);
 
             _dockButtons.Add(btn);
             DockItemsPanel.Children.Add(btn);
         }
 
-        // Compute target width dynamically based on item count + recycle bin + right cluster + 28px ears
+        // Compute target width dynamically based on item count + recycle bin + right cluster + curved ears
         double itemsWidth = Math.Max(1, items.Count) * 48.0;
         double recycleWidth = 58.0;
         double clusterWidth = BatteryStatusButton.Visibility == Visibility.Visible ? 245.0 : 192.0;
@@ -357,33 +493,33 @@ public sealed partial class DockWindow : Window
                     int dist = Math.Abs(i - hoveredIdx);
                     if (dist == 0)
                     {
-                        targetScale = 1.36f;
-                        targetLiftY = -8.0f;
+                        targetScale = 1.16f;
+                        targetLiftY = -3.0f;
                     }
                     else if (dist == 1)
                     {
-                        targetScale = 1.16f;
-                        targetLiftY = -3.5f;
+                        targetScale = 1.08f;
+                        targetLiftY = -1.5f;
                     }
                     else if (dist == 2)
                     {
-                        targetScale = 1.05f;
-                        targetLiftY = -1.0f;
+                        targetScale = 1.03f;
+                        targetLiftY = -0.5f;
                     }
                 }
 
                 var scaleAnim = compositor.CreateSpringVector3Animation();
-                scaleAnim.DampingRatio = 0.72f;
+                scaleAnim.DampingRatio = 0.74f;
                 scaleAnim.Period = TimeSpan.FromMilliseconds(36);
                 scaleAnim.FinalValue = new Vector3(targetScale, targetScale, 1.0f);
 
-                var offsetAnim = compositor.CreateSpringVector3Animation();
-                offsetAnim.DampingRatio = 0.72f;
-                offsetAnim.Period = TimeSpan.FromMilliseconds(36);
-                offsetAnim.FinalValue = new Vector3(0.0f, targetLiftY, 0.0f);
+                var transAnim = compositor.CreateSpringVector3Animation();
+                transAnim.DampingRatio = 0.74f;
+                transAnim.Period = TimeSpan.FromMilliseconds(36);
+                transAnim.FinalValue = new Vector3(0.0f, targetLiftY, 0.0f);
 
                 visual.StartAnimation(nameof(visual.Scale), scaleAnim);
-                visual.StartAnimation(nameof(visual.Offset), offsetAnim);
+                visual.StartAnimation("Translation", transAnim);
             }
         }
         catch (Exception ex)
@@ -392,8 +528,14 @@ public sealed partial class DockWindow : Window
         }
     }
 
-    private void RefreshRecycleBin()
+    private void RefreshRecycleBin(bool force)
     {
+        if (!force && (DateTimeOffset.UtcNow - _lastRecycleBinCheck).TotalSeconds < 15.0)
+        {
+            return;
+        }
+        _lastRecycleBinCheck = DateTimeOffset.UtcNow;
+
         try
         {
             var snap = App.RecycleBin.Query();
@@ -435,10 +577,26 @@ public sealed partial class DockWindow : Window
     private async void RecycleBinEmpty_Click(object sender, RoutedEventArgs e)
     {
         await App.RecycleBin.EmptyAsync();
-        RefreshRecycleBin();
+        RefreshRecycleBin(force: true);
     }
 
     private void TrayOverflowButton_Click(object sender, RoutedEventArgs e)
+    {
+        // Left-click opens Windows' real background system tray overflow popup right above ^
+        double scale = Win32InteropHelper.GetScaleFactor(_hwnd);
+        int chevronScreenX = _dockRightPx - (int)Math.Round(170.0 * scale);
+        try
+        {
+            var transform = TrayOverflowButton.TransformToVisual(RootGrid);
+            var pt = transform.TransformPoint(new Point(TrayOverflowButton.ActualWidth / 2.0, 0));
+            chevronScreenX = _dockLeftPx + (int)Math.Round(pt.X * scale);
+        }
+        catch { }
+
+        _ = App.Taskbar.ToggleWindowsTrayOverflowAsync(chevronScreenX, _dockTopPx);
+    }
+
+    private MenuFlyout BuildNectarUtilityMenu()
     {
         var flyout = new MenuFlyout();
 
@@ -490,7 +648,7 @@ public sealed partial class DockWindow : Window
         };
         flyout.Items.Add(exitItem);
 
-        flyout.ShowAt(TrayOverflowButton);
+        return flyout;
     }
 
     private MenuFlyout BuildItemContextMenu(DockItem item)
@@ -538,13 +696,24 @@ public sealed partial class DockWindow : Window
         return flyout;
     }
 
-    private void UpdateStatusCluster()
+    private void UpdateStatusCluster(bool forceSystemPoll)
     {
         try
         {
             var now = DateTime.Now;
-            DockClockText.Text = now.ToString("h:mm tt");
-            DockDateText.Text = now.ToString("MMM d");
+            string clockStr = now.ToString("h:mm tt");
+            if (clockStr != _lastClockText)
+            {
+                _lastClockText = clockStr;
+                DockClockText.Text = clockStr;
+                DockDateText.Text = now.ToString("MMM d");
+            }
+
+            if (!forceSystemPoll && (DateTimeOffset.UtcNow - _lastStatusPoll).TotalSeconds < 5.0)
+            {
+                return;
+            }
+            _lastStatusPoll = DateTimeOffset.UtcNow;
 
             bool online = App.SystemControl.IsNetworkAvailable();
             NetworkIcon.Glyph = online ? "\uE701" : "\uEB55";
@@ -565,7 +734,7 @@ public sealed partial class DockWindow : Window
                 BatteryIcon.Glyph = battery.IsCharging ? "\uE83E" : "\uE83F";
                 if (wasCollapsed)
                 {
-                    PositionAndClipDock();
+                    PositionAndClipDock(force: false);
                 }
             }
             else
@@ -595,7 +764,7 @@ public sealed partial class DockWindow : Window
         }
     }
 
-    private void PositionAndClipDock()
+    private void PositionAndClipDock(bool force)
     {
         try
         {
@@ -611,23 +780,35 @@ public sealed partial class DockWindow : Window
             double maxDip = Math.Max(MinDockWidthDip, (monitorWidthPx / scale) - 48.0);
             double widthDip = Math.Clamp(_currentWidthDip, MinDockWidthDip, maxDip);
             int widthPx = Math.Max(240, (int)Math.Round(widthDip * scale));
-            int heightPx = Math.Max(64, (int)Math.Round(DockHostHeightDip * scale));
+            int heightPx = Math.Max(50, (int)Math.Round(DockHeightDip * scale));
 
             int x = monitor.rcMonitor.Left + (monitorWidthPx - widthPx) / 2;
             int y = monitor.rcMonitor.Bottom - heightPx;
 
+            bool sizeChanged = widthPx != _dockWidthPx || heightPx != _dockHeightPx || x != _dockLeftPx;
+            if (!force && !sizeChanged)
+            {
+                return;
+            }
+
             _dockLeftPx = x;
             _dockRightPx = x + widthPx;
-            _dockTopPx = monitor.rcMonitor.Bottom - (int)Math.Round(DockBarHeightDip * scale);
+            _dockTopPx = y;
+            _dockWidthPx = widthPx;
+            _dockHeightPx = heightPx;
+            _monitorBottomPx = monitor.rcMonitor.Bottom;
 
-            Win32InteropHelper.SetWindowPos(
-                _hwnd,
-                Win32InteropHelper.HWND_TOPMOST,
-                x,
-                y,
-                widthPx,
-                heightPx,
-                Win32InteropHelper.SWP_NOACTIVATE | Win32InteropHelper.SWP_SHOWWINDOW | Win32InteropHelper.SWP_FRAMECHANGED);
+            if (!_isAutoHidden)
+            {
+                Win32InteropHelper.SetWindowPos(
+                    _hwnd,
+                    Win32InteropHelper.HWND_TOPMOST,
+                    x,
+                    y,
+                    widthPx,
+                    heightPx,
+                    Win32InteropHelper.SWP_NOACTIVATE | Win32InteropHelper.SWP_SHOWWINDOW | Win32InteropHelper.SWP_FRAMECHANGED);
+            }
 
             UpdateDockOutlinePath(widthDip);
             ApplyCurvedEarRegion(widthPx, heightPx, scale);
@@ -640,8 +821,7 @@ public sealed partial class DockWindow : Window
 
     private void UpdateDockOutlinePath(double w)
     {
-        double h = DockHostHeightDip;
-        double top = HeadroomDip;
+        double h = DockHeightDip;
         double ear = EarWidthDip;
         double r = TopCornerRadiusDip;
 
@@ -659,23 +839,23 @@ public sealed partial class DockWindow : Window
             Point2 = new Point(ear, h - ear * 0.35),
             Point3 = new Point(ear, h - ear)
         });
-        figure.Segments.Add(new LineSegment { Point = new Point(ear, top + r) });
+        figure.Segments.Add(new LineSegment { Point = new Point(ear, r) });
 
         // Top-left convex corner
         figure.Segments.Add(new BezierSegment
         {
-            Point1 = new Point(ear, top),
-            Point2 = new Point(ear + r * 0.45, top),
-            Point3 = new Point(ear + r, top)
+            Point1 = new Point(ear, 0),
+            Point2 = new Point(ear + r * 0.45, 0),
+            Point3 = new Point(ear + r, 0)
         });
-        figure.Segments.Add(new LineSegment { Point = new Point(w - ear - r, top) });
+        figure.Segments.Add(new LineSegment { Point = new Point(w - ear - r, 0) });
 
         // Top-right convex corner
         figure.Segments.Add(new BezierSegment
         {
-            Point1 = new Point(w - ear - r * 0.45, top),
-            Point2 = new Point(w - ear, top),
-            Point3 = new Point(w - ear, top + r)
+            Point1 = new Point(w - ear - r * 0.45, 0),
+            Point2 = new Point(w - ear, 0),
+            Point3 = new Point(w - ear, r)
         });
         figure.Segments.Add(new LineSegment { Point = new Point(w - ear, h - ear) });
 
@@ -703,16 +883,12 @@ public sealed partial class DockWindow : Window
         {
             double ear = EarWidthDip * scale;
             double r = TopCornerRadiusDip * scale;
-            double headroom = HeadroomDip * scale;
 
-            var pts = BuildCurvedEarPolygonWithHeadroomPx(wPx, hPx, headroom, ear, r);
+            var pts = BuildExactCurvedEarPolygonPx(wPx, hPx, ear, r);
             if (pts.Length >= 6)
             {
                 IntPtr rgn = Win32InteropHelper.CreatePolygonRgn(pts, pts.Length, Win32InteropHelper.WINDING);
-                if (rgn != IntPtr.Zero)
-                {
-                    Win32InteropHelper.SetWindowRgn(_hwnd, rgn, true);
-                }
+                Win32InteropHelper.ApplyWindowRegion(_hwnd, rgn, true);
             }
         }
         catch (Exception ex)
@@ -721,7 +897,7 @@ public sealed partial class DockWindow : Window
         }
     }
 
-    private static Win32InteropHelper.POINT[] BuildCurvedEarPolygonWithHeadroomPx(int w, int h, double headroom, double ear, double r)
+    private static Win32InteropHelper.POINT[] BuildExactCurvedEarPolygonPx(int w, int h, double ear, double r)
     {
         var pts = new List<Win32InteropHelper.POINT>(160);
         const int steps = 32;
@@ -741,9 +917,19 @@ public sealed partial class DockWindow : Window
             pts.Add(Cubic(t, 0, h, ear * 0.65, h, ear, h - ear * 0.35, ear, h - ear));
         }
 
-        // Extend straight up through the 28px transparent headroom over the central bar so magnified icons never clip
-        pts.Add(new Win32InteropHelper.POINT { X = (int)Math.Round(ear), Y = 0 });
-        pts.Add(new Win32InteropHelper.POINT { X = (int)Math.Round(w - ear), Y = 0 });
+        // Top-left convex corner: (ear, r) -> (ear + r, 0)
+        for (int i = 0; i <= steps; i++)
+        {
+            double t = (double)i / steps;
+            pts.Add(Cubic(t, ear, r, ear, 0, ear + r * 0.45, 0, ear + r, 0));
+        }
+
+        // Top-right convex corner: (w - ear - r, 0) -> (w - ear, r)
+        for (int i = 0; i <= steps; i++)
+        {
+            double t = (double)i / steps;
+            pts.Add(Cubic(t, w - ear - r, 0, w - ear - r * 0.45, 0, w - ear, 0, w - ear, r));
+        }
 
         // Right concave ear: (w - ear, h - ear) -> (w, h)
         for (int i = 0; i <= steps; i++)

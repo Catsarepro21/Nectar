@@ -588,7 +588,7 @@
                                      Background="#12151E"
                                      BorderBrush="#1CFFFFFF"
                                      CornerRadius="10"
-                                     TextChanged="FocusGoalBox_TextChanged" />
+                                     TextChanged="FocusGoalBox_TextChanged" LostFocus="FocusGoalBox_LostFocus" KeyDown="FocusGoalBox_KeyDown" />
 
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <Button x:Name="PresetBtn15" Tag="15" Click="FocusPreset_Click" Content="15m" Height="28" Padding="10,0" CornerRadius="14" FontSize="11.5" BorderThickness="1" />

@@ -17,6 +17,7 @@ using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
 using Windows.Storage.Pickers;
 using Windows.Storage.Streams;
+using Windows.System;
 using Windows.UI;
 using WinRT;
 using WinRT.Interop;
@@ -37,9 +38,11 @@ public sealed partial class IslandWindow : Window
     private readonly DispatcherTimer _clockTimer;
     private readonly DispatcherTimer _mediaTickTimer;
     private readonly DispatcherTimer _focusTimer;
+    private readonly DispatcherTimer _hoverExpandTimer;
     private readonly DispatcherTimer _collapseDelayTimer;
+    private readonly DispatcherTimer _focusGoalSaveTimer;
     private readonly List<string> _queuedDropFiles = [];
-    private readonly List<AudioOutputDevice> _audioDevices = [];
+    private List<AudioOutputDevice> _audioDevices = [];
 
     private bool _isInitialized;
     private bool _suppressSliderEvents = true;
@@ -47,16 +50,36 @@ public sealed partial class IslandWindow : Window
     private bool _isExpanded;
     private int _activeTab;
     private bool _isPointerInside;
+    private string _lastClockMinute = string.Empty;
     private string _lastMediaSignature = string.Empty;
     private IRandomAccessStreamReference? _lastThumbRef;
     private TimeSpan _lastDuration = TimeSpan.Zero;
     private int _eqTick;
     private bool _dndEnabled;
 
-    // Focus timer state
+    // Geometry cache to avoid redundant SetWindowPos / SetWindowRgn calls
+    private int _lastAppliedWidthPx;
+    private int _lastAppliedHeightPx;
+    private int _lastAppliedRadPx;
+
+    // RAM-cached live telemetry & controls (zero synchronous WMI/COM on UI thread)
+    private int _cachedVolume = 50;
+    private bool _cachedMuted;
+    private int _cachedBrightness = 80;
+    private bool _cachedBrightnessSupported = true;
+    private int _cachedCpu;
+    private int _cachedRam;
+    private int _pendingBrightness = -1;
+    private int _brightnessWorkerActive;
+    private int _metricsRefreshInFlight;
+    private int _controlsRefreshInFlight;
+    private int _audioDevicesRefreshInFlight;
+
+    // Focus timer & debounced disk write state
     private int _focusPresetMinutes = 25;
     private TimeSpan _focusRemaining = TimeSpan.FromMinutes(25);
     private bool _focusRunning;
+    private string _lastSavedFocusGoal = string.Empty;
 
     public IslandWindow()
     {
@@ -69,13 +92,19 @@ public sealed partial class IslandWindow : Window
         {
             ConfigureWindowChrome();
             ConfigureObsidianAcrylic();
+
+            // Enable Translation on each tab panel for lightweight GPU transitions
+            foreach (var p in new FrameworkElement[] { PanelStatus, PanelMedia, PanelControls, PanelClips, PanelFocus, PanelDrop })
+            {
+                ElementCompositionPreview.SetIsTranslationEnabled(p, true);
+            }
+
             ApplyAccent(App.Accent.CurrentAccent);
             ApplyWeather(App.Weather.Current);
             ApplyMedia(App.Media.Current);
             UpdateClock();
-            UpdateSystemMetrics();
-            SyncControlCenterState();
-            RefreshAudioOutputDevices();
+            ApplyCachedSystemMetrics();
+            ApplyCachedControlCenterState();
             RefreshClipsList();
             LoadFocusGoal();
             UpdateFocusPresetVisuals();
@@ -83,7 +112,7 @@ public sealed partial class IslandWindow : Window
             RenderFocusRing();
             RenderDropShelf();
             ApplyNekoDrop(App.NekoDrop.Current);
-            SetExpanded(false, animate: false);
+            SetExpanded(false);
             _isInitialized = true;
         }
         catch (Exception ex)
@@ -99,18 +128,20 @@ public sealed partial class IslandWindow : Window
         App.Dock.VisibilityModeChanged += OnDockVisibilityChanged;
         App.ClipboardHistory.HistoryChanged += OnClipboardHistoryChanged;
 
-        _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
+        // Low-overhead clock tick (only touches UI when minute changes; CPU/RAM only when expanded on Status tab)
+        _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _clockTimer.Tick += (_, _) =>
         {
             UpdateClock();
             if (_isExpanded && _activeTab == 0)
             {
-                UpdateSystemMetrics();
+                RefreshSystemMetricsAsync();
             }
         };
         _clockTimer.Start();
 
-        _mediaTickTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
+        // Demand-driven media tick: only runs while media is actively playing
+        _mediaTickTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _mediaTickTimer.Tick += (_, _) =>
         {
             if (App.Media.Current.IsPlaying)
@@ -118,20 +149,43 @@ public sealed partial class IslandWindow : Window
                 App.Media.RefreshTimelineOnly();
                 AnimateEqualizerBars();
             }
+            else
+            {
+                _mediaTickTimer.Stop();
+            }
         };
-        _mediaTickTimer.Start();
 
         _focusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _focusTimer.Tick += OnFocusTick;
 
-        _collapseDelayTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
+        // 80ms hover-intent debounce so brushing past top edge doesn't thrash expand/collapse
+        _hoverExpandTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
+        _hoverExpandTimer.Tick += (_, _) =>
+        {
+            _hoverExpandTimer.Stop();
+            if (_isPointerInside && !_isExpanded)
+            {
+                _activeTab = App.Media.Current.HasSession ? 1 : 0;
+                SetExpanded(true);
+            }
+        };
+
+        _collapseDelayTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(420) };
         _collapseDelayTimer.Tick += (_, _) =>
         {
             _collapseDelayTimer.Stop();
             if (!_isPointerInside && _isExpanded && !_focusRunning)
             {
-                SetExpanded(false, animate: true);
+                SetExpanded(false);
             }
+        };
+
+        // 1500ms debounce for focus_goal.txt (zero disk writes per keystroke)
+        _focusGoalSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+        _focusGoalSaveTimer.Tick += (_, _) =>
+        {
+            _focusGoalSaveTimer.Stop();
+            PersistFocusGoalIfChanged();
         };
 
         Activated += (_, _) =>
@@ -145,7 +199,10 @@ public sealed partial class IslandWindow : Window
             _clockTimer.Stop();
             _mediaTickTimer.Stop();
             _focusTimer.Stop();
+            _hoverExpandTimer.Stop();
             _collapseDelayTimer.Stop();
+            _focusGoalSaveTimer.Stop();
+            PersistFocusGoalIfChanged();
             App.Accent.AccentChanged -= OnAccentChanged;
             App.Weather.WeatherChanged -= OnWeatherChanged;
             App.Media.MediaChanged -= OnMediaChanged;
@@ -161,7 +218,7 @@ public sealed partial class IslandWindow : Window
     public void OpenExpandedTab(int tabIndex)
     {
         _activeTab = Math.Clamp(tabIndex, 0, 5);
-        SetExpanded(true, animate: true);
+        SetExpanded(true);
     }
 
     private void ConfigureWindowChrome()
@@ -207,9 +264,8 @@ public sealed partial class IslandWindow : Window
         _acrylicController.SetSystemBackdropConfiguration(_backdropConfig);
     }
 
-    private void SetExpanded(bool expanded, bool animate)
+    private void SetExpanded(bool expanded)
     {
-        bool wasExpanded = _isExpanded;
         _isExpanded = expanded;
         CollapsedView.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
         ExpandedView.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
@@ -217,58 +273,12 @@ public sealed partial class IslandWindow : Window
         PillSurface.CornerRadius = new CornerRadius(expanded ? 24 : 19);
         PillSurface.Padding = expanded ? new Thickness(16, 12, 16, 14) : new Thickness(12, 4, 12, 4);
 
-        if (expanded)
-        {
-            ApplyActiveTabVisuals(animateTabSlide: wasExpanded);
-            if (_activeTab == 0) UpdateSystemMetrics();
-            else if (_activeTab == 1) RefreshAudioOutputDevices();
-            else if (_activeTab == 2)
-            {
-                SyncControlCenterState();
-                _ = RefreshRadioTilesAsync();
-            }
-            else if (_activeTab == 3) RefreshClipsList();
-            else if (_activeTab == 5)
-            {
-                RenderDropShelf();
-                _ = App.NekoDrop.RefreshSnapshotAsync();
-            }
-        }
-
         ResizeAndPositionIsland();
 
-        if (animate)
+        if (expanded)
         {
-            RunPillSpringAnimation(expanded);
-        }
-    }
-
-    private void RunPillSpringAnimation(bool expanding)
-    {
-        try
-        {
-            var visual = ElementCompositionPreview.GetElementVisual(PillSurface);
-            var compositor = visual.Compositor;
-
-            float w = (float)(expanding ? ExpandedWidth : (App.Media.Current.HasSession ? CollapsedMediaWidth : CollapsedIdleWidth));
-            visual.CenterPoint = new Vector3(w * 0.5f, 0f, 0f);
-            visual.Scale = expanding ? new Vector3(0.86f, 0.84f, 1.0f) : new Vector3(1.06f, 1.06f, 1.0f);
-            visual.Opacity = 0.72f;
-
-            var scaleAnim = compositor.CreateSpringVector3Animation();
-            scaleAnim.DampingRatio = 0.78f;
-            scaleAnim.Period = TimeSpan.FromMilliseconds(38);
-            scaleAnim.FinalValue = Vector3.One;
-            visual.StartAnimation(nameof(visual.Scale), scaleAnim);
-
-            var opacityAnim = compositor.CreateScalarKeyFrameAnimation();
-            opacityAnim.Duration = TimeSpan.FromMilliseconds(160);
-            opacityAnim.InsertKeyFrame(1.0f, 1.0f);
-            visual.StartAnimation(nameof(visual.Opacity), opacityAnim);
-        }
-        catch (Exception ex)
-        {
-            Win32InteropHelper.Log($"IslandWindow.RunPillSpringAnimation error: {ex.Message}");
+            ApplyActiveTabVisuals(animateTabSlide: true);
+            RefreshActiveTabAsync();
         }
     }
 
@@ -301,6 +311,17 @@ public sealed partial class IslandWindow : Window
 
             int widthPx = Math.Max(180, (int)Math.Round(widthDip * scale));
             int heightPx = Math.Max(34, (int)Math.Round(heightDip * scale));
+            int radPx = Math.Max(12, (int)Math.Round(radiusDip * scale));
+
+            if (widthPx == _lastAppliedWidthPx && heightPx == _lastAppliedHeightPx && radPx == _lastAppliedRadPx)
+            {
+                return;
+            }
+
+            _lastAppliedWidthPx = widthPx;
+            _lastAppliedHeightPx = heightPx;
+            _lastAppliedRadPx = radPx;
+
             int x = monitor.rcMonitor.Left + (monitorW - widthPx) / 2;
             int y = monitor.rcMonitor.Top + (int)Math.Round(TopMarginDip * scale);
 
@@ -313,12 +334,8 @@ public sealed partial class IslandWindow : Window
                 heightPx,
                 Win32InteropHelper.SWP_NOACTIVATE | Win32InteropHelper.SWP_SHOWWINDOW | Win32InteropHelper.SWP_FRAMECHANGED);
 
-            int radPx = Math.Max(12, (int)Math.Round(radiusDip * scale));
             IntPtr rgn = Win32InteropHelper.CreateRoundRectRgn(0, 0, widthPx + 1, heightPx + 1, radPx * 2, radPx * 2);
-            if (rgn != IntPtr.Zero)
-            {
-                Win32InteropHelper.SetWindowRgn(_hwnd, rgn, true);
-            }
+            Win32InteropHelper.ApplyWindowRegion(_hwnd, rgn, true);
         }
         catch (Exception ex)
         {
@@ -363,81 +380,108 @@ public sealed partial class IslandWindow : Window
             var visual = ElementCompositionPreview.GetElementVisual(panel);
             var compositor = visual.Compositor;
 
-            visual.Offset = new Vector3(0f, 6f, 0f);
+            visual.Properties.InsertVector3("Translation", new Vector3(0f, 6f, 0f));
             visual.Opacity = 0f;
 
-            var offsetAnim = compositor.CreateSpringVector3Animation();
-            offsetAnim.DampingRatio = 0.80f;
-            offsetAnim.Period = TimeSpan.FromMilliseconds(36);
-            offsetAnim.FinalValue = Vector3.Zero;
-            visual.StartAnimation(nameof(visual.Offset), offsetAnim);
+            var transAnim = compositor.CreateSpringVector3Animation();
+            transAnim.DampingRatio = 0.82f;
+            transAnim.Period = TimeSpan.FromMilliseconds(34);
+            transAnim.FinalValue = Vector3.Zero;
+            visual.StartAnimation("Translation", transAnim);
 
             var opacityAnim = compositor.CreateScalarKeyFrameAnimation();
-            opacityAnim.Duration = TimeSpan.FromMilliseconds(150);
+            opacityAnim.Duration = TimeSpan.FromMilliseconds(130);
             opacityAnim.InsertKeyFrame(1.0f, 1.0f);
             visual.StartAnimation(nameof(visual.Opacity), opacityAnim);
         }
         catch { }
     }
 
+    private void RefreshActiveTabAsync()
+    {
+        if (_activeTab == 0)
+        {
+            ApplyCachedSystemMetrics();
+            RefreshSystemMetricsAsync();
+        }
+        else if (_activeTab == 1)
+        {
+            ApplyCachedControlCenterState();
+            RefreshAudioOutputDevicesAsync();
+            RefreshControlCenterAsync();
+        }
+        else if (_activeTab == 2)
+        {
+            ApplyCachedControlCenterState();
+            RefreshControlCenterAsync();
+            _ = RefreshRadioTilesAsync();
+        }
+        else if (_activeTab == 3)
+        {
+            RefreshClipsList();
+        }
+        else if (_activeTab == 5)
+        {
+            RenderDropShelf();
+            _ = App.NekoDrop.RefreshSnapshotAsync();
+        }
+    }
+
     private void TabButton_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button btn && int.TryParse(btn.Tag?.ToString(), out int idx))
         {
-            _activeTab = Math.Clamp(idx, 0, 5);
-            ApplyActiveTabVisuals(animateTabSlide: true);
+            int next = Math.Clamp(idx, 0, 5);
+            if (next == _activeTab && _isExpanded) return;
+            _activeTab = next;
             ResizeAndPositionIsland();
-
-            if (_activeTab == 0) UpdateSystemMetrics();
-            else if (_activeTab == 1) RefreshAudioOutputDevices();
-            else if (_activeTab == 2)
-            {
-                SyncControlCenterState();
-                _ = RefreshRadioTilesAsync();
-            }
-            else if (_activeTab == 3) RefreshClipsList();
-            else if (_activeTab == 5)
-            {
-                RenderDropShelf();
-                _ = App.NekoDrop.RefreshSnapshotAsync();
-            }
+            ApplyActiveTabVisuals(animateTabSlide: true);
+            RefreshActiveTabAsync();
         }
     }
 
     private void StatusFocusCard_Click(object sender, RoutedEventArgs e)
     {
         _activeTab = 4;
-        ApplyActiveTabVisuals(animateTabSlide: true);
         ResizeAndPositionIsland();
+        ApplyActiveTabVisuals(animateTabSlide: true);
     }
 
     private void StatusMediaCard_Click(object sender, RoutedEventArgs e)
     {
         _activeTab = 1;
-        ApplyActiveTabVisuals(animateTabSlide: true);
         ResizeAndPositionIsland();
+        ApplyActiveTabVisuals(animateTabSlide: true);
+        RefreshActiveTabAsync();
     }
 
     private void CollapsedView_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
+        _hoverExpandTimer.Stop();
         _activeTab = App.Media.Current.HasSession ? 1 : 0;
-        SetExpanded(true, animate: true);
+        SetExpanded(true);
     }
 
     private void CollapseButton_Click(object sender, RoutedEventArgs e)
     {
-        SetExpanded(false, animate: true);
+        _hoverExpandTimer.Stop();
+        SetExpanded(false);
     }
 
     private void RootGrid_PointerEntered(object sender, PointerRoutedEventArgs e)
     {
         _isPointerInside = true;
         _collapseDelayTimer.Stop();
+        if (!_isExpanded && !_hoverExpandTimer.IsEnabled)
+        {
+            _hoverExpandTimer.Start();
+        }
     }
 
     private void RootGrid_PointerExited(object sender, PointerRoutedEventArgs e)
     {
         _isPointerInside = false;
+        _hoverExpandTimer.Stop();
         if (_isExpanded && !_focusRunning)
         {
             _collapseDelayTimer.Start();
@@ -464,22 +508,46 @@ public sealed partial class IslandWindow : Window
     private void UpdateClock()
     {
         var now = DateTime.Now;
-        CompactClockText.Text = now.ToString("h:mm tt");
-        StatusClockText.Text = now.ToString("h:mm tt");
+        string clockStr = now.ToString("h:mm tt");
+        if (clockStr == _lastClockMinute) return;
+        _lastClockMinute = clockStr;
+        CompactClockText.Text = clockStr;
+        StatusClockText.Text = clockStr;
         StatusDateText.Text = now.ToString("dddd, MMM d");
     }
 
-    private void UpdateSystemMetrics()
+    private void ApplyCachedSystemMetrics()
     {
-        try
+        StatusCpuBar.Value = _cachedCpu;
+        StatusCpuText.Text = $"{_cachedCpu}%";
+        StatusRamBar.Value = _cachedRam;
+        StatusRamText.Text = $"{_cachedRam}%";
+    }
+
+    private void RefreshSystemMetricsAsync()
+    {
+        if (Interlocked.Exchange(ref _metricsRefreshInFlight, 1) != 0) return;
+        _ = Task.Run(() =>
         {
-            var m = App.SystemControl.GetSystemMetrics();
-            StatusCpuBar.Value = m.CpuPercent;
-            StatusCpuText.Text = $"{m.CpuPercent}%";
-            StatusRamBar.Value = m.RamPercent;
-            StatusRamText.Text = $"{m.RamPercent}%";
-        }
-        catch { }
+            try
+            {
+                var m = App.SystemControl.GetSystemMetrics();
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    _cachedCpu = m.CpuPercent;
+                    _cachedRam = m.RamPercent;
+                    if (_isExpanded && _activeTab == 0)
+                    {
+                        ApplyCachedSystemMetrics();
+                    }
+                });
+            }
+            catch { }
+            finally
+            {
+                Interlocked.Exchange(ref _metricsRefreshInFlight, 0);
+            }
+        });
     }
 
     private void OnWeatherChanged(object? sender, WeatherSnapshot snapshot)
@@ -512,6 +580,15 @@ public sealed partial class IslandWindow : Window
 
     private async void ApplyMedia(MediaSnapshot s)
     {
+        if (s.IsPlaying)
+        {
+            if (!_mediaTickTimer.IsEnabled) _mediaTickTimer.Start();
+        }
+        else if (_mediaTickTimer.IsEnabled)
+        {
+            _mediaTickTimer.Stop();
+        }
+
         CompactIdlePanel.Visibility = s.HasSession ? Visibility.Collapsed : Visibility.Visible;
         CompactMediaPanel.Visibility = s.HasSession ? Visibility.Visible : Visibility.Collapsed;
 
@@ -599,7 +676,7 @@ public sealed partial class IslandWindow : Window
             StartPoint = new global::Windows.Foundation.Point(0, 0),
             EndPoint = new global::Windows.Foundation.Point(1, 1)
         };
-        bleed.GradientStops.Add(new GradientStop { Color = Color.FromArgb(46, c.R, c.G, c.B), Offset = 0.0 }); // 18% dominant bleed
+        bleed.GradientStops.Add(new GradientStop { Color = Color.FromArgb(46, c.R, c.G, c.B), Offset = 0.0 });
         bleed.GradientStops.Add(new GradientStop { Color = Color.FromArgb(255, 18, 21, 30), Offset = 0.72 });
         MediaAmbientCard.Background = bleed;
     }
@@ -646,31 +723,42 @@ public sealed partial class IslandWindow : Window
         _ = App.Media.SeekAsync(target);
     }
 
-    private void RefreshAudioOutputDevices()
+    private void RefreshAudioOutputDevicesAsync()
     {
-        _suppressDeviceEvents = true;
-        try
+        if (Interlocked.Exchange(ref _audioDevicesRefreshInFlight, 1) != 0) return;
+        _ = Task.Run(() =>
         {
-            _audioDevices.Clear();
-            _audioDevices.AddRange(App.SystemControl.GetAudioOutputDevices());
-            MediaOutputDeviceCombo.Items.Clear();
-            int defaultIdx = -1;
-            for (int i = 0; i < _audioDevices.Count; i++)
+            try
             {
-                MediaOutputDeviceCombo.Items.Add(_audioDevices[i].Name);
-                if (_audioDevices[i].IsDefault) defaultIdx = i;
+                var devices = App.SystemControl.GetAudioOutputDevices().ToList();
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    _suppressDeviceEvents = true;
+                    try
+                    {
+                        _audioDevices = devices;
+                        MediaOutputDeviceCombo.Items.Clear();
+                        int defaultIdx = -1;
+                        for (int i = 0; i < _audioDevices.Count; i++)
+                        {
+                            MediaOutputDeviceCombo.Items.Add(_audioDevices[i].Name);
+                            if (_audioDevices[i].IsDefault) defaultIdx = i;
+                        }
+                        if (defaultIdx >= 0) MediaOutputDeviceCombo.SelectedIndex = defaultIdx;
+                        else if (MediaOutputDeviceCombo.Items.Count > 0) MediaOutputDeviceCombo.SelectedIndex = 0;
+                    }
+                    finally
+                    {
+                        _suppressDeviceEvents = false;
+                    }
+                });
             }
-            if (defaultIdx >= 0) MediaOutputDeviceCombo.SelectedIndex = defaultIdx;
-            else if (MediaOutputDeviceCombo.Items.Count > 0) MediaOutputDeviceCombo.SelectedIndex = 0;
-        }
-        catch (Exception ex)
-        {
-            Win32InteropHelper.Log($"RefreshAudioOutputDevices error: {ex.Message}");
-        }
-        finally
-        {
-            _suppressDeviceEvents = false;
-        }
+            catch { }
+            finally
+            {
+                Interlocked.Exchange(ref _audioDevicesRefreshInFlight, 0);
+            }
+        });
     }
 
     private void MediaOutputDeviceCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -679,29 +767,27 @@ public sealed partial class IslandWindow : Window
         int idx = MediaOutputDeviceCombo.SelectedIndex;
         if (idx >= 0 && idx < _audioDevices.Count)
         {
-            App.SystemControl.SetDefaultAudioOutputDevice(_audioDevices[idx].Id);
+            string targetId = _audioDevices[idx].Id;
+            _ = Task.Run(() => App.SystemControl.SetDefaultAudioOutputDevice(targetId));
         }
     }
 
-    private void SyncControlCenterState()
+    private void ApplyCachedControlCenterState()
     {
         if (CtrlVolumeSlider is null || MediaVolumeSlider is null || CtrlBrightnessSlider is null) return;
 
         _suppressSliderEvents = true;
         try
         {
-            int vol = App.SystemControl.GetVolumePercent();
-            bool muted = App.SystemControl.GetMuted();
-            CtrlVolumeSlider.Value = vol;
-            MediaVolumeSlider.Value = vol;
-            CtrlVolumeText.Text = muted ? "Muted" : $"{vol}%";
-            MediaVolumeLabel.Text = muted ? "Mute" : $"{vol}%";
-            CtrlMuteIcon.Glyph = muted || vol == 0 ? "\uE74F" : "\uE767";
+            CtrlVolumeSlider.Value = _cachedVolume;
+            MediaVolumeSlider.Value = _cachedVolume;
+            CtrlVolumeText.Text = _cachedMuted ? "Muted" : $"{_cachedVolume}%";
+            MediaVolumeLabel.Text = _cachedMuted ? "Mute" : $"{_cachedVolume}%";
+            CtrlMuteIcon.Glyph = _cachedMuted || _cachedVolume == 0 ? "\uE74F" : "\uE767";
 
-            int bri = App.SystemControl.GetBrightnessPercent();
-            CtrlBrightnessSlider.Value = bri;
-            CtrlBrightnessSlider.IsEnabled = App.SystemControl.IsBrightnessSupported;
-            CtrlBrightnessText.Text = App.SystemControl.IsBrightnessSupported ? $"{bri}%" : "N/A";
+            CtrlBrightnessSlider.Value = _cachedBrightness;
+            CtrlBrightnessSlider.IsEnabled = _cachedBrightnessSupported;
+            CtrlBrightnessText.Text = _cachedBrightnessSupported ? $"{_cachedBrightness}%" : "N/A";
         }
         finally
         {
@@ -711,6 +797,36 @@ public sealed partial class IslandWindow : Window
         UpdateDockAutoHideTile();
         CtrlTaskbarSub.Text = App.Taskbar.HideTaskbar ? "Hidden" : "Visible";
         UpdateDndVisuals();
+    }
+
+    private void RefreshControlCenterAsync()
+    {
+        if (Interlocked.Exchange(ref _controlsRefreshInFlight, 1) != 0) return;
+        bool includeBrightness = _activeTab == 2;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                int vol = App.SystemControl.GetVolumePercent();
+                bool muted = App.SystemControl.GetMuted();
+                int bri = includeBrightness ? App.SystemControl.GetBrightnessPercent() : _cachedBrightness;
+                bool briSupported = includeBrightness ? App.SystemControl.IsBrightnessSupported : _cachedBrightnessSupported;
+
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    _cachedVolume = vol;
+                    _cachedMuted = muted;
+                    _cachedBrightness = bri;
+                    _cachedBrightnessSupported = briSupported;
+                    ApplyCachedControlCenterState();
+                });
+            }
+            catch { }
+            finally
+            {
+                Interlocked.Exchange(ref _controlsRefreshInFlight, 0);
+            }
+        });
     }
 
     private async Task RefreshRadioTilesAsync()
@@ -730,6 +846,9 @@ public sealed partial class IslandWindow : Window
     {
         if (!_isInitialized || _suppressSliderEvents || CtrlVolumeSlider is null || MediaVolumeSlider is null) return;
         int val = (int)Math.Round(e.NewValue);
+        _cachedVolume = val;
+        _cachedMuted = false;
+
         _suppressSliderEvents = true;
         try
         {
@@ -741,18 +860,40 @@ public sealed partial class IslandWindow : Window
             _suppressSliderEvents = false;
         }
 
-        App.SystemControl.SetVolumePercent(val);
         CtrlVolumeText.Text = $"{val}%";
         MediaVolumeLabel.Text = $"{val}%";
         CtrlMuteIcon.Glyph = val == 0 ? "\uE74F" : "\uE767";
+        _ = Task.Run(() => App.SystemControl.SetVolumePercent(val));
     }
 
     private void BrightnessSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
     {
         if (!_isInitialized || _suppressSliderEvents || CtrlBrightnessSlider is null) return;
         int val = (int)Math.Round(e.NewValue);
-        App.SystemControl.SetBrightnessPercent(val);
+        _cachedBrightness = val;
         CtrlBrightnessText.Text = $"{val}%";
+
+        // Coalesce rapid drags onto a single background WMI worker so UI thread never blocks
+        Interlocked.Exchange(ref _pendingBrightness, val);
+        if (Interlocked.Exchange(ref _brightnessWorkerActive, 1) == 0)
+        {
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    while (true)
+                    {
+                        int target = Interlocked.Exchange(ref _pendingBrightness, -1);
+                        if (target < 0) break;
+                        App.SystemControl.SetBrightnessPercent(target);
+                    }
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref _brightnessWorkerActive, 0);
+                }
+            });
+        }
     }
 
     private void CtrlWifi_Click(object sender, RoutedEventArgs e) => _ = App.SystemControl.ToggleRadioOrOpenSettingsAsync(global::Windows.Devices.Radios.RadioKind.WiFi);
@@ -760,9 +901,10 @@ public sealed partial class IslandWindow : Window
 
     private void CtrlMute_Click(object sender, RoutedEventArgs e)
     {
-        bool next = !App.SystemControl.GetMuted();
-        App.SystemControl.SetMuted(next);
-        SyncControlCenterState();
+        bool next = !_cachedMuted;
+        _cachedMuted = next;
+        ApplyCachedControlCenterState();
+        _ = Task.Run(() => App.SystemControl.SetMuted(next));
     }
 
     private void CtrlDnd_Click(object sender, RoutedEventArgs e)
@@ -821,10 +963,16 @@ public sealed partial class IslandWindow : Window
         if (Application.Current is App app) app.OpenSettings();
     }
 
-    // === CLIPS TAB ===
+    // === CLIPS TAB (RAM-only 15-item history) ===
     private void OnClipboardHistoryChanged(object? sender, EventArgs e)
     {
-        DispatcherQueue.TryEnqueue(RefreshClipsList);
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_isExpanded && _activeTab == 3)
+            {
+                RefreshClipsList();
+            }
+        });
     }
 
     private void RefreshClipsList()
@@ -991,7 +1139,9 @@ public sealed partial class IslandWindow : Window
                 "Nectar", "focus_goal.txt");
             if (File.Exists(goalPath))
             {
-                FocusGoalBox.Text = File.ReadAllText(goalPath).Trim();
+                string text = File.ReadAllText(goalPath).Trim();
+                _lastSavedFocusGoal = text;
+                FocusGoalBox.Text = text;
             }
         }
         catch { }
@@ -1000,15 +1150,46 @@ public sealed partial class IslandWindow : Window
     private void FocusGoalBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (!_isInitialized) return;
-        try
+        // Debounce 1500ms instead of writing on every keystroke
+        _focusGoalSaveTimer.Stop();
+        _focusGoalSaveTimer.Start();
+    }
+
+    private void FocusGoalBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        _focusGoalSaveTimer.Stop();
+        PersistFocusGoalIfChanged();
+    }
+
+    private void FocusGoalBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Enter)
         {
-            string dir = System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Nectar");
-            Directory.CreateDirectory(dir);
-            File.WriteAllText(System.IO.Path.Combine(dir, "focus_goal.txt"), FocusGoalBox.Text ?? string.Empty);
+            _focusGoalSaveTimer.Stop();
+            PersistFocusGoalIfChanged();
         }
-        catch { }
+    }
+
+    private void PersistFocusGoalIfChanged()
+    {
+        string current = (FocusGoalBox?.Text ?? string.Empty).Trim();
+        if (string.Equals(current, _lastSavedFocusGoal, StringComparison.Ordinal))
+        {
+            return;
+        }
+        _lastSavedFocusGoal = current;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                string dir = System.IO.Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "Nectar");
+                Directory.CreateDirectory(dir);
+                File.WriteAllText(System.IO.Path.Combine(dir, "focus_goal.txt"), current);
+            }
+            catch { }
+        });
     }
 
     private void FocusStartPause_Click(object sender, RoutedEventArgs e)

@@ -52,8 +52,12 @@ internal static class Win32InteropHelper
     public const int SW_HIDE = 0;
     public const int WINDING = 2;
     public const int SW_SHOWNA = 8;
+    public const int SW_SHOWNOACTIVATE = 4;
     public const int SW_MINIMIZE = 6;
     public const int SW_RESTORE = 9;
+
+    public const uint ASFW_ANY = unchecked((uint)-1);
+    public const uint BM_CLICK = 0x00F5;
 
     public const uint GW_OWNER = 4;
     public const uint WM_CLOSE = 0x0010;
@@ -89,8 +93,29 @@ internal static class Win32InteropHelper
     public const int VK_LEFT = 0x25;
     public const int VK_RIGHT = 0x27;
 
+    public const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
+    public const uint EVENT_OBJECT_CREATE = 0x8000;
+    public const uint EVENT_OBJECT_DESTROY = 0x8001;
+    public const uint EVENT_OBJECT_SHOW = 0x8002;
+    public const uint EVENT_OBJECT_HIDE = 0x8003;
+    public const uint EVENT_OBJECT_NAMECHANGE = 0x800C;
+    public const uint WINEVENT_OUTOFCONTEXT = 0x0000;
+    public const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
+
+    public const uint SIID_RECYCLER = 31;
+    public const uint SIID_RECYCLERFULL = 32;
+    public const uint SHGSI_ICON = 0x000000100;
+    public const uint SHGSI_LARGEICON = 0x000000000;
+    public const uint SHERB_NOCONFIRMATION = 0x00000001;
+    public const uint SHERB_NOPROGRESSUI = 0x00000002;
+    public const uint SHERB_NOSOUND = 0x00000004;
+
+    private const long MaxLogBytes = 256 * 1024; // 256 KB cap
+
     public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
     public delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
+    public delegate void WinEventDelegate(
+        IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime);
 
     [StructLayout(LayoutKind.Sequential)]
     public struct POINT
@@ -231,34 +256,6 @@ internal static class Win32InteropHelper
         public uint biClrImportant;
     }
 
-    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
-    public static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
-
-    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
-    public static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
-
-    [DllImport("user32.dll", EntryPoint = "GetClassLongPtrW", SetLastError = true)]
-    public static extern IntPtr GetClassLongPtr(IntPtr hWnd, int nIndex);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    public static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
-
-    [DllImport("user32.dll")]
-    public static extern uint GetDpiForWindow(IntPtr hwnd);
-
-    [DllImport("gdi32.dll")]
-    public static extern IntPtr CreatePolygonRgn(POINT[] lppt, int cPoints, int fnPolyFillMode);
-
-    [DllImport("gdi32.dll")]
-    public static extern IntPtr CreateRoundRectRgn(int x1, int y1, int x2, int y2, int cx, int cy);
-
-
     [StructLayout(LayoutKind.Sequential)]
     public struct MEMORYSTATUSEX
     {
@@ -300,16 +297,38 @@ internal static class Win32InteropHelper
         public string szPath;
     }
 
-    public const uint SIID_RECYCLER = 31;
-    public const uint SIID_RECYCLERFULL = 32;
-    public const uint SHGSI_ICON = 0x000000100;
-    public const uint SHGSI_LARGEICON = 0x000000000;
-    public const uint SHERB_NOCONFIRMATION = 0x00000001;
-    public const uint SHERB_NOPROGRESSUI = 0x00000002;
-    public const uint SHERB_NOSOUND = 0x00000004;
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
+    public static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
+    public static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+    [DllImport("user32.dll", EntryPoint = "GetClassLongPtrW", SetLastError = true)]
+    public static extern IntPtr GetClassLongPtr(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
+
+    [DllImport("user32.dll")]
+    public static extern uint GetDpiForWindow(IntPtr hwnd);
+
+    [DllImport("gdi32.dll")]
+    public static extern IntPtr CreatePolygonRgn(POINT[] lppt, int cPoints, int fnPolyFillMode);
+
+    [DllImport("gdi32.dll")]
+    public static extern IntPtr CreateRoundRectRgn(int x1, int y1, int x2, int y2, int cx, int cy);
 
     [DllImport("gdi32.dll")]
     public static extern IntPtr CreateEllipticRgn(int x1, int y1, int x2, int y2);
+
+    [DllImport("user32.dll")]
+    public static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool bRedraw);
 
     [DllImport("user32.dll")]
     public static extern bool GetCursorPos(out POINT lpPoint);
@@ -319,6 +338,26 @@ internal static class Win32InteropHelper
 
     [DllImport("user32.dll")]
     public static extern bool IsZoomed(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+
+    [DllImport("user32.dll")]
+    public static extern bool AllowSetForegroundWindow(uint dwProcessId);
+
+    [DllImport("user32.dll")]
+    public static extern bool BringWindowToTop(IntPtr hWnd);
+
+    [DllImport("kernel32.dll")]
+    public static extern uint GetCurrentThreadId();
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr SetWinEventHook(
+        uint eventMin, uint eventMax, IntPtr hmodWinEventProc, WinEventDelegate lpfnWinEventProc,
+        uint idProcess, uint idThread, uint dwFlags);
+
+    [DllImport("user32.dll")]
+    public static extern bool UnhookWinEvent(IntPtr hWinEventHook);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
@@ -334,9 +373,6 @@ internal static class Win32InteropHelper
 
     [DllImport("shell32.dll")]
     public static extern int SHGetStockIconInfo(uint siid, uint uFlags, ref SHSTOCKICONINFO psii);
-
-    [DllImport("user32.dll")]
-    public static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool bRedraw);
 
     [DllImport("dwmapi.dll")]
     public static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
@@ -492,6 +528,25 @@ internal static class Win32InteropHelper
     [DllImport("user32.dll")]
     public static extern short GetAsyncKeyState(int vKey);
 
+    /// <summary>
+    /// Applies a Win32 HRGN to a window and frees the region if SetWindowRgn fails (preventing GDI leaks).
+    /// On success, Windows takes ownership of the HRGN.
+    /// </summary>
+    public static bool ApplyWindowRegion(IntPtr hwnd, IntPtr rgn, bool redraw = true)
+    {
+        if (rgn == IntPtr.Zero) return false;
+        if (SetWindowRgn(hwnd, rgn, redraw) == 0)
+        {
+            _ = DeleteObject(rgn);
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Writes fatal/unhandled error entries to %LOCALAPPDATA%\Nectar\winui.log, capped at 256 KB.
+    /// Never call for routine info/debug ticks.
+    /// </summary>
     public static void Log(string message)
     {
         try
@@ -500,7 +555,12 @@ internal static class Win32InteropHelper
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "Nectar");
             Directory.CreateDirectory(dir);
-            File.AppendAllText(Path.Combine(dir, "winui.log"), $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {message}{Environment.NewLine}");
+            string logPath = Path.Combine(dir, "winui.log");
+            if (File.Exists(logPath) && new FileInfo(logPath).Length > MaxLogBytes)
+            {
+                File.WriteAllText(logPath, string.Empty);
+            }
+            File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {message}{Environment.NewLine}");
         }
         catch { }
     }
@@ -570,7 +630,7 @@ internal static class Win32InteropHelper
             var pids = Process.GetProcessesByName(processNameWithoutExt).Select(p => (uint)p.Id).ToHashSet();
             if (pids.Count == 0) return;
             int cloak = 1;
-            EnumWindows((hwnd, lParam) =>
+            EnumWindowsProc cb = (hwnd, lParam) =>
             {
                 GetWindowThreadProcessId(hwnd, out uint pid);
                 if (pids.Contains(pid))
@@ -579,7 +639,9 @@ internal static class Win32InteropHelper
                     ShowWindow(hwnd, SW_HIDE);
                 }
                 return true;
-            }, IntPtr.Zero);
+            };
+            EnumWindows(cb, IntPtr.Zero);
+            GC.KeepAlive(cb);
         }
         catch { }
     }

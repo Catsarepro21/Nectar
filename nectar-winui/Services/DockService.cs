@@ -27,7 +27,7 @@ public enum DockVisibilityMode
 
 public sealed record AltTabEntry(IntPtr Hwnd, string Title, string? ExecutablePath, WriteableBitmap? Icon);
 
-public sealed class DockService
+public sealed class DockService : IDisposable
 {
     private sealed record PinnedAppEntry(string Key, string Title, string ExeName, string LaunchTarget, string? IconPath, string Glyph);
 
@@ -43,9 +43,72 @@ public sealed class DockService
     private readonly uint _selfPid = (uint)Environment.ProcessId;
     private readonly Dictionary<string, WriteableBitmap?> _iconCache = new(StringComparer.OrdinalIgnoreCase);
 
+    private Win32InteropHelper.WinEventDelegate? _winEventProc;
+    private GCHandle _winEventPin;
+    private IntPtr _fgEventHook = IntPtr.Zero;
+    private IntPtr _objEventHook = IntPtr.Zero;
+    public event EventHandler? WindowsChanged;
+
     public DockService()
     {
         InitializePinnedApps();
+        InstallWinEventHooks();
+    }
+
+    private void InstallWinEventHooks()
+    {
+        try
+        {
+            _winEventProc = OnWinEvent;
+            _winEventPin = GCHandle.Alloc(_winEventProc);
+            uint flags = Win32InteropHelper.WINEVENT_OUTOFCONTEXT | Win32InteropHelper.WINEVENT_SKIPOWNPROCESS;
+            _fgEventHook = Win32InteropHelper.SetWinEventHook(
+                Win32InteropHelper.EVENT_SYSTEM_FOREGROUND,
+                Win32InteropHelper.EVENT_SYSTEM_FOREGROUND,
+                IntPtr.Zero, _winEventProc, 0, 0, flags);
+            _objEventHook = Win32InteropHelper.SetWinEventHook(
+                Win32InteropHelper.EVENT_OBJECT_CREATE,
+                Win32InteropHelper.EVENT_OBJECT_NAMECHANGE,
+                IntPtr.Zero, _winEventProc, 0, 0, flags);
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"DockService.InstallWinEventHooks warning: {ex.Message}");
+        }
+    }
+
+    private void OnWinEvent(IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime)
+    {
+        // Only react to top-level window events (OBJID_WINDOW = 0)
+        if (idObject != 0 || idChild != 0 || hwnd == IntPtr.Zero) return;
+        if (eventType == Win32InteropHelper.EVENT_SYSTEM_FOREGROUND ||
+            eventType == Win32InteropHelper.EVENT_OBJECT_CREATE ||
+            eventType == Win32InteropHelper.EVENT_OBJECT_DESTROY ||
+            eventType == Win32InteropHelper.EVENT_OBJECT_SHOW ||
+            eventType == Win32InteropHelper.EVENT_OBJECT_HIDE ||
+            eventType == Win32InteropHelper.EVENT_OBJECT_NAMECHANGE)
+        {
+            WindowsChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_fgEventHook != IntPtr.Zero)
+        {
+            _ = Win32InteropHelper.UnhookWinEvent(_fgEventHook);
+            _fgEventHook = IntPtr.Zero;
+        }
+        if (_objEventHook != IntPtr.Zero)
+        {
+            _ = Win32InteropHelper.UnhookWinEvent(_objEventHook);
+            _objEventHook = IntPtr.Zero;
+        }
+        if (_winEventPin.IsAllocated)
+        {
+            _winEventPin.Free();
+        }
+        _winEventProc = null;
     }
 
     private void InitializePinnedApps()
@@ -292,11 +355,39 @@ public sealed class DockService
     public static void FocusWindow(IntPtr hwnd)
     {
         if (hwnd == IntPtr.Zero) return;
+
         if (Win32InteropHelper.IsIconic(hwnd))
         {
             _ = Win32InteropHelper.ShowWindow(hwnd, Win32InteropHelper.SW_RESTORE);
         }
-        _ = Win32InteropHelper.SetForegroundWindow(hwnd);
+
+        uint currentTid = Win32InteropHelper.GetCurrentThreadId();
+        IntPtr fgHwnd = Win32InteropHelper.GetForegroundWindow();
+        uint fgTid = fgHwnd != IntPtr.Zero ? Win32InteropHelper.GetWindowThreadProcessId(fgHwnd, out _) : 0;
+        uint targetTid = Win32InteropHelper.GetWindowThreadProcessId(hwnd, out _);
+
+        bool attachedFg = false;
+        bool attachedTarget = false;
+        try
+        {
+            if (fgTid != 0 && fgTid != currentTid)
+            {
+                attachedFg = Win32InteropHelper.AttachThreadInput(currentTid, fgTid, true);
+            }
+            if (targetTid != 0 && targetTid != currentTid && targetTid != fgTid)
+            {
+                attachedTarget = Win32InteropHelper.AttachThreadInput(currentTid, targetTid, true);
+            }
+
+            _ = Win32InteropHelper.AllowSetForegroundWindow(Win32InteropHelper.ASFW_ANY);
+            _ = Win32InteropHelper.BringWindowToTop(hwnd);
+            _ = Win32InteropHelper.SetForegroundWindow(hwnd);
+        }
+        finally
+        {
+            if (attachedTarget) _ = Win32InteropHelper.AttachThreadInput(currentTid, targetTid, false);
+            if (attachedFg) _ = Win32InteropHelper.AttachThreadInput(currentTid, fgTid, false);
+        }
     }
 
     public WriteableBitmap? GetOrExtractIcon(DockItem item)
@@ -330,7 +421,7 @@ public sealed class DockService
     private List<(IntPtr Hwnd, string Title, string? ExePath, string ExeKey)> EnumerateRunningWindows()
     {
         var list = new List<(IntPtr, string, string?, string)>();
-        Win32InteropHelper.EnumWindows((hwnd, _) =>
+        Win32InteropHelper.EnumWindowsProc cb = (hwnd, _) =>
         {
             if (!IsTaskbarEligibleWindow(hwnd)) return true;
             int len = Win32InteropHelper.GetWindowTextLengthW(hwnd);
@@ -348,7 +439,9 @@ public sealed class DockService
 
             list.Add((hwnd, title, exePath, exeKey));
             return true;
-        }, IntPtr.Zero);
+        };
+        Win32InteropHelper.EnumWindows(cb, IntPtr.Zero);
+        GC.KeepAlive(cb);
         return list;
     }
 

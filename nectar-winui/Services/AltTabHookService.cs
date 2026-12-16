@@ -9,6 +9,7 @@ public sealed class AltTabHookService : IDisposable
 {
     private IntPtr _hookId = IntPtr.Zero;
     private Win32InteropHelper.LowLevelKeyboardProc? _proc;
+    private GCHandle _procPin;
     private AltTabWindow? _window;
     private bool _isEnabled = true;
     private bool _switcherVisible;
@@ -41,10 +42,18 @@ public sealed class AltTabHookService : IDisposable
         try
         {
             _proc = HookCallback;
+            if (!_procPin.IsAllocated)
+            {
+                _procPin = GCHandle.Alloc(_proc);
+            }
             using var curProcess = Process.GetCurrentProcess();
             using var curModule = curProcess.MainModule;
             IntPtr hMod = Win32InteropHelper.GetModuleHandleW(curModule?.ModuleName);
             _hookId = Win32InteropHelper.SetWindowsHookExW(Win32InteropHelper.WH_KEYBOARD_LL, _proc, hMod, 0);
+            if (_hookId == IntPtr.Zero && _procPin.IsAllocated)
+            {
+                _procPin.Free();
+            }
         }
         catch (Exception ex)
         {
@@ -54,9 +63,16 @@ public sealed class AltTabHookService : IDisposable
 
     private void UninstallHook()
     {
-        if (_hookId == IntPtr.Zero) return;
-        _ = Win32InteropHelper.UnhookWindowsHookEx(_hookId);
-        _hookId = IntPtr.Zero;
+        if (_hookId != IntPtr.Zero)
+        {
+            _ = Win32InteropHelper.UnhookWindowsHookEx(_hookId);
+            _hookId = IntPtr.Zero;
+        }
+        if (_procPin.IsAllocated)
+        {
+            _procPin.Free();
+        }
+        _proc = null;
         _switcherVisible = false;
     }
 

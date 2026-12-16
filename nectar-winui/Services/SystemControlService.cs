@@ -246,107 +246,131 @@ public sealed class SystemControlService
     public IReadOnlyList<AudioOutputDevice> GetAudioOutputDevices()
     {
         var list = new List<AudioOutputDevice>();
+        IMMDeviceEnumerator? enumerator = null;
+        IMMDeviceCollection? col = null;
         try
         {
             var enumType = Type.GetTypeFromCLSID(ClsidMMDeviceEnumerator);
             if (enumType is null) return list;
-            var enumerator = Activator.CreateInstance(enumType) as IMMDeviceEnumerator;
+            enumerator = Activator.CreateInstance(enumType) as IMMDeviceEnumerator;
             if (enumerator is null) return list;
+
             string? defaultId = null;
+            IMMDevice? defDev = null;
             try
             {
-                if (enumerator.GetDefaultAudioEndpoint(0, 0, out var defDev) == 0 && defDev is not null)
+                if (enumerator.GetDefaultAudioEndpoint(0, 0, out defDev) == 0 && defDev is not null)
                 {
                     if (defDev.GetId(out string id) == 0) defaultId = id;
-                    Marshal.ReleaseComObject(defDev);
                 }
             }
             catch { }
-
-            if (enumerator.EnumAudioEndpoints(0, 1, out IntPtr colPtr) == 0 && colPtr != IntPtr.Zero)
+            finally
             {
-                var col = (IMMDeviceCollection)Marshal.GetObjectForIUnknown(colPtr);
-                try
+                if (defDev is not null) Marshal.ReleaseComObject(defDev);
+            }
+
+            if (enumerator.EnumAudioEndpoints(0, 1, out col) == 0 && col is not null)
+            {
+                if (col.GetCount(out uint count) == 0)
                 {
-                    if (col.GetCount(out uint count) == 0)
+                    for (uint i = 0; i < count; i++)
                     {
-                        for (uint i = 0; i < count; i++)
+                        if (col.Item(i, out var dev) != 0 || dev is null) continue;
+                        try
                         {
-                            if (col.Item(i, out var dev) != 0 || dev is null) continue;
-                            try
-                            {
-                                if (dev.GetId(out string id) != 0 || string.IsNullOrWhiteSpace(id)) continue;
-                                string name = TryReadDeviceFriendlyName(dev) ?? $"Output {i + 1}";
-                                list.Add(new AudioOutputDevice(id, name, string.Equals(id, defaultId, StringComparison.OrdinalIgnoreCase)));
-                            }
-                            finally
-                            {
-                                Marshal.ReleaseComObject(dev);
-                            }
+                            if (dev.GetId(out string id) != 0 || string.IsNullOrWhiteSpace(id)) continue;
+                            string name = TryReadDeviceFriendlyName(dev) ?? "Audio Output";
+                            list.Add(new AudioOutputDevice(id, name, string.Equals(id, defaultId, StringComparison.OrdinalIgnoreCase)));
+                        }
+                        catch { }
+                        finally
+                        {
+                            Marshal.ReleaseComObject(dev);
                         }
                     }
                 }
-                finally
-                {
-                    Marshal.ReleaseComObject(col);
-                    Marshal.Release(colPtr);
-                }
             }
-            Marshal.ReleaseComObject(enumerator);
         }
         catch { }
+        finally
+        {
+            if (col is not null) Marshal.ReleaseComObject(col);
+            if (enumerator is not null) Marshal.ReleaseComObject(enumerator);
+        }
         return list;
     }
 
     public bool SetDefaultAudioOutputDevice(string deviceId)
     {
         if (string.IsNullOrWhiteSpace(deviceId)) return false;
+        object? obj = null;
         try
         {
             var policyType = Type.GetTypeFromCLSID(new Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9"));
             if (policyType is null) return false;
-            object? obj = Activator.CreateInstance(policyType);
-            if (obj is IPolicyConfigVista policy)
+            obj = Activator.CreateInstance(policyType);
+            if (obj is null) return false;
+
+            if (obj is IPolicyConfig policyWin10)
             {
-                try
-                {
-                    policy.SetDefaultEndpoint(deviceId, 0); // eConsole
-                    policy.SetDefaultEndpoint(deviceId, 1); // eMultimedia
-                    policy.SetDefaultEndpoint(deviceId, 2); // eCommunications
-                    return true;
-                }
-                finally
-                {
-                    Marshal.ReleaseComObject(obj);
-                }
+                _ = policyWin10.SetDefaultEndpoint(deviceId, 0);
+                _ = policyWin10.SetDefaultEndpoint(deviceId, 1);
+                _ = policyWin10.SetDefaultEndpoint(deviceId, 2);
+                return true;
+            }
+            if (obj is IPolicyConfigVista policyVista)
+            {
+                _ = policyVista.SetDefaultEndpoint(deviceId, 0);
+                _ = policyVista.SetDefaultEndpoint(deviceId, 1);
+                _ = policyVista.SetDefaultEndpoint(deviceId, 2);
+                return true;
             }
         }
         catch { }
+        finally
+        {
+            if (obj is not null)
+            {
+                try { Marshal.ReleaseComObject(obj); } catch { }
+            }
+        }
         return false;
     }
 
+    [DllImport("ole32.dll")]
+    private static extern int PropVariantClear(ref PROPVARIANT pvar);
+
     private static string? TryReadDeviceFriendlyName(IMMDevice dev)
     {
+        IPropertyStore? store = null;
         try
         {
-            if (dev.OpenPropertyStore(0, out var store) == 0 && store is not null)
+            if (dev.OpenPropertyStore(0, out store) == 0 && store is not null)
             {
-                try
+                // PKEY_Device_FriendlyName = {a45c254e-df1c-4efd-8020-67d146a850e0}, pid 14
+                var key = new PROPERTYKEY { fmtid = new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), pid = 14 };
+                if (store.GetValue(ref key, out var pv) == 0)
                 {
-                    // PKEY_Device_FriendlyName = {a45c254e-df1c-4efd-8020-67d146a850e0}, pid 14
-                    var key = new PROPERTYKEY { fmtid = new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), pid = 14 };
-                    if (store.GetValue(ref key, out var pv) == 0 && pv.vt == 31 && pv.pwszVal != IntPtr.Zero)
+                    try
                     {
-                        return Marshal.PtrToStringUni(pv.pwszVal);
+                        if (pv.vt == 31 && pv.pwszVal != IntPtr.Zero)
+                        {
+                            return Marshal.PtrToStringUni(pv.pwszVal);
+                        }
                     }
-                }
-                finally
-                {
-                    Marshal.ReleaseComObject(store);
+                    finally
+                    {
+                        _ = PropVariantClear(ref pv);
+                    }
                 }
             }
         }
         catch { }
+        finally
+        {
+            if (store is not null) Marshal.ReleaseComObject(store);
+        }
         return null;
     }
 
@@ -401,8 +425,8 @@ public sealed class SystemControlService
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IMMDeviceEnumerator
     {
-        int EnumAudioEndpoints(int dataFlow, int dwStateMask, out IntPtr ppDevices);
-        int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice ppDevice);
+        [PreserveSig] int EnumAudioEndpoints(int dataFlow, int dwStateMask, out IMMDeviceCollection ppDevices);
+        [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice ppDevice);
     }
 
     [ComImport]
@@ -410,8 +434,8 @@ public sealed class SystemControlService
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IMMDeviceCollection
     {
-        int GetCount(out uint pcDevices);
-        int Item(uint nDevice, out IMMDevice ppDevice);
+        [PreserveSig] int GetCount(out uint pcDevices);
+        [PreserveSig] int Item(uint nDevice, out IMMDevice ppDevice);
     }
 
     [ComImport]
@@ -419,10 +443,10 @@ public sealed class SystemControlService
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IMMDevice
     {
-        int Activate(ref Guid iid, int dwClsCtx, IntPtr pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
-        int OpenPropertyStore(int stgmAccess, out IPropertyStore ppProperties);
-        int GetId([MarshalAs(UnmanagedType.LPWStr)] out string ppstrId);
-        int GetState(out uint pdwState);
+        [PreserveSig] int Activate(ref Guid iid, int dwClsCtx, IntPtr pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
+        [PreserveSig] int OpenPropertyStore(int stgmAccess, out IPropertyStore ppProperties);
+        [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string ppstrId);
+        [PreserveSig] int GetState(out uint pdwState);
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -448,27 +472,48 @@ public sealed class SystemControlService
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IPropertyStore
     {
-        int GetCount(out uint cProps);
-        int GetAt(uint iProp, out PROPERTYKEY pkey);
-        int GetValue(ref PROPERTYKEY key, out PROPVARIANT pv);
+        [PreserveSig] int GetCount(out uint cProps);
+        [PreserveSig] int GetAt(uint iProp, out PROPERTYKEY pkey);
+        [PreserveSig] int GetValue(ref PROPERTYKEY key, out PROPVARIANT pv);
     }
 
+    // Windows 7/10/11 IPolicyConfig (exact vtable order with ResetDeviceFormat at slot 5)
+    [ComImport]
+    [Guid("f8679f50-850a-41cf-9c72-430f290290c8")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IPolicyConfig
+    {
+        [PreserveSig] int GetMixFormat([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, IntPtr ppFormat);
+        [PreserveSig] int GetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, int bDefault, IntPtr ppFormat);
+        [PreserveSig] int ResetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName);
+        [PreserveSig] int SetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, IntPtr pEndpointFormat, IntPtr mixFormat);
+        [PreserveSig] int GetProcessingPeriod([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, int bDefault, IntPtr pmftDefaultPeriod, IntPtr pmftMinimumPeriod);
+        [PreserveSig] int SetProcessingPeriod([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, IntPtr pmftPeriod);
+        [PreserveSig] int GetShareMode([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, IntPtr pMode);
+        [PreserveSig] int SetShareMode([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, IntPtr mode);
+        [PreserveSig] int GetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, int bFxStore, IntPtr key, IntPtr pv);
+        [PreserveSig] int SetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, int bFxStore, IntPtr key, IntPtr pv);
+        [PreserveSig] int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, int role);
+        [PreserveSig] int SetEndpointVisibility([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, int bVisible);
+    }
+
+    // Vista fallback IPolicyConfigVista (no ResetDeviceFormat slot)
     [ComImport]
     [Guid("568b9108-44bf-40b4-9006-86afe5b5a620")]
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IPolicyConfigVista
     {
-        int GetMixFormat(string pszDeviceName, IntPtr ppFormat);
-        int GetDeviceFormat(string pszDeviceName, int bDefault, IntPtr ppFormat);
-        int SetDeviceFormat(string pszDeviceName, IntPtr pEndpointFormat, IntPtr mixFormat);
-        int GetProcessingPeriod(string pszDeviceName, int bDefault, IntPtr pmftDefaultPeriod, IntPtr pmftMinimumPeriod);
-        int SetProcessingPeriod(string pszDeviceName, IntPtr pmftPeriod);
-        int GetShareMode(string pszDeviceName, IntPtr pMode);
-        int SetShareMode(string pszDeviceName, IntPtr mode);
-        int GetPropertyValue(string pszDeviceName, int bFxStore, IntPtr key, IntPtr pv);
-        int SetPropertyValue(string pszDeviceName, int bFxStore, IntPtr key, IntPtr pv);
-        int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, int role);
-        int SetEndpointVisibility(string pszDeviceName, int bVisible);
+        [PreserveSig] int GetMixFormat([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, IntPtr ppFormat);
+        [PreserveSig] int GetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, int bDefault, IntPtr ppFormat);
+        [PreserveSig] int SetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, IntPtr pEndpointFormat, IntPtr mixFormat);
+        [PreserveSig] int GetProcessingPeriod([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, int bDefault, IntPtr pmftDefaultPeriod, IntPtr pmftMinimumPeriod);
+        [PreserveSig] int SetProcessingPeriod([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, IntPtr pmftPeriod);
+        [PreserveSig] int GetShareMode([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, IntPtr pMode);
+        [PreserveSig] int SetShareMode([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, IntPtr mode);
+        [PreserveSig] int GetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, int bFxStore, IntPtr key, IntPtr pv);
+        [PreserveSig] int SetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, int bFxStore, IntPtr key, IntPtr pv);
+        [PreserveSig] int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, int role);
+        [PreserveSig] int SetEndpointVisibility([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, int bVisible);
     }
 
     [ComImport]
@@ -476,18 +521,18 @@ public sealed class SystemControlService
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IAudioEndpointVolume
     {
-        int RegisterControlChangeNotify(IntPtr pNotify);
-        int UnregisterControlChangeNotify(IntPtr pNotify);
-        int GetChannelCount(out uint pnChannelCount);
-        int SetMasterVolumeLevel(float fLevelDB, ref Guid pguidEventContext);
-        int SetMasterVolumeLevelScalar(float fLevel, ref Guid pguidEventContext);
-        int GetMasterVolumeLevel(out float pfLevelDB);
-        int GetMasterVolumeLevelScalar(out float pfLevel);
-        int SetChannelVolumeLevel(uint nChannel, float fLevelDB, ref Guid pguidEventContext);
-        int SetChannelVolumeLevelScalar(uint nChannel, float fLevel, ref Guid pguidEventContext);
-        int GetChannelVolumeLevel(uint nChannel, out float pfLevelDB);
-        int GetChannelVolumeLevelScalar(uint nChannel, out float pfLevel);
-        int SetMute([MarshalAs(UnmanagedType.Bool)] bool bMute, ref Guid pguidEventContext);
-        int GetMute([MarshalAs(UnmanagedType.Bool)] out bool pbMute);
+        [PreserveSig] int RegisterControlChangeNotify(IntPtr pNotify);
+        [PreserveSig] int UnregisterControlChangeNotify(IntPtr pNotify);
+        [PreserveSig] int GetChannelCount(out uint pnChannelCount);
+        [PreserveSig] int SetMasterVolumeLevel(float fLevelDB, ref Guid pguidEventContext);
+        [PreserveSig] int SetMasterVolumeLevelScalar(float fLevel, ref Guid pguidEventContext);
+        [PreserveSig] int GetMasterVolumeLevel(out float pfLevelDB);
+        [PreserveSig] int GetMasterVolumeLevelScalar(out float pfLevel);
+        [PreserveSig] int SetChannelVolumeLevel(uint nChannel, float fLevelDB, ref Guid pguidEventContext);
+        [PreserveSig] int SetChannelVolumeLevelScalar(uint nChannel, float fLevel, ref Guid pguidEventContext);
+        [PreserveSig] int GetChannelVolumeLevel(uint nChannel, out float pfLevelDB);
+        [PreserveSig] int GetChannelVolumeLevelScalar(uint nChannel, out float pfLevel);
+        [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool bMute, ref Guid pguidEventContext);
+        [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool pbMute);
     }
 }

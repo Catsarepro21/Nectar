@@ -82,6 +82,7 @@ public partial class App : Application
     public static void CleanupGlobalHooks()
     {
         AltTabHook.Dispose();
+        Dock.Dispose();
         Taskbar.Restore();
     }
 }

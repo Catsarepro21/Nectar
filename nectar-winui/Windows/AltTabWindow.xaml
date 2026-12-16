@@ -11,9 +11,9 @@
                 Width="460"
                 Height="460"
                 CornerRadius="230"
-                Background="#D8090B10"
-                BorderBrush="#30FFFFFF"
-                BorderThickness="1.25">
+                Background="#330C0F16"
+                BorderBrush="#2EFFFFFF"
+                BorderThickness="1">
             <Grid>
                 <!-- Subtle inner orbital guide ring -->
                 <Ellipse Width="336"
@@ -56,7 +56,7 @@
                             Width="210"
                             Height="132"
                             CornerRadius="14"
-                            Background="#CC0D0F14"
+                            Background="#700C0F16"
                             BorderBrush="#24FFFFFF"
                             BorderThickness="1"
                             HorizontalAlignment="Center" />

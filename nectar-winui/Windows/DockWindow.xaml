@@ -10,11 +10,11 @@
           PointerEntered="RootGrid_PointerEntered"
           PointerExited="RootGrid_PointerExited">
 
-        <!-- Curved-Ear Silhouette & 1.25px Top-Lit Gradient Rim -->
+        <!-- Exact 66px Curved-Ear Silhouette & 1.25px Top-Lit Gradient Rim (Zero Headroom Slab) -->
         <Path x:Name="DockOutlinePath"
               IsHitTestVisible="False"
               StrokeThickness="1.25"
-              Fill="#E8090B10">
+              Fill="#A6090B10">
             <Path.Stroke>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                     <GradientStop Color="#42FFFFFF" Offset="0" />
@@ -23,11 +23,11 @@
             </Path.Stroke>
         </Path>
 
-        <!-- Dock Content Bar (sits below 28px transparent headroom for parabolic hover lift) -->
+        <!-- Dock Content Bar (internal top padding accommodates 1.16x hover scale + -3px Translation.Y) -->
         <Grid x:Name="DockSurface"
-              Margin="28,28,28,0"
-              Height="60"
-              Padding="12,4,12,4"
+              Margin="26,0,26,0"
+              Height="66"
+              Padding="12,8,12,4"
               Background="Transparent">
             <StackPanel Orientation="Horizontal"
                         VerticalAlignment="Center"
@@ -98,7 +98,7 @@
                             BorderThickness="0"
                             Padding="6,6"
                             CornerRadius="8"
-                            ToolTipService.ToolTip="Tray &amp; Nectar Menu">
+                            ToolTipService.ToolTip="Show Hidden Icons (Right-click for Nectar Menu)">
                         <FontIcon Glyph="&#xE70E;"
                                   FontSize="12"
                                   Foreground="#9AA3B2" />
@@ -160,7 +160,7 @@
                             BorderThickness="0"
                             Padding="8,4"
                             CornerRadius="10"
-                            ToolTipService.ToolTip="Open Nectar Status">
+                            ToolTipService.ToolTip="Open Nectar Status (Right-click for Nectar Menu)">
                         <StackPanel Spacing="0" VerticalAlignment="Center">
                             <TextBlock x:Name="DockClockText"
                                        Text="12:00 PM"

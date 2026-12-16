@@ -86,10 +86,10 @@ public sealed partial class AltTabWindow : Window
         _acrylicController = new DesktopAcrylicController
         {
             Kind = DesktopAcrylicKind.Thin,
-            TintColor = Color.FromArgb(255, 9, 11, 16),
-            TintOpacity = 0.84f,
-            LuminosityOpacity = 0.90f,
-            FallbackColor = Color.FromArgb(242, 9, 11, 16)
+            TintColor = Color.FromArgb(255, 12, 15, 22),
+            TintOpacity = 0.36f,
+            LuminosityOpacity = 0.48f,
+            FallbackColor = Color.FromArgb(215, 12, 15, 22)
         };
 
         _acrylicController.AddSystemBackdropTarget(this.As<ICompositionSupportsSystemBackdrop>());
@@ -133,10 +133,7 @@ public sealed partial class AltTabWindow : Window
                     Win32InteropHelper.SWP_NOACTIVATE | Win32InteropHelper.SWP_SHOWWINDOW | Win32InteropHelper.SWP_FRAMECHANGED);
 
                 IntPtr rgn = Win32InteropHelper.CreateEllipticRgn(0, 0, sizePx + 1, sizePx + 1);
-                if (rgn != IntPtr.Zero)
-                {
-                    Win32InteropHelper.SetWindowRgn(_hwnd, rgn, true);
-                }
+                Win32InteropHelper.ApplyWindowRegion(_hwnd, rgn, true);
 
                 BuildOrbitalNodes(list);
                 _isVisible = true;
