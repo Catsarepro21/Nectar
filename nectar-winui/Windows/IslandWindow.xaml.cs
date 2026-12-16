@@ -28,7 +28,11 @@ public sealed partial class IslandWindow : Window
     private const double CollapsedMediaWidthDip = 268.0;
     private const double CollapsedHeightDip = 36.0;
     private const double ExpandedWidthDip = 540.0;
-    private const double FocusTotalSeconds = 25.0 * 60.0;
+
+    private static readonly string FocusGoalPath = System.IO.Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "Nectar",
+        "focus_goal.txt");
 
     private readonly IntPtr _hwnd;
     private DesktopAcrylicController? _acrylicController;
@@ -47,6 +51,8 @@ public sealed partial class IslandWindow : Window
     private bool _suppressSliderEvents = true;
     private bool _isDndEnabled;
     private bool _focusRunning;
+    private int _focusPresetMinutes = 25;
+    private double _focusTotalSeconds = 25.0 * 60.0;
     private TimeSpan _focusRemaining = TimeSpan.FromMinutes(25);
     private List<string> _queuedDropFiles = [];
 
@@ -62,7 +68,6 @@ public sealed partial class IslandWindow : Window
         App.Media.MediaChanged += OnMediaChanged;
         App.Weather.WeatherChanged += OnWeatherChanged;
         App.Taskbar.HideTaskbarChanged += OnHideTaskbarChanged;
-        App.Notifications.NotificationsChanged += OnNotificationsChanged;
         App.NekoDrop.SnapshotChanged += OnNekoDropChanged;
 
         _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -102,12 +107,13 @@ public sealed partial class IslandWindow : Window
         };
         _dropPollTimer.Start();
 
+        LoadFocusGoal();
         ApplyAccent(App.Accent.CurrentAccent);
         UpdateClock();
         ApplyWeather(App.Weather.Current);
         ApplyMedia(App.Media.Current);
-        ApplyNotifications();
         ApplyNekoDrop(App.NekoDrop.Current);
+        UpdateFocusPresetVisuals();
         RenderFocusRing();
         SyncControlCenterState();
         ApplyActiveTabVisuals();
@@ -134,7 +140,6 @@ public sealed partial class IslandWindow : Window
             App.Media.MediaChanged -= OnMediaChanged;
             App.Weather.WeatherChanged -= OnWeatherChanged;
             App.Taskbar.HideTaskbarChanged -= OnHideTaskbarChanged;
-            App.Notifications.NotificationsChanged -= OnNotificationsChanged;
             App.NekoDrop.SnapshotChanged -= OnNekoDropChanged;
             _acrylicController?.Dispose();
             _acrylicController = null;
@@ -159,8 +164,8 @@ public sealed partial class IslandWindow : Window
             }
             else if (_activeTabIndex == 3)
             {
+                UpdateFocusPresetVisuals();
                 RenderFocusRing();
-                _ = App.Notifications.RefreshAsync();
             }
             else if (_activeTabIndex == 4)
             {
@@ -235,6 +240,7 @@ public sealed partial class IslandWindow : Window
             }
             else if (_activeTabIndex == 3)
             {
+                UpdateFocusPresetVisuals();
                 RenderFocusRing();
             }
             else if (_activeTabIndex == 4)
@@ -248,11 +254,11 @@ public sealed partial class IslandWindow : Window
 
     private double GetExpandedHeightForTab(int tabIndex) => tabIndex switch
     {
-        0 => 226.0, // Status
-        1 => 236.0, // Media
-        2 => 258.0, // Controls
-        3 => 248.0, // Focus & Notifications
-        4 => 248.0, // Nectar Drop
+        0 => 226.0,
+        1 => 236.0,
+        2 => 258.0,
+        3 => 248.0,
+        4 => 248.0,
         _ => 236.0
     };
 
@@ -347,8 +353,8 @@ public sealed partial class IslandWindow : Window
             }
             else if (_activeTabIndex == 3)
             {
+                UpdateFocusPresetVisuals();
                 RenderFocusRing();
-                _ = App.Notifications.RefreshAsync();
             }
             else if (_activeTabIndex == 4)
             {
@@ -356,6 +362,9 @@ public sealed partial class IslandWindow : Window
             }
         }
     }
+
+    private void StatusFocusCard_Click(object sender, RoutedEventArgs e) => OpenExpandedTab(3);
+    private void StatusMediaCard_Click(object sender, RoutedEventArgs e) => OpenExpandedTab(1);
 
     private void CollapsedView_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
@@ -396,6 +405,7 @@ public sealed partial class IslandWindow : Window
         MediaAmbientCard.Background = new SolidColorBrush(Color.FromArgb(26, color.R, color.G, color.B));
         MediaAmbientCard.BorderBrush = new SolidColorBrush(Color.FromArgb(52, color.R, color.G, color.B));
         ApplyActiveTabVisuals();
+        UpdateFocusPresetVisuals();
         RenderFocusRing();
         RenderDropRadar(App.NekoDrop.Current);
     }
@@ -460,6 +470,7 @@ public sealed partial class IslandWindow : Window
         MediaArtistText.Text = artist;
         StatusMediaPillText.Text = snapshot.HasSession ? title : "Idle";
         MediaPlayPauseIcon.Glyph = snapshot.IsPlaying ? "\uE769" : "\uE768";
+        MediaPlayPauseIcon.Margin = snapshot.IsPlaying ? new Thickness(0) : new Thickness(2, 0, 0, 0);
 
         if (snapshot.Duration > TimeSpan.Zero)
         {
@@ -655,7 +666,69 @@ public sealed partial class IslandWindow : Window
         }
     }
 
-    // --- Focus Timer Circular Ring & Notifications ---
+    // --- Focus Timer Circular Ring, Presets & Goal ---
+    private void FocusPreset_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && int.TryParse(btn.Tag?.ToString(), out int minutes))
+        {
+            _focusRunning = false;
+            _focusTimer.Stop();
+            _focusPresetMinutes = minutes;
+            _focusTotalSeconds = minutes * 60.0;
+            _focusRemaining = TimeSpan.FromMinutes(minutes);
+            FocusStartPauseBtn.Content = "Start";
+            UpdateFocusPresetVisuals();
+            UpdateFocusText();
+        }
+    }
+
+    private void UpdateFocusPresetVisuals()
+    {
+        if (PresetBtn15 is null || PresetBtn25 is null || PresetBtn45 is null || PresetBtn60 is null) return;
+        Button[] btns = [PresetBtn15, PresetBtn25, PresetBtn45, PresetBtn60];
+        int[] mins = [15, 25, 45, 60];
+        var accent = App.Accent.CurrentAccent;
+
+        var activeBg = new SolidColorBrush(Color.FromArgb(46, accent.R, accent.G, accent.B));
+        var activeBorder = new SolidColorBrush(Color.FromArgb(115, accent.R, accent.G, accent.B));
+        var idleBg = new SolidColorBrush(Color.FromArgb(255, 30, 34, 45));
+        var idleBorder = new SolidColorBrush(Color.FromArgb(18, 255, 255, 255));
+        var activeFg = new SolidColorBrush(Color.FromArgb(255, 245, 247, 250));
+        var idleFg = new SolidColorBrush(Color.FromArgb(255, 154, 163, 178));
+
+        for (int i = 0; i < btns.Length; i++)
+        {
+            bool active = mins[i] == _focusPresetMinutes;
+            btns[i].Background = active ? activeBg : idleBg;
+            btns[i].BorderBrush = active ? activeBorder : idleBorder;
+            btns[i].Foreground = active ? activeFg : idleFg;
+        }
+    }
+
+    private void LoadFocusGoal()
+    {
+        try
+        {
+            if (File.Exists(FocusGoalPath))
+            {
+                FocusGoalBox.Text = File.ReadAllText(FocusGoalPath).Trim();
+            }
+        }
+        catch { }
+    }
+
+    private void FocusGoalBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!_isInitialized || FocusGoalBox is null) return;
+        try
+        {
+            string? dir = System.IO.Path.GetDirectoryName(FocusGoalPath);
+            if (!string.IsNullOrWhiteSpace(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllText(FocusGoalPath, FocusGoalBox.Text);
+        }
+        catch { }
+    }
+
     private void FocusStartPause_Click(object sender, RoutedEventArgs e)
     {
         _focusRunning = !_focusRunning;
@@ -663,7 +736,7 @@ public sealed partial class IslandWindow : Window
         {
             if (_focusRemaining <= TimeSpan.Zero)
             {
-                _focusRemaining = TimeSpan.FromMinutes(25);
+                _focusRemaining = TimeSpan.FromMinutes(_focusPresetMinutes);
             }
             _focusTimer.Start();
             FocusStartPauseBtn.Content = "Pause";
@@ -681,7 +754,7 @@ public sealed partial class IslandWindow : Window
     {
         _focusRunning = false;
         _focusTimer.Stop();
-        _focusRemaining = TimeSpan.FromMinutes(25);
+        _focusRemaining = TimeSpan.FromMinutes(_focusPresetMinutes);
         FocusStartPauseBtn.Content = "Start";
         UpdateFocusText();
     }
@@ -733,7 +806,7 @@ public sealed partial class IslandWindow : Window
         Canvas.SetTop(track, cy - r);
         FocusRingCanvas.Children.Add(track);
 
-        double fraction = Math.Clamp(_focusRemaining.TotalSeconds / FocusTotalSeconds, 0.0, 1.0);
+        double fraction = Math.Clamp(_focusRemaining.TotalSeconds / Math.Max(1.0, _focusTotalSeconds), 0.0, 1.0);
         if (fraction <= 0.002) return;
 
         var accent = App.Accent.CurrentAccent;
@@ -779,67 +852,6 @@ public sealed partial class IslandWindow : Window
         FocusRingCanvas.Children.Add(arcPath);
     }
 
-    private void OnNotificationsChanged(object? sender, EventArgs e)
-    {
-        DispatcherQueue.TryEnqueue(ApplyNotifications);
-    }
-
-    private void ApplyNotifications()
-    {
-        NotificationsListPanel.Children.Clear();
-        if (App.Notifications.Items.Count == 0)
-        {
-            NotificationsListPanel.Children.Add(new TextBlock
-            {
-                Text = App.Notifications.StatusMessage,
-                FontFamily = new FontFamily("Segoe UI Variable"),
-                FontSize = 11.5,
-                Foreground = new SolidColorBrush(Color.FromArgb(255, 154, 163, 178)),
-                TextWrapping = TextWrapping.Wrap
-            });
-            return;
-        }
-
-        foreach (var toast in App.Notifications.Items.Take(3))
-        {
-            var card = new Border
-            {
-                Background = new SolidColorBrush(Color.FromArgb(255, 28, 32, 43)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(18, 255, 255, 255)),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(10, 6, 10, 6)
-            };
-
-            var stack = new StackPanel { Spacing = 1 };
-            stack.Children.Add(new TextBlock
-            {
-                Text = toast.AppName,
-                FontFamily = new FontFamily("Segoe UI Variable"),
-                FontSize = 10,
-                Foreground = new SolidColorBrush(Color.FromArgb(255, 154, 163, 178)),
-                TextTrimming = TextTrimming.CharacterEllipsis
-            });
-            stack.Children.Add(new TextBlock
-            {
-                Text = string.IsNullOrWhiteSpace(toast.Title) ? toast.Body : toast.Title,
-                FontFamily = new FontFamily("Segoe UI Variable"),
-                FontSize = 11.5,
-                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                Foreground = new SolidColorBrush(Color.FromArgb(255, 245, 247, 250)),
-                TextTrimming = TextTrimming.CharacterEllipsis
-            });
-
-            card.Child = stack;
-            NotificationsListPanel.Children.Add(card);
-        }
-    }
-
-    private async void RefreshNotifications_Click(object sender, RoutedEventArgs e)
-    {
-        await App.Notifications.RefreshAsync();
-    }
-
     // --- Nectar Drop Radar ---
     private void OnNekoDropChanged(object? sender, NekoSnapshot snapshot)
     {
@@ -850,10 +862,13 @@ public sealed partial class IslandWindow : Window
     {
         DropStatusSubtitle.Text = snapshot.Connected
             ? $"NekoDrop live • {snapshot.Devices.Count} nearby"
-            : "LAN / LocalSend fallback ready";
-        DropRadarTitle.Text = snapshot.Devices.Count > 0
-            ? $"{snapshot.Devices.Count} nearby device(s) — click to send"
-            : snapshot.StatusText;
+            : "NekoDrop offline • LAN ready";
+        DropRadarTitle.Text = snapshot.Devices.Count switch
+        {
+            0 => "0 devices nearby",
+            1 => "1 device nearby — click to send",
+            _ => $"{snapshot.Devices.Count} devices nearby — click to send"
+        };
         RenderDropRadar(snapshot);
     }
 
@@ -863,12 +878,12 @@ public sealed partial class IslandWindow : Window
         RadarCanvas.Children.Clear();
 
         const double w = 260.0;
-        const double h = 156.0;
+        const double h = 134.0;
         const double cx = w / 2.0;
-        const double cy = h - 28.0;
+        const double cy = h - 18.0;
         var accent = App.Accent.CurrentAccent;
 
-        double[] radii = [38.0, 72.0, 106.0];
+        double[] radii = [36.0, 68.0, 100.0];
         foreach (double r in radii)
         {
             var fig = new PathFigure { StartPoint = new Point(cx - r, cy), IsClosed = false };
@@ -890,18 +905,16 @@ public sealed partial class IslandWindow : Window
             });
         }
 
-        // Subtle baseline
         RadarCanvas.Children.Add(new Line
         {
-            X1 = cx - 114,
+            X1 = cx - 108,
             Y1 = cy,
-            X2 = cx + 114,
+            X2 = cx + 108,
             Y2 = cy,
             Stroke = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255)),
             StrokeThickness = 1.0
         });
 
-        // Center Nectar beacon
         var halo = new Ellipse
         {
             Width = 20,
@@ -931,7 +944,7 @@ public sealed partial class IslandWindow : Window
             var peer = peers[i];
             double angleDeg = count == 1 ? 90.0 : 32.0 + (116.0 * i / (count - 1));
             double rad = angleDeg * Math.PI / 180.0;
-            double dist = 72.0;
+            double dist = 68.0;
             double px = cx + Math.Cos(rad) * dist;
             double py = cy - Math.Sin(rad) * dist;
 
@@ -952,7 +965,7 @@ public sealed partial class IslandWindow : Window
             peerBtn.Click += async (_, _) => await SendQueuedFilesToPeerAsync(capturedPeer);
 
             Canvas.SetLeft(peerBtn, Math.Clamp(px - 36, 4, w - 84));
-            Canvas.SetTop(peerBtn, Math.Clamp(py - 14, 4, h - 46));
+            Canvas.SetTop(peerBtn, Math.Clamp(py - 14, 4, h - 40));
             RadarCanvas.Children.Add(peerBtn);
         }
     }
@@ -994,7 +1007,7 @@ public sealed partial class IslandWindow : Window
         if (_queuedDropFiles.Count > 0)
         {
             DropSelectedFilesText.Text = $"{_queuedDropFiles.Count} file(s) queued";
-            DropRadarTitle.Text = "Select a peer on the radar to send";
+            DropRadarTitle.Text = "Select a peer to send";
             await App.NekoDrop.RefreshSnapshotAsync();
         }
     }
@@ -1014,7 +1027,7 @@ public sealed partial class IslandWindow : Window
             {
                 _queuedDropFiles = files.Select(f => f.Path).ToList();
                 DropSelectedFilesText.Text = $"{_queuedDropFiles.Count} file(s) queued";
-                DropRadarTitle.Text = "Select a peer on the radar to send";
+                DropRadarTitle.Text = "Select a peer to send";
             }
         }
         catch (Exception ex)
@@ -1028,7 +1041,7 @@ public sealed partial class IslandWindow : Window
         bool ok = await App.NekoDrop.OpenReceiveAsync();
         DropRadarTitle.Text = ok
             ? "Ready for incoming AirDrop"
-            : "NekoDrop offline — LAN / LocalSend active";
+            : "0 devices nearby";
     }
 
     private async void DropRefresh_Click(object sender, RoutedEventArgs e)

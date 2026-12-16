@@ -22,13 +22,9 @@ public sealed record AltTabEntry(IntPtr Hwnd, string Title, string? ExecutablePa
 
 public sealed class DockService
 {
-    private readonly List<(string Key, string Title, string ExeName, string LaunchTarget, string Glyph)> _pinnedApps =
-    [
-        ("explorer", "File Explorer", "explorer", "explorer.exe", "\uE8B7"),
-        ("msedge", "Microsoft Edge", "msedge", "msedge.exe", "\uE774"),
-        ("windowsterminal", "Terminal", "windowsterminal", "wt.exe", "\uE756"),
-        ("notepad", "Notepad", "notepad", "notepad.exe", "\uE70B"),
-    ];
+    private sealed record PinnedAppEntry(string Key, string Title, string ExeName, string LaunchTarget, string? IconPath, string Glyph);
+
+    private readonly List<PinnedAppEntry> _pinnedApps = [];
 
     private static readonly HashSet<string> ExcludedClasses = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -40,8 +36,120 @@ public sealed class DockService
     private readonly uint _selfPid = (uint)Environment.ProcessId;
     private readonly Dictionary<string, WriteableBitmap?> _iconCache = new(StringComparer.OrdinalIgnoreCase);
 
+    public DockService()
+    {
+        InitializePinnedApps();
+    }
+
+    private void InitializePinnedApps()
+    {
+        // 1. Discover real Windows pinned taskbar shortcuts (.lnk) first
+        try
+        {
+            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            string taskBarDir = Path.Combine(appData, "Microsoft", "Internet Explorer", "Quick Launch", "User Pinned", "TaskBar");
+            if (Directory.Exists(taskBarDir))
+            {
+                foreach (string lnk in Directory.GetFiles(taskBarDir, "*.lnk").OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+                {
+                    string title = Path.GetFileNameWithoutExtension(lnk);
+                    string exeGuess = title.Contains("Edge", StringComparison.OrdinalIgnoreCase) ? "msedge"
+                        : title.Contains("Explorer", StringComparison.OrdinalIgnoreCase) ? "explorer"
+                        : title.Contains("Terminal", StringComparison.OrdinalIgnoreCase) ? "windowsterminal"
+                        : title.ToLowerInvariant().Replace(" ", "");
+
+                    if (!_pinnedApps.Any(p => string.Equals(p.Key, exeGuess, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        _pinnedApps.Add(new PinnedAppEntry(exeGuess, title, exeGuess, lnk, lnk, "\uE737"));
+                    }
+                    if (_pinnedApps.Count >= 6) break;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"DockService taskbar pin scan warning: {ex.Message}");
+        }
+
+        // 2. Ensure core defaults exist with real resolved binary paths for SHGetFileInfoW/ExtractIconExW
+        (string Key, string Title, string ExeName, string BinaryName, string Glyph)[] defaults =
+        [
+            ("explorer", "File Explorer", "explorer", "explorer.exe", "\uE8B7"),
+            ("msedge", "Microsoft Edge", "msedge", "msedge.exe", "\uE774"),
+            ("windowsterminal", "Terminal", "windowsterminal", "wt.exe", "\uE756"),
+            ("notepad", "Notepad", "notepad", "notepad.exe", "\uE70B"),
+        ];
+
+        foreach (var d in defaults)
+        {
+            if (_pinnedApps.Any(p => string.Equals(p.ExeName, d.ExeName, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            string? resolved = ResolveBinaryPath(d.BinaryName);
+            _pinnedApps.Add(new PinnedAppEntry(
+                d.Key,
+                d.Title,
+                d.ExeName,
+                resolved ?? d.BinaryName,
+                resolved,
+                d.Glyph));
+        }
+    }
+
+    private static string? ResolveBinaryPath(string binaryName)
+    {
+        string winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        string sysDir = Environment.SystemDirectory;
+        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string progFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        string progFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+
+        string[] candidates = binaryName.ToLowerInvariant() switch
+        {
+            "explorer.exe" => [Path.Combine(winDir, "explorer.exe")],
+            "notepad.exe" => [Path.Combine(sysDir, "notepad.exe"), Path.Combine(winDir, "notepad.exe")],
+            "msedge.exe" =>
+            [
+                Path.Combine(progFilesX86, "Microsoft", "Edge", "Application", "msedge.exe"),
+                Path.Combine(progFiles, "Microsoft", "Edge", "Application", "msedge.exe")
+            ],
+            "wt.exe" =>
+            [
+                Path.Combine(localAppData, "Microsoft", "WindowsApps", "wt.exe"),
+                Path.Combine(sysDir, "cmd.exe")
+            ],
+            _ => [Path.Combine(sysDir, binaryName), Path.Combine(winDir, binaryName)]
+        };
+
+        foreach (string c in candidates)
+        {
+            if (!string.IsNullOrWhiteSpace(c) && File.Exists(c))
+            {
+                return c;
+            }
+        }
+
+        string? pathEnv = Environment.GetEnvironmentVariable("PATH");
+        if (!string.IsNullOrWhiteSpace(pathEnv))
+        {
+            foreach (string dir in pathEnv.Split(';', StringSplitOptions.RemoveEmptyEntries))
+            {
+                try
+                {
+                    string full = Path.Combine(dir.Trim(), binaryName);
+                    if (File.Exists(full)) return full;
+                }
+                catch { }
+            }
+        }
+
+        return null;
+    }
+
     public IReadOnlyList<DockItem> GetPinnedFallbackSnapshot() =>
-        _pinnedApps.Select(p => new DockItem(p.Key, p.Title, IntPtr.Zero, p.LaunchTarget, p.Glyph, true, false, false, null)).ToList();
+        _pinnedApps.Select(p => new DockItem(p.Key, p.Title, IntPtr.Zero, p.LaunchTarget, p.Glyph, true, false, false, p.IconPath)).ToList();
 
     public IReadOnlyList<DockItem> GetSnapshot()
     {
@@ -60,11 +168,11 @@ public sealed class DockService
             if (match.Hwnd != IntPtr.Zero)
             {
                 consumedHwnds.Add(match.Hwnd);
-                items.Add(new DockItem(pin.Key, match.Title, match.Hwnd, pin.LaunchTarget, pin.Glyph, true, true, match.Hwnd == foreground, match.ExePath));
+                items.Add(new DockItem(pin.Key, match.Title, match.Hwnd, pin.LaunchTarget, pin.Glyph, true, true, match.Hwnd == foreground, match.ExePath ?? pin.IconPath));
             }
             else
             {
-                items.Add(new DockItem(pin.Key, pin.Title, IntPtr.Zero, pin.LaunchTarget, pin.Glyph, true, false, false, null));
+                items.Add(new DockItem(pin.Key, pin.Title, IntPtr.Zero, pin.LaunchTarget, pin.Glyph, true, false, false, pin.IconPath));
             }
         }
 
@@ -97,7 +205,7 @@ public sealed class DockService
         if (item.IsPinned || string.IsNullOrWhiteSpace(item.ExecutablePath)) return;
         string exeKey = Path.GetFileNameWithoutExtension(item.ExecutablePath).ToLowerInvariant();
         if (_pinnedApps.Any(p => string.Equals(p.ExeName, exeKey, StringComparison.OrdinalIgnoreCase))) return;
-        _pinnedApps.Add((exeKey, item.Title, exeKey, item.ExecutablePath, "\uE737"));
+        _pinnedApps.Add(new PinnedAppEntry(exeKey, item.Title, exeKey, item.ExecutablePath, item.ExecutablePath, "\uE737"));
     }
 
     public void UnpinItem(DockItem item)
@@ -152,16 +260,17 @@ public sealed class DockService
 
     public WriteableBitmap? GetOrExtractIcon(DockItem item)
     {
-        string cacheKey = !string.IsNullOrWhiteSpace(item.ExecutablePath) ? item.ExecutablePath : item.Key;
+        string? pathForIcon = !string.IsNullOrWhiteSpace(item.ExecutablePath) ? item.ExecutablePath : item.LaunchTarget;
+        string cacheKey = !string.IsNullOrWhiteSpace(pathForIcon) ? pathForIcon : item.Key;
         if (_iconCache.TryGetValue(cacheKey, out WriteableBitmap? cached)) return cached;
 
         IntPtr hIcon = IntPtr.Zero;
         bool shouldDestroy = false;
 
         if (item.Hwnd != IntPtr.Zero) hIcon = TryGetWindowIcon(item.Hwnd);
-        if (hIcon == IntPtr.Zero && !string.IsNullOrWhiteSpace(item.ExecutablePath))
+        if (hIcon == IntPtr.Zero && !string.IsNullOrWhiteSpace(pathForIcon))
         {
-            hIcon = TryGetShellFileIcon(item.ExecutablePath);
+            hIcon = TryGetShellFileIcon(pathForIcon);
             shouldDestroy = hIcon != IntPtr.Zero;
         }
 
@@ -237,7 +346,18 @@ public sealed class DockService
     {
         var shfi = new Win32InteropHelper.SHFILEINFO();
         IntPtr res = Win32InteropHelper.SHGetFileInfoW(path, 0, ref shfi, (uint)Marshal.SizeOf<Win32InteropHelper.SHFILEINFO>(), Win32InteropHelper.SHGFI_ICON | Win32InteropHelper.SHGFI_LARGEICON);
-        return res != IntPtr.Zero ? shfi.hIcon : IntPtr.Zero;
+        if (res != IntPtr.Zero && shfi.hIcon != IntPtr.Zero)
+        {
+            return shfi.hIcon;
+        }
+
+        IntPtr[] largeIcons = new IntPtr[1];
+        if (Win32InteropHelper.ExtractIconExW(path, 0, largeIcons, null, 1) > 0 && largeIcons[0] != IntPtr.Zero)
+        {
+            return largeIcons[0];
+        }
+
+        return IntPtr.Zero;
     }
 
     private static WriteableBitmap? ConvertHIconToPremultipliedBitmap(IntPtr hIcon)
@@ -258,7 +378,7 @@ public sealed class DockService
             {
                 biSize = (uint)Marshal.SizeOf<Win32InteropHelper.BITMAPINFOHEADER>(),
                 biWidth = width,
-                biHeight = -height, // Top-down BGRA
+                biHeight = -height,
                 biPlanes = 1,
                 biBitCount = 32,
                 biCompression = 0,
@@ -286,7 +406,6 @@ public sealed class DockService
                 }
                 else
                 {
-                    // Premultiply RGB by alpha for WinUI 3 WriteableBitmap (BGRA8888 premultiplied)
                     for (int i = 0; i < pixels.Length; i += 4)
                     {
                         byte a = pixels[i + 3];
