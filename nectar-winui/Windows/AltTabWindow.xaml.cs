@@ -30,6 +30,7 @@ public sealed partial class AltTabWindow : Window
     private IReadOnlyList<AltTabEntry> _entries = [];
     private int _selectedIndex;
     private bool _isVisible;
+    private bool _isInitialized;
 
     public AltTabWindow()
     {
@@ -41,6 +42,7 @@ public sealed partial class AltTabWindow : Window
 
         // Keep hidden at startup until Alt+Tab is pressed
         Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+        _isInitialized = true;
 
         Closed += (_, _) =>
         {
@@ -95,6 +97,7 @@ public sealed partial class AltTabWindow : Window
 
     public void ShowAndCycle(int delta)
     {
+        if (!_isInitialized) return;
         DispatcherQueue.TryEnqueue(() =>
         {
             try

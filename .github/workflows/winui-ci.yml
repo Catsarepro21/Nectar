@@ -60,6 +60,12 @@ jobs:
             throw "Nectar.exe not found for smoke test."
           }
 
+          # Clear any stale winui.log from prior runs
+          $winuiLogSrc = Join-Path $env:LOCALAPPDATA "Nectar\winui.log"
+          if (Test-Path $winuiLogSrc) {
+            Remove-Item -Path $winuiLogSrc -Force -ErrorAction SilentlyContinue
+          }
+
           Add-Type -AssemblyName System.Windows.Forms
           Add-Type -AssemblyName System.Drawing
           Add-Type @"
@@ -109,6 +115,7 @@ jobs:
           $proc = $null
           $exitStatusSummary = "Not started"
           $smokeError = $null
+          $failureReasons = New-Object System.Collections.Generic.List[string]
 
           try {
             Write-Host "Launching $($exeFile.FullName)..."
@@ -119,6 +126,7 @@ jobs:
             if ($proc.HasExited) {
               $exitStatusSummary = "Exited early before capture (ExitCode: $($proc.ExitCode))"
               Write-Warning $exitStatusSummary
+              $failureReasons.Add("Nectar.exe exited early before screenshot capture (ExitCode: $($proc.ExitCode))")
             } else {
               $exitStatusSummary = "Running normally after 5s startup (PID: $($proc.Id))"
               Write-Host $exitStatusSummary
@@ -150,12 +158,18 @@ jobs:
             Write-Host "Clicked top-center at ($clickX, $clickY)"
             Start-Sleep -Seconds 2
 
+            $proc.Refresh()
+            if ($proc.HasExited -and $failureReasons.Count -eq 0) {
+              $failureReasons.Add("Nectar.exe exited during click/expand interaction (ExitCode: $($proc.ExitCode))")
+            }
+
             $expW = [Math]::Min(900, $screen.Width)
             $expX = $screen.X + [int](($screen.Width - $expW) / 2)
             Save-ScreenCrop -X $expX -Y $screen.Y -Width $expW -Height 520 -OutPath (Join-Path $artifactsDir "island-expanded.png")
           } catch {
             $smokeError = $_.Exception.ToString()
             Write-Warning "Smoke test exception: $smokeError"
+            $failureReasons.Add("Smoke script exception: $($_.Exception.Message)")
           } finally {
             if ($proc -ne $null) {
               try {
@@ -163,7 +177,7 @@ jobs:
                 if (-not $proc.HasExited) {
                   Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
                   $proc.WaitForExit(3000) | Out-Null
-                  $exitStatusSummary += " -> Terminated cleanly in finally"
+                  $exitStatusSummary += " -> Alive through all 4 captures; terminated cleanly in finally"
                 } else {
                   $exitStatusSummary += " -> Already exited (ExitCode: $($proc.ExitCode))"
                 }
@@ -173,13 +187,15 @@ jobs:
             }
             Get-Process -Name "Nectar" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
-            $winuiLogSrc = Join-Path $env:LOCALAPPDATA "Nectar\winui.log"
             $winuiLogContent = "_No winui.log generated._"
             if (Test-Path $winuiLogSrc) {
               Copy-Item -Path $winuiLogSrc -Destination (Join-Path $artifactsDir "winui.log") -Force
               $rawLog = Get-Content -Path $winuiLogSrc -Raw -ErrorAction SilentlyContinue
               if (-not [string]::IsNullOrWhiteSpace($rawLog)) {
                 $winuiLogContent = $rawLog
+                if ($rawLog -match "UnhandledException") {
+                  $failureReasons.Add("winui.log recorded an UnhandledException")
+                }
               } else {
                 $winuiLogContent = "_winui.log exists but is empty._"
               }
@@ -190,6 +206,7 @@ jobs:
 
             Write-Host "=== SMOKE SUMMARY ==="
             Write-Host "Process Status: $exitStatusSummary"
+            Write-Host "Failure Count: $($failureReasons.Count)"
             Write-Host "=== winui.log ==="
             Write-Host $winuiLogContent
             if (-not [string]::IsNullOrWhiteSpace($stdoutText)) {
@@ -204,7 +221,8 @@ jobs:
             $summaryLines = @(
               "### WinUI 3 Visual Smoke Test",
               "- **Executable:** ``$($exeFile.FullName)``",
-              "- **Process Status:** $exitStatusSummary"
+              "- **Process Status:** $exitStatusSummary",
+              "- **Result:** $(if ($failureReasons.Count -eq 0) { 'PASS' } else { 'FAIL (' + ($failureReasons -join '; ') + ')' })"
             )
             if ($smokeError) {
               $summaryLines += "- **Smoke Script Error:** ``$smokeError``"
@@ -234,7 +252,13 @@ jobs:
             }
           }
 
+          if ($failureReasons.Count -gt 0) {
+            Write-Error ("Visual smoke test failed: " + ($failureReasons -join "; "))
+            exit 1
+          }
+
       - name: Upload smoke-test screenshots & logs
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: nectar-winui-screenshots

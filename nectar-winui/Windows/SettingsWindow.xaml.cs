@@ -134,26 +134,26 @@ public sealed partial class SettingsWindow : Window
 
     private void MatchAccentToggle_Toggled(object sender, RoutedEventArgs e)
     {
-        if (_initializing) return;
+        if (_initializing || MatchAccentToggle is null) return;
         App.Accent.MatchWindowsAccent = MatchAccentToggle.IsOn;
         BuildAccentSwatches();
     }
 
     private void HideTaskbarToggle_Toggled(object sender, RoutedEventArgs e)
     {
-        if (_initializing) return;
+        if (_initializing || HideTaskbarToggle is null) return;
         App.Taskbar.HideTaskbar = HideTaskbarToggle.IsOn;
     }
 
     private void AltTabToggle_Toggled(object sender, RoutedEventArgs e)
     {
-        if (_initializing) return;
+        if (_initializing || AltTabToggle is null) return;
         App.AltTabHook.IsEnabled = AltTabToggle.IsOn;
     }
 
     private void StartupToggle_Toggled(object sender, RoutedEventArgs e)
     {
-        if (_initializing) return;
+        if (_initializing || StartupToggle is null) return;
         App.SystemControl.SetLaunchOnStartup(StartupToggle.IsOn);
     }
 

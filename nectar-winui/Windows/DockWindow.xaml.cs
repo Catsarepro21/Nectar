@@ -32,6 +32,7 @@ public sealed partial class DockWindow : Window
     private string _lastSignature = string.Empty;
     private IReadOnlyList<DockItem> _currentItems = [];
     private double _currentWidthDip = 520.0;
+    private bool _isInitialized;
 
     public DockWindow()
     {
@@ -48,6 +49,7 @@ public sealed partial class DockWindow : Window
             RebuildDockButtons(_currentItems);
             UpdateStatusCluster();
             PositionAndClipDock();
+            _isInitialized = true;
         }
         catch (Exception ex)
         {
@@ -66,6 +68,7 @@ public sealed partial class DockWindow : Window
 
         Activated += (_, _) =>
         {
+            if (!_isInitialized) return;
             Win32InteropHelper.ApplyBorderlessOverlayStyles(_hwnd, Win32InteropHelper.DWMWCP_DONOTROUND, nonActivating: true);
             PositionAndClipDock();
         };

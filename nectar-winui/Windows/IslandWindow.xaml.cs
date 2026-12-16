@@ -41,7 +41,8 @@ public sealed partial class IslandWindow : Window
 
     private bool _isExpanded;
     private int _activeTabIndex; // Persists across hover/collapse; never resets to 0 unexpectedly
-    private bool _suppressSliderEvents;
+    private bool _isInitialized;
+    private bool _suppressSliderEvents = true;
     private bool _isDndEnabled;
     private bool _focusRunning;
     private TimeSpan _focusRemaining = TimeSpan.FromMinutes(25);
@@ -108,6 +109,8 @@ public sealed partial class IslandWindow : Window
         SyncControlCenterState();
         ApplyActiveTabVisuals();
         ResizeAndPositionIsland();
+        _isInitialized = true;
+        _suppressSliderEvents = false;
 
         Activated += (_, _) =>
         {
@@ -554,7 +557,7 @@ public sealed partial class IslandWindow : Window
 
     private void VolumeSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
     {
-        if (_suppressSliderEvents) return;
+        if (!_isInitialized || _suppressSliderEvents || CtrlVolumeSlider is null || MediaVolumeSlider is null || CtrlVolumeText is null || MediaVolumeLabel is null) return;
         int val = (int)Math.Round(e.NewValue);
         App.SystemControl.SetVolumePercent(val);
 
@@ -568,7 +571,7 @@ public sealed partial class IslandWindow : Window
 
     private void BrightnessSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
     {
-        if (_suppressSliderEvents || !App.SystemControl.IsBrightnessSupported) return;
+        if (!_isInitialized || _suppressSliderEvents || !App.SystemControl.IsBrightnessSupported || CtrlBrightnessText is null) return;
         int val = (int)Math.Round(e.NewValue);
         App.SystemControl.SetBrightnessPercent(val);
         CtrlBrightnessText.Text = $"{val}%";
