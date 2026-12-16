@@ -2,7 +2,9 @@ using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Nectar.WinUI.Interop;
 using Nectar.WinUI.Services;
+using WinRT.Interop;
 using Windows.Graphics;
 using Windows.UI;
 
@@ -44,6 +46,17 @@ public sealed partial class SettingsWindow : Window
         };
 
         _initializing = false;
+    }
+
+    public void BringToFront()
+    {
+        Activate();
+        IntPtr hwnd = WindowNative.GetWindowHandle(this);
+        if (hwnd != IntPtr.Zero)
+        {
+            Win32InteropHelper.ShowWindow(hwnd, Win32InteropHelper.SW_RESTORE);
+            Win32InteropHelper.SetForegroundWindow(hwnd);
+        }
     }
 
     private void BuildAccentSwatches()
@@ -186,12 +199,12 @@ public sealed partial class SettingsWindow : Window
         try
         {
             string path = RepoPathBox.Text.Trim();
-            var progress = new Progress<string>(line =>
+            void LogProgress(string line)
             {
-                BuilderLogBox.Text += line + Environment.NewLine;
-            });
+                DispatcherQueue.TryEnqueue(() => BuilderLogBox.Text += line + Environment.NewLine);
+            }
 
-            var (success, message) = await App.LocalBuilder.PullAndBuildAsync(path, progress);
+            var (success, message) = await App.LocalBuilder.PullAndBuildAsync(path, LogProgress);
             BuilderStatusText.Text = message;
             if (success)
             {

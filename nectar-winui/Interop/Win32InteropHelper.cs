@@ -50,6 +50,7 @@ internal static class Win32InteropHelper
     public static readonly IntPtr HKEY_CURRENT_USER = new(unchecked((int)0x80000001));
 
     public const int SW_HIDE = 0;
+    public const int WINDING = 2;
     public const int SW_SHOWNA = 8;
     public const int SW_MINIMIZE = 6;
     public const int SW_RESTORE = 9;
@@ -105,6 +106,8 @@ internal static class Win32InteropHelper
         public int Top;
         public int Right;
         public int Bottom;
+        public int Width => Right - Left;
+        public int Height => Bottom - Top;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -487,13 +490,13 @@ internal static class Win32InteropHelper
             var pids = Process.GetProcessesByName(processNameWithoutExt).Select(p => (uint)p.Id).ToHashSet();
             if (pids.Count == 0) return;
             int cloak = 1;
-            EnumWindows((hwnd, _) =>
+            EnumWindows((hwnd, lParam) =>
             {
                 GetWindowThreadProcessId(hwnd, out uint pid);
                 if (pids.Contains(pid))
                 {
-                    _ = DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, ref cloak, sizeof(int));
-                    _ = ShowWindow(hwnd, SW_HIDE);
+                    DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, ref cloak, sizeof(int));
+                    ShowWindow(hwnd, SW_HIDE);
                 }
                 return true;
             }, IntPtr.Zero);
