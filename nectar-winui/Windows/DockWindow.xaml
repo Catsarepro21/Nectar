@@ -119,6 +119,7 @@
 
                     <Button x:Name="VolumeStatusButton"
                             Click="VolumeFlyout_Click"
+                            PointerWheelChanged="VolumeFlyout_PointerWheelChanged"
                             Background="Transparent"
                             BorderThickness="0"
                             Padding="6,6"

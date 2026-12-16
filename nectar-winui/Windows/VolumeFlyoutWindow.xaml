@@ -8,28 +8,111 @@
         x:Name="RootGrid"
         Background="Transparent"
         PointerEntered="RootGrid_PointerEntered"
-        PointerExited="RootGrid_PointerExited">
+        PointerExited="RootGrid_PointerExited"
+        PointerWheelChanged="RootGrid_PointerWheelChanged">
 
         <Border
             x:Name="FlyoutCard"
             Background="#660C0F16"
             BorderBrush="#2EFFFFFF"
             BorderThickness="1"
-            CornerRadius="20"
-            Padding="12,14,12,14">
+            CornerRadius="22"
+            Padding="0,10,0,10">
 
-            <Grid ColumnSpacing="12">
+            <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="54" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <!-- Left: Expandable Per-App Mixer Panel -->
+                <!-- Column 0 (Left Edge Anchor): Centered 54px Vertical Tactile Capsule Rail -->
+                <Grid Grid.Column="0" Width="54" RowSpacing="8" HorizontalAlignment="Center">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="148" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Top: Centered Mixer Expand Toggle -->
+                    <Button
+                        x:Name="ExpandMixerButton"
+                        Grid.Row="0"
+                        Width="32"
+                        Height="28"
+                        HorizontalAlignment="Center"
+                        Padding="0"
+                        CornerRadius="9"
+                        Background="#14FFFFFF"
+                        BorderThickness="0"
+                        Click="ExpandMixer_Click"
+                        ToolTipService.ToolTip="App Mixer &amp; Output">
+                        <FontIcon x:Name="ExpandMixerIcon" Glyph="&#xE9E9;" FontSize="12" Foreground="#DCE3EE" />
+                    </Button>
+
+                    <!-- Center: Tactile iOS/macOS Thick Vertical Filled Capsule Bar (no giant knob) -->
+                    <Border
+                        x:Name="MasterBarTrack"
+                        Grid.Row="1"
+                        Width="28"
+                        Height="148"
+                        HorizontalAlignment="Center"
+                        CornerRadius="14"
+                        Background="#16FFFFFF"
+                        BorderBrush="#1AFFFFFF"
+                        BorderThickness="1"
+                        PointerPressed="MasterBarTrack_PointerPressed"
+                        PointerMoved="MasterBarTrack_PointerMoved"
+                        PointerReleased="MasterBarTrack_PointerReleased"
+                        PointerCaptureLost="MasterBarTrack_PointerCaptureLost">
+                        <Grid>
+                            <Border
+                                x:Name="MasterBarFill"
+                                VerticalAlignment="Bottom"
+                                HorizontalAlignment="Stretch"
+                                Height="74"
+                                CornerRadius="13"
+                                Background="#E6EEF8"
+                                IsHitTestVisible="False" />
+                        </Grid>
+                    </Border>
+
+                    <!-- Tabular Volume Readout -->
+                    <TextBlock
+                        x:Name="MasterVolumeText"
+                        Grid.Row="2"
+                        Text="50"
+                        FontFamily="Segoe UI Variable"
+                        FontSize="11"
+                        FontWeight="SemiBold"
+                        Typography.NumeralAlignment="Tabular"
+                        Foreground="#F5F7FA"
+                        HorizontalAlignment="Center" />
+
+                    <!-- Bottom: Centered Mute / Speaker Button -->
+                    <Button
+                        x:Name="MasterMuteButton"
+                        Grid.Row="3"
+                        Width="32"
+                        Height="32"
+                        HorizontalAlignment="Center"
+                        Padding="0"
+                        CornerRadius="16"
+                        Background="#16FFFFFF"
+                        BorderThickness="0"
+                        Click="MasterMute_Click"
+                        ToolTipService.ToolTip="Mute / Unmute">
+                        <FontIcon x:Name="MasterMuteIcon" Glyph="&#xE767;" FontSize="13" Foreground="#F5F7FA" />
+                    </Button>
+                </Grid>
+
+                <!-- Column 1 (Expands Rightward Away from Left Bezel): Per-App Mixer & Output -->
                 <Grid
                     x:Name="AppMixerPanel"
-                    Grid.Column="0"
-                    Width="216"
+                    Grid.Column="1"
+                    Width="232"
                     Visibility="Collapsed"
+                    Padding="6,0,12,0"
                     RowSpacing="8">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -39,7 +122,7 @@
 
                     <Grid Grid.Row="0">
                         <TextBlock
-                            Text="App Mixer"
+                            Text="Audio Mixer"
                             FontFamily="Segoe UI Variable"
                             FontSize="12"
                             FontWeight="SemiBold"
@@ -59,7 +142,6 @@
                         </Button>
                     </Grid>
 
-                    <!-- Compact Output Device Switcher -->
                     <ComboBox
                         x:Name="OutputDeviceCombo"
                         Grid.Row="1"
@@ -74,74 +156,9 @@
                         PlaceholderText="Output device"
                         SelectionChanged="OutputDeviceCombo_SelectionChanged" />
 
-                    <!-- Active App Sessions -->
-                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" MaxHeight="208">
-                        <StackPanel x:Name="AppSessionsList" Spacing="8" />
+                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" MaxHeight="178">
+                        <StackPanel x:Name="AppSessionsList" Spacing="7" />
                     </ScrollViewer>
-                </Grid>
-
-                <!-- Right: Compact Vertical Master Volume Rail -->
-                <Grid Grid.Column="1" Width="46" RowSpacing="8">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-
-                    <!-- Expand/Collapse App Mixer Toggle -->
-                    <Button
-                        x:Name="ExpandMixerButton"
-                        Grid.Row="0"
-                        Width="34"
-                        Height="30"
-                        HorizontalAlignment="Center"
-                        Padding="0"
-                        CornerRadius="10"
-                        Background="#14FFFFFF"
-                        BorderThickness="0"
-                        Click="ExpandMixer_Click"
-                        ToolTipService.ToolTip="App Mixer &amp; Output">
-                        <FontIcon x:Name="ExpandMixerIcon" Glyph="&#xE9E9;" FontSize="12" Foreground="#DCE3EE" />
-                    </Button>
-
-                    <!-- Vertical Master Volume Slider -->
-                    <Slider
-                        x:Name="MasterVolumeSlider"
-                        Grid.Row="1"
-                        Orientation="Vertical"
-                        Minimum="0"
-                        Maximum="100"
-                        Height="168"
-                        HorizontalAlignment="Center"
-                        ValueChanged="MasterVolumeSlider_ValueChanged" />
-
-                    <!-- Percent Readout -->
-                    <TextBlock
-                        x:Name="MasterVolumeText"
-                        Grid.Row="2"
-                        Text="50"
-                        FontFamily="Segoe UI Variable"
-                        FontSize="11.5"
-                        FontWeight="SemiBold"
-                        Foreground="#F5F7FA"
-                        HorizontalAlignment="Center" />
-
-                    <!-- Mute Button -->
-                    <Button
-                        x:Name="MasterMuteButton"
-                        Grid.Row="3"
-                        Width="34"
-                        Height="34"
-                        HorizontalAlignment="Center"
-                        Padding="0"
-                        CornerRadius="17"
-                        Background="#16FFFFFF"
-                        BorderThickness="0"
-                        Click="MasterMute_Click"
-                        ToolTipService.ToolTip="Mute / Unmute">
-                        <FontIcon x:Name="MasterMuteIcon" Glyph="&#xE767;" FontSize="14" Foreground="#F5F7FA" />
-                    </Button>
                 </Grid>
             </Grid>
         </Border>

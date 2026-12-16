@@ -31,7 +31,7 @@ public sealed partial class IslandWindow : Window
     private const double CollapsedHeight = 32.0;
     private const double ExpandedWidth = 580.0;
     private const double FixedHwndWidthDip = 580.0;
-    private const double FixedHwndHeightDip = 300.0;
+    private const double FixedHwndHeightDip = 380.0;
     private const double EarRadiusDip = 14.0;
 
     private readonly IntPtr _hwnd;
@@ -47,7 +47,6 @@ public sealed partial class IslandWindow : Window
     private List<AudioOutputDevice> _audioDevices = [];
 
     private bool _isInitialized;
-    private bool _suppressSliderEvents = true;
     private bool _suppressDeviceEvents = true;
     private bool _isExpanded;
     private int _activeTab;
@@ -92,6 +91,11 @@ public sealed partial class IslandWindow : Window
     private int _cachedCpu;
     private int _cachedRam;
     private int _pendingBrightness = -1;
+    private bool _scrubbingCtrlVol;
+    private bool _scrubbingMediaVol;
+    private bool _scrubbingBrightness;
+    private bool _scrubbingTimeline;
+    private double _timelinePct;
     private int _brightnessWorkerActive;
     private int _metricsRefreshInFlight;
     private int _controlsRefreshInFlight;
@@ -105,7 +109,6 @@ public sealed partial class IslandWindow : Window
 
     public IslandWindow()
     {
-        _suppressSliderEvents = true;
         _suppressDeviceEvents = true;
         InitializeComponent();
         _hwnd = WindowNative.GetWindowHandle(this);
@@ -359,15 +362,15 @@ public sealed partial class IslandWindow : Window
 
     private double GetExpandedHeightForTab(int tab) => tab switch
     {
-        0 => 182.0, // Status
-        1 => 238.0, // Media
-        2 => 274.0, // Controls (+ Power quick actions)
-        3 => 262.0, // Clips
-        4 => 212.0, // Focus
-        5 => 238.0, // Drop
-        6 => 252.0, // Alerts Inbox
-        7 => 256.0, // Calendar Agenda
-        _ => 182.0
+        0 => 192.0, // Status
+        1 => 246.0, // Media
+        2 => _cachedBrightnessSupported ? 248.0 : 210.0, // Controls (auto-tightens if Brightness hidden)
+        3 => 274.0, // Clips
+        4 => 222.0, // Focus
+        5 => 250.0, // Drop
+        6 => 264.0, // Alerts Inbox
+        7 => 268.0, // Calendar Agenda
+        _ => 192.0
     };
 
     /// <summary>
@@ -876,17 +879,12 @@ public sealed partial class IslandWindow : Window
         MediaPositionText.Text = FormatDuration(s.Position);
         MediaDurationText.Text = FormatDuration(s.Duration);
 
-        _suppressSliderEvents = true;
-        try
+        if (!_scrubbingTimeline)
         {
-            double pct = s.Duration.TotalSeconds > 0
+            _timelinePct = s.Duration.TotalSeconds > 0
                 ? Math.Clamp((s.Position.TotalSeconds / s.Duration.TotalSeconds) * 100.0, 0.0, 100.0)
                 : 0.0;
-            MediaTimelineSlider.Value = pct;
-        }
-        finally
-        {
-            _suppressSliderEvents = false;
+            RenderMediaTimelineFill(_timelinePct);
         }
 
         string sig = $"{s.HasSession}:{s.Title}:{s.Artist}";
@@ -978,18 +976,51 @@ public sealed partial class IslandWindow : Window
     private void MediaPlayPause_Click(object sender, RoutedEventArgs e) => _ = App.Media.TogglePlayPauseAsync();
     private void MediaNext_Click(object sender, RoutedEventArgs e) => _ = App.Media.SkipNextAsync();
 
-    private void MediaTimelineSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    private void RenderMediaTimelineFill(double pct)
     {
-        if (!_isInitialized || _suppressSliderEvents || _lastDuration.TotalSeconds <= 0) return;
-        var preview = TimeSpan.FromSeconds((e.NewValue / 100.0) * _lastDuration.TotalSeconds);
-        MediaPositionText.Text = FormatDuration(preview);
+        if (MediaTimelineFill is null || MediaTimelineTrack is null) return;
+        double trackW = MediaTimelineTrack.ActualWidth > 0 ? MediaTimelineTrack.ActualWidth : 420.0;
+        MediaTimelineFill.Width = Math.Clamp(Math.Round(trackW * (pct / 100.0)), 0.0, trackW);
     }
 
-    private void MediaTimelineSlider_PointerCaptureLost(object sender, PointerRoutedEventArgs e)
+    private void UpdateTimelineFromPointer(PointerRoutedEventArgs e)
     {
-        if (!_isInitialized || _suppressSliderEvents || _lastDuration.TotalSeconds <= 0) return;
-        var target = TimeSpan.FromSeconds((MediaTimelineSlider.Value / 100.0) * _lastDuration.TotalSeconds);
-        _ = App.Media.SeekAsync(target);
+        if (_lastDuration.TotalSeconds <= 0) return;
+        double trackW = MediaTimelineTrack.ActualWidth > 0 ? MediaTimelineTrack.ActualWidth : 420.0;
+        double x = e.GetCurrentPoint(MediaTimelineTrack).Position.X;
+        _timelinePct = Math.Clamp((x / trackW) * 100.0, 0.0, 100.0);
+        RenderMediaTimelineFill(_timelinePct);
+        MediaPositionText.Text = FormatDuration(TimeSpan.FromSeconds((_timelinePct / 100.0) * _lastDuration.TotalSeconds));
+    }
+
+    private void MediaTimeline_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (_lastDuration.TotalSeconds <= 0) return;
+        _scrubbingTimeline = true;
+        MediaTimelineHit.CapturePointer(e.Pointer);
+        UpdateTimelineFromPointer(e);
+    }
+
+    private void MediaTimeline_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_scrubbingTimeline) return;
+        UpdateTimelineFromPointer(e);
+    }
+
+    private void MediaTimeline_PointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_scrubbingTimeline) return;
+        _scrubbingTimeline = false;
+        MediaTimelineHit.ReleasePointerCapture(e.Pointer);
+        if (_lastDuration.TotalSeconds > 0)
+        {
+            _ = App.Media.SeekAsync(TimeSpan.FromSeconds((_timelinePct / 100.0) * _lastDuration.TotalSeconds));
+        }
+    }
+
+    private void MediaTimeline_PointerCaptureLost(object sender, PointerRoutedEventArgs e)
+    {
+        _scrubbingTimeline = false;
     }
 
     private void RefreshAudioOutputDevicesAsync()
@@ -1043,29 +1074,36 @@ public sealed partial class IslandWindow : Window
 
     private void ApplyCachedControlCenterState()
     {
-        if (CtrlVolumeSlider is null || MediaVolumeSlider is null || CtrlBrightnessSlider is null) return;
+        if (CtrlVolumeFill is null || MediaVolumeFill is null || CtrlBrightnessRow is null) return;
 
-        _suppressSliderEvents = true;
-        try
-        {
-            CtrlVolumeSlider.Value = _cachedVolume;
-            MediaVolumeSlider.Value = _cachedVolume;
-            CtrlVolumeText.Text = _cachedMuted ? "Muted" : $"{_cachedVolume}%";
-            MediaVolumeLabel.Text = _cachedMuted ? "Mute" : $"{_cachedVolume}%";
-            CtrlMuteIcon.Glyph = _cachedMuted || _cachedVolume == 0 ? "\uE74F" : "\uE767";
+        double ctrlVolW = CtrlVolumeTrack.ActualWidth > 0 ? CtrlVolumeTrack.ActualWidth : 520.0;
+        double mediaVolW = MediaVolumeTrack.ActualWidth > 0 ? MediaVolumeTrack.ActualWidth : 326.0;
+        double briW = CtrlBrightnessRow.ActualWidth > 0 ? CtrlBrightnessRow.ActualWidth : 520.0;
 
-            CtrlBrightnessSlider.Value = _cachedBrightness;
-            CtrlBrightnessSlider.IsEnabled = _cachedBrightnessSupported;
-            CtrlBrightnessText.Text = _cachedBrightnessSupported ? $"{_cachedBrightness}%" : "N/A";
-        }
-        finally
+        CtrlVolumeFill.Width = _cachedMuted ? 0.0 : Math.Round(ctrlVolW * (_cachedVolume / 100.0));
+        MediaVolumeFill.Width = _cachedMuted ? 0.0 : Math.Round(mediaVolW * (_cachedVolume / 100.0));
+        CtrlVolumeText.Text = _cachedMuted ? "Muted" : $"{_cachedVolume}%";
+        MediaVolumeLabel.Text = _cachedMuted ? "Mute" : $"{_cachedVolume}%";
+        CtrlMuteIcon.Glyph = _cachedMuted || _cachedVolume == 0 ? "\uE74F" : "\uE767";
+        CtrlMuteIcon.Foreground = new SolidColorBrush(_cachedMuted || _cachedVolume < 12
+            ? Color.FromArgb(255, 230, 236, 245)
+            : Color.FromArgb(255, 11, 14, 20));
+
+        // Auto-collapse Brightness row completely on desktop monitors lacking WMI & DDC/CI
+        bool wasVisible = CtrlBrightnessRow.Visibility == Visibility.Visible;
+        CtrlBrightnessRow.Visibility = _cachedBrightnessSupported ? Visibility.Visible : Visibility.Collapsed;
+        CtrlBrightnessFill.Width = Math.Round(briW * (_cachedBrightness / 100.0));
+        CtrlBrightnessText.Text = $"{_cachedBrightness}%";
+
+        if (wasVisible != _cachedBrightnessSupported && _isExpanded && _activeTab == 2)
         {
-            _suppressSliderEvents = false;
+            ResizeAndPositionIsland();
         }
 
         UpdateDockAutoHideTile();
-        CtrlTaskbarSub.Text = App.Taskbar.HideTaskbar ? "Hidden" : "Visible";
+        UpdateTaskbarTile();
         UpdateDndVisuals();
+        UpdateGamingModeVisual();
     }
 
     private void RefreshControlCenterAsync()
@@ -1098,51 +1136,42 @@ public sealed partial class IslandWindow : Window
         });
     }
 
+    private static SolidColorBrush SquircleBrush(bool active) =>
+        new(active ? Color.FromArgb(58, 59, 130, 246) : Color.FromArgb(13, 255, 255, 255));
+
     private async Task RefreshRadioTilesAsync()
     {
         try
         {
             var wifi = await App.SystemControl.GetRadioStateAsync(global::Windows.Devices.Radios.RadioKind.WiFi);
-            CtrlWifiSub.Text = wifi.Available ? (wifi.IsOn ? "On" : "Off") : (App.SystemControl.IsNetworkAvailable() ? "Connected" : "Offline");
+            bool wifiOn = wifi.Available ? wifi.IsOn : App.SystemControl.IsNetworkAvailable();
+            CtrlWifiBtn.Background = SquircleBrush(wifiOn);
 
             var bt = await App.SystemControl.GetRadioStateAsync(global::Windows.Devices.Radios.RadioKind.Bluetooth);
-            CtrlBtSub.Text = bt.Available ? (bt.IsOn ? "On" : "Off") : "Settings";
+            CtrlBtBtn.Background = SquircleBrush(bt.Available && bt.IsOn);
         }
         catch { }
     }
 
-    private void VolumeSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    private void CommitVolumePercent(int val)
     {
-        if (!_isInitialized || _suppressSliderEvents || CtrlVolumeSlider is null || MediaVolumeSlider is null) return;
-        int val = (int)Math.Round(e.NewValue);
+        val = Math.Clamp(val, 0, 100);
         _cachedVolume = val;
         _cachedMuted = false;
-
-        _suppressSliderEvents = true;
-        try
+        ApplyCachedControlCenterState();
+        _ = Task.Run(() =>
         {
-            CtrlVolumeSlider.Value = val;
-            MediaVolumeSlider.Value = val;
-        }
-        finally
-        {
-            _suppressSliderEvents = false;
-        }
-
-        CtrlVolumeText.Text = $"{val}%";
-        MediaVolumeLabel.Text = $"{val}%";
-        CtrlMuteIcon.Glyph = val == 0 ? "\uE74F" : "\uE767";
-        _ = Task.Run(() => App.SystemControl.SetVolumePercent(val));
+            App.SystemControl.SetMuted(false);
+            App.SystemControl.SetVolumePercent(val);
+        });
     }
 
-    private void BrightnessSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    private void CommitBrightnessPercent(int val)
     {
-        if (!_isInitialized || _suppressSliderEvents || CtrlBrightnessSlider is null) return;
-        int val = (int)Math.Round(e.NewValue);
+        val = Math.Clamp(val, 0, 100);
         _cachedBrightness = val;
-        CtrlBrightnessText.Text = $"{val}%";
+        ApplyCachedControlCenterState();
 
-        // Coalesce rapid drags onto a single background WMI worker so UI thread never blocks
         Interlocked.Exchange(ref _pendingBrightness, val);
         if (Interlocked.Exchange(ref _brightnessWorkerActive, 1) == 0)
         {
@@ -1165,8 +1194,107 @@ public sealed partial class IslandWindow : Window
         }
     }
 
-    private void CtrlWifi_Click(object sender, RoutedEventArgs e) => _ = App.SystemControl.ToggleRadioOrOpenSettingsAsync(global::Windows.Devices.Radios.RadioKind.WiFi);
-    private void CtrlBt_Click(object sender, RoutedEventArgs e) => _ = App.SystemControl.ToggleRadioOrOpenSettingsAsync(global::Windows.Devices.Radios.RadioKind.Bluetooth);
+    private void CtrlVolume_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        _scrubbingCtrlVol = true;
+        CtrlVolumeTrack.CapturePointer(e.Pointer);
+        double w = CtrlVolumeTrack.ActualWidth > 0 ? CtrlVolumeTrack.ActualWidth : 520.0;
+        CommitVolumePercent((int)Math.Round(Math.Clamp(e.GetCurrentPoint(CtrlVolumeTrack).Position.X / w, 0, 1) * 100));
+    }
+
+    private void CtrlVolume_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_scrubbingCtrlVol) return;
+        double w = CtrlVolumeTrack.ActualWidth > 0 ? CtrlVolumeTrack.ActualWidth : 520.0;
+        CommitVolumePercent((int)Math.Round(Math.Clamp(e.GetCurrentPoint(CtrlVolumeTrack).Position.X / w, 0, 1) * 100));
+    }
+
+    private void CtrlVolume_PointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_scrubbingCtrlVol) return;
+        _scrubbingCtrlVol = false;
+        CtrlVolumeTrack.ReleasePointerCapture(e.Pointer);
+    }
+
+    private void CtrlVolume_PointerCaptureLost(object sender, PointerRoutedEventArgs e) => _scrubbingCtrlVol = false;
+
+    private void MediaVolume_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        _scrubbingMediaVol = true;
+        MediaVolumeTrack.CapturePointer(e.Pointer);
+        double w = MediaVolumeTrack.ActualWidth > 0 ? MediaVolumeTrack.ActualWidth : 326.0;
+        CommitVolumePercent((int)Math.Round(Math.Clamp(e.GetCurrentPoint(MediaVolumeTrack).Position.X / w, 0, 1) * 100));
+    }
+
+    private void MediaVolume_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_scrubbingMediaVol) return;
+        double w = MediaVolumeTrack.ActualWidth > 0 ? MediaVolumeTrack.ActualWidth : 326.0;
+        CommitVolumePercent((int)Math.Round(Math.Clamp(e.GetCurrentPoint(MediaVolumeTrack).Position.X / w, 0, 1) * 100));
+    }
+
+    private void MediaVolume_PointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_scrubbingMediaVol) return;
+        _scrubbingMediaVol = false;
+        MediaVolumeTrack.ReleasePointerCapture(e.Pointer);
+    }
+
+    private void MediaVolume_PointerCaptureLost(object sender, PointerRoutedEventArgs e) => _scrubbingMediaVol = false;
+
+    private void VolumeCapsule_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
+    {
+        int delta = e.GetCurrentPoint(RootGrid).Properties.MouseWheelDelta;
+        if (delta == 0) return;
+        CommitVolumePercent(_cachedVolume + (delta > 0 ? 2 : -2));
+        e.Handled = true;
+    }
+
+    private void CtrlBrightness_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_cachedBrightnessSupported) return;
+        _scrubbingBrightness = true;
+        CtrlBrightnessRow.CapturePointer(e.Pointer);
+        double w = CtrlBrightnessRow.ActualWidth > 0 ? CtrlBrightnessRow.ActualWidth : 520.0;
+        CommitBrightnessPercent((int)Math.Round(Math.Clamp(e.GetCurrentPoint(CtrlBrightnessRow).Position.X / w, 0, 1) * 100));
+    }
+
+    private void CtrlBrightness_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_scrubbingBrightness) return;
+        double w = CtrlBrightnessRow.ActualWidth > 0 ? CtrlBrightnessRow.ActualWidth : 520.0;
+        CommitBrightnessPercent((int)Math.Round(Math.Clamp(e.GetCurrentPoint(CtrlBrightnessRow).Position.X / w, 0, 1) * 100));
+    }
+
+    private void CtrlBrightness_PointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_scrubbingBrightness) return;
+        _scrubbingBrightness = false;
+        CtrlBrightnessRow.ReleasePointerCapture(e.Pointer);
+    }
+
+    private void CtrlBrightness_PointerCaptureLost(object sender, PointerRoutedEventArgs e) => _scrubbingBrightness = false;
+
+    private void BrightnessCapsule_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_cachedBrightnessSupported) return;
+        int delta = e.GetCurrentPoint(RootGrid).Properties.MouseWheelDelta;
+        if (delta == 0) return;
+        CommitBrightnessPercent(_cachedBrightness + (delta > 0 ? 4 : -4));
+        e.Handled = true;
+    }
+
+    private async void CtrlWifi_Click(object sender, RoutedEventArgs e)
+    {
+        _ = await App.SystemControl.ToggleRadioOrOpenSettingsAsync(global::Windows.Devices.Radios.RadioKind.WiFi);
+        await RefreshRadioTilesAsync();
+    }
+
+    private async void CtrlBt_Click(object sender, RoutedEventArgs e)
+    {
+        _ = await App.SystemControl.ToggleRadioOrOpenSettingsAsync(global::Windows.Devices.Radios.RadioKind.Bluetooth);
+        await RefreshRadioTilesAsync();
+    }
 
     private void CtrlMute_Click(object sender, RoutedEventArgs e)
     {
@@ -1184,7 +1312,7 @@ public sealed partial class IslandWindow : Window
 
     private void UpdateDndVisuals()
     {
-        CtrlDndSub.Text = _dndEnabled ? "On" : "Off";
+        if (CtrlDndBtn is not null) CtrlDndBtn.Background = SquircleBrush(_dndEnabled);
         FocusDndBadge.Text = _dndEnabled ? "DND ON" : "DND OFF";
         FocusDndToggleBtn.Background = _dndEnabled
             ? new SolidColorBrush(Color.FromArgb(255, 59, 130, 246))
@@ -1209,11 +1337,14 @@ public sealed partial class IslandWindow : Window
 
     private void UpdateDockAutoHideTile()
     {
-        CtrlDockAutoHideSub.Text = App.Dock.VisibilityMode switch
+        if (CtrlDockAutoHideBtn is null || CtrlDockLabel is null) return;
+        bool isAuto = App.Dock.VisibilityMode != DockVisibilityMode.AlwaysVisible;
+        CtrlDockAutoHideBtn.Background = SquircleBrush(isAuto);
+        CtrlDockLabel.Text = App.Dock.VisibilityMode switch
         {
             DockVisibilityMode.SmartAutoHide => "Smart",
             DockVisibilityMode.AlwaysAutoHide => "Auto",
-            _ => "Always"
+            _ => "Pinned"
         };
     }
 
@@ -1224,7 +1355,12 @@ public sealed partial class IslandWindow : Window
 
     private void OnHideTaskbarChanged(object? sender, bool hidden)
     {
-        DispatcherQueue.TryEnqueue(() => CtrlTaskbarSub.Text = hidden ? "Hidden" : "Visible");
+        DispatcherQueue.TryEnqueue(UpdateTaskbarTile);
+    }
+
+    private void UpdateTaskbarTile()
+    {
+        if (CtrlTaskbarBtn is not null) CtrlTaskbarBtn.Background = SquircleBrush(App.Taskbar.HideTaskbar);
     }
 
     private void OpenSettings_Click(object sender, RoutedEventArgs e)
@@ -1852,10 +1988,8 @@ public sealed partial class IslandWindow : Window
 
     private void UpdateGamingModeVisual()
     {
-        if (CtrlGamingSub is null || CtrlGamingBtn is null) return;
-        bool active = App.GamingMode.IsActive;
-        CtrlGamingSub.Text = App.GamingMode.ManualOverride ? "Manual On" : (App.GamingMode.IsAutoActive ? "Auto On" : "Off");
-        CtrlGamingBtn.Background = new SolidColorBrush(active ? Color.FromArgb(42, 59, 130, 246) : Color.FromArgb(13, 255, 255, 255));
+        if (CtrlGamingBtn is null) return;
+        CtrlGamingBtn.Background = SquircleBrush(App.GamingMode.IsActive);
     }
 
     private void CtrlGaming_Click(object sender, RoutedEventArgs e)
@@ -1890,7 +2024,7 @@ public sealed partial class IslandWindow : Window
         if (now <= _shutdownConfirmUntil)
         {
             _shutdownConfirmUntil = DateTimeOffset.MinValue;
-            PowerShutdownText.Text = "Power";
+            PowerShutdownText.Text = "Shutdown";
             try { Process.Start(new ProcessStartInfo("shutdown.exe", "/s /t 0") { CreateNoWindow = true, UseShellExecute = false }); } catch { }
         }
         else

@@ -19,10 +19,11 @@ namespace Nectar.WinUI.Windows;
 
 public sealed partial class VolumeFlyoutWindow : Window
 {
-    private const double CompactWidthDip = 72.0;
-    private const double ExpandedWidthDip = 304.0;
-    private const double FlyoutHeightDip = 286.0;
-    private const double RightMarginDip = 14.0;
+    private const double CompactWidthDip = 54.0;
+    private const double ExpandedWidthDip = 290.0;
+    private const double FlyoutHeightDip = 266.0;
+    private const double LeftMarginDip = 12.0;
+    private const double BarTrackHeightDip = 148.0;
 
     private readonly IntPtr _hwnd;
     private readonly DispatcherTimer _autoHideTimer;
@@ -36,11 +37,14 @@ public sealed partial class VolumeFlyoutWindow : Window
     private bool _isPinned;
     private bool _isExpanded;
     private bool _isPointerInside;
+    private bool _isScrubbingMaster;
+    private int _currentVolume = 50;
+    private bool _currentMuted;
 
-    // CompositionTarget.Rendering smooth horizontal spring
+    // CompositionTarget.Rendering smooth horizontal spring from left edge
     private bool _isAnimating;
     private bool _targetShow;
-    private double _slideProgress; // 0 = off-screen right, 1 = on-screen
+    private double _slideProgress; // 0 = off-screen left, 1 = on-screen left + 12px
     private double _slideStart;
     private double _slideDurationMs = 190.0;
     private long _slideStartTick;
@@ -58,7 +62,7 @@ public sealed partial class VolumeFlyoutWindow : Window
         _autoHideTimer.Tick += (_, _) =>
         {
             _autoHideTimer.Stop();
-            if (!_isPinned && !_isPointerInside)
+            if (!_isPinned && !_isPointerInside && !_isScrubbingMaster)
             {
                 HideFlyout();
             }
@@ -167,6 +171,27 @@ public sealed partial class VolumeFlyoutWindow : Window
         });
     }
 
+    /// <summary>
+    /// Steps master volume by +/-2% per scroll notch (called from Dock volume wheel or flyout wheel)
+    /// and flashes/updates the left-edge capsule flyout.
+    /// </summary>
+    public void StepMasterVolume(int deltaPercent)
+    {
+        _ = Task.Run(() =>
+        {
+            int cur = App.SystemControl.GetVolumePercent();
+            bool muted = App.SystemControl.GetMuted();
+            int next = Math.Clamp(cur + deltaPercent, 0, 100);
+            if (muted && deltaPercent > 0)
+            {
+                App.SystemControl.SetMuted(false);
+                muted = false;
+            }
+            App.SystemControl.SetVolumePercent(next);
+            DispatcherQueue.TryEnqueue(() => ShowTransient(next, muted));
+        });
+    }
+
     public void TogglePinned()
     {
         DispatcherQueue.TryEnqueue(() =>
@@ -270,15 +295,16 @@ public sealed partial class VolumeFlyoutWindow : Window
             double scale = Win32InteropHelper.GetScaleFactor(_hwnd);
             double widthDip = _isExpanded ? ExpandedWidthDip : CompactWidthDip;
 
-            int wPx = Math.Max(56, (int)Math.Round(widthDip * scale));
+            int wPx = Math.Max(48, (int)Math.Round(widthDip * scale));
             int hPx = Math.Max(200, (int)Math.Round(FlyoutHeightDip * scale));
-            int marginPx = (int)Math.Round(RightMarginDip * scale);
-            int radPx = Math.Max(14, (int)Math.Round(20.0 * scale));
+            int marginPx = (int)Math.Round(LeftMarginDip * scale);
+            int radPx = Math.Max(16, (int)Math.Round(22.0 * scale));
 
-            int onScreenX = monitor.rcMonitor.Right - wPx - marginPx;
-            int offScreenX = monitor.rcMonitor.Right + 8;
+            // Anchor cleanly to the LEFT center edge of the primary monitor work area
+            int onScreenX = monitor.rcWork.Left + marginPx;
+            int offScreenX = monitor.rcWork.Left - wPx - 12;
             int x = (int)Math.Round(offScreenX + (onScreenX - offScreenX) * _slideProgress);
-            int y = monitor.rcMonitor.Top + ((monitor.rcMonitor.Bottom - monitor.rcMonitor.Top) - hPx) / 2;
+            int y = monitor.rcWork.Top + ((monitor.rcWork.Bottom - monitor.rcWork.Top) - hPx) / 2;
 
             Win32InteropHelper.SetWindowPos(
                 _hwnd, Win32InteropHelper.HWND_TOPMOST, x, y, wPx, hPx,
@@ -313,17 +339,67 @@ public sealed partial class VolumeFlyoutWindow : Window
 
     private void ApplyMasterUi(int vol, bool muted)
     {
-        _suppressEvents = true;
-        try
+        _currentVolume = Math.Clamp(vol, 0, 100);
+        _currentMuted = muted;
+        MasterVolumeText.Text = _currentVolume.ToString();
+        MasterMuteIcon.Glyph = muted || _currentVolume == 0 ? "\uE74F" : (_currentVolume < 45 ? "\uE993" : "\uE767");
+
+        double fillH = muted ? 0.0 : Math.Round((_currentVolume / 100.0) * (BarTrackHeightDip - 2.0));
+        MasterBarFill.Height = Math.Clamp(fillH, 0.0, BarTrackHeightDip - 2.0);
+        MasterBarFill.Opacity = muted ? 0.25 : 1.0;
+    }
+
+    private void UpdateMasterFromPointer(PointerRoutedEventArgs e)
+    {
+        var pt = e.GetCurrentPoint(MasterBarTrack).Position;
+        double h = MasterBarTrack.ActualHeight > 0 ? MasterBarTrack.ActualHeight : BarTrackHeightDip;
+        double ratio = Math.Clamp(1.0 - (pt.Y / h), 0.0, 1.0);
+        int nextVol = (int)Math.Round(ratio * 100.0);
+        if (nextVol == _currentVolume && !_currentMuted) return;
+
+        ApplyMasterUi(nextVol, muted: false);
+        _ = Task.Run(() =>
         {
-            MasterVolumeSlider.Value = vol;
-            MasterVolumeText.Text = vol.ToString();
-            MasterMuteIcon.Glyph = muted || vol == 0 ? "\uE74F" : (vol < 45 ? "\uE993" : "\uE767");
-        }
-        finally
-        {
-            _suppressEvents = false;
-        }
+            App.SystemControl.SetMuted(false);
+            App.SystemControl.SetVolumePercent(nextVol);
+        });
+    }
+
+    private void MasterBarTrack_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        _isScrubbingMaster = true;
+        _autoHideTimer.Stop();
+        MasterBarTrack.CapturePointer(e.Pointer);
+        UpdateMasterFromPointer(e);
+    }
+
+    private void MasterBarTrack_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_isScrubbingMaster) return;
+        UpdateMasterFromPointer(e);
+    }
+
+    private void MasterBarTrack_PointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_isScrubbingMaster) return;
+        _isScrubbingMaster = false;
+        MasterBarTrack.ReleasePointerCapture(e.Pointer);
+        if (!_isPinned && !_isPointerInside) _autoHideTimer.Start();
+    }
+
+    private void MasterBarTrack_PointerCaptureLost(object sender, PointerRoutedEventArgs e)
+    {
+        _isScrubbingMaster = false;
+    }
+
+    private void RootGrid_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
+    {
+        if (e.Handled) return;
+        int delta = e.GetCurrentPoint(RootGrid).Properties.MouseWheelDelta;
+        if (delta == 0) return;
+        int step = delta > 0 ? 2 : -2;
+        StepMasterVolume(step);
+        e.Handled = true;
     }
 
     private void PopulateOutputDevices(IReadOnlyList<AudioOutputDevice> devices)
@@ -366,11 +442,15 @@ public sealed partial class VolumeFlyoutWindow : Window
         foreach (var s in sessions)
         {
             var captured = s;
-            var row = new StackPanel { Spacing = 3 };
+            int appVol = (int)Math.Round(captured.Volume * 100.0);
+            bool appMuted = captured.IsMuted;
+
+            var row = new StackPanel { Spacing = 5 };
 
             var header = new Grid { ColumnSpacing = 6 };
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             if (captured.IconBgra is not null && captured.IconWidth > 0 && captured.IconHeight > 0)
@@ -380,13 +460,13 @@ public sealed partial class VolumeFlyoutWindow : Window
                 {
                     stream.Write(captured.IconBgra, 0, captured.IconBgra.Length);
                 }
-                var img = new Image { Source = bmp, Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center };
+                var img = new Image { Source = bmp, Width = 15, Height = 15, VerticalAlignment = VerticalAlignment.Center };
                 Grid.SetColumn(img, 0);
                 header.Children.Add(img);
             }
             else
             {
-                var icon = new FontIcon { Glyph = "\uE8D6", FontSize = 12, Foreground = new SolidColorBrush(Color.FromArgb(255, 168, 178, 194)) };
+                var icon = new FontIcon { Glyph = "\uE8D6", FontSize = 11, Foreground = new SolidColorBrush(Color.FromArgb(255, 168, 178, 194)) };
                 Grid.SetColumn(icon, 0);
                 header.Children.Add(icon);
             }
@@ -395,7 +475,7 @@ public sealed partial class VolumeFlyoutWindow : Window
             {
                 Text = captured.DisplayName,
                 FontFamily = new FontFamily("Segoe UI Variable"),
-                FontSize = 11.5,
+                FontSize = 11,
                 Foreground = new SolidColorBrush(Color.FromArgb(255, 245, 247, 250)),
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center
@@ -403,13 +483,23 @@ public sealed partial class VolumeFlyoutWindow : Window
             Grid.SetColumn(nameTb, 1);
             header.Children.Add(nameTb);
 
+            var pctTb = new TextBlock
+            {
+                Text = $"{appVol}%",
+                FontFamily = new FontFamily("Segoe UI Variable"),
+                FontSize = 10,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 160, 170, 186)),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(pctTb, 2);
+            header.Children.Add(pctTb);
+
             var muteIcon = new FontIcon
             {
-                Glyph = captured.IsMuted ? "\uE74F" : "\uE767",
+                Glyph = appMuted ? "\uE74F" : "\uE767",
                 FontSize = 10,
-                Foreground = new SolidColorBrush(captured.IsMuted ? Color.FromArgb(255, 248, 113, 113) : Color.FromArgb(255, 190, 200, 214))
+                Foreground = new SolidColorBrush(appMuted ? Color.FromArgb(255, 248, 113, 113) : Color.FromArgb(255, 190, 200, 214))
             };
-            bool isMutedState = captured.IsMuted;
             var muteBtn = new Button
             {
                 Width = 22,
@@ -420,48 +510,98 @@ public sealed partial class VolumeFlyoutWindow : Window
                 BorderThickness = new Thickness(0),
                 Content = muteIcon
             };
-            muteBtn.Click += (_, _) =>
-            {
-                isMutedState = !isMutedState;
-                muteIcon.Glyph = isMutedState ? "\uE74F" : "\uE767";
-                muteIcon.Foreground = new SolidColorBrush(isMutedState ? Color.FromArgb(255, 248, 113, 113) : Color.FromArgb(255, 190, 200, 214));
-                _ = Task.Run(() => App.AudioMixer.SetSessionMute(captured.ProcessId, isMutedState));
-            };
-            Grid.SetColumn(muteBtn, 2);
+            Grid.SetColumn(muteBtn, 3);
             header.Children.Add(muteBtn);
 
-            var slider = new Slider
+            // Tactile horizontal capsule bar for per-app volume (no stock knob)
+            const double barW = 198.0;
+            var fillBar = new Border
             {
-                Minimum = 0,
-                Maximum = 100,
-                Value = Math.Round(captured.Volume * 100.0),
-                Height = 26
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Height = 14,
+                Width = appMuted ? 0 : Math.Round(barW * (appVol / 100.0)),
+                CornerRadius = new CornerRadius(7),
+                Background = new SolidColorBrush(Color.FromArgb(220, 216, 228, 240)),
+                IsHitTestVisible = false
             };
-            slider.ValueChanged += (_, args) =>
+            var track = new Border
             {
-                float v = (float)(args.NewValue / 100.0);
-                _ = Task.Run(() => App.AudioMixer.SetSessionVolume(captured.ProcessId, v));
+                Height = 14,
+                CornerRadius = new CornerRadius(7),
+                Background = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255)),
+                Child = fillBar
+            };
+
+            void SetAppVol(int next)
+            {
+                appVol = Math.Clamp(next, 0, 100);
+                appMuted = false;
+                pctTb.Text = $"{appVol}%";
+                muteIcon.Glyph = "\uE767";
+                muteIcon.Foreground = new SolidColorBrush(Color.FromArgb(255, 190, 200, 214));
+                double actualW = track.ActualWidth > 0 ? track.ActualWidth : barW;
+                fillBar.Width = Math.Round(actualW * (appVol / 100.0));
+                float v = appVol / 100f;
+                _ = Task.Run(() =>
+                {
+                    App.AudioMixer.SetSessionMute(captured.ProcessId, false);
+                    App.AudioMixer.SetSessionVolume(captured.ProcessId, v);
+                });
+            }
+
+            bool draggingApp = false;
+            track.PointerPressed += (_, args) =>
+            {
+                draggingApp = true;
+                track.CapturePointer(args.Pointer);
+                double w = track.ActualWidth > 0 ? track.ActualWidth : barW;
+                SetAppVol((int)Math.Round(Math.Clamp(args.GetCurrentPoint(track).Position.X / w, 0, 1) * 100));
+            };
+            track.PointerMoved += (_, args) =>
+            {
+                if (!draggingApp) return;
+                double w = track.ActualWidth > 0 ? track.ActualWidth : barW;
+                SetAppVol((int)Math.Round(Math.Clamp(args.GetCurrentPoint(track).Position.X / w, 0, 1) * 100));
+            };
+            track.PointerReleased += (_, args) =>
+            {
+                draggingApp = false;
+                track.ReleasePointerCapture(args.Pointer);
+            };
+            track.PointerCaptureLost += (_, _) => draggingApp = false;
+
+            muteBtn.Click += (_, _) =>
+            {
+                appMuted = !appMuted;
+                muteIcon.Glyph = appMuted ? "\uE74F" : "\uE767";
+                muteIcon.Foreground = new SolidColorBrush(appMuted ? Color.FromArgb(255, 248, 113, 113) : Color.FromArgb(255, 190, 200, 214));
+                double actualW = track.ActualWidth > 0 ? track.ActualWidth : barW;
+                fillBar.Width = appMuted ? 0 : Math.Round(actualW * (appVol / 100.0));
+                bool mState = appMuted;
+                _ = Task.Run(() => App.AudioMixer.SetSessionMute(captured.ProcessId, mState));
             };
 
             row.Children.Add(header);
-            row.Children.Add(slider);
+            row.Children.Add(track);
 
-            AppSessionsList.Children.Add(new Border
+            var card = new Border
             {
                 Background = new SolidColorBrush(Color.FromArgb(14, 255, 255, 255)),
                 CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(8, 6, 8, 2),
+                Padding = new Thickness(8, 6, 8, 7),
                 Child = row
-            });
-        }
-    }
+            };
+            // Per-app mouse wheel steps that specific app by +/-4%
+            card.PointerWheelChanged += (_, args) =>
+            {
+                int delta = args.GetCurrentPoint(card).Properties.MouseWheelDelta;
+                if (delta == 0) return;
+                SetAppVol(appVol + (delta > 0 ? 4 : -4));
+                args.Handled = true;
+            };
 
-    private void MasterVolumeSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
-    {
-        if (!_isInitialized || _suppressEvents) return;
-        int val = (int)Math.Round(e.NewValue);
-        MasterVolumeText.Text = val.ToString();
-        _ = Task.Run(() => App.SystemControl.SetVolumePercent(val));
+            AppSessionsList.Children.Add(card);
+        }
     }
 
     private void MasterMute_Click(object sender, RoutedEventArgs e)
@@ -510,7 +650,7 @@ public sealed partial class VolumeFlyoutWindow : Window
     private void RootGrid_PointerExited(object sender, PointerRoutedEventArgs e)
     {
         _isPointerInside = false;
-        if (!_isPinned && _isVisible)
+        if (!_isPinned && _isVisible && !_isScrubbingMaster)
         {
             _autoHideTimer.Start();
         }

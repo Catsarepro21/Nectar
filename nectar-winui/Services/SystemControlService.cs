@@ -177,6 +177,7 @@ public sealed class SystemControlService
 
     public int GetBrightnessPercent()
     {
+        // 1. Try laptop WMI backlight first
         try
         {
             using var searcher = new ManagementObjectSearcher(@"root\WMI", "SELECT CurrentBrightness FROM WmiMonitorBrightness");
@@ -191,6 +192,14 @@ public sealed class SystemControlService
             }
         }
         catch { }
+
+        // 2. Fall back to desktop monitor DDC/CI (dxva2.dll)
+        if (TryGetDdcBrightness(out int ddcPercent))
+        {
+            IsBrightnessSupported = true;
+            return ddcPercent;
+        }
+
         IsBrightnessSupported = false;
         return 80;
     }
@@ -376,9 +385,10 @@ public sealed class SystemControlService
 
     public bool SetBrightnessPercent(int percent)
     {
+        int clamped = Math.Clamp(percent, 0, 100);
         try
         {
-            byte target = (byte)Math.Clamp(percent, 0, 100);
+            byte target = (byte)clamped;
             using var searcher = new ManagementObjectSearcher(@"root\WMI", "SELECT * FROM WmiMonitorBrightnessMethods");
             using var results = searcher.Get();
             foreach (ManagementObject obj in results)
@@ -392,9 +402,114 @@ public sealed class SystemControlService
             }
         }
         catch { }
+
+        if (TrySetDdcBrightness(clamped))
+        {
+            IsBrightnessSupported = true;
+            return true;
+        }
+
         IsBrightnessSupported = false;
         return false;
     }
+
+    private static bool TryGetDdcBrightness(out int percent)
+    {
+        percent = 80;
+        try
+        {
+            IntPtr hMon = MonitorFromPoint(new Win32InteropHelper.POINT { X = 0, Y = 0 }, Win32InteropHelper.MONITOR_DEFAULTTOPRIMARY);
+            if (hMon == IntPtr.Zero) return false;
+            if (!GetNumberOfPhysicalMonitorsFromHMONITOR(hMon, out uint count) || count == 0) return false;
+
+            var monitors = new PHYSICAL_MONITOR[count];
+            if (!GetPhysicalMonitorsFromHMONITOR(hMon, count, monitors)) return false;
+            try
+            {
+                foreach (var m in monitors)
+                {
+                    if (m.hPhysicalMonitor != IntPtr.Zero &&
+                        GetMonitorBrightness(m.hPhysicalMonitor, out uint min, out uint cur, out uint max) &&
+                        max > min)
+                    {
+                        percent = (int)Math.Clamp(Math.Round(((cur - min) * 100.0) / (max - min)), 0, 100);
+                        return true;
+                    }
+                }
+            }
+            finally
+            {
+                _ = DestroyPhysicalMonitors(count, monitors);
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    private static bool TrySetDdcBrightness(int percent)
+    {
+        try
+        {
+            IntPtr hMon = MonitorFromPoint(new Win32InteropHelper.POINT { X = 0, Y = 0 }, Win32InteropHelper.MONITOR_DEFAULTTOPRIMARY);
+            if (hMon == IntPtr.Zero) return false;
+            if (!GetNumberOfPhysicalMonitorsFromHMONITOR(hMon, out uint count) || count == 0) return false;
+
+            var monitors = new PHYSICAL_MONITOR[count];
+            if (!GetPhysicalMonitorsFromHMONITOR(hMon, count, monitors)) return false;
+            try
+            {
+                bool anyOk = false;
+                foreach (var m in monitors)
+                {
+                    if (m.hPhysicalMonitor != IntPtr.Zero &&
+                        GetMonitorBrightness(m.hPhysicalMonitor, out uint min, out _, out uint max) &&
+                        max > min)
+                    {
+                        uint target = min + (uint)Math.Round(((max - min) * Math.Clamp(percent, 0, 100)) / 100.0);
+                        if (SetMonitorBrightness(m.hPhysicalMonitor, target)) anyOk = true;
+                    }
+                }
+                return anyOk;
+            }
+            finally
+            {
+                _ = DestroyPhysicalMonitors(count, monitors);
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct PHYSICAL_MONITOR
+    {
+        public IntPtr hPhysicalMonitor;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+        public string szPhysicalMonitorDescription;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromPoint(Win32InteropHelper.POINT pt, uint dwFlags);
+
+    [DllImport("dxva2.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetNumberOfPhysicalMonitorsFromHMONITOR(IntPtr hMonitor, out uint pdwNumberOfPhysicalMonitors);
+
+    [DllImport("dxva2.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetPhysicalMonitorsFromHMONITOR(IntPtr hMonitor, uint dwPhysicalMonitorArraySize, [Out] PHYSICAL_MONITOR[] pPhysicalMonitorArray);
+
+    [DllImport("dxva2.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetMonitorBrightness(IntPtr hMonitor, out uint pdwMinimumBrightness, out uint pdwCurrentBrightness, out uint pdwMaximumBrightness);
+
+    [DllImport("dxva2.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetMonitorBrightness(IntPtr hMonitor, uint dwNewBrightness);
+
+    [DllImport("dxva2.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DestroyPhysicalMonitors(uint dwPhysicalMonitorArraySize, [In] PHYSICAL_MONITOR[] pPhysicalMonitorArray);
 
     private static IAudioEndpointVolume? GetEndpointVolume()
     {

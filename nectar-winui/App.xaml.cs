@@ -73,6 +73,7 @@ public partial class App : Application
     public void OpenCalendarAgenda() => _islandWindow?.OpenCalendarAgenda();
     public void OpenAlertsInbox() => _islandWindow?.OpenAlertsInbox();
     public void ToggleVolumeFlyout() => _volumeFlyoutWindow?.TogglePinned();
+    public void StepVolumeFromWheel(int deltaPercent) => _volumeFlyoutWindow?.StepMasterVolume(deltaPercent);
 
     public void OpenSettings()
     {

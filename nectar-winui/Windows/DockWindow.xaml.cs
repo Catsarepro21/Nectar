@@ -722,6 +722,17 @@ public sealed partial class DockWindow : Window
         if (Application.Current is App app) app.ToggleVolumeFlyout();
     }
 
+    private void VolumeFlyout_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
+    {
+        int delta = e.GetCurrentPoint(RootGrid).Properties.MouseWheelDelta;
+        if (delta == 0) return;
+        if (Application.Current is App app)
+        {
+            app.StepVolumeFromWheel(delta > 0 ? 2 : -2);
+        }
+        e.Handled = true;
+    }
+
     private void ClockCluster_Click(object sender, RoutedEventArgs e)
     {
         if (Application.Current is App app) app.OpenCalendarAgenda();
