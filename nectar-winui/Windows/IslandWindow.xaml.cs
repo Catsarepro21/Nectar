@@ -250,12 +250,12 @@ public sealed partial class IslandWindow : Window
             var visual = ElementCompositionPreview.GetElementVisual(PillSurface);
             var compositor = visual.Compositor;
 
-            float w = (float)(expanding ? ExpandedWidth : (App.Media.Current.HasMedia ? CollapsedMediaWidth : CollapsedIdleWidth));
+            float w = (float)(expanding ? ExpandedWidth : (App.Media.Current.HasSession ? CollapsedMediaWidth : CollapsedIdleWidth));
             visual.CenterPoint = new Vector3(w * 0.5f, 0f, 0f);
             visual.Scale = expanding ? new Vector3(0.86f, 0.84f, 1.0f) : new Vector3(1.06f, 1.06f, 1.0f);
             visual.Opacity = 0.72f;
 
-            var scaleAnim = compositor.CreateSpringVector3NaturalMotionAnimation();
+            var scaleAnim = compositor.CreateSpringVector3Animation();
             scaleAnim.DampingRatio = 0.78f;
             scaleAnim.Period = TimeSpan.FromMilliseconds(38);
             scaleAnim.FinalValue = Vector3.One;
@@ -295,7 +295,7 @@ public sealed partial class IslandWindow : Window
 
             double widthDip = _isExpanded
                 ? ExpandedWidth
-                : (App.Media.Current.HasMedia ? CollapsedMediaWidth : CollapsedIdleWidth);
+                : (App.Media.Current.HasSession ? CollapsedMediaWidth : CollapsedIdleWidth);
             double heightDip = _isExpanded ? GetExpandedHeightForTab(_activeTab) : CollapsedHeight;
             double radiusDip = _isExpanded ? 24.0 : 19.0;
 
@@ -366,7 +366,7 @@ public sealed partial class IslandWindow : Window
             visual.Offset = new Vector3(0f, 6f, 0f);
             visual.Opacity = 0f;
 
-            var offsetAnim = compositor.CreateSpringVector3NaturalMotionAnimation();
+            var offsetAnim = compositor.CreateSpringVector3Animation();
             offsetAnim.DampingRatio = 0.80f;
             offsetAnim.Period = TimeSpan.FromMilliseconds(36);
             offsetAnim.FinalValue = Vector3.Zero;
@@ -420,7 +420,7 @@ public sealed partial class IslandWindow : Window
 
     private void CollapsedView_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        _activeTab = App.Media.Current.HasMedia ? 1 : 0;
+        _activeTab = App.Media.Current.HasSession ? 1 : 0;
         SetExpanded(true, animate: true);
     }
 
@@ -512,17 +512,17 @@ public sealed partial class IslandWindow : Window
 
     private async void ApplyMedia(MediaSnapshot s)
     {
-        CompactIdlePanel.Visibility = s.HasMedia ? Visibility.Collapsed : Visibility.Visible;
-        CompactMediaPanel.Visibility = s.HasMedia ? Visibility.Visible : Visibility.Collapsed;
+        CompactIdlePanel.Visibility = s.HasSession ? Visibility.Collapsed : Visibility.Visible;
+        CompactMediaPanel.Visibility = s.HasSession ? Visibility.Visible : Visibility.Collapsed;
 
-        string mediaSummary = s.HasMedia
+        string mediaSummary = s.HasSession
             ? (string.IsNullOrWhiteSpace(s.Artist) ? s.Title : $"{s.Title} — {s.Artist}")
             : "No media active";
         StatusMediaPillText.Text = mediaSummary;
 
         CompactMediaTitle.Text = string.IsNullOrWhiteSpace(s.Title) ? "Playing" : s.Title;
-        MediaTitleText.Text = s.HasMedia ? s.Title : "Nothing Playing";
-        MediaArtistText.Text = s.HasMedia ? s.Artist : "Start music or video in any app";
+        MediaTitleText.Text = s.HasSession ? s.Title : "Nothing Playing";
+        MediaArtistText.Text = s.HasSession ? s.Artist : "Start music or video in any app";
         MediaPlayPauseIcon.Glyph = s.IsPlaying ? "\uE769" : "\uE768";
         MediaPlayPauseIcon.Margin = s.IsPlaying ? new Thickness(0) : new Thickness(1, 0, 0, 0);
 
@@ -543,7 +543,7 @@ public sealed partial class IslandWindow : Window
             _suppressSliderEvents = false;
         }
 
-        string sig = $"{s.HasMedia}:{s.Title}:{s.Artist}";
+        string sig = $"{s.HasSession}:{s.Title}:{s.Artist}";
         if (sig != _lastMediaSignature)
         {
             _lastMediaSignature = sig;
@@ -596,8 +596,8 @@ public sealed partial class IslandWindow : Window
         var c = dominant.Value;
         var bleed = new LinearGradientBrush
         {
-            StartPoint = new Windows.Foundation.Point(0, 0),
-            EndPoint = new Windows.Foundation.Point(1, 1)
+            StartPoint = new global::Windows.Foundation.Point(0, 0),
+            EndPoint = new global::Windows.Foundation.Point(1, 1)
         };
         bleed.GradientStops.Add(new GradientStop { Color = Color.FromArgb(46, c.R, c.G, c.B), Offset = 0.0 }); // 18% dominant bleed
         bleed.GradientStops.Add(new GradientStop { Color = Color.FromArgb(255, 18, 21, 30), Offset = 0.72 });
@@ -709,7 +709,7 @@ public sealed partial class IslandWindow : Window
         }
 
         UpdateDockAutoHideTile();
-        CtrlTaskbarSub.Text = App.Taskbar.HideWindowsTaskbar ? "Hidden" : "Visible";
+        CtrlTaskbarSub.Text = App.Taskbar.HideTaskbar ? "Hidden" : "Visible";
         UpdateDndVisuals();
     }
 
@@ -717,10 +717,10 @@ public sealed partial class IslandWindow : Window
     {
         try
         {
-            var wifi = await App.SystemControl.GetRadioStateAsync(Windows.Devices.Radios.RadioKind.WiFi);
+            var wifi = await App.SystemControl.GetRadioStateAsync(global::Windows.Devices.Radios.RadioKind.WiFi);
             CtrlWifiSub.Text = wifi.Available ? (wifi.IsOn ? "On" : "Off") : (App.SystemControl.IsNetworkAvailable() ? "Connected" : "Offline");
 
-            var bt = await App.SystemControl.GetRadioStateAsync(Windows.Devices.Radios.RadioKind.Bluetooth);
+            var bt = await App.SystemControl.GetRadioStateAsync(global::Windows.Devices.Radios.RadioKind.Bluetooth);
             CtrlBtSub.Text = bt.Available ? (bt.IsOn ? "On" : "Off") : "Settings";
         }
         catch { }
@@ -755,8 +755,8 @@ public sealed partial class IslandWindow : Window
         CtrlBrightnessText.Text = $"{val}%";
     }
 
-    private void CtrlWifi_Click(object sender, RoutedEventArgs e) => _ = App.SystemControl.ToggleRadioOrOpenSettingsAsync(Windows.Devices.Radios.RadioKind.WiFi);
-    private void CtrlBt_Click(object sender, RoutedEventArgs e) => _ = App.SystemControl.ToggleRadioOrOpenSettingsAsync(Windows.Devices.Radios.RadioKind.Bluetooth);
+    private void CtrlWifi_Click(object sender, RoutedEventArgs e) => _ = App.SystemControl.ToggleRadioOrOpenSettingsAsync(global::Windows.Devices.Radios.RadioKind.WiFi);
+    private void CtrlBt_Click(object sender, RoutedEventArgs e) => _ = App.SystemControl.ToggleRadioOrOpenSettingsAsync(global::Windows.Devices.Radios.RadioKind.Bluetooth);
 
     private void CtrlMute_Click(object sender, RoutedEventArgs e)
     {
@@ -808,7 +808,7 @@ public sealed partial class IslandWindow : Window
 
     private void CtrlTaskbar_Click(object sender, RoutedEventArgs e)
     {
-        App.Taskbar.SetHideTaskbar(!App.Taskbar.HideWindowsTaskbar);
+        App.Taskbar.HideTaskbar = !App.Taskbar.HideTaskbar;
     }
 
     private void OnHideTaskbarChanged(object? sender, bool hidden)
@@ -870,7 +870,7 @@ public sealed partial class IslandWindow : Window
                     Text = entry.Kind,
                     FontFamily = new FontFamily("Segoe UI Variable"),
                     FontSize = 10,
-                    FontWeight = FontWeights.SemiBold,
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
                     Foreground = new SolidColorBrush(Color.FromArgb(255, 147, 197, 253))
                 }
             };
@@ -1094,13 +1094,13 @@ public sealed partial class IslandWindow : Window
 
             var fig = new PathFigure
             {
-                StartPoint = new Windows.Foundation.Point(cx, cy - r),
+                StartPoint = new global::Windows.Foundation.Point(cx, cy - r),
                 IsClosed = false
             };
             fig.Segments.Add(new ArcSegment
             {
-                Point = new Windows.Foundation.Point(endX, endY),
-                Size = new Windows.Foundation.Size(r, r),
+                Point = new global::Windows.Foundation.Point(endX, endY),
+                Size = new global::Windows.Foundation.Size(r, r),
                 IsLargeArc = angle > 180.0,
                 SweepDirection = SweepDirection.Clockwise
             });
@@ -1127,8 +1127,8 @@ public sealed partial class IslandWindow : Window
 
     private void ApplyNekoDrop(NekoSnapshot s)
     {
-        DropRadarTitle.Text = s.DaemonOnline ? $"NekoDrop · {s.Peers.Count} nearby" : "NekoDrop Radar";
-        DropStatusSubtitle.Text = s.StatusMessage;
+        DropRadarTitle.Text = s.Connected ? $"NekoDrop · {s.Devices.Count} nearby" : "NekoDrop Radar";
+        DropStatusSubtitle.Text = s.StatusText;
         DropSelectedFilesText.Text = _queuedDropFiles.Count == 1
             ? "1 staged file"
             : $"{_queuedDropFiles.Count} staged files";
@@ -1235,11 +1235,11 @@ public sealed partial class IslandWindow : Window
 
         foreach (double rad in radii)
         {
-            var fig = new PathFigure { StartPoint = new Windows.Foundation.Point(cx - rad, cy), IsClosed = false };
+            var fig = new PathFigure { StartPoint = new global::Windows.Foundation.Point(cx - rad, cy), IsClosed = false };
             fig.Segments.Add(new ArcSegment
             {
-                Point = new Windows.Foundation.Point(cx + rad, cy),
-                Size = new Windows.Foundation.Size(rad, rad),
+                Point = new global::Windows.Foundation.Point(cx + rad, cy),
+                Size = new global::Windows.Foundation.Size(rad, rad),
                 IsLargeArc = false,
                 SweepDirection = SweepDirection.Clockwise
             });
@@ -1263,10 +1263,10 @@ public sealed partial class IslandWindow : Window
         Canvas.SetTop(originDot, cy - 5);
         RadarCanvas.Children.Add(originDot);
 
-        int count = Math.Min(s.Peers.Count, 5);
+        int count = Math.Min(s.Devices.Count, 5);
         for (int i = 0; i < count; i++)
         {
-            var peer = s.Peers[i];
+            var peer = s.Devices[i];
             double angle = Math.PI * (0.2 + 0.6 * ((i + 0.5) / Math.Max(1, count)));
             double dist = 56.0 + (i % 2) * 24.0;
             double px = cx - dist * Math.Cos(angle);

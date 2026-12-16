@@ -248,7 +248,10 @@ public sealed class SystemControlService
         var list = new List<AudioOutputDevice>();
         try
         {
-            var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+            var enumType = Type.GetTypeFromCLSID(ClsidMMDeviceEnumerator);
+            if (enumType is null) return list;
+            var enumerator = Activator.CreateInstance(enumType) as IMMDeviceEnumerator;
+            if (enumerator is null) return list;
             string? defaultId = null;
             try
             {

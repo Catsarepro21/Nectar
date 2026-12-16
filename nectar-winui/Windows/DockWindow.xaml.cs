@@ -214,7 +214,7 @@ public sealed partial class DockWindow : Window
         {
             var visual = ElementCompositionPreview.GetElementVisual(RootGrid);
             var compositor = visual.Compositor;
-            var anim = compositor.CreateSpringVector3NaturalMotionAnimation();
+            var anim = compositor.CreateSpringVector3Animation();
             anim.DampingRatio = 0.80f;
             anim.Period = TimeSpan.FromMilliseconds(42);
             anim.FinalValue = new Vector3(0f, hide ? (float)(DockBarHeightDip + 12.0) : 0f, 0f);
@@ -372,12 +372,12 @@ public sealed partial class DockWindow : Window
                     }
                 }
 
-                var scaleAnim = compositor.CreateSpringVector3NaturalMotionAnimation();
+                var scaleAnim = compositor.CreateSpringVector3Animation();
                 scaleAnim.DampingRatio = 0.72f;
                 scaleAnim.Period = TimeSpan.FromMilliseconds(36);
                 scaleAnim.FinalValue = new Vector3(targetScale, targetScale, 1.0f);
 
-                var offsetAnim = compositor.CreateSpringVector3NaturalMotionAnimation();
+                var offsetAnim = compositor.CreateSpringVector3Animation();
                 offsetAnim.DampingRatio = 0.72f;
                 offsetAnim.Period = TimeSpan.FromMilliseconds(36);
                 offsetAnim.FinalValue = new Vector3(0.0f, targetLiftY, 0.0f);
