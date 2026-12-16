@@ -103,7 +103,7 @@ public sealed partial class DockWindow : Window
     {
         if (!DesktopAcrylicController.IsSupported())
         {
-            DockSurface.Background = new SolidColorBrush(Color.FromArgb(236, 16, 18, 22));
+            DockSurface.Background = new SolidColorBrush(Color.FromArgb(240, 13, 15, 20));
             return;
         }
 
@@ -116,10 +116,10 @@ public sealed partial class DockWindow : Window
         _acrylicController = new DesktopAcrylicController
         {
             Kind = DesktopAcrylicKind.Thin,
-            TintColor = Color.FromArgb(255, 16, 18, 22),
-            TintOpacity = 0.75f,
-            LuminosityOpacity = 0.85f,
-            FallbackColor = Color.FromArgb(230, 16, 18, 22)
+            TintColor = Color.FromArgb(255, 14, 16, 22),
+            TintOpacity = 0.82f,
+            LuminosityOpacity = 0.90f,
+            FallbackColor = Color.FromArgb(240, 13, 15, 20)
         };
 
         _acrylicController.AddSystemBackdropTarget(this.As<ICompositionSupportsSystemBackdrop>());
@@ -217,7 +217,7 @@ public sealed partial class DockWindow : Window
                 Padding = new Thickness(0),
                 CornerRadius = new CornerRadius(10),
                 Background = item.IsFocused
-                    ? new SolidColorBrush(Color.FromArgb(46, 255, 255, 255))
+                    ? new SolidColorBrush(Color.FromArgb(255, 26, 30, 41))
                     : new SolidColorBrush(Colors.Transparent),
                 BorderThickness = new Thickness(0)
             };
@@ -439,7 +439,7 @@ public sealed partial class DockWindow : Window
     private static Win32InteropHelper.POINT[] BuildCurvedEarPolygonPx(int w, int h, double ear, double r)
     {
         var pts = new List<Win32InteropHelper.POINT>(64);
-        const int steps = 10;
+        const int steps = 28;
 
         static Win32InteropHelper.POINT Cubic(double t, double x0, double y0, double x1, double y1, double x2, double y2, double x3, double y3)
         {

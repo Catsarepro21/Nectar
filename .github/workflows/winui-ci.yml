@@ -60,7 +60,6 @@ jobs:
             throw "Nectar.exe not found for smoke test."
           }
 
-          # Clear any stale winui.log from prior runs
           $winuiLogSrc = Join-Path $env:LOCALAPPDATA "Nectar\winui.log"
           if (Test-Path $winuiLogSrc) {
             Remove-Item -Path $winuiLogSrc -Force -ErrorAction SilentlyContinue
@@ -81,14 +80,18 @@ jobs:
           }
           "@
 
+          function Invoke-ClickAt {
+            param([int]$X, [int]$Y, [string]$Label)
+            [SmokeInput]::SetCursorPos($X, $Y) | Out-Null
+            Start-Sleep -Milliseconds 140
+            [SmokeInput]::mouse_event([SmokeInput]::MOUSEEVENTF_LEFTDOWN, 0, 0, 0, [UIntPtr]::Zero)
+            Start-Sleep -Milliseconds 60
+            [SmokeInput]::mouse_event([SmokeInput]::MOUSEEVENTF_LEFTUP, 0, 0, 0, [UIntPtr]::Zero)
+            Write-Host "Clicked $Label at ($X, $Y)"
+          }
+
           function Save-ScreenCrop {
-            param(
-              [int]$X,
-              [int]$Y,
-              [int]$Width,
-              [int]$Height,
-              [string]$OutPath
-            )
+            param([int]$X, [int]$Y, [int]$Width, [int]$Height, [string]$OutPath)
             $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
             $cx = [Math]::Max($bounds.X, [Math]::Min($X, $bounds.Right - 1))
             $cy = [Math]::Max($bounds.Y, [Math]::Min($Y, $bounds.Bottom - 1))
@@ -147,25 +150,35 @@ jobs:
             $dockY = $screen.Bottom - $dockH
             Save-ScreenCrop -X $dockX -Y $dockY -Width $dockW -Height $dockH -OutPath (Join-Path $artifactsDir "dock-bottom.png")
 
-            # Click top-center to expand IslandWindow
-            $clickX = $screen.X + [int]($screen.Width / 2)
-            $clickY = $screen.Y + 24
-            [SmokeInput]::SetCursorPos($clickX, $clickY) | Out-Null
-            Start-Sleep -Milliseconds 150
-            [SmokeInput]::mouse_event([SmokeInput]::MOUSEEVENTF_LEFTDOWN, 0, 0, 0, [UIntPtr]::Zero)
-            Start-Sleep -Milliseconds 60
-            [SmokeInput]::mouse_event([SmokeInput]::MOUSEEVENTF_LEFTUP, 0, 0, 0, [UIntPtr]::Zero)
-            Write-Host "Clicked top-center at ($clickX, $clickY)"
+            # Click top-center to expand IslandWindow (Tab 0: Status)
+            Invoke-ClickAt -X ($screen.X + [int]($screen.Width / 2)) -Y ($screen.Y + 24) -Label "Island collapsed pill"
             Start-Sleep -Seconds 2
-
-            $proc.Refresh()
-            if ($proc.HasExited -and $failureReasons.Count -eq 0) {
-              $failureReasons.Add("Nectar.exe exited during click/expand interaction (ExitCode: $($proc.ExitCode))")
-            }
 
             $expW = [Math]::Min(900, $screen.Width)
             $expX = $screen.X + [int](($screen.Width - $expW) / 2)
             Save-ScreenCrop -X $expX -Y $screen.Y -Width $expW -Height 520 -OutPath (Join-Path $artifactsDir "island-expanded.png")
+
+            # Click through remaining 4 top-rail tabs (ExpandedWidth=540, PaddingLeft=16, ActiveW=92, IdleW=34, Gap=6)
+            $railStart = $screen.X + [int](($screen.Width - 540) / 2) + 16
+            $railY = $screen.Y + 38
+
+            $tabTargets = @(
+              @{ Name = "Media";    X = $railStart + 115; File = "island-tab-media.png" },
+              @{ Name = "Controls"; X = $railStart + 155; File = "island-tab-controls.png" },
+              @{ Name = "Focus";    X = $railStart + 195; File = "island-tab-focus.png" },
+              @{ Name = "Drop";     X = $railStart + 235; File = "island-tab-drop.png" }
+            )
+
+            foreach ($tab in $tabTargets) {
+              Invoke-ClickAt -X $tab.X -Y $railY -Label "Tab $($tab.Name)"
+              Start-Sleep -Milliseconds 1200
+              Save-ScreenCrop -X $expX -Y $screen.Y -Width $expW -Height 520 -OutPath (Join-Path $artifactsDir $tab.File)
+            }
+
+            $proc.Refresh()
+            if ($proc.HasExited -and $failureReasons.Count -eq 0) {
+              $failureReasons.Add("Nectar.exe exited during tab interaction (ExitCode: $($proc.ExitCode))")
+            }
           } catch {
             $smokeError = $_.Exception.ToString()
             Write-Warning "Smoke test exception: $smokeError"
@@ -177,7 +190,7 @@ jobs:
                 if (-not $proc.HasExited) {
                   Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
                   $proc.WaitForExit(3000) | Out-Null
-                  $exitStatusSummary += " -> Alive through all 4 captures; terminated cleanly in finally"
+                  $exitStatusSummary += " -> Alive through all 8 captures; terminated cleanly in finally"
                 } else {
                   $exitStatusSummary += " -> Already exited (ExitCode: $($proc.ExitCode))"
                 }

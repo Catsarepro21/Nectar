@@ -72,7 +72,7 @@ public sealed partial class AltTabWindow : Window
     {
         if (!DesktopAcrylicController.IsSupported())
         {
-            OverlaySurface.Background = new SolidColorBrush(Color.FromArgb(240, 16, 18, 22));
+            OverlaySurface.Background = new SolidColorBrush(Color.FromArgb(240, 13, 15, 20));
             return;
         }
 
@@ -85,10 +85,10 @@ public sealed partial class AltTabWindow : Window
         _acrylicController = new DesktopAcrylicController
         {
             Kind = DesktopAcrylicKind.Thin,
-            TintColor = Color.FromArgb(255, 16, 18, 22),
-            TintOpacity = 0.78f,
-            LuminosityOpacity = 0.85f,
-            FallbackColor = Color.FromArgb(238, 16, 18, 22)
+            TintColor = Color.FromArgb(255, 14, 16, 22),
+            TintOpacity = 0.82f,
+            LuminosityOpacity = 0.90f,
+            FallbackColor = Color.FromArgb(240, 13, 15, 20)
         };
 
         _acrylicController.AddSystemBackdropTarget(this.As<ICompositionSupportsSystemBackdrop>());
@@ -140,7 +140,7 @@ public sealed partial class AltTabWindow : Window
                     hPx,
                     Win32InteropHelper.SWP_NOACTIVATE | Win32InteropHelper.SWP_SHOWWINDOW | Win32InteropHelper.SWP_FRAMECHANGED);
 
-                int radiusPx = (int)Math.Round(22.0 * scale);
+                int radiusPx = (int)Math.Round(16.0 * scale);
                 IntPtr rgn = Win32InteropHelper.CreateRoundRectRgn(0, 0, wPx + 1, hPx + 1, radiusPx * 2, radiusPx * 2);
                 if (rgn != IntPtr.Zero)
                 {
@@ -389,9 +389,9 @@ public sealed partial class AltTabWindow : Window
     {
         var accent = App.Accent.CurrentAccent;
         var selectedBorder = new SolidColorBrush(accent);
-        var selectedBg = new SolidColorBrush(Color.FromArgb(62, accent.R, accent.G, accent.B));
-        var idleBorder = new SolidColorBrush(Color.FromArgb(28, 255, 255, 255));
-        var idleBg = new SolidColorBrush(Color.FromArgb(36, 255, 255, 255));
+        var selectedBg = new SolidColorBrush(Color.FromArgb(46, accent.R, accent.G, accent.B));
+        var idleBorder = new SolidColorBrush(Color.FromArgb(20, 255, 255, 255));
+        var idleBg = new SolidColorBrush(Color.FromArgb(255, 21, 24, 33));
 
         for (int i = 0; i < _cardBorders.Count; i++)
         {
