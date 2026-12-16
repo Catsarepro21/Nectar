@@ -226,7 +226,7 @@ public sealed class NotificationService : IDisposable
             uint bbPid = 0;
             uint selfPid = (uint)Environment.ProcessId;
 
-            Win32InteropHelper.EnumWindowsProc enumProc = (hwnd, _) =>
+            Win32InteropHelper.EnumWindowsProc enumProc = (hwnd, lParam) =>
             {
                 _ = Win32InteropHelper.GetWindowThreadProcessId(hwnd, out uint pid);
                 if (pid == 0 || pid == selfPid) return true;
