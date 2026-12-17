@@ -1,0 +1,278 @@
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
+
+namespace Nectar.WinUI.Services;
+
+public sealed record BlueBubblesMessage(
+    string MessageGuid,
+    string ChatGuid,
+    string SenderName,
+    string Text,
+    DateTimeOffset DateCreated,
+    bool IsFromMe);
+
+public sealed class BlueBubblesService : IDisposable
+{
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
+
+    private readonly object _sync = new();
+    private string _serverUrl = string.Empty;
+    private string _password = string.Empty;
+    private int _pollSeconds; // 0 = dormant / on-demand only
+    private Timer? _pollTimer;
+    private string _lastSeenGuid = string.Empty;
+    private bool _initialFetchDone;
+    private string _status = "Dormant (configure server URL & password in Settings)";
+    private List<BlueBubblesMessage> _recentMessages = [];
+
+    public event EventHandler<BlueBubblesMessage>? NewMessageArrived;
+    public event EventHandler? MessagesChanged;
+
+    public string ServerUrl
+    {
+        get { lock (_sync) return _serverUrl; }
+    }
+
+    public string Password
+    {
+        get { lock (_sync) return _password; }
+    }
+
+    public int PollSeconds
+    {
+        get { lock (_sync) return _pollSeconds; }
+    }
+
+    public bool IsConfigured
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return !string.IsNullOrWhiteSpace(_serverUrl) && !string.IsNullOrWhiteSpace(_password);
+            }
+        }
+    }
+
+    public string StatusMessage
+    {
+        get { lock (_sync) return _status; }
+    }
+
+    public IReadOnlyList<BlueBubblesMessage> RecentMessages
+    {
+        get { lock (_sync) return [.. _recentMessages]; }
+    }
+
+    public void Configure(string serverUrl, string password, int pollSeconds)
+    {
+        string cleanUrl = (serverUrl ?? string.Empty).Trim().TrimEnd('/');
+        string cleanPwd = (password ?? string.Empty).Trim();
+        int clampedPoll = pollSeconds <= 0 ? 0 : Math.Clamp(pollSeconds, 15, 300);
+
+        bool shouldFetch = false;
+        lock (_sync)
+        {
+            _serverUrl = cleanUrl;
+            _password = cleanPwd;
+            _pollSeconds = clampedPoll;
+            _pollTimer?.Dispose();
+            _pollTimer = null;
+            _initialFetchDone = false;
+
+            if (string.IsNullOrWhiteSpace(_serverUrl) || string.IsNullOrWhiteSpace(_password))
+            {
+                _recentMessages = [];
+                _lastSeenGuid = string.Empty;
+                _status = "Dormant (configure server URL & password in Settings)";
+            }
+            else
+            {
+                _status = clampedPoll > 0 ? $"Configured (poll {clampedPoll}s)" : "Configured (on-demand only)";
+                if (clampedPoll > 0)
+                {
+                    _pollTimer = new Timer(_ =>
+                    {
+                        if (!App.GamingMode.IsActive)
+                        {
+                            _ = FetchRecentMessagesAsync(raiseBannerForNew: true);
+                        }
+                    }, null, TimeSpan.FromSeconds(clampedPoll), TimeSpan.FromSeconds(clampedPoll));
+                }
+                shouldFetch = true;
+            }
+        }
+
+        MessagesChanged?.Invoke(this, EventArgs.Empty);
+        if (shouldFetch)
+        {
+            _ = FetchRecentMessagesAsync(raiseBannerForNew: false);
+        }
+    }
+
+    public async Task<bool> FetchRecentMessagesAsync(bool raiseBannerForNew = false)
+    {
+        string url;
+        string pwd;
+        lock (_sync)
+        {
+            url = _serverUrl;
+            pwd = _password;
+        }
+        if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(pwd)) return false;
+
+        try
+        {
+            string endpoint = $"{url}/api/v1/message/query?password={Uri.EscapeDataString(pwd)}";
+            var payload = new
+            {
+                limit = 6,
+                offset = 0,
+                sort = "DESC",
+                with = new[] { "chat" }
+            };
+            using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+            using var resp = await Http.PostAsync(endpoint, content);
+            if (!resp.IsSuccessStatusCode)
+            {
+                SetStatus($"BlueBubbles HTTP {(int)resp.StatusCode}");
+                return false;
+            }
+
+            string json = await resp.Content.ReadAsStringAsync();
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("data", out var dataElem) || dataElem.ValueKind != JsonValueKind.Array)
+            {
+                SetStatus("Connected (no messages returned)");
+                return true;
+            }
+
+            var parsed = new List<BlueBubblesMessage>();
+            foreach (var item in dataElem.EnumerateArray())
+            {
+                string msgGuid = item.TryGetProperty("guid", out var mg) ? mg.GetString() ?? string.Empty : string.Empty;
+                string text = item.TryGetProperty("text", out var tx) && tx.ValueKind == JsonValueKind.String ? tx.GetString() ?? string.Empty : string.Empty;
+                bool isFromMe = item.TryGetProperty("isFromMe", out var fm) && fm.ValueKind == JsonValueKind.True;
+                long ms = item.TryGetProperty("dateCreated", out var dc) && dc.ValueKind == JsonValueKind.Number ? dc.GetInt64() : 0;
+                var dt = ms > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(ms).ToLocalTime() : DateTimeOffset.Now;
+
+                string chatGuid = string.Empty;
+                string senderName = "iMessage";
+                if (item.TryGetProperty("chats", out var chats) && chats.ValueKind == JsonValueKind.Array && chats.GetArrayLength() > 0)
+                {
+                    var c0 = chats[0];
+                    if (c0.TryGetProperty("guid", out var cg)) chatGuid = cg.GetString() ?? string.Empty;
+                    if (c0.TryGetProperty("displayName", out var dn) && dn.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(dn.GetString()))
+                    {
+                        senderName = dn.GetString()!;
+                    }
+                    else if (c0.TryGetProperty("chatIdentifier", out var ci) && ci.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(ci.GetString()))
+                    {
+                        senderName = ci.GetString()!;
+                    }
+                }
+                if (senderName == "iMessage" && item.TryGetProperty("handle", out var handle) && handle.ValueKind == JsonValueKind.Object)
+                {
+                    if (handle.TryGetProperty("address", out var addr) && addr.ValueKind == JsonValueKind.String)
+                    {
+                        senderName = addr.GetString() ?? "iMessage";
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(msgGuid))
+                {
+                    parsed.Add(new BlueBubblesMessage(msgGuid, chatGuid, senderName, text, dt, isFromMe));
+                }
+            }
+
+            BlueBubblesMessage? newestIncoming = null;
+            lock (_sync)
+            {
+                _recentMessages = parsed;
+                _status = $"Connected ({parsed.Count} recent)";
+                var topIncoming = parsed.FirstOrDefault(m => !m.IsFromMe && !string.IsNullOrWhiteSpace(m.Text));
+                if (topIncoming is not null)
+                {
+                    if (_initialFetchDone && raiseBannerForNew && topIncoming.MessageGuid != _lastSeenGuid)
+                    {
+                        newestIncoming = topIncoming;
+                    }
+                    _lastSeenGuid = topIncoming.MessageGuid;
+                }
+                _initialFetchDone = true;
+            }
+
+            MessagesChanged?.Invoke(this, EventArgs.Empty);
+            if (newestIncoming is not null)
+            {
+                NewMessageArrived?.Invoke(this, newestIncoming);
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"BlueBubbles error: {ex.Message}");
+            return false;
+        }
+    }
+
+    public async Task<(bool Ok, string Message)> SendQuickReplyAsync(string chatGuid, string replyText)
+    {
+        if (string.IsNullOrWhiteSpace(chatGuid) || string.IsNullOrWhiteSpace(replyText))
+        {
+            return (false, "Missing chat or reply text.");
+        }
+
+        string url;
+        string pwd;
+        lock (_sync)
+        {
+            url = _serverUrl;
+            pwd = _password;
+        }
+        if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(pwd))
+        {
+            return (false, "BlueBubbles not configured.");
+        }
+
+        try
+        {
+            string endpoint = $"{url}/api/v1/message/text?password={Uri.EscapeDataString(pwd)}";
+            var payload = new
+            {
+                chatGuid,
+                message = replyText.Trim(),
+                method = "apple-script",
+                tempGuid = $"nectar-{Guid.NewGuid():N}"
+            };
+            using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+            using var resp = await Http.PostAsync(endpoint, content);
+            if (resp.IsSuccessStatusCode)
+            {
+                SetStatus("Reply sent.");
+                return (true, "Sent");
+            }
+            return (false, $"HTTP {(int)resp.StatusCode}");
+        }
+        catch (Exception ex)
+        {
+            return (false, ex.Message);
+        }
+    }
+
+    private void SetStatus(string status)
+    {
+        lock (_sync) _status = status;
+        MessagesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void Dispose()
+    {
+        lock (_sync)
+        {
+            _pollTimer?.Dispose();
+            _pollTimer = null;
+        }
+    }
+}

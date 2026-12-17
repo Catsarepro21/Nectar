@@ -34,6 +34,14 @@ public sealed partial class SettingsWindow : Window
         SuppressToastsToggle.IsOn = App.Notifications.SuppressNativeToasts;
         GamingModeToggle.IsOn = App.GamingMode.ManualOverride;
         CalendarIcsUrlsBox.Text = string.Join(Environment.NewLine, App.Calendar.FeedUrls);
+        FanControlPathBox.Text = App.Telemetry.FanControlPath;
+        FanControlApiUrlBox.Text = App.Telemetry.FanControlApiUrl;
+        FanProfilesBox.Text = string.Join(", ", App.Telemetry.FanProfiles);
+        FanControlStatusText.Text = App.Telemetry.IsFanControlDetected ? "Detected" : "Not detected";
+        BlueBubblesUrlBox.Text = App.BlueBubbles.ServerUrl;
+        BlueBubblesPollBox.Text = App.BlueBubbles.PollSeconds.ToString();
+        BlueBubblesStatusText.Text = App.BlueBubbles.StatusMessage;
+        SignalRgbPresetsBox.Text = string.Join(Environment.NewLine, App.SignalRgb.Presets.Select(p => $"{p.Name} | {p.Url}"));
 
         BuildAccentSwatches();
         ApplyNekoStatus(App.NekoDrop.Current);
@@ -323,6 +331,14 @@ public sealed partial class SettingsWindow : Window
                 SuppressToastsToggle.IsOn = App.Notifications.SuppressNativeToasts;
                 GamingModeToggle.IsOn = App.GamingMode.ManualOverride;
                 CalendarIcsUrlsBox.Text = string.Join(Environment.NewLine, App.Calendar.FeedUrls);
+        FanControlPathBox.Text = App.Telemetry.FanControlPath;
+        FanControlApiUrlBox.Text = App.Telemetry.FanControlApiUrl;
+        FanProfilesBox.Text = string.Join(", ", App.Telemetry.FanProfiles);
+        FanControlStatusText.Text = App.Telemetry.IsFanControlDetected ? "Detected" : "Not detected";
+        BlueBubblesUrlBox.Text = App.BlueBubbles.ServerUrl;
+        BlueBubblesPollBox.Text = App.BlueBubbles.PollSeconds.ToString();
+        BlueBubblesStatusText.Text = App.BlueBubbles.StatusMessage;
+        SignalRgbPresetsBox.Text = string.Join(Environment.NewLine, App.SignalRgb.Presets.Select(p => $"{p.Name} | {p.Url}"));
                 _initializing = false;
             }
         }
@@ -331,5 +347,42 @@ public sealed partial class SettingsWindow : Window
             BackupStatusText.Text = $"Import failed: {ex.Message}";
         }
     }
-}
 
+    private void SaveFanControl_Click(object sender, RoutedEventArgs e)
+    {
+        App.Telemetry.FanControlPath = FanControlPathBox.Text ?? string.Empty;
+        App.Telemetry.FanControlApiUrl = FanControlApiUrlBox.Text ?? string.Empty;
+        var profiles = (FanProfilesBox.Text ?? string.Empty)
+            .Split([',', ';'], StringSplitOptions.RemoveEmptyEntries);
+        App.Telemetry.SetFanProfiles(profiles);
+        FanControlStatusText.Text = App.Telemetry.IsFanControlDetected
+            ? $"Saved ({App.Telemetry.FanProfiles.Count} profiles)"
+            : "Saved (FanControl exe/API not detected)";
+    }
+
+    private void ApplyBlueBubbles_Click(object sender, RoutedEventArgs e)
+    {
+        string url = BlueBubblesUrlBox.Text ?? string.Empty;
+        string pwd = BlueBubblesPasswordBox.Password ?? string.Empty;
+        int pollSec = int.TryParse((BlueBubblesPollBox.Text ?? "0").Trim(), out int p) ? p : 0;
+        App.BlueBubbles.Configure(url, pwd, pollSec);
+        BlueBubblesStatusText.Text = App.BlueBubbles.StatusMessage;
+    }
+
+    private void SaveSignalRgb_Click(object sender, RoutedEventArgs e)
+    {
+        var lines = (SignalRgbPresetsBox.Text ?? string.Empty)
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        var list = new List<SignalRgbPreset>();
+        foreach (var line in lines)
+        {
+            var parts = line.Split('|', 2);
+            if (parts.Length == 2)
+            {
+                list.Add(new SignalRgbPreset(parts[0].Trim(), parts[1].Trim()));
+            }
+        }
+        App.SignalRgb.SetPresets(list);
+        SignalRgbStatusText.Text = $"Saved {App.SignalRgb.Presets.Count} preset(s)";
+    }
+}

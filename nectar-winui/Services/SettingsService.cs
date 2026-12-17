@@ -43,6 +43,12 @@ public sealed class NectarSettingsSnapshot
     public bool SuppressNativeToasts { get; set; }
     public bool GamingModeManualOverride { get; set; }
     public List<string> CalendarIcsUrls { get; set; } = [];
+    public string FanControlPath { get; set; } = string.Empty;
+    public string FanControlApiUrl { get; set; } = string.Empty;
+    public List<string> FanProfiles { get; set; } = ["Quiet", "Balanced", "Performance"];
+    public string BlueBubblesServerUrl { get; set; } = string.Empty;
+    public int BlueBubblesPollSeconds { get; set; }
+    public List<SignalRgbPreset> SignalRgbPresets { get; set; } = [];
 }
 
 public sealed class SettingsService
@@ -135,7 +141,13 @@ public sealed class SettingsService
             NotchVisibilityMode = _notchVisibilityMode.ToString(),
             SuppressNativeToasts = App.Notifications.SuppressNativeToasts,
             GamingModeManualOverride = App.GamingMode.ManualOverride,
-            CalendarIcsUrls = [.. App.Calendar.FeedUrls]
+            CalendarIcsUrls = [.. App.Calendar.FeedUrls],
+            FanControlPath = App.Telemetry.FanControlPath,
+            FanControlApiUrl = App.Telemetry.FanControlApiUrl,
+            FanProfiles = [.. App.Telemetry.FanProfiles],
+            BlueBubblesServerUrl = App.BlueBubbles.ServerUrl,
+            BlueBubblesPollSeconds = App.BlueBubbles.PollSeconds,
+            SignalRgbPresets = [.. App.SignalRgb.Presets]
         };
 
         return JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true });
@@ -174,6 +186,17 @@ public sealed class SettingsService
             App.Notifications.SetSuppressNativeToasts(snap.SuppressNativeToasts);
             App.GamingMode.ManualOverride = snap.GamingModeManualOverride;
             App.Calendar.SetFeedUrls(snap.CalendarIcsUrls ?? []);
+            App.Telemetry.FanControlPath = snap.FanControlPath ?? string.Empty;
+            App.Telemetry.FanControlApiUrl = snap.FanControlApiUrl ?? string.Empty;
+            App.Telemetry.SetFanProfiles(snap.FanProfiles ?? []);
+            if (!string.IsNullOrWhiteSpace(snap.BlueBubblesServerUrl))
+            {
+                App.BlueBubbles.Configure(snap.BlueBubblesServerUrl, App.BlueBubbles.Password, snap.BlueBubblesPollSeconds);
+            }
+            if (snap.SignalRgbPresets is { Count: > 0 })
+            {
+                App.SignalRgb.SetPresets(snap.SignalRgbPresets);
+            }
 
             statusMessage = "Imported settings successfully.";
             return true;

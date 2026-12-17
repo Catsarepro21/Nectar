@@ -162,6 +162,48 @@
                     </StackPanel>
                 </Border>
 
+                <!-- WAVE 2: FANCONTROL, BLUEBUBBLES & SIGNALRGB -->
+                <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Wave 2 Integrations (Dormant Until Configured)" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="FanControl (CLI / Local HTTP API — zero background polling)" FontSize="12" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                            <TextBox x:Name="FanControlPathBox" Header="FanControl.exe Path (optional, auto-detected if blank)" PlaceholderText="C:\Program Files (x86)\FanControl\FanControl.exe" />
+                            <TextBox x:Name="FanControlApiUrlBox" Header="FanControl HTTP API URL (optional)" PlaceholderText="http://127.0.0.1:5000" />
+                            <TextBox x:Name="FanProfilesBox" Header="Profiles (comma-separated)" PlaceholderText="Quiet, Balanced, Performance" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="Save FanControl" Click="SaveFanControl_Click" CornerRadius="8" />
+                                <TextBlock x:Name="FanControlStatusText" Text="" FontSize="12" Foreground="#93C5FD" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="BlueBubbles iMessage (dormant until URL &amp; password set)" FontSize="12" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                            <TextBox x:Name="BlueBubblesUrlBox" Header="Server URL" PlaceholderText="http://100.x.x.x:1234" />
+                            <PasswordBox x:Name="BlueBubblesPasswordBox" Header="Server Password / API Key (RAM-only)" />
+                            <TextBox x:Name="BlueBubblesPollBox" Header="Poll Interval in Seconds (0 = manual on-demand only)" PlaceholderText="0" Width="220" HorizontalAlignment="Left" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="Apply BlueBubbles" Click="ApplyBlueBubbles_Click" CornerRadius="8" />
+                                <TextBlock x:Name="BlueBubblesStatusText" Text="" FontSize="12" Foreground="#93C5FD" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="SignalRGB Presets (zero-daemon signalrgb:// triggers)" FontSize="12" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                            <TextBox x:Name="SignalRgbPresetsBox"
+                                     Header="One preset per line: Name | signalrgb://effect/apply/..."
+                                     AcceptsReturn="True"
+                                     Height="72"
+                                     PlaceholderText="Solid Obsidian | signalrgb://effect/apply/Solid%20Color" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="Save SignalRGB Presets" Click="SaveSignalRgb_Click" CornerRadius="8" />
+                                <TextBlock x:Name="SignalRgbStatusText" Text="" FontSize="12" Foreground="#93C5FD" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
             </StackPanel>
         </ScrollViewer>
 

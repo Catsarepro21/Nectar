@@ -81,6 +81,7 @@ public sealed partial class IslandWindow : Window
     private double _targetHeightDip = CollapsedHeight;
     private double _velWidthDip;
     private double _velHeightDip;
+    private double _springOmega = 13.5;
     private bool _springActive;
     private long _lastSpringTick;
 
@@ -90,6 +91,7 @@ public sealed partial class IslandWindow : Window
     private bool _showingHud;
     private bool _showingBanner;
     private ToastItem? _activeBannerToast;
+    private BlueBubblesMessage? _activeBlueBubblesMessage;
 
     // Power action 1-click inline confirmation state
     private DateTimeOffset _restartConfirmUntil = DateTimeOffset.MinValue;
@@ -173,6 +175,7 @@ public sealed partial class IslandWindow : Window
         App.HardwareHud.HudEventRaised += OnHardwareHudEvent;
         App.Notifications.NotificationsChanged += OnNotificationsChanged;
         App.Notifications.NewToastArrived += OnNewToastArrived;
+        App.BlueBubbles.NewMessageArrived += OnBlueBubblesMessageArrived;
         App.Notifications.SuppressNativeToastsChanged += OnSuppressToastsChanged;
         App.Calendar.CalendarChanged += OnCalendarChanged;
         App.NekoDrop.SnapshotChanged += OnNekoDropChanged;
@@ -293,6 +296,7 @@ public sealed partial class IslandWindow : Window
             App.HardwareHud.HudEventRaised -= OnHardwareHudEvent;
             App.Notifications.NotificationsChanged -= OnNotificationsChanged;
             App.Notifications.NewToastArrived -= OnNewToastArrived;
+            App.BlueBubbles.NewMessageArrived -= OnBlueBubblesMessageArrived;
             App.Notifications.SuppressNativeToastsChanged -= OnSuppressToastsChanged;
             App.Calendar.CalendarChanged -= OnCalendarChanged;
             App.NekoDrop.SnapshotChanged -= OnNekoDropChanged;
@@ -394,7 +398,7 @@ public sealed partial class IslandWindow : Window
     {
         0 => 196.0, // Status
         1 => 246.0, // Media
-        2 => _cachedBrightnessSupported ? 248.0 : 210.0, // Controls (auto-tightens if Brightness hidden)
+        2 => _cachedBrightnessSupported ? 286.0 : 248.0, // Controls (includes Wave 2 strip, auto-tightens if Brightness hidden)
         3 => 274.0, // Clips
         4 => 222.0, // Focus
         5 => 250.0, // Drop
@@ -449,7 +453,7 @@ public sealed partial class IslandWindow : Window
         else if (_showingBanner)
         {
             targetW = 436.0;
-            targetH = 74.0;
+            targetH = _activeBlueBubblesMessage is not null ? 106.0 : 74.0;
         }
         else if (_showingHud)
         {
@@ -461,6 +465,11 @@ public sealed partial class IslandWindow : Window
             targetW = App.Media.Current.HasSession ? CollapsedMediaWidth : CollapsedIdleWidth;
             targetH = CollapsedHeight;
         }
+
+        double widthDelta = Math.Abs(targetW - _curWidthDip);
+        // Wide expand/collapse/retract transitions use weightier omega=13.5 (~340ms settle);
+        // in-place height/tab morphs use omega=16.5 (~260ms settle).
+        _springOmega = widthDelta > 40.0 ? 13.5 : 16.5;
 
         _targetWidthDip = Math.Clamp(targetW, 144.0, FixedHwndWidthDip);
         _targetHeightDip = Math.Clamp(targetH, 28.0, FixedHwndHeightDip);
@@ -499,8 +508,8 @@ public sealed partial class IslandWindow : Window
         double dt = Math.Clamp((now - _lastSpringTick) / (double)Stopwatch.Frequency, 0.001, 0.033);
         _lastSpringTick = now;
 
-        // Critically damped spring (omega = 24 rad/s): snappy, physical, zero overshoot jitter
-        const double omega = 24.0;
+        // Deliberate critically damped spring (~320-360ms expand/retract, ~240-280ms tab morph, zero jitter)
+        double omega = _springOmega;
         StepSpring(ref _curWidthDip, ref _velWidthDip, _targetWidthDip, omega, dt);
         StepSpring(ref _curHeightDip, ref _velHeightDip, _targetHeightDip, omega, dt);
 
@@ -850,7 +859,8 @@ public sealed partial class IslandWindow : Window
         {
             return true;
         }
-        if (FocusGoalBox is not null && FocusGoalBox.FocusState != FocusState.Unfocused)
+        if ((FocusGoalBox is not null && FocusGoalBox.FocusState != FocusState.Unfocused) ||
+            (BannerReplyBox is not null && BannerReplyBox.FocusState != FocusState.Unfocused))
         {
             return true;
         }
@@ -1056,19 +1066,21 @@ public sealed partial class IslandWindow : Window
 
     private void RefreshSystemMetricsAsync()
     {
+        if (!_isExpanded || _activeTab != 0 || App.GamingMode.IsActive) return;
         if (Interlocked.Exchange(ref _metricsRefreshInFlight, 1) != 0) return;
         _ = Task.Run(() =>
         {
             try
             {
-                var m = App.SystemControl.GetSystemMetrics();
+                var snap = App.Telemetry.SampleNow(includeThermals: true);
                 DispatcherQueue.TryEnqueue(() =>
                 {
-                    _cachedCpu = m.CpuPercent;
-                    _cachedRam = m.RamPercent;
+                    _cachedCpu = snap.CpuPercent;
+                    _cachedRam = snap.RamPercent;
                     if (_isExpanded && _activeTab == 0)
                     {
                         ApplyCachedSystemMetrics();
+                        ApplyThermalReadout(snap);
                     }
                 });
             }
@@ -1078,6 +1090,30 @@ public sealed partial class IslandWindow : Window
                 Interlocked.Exchange(ref _metricsRefreshInFlight, 0);
             }
         });
+    }
+
+    private void ApplyThermalReadout(TelemetrySnapshot snap)
+    {
+        if (StatusThermalText is null) return;
+        var parts = new List<string>(2);
+        if (snap.CpuTempC.HasValue) parts.Add($"CPU {snap.CpuTempC.Value}°C");
+        if (snap.GpuTempC.HasValue)
+        {
+            string gpuPart = snap.GpuPercent.HasValue
+                ? $"GPU {snap.GpuTempC.Value}°C ({snap.GpuPercent.Value}%)"
+                : $"GPU {snap.GpuTempC.Value}°C";
+            parts.Add(gpuPart);
+        }
+
+        if (parts.Count == 0)
+        {
+            StatusThermalText.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            StatusThermalText.Text = string.Join("  ·  ", parts);
+            StatusThermalText.Visibility = Visibility.Visible;
+        }
     }
 
     private void OnWeatherChanged(object? sender, WeatherSnapshot snapshot)
@@ -1367,6 +1403,7 @@ public sealed partial class IslandWindow : Window
         UpdateTaskbarTile();
         UpdateDndVisuals();
         UpdateGamingModeVisual();
+        PopulateControlsWave2Strip();
     }
 
     private void RefreshControlCenterAsync()
@@ -2277,6 +2314,7 @@ public sealed partial class IslandWindow : Window
     {
         App.GamingMode.ManualOverride = !App.GamingMode.ManualOverride;
         UpdateGamingModeVisual();
+        PopulateControlsWave2Strip();
     }
 
     // === POWER QUICK ACTIONS (1-click inline confirmation guard for Restart/Shutdown) ===
@@ -2384,6 +2422,113 @@ public sealed partial class IslandWindow : Window
         });
     }
 
+    private void PopulateControlsWave2Strip()
+    {
+        if (ControlsWave2Strip is null) return;
+        ControlsWave2Strip.Children.Clear();
+
+        foreach (var profile in App.Telemetry.FanProfiles.Take(3))
+        {
+            string captured = profile;
+            var btn = new Button
+            {
+                Content = $"Fan: {captured}",
+                FontFamily = new FontFamily("Segoe UI Variable"),
+                FontSize = 10,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Padding = new Thickness(8, 4, 8, 4),
+                CornerRadius = new CornerRadius(8),
+                Background = new SolidColorBrush(Color.FromArgb(16, 255, 255, 255)),
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 214, 222, 235)),
+                BorderThickness = new Thickness(0)
+            };
+            btn.Click += async (_, _) =>
+            {
+                var (_, msg) = await App.Telemetry.ApplyFanProfileAsync(captured);
+                ToolTipService.SetToolTip(btn, msg);
+            };
+            ControlsWave2Strip.Children.Add(btn);
+        }
+
+        foreach (var preset in App.SignalRgb.Presets.Take(3))
+        {
+            var captured = preset;
+            var btn = new Button
+            {
+                Content = captured.Name,
+                FontFamily = new FontFamily("Segoe UI Variable"),
+                FontSize = 10,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Padding = new Thickness(8, 4, 8, 4),
+                CornerRadius = new CornerRadius(8),
+                Background = new SolidColorBrush(Color.FromArgb(16, 255, 255, 255)),
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 191, 219, 254)),
+                BorderThickness = new Thickness(0)
+            };
+            btn.Click += (_, _) =>
+            {
+                var (_, msg) = App.SignalRgb.TriggerPreset(captured);
+                ToolTipService.SetToolTip(btn, msg);
+            };
+            ControlsWave2Strip.Children.Add(btn);
+        }
+    }
+
+    private void OnBlueBubblesMessageArrived(object? sender, BlueBubblesMessage msg)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_isExpanded || App.GamingMode.IsActive) return;
+            EnsureNotchVisible();
+            _showingHud = false;
+            _hudDismissTimer.Stop();
+            HardwareHudView.Visibility = Visibility.Collapsed;
+
+            _activeBannerToast = null;
+        _activeBlueBubblesMessage = null;
+        if (BannerQuickReplyRow is not null) BannerQuickReplyRow.Visibility = Visibility.Collapsed;
+            _activeBlueBubblesMessage = msg;
+            _showingBanner = true;
+
+            BannerAppNameText.Text = "iMessage · BlueBubbles";
+            BannerTitleText.Text = msg.SenderName;
+            BannerBodyText.Text = msg.Text;
+            BannerBodyText.Visibility = string.IsNullOrWhiteSpace(msg.Text) ? Visibility.Collapsed : Visibility.Visible;
+            if (BannerQuickReplyRow is not null) BannerQuickReplyRow.Visibility = Visibility.Visible;
+            if (BannerReplyBox is not null) BannerReplyBox.Text = string.Empty;
+
+            CollapsedView.Visibility = Visibility.Collapsed;
+            NotificationBannerView.Visibility = Visibility.Visible;
+            ApplyNotchSurfaceVisual();
+            ResizeAndPositionIsland();
+
+            _bannerDismissTimer.Stop();
+            if (!_isPointerInside) _bannerDismissTimer.Start();
+        });
+    }
+
+    private void BannerReplyBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Enter)
+        {
+            BannerReplySend_Click(sender, new RoutedEventArgs());
+            e.Handled = true;
+        }
+    }
+
+    private async void BannerReplySend_Click(object sender, RoutedEventArgs e)
+    {
+        var msg = _activeBlueBubblesMessage;
+        string text = BannerReplyBox?.Text?.Trim() ?? string.Empty;
+        if (msg is null || string.IsNullOrWhiteSpace(text)) return;
+
+        var (ok, _) = await App.BlueBubbles.SendQuickReplyAsync(msg.ChatGuid, text);
+        if (ok)
+        {
+            DismissEphemeralOverlays();
+        }
+    }
+
     private void OnNewToastArrived(object? sender, ToastItem toast)
     {
         DispatcherQueue.TryEnqueue(() =>
@@ -2394,6 +2539,8 @@ public sealed partial class IslandWindow : Window
             _hudDismissTimer.Stop();
             HardwareHudView.Visibility = Visibility.Collapsed;
 
+            _activeBlueBubblesMessage = null;
+            if (BannerQuickReplyRow is not null) BannerQuickReplyRow.Visibility = Visibility.Collapsed;
             _activeBannerToast = toast;
             _showingBanner = true;
             BannerAppNameText.Text = toast.AppName;
@@ -2413,9 +2560,11 @@ public sealed partial class IslandWindow : Window
 
     private void NotifBannerOpen_Click(object sender, RoutedEventArgs e)
     {
+        var bb = _activeBlueBubblesMessage;
         var toast = _activeBannerToast;
         DismissEphemeralOverlays();
-        if (toast is not null) App.Notifications.ActivateToast(toast);
+        if (bb is not null) _ = NotificationService.TryActivateBlueBubbles(bb.ChatGuid, bb.MessageGuid);
+        else if (toast is not null) App.Notifications.ActivateToast(toast);
     }
 
     private void NotifBannerDismiss_Click(object sender, RoutedEventArgs e)
@@ -2431,6 +2580,8 @@ public sealed partial class IslandWindow : Window
         _showingHud = false;
         _showingBanner = false;
         _activeBannerToast = null;
+        _activeBlueBubblesMessage = null;
+        if (BannerQuickReplyRow is not null) BannerQuickReplyRow.Visibility = Visibility.Collapsed;
         _hudDismissTimer.Stop();
         _bannerDismissTimer.Stop();
         HardwareHudView.Visibility = Visibility.Collapsed;

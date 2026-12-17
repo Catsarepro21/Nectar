@@ -8,6 +8,9 @@ namespace Nectar.WinUI;
 public partial class App : Application
 {
     public static SettingsService Settings { get; } = new();
+    public static TelemetryService Telemetry { get; } = new();
+    public static BlueBubblesService BlueBubbles { get; } = new();
+    public static SignalRgbService SignalRgb { get; } = new();
     public static GamingModeService GamingMode { get; } = new();
     public static AccentService Accent { get; } = new();
     public static MediaService Media { get; } = new();
@@ -94,6 +97,7 @@ public partial class App : Application
         AltTabHook.Dispose();
         HardwareHud.Dispose();
         Notifications.Dispose();
+        BlueBubbles.Dispose();
         Calendar.Dispose();
         Dock.Dispose();
         Taskbar.Dispose();

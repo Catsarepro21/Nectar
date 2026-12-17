@@ -154,27 +154,57 @@
                     </Border>
                 </Grid>
 
-                <!-- EPHEMERAL LIVE NOTIFICATION BANNER (4s auto-collapse, hover pauses) -->
-                <Grid x:Name="NotificationBannerView" Visibility="Collapsed" ColumnSpacing="10" VerticalAlignment="Center" Padding="4,4">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <Border Grid.Column="0" Width="32" Height="32" CornerRadius="10" Background="#1AFFFFFF" VerticalAlignment="Center">
-                        <FontIcon Glyph="&#xEA8F;" FontSize="14" Foreground="#93C5FD" />
-                    </Border>
-                    <Button Grid.Column="1" Click="NotifBannerOpen_Click" Background="Transparent" BorderThickness="0" Padding="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
-                        <StackPanel Spacing="1">
-                            <TextBlock x:Name="BannerAppNameText" Text="App" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#93C5FD" />
-                            <TextBlock x:Name="BannerTitleText" Text="Notification" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Foreground="#F5F7FA" TextTrimming="CharacterEllipsis" MaxLines="1" />
-                            <TextBlock x:Name="BannerBodyText" Text="" FontFamily="Segoe UI Variable" FontSize="11" Foreground="#A0AABA" TextTrimming="CharacterEllipsis" MaxLines="1" />
-                        </StackPanel>
-                    </Button>
-                    <Button Grid.Column="2" Click="NotifBannerDismiss_Click" Width="26" Height="26" Padding="0" CornerRadius="13" Background="#18FFFFFF" BorderThickness="0" VerticalAlignment="Center" ToolTipService.ToolTip="Dismiss">
-                        <FontIcon Glyph="&#xE711;" FontSize="10" Foreground="#D0D7E2" />
-                    </Button>
-                </Grid>
+                <!-- EPHEMERAL LIVE NOTIFICATION BANNER (4s auto-collapse, hover pauses, inline BlueBubbles quick reply) -->
+                <StackPanel x:Name="NotificationBannerView" Visibility="Collapsed" Spacing="6" VerticalAlignment="Center" Padding="4,4">
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Width="32" Height="32" CornerRadius="10" Background="#1AFFFFFF" VerticalAlignment="Center">
+                            <FontIcon x:Name="BannerGlyph" Glyph="&#xEA8F;" FontSize="14" Foreground="#93C5FD" />
+                        </Border>
+                        <Button Grid.Column="1" Click="NotifBannerOpen_Click" Background="Transparent" BorderThickness="0" Padding="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+                            <StackPanel Spacing="1">
+                                <TextBlock x:Name="BannerAppNameText" Text="App" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#93C5FD" />
+                                <TextBlock x:Name="BannerTitleText" Text="Notification" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Foreground="#F5F7FA" TextTrimming="CharacterEllipsis" MaxLines="1" />
+                                <TextBlock x:Name="BannerBodyText" Text="" FontFamily="Segoe UI Variable" FontSize="11" Foreground="#A0AABA" TextTrimming="CharacterEllipsis" MaxLines="1" />
+                            </StackPanel>
+                        </Button>
+                        <Button Grid.Column="2" Click="NotifBannerDismiss_Click" Width="26" Height="26" Padding="0" CornerRadius="13" Background="#18FFFFFF" BorderThickness="0" VerticalAlignment="Center" ToolTipService.ToolTip="Dismiss">
+                            <FontIcon Glyph="&#xE711;" FontSize="10" Foreground="#D0D7E2" />
+                        </Button>
+                    </Grid>
+                    <Grid x:Name="BannerQuickReplyRow" Visibility="Collapsed" ColumnSpacing="6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="BannerReplyBox"
+                                 Grid.Column="0"
+                                 Height="26"
+                                 FontSize="11"
+                                 Padding="8,2"
+                                 PlaceholderText="Quick reply via iMessage..."
+                                 CornerRadius="8"
+                                 Background="#14FFFFFF"
+                                 BorderBrush="#22FFFFFF"
+                                 Foreground="#F5F7FA"
+                                 KeyDown="BannerReplyBox_KeyDown" />
+                        <Button Grid.Column="1"
+                                Content="Send"
+                                Height="26"
+                                Padding="10,0"
+                                FontSize="11"
+                                FontWeight="SemiBold"
+                                CornerRadius="8"
+                                Background="#3B82F6"
+                                Foreground="#FFFFFF"
+                                BorderThickness="0"
+                                Click="BannerReplySend_Click" />
+                    </Grid>
+                </StackPanel>
                 <!-- COLLAPSED COMPACT VIEW -->
                 <Grid x:Name="CollapsedView"
                       PointerPressed="CollapsedView_PointerPressed"
@@ -429,6 +459,13 @@
                                     </Border>
                                     <TextBlock x:Name="StatusRamText" Grid.Column="2" Text="42%" FontFamily="Segoe UI Variable" FontSize="10.5" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="#E6ECF5" HorizontalAlignment="Right" VerticalAlignment="Center" />
                                 </Grid>
+                                <TextBlock x:Name="StatusThermalText"
+                                           Text=""
+                                           FontFamily="Segoe UI Variable"
+                                           FontSize="10"
+                                           Typography.NumeralAlignment="Tabular"
+                                           Foreground="#8C96A8"
+                                           Visibility="Collapsed" />
                             </StackPanel>
 
                             <!-- Compact Bottom Quick-Jump Micro-Row -->
@@ -624,6 +661,9 @@
                                     </StackPanel>
                                 </Button>
                             </Grid>
+
+                            <!-- Wave 2 Quick Strip: FanControl Profiles & SignalRGB Presets (zero daemon, zero polling) -->
+                            <StackPanel x:Name="ControlsWave2Strip" Orientation="Horizontal" Spacing="6" />
 
                             <Border Height="1" Background="#14FFFFFF" />
 
