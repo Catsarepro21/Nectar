@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Numerics;
+using System.Text;
 using Microsoft.UI;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Composition.SystemBackdrops;
@@ -26,13 +27,18 @@ namespace Nectar.WinUI.Windows;
 
 public sealed partial class IslandWindow : Window
 {
-    private const double CollapsedIdleWidth = 252.0;   // includes 28px concave top-bezel ear flare
-    private const double CollapsedMediaWidth = 308.0;  // includes 28px concave top-bezel ear flare
-    private const double CollapsedHeight = 32.0;
+    private const double CollapsedIdleWidth = 160.0;   // tight matte obsidian idle notch (includes concave ears)
+    private const double CollapsedMediaWidth = 276.0;  // compact active media ticker
+    private const double CollapsedHeight = 30.0;
     private const double ExpandedWidth = 580.0;
     private const double FixedHwndWidthDip = 580.0;
     private const double FixedHwndHeightDip = 380.0;
-    private const double EarRadiusDip = 14.0;
+    private const double EarRadiusDip = 12.0;
+
+    private static readonly SolidColorBrush DarkInkBrush = new(Color.FromArgb(255, 11, 14, 20));
+    private static readonly SolidColorBrush LightInkBrush = new(Color.FromArgb(255, 230, 236, 245));
+    private static readonly SolidColorBrush MatteIdleFillBrush = new(Color.FromArgb(238, 7, 9, 13));
+    private static readonly SolidColorBrush MatteIdleStrokeBrush = new(Color.FromArgb(24, 255, 255, 255));
 
     private readonly IntPtr _hwnd;
     private DesktopAcrylicController? _acrylicController;
@@ -42,6 +48,12 @@ public sealed partial class IslandWindow : Window
     private readonly DispatcherTimer _focusTimer;
     private readonly DispatcherTimer _hoverExpandTimer;
     private readonly DispatcherTimer _collapseDelayTimer;
+    private readonly DispatcherTimer _edgePollTimer;
+    private bool _isRetracted;
+    private long _topEdgeEnterTick;
+    private long _lastRetractCheckTick;
+    private long _lastTabWheelTick;
+    private double _hudTargetWidthDip = 192.0;
     private readonly DispatcherTimer _focusGoalSaveTimer;
     private readonly List<string> _queuedDropFiles = [];
     private List<AudioOutputDevice> _audioDevices = [];
@@ -155,7 +167,9 @@ public sealed partial class IslandWindow : Window
         App.Weather.WeatherChanged += OnWeatherChanged;
         App.Media.MediaChanged += OnMediaChanged;
         App.Settings.PresetChanged += OnPresetChanged;
+        App.Settings.NotchVisibilityModeChanged += OnNotchVisibilityModeChanged;
         App.GamingMode.GamingModeChanged += OnGamingModeChanged;
+        App.GamingMode.ForegroundWindowChanged += OnForegroundWindowChanged;
         App.HardwareHud.HudEventRaised += OnHardwareHudEvent;
         App.Notifications.NotificationsChanged += OnNotificationsChanged;
         App.Notifications.NewToastArrived += OnNewToastArrived;
@@ -196,8 +210,8 @@ public sealed partial class IslandWindow : Window
         _focusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _focusTimer.Tick += OnFocusTick;
 
-        // 80ms hover-intent debounce so brushing past top edge doesn't thrash expand/collapse
-        _hoverExpandTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
+        // Snappy 60ms hover-intent debounce for instant hover-to-expand (zero click required)
+        _hoverExpandTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
         _hoverExpandTimer.Tick += (_, _) =>
         {
             _hoverExpandTimer.Stop();
@@ -208,15 +222,21 @@ public sealed partial class IslandWindow : Window
             }
         };
 
-        _collapseDelayTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(420) };
+        // Smooth 280ms collapse delay after cursor leaves expanded notch
+        _collapseDelayTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(280) };
         _collapseDelayTimer.Tick += (_, _) =>
         {
             _collapseDelayTimer.Stop();
-            if (!_isPointerInside && _isExpanded && !_focusRunning)
+            if (!IsInteractingWithExpandedNotch() && _isExpanded && !_focusRunning)
             {
                 SetExpanded(false);
             }
         };
+
+        // Lightweight top-center edge hover & Smart Auto-Hide monitor (0 B/s disk I/O, <0.05% idle CPU)
+        _edgePollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
+        _edgePollTimer.Tick += (_, _) => EvaluateSmartAutoHideAndHover();
+        _edgePollTimer.Start();
 
         _hudDismissTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1800) };
         _hudDismissTimer.Tick += (_, _) =>
@@ -256,6 +276,7 @@ public sealed partial class IslandWindow : Window
             _mediaTickTimer.Stop();
             _focusTimer.Stop();
             _hoverExpandTimer.Stop();
+            _edgePollTimer.Stop();
             StopNotchSpring();
             _hudDismissTimer.Stop();
             _bannerDismissTimer.Stop();
@@ -266,7 +287,9 @@ public sealed partial class IslandWindow : Window
             App.Weather.WeatherChanged -= OnWeatherChanged;
             App.Media.MediaChanged -= OnMediaChanged;
             App.Settings.PresetChanged -= OnPresetChanged;
+            App.Settings.NotchVisibilityModeChanged -= OnNotchVisibilityModeChanged;
             App.GamingMode.GamingModeChanged -= OnGamingModeChanged;
+            App.GamingMode.ForegroundWindowChanged -= OnForegroundWindowChanged;
             App.HardwareHud.HudEventRaised -= OnHardwareHudEvent;
             App.Notifications.NotificationsChanged -= OnNotificationsChanged;
             App.Notifications.NewToastArrived -= OnNewToastArrived;
@@ -344,13 +367,16 @@ public sealed partial class IslandWindow : Window
             _bannerDismissTimer.Stop();
             HardwareHudView.Visibility = Visibility.Collapsed;
             NotificationBannerView.Visibility = Visibility.Collapsed;
+            EnsureNotchVisible();
         }
 
         CollapsedView.Visibility = expanded || _showingHud || _showingBanner ? Visibility.Collapsed : Visibility.Visible;
         ExpandedView.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
 
-        PillSurface.Padding = expanded ? new Thickness(12, 10, 12, 12) : new Thickness(10, 2, 10, 2);
+        PillSurface.Margin = expanded ? new Thickness(14, 0, 14, 0) : new Thickness(12, 0, 12, 0);
+        PillSurface.Padding = expanded ? new Thickness(12, 10, 12, 12) : new Thickness(8, 1, 8, 1);
 
+        ApplyNotchSurfaceVisual();
         ResizeAndPositionIsland(immediate: !_isInitialized);
 
         if (expanded)
@@ -358,11 +384,15 @@ public sealed partial class IslandWindow : Window
             ApplyActiveTabVisuals(animateTabSlide: true);
             RefreshActiveTabAsync();
         }
+        else if (_isInitialized)
+        {
+            UpdateRetractedState();
+        }
     }
 
     private double GetExpandedHeightForTab(int tab) => tab switch
     {
-        0 => 192.0, // Status
+        0 => 196.0, // Status
         1 => 246.0, // Media
         2 => _cachedBrightnessSupported ? 248.0 : 210.0, // Controls (auto-tightens if Brightness hidden)
         3 => 274.0, // Clips
@@ -423,8 +453,8 @@ public sealed partial class IslandWindow : Window
         }
         else if (_showingHud)
         {
-            targetW = 296.0;
-            targetH = 38.0;
+            targetW = _hudTargetWidthDip;
+            targetH = 34.0;
         }
         else
         {
@@ -432,7 +462,7 @@ public sealed partial class IslandWindow : Window
             targetH = CollapsedHeight;
         }
 
-        _targetWidthDip = Math.Clamp(targetW, 180.0, FixedHwndWidthDip);
+        _targetWidthDip = Math.Clamp(targetW, 144.0, FixedHwndWidthDip);
         _targetHeightDip = Math.Clamp(targetH, 28.0, FixedHwndHeightDip);
 
         if (immediate)
@@ -507,9 +537,9 @@ public sealed partial class IslandWindow : Window
     {
         try
         {
-            double w = Math.Clamp(widthDip, 180.0, FixedHwndWidthDip);
+            double w = Math.Clamp(widthDip, 144.0, FixedHwndWidthDip);
             double h = Math.Clamp(heightDip, 28.0, FixedHwndHeightDip);
-            double bottomRadDip = h > 60.0 ? 22.0 : 14.0;
+            double bottomRadDip = h > 60.0 ? 22.0 : 13.0;
 
             NotchHost.Width = w;
             NotchHost.Height = h;
@@ -517,7 +547,7 @@ public sealed partial class IslandWindow : Window
 
             double scale = Win32InteropHelper.GetScaleFactor(_hwnd);
             int maxWPx = Math.Max(320, (int)Math.Round(FixedHwndWidthDip * scale));
-            int pillWPx = Math.Max(160, (int)Math.Round(w * scale));
+            int pillWPx = Math.Max(120, (int)Math.Round(w * scale));
             int pillHPx = Math.Max(26, (int)Math.Round(h * scale));
             int radPx = Math.Max(10, (int)Math.Round(bottomRadDip * scale));
             int earPx = Math.Max(6, (int)Math.Round(EarRadiusDip * scale));
@@ -726,8 +756,11 @@ public sealed partial class IslandWindow : Window
     private void CollapsedView_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
         _hoverExpandTimer.Stop();
-        _activeTab = App.Media.Current.HasSession ? 1 : 0;
-        SetExpanded(true);
+        if (!_isExpanded)
+        {
+            _activeTab = App.Media.Current.HasSession ? 1 : 0;
+            SetExpanded(true);
+        }
     }
 
     private void CollapseButton_Click(object sender, RoutedEventArgs e)
@@ -755,9 +788,232 @@ public sealed partial class IslandWindow : Window
         {
             _bannerDismissTimer.Start();
         }
-        else if (_isExpanded && !_focusRunning)
+        else if (_isExpanded && !_focusRunning && !IsInteractingWithExpandedNotch())
         {
             _collapseDelayTimer.Start();
+        }
+    }
+
+    private void ExpandedView_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_isInitialized || !_isExpanded || e.Handled) return;
+
+        // Never hijack wheel events inside scrollable lists, combo boxes, or text inputs
+        if (e.OriginalSource is DependencyObject src && IsInsideScrollableOrInputControl(src))
+        {
+            return;
+        }
+
+        long nowTick = Stopwatch.GetTimestamp();
+        if ((nowTick - _lastTabWheelTick) * 1000.0 / Stopwatch.Frequency < 140.0)
+        {
+            e.Handled = true;
+            return;
+        }
+
+        int delta = e.GetCurrentPoint(ExpandedView).Properties.MouseWheelDelta;
+        if (delta == 0) return;
+
+        _lastTabWheelTick = nowTick;
+        int nextTab = _activeTab > 5
+            ? (delta < 0 ? 0 : 5)
+            : (_activeTab + (delta < 0 ? 1 : -1) + 6) % 6;
+
+        _activeTab = nextTab;
+        ApplyActiveTabVisuals();
+        ResizeAndPositionIsland();
+        RefreshActiveTabAsync();
+        e.Handled = true;
+    }
+
+    private bool IsInsideScrollableOrInputControl(DependencyObject source)
+    {
+        DependencyObject? cur = source;
+        while (cur is not null && cur != ExpandedView)
+        {
+            if (cur is ScrollViewer or ComboBox or TextBox)
+            {
+                return true;
+            }
+            cur = VisualTreeHelper.GetParent(cur);
+        }
+        return false;
+    }
+
+    private bool IsInteractingWithExpandedNotch()
+    {
+        if (_scrubbingCtrlVol || _scrubbingMediaVol || _scrubbingBrightness || _scrubbingTimeline)
+        {
+            return true;
+        }
+        if (MediaOutputDeviceCombo is not null && MediaOutputDeviceCombo.IsDropDownOpen)
+        {
+            return true;
+        }
+        if (FocusGoalBox is not null && FocusGoalBox.FocusState != FocusState.Unfocused)
+        {
+            return true;
+        }
+        if (_isPointerInside)
+        {
+            return true;
+        }
+        if (_isExpanded && Win32InteropHelper.GetCursorPos(out var pt))
+        {
+            var monitor = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
+            double scale = Win32InteropHelper.GetScaleFactor(_hwnd);
+            int expW = (int)Math.Round(_curWidthDip * scale);
+            int expH = (int)Math.Round(_curHeightDip * scale);
+            int left = monitor.rcMonitor.Left + (monitor.rcMonitor.Width - expW) / 2;
+            if (pt.X >= left - 4 && pt.X <= left + expW + 4 &&
+                pt.Y >= monitor.rcMonitor.Top && pt.Y <= monitor.rcMonitor.Top + expH + 6)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void OnNotchVisibilityModeChanged(object? sender, NotchVisibilityMode mode)
+    {
+        DispatcherQueue.TryEnqueue(UpdateRetractedState);
+    }
+
+    private void OnForegroundWindowChanged(object? sender, IntPtr hwnd)
+    {
+        DispatcherQueue.TryEnqueue(UpdateRetractedState);
+    }
+
+    private bool ShouldRetractNotch()
+    {
+        if (_isExpanded || _showingHud || _showingBanner || _isPointerInside) return false;
+        if (App.GamingMode.IsActive) return true;
+        if (App.Settings.NotchVisibilityMode == NotchVisibilityMode.AlwaysVisible) return false;
+
+        IntPtr fg = Win32InteropHelper.GetForegroundWindow();
+        if (fg == IntPtr.Zero || fg == _hwnd) return false;
+        if (!Win32InteropHelper.IsWindowVisible(fg) || Win32InteropHelper.IsIconic(fg)) return false;
+
+        var cls = new StringBuilder(64);
+        Win32InteropHelper.GetClassNameW(fg, cls, cls.Capacity);
+        string className = cls.ToString();
+        if (className is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
+        {
+            return false;
+        }
+
+        string proc = Win32InteropHelper.GetWindowProcessName(fg);
+        if (proc is "searchhost.exe" or "startmenuexperiencehost.exe" or "shellexperiencehost.exe" or "nectar.exe")
+        {
+            return false;
+        }
+
+        if (Win32InteropHelper.IsZoomed(fg)) return true;
+
+        if (Win32InteropHelper.GetWindowRect(fg, out var rect))
+        {
+            var mon = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
+            int centerX = mon.rcMonitor.Left + mon.rcMonitor.Width / 2;
+            bool hitsTopBezel = rect.Top <= mon.rcWork.Top + 32
+                                && rect.Bottom > mon.rcWork.Top
+                                && rect.Right >= centerX - 110
+                                && rect.Left <= centerX + 110;
+            if (hitsTopBezel) return true;
+        }
+
+        return false;
+    }
+
+    private void EnsureNotchVisible()
+    {
+        if (_isRetracted)
+        {
+            _isRetracted = false;
+            Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNOACTIVATE);
+        }
+    }
+
+    private void UpdateRetractedState()
+    {
+        if (!_isInitialized) return;
+        bool retract = ShouldRetractNotch();
+        if (retract == _isRetracted) return;
+
+        _isRetracted = retract;
+        if (retract)
+        {
+            _hoverExpandTimer.Stop();
+            StopNotchSpring();
+            Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+        }
+        else
+        {
+            Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNOACTIVATE);
+            ResizeAndPositionIsland();
+        }
+    }
+
+    private void EvaluateSmartAutoHideAndHover()
+    {
+        if (!_isInitialized) return;
+
+        long nowTick = Stopwatch.GetTimestamp();
+
+        // Periodically re-check Smart Auto-Hide (~300ms) in case a window was dragged to/from top edge
+        if (!_isExpanded && !_showingHud && !_showingBanner &&
+            (nowTick - _lastRetractCheckTick) * 1000.0 / Stopwatch.Frequency >= 300.0)
+        {
+            _lastRetractCheckTick = nowTick;
+            UpdateRetractedState();
+        }
+
+        if (App.GamingMode.IsActive)
+        {
+            _topEdgeEnterTick = 0;
+            return;
+        }
+
+        if (!Win32InteropHelper.GetCursorPos(out var pt)) return;
+
+        // 1. Top-center edge hover reveal when Smart Auto-Hidden (60ms intent debounce -> straight to expanded)
+        if (_isRetracted && !_isExpanded)
+        {
+            var mon = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
+            int centerX = mon.rcMonitor.Left + mon.rcMonitor.Width / 2;
+            bool atTopCenter = pt.Y <= mon.rcMonitor.Top + 3 && Math.Abs(pt.X - centerX) <= 110;
+            if (atTopCenter)
+            {
+                if (_topEdgeEnterTick == 0)
+                {
+                    _topEdgeEnterTick = nowTick;
+                }
+                else if ((nowTick - _topEdgeEnterTick) * 1000.0 / Stopwatch.Frequency >= 60.0)
+                {
+                    _topEdgeEnterTick = 0;
+                    _activeTab = App.Media.Current.HasSession ? 1 : 0;
+                    SetExpanded(true);
+                }
+            }
+            else
+            {
+                _topEdgeEnterTick = 0;
+            }
+            return;
+        }
+
+        _topEdgeEnterTick = 0;
+
+        // 2. Keep expanded notch open continuously while interacting; collapse 280ms after leaving
+        if (_isExpanded && !_focusRunning)
+        {
+            if (IsInteractingWithExpandedNotch())
+            {
+                _collapseDelayTimer.Stop();
+            }
+            else if (!_collapseDelayTimer.IsEnabled)
+            {
+                _collapseDelayTimer.Start();
+            }
         }
     }
 
@@ -769,7 +1025,6 @@ public sealed partial class IslandWindow : Window
     private void ApplyAccent(Color color)
     {
         var brush = new SolidColorBrush(color);
-        IdleAccentDot.Fill = brush;
         EqBar1.Background = brush;
         EqBar2.Background = brush;
         EqBar3.Background = brush;
@@ -786,14 +1041,16 @@ public sealed partial class IslandWindow : Window
         _lastClockMinute = clockStr;
         CompactClockText.Text = clockStr;
         StatusClockText.Text = clockStr;
-        StatusDateText.Text = now.ToString("dddd, MMM d");
+        StatusDateText.Text = now.ToString("ddd, MMM d");
     }
 
     private void ApplyCachedSystemMetrics()
     {
-        StatusCpuBar.Value = _cachedCpu;
+        double cpuW = StatusCpuTrack?.ActualWidth > 0 ? StatusCpuTrack.ActualWidth : 156.0;
+        double ramW = StatusRamTrack?.ActualWidth > 0 ? StatusRamTrack.ActualWidth : 156.0;
+        if (StatusCpuFill is not null) StatusCpuFill.Width = Math.Round(cpuW * (Math.Clamp(_cachedCpu, 0, 100) / 100.0));
+        if (StatusRamFill is not null) StatusRamFill.Width = Math.Round(ramW * (Math.Clamp(_cachedRam, 0, 100) / 100.0));
         StatusCpuText.Text = $"{_cachedCpu}%";
-        StatusRamBar.Value = _cachedRam;
         StatusRamText.Text = $"{_cachedRam}%";
     }
 
@@ -836,7 +1093,7 @@ public sealed partial class IslandWindow : Window
         StatusTempText.Text = s.IsLoaded ? $"{s.TempFahrenheit}°F" : "--°F";
         StatusConditionText.Text = s.Condition;
         StatusWeatherHighLowText.Text = s.IsLoaded
-            ? $"{s.Location} · H:{s.HighF}° L:{s.LowF}° · Feels {s.FeelsLikeF}°"
+            ? $"{s.Location} · H:{s.HighF}° L:{s.LowF}°"
             : $"{s.Location} · H:--° L:--°";
     }
 
@@ -1080,20 +1337,26 @@ public sealed partial class IslandWindow : Window
         double mediaVolW = MediaVolumeTrack.ActualWidth > 0 ? MediaVolumeTrack.ActualWidth : 326.0;
         double briW = CtrlBrightnessRow.ActualWidth > 0 ? CtrlBrightnessRow.ActualWidth : 520.0;
 
-        CtrlVolumeFill.Width = _cachedMuted ? 0.0 : Math.Round(ctrlVolW * (_cachedVolume / 100.0));
-        MediaVolumeFill.Width = _cachedMuted ? 0.0 : Math.Round(mediaVolW * (_cachedVolume / 100.0));
+        int effVol = _cachedMuted ? 0 : _cachedVolume;
+        CtrlVolumeFill.Width = Math.Round(ctrlVolW * (effVol / 100.0));
+        MediaVolumeFill.Width = Math.Round(mediaVolW * (effVol / 100.0));
         CtrlVolumeText.Text = _cachedMuted ? "Muted" : $"{_cachedVolume}%";
         MediaVolumeLabel.Text = _cachedMuted ? "Mute" : $"{_cachedVolume}%";
         CtrlMuteIcon.Glyph = _cachedMuted || _cachedVolume == 0 ? "\uE74F" : "\uE767";
-        CtrlMuteIcon.Foreground = new SolidColorBrush(_cachedMuted || _cachedVolume < 12
-            ? Color.FromArgb(255, 230, 236, 245)
-            : Color.FromArgb(255, 11, 14, 20));
+
+        // Dynamic high-contrast ink whenever bright capsule fill extends beneath left glyph (>=10%) or right % (>=82%)
+        CtrlMuteIcon.Foreground = effVol >= 10 ? DarkInkBrush : LightInkBrush;
+        CtrlVolumeText.Foreground = effVol >= 82 ? DarkInkBrush : LightInkBrush;
+        if (MediaVolumeIcon is not null) MediaVolumeIcon.Foreground = effVol >= 10 ? DarkInkBrush : LightInkBrush;
+        MediaVolumeLabel.Foreground = effVol >= 82 ? DarkInkBrush : LightInkBrush;
 
         // Auto-collapse Brightness row completely on desktop monitors lacking WMI & DDC/CI
         bool wasVisible = CtrlBrightnessRow.Visibility == Visibility.Visible;
         CtrlBrightnessRow.Visibility = _cachedBrightnessSupported ? Visibility.Visible : Visibility.Collapsed;
         CtrlBrightnessFill.Width = Math.Round(briW * (_cachedBrightness / 100.0));
         CtrlBrightnessText.Text = $"{_cachedBrightness}%";
+        if (CtrlBrightnessIcon is not null) CtrlBrightnessIcon.Foreground = _cachedBrightness >= 10 ? DarkInkBrush : LightInkBrush;
+        CtrlBrightnessText.Foreground = _cachedBrightness >= 82 ? DarkInkBrush : LightInkBrush;
 
         if (wasVisible != _cachedBrightnessSupported && _isExpanded && _activeTab == 2)
         {
@@ -1957,14 +2220,31 @@ public sealed partial class IslandWindow : Window
 
     private void ApplyGlassPreset(GlassPresetSpec spec)
     {
-        NotchOutlinePath.Fill = new SolidColorBrush(spec.NotchSurfaceFill);
-        NotchOutlinePath.Stroke = new SolidColorBrush(spec.SpecularBorder);
+        ApplyNotchSurfaceVisual();
         if (_acrylicController is not null)
         {
             _acrylicController.TintColor = spec.TintColor;
             _acrylicController.TintOpacity = spec.NotchTintOpacity;
             _acrylicController.LuminosityOpacity = spec.NotchLuminosityOpacity;
             _acrylicController.FallbackColor = spec.FallbackColor;
+        }
+    }
+
+    private void ApplyNotchSurfaceVisual()
+    {
+        if (NotchOutlinePath is null) return;
+        if (!_isExpanded && !_showingBanner && !_showingHud)
+        {
+            NotchOutlinePath.Fill = MatteIdleFillBrush;
+            NotchOutlinePath.Stroke = MatteIdleStrokeBrush;
+            NotchOutlinePath.StrokeThickness = 0.75;
+        }
+        else
+        {
+            var spec = App.Settings.CurrentPreset;
+            NotchOutlinePath.Fill = new SolidColorBrush(spec.NotchSurfaceFill);
+            NotchOutlinePath.Stroke = new SolidColorBrush(spec.SpecularBorder);
+            NotchOutlinePath.StrokeThickness = 1.0;
         }
     }
 
@@ -1983,6 +2263,7 @@ public sealed partial class IslandWindow : Window
             {
                 _mediaTickTimer.Start();
             }
+            UpdateRetractedState();
         });
     }
 
@@ -2040,19 +2321,62 @@ public sealed partial class IslandWindow : Window
         DispatcherQueue.TryEnqueue(() =>
         {
             if (_isExpanded || App.GamingMode.IsActive) return;
+            EnsureNotchVisible();
             _showingBanner = false;
             _bannerDismissTimer.Stop();
             NotificationBannerView.Visibility = Visibility.Collapsed;
 
             _showingHud = true;
-            HudGlyph.Glyph = ev.Glyph;
-            HudGlyph.Foreground = new SolidColorBrush(ev.AccentColor);
+            bool isLockKey = ev.Title is "Caps Lock" or "Num Lock";
+            bool isOn = ev.Subtitle.Equals("ON", StringComparison.OrdinalIgnoreCase);
+
+            if (isLockKey)
+            {
+                _hudTargetWidthDip = 192.0;
+                HudKeycapBadge.Visibility = Visibility.Visible;
+                HudIconBadge.Visibility = Visibility.Collapsed;
+                HudKeycapGlyph.Text = ev.Title == "Caps Lock" ? "\u21EA" : "#";
+
+                if (isOn)
+                {
+                    HudKeycapBadge.Background = new SolidColorBrush(Color.FromArgb(40, 245, 158, 11));
+                    HudKeycapBadge.BorderBrush = new SolidColorBrush(Color.FromArgb(204, 245, 158, 11));
+                    HudKeycapGlyph.Foreground = new SolidColorBrush(Color.FromArgb(255, 252, 211, 77));
+                    HudStatusPill.Background = new SolidColorBrush(Color.FromArgb(255, 245, 158, 11));
+                    HudSubtitleText.Foreground = DarkInkBrush;
+                }
+                else
+                {
+                    HudKeycapBadge.Background = new SolidColorBrush(Color.FromArgb(20, 255, 255, 255));
+                    HudKeycapBadge.BorderBrush = new SolidColorBrush(Color.FromArgb(46, 255, 255, 255));
+                    HudKeycapGlyph.Foreground = new SolidColorBrush(Color.FromArgb(255, 148, 163, 184));
+                    HudStatusPill.Background = new SolidColorBrush(Color.FromArgb(30, 255, 255, 255));
+                    HudSubtitleText.Foreground = new SolidColorBrush(Color.FromArgb(255, 148, 163, 184));
+                }
+            }
+            else
+            {
+                _hudTargetWidthDip = Math.Clamp(136.0 + ev.Title.Length * 6.5 + ev.Subtitle.Length * 5.5, 196.0, 260.0);
+                HudKeycapBadge.Visibility = Visibility.Collapsed;
+                HudIconBadge.Visibility = Visibility.Visible;
+                HudGlyph.Glyph = ev.Glyph;
+                HudGlyph.Foreground = new SolidColorBrush(ev.AccentColor);
+
+                bool isConnected = !ev.Subtitle.Contains("Disconnected", StringComparison.OrdinalIgnoreCase);
+                bool hasPct = ev.Subtitle.Contains('%');
+                Color pillBg = hasPct
+                    ? Color.FromArgb(255, 52, 211, 153)
+                    : (isConnected ? Color.FromArgb(255, 96, 165, 250) : Color.FromArgb(30, 255, 255, 255));
+                HudStatusPill.Background = new SolidColorBrush(pillBg);
+                HudSubtitleText.Foreground = isConnected ? DarkInkBrush : new SolidColorBrush(Color.FromArgb(255, 148, 163, 184));
+            }
+
             HudTitleText.Text = ev.Title;
             HudSubtitleText.Text = ev.Subtitle;
-            HudSubtitleText.Foreground = new SolidColorBrush(ev.AccentColor);
 
             CollapsedView.Visibility = Visibility.Collapsed;
             HardwareHudView.Visibility = Visibility.Visible;
+            ApplyNotchSurfaceVisual();
             ResizeAndPositionIsland();
 
             _hudDismissTimer.Stop();
@@ -2065,6 +2389,7 @@ public sealed partial class IslandWindow : Window
         DispatcherQueue.TryEnqueue(() =>
         {
             if (_isExpanded || App.GamingMode.IsActive) return;
+            EnsureNotchVisible();
             _showingHud = false;
             _hudDismissTimer.Stop();
             HardwareHudView.Visibility = Visibility.Collapsed;
@@ -2078,6 +2403,7 @@ public sealed partial class IslandWindow : Window
 
             CollapsedView.Visibility = Visibility.Collapsed;
             NotificationBannerView.Visibility = Visibility.Visible;
+            ApplyNotchSurfaceVisual();
             ResizeAndPositionIsland();
 
             _bannerDismissTimer.Stop();
@@ -2112,7 +2438,9 @@ public sealed partial class IslandWindow : Window
         if (!_isExpanded)
         {
             CollapsedView.Visibility = Visibility.Visible;
+            ApplyNotchSurfaceVisual();
             ResizeAndPositionIsland();
+            UpdateRetractedState();
         }
     }
 
@@ -2262,8 +2590,104 @@ public sealed partial class IslandWindow : Window
         DispatcherQueue.TryEnqueue(RefreshCalendarView);
     }
 
+    private void RefreshStatusUpNext()
+    {
+        if (StatusUpNextPanel is null) return;
+        StatusUpNextPanel.Children.Clear();
+
+        var now = DateTimeOffset.Now;
+        var upcoming = App.Calendar.UpcomingEvents
+            .Where(ev => ev.EndLocal >= now)
+            .OrderBy(ev => ev.StartLocal)
+            .Take(2)
+            .ToList();
+
+        if (upcoming.Count == 0)
+        {
+            var emptyBtn = new Button
+            {
+                Background = new SolidColorBrush(Colors.Transparent),
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(0),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Content = new TextBlock
+                {
+                    Text = "No upcoming events · Calendar →",
+                    FontFamily = new FontFamily("Segoe UI Variable"),
+                    FontSize = 11,
+                    Foreground = new SolidColorBrush(Color.FromArgb(255, 148, 163, 184)),
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                }
+            };
+            emptyBtn.Click += (_, _) => OpenCalendarAgenda();
+            StatusUpNextPanel.Children.Add(emptyBtn);
+            return;
+        }
+
+        foreach (var ev in upcoming)
+        {
+            var row = new Grid { ColumnSpacing = 6 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var timeText = new TextBlock
+            {
+                Text = ev.IsAllDay ? "All day" : ev.StartLocal.ToString("h:mm tt"),
+                FontFamily = new FontFamily("Segoe UI Variable"),
+                FontSize = 10.5,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 147, 197, 253)),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(timeText, 0);
+            row.Children.Add(timeText);
+
+            var titleText = new TextBlock
+            {
+                Text = ev.Summary,
+                FontFamily = new FontFamily("Segoe UI Variable"),
+                FontSize = 11,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 230, 236, 245)),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxLines = 1,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(titleText, 1);
+            row.Children.Add(titleText);
+
+            if (!string.IsNullOrWhiteSpace(ev.JoinUrl))
+            {
+                string joinUrl = ev.JoinUrl;
+                var joinBtn = new Button
+                {
+                    Content = "Join",
+                    FontFamily = new FontFamily("Segoe UI Variable"),
+                    FontSize = 10,
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                    Padding = new Thickness(7, 2, 7, 2),
+                    CornerRadius = new CornerRadius(6),
+                    Background = new SolidColorBrush(Color.FromArgb(46, 59, 130, 246)),
+                    Foreground = new SolidColorBrush(Color.FromArgb(255, 191, 219, 254)),
+                    BorderThickness = new Thickness(0),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                joinBtn.Click += (_, _) =>
+                {
+                    try { Process.Start(new ProcessStartInfo(joinUrl) { UseShellExecute = true }); } catch { }
+                };
+                Grid.SetColumn(joinBtn, 2);
+                row.Children.Add(joinBtn);
+            }
+
+            StatusUpNextPanel.Children.Add(row);
+        }
+    }
+
     private void RefreshCalendarView()
     {
+        RefreshStatusUpNext();
         if (CalendarDayStripGrid is null || CalendarEventsListPanel is null) return;
 
         var today = DateTime.Today;

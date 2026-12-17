@@ -10,6 +10,12 @@ public enum GlassPresetId
     Daylight = 2
 }
 
+public enum NotchVisibilityMode
+{
+    SmartAutoHide = 0,
+    AlwaysVisible = 1
+}
+
 public sealed record GlassPresetSpec(
     GlassPresetId Id,
     string DisplayName,
@@ -33,6 +39,7 @@ public sealed class NectarSettingsSnapshot
     public bool HideTaskbar { get; set; } = true;
     public bool AltTabEnabled { get; set; } = true;
     public string DockVisibilityMode { get; set; } = nameof(Services.DockVisibilityMode.SmartAutoHide);
+    public string NotchVisibilityMode { get; set; } = nameof(Services.NotchVisibilityMode.SmartAutoHide);
     public bool SuppressNativeToasts { get; set; }
     public bool GamingModeManualOverride { get; set; }
     public List<string> CalendarIcsUrls { get; set; } = [];
@@ -41,6 +48,7 @@ public sealed class NectarSettingsSnapshot
 public sealed class SettingsService
 {
     private GlassPresetId _activePreset = GlassPresetId.FrostedGlass;
+    private NotchVisibilityMode _notchVisibilityMode = NotchVisibilityMode.SmartAutoHide;
 
     public static readonly IReadOnlyList<GlassPresetSpec> AllPresets =
     [
@@ -92,9 +100,21 @@ public sealed class SettingsService
     ];
 
     public event EventHandler<GlassPresetSpec>? PresetChanged;
+    public event EventHandler<NotchVisibilityMode>? NotchVisibilityModeChanged;
 
     public GlassPresetId ActivePresetId => _activePreset;
     public GlassPresetSpec CurrentPreset => AllPresets[(int)_activePreset];
+
+    public NotchVisibilityMode NotchVisibilityMode
+    {
+        get => _notchVisibilityMode;
+        set
+        {
+            if (_notchVisibilityMode == value) return;
+            _notchVisibilityMode = value;
+            NotchVisibilityModeChanged?.Invoke(this, _notchVisibilityMode);
+        }
+    }
 
     public void SelectPreset(GlassPresetId id)
     {
@@ -112,6 +132,7 @@ public sealed class SettingsService
             HideTaskbar = App.Taskbar.HideTaskbar,
             AltTabEnabled = App.AltTabHook.IsEnabled,
             DockVisibilityMode = App.Dock.VisibilityMode.ToString(),
+            NotchVisibilityMode = _notchVisibilityMode.ToString(),
             SuppressNativeToasts = App.Notifications.SuppressNativeToasts,
             GamingModeManualOverride = App.GamingMode.ManualOverride,
             CalendarIcsUrls = [.. App.Calendar.FeedUrls]
@@ -143,6 +164,11 @@ public sealed class SettingsService
             if (Enum.TryParse<DockVisibilityMode>(snap.DockVisibilityMode, ignoreCase: true, out var mode))
             {
                 App.Dock.VisibilityMode = mode;
+            }
+
+            if (Enum.TryParse<NotchVisibilityMode>(snap.NotchVisibilityMode, ignoreCase: true, out var notchMode))
+            {
+                NotchVisibilityMode = notchMode;
             }
 
             App.Notifications.SetSuppressNativeToasts(snap.SuppressNativeToasts);

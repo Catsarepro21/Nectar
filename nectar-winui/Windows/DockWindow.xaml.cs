@@ -55,7 +55,10 @@ public sealed partial class DockWindow : Window
     private int _dockRightPx;
     private int _dockWidthPx;
     private int _dockHeightPx;
+    private int _monitorLeftPx;
+    private int _monitorRightPx;
     private int _monitorBottomPx;
+    private long _bottomEdgeEnterTick;
 
     // HWND slide animation state
     private int _slideStartY;
@@ -123,7 +126,7 @@ public sealed partial class DockWindow : Window
         _clockTimer.Start();
 
         // Auto-hide polling timer (disabled completely when AlwaysVisible)
-        _autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        _autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
         _autoHideTimer.Tick += (_, _) => EvaluateAutoHide();
         UpdateAutoHideTimerState();
 
@@ -300,15 +303,39 @@ public sealed partial class DockWindow : Window
 
             if (Win32InteropHelper.GetCursorPos(out var pt))
             {
-                bool atBottomEdge = pt.Y >= _monitorBottomPx - 3
-                    && pt.X >= _dockLeftPx
-                    && pt.X <= _dockRightPx;
+                int edgeLeft = _monitorRightPx > _monitorLeftPx ? _monitorLeftPx + 24 : _dockLeftPx;
+                int edgeRight = _monitorRightPx > _monitorLeftPx ? _monitorRightPx - 24 : _dockRightPx;
+                bool atBottomEdge = _monitorBottomPx > 0
+                    && pt.Y >= _monitorBottomPx - 4
+                    && pt.X >= edgeLeft
+                    && pt.X <= edgeRight;
 
-                if (atBottomEdge || _isPointerInside)
+                if (_isPointerInside)
                 {
+                    _bottomEdgeEnterTick = 0;
                     _lastPointerInsideTime = DateTimeOffset.UtcNow;
                     if (_isAutoHidden) StartHwndSlide(hide: false);
                     return;
+                }
+
+                if (atBottomEdge)
+                {
+                    long nowTick = Stopwatch.GetTimestamp();
+                    if (_bottomEdgeEnterTick == 0)
+                    {
+                        _bottomEdgeEnterTick = nowTick;
+                    }
+                    double dwellMs = (nowTick - _bottomEdgeEnterTick) * 1000.0 / Stopwatch.Frequency;
+                    if (!_isAutoHidden || dwellMs >= 60.0)
+                    {
+                        _lastPointerInsideTime = DateTimeOffset.UtcNow;
+                        if (_isAutoHidden) StartHwndSlide(hide: false);
+                        return;
+                    }
+                }
+                else
+                {
+                    _bottomEdgeEnterTick = 0;
                 }
             }
 
@@ -983,6 +1010,8 @@ public sealed partial class DockWindow : Window
             _dockTopPx = y;
             _dockWidthPx = widthPx;
             _dockHeightPx = heightPx;
+            _monitorLeftPx = monitor.rcMonitor.Left;
+            _monitorRightPx = monitor.rcMonitor.Right;
             _monitorBottomPx = monitor.rcMonitor.Bottom;
 
             if (!_isAutoHidden)

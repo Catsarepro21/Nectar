@@ -29,6 +29,7 @@ public sealed partial class SettingsWindow : Window
         AltTabToggle.IsOn = App.AltTabHook.IsEnabled;
         StartupToggle.IsOn = App.SystemControl.GetLaunchOnStartup();
         DockVisibilityCombo.SelectedIndex = (int)App.Dock.VisibilityMode;
+        NotchVisibilityCombo.SelectedIndex = (int)App.Settings.NotchVisibilityMode;
         GlassPresetCombo.SelectedIndex = (int)App.Settings.ActivePresetId;
         SuppressToastsToggle.IsOn = App.Notifications.SuppressNativeToasts;
         GamingModeToggle.IsOn = App.GamingMode.ManualOverride;
@@ -162,6 +163,13 @@ public sealed partial class SettingsWindow : Window
         if (_initializing || DockVisibilityCombo is null) return;
         int idx = Math.Clamp(DockVisibilityCombo.SelectedIndex, 0, 2);
         App.Dock.VisibilityMode = (DockVisibilityMode)idx;
+    }
+
+    private void NotchVisibilityCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_initializing || NotchVisibilityCombo is null) return;
+        int idx = Math.Clamp(NotchVisibilityCombo.SelectedIndex, 0, 1);
+        App.Settings.NotchVisibilityMode = (NotchVisibilityMode)idx;
     }
 
     private void StartupToggle_Toggled(object sender, RoutedEventArgs e)
@@ -310,6 +318,8 @@ public sealed partial class SettingsWindow : Window
                 HideTaskbarToggle.IsOn = App.Taskbar.HideTaskbar;
                 AltTabToggle.IsOn = App.AltTabHook.IsEnabled;
                 DockVisibilityCombo.SelectedIndex = (int)App.Dock.VisibilityMode;
+                NotchVisibilityCombo.SelectedIndex = (int)App.Settings.NotchVisibilityMode;
+        NotchVisibilityCombo.SelectedIndex = (int)App.Settings.NotchVisibilityMode;
                 SuppressToastsToggle.IsOn = App.Notifications.SuppressNativeToasts;
                 GamingModeToggle.IsOn = App.GamingMode.ManualOverride;
                 CalendarIcsUrlsBox.Text = string.Join(Environment.NewLine, App.Calendar.FeedUrls);

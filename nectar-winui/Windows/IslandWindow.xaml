@@ -68,13 +68,13 @@
         <Grid x:Name="NotchHost"
               HorizontalAlignment="Center"
               VerticalAlignment="Top"
-              Width="252"
-              Height="32">
+              Width="160"
+              Height="30">
             <!-- Flush top-bezel hardware silhouette with concave shoulders -->
             <Path x:Name="NotchOutlinePath"
-                  Fill="#600C0F16"
-                  Stroke="#2EFFFFFF"
-                  StrokeThickness="1"
+                  Fill="#EB07090D"
+                  Stroke="#18FFFFFF"
+                  StrokeThickness="0.75"
                   IsHitTestVisible="False" />
 
             <Border x:Name="PillSurface"
@@ -83,16 +83,75 @@
                     Margin="14,0,14,0"
                     Padding="10,2">
             <Grid>
-                <!-- EPHEMERAL HARDWARE HUD (Caps/Num Lock, Bluetooth Connect/Battery) -->
-                <Grid x:Name="HardwareHudView" Visibility="Collapsed" VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
-                        <Border x:Name="HudIconBadge" Width="22" Height="22" CornerRadius="11" Background="#1CFFFFFF">
-                            <FontIcon x:Name="HudGlyph" Glyph="&#xE702;" FontSize="11" Foreground="#60A5FA" />
-                        </Border>
-                        <TextBlock x:Name="HudTitleText" Text="Caps Lock" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Foreground="#F5F7FA" VerticalAlignment="Center" />
-                        <TextBlock Text="·" FontFamily="Segoe UI Variable" FontSize="12" Foreground="#6E7787" VerticalAlignment="Center" />
-                        <TextBlock x:Name="HudSubtitleText" Text="ON" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Foreground="#93C5FD" VerticalAlignment="Center" />
-                    </StackPanel>
+                <!-- EPHEMERAL HARDWARE HUD (Bespoke Physical Keycap + Compact BLE Pill) -->
+                <Grid x:Name="HardwareHudView" Visibility="Collapsed" VerticalAlignment="Center" Padding="2,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Miniature Physical Keycap Badge (Caps Lock / Num Lock) -->
+                    <Border x:Name="HudKeycapBadge"
+                            Grid.Column="0"
+                            Width="22"
+                            Height="22"
+                            CornerRadius="5"
+                            Background="#28F59E0B"
+                            BorderBrush="#CCF59E0B"
+                            BorderThickness="1"
+                            VerticalAlignment="Center"
+                            Margin="0,0,8,0">
+                        <TextBlock x:Name="HudKeycapGlyph"
+                                   Text="&#x21EA;"
+                                   FontFamily="Segoe UI Symbol, Segoe UI Variable"
+                                   FontSize="12"
+                                   FontWeight="Bold"
+                                   Foreground="#FCD34D"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                    </Border>
+
+                    <!-- Sleek Circular Device Glyph Badge (Bluetooth / Hardware) -->
+                    <Border x:Name="HudIconBadge"
+                            Grid.Column="0"
+                            Width="22"
+                            Height="22"
+                            CornerRadius="11"
+                            Background="#1CFFFFFF"
+                            VerticalAlignment="Center"
+                            Margin="0,0,8,0"
+                            Visibility="Collapsed">
+                        <FontIcon x:Name="HudGlyph" Glyph="&#xE702;" FontSize="11" Foreground="#60A5FA" />
+                    </Border>
+
+                    <TextBlock x:Name="HudTitleText"
+                               Grid.Column="1"
+                               Text="Caps Lock"
+                               FontFamily="Segoe UI Variable"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="#F5F7FA"
+                               TextTrimming="CharacterEllipsis"
+                               MaxLines="1"
+                               VerticalAlignment="Center" />
+
+                    <Border x:Name="HudStatusPill"
+                            Grid.Column="2"
+                            CornerRadius="6"
+                            Padding="6,2"
+                            Background="#F59E0B"
+                            VerticalAlignment="Center"
+                            Margin="8,0,0,0">
+                        <TextBlock x:Name="HudSubtitleText"
+                                   Text="ON"
+                                   FontFamily="Segoe UI Variable"
+                                   FontSize="10"
+                                   FontWeight="Bold"
+                                   Typography.NumeralAlignment="Tabular"
+                                   Foreground="#0B0E14"
+                                   VerticalAlignment="Center" />
+                    </Border>
                 </Grid>
 
                 <!-- EPHEMERAL LIVE NOTIFICATION BANNER (4s auto-collapse, hover pauses) -->
@@ -121,35 +180,32 @@
                       PointerPressed="CollapsedView_PointerPressed"
                       Background="Transparent">
 
-                    <!-- Idle Compact Pill -->
+                    <!-- Idle Compact Pill (Matte obsidian, zero glowing dot, tight tabular readout) -->
                     <Grid x:Name="CompactIdlePanel" Visibility="Visible">
                         <StackPanel Orientation="Horizontal"
                                     HorizontalAlignment="Center"
                                     VerticalAlignment="Center"
-                                    Spacing="10">
-                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <Ellipse x:Name="IdleAccentDot" Width="6" Height="6" Fill="#3B82F6" />
-                                <TextBlock x:Name="CompactClockText"
-                                           Text="12:00 PM"
-                                           FontFamily="Segoe UI Variable"
-                                           FontSize="12.5"
-                                           FontWeight="SemiBold"
-                                           Typography.NumeralAlignment="Tabular"
-                                           Foreground="#F5F7FA"
-                                           VerticalAlignment="Center" />
-                            </StackPanel>
+                                    Spacing="7">
+                            <TextBlock x:Name="CompactClockText"
+                                       Text="12:00 PM"
+                                       FontFamily="Segoe UI Variable"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Typography.NumeralAlignment="Tabular"
+                                       Foreground="#F5F7FA"
+                                       VerticalAlignment="Center" />
 
-                            <Border Width="1" Height="12" Background="#22FFFFFF" VerticalAlignment="Center" />
+                            <Border Width="1" Height="10" Background="#1EFFFFFF" VerticalAlignment="Center" />
 
-                            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                                 <FontIcon x:Name="CompactWeatherIcon"
                                           Glyph="&#xE706;"
-                                          FontSize="13"
-                                          Foreground="#D0D7E2" />
+                                          FontSize="11.5"
+                                          Foreground="#C4CDDC" />
                                 <TextBlock x:Name="CompactTempText"
                                            Text="--°"
                                            FontFamily="Segoe UI Variable"
-                                           FontSize="12.5"
+                                           FontSize="12"
                                            FontWeight="SemiBold"
                                            Typography.NumeralAlignment="Tabular"
                                            Foreground="#E6ECF5"
@@ -209,7 +265,7 @@
                 </Grid>
 
                 <!-- EXPANDED 6-TAB BORDERLESS OBSIDIAN SHELL -->
-                <Grid x:Name="ExpandedView" Visibility="Collapsed">
+                <Grid x:Name="ExpandedView" Visibility="Collapsed" PointerWheelChanged="ExpandedView_PointerWheelChanged">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
@@ -274,115 +330,130 @@
                         </StackPanel>
                     </Grid>
 
-                    <!-- TAB 0: STATUS (Sleek ~178px borderless split with 1px hairline, zero dead void) -->
+                    <!-- TAB 0: STATUS (Hardware Editorial Layout: Clock + Up Next Agenda | Weather + Monochrome Telemetry) -->
                     <Grid x:Name="PanelStatus" Grid.Row="1" Visibility="Visible" Padding="2,0,2,2">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="1.05*" />
+                            <ColumnDefinition Width="1.12*" />
                             <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="1.25*" />
+                            <ColumnDefinition Width="1.15*" />
                         </Grid.ColumnDefinitions>
 
-                        <!-- Left: Clock + Date + Two Borderless Inline Status Chips -->
-                        <StackPanel Grid.Column="0" Spacing="10" VerticalAlignment="Top">
+                        <!-- Left Column: Clock + Date directly above compact "Up Next" Agenda Preview -->
+                        <StackPanel Grid.Column="0" Spacing="8" VerticalAlignment="Top">
                             <StackPanel Spacing="1">
                                 <TextBlock x:Name="StatusClockText"
                                            Text="12:00 PM"
                                            FontFamily="Segoe UI Variable"
-                                           FontSize="26"
+                                           FontSize="24"
                                            FontWeight="Bold"
                                            Typography.NumeralAlignment="Tabular"
                                            Foreground="#F5F7FA" />
                                 <TextBlock x:Name="StatusDateText"
-                                           Text="Wednesday, Dec 16"
+                                           Text="Wed, Dec 16"
                                            FontFamily="Segoe UI Variable"
-                                           FontSize="11.5"
+                                           FontSize="11"
                                            Foreground="#8C96A8" />
                             </StackPanel>
 
+                            <Border Background="#0AFFFFFF"
+                                    BorderBrush="#14FFFFFF"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="9,6">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="UP NEXT"
+                                               FontFamily="Segoe UI Variable"
+                                               FontSize="9.5"
+                                               FontWeight="SemiBold"
+                                               CharacterSpacing="60"
+                                               Foreground="#6E7787" />
+                                    <StackPanel x:Name="StatusUpNextPanel" Spacing="4" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- Crisp 1px Hairline Vertical Divider -->
+                        <Border Grid.Column="1" Width="1" Background="#14FFFFFF" Margin="12,2,12,2" />
+
+                        <!-- Right Column: Crisp Weather + Monochrome 2px Telemetry Strip + Quick-Jump Micro-Row -->
+                        <StackPanel Grid.Column="2" Spacing="9" VerticalAlignment="Top">
+                            <StackPanel Spacing="2">
+                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <FontIcon x:Name="StatusWeatherIcon" Glyph="&#xE706;" FontSize="16" Foreground="#F5F7FA" />
+                                    <TextBlock x:Name="StatusTempText" Text="--°F" FontFamily="Segoe UI Variable" FontSize="20" FontWeight="Bold" Typography.NumeralAlignment="Tabular" Foreground="#F5F7FA" />
+                                    <TextBlock x:Name="StatusConditionText" Text="Loading" FontFamily="Segoe UI Variable" FontSize="11.5" FontWeight="SemiBold" Foreground="#C8D0DE" VerticalAlignment="Center" Margin="1,1,0,0" />
+                                    <Button Click="RefreshWeather_Click"
+                                            Width="20"
+                                            Height="20"
+                                            Padding="0"
+                                            CornerRadius="6"
+                                            Background="Transparent"
+                                            BorderThickness="0"
+                                            VerticalAlignment="Center"
+                                            ToolTipService.ToolTip="Refresh Weather">
+                                        <FontIcon Glyph="&#xE72C;" FontSize="9.5" Foreground="#7A8496" />
+                                    </Button>
+                                </StackPanel>
+                                <TextBlock x:Name="StatusWeatherHighLowText"
+                                           Text="Local Weather · H:--° L:--°"
+                                           FontFamily="Segoe UI Variable"
+                                           FontSize="10.5"
+                                           Typography.NumeralAlignment="Tabular"
+                                           Foreground="#8C96A8"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+
+                            <!-- Dense Monochrome Hardware Telemetry Strip (2px silver micro-bars, Wave-2 GPU/Temp ready) -->
+                            <StackPanel x:Name="StatusTelemetryPanel" Spacing="6">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="28" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="32" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="CPU" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#7A8496" VerticalAlignment="Center" />
+                                    <Border x:Name="StatusCpuTrack" Grid.Column="1" Height="2" CornerRadius="1" Background="#16FFFFFF" VerticalAlignment="Center">
+                                        <Border x:Name="StatusCpuFill" HorizontalAlignment="Left" Height="2" Width="18" CornerRadius="1" Background="#DCE4F0" />
+                                    </Border>
+                                    <TextBlock x:Name="StatusCpuText" Grid.Column="2" Text="12%" FontFamily="Segoe UI Variable" FontSize="10.5" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="#E6ECF5" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                </Grid>
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="28" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="32" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="RAM" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#7A8496" VerticalAlignment="Center" />
+                                    <Border x:Name="StatusRamTrack" Grid.Column="1" Height="2" CornerRadius="1" Background="#16FFFFFF" VerticalAlignment="Center">
+                                        <Border x:Name="StatusRamFill" HorizontalAlignment="Left" Height="2" Width="64" CornerRadius="1" Background="#9AA6B8" />
+                                    </Border>
+                                    <TextBlock x:Name="StatusRamText" Grid.Column="2" Text="42%" FontFamily="Segoe UI Variable" FontSize="10.5" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="#E6ECF5" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                </Grid>
+                            </StackPanel>
+
+                            <!-- Compact Bottom Quick-Jump Micro-Row -->
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <Button Click="StatusFocusCard_Click"
                                         Background="#0DFFFFFF"
                                         BorderThickness="0"
-                                        CornerRadius="8"
-                                        Padding="8,5">
+                                        CornerRadius="7"
+                                        Padding="7,4">
                                     <StackPanel Orientation="Horizontal" Spacing="5">
-                                        <FontIcon Glyph="&#xE916;" FontSize="11" Foreground="#60A5FA" />
-                                        <TextBlock x:Name="StatusFocusPillText" Text="Focus 25m" FontFamily="Segoe UI Variable" FontSize="11" Foreground="#E6ECF5" />
+                                        <FontIcon Glyph="&#xE916;" FontSize="10.5" Foreground="#C8D0DE" />
+                                        <TextBlock x:Name="StatusFocusPillText" Text="Focus 25m" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#E6ECF5" />
                                     </StackPanel>
                                 </Button>
 
                                 <Button Click="StatusMediaCard_Click"
                                         Background="#0DFFFFFF"
                                         BorderThickness="0"
-                                        CornerRadius="8"
-                                        Padding="8,5">
+                                        CornerRadius="7"
+                                        Padding="7,4">
                                     <StackPanel Orientation="Horizontal" Spacing="5">
-                                        <FontIcon Glyph="&#xE8D6;" FontSize="11" Foreground="#9AA3B2" />
-                                        <TextBlock x:Name="StatusMediaPillText" Text="Idle" FontFamily="Segoe UI Variable" FontSize="11" Foreground="#C8D0DE" TextTrimming="CharacterEllipsis" MaxWidth="105" />
+                                        <FontIcon Glyph="&#xE8D6;" FontSize="10.5" Foreground="#9AA3B2" />
+                                        <TextBlock x:Name="StatusMediaPillText" Text="Idle" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#C8D0DE" TextTrimming="CharacterEllipsis" MaxWidth="98" />
                                     </StackPanel>
                                 </Button>
-                            </StackPanel>
-                        </StackPanel>
-
-                        <!-- Crisp 1px Hairline Vertical Divider -->
-                        <Border Grid.Column="1" Width="1" Background="#14FFFFFF" Margin="14,2,14,2" />
-
-                        <!-- Right: Borderless Weather Header + Tight 3px CPU/RAM Micro-Readouts -->
-                        <StackPanel Grid.Column="2" Spacing="12" VerticalAlignment="Top">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" Spacing="2">
-                                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-                                        <FontIcon x:Name="StatusWeatherIcon" Glyph="&#xE706;" FontSize="18" Foreground="#F5F7FA" />
-                                        <TextBlock x:Name="StatusTempText" Text="--°F" FontFamily="Segoe UI Variable" FontSize="22" FontWeight="Bold" Typography.NumeralAlignment="Tabular" Foreground="#F5F7FA" />
-                                        <TextBlock x:Name="StatusConditionText" Text="Loading" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Foreground="#C8D0DE" VerticalAlignment="Center" Margin="2,2,0,0" />
-                                    </StackPanel>
-                                    <TextBlock x:Name="StatusWeatherHighLowText"
-                                               Text="Local Weather · H:--° L:--°"
-                                               FontFamily="Segoe UI Variable"
-                                               FontSize="11"
-                                               Typography.NumeralAlignment="Tabular"
-                                               Foreground="#8C96A8"
-                                               TextTrimming="CharacterEllipsis" />
-                                </StackPanel>
-                                <Button Grid.Column="1"
-                                        Click="RefreshWeather_Click"
-                                        VerticalAlignment="Top"
-                                        Width="24"
-                                        Height="24"
-                                        Padding="0"
-                                        CornerRadius="12"
-                                        Background="#0DFFFFFF"
-                                        BorderThickness="0"
-                                        ToolTipService.ToolTip="Refresh Weather">
-                                    <FontIcon Glyph="&#xE72C;" FontSize="10" Foreground="#9AA3B2" />
-                                </Button>
-                            </Grid>
-
-                            <StackPanel Spacing="6">
-                                <Grid ColumnSpacing="8">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="30" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="32" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="CPU" FontFamily="Segoe UI Variable" FontSize="10.5" FontWeight="SemiBold" Foreground="#7A8496" VerticalAlignment="Center" />
-                                    <ProgressBar x:Name="StatusCpuBar" Grid.Column="1" Minimum="0" Maximum="100" Value="12" Height="3" CornerRadius="1.5" Foreground="#60A5FA" Background="#18FFFFFF" VerticalAlignment="Center" />
-                                    <TextBlock x:Name="StatusCpuText" Grid.Column="2" Text="12%" FontFamily="Segoe UI Variable" FontSize="10.5" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="#D0D7E2" HorizontalAlignment="Right" VerticalAlignment="Center" />
-                                </Grid>
-                                <Grid ColumnSpacing="8">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="30" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="32" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="RAM" FontFamily="Segoe UI Variable" FontSize="10.5" FontWeight="SemiBold" Foreground="#7A8496" VerticalAlignment="Center" />
-                                    <ProgressBar x:Name="StatusRamBar" Grid.Column="1" Minimum="0" Maximum="100" Value="42" Height="3" CornerRadius="1.5" Foreground="#34D399" Background="#18FFFFFF" VerticalAlignment="Center" />
-                                    <TextBlock x:Name="StatusRamText" Grid.Column="2" Text="42%" FontFamily="Segoe UI Variable" FontSize="10.5" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="#D0D7E2" HorizontalAlignment="Right" VerticalAlignment="Center" />
-                                </Grid>
                             </StackPanel>
                         </StackPanel>
                     </Grid>
@@ -456,7 +527,7 @@
                                         <Grid>
                                             <Border x:Name="MediaVolumeFill" HorizontalAlignment="Left" Width="140" CornerRadius="9" Background="#D8E4F0" IsHitTestVisible="False" />
                                             <Grid Padding="8,0" IsHitTestVisible="False">
-                                                <FontIcon Glyph="&#xE767;" FontSize="11" Foreground="#0B0E14" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                                <FontIcon x:Name="MediaVolumeIcon" Glyph="&#xE767;" FontSize="11" Foreground="#0B0E14" HorizontalAlignment="Left" VerticalAlignment="Center" />
                                                 <TextBlock x:Name="MediaVolumeLabel" Text="50%" FontFamily="Segoe UI Variable" FontSize="10.5" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="#E6ECF5" HorizontalAlignment="Right" VerticalAlignment="Center" />
                                             </Grid>
                                         </Grid>
@@ -494,7 +565,7 @@
                                 <Grid>
                                     <Border x:Name="CtrlBrightnessFill" HorizontalAlignment="Left" Width="320" CornerRadius="10" Background="#D8E4F0" IsHitTestVisible="False" />
                                     <Grid Padding="10,0" IsHitTestVisible="False">
-                                        <FontIcon Glyph="&#xE706;" FontSize="12" Foreground="#0B0E14" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                        <FontIcon x:Name="CtrlBrightnessIcon" Glyph="&#xE706;" FontSize="12" Foreground="#0B0E14" HorizontalAlignment="Left" VerticalAlignment="Center" />
                                         <TextBlock x:Name="CtrlBrightnessText" Text="80%" FontFamily="Segoe UI Variable" FontSize="11" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="#E6ECF5" HorizontalAlignment="Right" VerticalAlignment="Center" />
                                     </Grid>
                                 </Grid>
