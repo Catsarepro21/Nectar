@@ -16,11 +16,15 @@ public sealed record NekoSnapshot(
     int PendingIncomingCount,
     bool SendFilesSupported,
     IReadOnlyList<NekoPeer> Devices,
-    string StatusText);
+    string StatusText,
+    bool ServiceInstalled = false,
+    bool ServiceRunning = false,
+    IReadOnlyList<string>? Modules = null);
 
 public sealed class NekoDropService
 {
     private const string PipeName = "nekodrop-nectar-v1";
+    private const string ServiceName = "NekoDropService";
 
     public NekoSnapshot Current { get; private set; } = new(false, false, "offline", false, 0, false, [], "Checking NekoDrop...");
 
@@ -38,9 +42,72 @@ public sealed class NekoDropService
             Path.Combine(localAppData, "Nectar", "NekoDropCompanion", "nekodrop.exe"),
             Path.Combine(localAppData, "Programs", "Nectar", "companion", "nekodrop.exe"),
             Path.Combine(programFiles, "Nectar", "companion", "nekodrop.exe"),
+            Path.Combine(programFiles, "NekoDrop", "nekodrop.exe"),
         ];
 
         return candidates.FirstOrDefault(File.Exists);
+    }
+
+    /// <summary>
+    /// On-demand check of Windows service NekoDropService (zero background polling).
+    /// </summary>
+    public (bool Installed, bool Running) QueryWindowsServiceStatus()
+    {
+        try
+        {
+            var psi = new ProcessStartInfo("sc.exe", $"query {ServiceName}")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            using var proc = Process.Start(psi);
+            if (proc is null) return (false, false);
+            string output = proc.StandardOutput.ReadToEnd();
+            if (!proc.WaitForExit(1200))
+            {
+                try { proc.Kill(); } catch { }
+                return (false, false);
+            }
+
+            if (proc.ExitCode != 0 || output.Contains("1060", StringComparison.Ordinal))
+            {
+                return (false, false);
+            }
+
+            bool running = output.Contains("RUNNING", StringComparison.OrdinalIgnoreCase);
+            return (true, running);
+        }
+        catch
+        {
+            return (false, false);
+        }
+    }
+
+    public async Task<bool> StartWindowsServiceElevatedAsync()
+    {
+        try
+        {
+            var psi = new ProcessStartInfo("sc.exe", $"start {ServiceName}")
+            {
+                UseShellExecute = true,
+                Verb = "runas",
+                WindowStyle = ProcessWindowStyle.Hidden
+            };
+            using var proc = Process.Start(psi);
+            if (proc is not null)
+            {
+                await Task.Run(() => proc.WaitForExit(5000));
+            }
+            await Task.Delay(900);
+            await RefreshSnapshotAsync();
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public bool TryLaunchCompanionHeadless()
@@ -70,18 +137,56 @@ public sealed class NekoDropService
         }
     }
 
+    public bool TryOpenOrUncloakCompanion()
+    {
+        try
+        {
+            var procs = Process.GetProcessesByName("nekodrop");
+            if (procs.Length > 0)
+            {
+                foreach (var p in procs)
+                {
+                    if (p.MainWindowHandle != IntPtr.Zero)
+                    {
+                        int cloak = 0;
+                        _ = Win32InteropHelper.DwmSetWindowAttribute(p.MainWindowHandle, Win32InteropHelper.DWMWA_CLOAK, ref cloak, sizeof(int));
+                        Win32InteropHelper.ShowWindow(p.MainWindowHandle, Win32InteropHelper.SW_RESTORE);
+                        Win32InteropHelper.SetForegroundWindow(p.MainWindowHandle);
+                    }
+                }
+                return true;
+            }
+
+            string? exe = FindCompanionExecutable();
+            if (exe is null) return false;
+            Process.Start(new ProcessStartInfo(exe)
+            {
+                WorkingDirectory = Path.GetDirectoryName(exe) ?? AppContext.BaseDirectory,
+                UseShellExecute = true
+            });
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public async Task<NekoSnapshot> RefreshSnapshotAsync()
     {
         bool installed = FindCompanionExecutable() is not null;
+        var (svcInstalled, svcRunning) = await Task.Run(QueryWindowsServiceStatus);
         Win32InteropHelper.CloakProcessWindows("nekodrop");
 
         var doc = await ExchangeAsync(new { @do = "snapshot" });
         if (doc is null)
         {
-            string msg = installed
-                ? "NekoDrop companion installed (offline) • LAN/LocalSend fallback ready"
-                : "NekoDrop not installed • LAN/LocalSend fallback ready";
-            Current = new NekoSnapshot(false, installed, "offline", false, 0, false, [], msg);
+            string msg = svcInstalled && !svcRunning
+                ? "Service stopped • Click Start Service to recover"
+                : (installed
+                    ? "NekoDrop companion installed (offline) • LAN/LocalSend fallback ready"
+                    : "NekoDrop not installed • LAN/LocalSend fallback ready");
+            Current = new NekoSnapshot(false, installed, "offline", false, 0, false, [], msg, svcInstalled, svcRunning, []);
             SnapshotChanged?.Invoke(this, Current);
             return Current;
         }
@@ -92,7 +197,7 @@ public sealed class NekoDropService
             bool ok = root.TryGetProperty("ok", out var okEl) && okEl.GetBoolean();
             if (!ok)
             {
-                Current = new NekoSnapshot(false, installed, "error", false, 0, false, [], "NekoDrop returned protocol error");
+                Current = new NekoSnapshot(false, installed, "error", false, 0, false, [], "NekoDrop returned protocol error", svcInstalled, svcRunning, []);
                 SnapshotChanged?.Invoke(this, Current);
                 return Current;
             }
@@ -103,6 +208,28 @@ public sealed class NekoDropService
             bool sendFiles = root.TryGetProperty("capabilities", out var caps) &&
                              caps.ValueKind == JsonValueKind.Array &&
                              caps.EnumerateArray().Any(c => c.GetString() == "send-files");
+
+            // Optional v3.2+ module/plugin/relay metadata (safe no-op on older pipe schemas)
+            var modules = new List<string>();
+            foreach (var key in new[] { "modules", "plugins", "relays" })
+            {
+                if (root.TryGetProperty(key, out var modArr) && modArr.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var m in modArr.EnumerateArray())
+                    {
+                        if (m.ValueKind == JsonValueKind.String)
+                        {
+                            var s = m.GetString();
+                            if (!string.IsNullOrWhiteSpace(s)) modules.Add(s);
+                        }
+                        else if (m.ValueKind == JsonValueKind.Object && m.TryGetProperty("name", out var nm))
+                        {
+                            var s = nm.GetString();
+                            if (!string.IsNullOrWhiteSpace(s)) modules.Add(s);
+                        }
+                    }
+                }
+            }
 
             var peers = new List<NekoPeer>();
             if (root.TryGetProperty("devices", out var devs) && devs.ValueKind == JsonValueKind.Array)
@@ -122,11 +249,12 @@ public sealed class NekoDropService
                 }
             }
 
+            string modSuffix = modules.Count > 0 ? $" • {modules.Count} module(s)" : "";
             string status = peers.Count > 0
-                ? $"NekoDrop connected • {peers.Count} nearby device(s)"
-                : "NekoDrop connected • Scanning for nearby Apple devices...";
+                ? $"NekoDrop connected • {peers.Count} nearby{modSuffix}"
+                : $"NekoDrop connected • Scanning...{modSuffix}";
 
-            Current = new NekoSnapshot(true, true, state, looking, pending, sendFiles, peers, status);
+            Current = new NekoSnapshot(true, true, state, looking, pending, sendFiles, peers, status, svcInstalled, svcRunning, modules);
             SnapshotChanged?.Invoke(this, Current);
             return Current;
         }

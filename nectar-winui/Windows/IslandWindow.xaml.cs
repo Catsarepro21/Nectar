@@ -61,6 +61,12 @@ public sealed partial class IslandWindow : Window
     private bool _isInitialized;
     private bool _suppressDeviceEvents = true;
     private bool _isExpanded;
+    private bool _openedExternally;
+    private long _externalOpenTick;
+    private bool _prevLeftDown;
+    private string? _activeBannerOtp;
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int vKey);
     private int _activeTab;
     private bool _isPointerInside;
     private string _lastClockMinute = string.Empty;
@@ -81,7 +87,7 @@ public sealed partial class IslandWindow : Window
     private double _targetHeightDip = CollapsedHeight;
     private double _velWidthDip;
     private double _velHeightDip;
-    private double _springOmega = 13.5;
+    private double _springOmega = 12.0;
     private bool _springActive;
     private long _lastSpringTick;
 
@@ -230,7 +236,7 @@ public sealed partial class IslandWindow : Window
         _collapseDelayTimer.Tick += (_, _) =>
         {
             _collapseDelayTimer.Stop();
-            if (!IsInteractingWithExpandedNotch() && _isExpanded && !_focusRunning)
+            if (!IsInteractingWithExpandedNotch() && _isExpanded && !_openedExternally && !_focusRunning)
             {
                 SetExpanded(false);
             }
@@ -308,14 +314,29 @@ public sealed partial class IslandWindow : Window
         };
     }
 
-    public void OpenExpandedTab(int tabIndex)
+    public void OpenExpandedTab(int tabIndex, bool openedExternally = false)
     {
-        _activeTab = Math.Clamp(tabIndex, 0, 7);
+        int clamped = Math.Clamp(tabIndex, 0, 7);
+        if (openedExternally && _isExpanded && _openedExternally && _activeTab == clamped)
+        {
+            _openedExternally = false;
+            SetExpanded(false);
+            return;
+        }
+
+        _activeTab = clamped;
+        if (openedExternally)
+        {
+            _openedExternally = true;
+            _externalOpenTick = Stopwatch.GetTimestamp();
+            _prevLeftDown = (GetAsyncKeyState(0x01) & 0x8000) != 0;
+            _collapseDelayTimer.Stop();
+        }
         SetExpanded(true);
     }
 
-    public void OpenCalendarAgenda() => OpenExpandedTab(7);
-    public void OpenAlertsInbox() => OpenExpandedTab(6);
+    public void OpenCalendarAgenda(bool openedExternally = false) => OpenExpandedTab(7, openedExternally);
+    public void OpenAlertsInbox(bool openedExternally = false) => OpenExpandedTab(6, openedExternally);
 
     private void ConfigureWindowChrome()
     {
@@ -363,6 +384,10 @@ public sealed partial class IslandWindow : Window
     private void SetExpanded(bool expanded)
     {
         _isExpanded = expanded;
+        if (!expanded)
+        {
+            _openedExternally = false;
+        }
         if (expanded)
         {
             _showingHud = false;
@@ -467,9 +492,9 @@ public sealed partial class IslandWindow : Window
         }
 
         double widthDelta = Math.Abs(targetW - _curWidthDip);
-        // Wide expand/collapse/retract transitions use weightier omega=13.5 (~340ms settle);
-        // in-place height/tab morphs use omega=16.5 (~260ms settle).
-        _springOmega = widthDelta > 40.0 ? 13.5 : 16.5;
+        // Weightier critically damped spring: omega=12.0 (~380-420ms) expand/collapse/retract,
+        // omega=15.0 (~280-320ms) for in-place tab morphs.
+        _springOmega = widthDelta > 40.0 ? 12.0 : 15.0;
 
         _targetWidthDip = Math.Clamp(targetW, 144.0, FixedHwndWidthDip);
         _targetHeightDip = Math.Clamp(targetH, 28.0, FixedHwndHeightDip);
@@ -782,6 +807,7 @@ public sealed partial class IslandWindow : Window
     {
         _isPointerInside = true;
         _collapseDelayTimer.Stop();
+        _openedExternally = false;
         _bannerDismissTimer.Stop();
         if (!_isExpanded && !_showingBanner && !_hoverExpandTimer.IsEnabled && !App.GamingMode.IsActive)
         {
@@ -797,7 +823,7 @@ public sealed partial class IslandWindow : Window
         {
             _bannerDismissTimer.Start();
         }
-        else if (_isExpanded && !_focusRunning && !IsInteractingWithExpandedNotch())
+        else if (_isExpanded && !_openedExternally && !_focusRunning && !IsInteractingWithExpandedNotch())
         {
             _collapseDelayTimer.Start();
         }
@@ -939,6 +965,12 @@ public sealed partial class IslandWindow : Window
         if (_isRetracted)
         {
             _isRetracted = false;
+            StopNotchSpring();
+            _curWidthDip = App.Media.Current.HasSession ? CollapsedMediaWidth : CollapsedIdleWidth;
+            _curHeightDip = CollapsedHeight;
+            _velWidthDip = 0;
+            _velHeightDip = 0;
+            ApplyNotchGeometryFrame(_curWidthDip, _curHeightDip);
             Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNOACTIVATE);
         }
     }
@@ -958,6 +990,12 @@ public sealed partial class IslandWindow : Window
         }
         else
         {
+            StopNotchSpring();
+            _curWidthDip = CollapsedIdleWidth;
+            _curHeightDip = CollapsedHeight;
+            _velWidthDip = 0;
+            _velHeightDip = 0;
+            ApplyNotchGeometryFrame(_curWidthDip, _curHeightDip);
             Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNOACTIVATE);
             ResizeAndPositionIsland();
         }
@@ -1013,16 +1051,46 @@ public sealed partial class IslandWindow : Window
 
         _topEdgeEnterTick = 0;
 
-        // 2. Keep expanded notch open continuously while interacting; collapse 280ms after leaving
-        if (_isExpanded && !_focusRunning)
+        // 2. Keep expanded notch open continuously while interacting or externally latched; collapse 280ms after leaving
+        if (_isExpanded)
         {
-            if (IsInteractingWithExpandedNotch())
+            if (_openedExternally)
             {
                 _collapseDelayTimer.Stop();
+                if ((GetAsyncKeyState(0x1B) & 0x8000) != 0)
+                {
+                    _openedExternally = false;
+                    SetExpanded(false);
+                    return;
+                }
+
+                bool leftDown = (GetAsyncKeyState(0x01) & 0x8000) != 0;
+                double elapsedMs = (nowTick - _externalOpenTick) * 1000.0 / Stopwatch.Frequency;
+                if (leftDown && !_prevLeftDown && elapsedMs > 280.0 && Win32InteropHelper.GetWindowRect(_hwnd, out var rect))
+                {
+                    bool inside = pt.X >= rect.Left && pt.X <= rect.Right && pt.Y >= rect.Top && pt.Y <= rect.Bottom;
+                    if (!inside && !IsInteractingWithExpandedNotch())
+                    {
+                        _prevLeftDown = leftDown;
+                        _openedExternally = false;
+                        SetExpanded(false);
+                        return;
+                    }
+                }
+                _prevLeftDown = leftDown;
+                return;
             }
-            else if (!_collapseDelayTimer.IsEnabled)
+
+            if (!_focusRunning)
             {
-                _collapseDelayTimer.Start();
+                if (IsInteractingWithExpandedNotch())
+                {
+                    _collapseDelayTimer.Stop();
+                }
+                else if (!_collapseDelayTimer.IsEnabled)
+                {
+                    _collapseDelayTimer.Start();
+                }
             }
         }
     }
@@ -2012,12 +2080,46 @@ public sealed partial class IslandWindow : Window
 
     private void ApplyNekoDrop(NekoSnapshot s)
     {
-        DropRadarTitle.Text = s.Connected ? $"NekoDrop · {s.Devices.Count} nearby" : "NekoDrop Radar";
-        DropStatusSubtitle.Text = s.StatusText;
+        string moduleSuffix = s.Modules is { Count: > 0 } ? $" · {s.Modules.Count} mod" : string.Empty;
+        DropRadarTitle.Text = s.Connected
+            ? $"NekoDrop · {s.Devices.Count} nearby{moduleSuffix}"
+            : "NekoDrop Radar";
+        DropStatusSubtitle.Text = s.ServiceInstalled && !s.ServiceRunning
+            ? "Service stopped"
+            : s.StatusText;
+        if (DropStartServiceBtn is not null)
+        {
+            DropStartServiceBtn.Visibility = s.ServiceInstalled && !s.ServiceRunning
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
         DropSelectedFilesText.Text = _queuedDropFiles.Count == 1
             ? "1 staged file"
             : $"{_queuedDropFiles.Count} staged files";
         RenderDropRadar(s);
+    }
+
+    private async void DropStartService_Click(object sender, RoutedEventArgs e)
+    {
+        DropStatusSubtitle.Text = "Starting NekoDropService...";
+        bool ok = await App.NekoDrop.StartWindowsServiceElevatedAsync();
+        if (ok)
+        {
+            await App.NekoDrop.RefreshSnapshotAsync();
+        }
+        else
+        {
+            DropStatusSubtitle.Text = "Could not start service (cancelled or denied)";
+        }
+    }
+
+    private void DropOpenApp_Click(object sender, RoutedEventArgs e)
+    {
+        bool ok = App.NekoDrop.TryOpenOrUncloakCompanion();
+        if (!ok)
+        {
+            DropStatusSubtitle.Text = "NekoDrop app not found";
+        }
     }
 
     private void RenderDropShelf()
@@ -2427,6 +2529,28 @@ public sealed partial class IslandWindow : Window
         if (ControlsWave2Strip is null) return;
         ControlsWave2Strip.Children.Clear();
 
+        var iphoneBtn = new Button
+        {
+            Height = 26,
+            Padding = new Thickness(9, 0, 9, 0),
+            CornerRadius = new CornerRadius(9),
+            Background = new SolidColorBrush(Color.FromArgb(20, 255, 255, 255)),
+            Foreground = new SolidColorBrush(Color.FromArgb(255, 191, 219, 254)),
+            BorderThickness = new Thickness(0),
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 5,
+                Children =
+                {
+                    new FontIcon { Glyph = "", FontSize = 10.5, Foreground = new SolidColorBrush(Color.FromArgb(255, 147, 197, 253)) },
+                    new TextBlock { Text = "iPhone", FontFamily = new FontFamily("Segoe UI Variable"), FontSize = 10.5, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromArgb(255, 220, 227, 238)) }
+                }
+            }
+        };
+        iphoneBtn.Click += IPhoneLinkLaunch_Click;
+        ControlsWave2Strip.Children.Add(iphoneBtn);
+
         foreach (var profile in App.Telemetry.FanProfiles.Take(3))
         {
             string captured = profile;
@@ -2494,6 +2618,7 @@ public sealed partial class IslandWindow : Window
             BannerTitleText.Text = msg.SenderName;
             BannerBodyText.Text = msg.Text;
             BannerBodyText.Visibility = string.IsNullOrWhiteSpace(msg.Text) ? Visibility.Collapsed : Visibility.Visible;
+            UpdateBannerOtpPill($"{msg.SenderName} {msg.Text}");
             if (BannerQuickReplyRow is not null) BannerQuickReplyRow.Visibility = Visibility.Visible;
             if (BannerReplyBox is not null) BannerReplyBox.Text = string.Empty;
 
@@ -2547,6 +2672,7 @@ public sealed partial class IslandWindow : Window
             BannerTitleText.Text = toast.Title;
             BannerBodyText.Text = toast.Body;
             BannerBodyText.Visibility = string.IsNullOrWhiteSpace(toast.Body) ? Visibility.Collapsed : Visibility.Visible;
+            UpdateBannerOtpPill($"{toast.Title} {toast.Body}");
 
             CollapsedView.Visibility = Visibility.Collapsed;
             NotificationBannerView.Visibility = Visibility.Visible;
@@ -2556,6 +2682,47 @@ public sealed partial class IslandWindow : Window
             _bannerDismissTimer.Stop();
             if (!_isPointerInside) _bannerDismissTimer.Start();
         });
+    }
+
+    private void UpdateBannerOtpPill(string text)
+    {
+        _activeBannerOtp = NotificationService.TryExtractOtpCode(text);
+        if (BannerOtpBtn is null || BannerOtpText is null) return;
+        if (!string.IsNullOrEmpty(_activeBannerOtp))
+        {
+            BannerOtpText.Text = $"Copy {_activeBannerOtp}";
+            BannerOtpBtn.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            BannerOtpBtn.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void BannerOtpCopy_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(_activeBannerOtp)) return;
+        CopyTextToClipboard(_activeBannerOtp);
+        if (BannerOtpText is not null) BannerOtpText.Text = "Copied";
+    }
+
+    private static void CopyTextToClipboard(string text)
+    {
+        try
+        {
+            var pkg = new DataPackage();
+            pkg.SetText(text);
+            Clipboard.SetContent(pkg);
+        }
+        catch { }
+    }
+
+    private async void IPhoneLinkLaunch_Click(object sender, RoutedEventArgs e)
+    {
+        if (StatusIPhoneText is not null) StatusIPhoneText.Text = "Opening...";
+        var (ok, status) = await App.IPhoneLink.LaunchOrConnectAsync();
+        if (StatusIPhoneBtn is not null) ToolTipService.SetToolTip(StatusIPhoneBtn, status);
+        if (StatusIPhoneText is not null) StatusIPhoneText.Text = ok ? "iPhone" : "Missing";
     }
 
     private void NotifBannerOpen_Click(object sender, RoutedEventArgs e)
@@ -2581,6 +2748,8 @@ public sealed partial class IslandWindow : Window
         _showingBanner = false;
         _activeBannerToast = null;
         _activeBlueBubblesMessage = null;
+        _activeBannerOtp = null;
+        if (BannerOtpBtn is not null) BannerOtpBtn.Visibility = Visibility.Collapsed;
         if (BannerQuickReplyRow is not null) BannerQuickReplyRow.Visibility = Visibility.Collapsed;
         _hudDismissTimer.Stop();
         _bannerDismissTimer.Stop();
@@ -2699,6 +2868,42 @@ public sealed partial class IslandWindow : Window
             openBtn.Click += (_, _) => App.Notifications.ActivateToast(captured);
             Grid.SetColumn(openBtn, 0);
 
+            var rightActions = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            string? otpCode = NotificationService.TryExtractOtpCode($"{captured.Title} {captured.Body}");
+            if (!string.IsNullOrEmpty(otpCode))
+            {
+                var otpLabel = new TextBlock
+                {
+                    Text = $"Copy {otpCode}",
+                    FontFamily = new FontFamily("Segoe UI Variable"),
+                    FontSize = 10,
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                    Foreground = new SolidColorBrush(Color.FromArgb(255, 219, 234, 254))
+                };
+                var otpBtn = new Button
+                {
+                    Height = 22,
+                    Padding = new Thickness(8, 0, 8, 0),
+                    CornerRadius = new CornerRadius(11),
+                    Background = new SolidColorBrush(Color.FromArgb(46, 59, 130, 246)),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(102, 96, 165, 250)),
+                    BorderThickness = new Thickness(1),
+                    Content = otpLabel
+                };
+                otpBtn.Click += (_, _) =>
+                {
+                    CopyTextToClipboard(otpCode);
+                    otpLabel.Text = "Copied";
+                };
+                rightActions.Children.Add(otpBtn);
+            }
+
             var dismissBtn = new Button
             {
                 Width = 24,
@@ -2711,10 +2916,11 @@ public sealed partial class IslandWindow : Window
                 Content = new FontIcon { Glyph = "\uE711", FontSize = 9, Foreground = new SolidColorBrush(Color.FromArgb(255, 190, 200, 214)) }
             };
             dismissBtn.Click += (_, _) => App.Notifications.Dismiss(captured.Id);
-            Grid.SetColumn(dismissBtn, 1);
+            rightActions.Children.Add(dismissBtn);
+            Grid.SetColumn(rightActions, 1);
 
             row.Children.Add(openBtn);
-            row.Children.Add(dismissBtn);
+            row.Children.Add(rightActions);
 
             AlertsListPanel.Children.Add(new Border
             {

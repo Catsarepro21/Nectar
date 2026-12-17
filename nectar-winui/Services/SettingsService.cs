@@ -49,6 +49,8 @@ public sealed class NectarSettingsSnapshot
     public string BlueBubblesServerUrl { get; set; } = string.Empty;
     public int BlueBubblesPollSeconds { get; set; }
     public List<SignalRgbPreset> SignalRgbPresets { get; set; } = [];
+    public string IPhoneLinkPath { get; set; } = string.Empty;
+    public bool IPhoneLinkAutoClickMirror { get; set; } = true;
 }
 
 public sealed class SettingsService
@@ -147,7 +149,9 @@ public sealed class SettingsService
             FanProfiles = [.. App.Telemetry.FanProfiles],
             BlueBubblesServerUrl = App.BlueBubbles.ServerUrl,
             BlueBubblesPollSeconds = App.BlueBubbles.PollSeconds,
-            SignalRgbPresets = [.. App.SignalRgb.Presets]
+            SignalRgbPresets = [.. App.SignalRgb.Presets],
+            IPhoneLinkPath = App.IPhoneLink.CustomPath,
+            IPhoneLinkAutoClickMirror = App.IPhoneLink.AutoClickStartMirroring
         };
 
         return JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true });
@@ -193,6 +197,8 @@ public sealed class SettingsService
             {
                 App.BlueBubbles.Configure(snap.BlueBubblesServerUrl, App.BlueBubbles.Password, snap.BlueBubblesPollSeconds);
             }
+            App.IPhoneLink.CustomPath = snap.IPhoneLinkPath ?? string.Empty;
+            App.IPhoneLink.AutoClickStartMirroring = snap.IPhoneLinkAutoClickMirror;
             if (snap.SignalRgbPresets is { Count: > 0 })
             {
                 App.SignalRgb.SetPresets(snap.SignalRgbPresets);

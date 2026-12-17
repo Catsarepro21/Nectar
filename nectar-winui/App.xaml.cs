@@ -11,6 +11,7 @@ public partial class App : Application
     public static TelemetryService Telemetry { get; } = new();
     public static BlueBubblesService BlueBubbles { get; } = new();
     public static SignalRgbService SignalRgb { get; } = new();
+    public static IPhoneLinkService IPhoneLink { get; } = new();
     public static GamingModeService GamingMode { get; } = new();
     public static AccentService Accent { get; } = new();
     public static MediaService Media { get; } = new();
@@ -72,9 +73,9 @@ public partial class App : Application
         ClipboardHistory.Initialize();
     }
 
-    public void OpenIslandTab(int tabIndex) => _islandWindow?.OpenExpandedTab(tabIndex);
-    public void OpenCalendarAgenda() => _islandWindow?.OpenCalendarAgenda();
-    public void OpenAlertsInbox() => _islandWindow?.OpenAlertsInbox();
+    public void OpenIslandTab(int tabIndex) => _islandWindow?.OpenExpandedTab(tabIndex, openedExternally: true);
+    public void OpenCalendarAgenda() => _islandWindow?.OpenCalendarAgenda(openedExternally: true);
+    public void OpenAlertsInbox() => _islandWindow?.OpenAlertsInbox(openedExternally: true);
     public void ToggleVolumeFlyout() => _volumeFlyoutWindow?.TogglePinned();
     public void StepVolumeFromWheel(int deltaPercent) => _volumeFlyoutWindow?.StepMasterVolume(deltaPercent);
 

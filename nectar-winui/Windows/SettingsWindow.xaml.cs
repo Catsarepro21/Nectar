@@ -42,6 +42,9 @@ public sealed partial class SettingsWindow : Window
         BlueBubblesPollBox.Text = App.BlueBubbles.PollSeconds.ToString();
         BlueBubblesStatusText.Text = App.BlueBubbles.StatusMessage;
         SignalRgbPresetsBox.Text = string.Join(Environment.NewLine, App.SignalRgb.Presets.Select(p => $"{p.Name} | {p.Url}"));
+        IPhoneLinkPathBox.Text = App.IPhoneLink.CustomPath;
+        IPhoneLinkAutoMirrorToggle.IsOn = App.IPhoneLink.AutoClickStartMirroring;
+        IPhoneLinkStatusText.Text = App.IPhoneLink.FindExecutable() is not null ? "Detected" : "Not found";
 
         BuildAccentSwatches();
         ApplyNekoStatus(App.NekoDrop.Current);
@@ -339,6 +342,9 @@ public sealed partial class SettingsWindow : Window
         BlueBubblesPollBox.Text = App.BlueBubbles.PollSeconds.ToString();
         BlueBubblesStatusText.Text = App.BlueBubbles.StatusMessage;
         SignalRgbPresetsBox.Text = string.Join(Environment.NewLine, App.SignalRgb.Presets.Select(p => $"{p.Name} | {p.Url}"));
+        IPhoneLinkPathBox.Text = App.IPhoneLink.CustomPath;
+        IPhoneLinkAutoMirrorToggle.IsOn = App.IPhoneLink.AutoClickStartMirroring;
+        IPhoneLinkStatusText.Text = App.IPhoneLink.FindExecutable() is not null ? "Detected" : "Not found";
                 _initializing = false;
             }
         }
@@ -384,5 +390,15 @@ public sealed partial class SettingsWindow : Window
         }
         App.SignalRgb.SetPresets(list);
         SignalRgbStatusText.Text = $"Saved {App.SignalRgb.Presets.Count} preset(s)";
+    }
+
+    private void SaveIPhoneLink_Click(object sender, RoutedEventArgs e)
+    {
+        App.IPhoneLink.CustomPath = (IPhoneLinkPathBox.Text ?? string.Empty).Trim();
+        App.IPhoneLink.AutoClickStartMirroring = IPhoneLinkAutoMirrorToggle.IsOn;
+        string? exe = App.IPhoneLink.FindExecutable();
+        IPhoneLinkStatusText.Text = exe is not null
+            ? "Saved (detected)"
+            : "Saved (iPhone Link.exe not found)";
     }
 }

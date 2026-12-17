@@ -172,9 +172,22 @@
                                 <TextBlock x:Name="BannerBodyText" Text="" FontFamily="Segoe UI Variable" FontSize="11" Foreground="#A0AABA" TextTrimming="CharacterEllipsis" MaxLines="1" />
                             </StackPanel>
                         </Button>
-                        <Button Grid.Column="2" Click="NotifBannerDismiss_Click" Width="26" Height="26" Padding="0" CornerRadius="13" Background="#18FFFFFF" BorderThickness="0" VerticalAlignment="Center" ToolTipService.ToolTip="Dismiss">
-                            <FontIcon Glyph="&#xE711;" FontSize="10" Foreground="#D0D7E2" />
-                        </Button>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <Button x:Name="BannerOtpBtn"
+                                    Click="BannerOtpCopy_Click"
+                                    Visibility="Collapsed"
+                                    Height="24"
+                                    Padding="9,0"
+                                    CornerRadius="12"
+                                    Background="#2E3B82F6"
+                                    BorderBrush="#6660A5FA"
+                                    BorderThickness="1">
+                                <TextBlock x:Name="BannerOtpText" Text="Copy" FontFamily="Segoe UI Variable" FontSize="10.5" FontWeight="SemiBold" Foreground="#DBEAFE" />
+                            </Button>
+                            <Button Click="NotifBannerDismiss_Click" Width="26" Height="26" Padding="0" CornerRadius="13" Background="#18FFFFFF" BorderThickness="0" VerticalAlignment="Center" ToolTipService.ToolTip="Dismiss">
+                                <FontIcon Glyph="&#xE711;" FontSize="10" Foreground="#D0D7E2" />
+                            </Button>
+                        </StackPanel>
                     </Grid>
                     <Grid x:Name="BannerQuickReplyRow" Visibility="Collapsed" ColumnSpacing="6">
                         <Grid.ColumnDefinitions>
@@ -488,7 +501,20 @@
                                         Padding="7,4">
                                     <StackPanel Orientation="Horizontal" Spacing="5">
                                         <FontIcon Glyph="&#xE8D6;" FontSize="10.5" Foreground="#9AA3B2" />
-                                        <TextBlock x:Name="StatusMediaPillText" Text="Idle" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#C8D0DE" TextTrimming="CharacterEllipsis" MaxWidth="98" />
+                                        <TextBlock x:Name="StatusMediaPillText" Text="Idle" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#C8D0DE" TextTrimming="CharacterEllipsis" MaxWidth="74" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button x:Name="StatusIPhoneBtn"
+                                        Click="IPhoneLinkLaunch_Click"
+                                        Background="#0DFFFFFF"
+                                        BorderThickness="0"
+                                        CornerRadius="7"
+                                        Padding="7,4"
+                                        ToolTipService.ToolTip="Launch or connect iPhone Link">
+                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                        <FontIcon Glyph="&#xE8EA;" FontSize="10.5" Foreground="#93C5FD" />
+                                        <TextBlock x:Name="StatusIPhoneText" Text="iPhone" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#DCE3EE" />
                                     </StackPanel>
                                 </Button>
                             </StackPanel>
@@ -833,9 +859,33 @@
 
                             <Canvas x:Name="RadarCanvas" Grid.Row="1" Width="210" Height="100" HorizontalAlignment="Center" VerticalAlignment="Center" />
 
-                            <StackPanel Grid.Row="2" Spacing="1">
-                                <TextBlock x:Name="DropStatusSubtitle" Text="Scanning nearby devices..." FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#8C96A8" TextTrimming="CharacterEllipsis" />
-                                <TextBlock x:Name="DropSelectedFilesText" Text="0 staged files" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#6E7787" />
+                            <StackPanel Grid.Row="2" Spacing="4">
+                                <StackPanel Spacing="1">
+                                    <TextBlock x:Name="DropStatusSubtitle" Text="Scanning nearby devices..." FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#8C96A8" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock x:Name="DropSelectedFilesText" Text="0 staged files" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#6E7787" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <Button x:Name="DropStartServiceBtn"
+                                            Click="DropStartService_Click"
+                                            Visibility="Collapsed"
+                                            Height="24"
+                                            Padding="9,0"
+                                            CornerRadius="8"
+                                            Background="#2E3B82F6"
+                                            BorderBrush="#6660A5FA"
+                                            BorderThickness="1">
+                                        <TextBlock Text="Start Service" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#DBEAFE" />
+                                    </Button>
+                                    <Button x:Name="DropOpenAppBtn"
+                                            Click="DropOpenApp_Click"
+                                            Height="24"
+                                            Padding="9,0"
+                                            CornerRadius="8"
+                                            Background="#12FFFFFF"
+                                            BorderThickness="0">
+                                        <TextBlock Text="Open NekoDrop" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#DCE3EE" />
+                                    </Button>
+                                </StackPanel>
                             </StackPanel>
                         </Grid>
                     </Grid>
