@@ -149,7 +149,7 @@ public sealed class TelemetryService
                 ? profileName
                 : $"{profileName}.json";
 
-            var psi = new ProcessStartInfo(exePath, $"-c "{fileArg}"")
+            var psi = new ProcessStartInfo(exePath, $"-c \"{fileArg}\"")
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,
@@ -246,15 +246,15 @@ public sealed class TelemetryService
         {
             const string script =
                 "$c=$null;$g=$null;" +
-                "try{$s=Get-CimInstance -Namespace root/LibreHardwareMonitor -ClassName Sensor -Filter "SensorType='Temperature'" -ErrorAction Stop;" +
-                "$cpu=$s|Where-Object{$_.Name -match 'CPU Package|Core \(Tctl|Tdie|CPU'}|Select-Object -First 1;" +
+                "try{$s=Get-CimInstance -Namespace root/LibreHardwareMonitor -ClassName Sensor -Filter \"SensorType='Temperature'\" -ErrorAction Stop;" +
+                "$cpu=$s|Where-Object{$_.Name -match 'CPU Package|Core \\(Tctl|Tdie|CPU'}|Select-Object -First 1;" +
                 "$gpu=$s|Where-Object{$_.Name -match 'GPU Core|GPU Temp'}|Select-Object -First 1;" +
                 "if($cpu){$c=[int][Math]::Round($cpu.Value)};if($gpu){$g=[int][Math]::Round($gpu.Value)}}catch{};" +
                 "if($c -eq $null){try{$tz=Get-CimInstance -Namespace root/WMI -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction Stop|Select-Object -First 1;" +
                 "if($tz -and $tz.CurrentTemperature -gt 2732){$c=[int][Math]::Round(($tz.CurrentTemperature/10.0)-273.15)}}catch{}};" +
-                "Write-Output "$c|$g"";
+                "Write-Output \"$c|$g\"";
 
-            var psi = new ProcessStartInfo("powershell.exe", $"-NoProfile -NonInteractive -WindowStyle Hidden -Command "{script}"")
+            var psi = new ProcessStartInfo("powershell.exe", $"-NoProfile -NonInteractive -WindowStyle Hidden -Command \"{script}\"")
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,
