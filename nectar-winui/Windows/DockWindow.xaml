@@ -27,9 +27,10 @@
         <Grid x:Name="DockSurface"
               Margin="26,0,26,0"
               Height="66"
-              Padding="12,8,12,4"
+              Padding="14,8,16,4"
               Background="Transparent">
-            <StackPanel Orientation="Horizontal"
+            <StackPanel x:Name="DockContentPanel"
+                        Orientation="Horizontal"
                         VerticalAlignment="Center"
                         HorizontalAlignment="Center"
                         Spacing="6">
@@ -146,6 +147,7 @@
                                       Foreground="#E6ECF5" />
                             <TextBlock x:Name="BatteryPercentText"
                                        Text="100%"
+                                       TextWrapping="NoWrap"
                                        FontFamily="Segoe UI Variable"
                                        FontSize="11.5"
                                        FontWeight="SemiBold"
@@ -157,6 +159,7 @@
 
                     <Button x:Name="ClockClusterButton"
                             Click="ClockCluster_Click"
+                            MinWidth="60"
                             Background="Transparent"
                             BorderThickness="0"
                             Padding="8,4"
@@ -165,6 +168,7 @@
                         <StackPanel Spacing="0" VerticalAlignment="Center">
                             <TextBlock x:Name="DockClockText"
                                        Text="12:00 PM"
+                                       TextWrapping="NoWrap"
                                        FontFamily="Segoe UI Variable"
                                        FontSize="12"
                                        FontWeight="SemiBold"
@@ -173,6 +177,7 @@
                                        HorizontalAlignment="Right" />
                             <TextBlock x:Name="DockDateText"
                                        Text="Dec 16"
+                                       TextWrapping="NoWrap"
                                        FontFamily="Segoe UI Variable"
                                        FontSize="10"
                                        Typography.NumeralAlignment="Tabular"

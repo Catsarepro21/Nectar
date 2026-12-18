@@ -64,6 +64,10 @@ public sealed partial class IslandWindow : Window
     private bool _openedExternally;
     private long _externalOpenTick;
     private bool _prevLeftDown;
+    private bool _prevPasteChordDown;
+    private bool _hideOnSpringSettle;
+    private int _fanCycleIndex;
+    private int _signalRgbCycleIndex;
     private string? _activeBannerOtp;
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int vKey);
@@ -87,7 +91,7 @@ public sealed partial class IslandWindow : Window
     private double _targetHeightDip = CollapsedHeight;
     private double _velWidthDip;
     private double _velHeightDip;
-    private double _springOmega = 12.0;
+    private double _springOmega = 19.0;
     private bool _springActive;
     private long _lastSpringTick;
 
@@ -390,6 +394,7 @@ public sealed partial class IslandWindow : Window
         }
         if (expanded)
         {
+            _hideOnSpringSettle = false;
             _showingHud = false;
             _showingBanner = false;
             _hudDismissTimer.Stop();
@@ -492,9 +497,9 @@ public sealed partial class IslandWindow : Window
         }
 
         double widthDelta = Math.Abs(targetW - _curWidthDip);
-        // Weightier critically damped spring: omega=12.0 (~380-420ms) expand/collapse/retract,
-        // omega=15.0 (~280-320ms) for in-place tab morphs.
-        _springOmega = widthDelta > 40.0 ? 12.0 : 15.0;
+        // Crisp critically damped spring: omega=19.0 (~200-230ms) expand/collapse/retract,
+        // omega=22.0 (~170-200ms) for in-place tab morphs.
+        _springOmega = widthDelta > 40.0 ? 19.0 : 22.0;
 
         _targetWidthDip = Math.Clamp(targetW, 144.0, FixedHwndWidthDip);
         _targetHeightDip = Math.Clamp(targetH, 28.0, FixedHwndHeightDip);
@@ -551,6 +556,11 @@ public sealed partial class IslandWindow : Window
             _velHeightDip = 0;
             ApplyNotchGeometryFrame(_curWidthDip, _curHeightDip);
             StopNotchSpring();
+            if (_hideOnSpringSettle && !_isExpanded && !_showingHud && !_showingBanner)
+            {
+                _hideOnSpringSettle = false;
+                Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+            }
         }
     }
 
@@ -962,15 +972,18 @@ public sealed partial class IslandWindow : Window
 
     private void EnsureNotchVisible()
     {
+        _hideOnSpringSettle = false;
         if (_isRetracted)
         {
             _isRetracted = false;
-            StopNotchSpring();
-            _curWidthDip = App.Media.Current.HasSession ? CollapsedMediaWidth : CollapsedIdleWidth;
-            _curHeightDip = CollapsedHeight;
-            _velWidthDip = 0;
-            _velHeightDip = 0;
-            ApplyNotchGeometryFrame(_curWidthDip, _curHeightDip);
+            if (!_springActive)
+            {
+                _curWidthDip = App.Media.Current.HasSession ? CollapsedMediaWidth : CollapsedIdleWidth;
+                _curHeightDip = CollapsedHeight;
+                _velWidthDip = 0;
+                _velHeightDip = 0;
+                ApplyNotchGeometryFrame(_curWidthDip, _curHeightDip);
+            }
             Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNOACTIVATE);
         }
     }
@@ -985,17 +998,25 @@ public sealed partial class IslandWindow : Window
         if (retract)
         {
             _hoverExpandTimer.Stop();
-            StopNotchSpring();
-            Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+            _hideOnSpringSettle = true;
+            ResizeAndPositionIsland();
+            if (!_springActive)
+            {
+                _hideOnSpringSettle = false;
+                Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+            }
         }
         else
         {
-            StopNotchSpring();
-            _curWidthDip = CollapsedIdleWidth;
-            _curHeightDip = CollapsedHeight;
-            _velWidthDip = 0;
-            _velHeightDip = 0;
-            ApplyNotchGeometryFrame(_curWidthDip, _curHeightDip);
+            _hideOnSpringSettle = false;
+            if (!_springActive)
+            {
+                _curWidthDip = CollapsedIdleWidth;
+                _curHeightDip = CollapsedHeight;
+                _velWidthDip = 0;
+                _velHeightDip = 0;
+                ApplyNotchGeometryFrame(_curWidthDip, _curHeightDip);
+            }
             Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNOACTIVATE);
             ResizeAndPositionIsland();
         }
@@ -1050,6 +1071,21 @@ public sealed partial class IslandWindow : Window
         }
 
         _topEdgeEnterTick = 0;
+
+        // 1b. Ctrl+V paste shortcut while Drop tab (5) is open (edge-triggered, zero extra timers)
+        if (_isExpanded && _activeTab == 5)
+        {
+            bool pasteChord = (GetAsyncKeyState(0x11) & 0x8000) != 0 && (GetAsyncKeyState(0x56) & 0x8000) != 0;
+            if (pasteChord && !_prevPasteChordDown)
+            {
+                _ = PasteToDropShelfAsync();
+            }
+            _prevPasteChordDown = pasteChord;
+        }
+        else
+        {
+            _prevPasteChordDown = false;
+        }
 
         // 2. Keep expanded notch open continuously while interacting or externally latched; collapse 280ms after leaving
         if (_isExpanded)
@@ -2138,12 +2174,14 @@ public sealed partial class IslandWindow : Window
                 Foreground = new SolidColorBrush(Color.FromArgb(255, 122, 132, 150))
             });
             DropSelectedFilesText.Text = "0 staged files";
+            if (DropSendBtn is not null) DropSendBtn.IsEnabled = false;
             return;
         }
 
         DropSelectedFilesText.Text = _queuedDropFiles.Count == 1
             ? "1 staged file"
             : $"{_queuedDropFiles.Count} staged files";
+        if (DropSendBtn is not null) DropSendBtn.IsEnabled = true;
 
         foreach (var path in _queuedDropFiles.ToList())
         {
@@ -2350,6 +2388,115 @@ public sealed partial class IslandWindow : Window
 
     private void DropReceive_Click(object sender, RoutedEventArgs e) => _ = App.NekoDrop.OpenReceiveAsync();
     private void DropRefresh_Click(object sender, RoutedEventArgs e) => _ = App.NekoDrop.RefreshSnapshotAsync();
+    private void DropPaste_Click(object sender, RoutedEventArgs e) => _ = PasteToDropShelfAsync();
+
+    private async void DropSend_Click(object sender, RoutedEventArgs e)
+    {
+        if (_queuedDropFiles.Count == 0) return;
+        DropStatusSubtitle.Text = $"Sending {_queuedDropFiles.Count} item(s)...";
+        var (ok, status) = await App.NekoDrop.SendStagedFilesAsync(_queuedDropFiles.ToList());
+        DropStatusSubtitle.Text = status;
+        if (ok && DropSendBtn is not null)
+        {
+            ToolTipService.SetToolTip(DropSendBtn, status);
+        }
+    }
+
+    private async Task PasteToDropShelfAsync()
+    {
+        try
+        {
+            var data = Clipboard.GetContent();
+            if (data is null) return;
+
+            int added = 0;
+            string tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "NectarDrop");
+
+            if (data.Contains(StandardDataFormats.StorageItems))
+            {
+                var items = await data.GetStorageItemsAsync();
+                foreach (var item in items)
+                {
+                    if (!string.IsNullOrWhiteSpace(item.Path) && !_queuedDropFiles.Contains(item.Path))
+                    {
+                        _queuedDropFiles.Add(item.Path);
+                        added++;
+                    }
+                }
+            }
+            else if (data.Contains(StandardDataFormats.Bitmap))
+            {
+                Directory.CreateDirectory(tempDir);
+                var bmpRef = await data.GetBitmapAsync();
+                using var stream = await bmpRef.OpenReadAsync();
+                var decoder = await global::Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(stream);
+                var pixels = await decoder.GetPixelDataAsync();
+                string pngPath = System.IO.Path.Combine(tempDir, $"clip_{DateTime.Now:yyyyMMdd_HHmmss_fff}.png");
+                using (var fs = File.Create(pngPath))
+                using (var ras = fs.AsRandomAccessStream())
+                {
+                    var encoder = await global::Windows.Graphics.Imaging.BitmapEncoder.CreateAsync(
+                        global::Windows.Graphics.Imaging.BitmapEncoder.PngEncoderId, ras);
+                    encoder.SetPixelData(
+                        decoder.BitmapPixelFormat,
+                        decoder.BitmapAlphaMode,
+                        decoder.PixelWidth,
+                        decoder.PixelHeight,
+                        decoder.DpiX,
+                        decoder.DpiY,
+                        pixels.DetachPixelData());
+                    await encoder.FlushAsync();
+                }
+                _queuedDropFiles.Add(pngPath);
+                added++;
+            }
+            else if (data.Contains(StandardDataFormats.WebLink))
+            {
+                Directory.CreateDirectory(tempDir);
+                var uri = await data.GetWebLinkAsync();
+                string urlPath = System.IO.Path.Combine(tempDir, $"link_{DateTime.Now:yyyyMMdd_HHmmss_fff}.url");
+                await File.WriteAllTextAsync(urlPath, $"[InternetShortcut]
+URL={uri}
+");
+                _queuedDropFiles.Add(urlPath);
+                added++;
+            }
+            else if (data.Contains(StandardDataFormats.Text))
+            {
+                string txt = (await data.GetTextAsync()) ?? string.Empty;
+                if (!string.IsNullOrWhiteSpace(txt))
+                {
+                    Directory.CreateDirectory(tempDir);
+                    bool isUrl = Uri.TryCreate(txt.Trim(), UriKind.Absolute, out var u) &&
+                                 (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps);
+                    string outPath = isUrl
+                        ? System.IO.Path.Combine(tempDir, $"link_{DateTime.Now:yyyyMMdd_HHmmss_fff}.url")
+                        : System.IO.Path.Combine(tempDir, $"note_{DateTime.Now:yyyyMMdd_HHmmss_fff}.txt");
+                    string payload = isUrl ? $"[InternetShortcut]
+URL={txt.Trim()}
+" : txt;
+                    await File.WriteAllTextAsync(outPath, payload);
+                    _queuedDropFiles.Add(outPath);
+                    added++;
+                }
+            }
+
+            if (added > 0)
+            {
+                RenderDropShelf();
+                DropStatusSubtitle.Text = $"Staged {added} pasted item(s)";
+            }
+            else
+            {
+                DropStatusSubtitle.Text = "Clipboard has no file, image, or text";
+            }
+        }
+        catch (Exception ex)
+        {
+            DropStatusSubtitle.Text = "Could not paste clipboard item";
+            Win32InteropHelper.Log($"PasteToDropShelfAsync error: {ex.Message}");
+        }
+    }
 
     // === GLASS PRESETS & GAMING MODE ===
     private void OnPresetChanged(object? sender, GlassPresetSpec spec)
@@ -2524,78 +2671,124 @@ public sealed partial class IslandWindow : Window
         });
     }
 
+    private static string ShortGlassLabel(GlassPresetId id) => id switch
+    {
+        GlassPresetId.DeepObsidian => "Obsidian",
+        GlassPresetId.FrostedGlass => "Frosted",
+        GlassPresetId.Daylight => "Daylight",
+        _ => "Frosted"
+    };
+
+    private Button MakeWave2Pill(string label, string? glyph, Color textColor, int col)
+    {
+        var row = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 4,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        if (!string.IsNullOrEmpty(glyph))
+        {
+            row.Children.Add(new FontIcon
+            {
+                Glyph = glyph,
+                FontSize = 10,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 147, 197, 253))
+            });
+        }
+        row.Children.Add(new TextBlock
+        {
+            Text = label,
+            FontFamily = new FontFamily("Segoe UI Variable"),
+            FontSize = 10,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(textColor),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxLines = 1
+        });
+
+        var btn = new Button
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Height = 28,
+            Padding = new Thickness(6, 0, 6, 0),
+            CornerRadius = new CornerRadius(9),
+            Background = new SolidColorBrush(Color.FromArgb(16, 255, 255, 255)),
+            BorderThickness = new Thickness(0),
+            Content = row
+        };
+        Grid.SetColumn(btn, col);
+        return btn;
+    }
+
     private void PopulateControlsWave2Strip()
     {
         if (ControlsWave2Strip is null) return;
         ControlsWave2Strip.Children.Clear();
 
-        var iphoneBtn = new Button
-        {
-            Height = 26,
-            Padding = new Thickness(9, 0, 9, 0),
-            CornerRadius = new CornerRadius(9),
-            Background = new SolidColorBrush(Color.FromArgb(20, 255, 255, 255)),
-            Foreground = new SolidColorBrush(Color.FromArgb(255, 191, 219, 254)),
-            BorderThickness = new Thickness(0),
-            Content = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 5,
-                Children =
-                {
-                    new FontIcon { Glyph = "", FontSize = 10.5, Foreground = new SolidColorBrush(Color.FromArgb(255, 147, 197, 253)) },
-                    new TextBlock { Text = "iPhone", FontFamily = new FontFamily("Segoe UI Variable"), FontSize = 10.5, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromArgb(255, 220, 227, 238)) }
-                }
-            }
-        };
+        var light = Color.FromArgb(255, 220, 227, 238);
+        var sky = Color.FromArgb(255, 191, 219, 254);
+
+        // 1. iPhone Link (1-click launch/focus + auto-mirror)
+        var iphoneBtn = MakeWave2Pill("iPhone", "\uE8EA", light, 0);
+        ToolTipService.SetToolTip(iphoneBtn, "Launch or connect iPhone Link");
         iphoneBtn.Click += IPhoneLinkLaunch_Click;
         ControlsWave2Strip.Children.Add(iphoneBtn);
 
-        foreach (var profile in App.Telemetry.FanProfiles.Take(3))
+        // 2. Fan: <Mode> (cycles Quiet -> Balanced -> Performance)
+        var fanProfiles = App.Telemetry.FanProfiles.Count > 0
+            ? App.Telemetry.FanProfiles
+            : new[] { "Quiet", "Balanced", "Performance" };
+        if (_fanCycleIndex >= fanProfiles.Count) _fanCycleIndex = 0;
+        var fanBtn = MakeWave2Pill($"Fan: {fanProfiles[_fanCycleIndex]}", null, light, 1);
+        ToolTipService.SetToolTip(fanBtn, "Click to cycle FanControl profile");
+        fanBtn.Click += async (_, _) =>
         {
-            string captured = profile;
-            var btn = new Button
+            _fanCycleIndex = (_fanCycleIndex + 1) % fanProfiles.Count;
+            string mode = fanProfiles[_fanCycleIndex];
+            if (fanBtn.Content is StackPanel sp && sp.Children.LastOrDefault() is TextBlock tb)
             {
-                Content = $"Fan: {captured}",
-                FontFamily = new FontFamily("Segoe UI Variable"),
-                FontSize = 10,
-                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                Padding = new Thickness(8, 4, 8, 4),
-                CornerRadius = new CornerRadius(8),
-                Background = new SolidColorBrush(Color.FromArgb(16, 255, 255, 255)),
-                Foreground = new SolidColorBrush(Color.FromArgb(255, 214, 222, 235)),
-                BorderThickness = new Thickness(0)
-            };
-            btn.Click += async (_, _) =>
-            {
-                var (_, msg) = await App.Telemetry.ApplyFanProfileAsync(captured);
-                ToolTipService.SetToolTip(btn, msg);
-            };
-            ControlsWave2Strip.Children.Add(btn);
-        }
+                tb.Text = $"Fan: {mode}";
+            }
+            var (_, msg) = await App.Telemetry.ApplyFanProfileAsync(mode);
+            ToolTipService.SetToolTip(fanBtn, msg);
+        };
+        ControlsWave2Strip.Children.Add(fanBtn);
 
-        foreach (var preset in App.SignalRgb.Presets.Take(3))
+        // 3. Glass: <Style> (cycles Obsidian -> Frosted -> Daylight)
+        var glassBtn = MakeWave2Pill($"Glass: {ShortGlassLabel(App.Settings.ActivePresetId)}", null, sky, 2);
+        ToolTipService.SetToolTip(glassBtn, "Click to cycle Glass material preset");
+        glassBtn.Click += (_, _) =>
         {
-            var captured = preset;
-            var btn = new Button
+            var next = (GlassPresetId)(((int)App.Settings.ActivePresetId + 1) % 3);
+            App.Settings.SelectPreset(next);
+            if (glassBtn.Content is StackPanel sp && sp.Children.LastOrDefault() is TextBlock tb)
             {
-                Content = captured.Name,
-                FontFamily = new FontFamily("Segoe UI Variable"),
-                FontSize = 10,
-                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                Padding = new Thickness(8, 4, 8, 4),
-                CornerRadius = new CornerRadius(8),
-                Background = new SolidColorBrush(Color.FromArgb(16, 255, 255, 255)),
-                Foreground = new SolidColorBrush(Color.FromArgb(255, 191, 219, 254)),
-                BorderThickness = new Thickness(0)
-            };
-            btn.Click += (_, _) =>
+                tb.Text = $"Glass: {ShortGlassLabel(next)}";
+            }
+        };
+        ControlsWave2Strip.Children.Add(glassBtn);
+
+        // 4. Snap (cycles SignalRGB presets or opens Windows Snap multitasking settings)
+        var rgbPresets = App.SignalRgb.Presets;
+        var snapBtn = MakeWave2Pill("Snap", null, sky, 3);
+        ToolTipService.SetToolTip(snapBtn, rgbPresets.Count > 0 ? "Click to cycle SignalRGB preset" : "Windows Snap settings");
+        snapBtn.Click += (_, _) =>
+        {
+            if (rgbPresets.Count > 0)
             {
-                var (_, msg) = App.SignalRgb.TriggerPreset(captured);
-                ToolTipService.SetToolTip(btn, msg);
-            };
-            ControlsWave2Strip.Children.Add(btn);
-        }
+                _signalRgbCycleIndex = (_signalRgbCycleIndex + 1) % rgbPresets.Count;
+                var preset = rgbPresets[_signalRgbCycleIndex];
+                var (_, msg) = App.SignalRgb.TriggerPreset(preset);
+                ToolTipService.SetToolTip(snapBtn, $"{preset.Name}: {msg}");
+            }
+            else
+            {
+                _ = Launcher.LaunchUriAsync(new Uri("ms-settings:multitasking"));
+            }
+        };
+        ControlsWave2Strip.Children.Add(snapBtn);
     }
 
     private void OnBlueBubblesMessageArrived(object? sender, BlueBubblesMessage msg)

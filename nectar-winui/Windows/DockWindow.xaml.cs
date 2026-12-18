@@ -546,12 +546,7 @@ public sealed partial class DockWindow : Window
             DockItemsPanel.Children.Add(btn);
         }
 
-        // Compute target width dynamically based on item count + recycle bin + right cluster + curved ears
-        double itemsWidth = Math.Max(1, items.Count) * 48.0;
-        double recycleWidth = 58.0;
-        double clusterWidth = BatteryStatusButton.Visibility == Visibility.Visible ? 245.0 : 192.0;
-        double desired = Math.Max(MinDockWidthDip, itemsWidth + recycleWidth + clusterWidth + (EarWidthDip * 2.0) + 40.0);
-        _currentWidthDip = desired;
+        _currentWidthDip = ComputeTargetWidthDip(items.Count);
     }
 
     private void ApplyParabolicHover(int hoveredIdx)
@@ -921,6 +916,7 @@ public sealed partial class DockWindow : Window
                 _lastClockText = clockStr;
                 DockClockText.Text = clockStr;
                 DockDateText.Text = now.ToString("MMM d");
+                PositionAndClipDock(force: false);
             }
 
             if (!forceSystemPoll && (DateTimeOffset.UtcNow - _lastStatusPoll).TotalSeconds < 5.0)
@@ -978,6 +974,27 @@ public sealed partial class DockWindow : Window
         }
     }
 
+    private double ComputeTargetWidthDip(int itemCount)
+    {
+        double measured = 0;
+        try
+        {
+            if (DockContentPanel is not null)
+            {
+                DockContentPanel.Measure(new Size(double.PositiveInfinity, DockHeightDip));
+                measured = DockContentPanel.DesiredSize.Width;
+            }
+        }
+        catch { }
+
+        double fallbackItems = Math.Max(1, itemCount) * 50.0;
+        double fallbackRecycle = 62.0;
+        double fallbackCluster = BatteryStatusButton?.Visibility == Visibility.Visible ? 268.0 : 216.0;
+        double contentWidth = Math.Max(measured, fallbackItems + fallbackRecycle + fallbackCluster);
+        double padX = DockSurface is not null ? (DockSurface.Padding.Left + DockSurface.Padding.Right) : 30.0;
+        return Math.Max(MinDockWidthDip, Math.Ceiling(contentWidth + padX + (EarWidthDip * 2.0) + 28.0));
+    }
+
     private void PositionAndClipDock(bool force)
     {
         try
@@ -991,6 +1008,7 @@ public sealed partial class DockWindow : Window
                 return;
             }
 
+            _currentWidthDip = ComputeTargetWidthDip(_currentItems.Count);
             double maxDip = Math.Max(MinDockWidthDip, (monitorWidthPx / scale) - 48.0);
             double widthDip = Math.Clamp(_currentWidthDip, MinDockWidthDip, maxDip);
             int widthPx = Math.Max(240, (int)Math.Round(widthDip * scale));

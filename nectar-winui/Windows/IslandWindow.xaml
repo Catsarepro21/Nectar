@@ -688,8 +688,15 @@
                                 </Button>
                             </Grid>
 
-                            <!-- Wave 2 Quick Strip: FanControl Profiles & SignalRGB Presets (zero daemon, zero polling) -->
-                            <StackPanel x:Name="ControlsWave2Strip" Orientation="Horizontal" Spacing="6" />
+                            <!-- Wave 2 Quick Strip: 4 evenly spaced compact pills (zero overflow) -->
+                            <Grid x:Name="ControlsWave2Strip" ColumnSpacing="6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                            </Grid>
 
                             <Border Height="1" Background="#14FFFFFF" />
 
@@ -831,12 +838,18 @@
                                 </StackPanel>
                             </ScrollViewer>
 
-                            <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="6">
-                                <Button Click="DropPickFiles_Click" Background="#16FFFFFF" BorderThickness="0" CornerRadius="8" Padding="10,5">
-                                    <TextBlock Text="Add Files" FontFamily="Segoe UI Variable" FontSize="11" FontWeight="SemiBold" Foreground="#F5F7FA" />
+                            <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="5">
+                                <Button Click="DropPickFiles_Click" Background="#16FFFFFF" BorderThickness="0" CornerRadius="8" Padding="9,5">
+                                    <TextBlock Text="Add Files" FontFamily="Segoe UI Variable" FontSize="10.5" FontWeight="SemiBold" Foreground="#F5F7FA" />
                                 </Button>
-                                <Button Click="DropReceive_Click" Background="#0DFFFFFF" BorderThickness="0" CornerRadius="8" Padding="10,5">
-                                    <TextBlock Text="Received" FontFamily="Segoe UI Variable" FontSize="11" Foreground="#C8D0DE" />
+                                <Button x:Name="DropPasteBtn" Click="DropPaste_Click" Background="#16FFFFFF" BorderThickness="0" CornerRadius="8" Padding="9,5" ToolTipService.ToolTip="Paste files, screenshot, or text (Ctrl+V)">
+                                    <TextBlock Text="Paste" FontFamily="Segoe UI Variable" FontSize="10.5" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                                </Button>
+                                <Button Click="DropReceive_Click" Background="#0DFFFFFF" BorderThickness="0" CornerRadius="8" Padding="9,5">
+                                    <TextBlock Text="Received" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#C8D0DE" />
+                                </Button>
+                                <Button x:Name="DropSendBtn" Click="DropSend_Click" IsEnabled="False" Background="#2E3B82F6" BorderBrush="#6660A5FA" BorderThickness="1" CornerRadius="8" Padding="10,5">
+                                    <TextBlock Text="Send" FontFamily="Segoe UI Variable" FontSize="10.5" FontWeight="SemiBold" Foreground="#DBEAFE" />
                                 </Button>
                             </StackPanel>
                         </Grid>
@@ -861,7 +874,7 @@
 
                             <StackPanel Grid.Row="2" Spacing="4">
                                 <StackPanel Spacing="1">
-                                    <TextBlock x:Name="DropStatusSubtitle" Text="Scanning nearby devices..." FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#8C96A8" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock x:Name="DropStatusSubtitle" Text="Scanning nearby devices..." FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#8C96A8" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
                                     <TextBlock x:Name="DropSelectedFilesText" Text="0 staged files" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#6E7787" />
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" Spacing="6">

@@ -57,6 +57,7 @@ public partial class App : Application
         _ = Media.InitializeAsync();
         _ = Weather.RefreshAsync();
         _ = Notifications.InitializeAsync();
+        NekoDrop.StartPluginBridgeListener();
         _ = NekoDrop.RefreshSnapshotAsync();
 
         _islandWindow = new IslandWindow();
@@ -101,6 +102,7 @@ public partial class App : Application
         BlueBubbles.Dispose();
         Calendar.Dispose();
         Dock.Dispose();
+        NekoDrop.Dispose();
         Taskbar.Dispose();
     }
 }

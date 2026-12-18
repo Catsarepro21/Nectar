@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.IO.Pipes;
+using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using Nectar.WinUI.Interop;
@@ -21,10 +23,16 @@ public sealed record NekoSnapshot(
     bool ServiceRunning = false,
     IReadOnlyList<string>? Modules = null);
 
-public sealed class NekoDropService
+public sealed class NekoDropService : IDisposable
 {
     private const string PipeName = "nekodrop-nectar-v1";
     private const string ServiceName = "NekoDropService";
+    public const int PluginBridgePort = 49271;
+
+    private TcpListener? _pluginListener;
+    private CancellationTokenSource? _pluginCts;
+    private string? _lastPluginState;
+    private DateTimeOffset _lastPluginUpdate = DateTimeOffset.MinValue;
 
     public NekoSnapshot Current { get; private set; } = new(false, false, "offline", false, 0, false, [], "Checking NekoDrop...");
 
@@ -181,12 +189,30 @@ public sealed class NekoDropService
         var doc = await ExchangeAsync(new { @do = "snapshot" });
         if (doc is null)
         {
-            string msg = svcInstalled && !svcRunning
-                ? "Service stopped • Click Start Service to recover"
-                : (installed
-                    ? "NekoDrop companion installed (offline) • LAN/LocalSend fallback ready"
-                    : "NekoDrop not installed • LAN/LocalSend fallback ready");
-            Current = new NekoSnapshot(false, installed, "offline", false, 0, false, [], msg, svcInstalled, svcRunning, []);
+            bool pluginFresh = !string.IsNullOrWhiteSpace(_lastPluginState) &&
+                               (DateTimeOffset.UtcNow - _lastPluginUpdate) < TimeSpan.FromMinutes(10);
+            string msg;
+            string state = "offline";
+            bool connected = false;
+            if (svcInstalled && !svcRunning)
+            {
+                msg = "Service stopped • Click Start Service to recover";
+            }
+            else if (pluginFresh)
+            {
+                connected = true;
+                state = _lastPluginState!;
+                msg = $"NekoDrop v3 ready • {state}";
+            }
+            else if (installed)
+            {
+                msg = "NekoDrop companion installed • Ready to send";
+            }
+            else
+            {
+                msg = "NekoDrop not installed • Stage files to prepare";
+            }
+            Current = new NekoSnapshot(connected, installed, state, false, 0, installed || connected, [], msg, svcInstalled, svcRunning, pluginFresh ? ["nectar-bridge"] : []);
             SnapshotChanged?.Invoke(this, Current);
             return Current;
         }
@@ -297,5 +323,174 @@ public sealed class NekoDropService
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Starts a lightweight loopback-only (127.0.0.1:49271) listener for the NekoDrop v3
+    /// nectar-bridge plugin. Zero polling, zero URL ACLs required.
+    /// </summary>
+    public void StartPluginBridgeListener()
+    {
+        if (_pluginListener is not null) return;
+        try
+        {
+            _pluginCts = new CancellationTokenSource();
+            var ct = _pluginCts.Token;
+            var listener = new TcpListener(IPAddress.Loopback, PluginBridgePort);
+            listener.Start(4);
+            _pluginListener = listener;
+
+            _ = Task.Run(async () =>
+            {
+                while (!ct.IsCancellationRequested)
+                {
+                    TcpClient? client = null;
+                    try
+                    {
+                        client = await listener.AcceptTcpClientAsync(ct);
+                        using (client)
+                        using (var stream = client.GetStream())
+                        using (var reader = new StreamReader(stream, Encoding.UTF8, false, 4096, leaveOpen: true))
+                        {
+                            stream.ReadTimeout = 1500;
+                            string? requestLine = await reader.ReadLineAsync(ct);
+                            if (string.IsNullOrEmpty(requestLine)) continue;
+
+                            int contentLength = 0;
+                            string? header;
+                            while (!string.IsNullOrEmpty(header = await reader.ReadLineAsync(ct)))
+                            {
+                                if (header.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase) &&
+                                    int.TryParse(header.AsSpan("Content-Length:".Length).Trim(), out int len))
+                                {
+                                    contentLength = Math.Clamp(len, 0, 16384);
+                                }
+                            }
+
+                            string body = string.Empty;
+                            if (contentLength > 0)
+                            {
+                                char[] buf = new char[contentLength];
+                                int read = await reader.ReadBlockAsync(buf, 0, contentLength);
+                                body = new string(buf, 0, read);
+                            }
+
+                            ApplyPluginEventJson(body);
+
+                            byte[] okResp = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+                            await stream.WriteAsync(okResp, ct);
+                            await stream.FlushAsync(ct);
+                        }
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
+                    catch
+                    {
+                        client?.Dispose();
+                    }
+                }
+            }, ct);
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"NekoDropService.StartPluginBridgeListener skipped: {ex.Message}");
+        }
+    }
+
+    private void ApplyPluginEventJson(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            string? state = null;
+            if (root.TryGetProperty("serviceState", out var ss) && ss.ValueKind == JsonValueKind.String)
+                state = ss.GetString();
+            else if (root.TryGetProperty("state", out var st) && st.ValueKind == JsonValueKind.String)
+                state = st.GetString();
+
+            bool svcRunning = state is not null &&
+                              (state.Contains("running", StringComparison.OrdinalIgnoreCase) ||
+                               state.Contains("ready", StringComparison.OrdinalIgnoreCase));
+
+            _lastPluginState = string.IsNullOrWhiteSpace(state) ? "ready" : state;
+            _lastPluginUpdate = DateTimeOffset.UtcNow;
+
+            string msg = $"NekoDrop v3 ready • {_lastPluginState}";
+            Current = Current with
+            {
+                Connected = true,
+                State = _lastPluginState,
+                ServiceInstalled = true,
+                ServiceRunning = svcRunning || Current.ServiceRunning,
+                SendFilesSupported = true,
+                StatusText = msg,
+                Modules = ["nectar-bridge"]
+            };
+            SnapshotChanged?.Invoke(this, Current);
+        }
+        catch { }
+    }
+
+    public async Task<(bool Ok, string Status)> SendStagedFilesAsync(IReadOnlyList<string> paths)
+    {
+        var existing = paths.Where(File.Exists).ToList();
+        if (existing.Count == 0)
+        {
+            return (false, "No valid staged files to send");
+        }
+
+        // Prefer active named-pipe peer if available
+        if (Current.Devices.Count > 0)
+        {
+            var peer = Current.Devices[0];
+            bool piped = await SendFilesAsync(peer.Id, existing);
+            if (piped)
+            {
+                return (true, $"Sent {existing.Count} item(s) to {peer.Name}");
+            }
+        }
+
+        // Fallback: pass staged file paths directly to nekodrop.exe
+        string? exe = FindCompanionExecutable();
+        if (exe is not null)
+        {
+            try
+            {
+                var psi = new ProcessStartInfo(exe)
+                {
+                    WorkingDirectory = Path.GetDirectoryName(exe) ?? AppContext.BaseDirectory,
+                    UseShellExecute = true
+                };
+                foreach (var p in existing)
+                {
+                    psi.ArgumentList.Add(p);
+                }
+                Process.Start(psi);
+                return (true, $"Handed {existing.Count} item(s) to NekoDrop");
+            }
+            catch (Exception ex)
+            {
+                Win32InteropHelper.Log($"SendStagedFilesAsync launch error: {ex.Message}");
+            }
+        }
+
+        return (false, "NekoDrop not found • Install or start service");
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            _pluginCts?.Cancel();
+            _pluginListener?.Stop();
+            _pluginCts?.Dispose();
+        }
+        catch { }
+        _pluginListener = null;
+        _pluginCts = null;
     }
 }

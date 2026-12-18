@@ -4,10 +4,12 @@ on:
   push:
     paths:
       - 'nectar-winui/**'
+      - 'nectar-nekodrop-plugin/**'
       - '.github/workflows/winui-ci.yml'
   pull_request:
     paths:
       - 'nectar-winui/**'
+      - 'nectar-nekodrop-plugin/**'
       - '.github/workflows/winui-ci.yml'
   workflow_dispatch:
 
@@ -43,6 +45,32 @@ jobs:
         with:
           name: nectar-winui-x64
           path: nectar-winui-dist
+          retention-days: 14
+
+      - name: Build & package NekoDrop v3 integration plugin
+        shell: pwsh
+        run: |
+          dotnet publish nectar-nekodrop-plugin/nectar-nekodrop-plugin.csproj -c Release -r win-x64 --self-contained false -o plugin-stage
+          $pkgDir = "plugin-pkg"
+          New-Item -ItemType Directory -Path $pkgDir -Force | Out-Null
+          Copy-Item "nectar-nekodrop-plugin/plugin.json" -Destination (Join-Path $pkgDir "plugin.json") -Force
+          Copy-Item "plugin-stage/nectar-nekodrop-bridge.exe" -Destination (Join-Path $pkgDir "nectar-nekodrop-bridge.exe") -Force
+          $deps = Join-Path "plugin-stage" "nectar-nekodrop-bridge.deps.json"
+          if (Test-Path $deps) { Copy-Item $deps -Destination $pkgDir -Force }
+          $rc = Join-Path "plugin-stage" "nectar-nekodrop-bridge.runtimeconfig.json"
+          if (Test-Path $rc) { Copy-Item $rc -Destination $pkgDir -Force }
+          $dll = Join-Path "plugin-stage" "nectar-nekodrop-bridge.dll"
+          if (Test-Path $dll) { Copy-Item $dll -Destination $pkgDir -Force }
+          $outZip = "com.catsarepro.nectar-bridge-1.0.0.nekoplugin"
+          if (Test-Path $outZip) { Remove-Item $outZip -Force }
+          Compress-Archive -Path (Join-Path $pkgDir "*") -DestinationPath $outZip -Force
+          Write-Host "Packaged $outZip"
+
+      - name: Upload NekoDrop plugin artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nectar-nekodrop-plugin
+          path: com.catsarepro.nectar-bridge-1.0.0.nekoplugin
           retention-days: 14
 
       - name: Visual smoke test & screenshot capture
