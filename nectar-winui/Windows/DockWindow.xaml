@@ -27,7 +27,7 @@
         <Grid x:Name="DockSurface"
               Margin="26,0,26,0"
               Height="66"
-              Padding="14,8,16,4"
+              Padding="10,8,12,4"
               Background="Transparent">
             <StackPanel x:Name="DockContentPanel"
                         Orientation="Horizontal"

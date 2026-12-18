@@ -127,14 +127,12 @@ public sealed class DockService : IDisposable
                 foreach (string lnk in Directory.GetFiles(taskBarDir, "*.lnk").OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
                 {
                     string title = Path.GetFileNameWithoutExtension(lnk);
-                    string exeGuess = title.Contains("Edge", StringComparison.OrdinalIgnoreCase) ? "msedge"
-                        : title.Contains("Explorer", StringComparison.OrdinalIgnoreCase) ? "explorer"
-                        : title.Contains("Terminal", StringComparison.OrdinalIgnoreCase) ? "windowsterminal"
-                        : title.ToLowerInvariant().Replace(" ", "");
+                    string? resolvedTarget = TryResolveShortcutTarget(lnk);
+                    string exeGuess = NormalizeExeKey(resolvedTarget, title);
 
-                    if (!_pinnedApps.Any(p => string.Equals(p.Key, exeGuess, StringComparison.OrdinalIgnoreCase)))
+                    if (!_pinnedApps.Any(p => string.Equals(p.ExeName, exeGuess, StringComparison.OrdinalIgnoreCase)))
                     {
-                        _pinnedApps.Add(new PinnedAppEntry(exeGuess, title, exeGuess, lnk, lnk, "\uE737"));
+                        _pinnedApps.Add(new PinnedAppEntry(exeGuess, title, exeGuess, lnk, resolvedTarget ?? lnk, "\uE737"));
                     }
                     if (_pinnedApps.Count >= 6) break;
                 }
@@ -170,6 +168,83 @@ public sealed class DockService : IDisposable
                 resolved,
                 d.Glyph));
         }
+
+        ApplyPinnedOrder(App.Settings.LoadPinnedDockOrder());
+    }
+
+    private static string NormalizeExeKey(string? targetPath, string title)
+    {
+        if (!string.IsNullOrWhiteSpace(targetPath))
+        {
+            string stem = Path.GetFileNameWithoutExtension(targetPath).Trim().ToLowerInvariant();
+            if (!string.IsNullOrEmpty(stem) && stem is not ("explorer_proxy" or "update"))
+            {
+                return stem switch
+                {
+                    "wt" => "windowsterminal",
+                    _ => stem
+                };
+            }
+        }
+
+        if (title.Contains("Brave", StringComparison.OrdinalIgnoreCase)) return "brave";
+        if (title.Contains("Chrome", StringComparison.OrdinalIgnoreCase)) return "chrome";
+        if (title.Contains("Edge", StringComparison.OrdinalIgnoreCase)) return "msedge";
+        if (title.Contains("Firefox", StringComparison.OrdinalIgnoreCase)) return "firefox";
+        if (title.Contains("Explorer", StringComparison.OrdinalIgnoreCase)) return "explorer";
+        if (title.Contains("Terminal", StringComparison.OrdinalIgnoreCase)) return "windowsterminal";
+        if (title.Contains("Visual Studio Code", StringComparison.OrdinalIgnoreCase) || string.Equals(title.Trim(), "Code", StringComparison.OrdinalIgnoreCase)) return "code";
+        if (title.Contains("Discord", StringComparison.OrdinalIgnoreCase)) return "discord";
+        if (title.Contains("Spotify", StringComparison.OrdinalIgnoreCase)) return "spotify";
+
+        string cleaned = new string(title.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
+        return string.IsNullOrEmpty(cleaned) ? title.ToLowerInvariant().Replace(" ", "") : cleaned;
+    }
+
+    private static string? TryResolveShortcutTarget(string lnkPath)
+    {
+        try
+        {
+            var shellLinkType = Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046"));
+            if (shellLinkType is null) return null;
+            object? obj = Activator.CreateInstance(shellLinkType);
+            if (obj is null) return null;
+            try
+            {
+                if (obj is IPersistFile pf && obj is IShellLinkW sl)
+                {
+                    if (pf.Load(lnkPath, 0) == 0)
+                    {
+                        var sb = new StringBuilder(520);
+                        if (sl.GetPath(sb, sb.Capacity, IntPtr.Zero, 0) == 0)
+                        {
+                            string p = sb.ToString().Trim();
+                            if (!string.IsNullOrWhiteSpace(p) && File.Exists(p)) return p;
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                Marshal.ReleaseComObject(obj);
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellLinkW
+    {
+        [PreserveSig] int GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszFile, int cchMaxPath, IntPtr pfd, uint fFlags);
+    }
+
+    [ComImport, Guid("0000010B-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IPersistFile
+    {
+        [PreserveSig] int GetClassID(out Guid pClassID);
+        [PreserveSig] int IsDirty();
+        [PreserveSig] int Load([MarshalAs(UnmanagedType.LPWStr)] string pszFileName, uint dwMode);
     }
 
     private static string? ResolveBinaryPath(string binaryName)
@@ -269,14 +344,16 @@ public sealed class DockService : IDisposable
 
         foreach (var pin in _pinnedApps)
         {
-            var match = runningWindows.FirstOrDefault(w =>
-                string.Equals(w.ExeKey, pin.ExeName, StringComparison.OrdinalIgnoreCase) &&
-                !consumedHwnds.Contains(w.Hwnd));
+            var matches = runningWindows.Where(w =>
+                !consumedHwnds.Contains(w.Hwnd) && MatchesPinnedApp(pin, w.ExeKey, w.ExePath)).ToList();
 
-            if (match.Hwnd != IntPtr.Zero)
+            if (matches.Count > 0)
             {
-                consumedHwnds.Add(match.Hwnd);
-                items.Add(new DockItem(pin.Key, match.Title, match.Hwnd, pin.LaunchTarget, pin.Glyph, true, true, match.Hwnd == foreground, match.ExePath ?? pin.IconPath));
+                var primary = matches.FirstOrDefault(m => m.Hwnd == foreground);
+                if (primary.Hwnd == IntPtr.Zero) primary = matches[0];
+                foreach (var m in matches) consumedHwnds.Add(m.Hwnd);
+
+                items.Add(new DockItem(pin.Key, primary.Title, primary.Hwnd, pin.LaunchTarget, pin.Glyph, true, true, primary.Hwnd == foreground, primary.ExePath ?? pin.IconPath));
             }
             else
             {
@@ -316,9 +393,60 @@ public sealed class DockService : IDisposable
         _pinnedApps.Add(new PinnedAppEntry(exeKey, item.Title, exeKey, item.ExecutablePath, item.ExecutablePath, "\uE737"));
     }
 
+    private static bool MatchesPinnedApp(PinnedAppEntry pin, string winExeKey, string? winExePath)
+    {
+        if (string.Equals(winExeKey, pin.ExeName, StringComparison.OrdinalIgnoreCase)) return true;
+        if (!string.IsNullOrWhiteSpace(winExePath) && !string.IsNullOrWhiteSpace(pin.IconPath) &&
+            string.Equals(Path.GetFullPath(winExePath), Path.GetFullPath(pin.IconPath), StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+        if (winExeKey.Length >= 4 &&
+            (pin.ExeName.StartsWith(winExeKey, StringComparison.OrdinalIgnoreCase) ||
+             pin.Title.StartsWith(winExeKey, StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+        return false;
+    }
+
+    public IReadOnlyList<string> GetPinnedOrder() => _pinnedApps.Select(p => p.Key).ToList();
+
+    public void ApplyPinnedOrder(IReadOnlyList<string> savedOrder)
+    {
+        if (savedOrder is null || savedOrder.Count == 0 || _pinnedApps.Count <= 1) return;
+        var rank = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < savedOrder.Count; i++)
+        {
+            rank.TryAdd(savedOrder[i], i);
+        }
+        var ordered = _pinnedApps
+            .Select((p, idx) => (Entry: p, Rank: rank.TryGetValue(p.Key, out int r) ? r : int.MaxValue, Orig: idx))
+            .OrderBy(x => x.Rank)
+            .ThenBy(x => x.Orig)
+            .Select(x => x.Entry)
+            .ToList();
+        _pinnedApps.Clear();
+        _pinnedApps.AddRange(ordered);
+    }
+
+    public bool ReorderPinnedItem(string key, int targetIndex)
+    {
+        int oldIndex = _pinnedApps.FindIndex(p => string.Equals(p.Key, key, StringComparison.OrdinalIgnoreCase));
+        if (oldIndex < 0) return false;
+        int clamped = Math.Clamp(targetIndex, 0, _pinnedApps.Count - 1);
+        if (oldIndex == clamped) return false;
+
+        var entry = _pinnedApps[oldIndex];
+        _pinnedApps.RemoveAt(oldIndex);
+        _pinnedApps.Insert(clamped, entry);
+        return true;
+    }
+
     public void UnpinItem(DockItem item)
     {
         _pinnedApps.RemoveAll(p => string.Equals(p.Key, item.Key, StringComparison.OrdinalIgnoreCase));
+        App.Settings.SavePinnedDockOrder(GetPinnedOrder());
     }
 
     public void LaunchNewWindow(DockItem item)

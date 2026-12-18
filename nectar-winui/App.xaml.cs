@@ -103,6 +103,7 @@ public partial class App : Application
         Calendar.Dispose();
         Dock.Dispose();
         NekoDrop.Dispose();
+        IPhoneLink.Dispose();
         Taskbar.Dispose();
     }
 }

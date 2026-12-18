@@ -51,6 +51,7 @@ public sealed class NectarSettingsSnapshot
     public List<SignalRgbPreset> SignalRgbPresets { get; set; } = [];
     public string IPhoneLinkPath { get; set; } = string.Empty;
     public bool IPhoneLinkAutoClickMirror { get; set; } = true;
+    public List<string> PinnedDockOrder { get; set; } = [];
 }
 
 public sealed class SettingsService
@@ -131,6 +132,36 @@ public sealed class SettingsService
         PresetChanged?.Invoke(this, CurrentPreset);
     }
 
+    private static string DockOrderFilePath =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Nectar", "dock_order.json");
+
+    public IReadOnlyList<string> LoadPinnedDockOrder()
+    {
+        try
+        {
+            string path = DockOrderFilePath;
+            if (!File.Exists(path)) return [];
+            var list = JsonSerializer.Deserialize<List<string>>(File.ReadAllText(path));
+            return list is { Count: > 0 } ? list : [];
+        }
+        catch
+        {
+            return [];
+        }
+    }
+
+    public void SavePinnedDockOrder(IReadOnlyList<string> order)
+    {
+        try
+        {
+            string path = DockOrderFilePath;
+            string? dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllText(path, JsonSerializer.Serialize(order));
+        }
+        catch { }
+    }
+
     public string ExportToJson()
     {
         var snapshot = new NectarSettingsSnapshot
@@ -151,7 +182,8 @@ public sealed class SettingsService
             BlueBubblesPollSeconds = App.BlueBubbles.PollSeconds,
             SignalRgbPresets = [.. App.SignalRgb.Presets],
             IPhoneLinkPath = App.IPhoneLink.CustomPath,
-            IPhoneLinkAutoClickMirror = App.IPhoneLink.AutoClickStartMirroring
+            IPhoneLinkAutoClickMirror = App.IPhoneLink.AutoClickStartMirroring,
+            PinnedDockOrder = [.. App.Dock.GetPinnedOrder()]
         };
 
         return JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true });
@@ -199,6 +231,11 @@ public sealed class SettingsService
             }
             App.IPhoneLink.CustomPath = snap.IPhoneLinkPath ?? string.Empty;
             App.IPhoneLink.AutoClickStartMirroring = snap.IPhoneLinkAutoClickMirror;
+            if (snap.PinnedDockOrder is { Count: > 0 })
+            {
+                App.Dock.ApplyPinnedOrder(snap.PinnedDockOrder);
+                SavePinnedDockOrder(snap.PinnedDockOrder);
+            }
             if (snap.SignalRgbPresets is { Count: > 0 })
             {
                 App.SignalRgb.SetPresets(snap.SignalRgbPresets);

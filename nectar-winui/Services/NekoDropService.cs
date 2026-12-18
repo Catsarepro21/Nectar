@@ -470,6 +470,7 @@ public sealed class NekoDropService : IDisposable
                     psi.ArgumentList.Add(p);
                 }
                 Process.Start(psi);
+                _ = Task.Run(AnchorSendPopupUnderNotchAsync);
                 return (true, $"Handed {existing.Count} item(s) to NekoDrop");
             }
             catch (Exception ex)
@@ -479,6 +480,121 @@ public sealed class NekoDropService : IDisposable
         }
 
         return (false, "NekoDrop not found • Install or start service");
+    }
+
+
+    private static async Task AnchorSendPopupUnderNotchAsync()
+    {
+        try
+        {
+            var deadline = DateTimeOffset.UtcNow.AddMilliseconds(1500);
+            IntPtr targetHwnd = IntPtr.Zero;
+
+            while (DateTimeOffset.UtcNow < deadline && targetHwnd == IntPtr.Zero)
+            {
+                Win32InteropHelper.EnumWindows((h, _) =>
+                {
+                    if (!Win32InteropHelper.IsWindowVisible(h) || Win32InteropHelper.IsIconic(h)) return true;
+                    string procName = Win32InteropHelper.GetWindowProcessName(h);
+                    if (!procName.Equals("nekodrop", StringComparison.OrdinalIgnoreCase)) return true;
+
+                    int len = Win32InteropHelper.GetWindowTextLengthW(h);
+                    var sb = new StringBuilder(Math.Max(64, len + 2));
+                    if (len > 0) Win32InteropHelper.GetWindowTextW(h, sb, sb.Capacity);
+                    string title = sb.ToString();
+
+                    if (Win32InteropHelper.GetWindowRect(h, out var r) && r.Width >= 200 && r.Height >= 140)
+                    {
+                        if (title.Contains("Send", StringComparison.OrdinalIgnoreCase) ||
+                            title.Contains("NekoDrop", StringComparison.OrdinalIgnoreCase) ||
+                            targetHwnd == IntPtr.Zero)
+                        {
+                            targetHwnd = h;
+                            if (title.Contains("Send", StringComparison.OrdinalIgnoreCase)) return false;
+                        }
+                    }
+                    return true;
+                }, IntPtr.Zero);
+
+                if (targetHwnd == IntPtr.Zero)
+                {
+                    await Task.Delay(50);
+                }
+            }
+
+            if (targetHwnd == IntPtr.Zero || !Win32InteropHelper.GetWindowRect(targetHwnd, out var rect))
+            {
+                return;
+            }
+
+            int roundPref = Win32InteropHelper.DWMWCP_ROUND;
+            _ = Win32InteropHelper.DwmSetWindowAttribute(targetHwnd, Win32InteropHelper.DWMWA_WINDOW_CORNER_PREFERENCE, ref roundPref, sizeof(int));
+
+            var mon = Win32InteropHelper.GetPrimaryMonitorInfo(targetHwnd);
+            double scale = Win32InteropHelper.GetScaleFactor(targetHwnd);
+            int w = rect.Width;
+            int h = rect.Height;
+            int targetX = mon.rcMonitor.Left + (mon.rcMonitor.Width - w) / 2;
+            int targetY = mon.rcMonitor.Top + (int)Math.Round(42.0 * scale);
+            int slidePx = (int)Math.Round(22.0 * scale);
+
+            long origEx = Win32InteropHelper.GetWindowLongPtr(targetHwnd, Win32InteropHelper.GWL_EXSTYLE).ToInt64();
+            bool hadLayered = (origEx & Win32InteropHelper.WS_EX_LAYERED) != 0;
+            if (!hadLayered)
+            {
+                Win32InteropHelper.SetWindowLongPtr(targetHwnd, Win32InteropHelper.GWL_EXSTYLE, new IntPtr(origEx | Win32InteropHelper.WS_EX_LAYERED));
+            }
+
+            Win32InteropHelper.SetLayeredWindowAttributes(targetHwnd, 0, 0, Win32InteropHelper.LWA_ALPHA);
+            Win32InteropHelper.SetWindowPos(
+                targetHwnd,
+                Win32InteropHelper.HWND_TOPMOST,
+                targetX,
+                targetY - slidePx,
+                w,
+                h,
+                Win32InteropHelper.SWP_SHOWWINDOW);
+            Win32InteropHelper.SetForegroundWindow(targetHwnd);
+
+            var sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < 185 && Win32InteropHelper.IsWindow(targetHwnd))
+            {
+                await Task.Delay(12);
+                double t = Math.Clamp(sw.ElapsedMilliseconds / 180.0, 0.0, 1.0);
+                double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
+                int curY = (targetY - slidePx) + (int)Math.Round(slidePx * eased);
+                byte alpha = (byte)Math.Clamp((int)Math.Round(255.0 * eased), 0, 255);
+
+                Win32InteropHelper.SetWindowPos(
+                    targetHwnd,
+                    IntPtr.Zero,
+                    targetX,
+                    curY,
+                    0,
+                    0,
+                    Win32InteropHelper.SWP_NOSIZE | Win32InteropHelper.SWP_NOZORDER | Win32InteropHelper.SWP_NOACTIVATE);
+                Win32InteropHelper.SetLayeredWindowAttributes(targetHwnd, 0, alpha, Win32InteropHelper.LWA_ALPHA);
+            }
+
+            if (Win32InteropHelper.IsWindow(targetHwnd))
+            {
+                Win32InteropHelper.SetWindowPos(
+                    targetHwnd,
+                    IntPtr.Zero,
+                    targetX,
+                    targetY,
+                    0,
+                    0,
+                    Win32InteropHelper.SWP_NOSIZE | Win32InteropHelper.SWP_NOZORDER | Win32InteropHelper.SWP_NOACTIVATE);
+                Win32InteropHelper.SetLayeredWindowAttributes(targetHwnd, 0, 255, Win32InteropHelper.LWA_ALPHA);
+                if (!hadLayered)
+                {
+                    long curEx = Win32InteropHelper.GetWindowLongPtr(targetHwnd, Win32InteropHelper.GWL_EXSTYLE).ToInt64();
+                    Win32InteropHelper.SetWindowLongPtr(targetHwnd, Win32InteropHelper.GWL_EXSTYLE, new IntPtr(curEx & ~Win32InteropHelper.WS_EX_LAYERED));
+                }
+            }
+        }
+        catch { }
     }
 
     public void Dispose()

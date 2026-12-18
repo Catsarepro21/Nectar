@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 3,
+  "id": "com.catsarepro.nectar-obsidian",
+  "name": "Nectar Obsidian",
+  "author": "Nectar Shell",
+  "version": "1.0.0",
+  "appearance": "dark",
+  "description": "Deep matte obsidian theme matching Nectar WinUI 3 shell surfaces, elevated cards, hairline borders, and crisp sky accent.",
+  "colors": {
+    "background": "#0B0D12",
+    "surface": "#0E1118",
+    "surfaceElevated": "#141822",
+    "surfaceHover": "#1B2130",
+    "border": "#232938",
+    "borderSubtle": "#1A202D",
+    "textPrimary": "#F5F7FA",
+    "textSecondary": "#9AA3B2",
+    "textMuted": "#6E7787",
+    "accent": "#60A5FA",
+    "accentHover": "#93C5FD",
+    "accentForeground": "#0B0E14",
+    "success": "#34D399",
+    "warning": "#FBBF24",
+    "danger": "#F87171"
+  },
+  "radii": {
+    "window": 16,
+    "card": 12,
+    "button": 10,
+    "pill": 999
+  }
+}

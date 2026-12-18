@@ -35,6 +35,13 @@ public sealed partial class DockWindow : Window
     private readonly DispatcherTimer _clockTimer;
     private readonly DispatcherTimer _autoHideTimer;
     private readonly List<Button> _dockButtons = [];
+    private Button? _dragButton;
+    private string? _dragItemKey;
+    private double _dragStartX;
+    private int _dragCurrentIndex = -1;
+    private int _pinnedButtonCount;
+    private bool _dragActive;
+    private bool _suppressNextClick;
 
     private string _lastSignature = string.Empty;
     private string _lastClockText = string.Empty;
@@ -532,10 +539,34 @@ public sealed partial class DockWindow : Window
             ToolTipService.SetToolTip(btn, item.Title);
 
             var captured = item;
-            int capturedIdx = i;
-            btn.Click += (_, _) => App.Dock.ActivateOrLaunch(captured);
+            btn.Tag = item.Key;
+            btn.Click += (_, _) =>
+            {
+                if (_suppressNextClick)
+                {
+                    _suppressNextClick = false;
+                    return;
+                }
+                App.Dock.ActivateOrLaunch(captured);
+            };
             btn.ContextFlyout = BuildItemContextMenu(captured);
-            btn.PointerEntered += (_, _) => ApplyParabolicHover(capturedIdx);
+            btn.PointerEntered += (_, _) =>
+            {
+                if (!_dragActive)
+                {
+                    int idx = _dockButtons.IndexOf(btn);
+                    if (idx >= 0) ApplyParabolicHover(idx);
+                }
+            };
+
+            if (item.IsPinned)
+            {
+                btn.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((s, e) => OnDockItemPointerPressed(btn, captured.Key, e)), true);
+                btn.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((s, e) => OnDockItemPointerMoved(btn, e)), true);
+                btn.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((s, e) => FinishDockDrag(btn, e)), true);
+                btn.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler((s, e) => FinishDockDrag(btn, e)), true);
+                btn.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler((s, e) => FinishDockDrag(btn, e)), true);
+            }
 
             // Enable Translation property so hover animation NEVER overwrites StackPanel's layout Offset.X
             ElementCompositionPreview.SetIsTranslationEnabled(btn, true);
@@ -546,7 +577,79 @@ public sealed partial class DockWindow : Window
             DockItemsPanel.Children.Add(btn);
         }
 
+        _pinnedButtonCount = items.Count(x => x.IsPinned);
         _currentWidthDip = ComputeTargetWidthDip(items.Count);
+    }
+
+    private void OnDockItemPointerPressed(Button btn, string itemKey, PointerRoutedEventArgs e)
+    {
+        var props = e.GetCurrentPoint(btn).Properties;
+        if (!props.IsLeftButtonPressed) return;
+
+        _dragButton = btn;
+        _dragItemKey = itemKey;
+        _dragStartX = e.GetCurrentPoint(DockItemsPanel).Position.X;
+        _dragCurrentIndex = _dockButtons.IndexOf(btn);
+        _dragActive = false;
+        _suppressNextClick = false;
+        btn.CapturePointer(e.Pointer);
+    }
+
+    private void OnDockItemPointerMoved(Button btn, PointerRoutedEventArgs e)
+    {
+        if (_dragButton != btn || string.IsNullOrEmpty(_dragItemKey) || _pinnedButtonCount <= 1) return;
+
+        double x = e.GetCurrentPoint(DockItemsPanel).Position.X;
+        double dx = x - _dragStartX;
+        if (!_dragActive && Math.Abs(dx) <= 6.0) return;
+
+        if (!_dragActive)
+        {
+            _dragActive = true;
+            _suppressNextClick = true;
+            ResetParabolicHover();
+            var visual = ElementCompositionPreview.GetElementVisual(btn);
+            visual.Scale = new Vector3(1.12f, 1.12f, 1.0f);
+            visual.Opacity = 0.88f;
+            visual.Properties.InsertVector3("Translation", new Vector3(0f, -6f, 0f));
+        }
+
+        int targetIdx = Math.Clamp((int)Math.Floor(x / 48.0), 0, Math.Max(0, _pinnedButtonCount - 1));
+        if (targetIdx != _dragCurrentIndex && _dragCurrentIndex >= 0 && targetIdx < _dockButtons.Count)
+        {
+            if (App.Dock.ReorderPinnedItem(_dragItemKey, targetIdx))
+            {
+                _dockButtons.RemoveAt(_dragCurrentIndex);
+                _dockButtons.Insert(targetIdx, btn);
+                DockItemsPanel.Children.RemoveAt(_dragCurrentIndex);
+                DockItemsPanel.Children.Insert(targetIdx, btn);
+                _dragCurrentIndex = targetIdx;
+            }
+        }
+    }
+
+    private void FinishDockDrag(Button btn, PointerRoutedEventArgs e)
+    {
+        if (_dragButton != btn) return;
+
+        bool wasDragging = _dragActive;
+        _dragButton = null;
+        _dragItemKey = null;
+        _dragActive = false;
+        _dragCurrentIndex = -1;
+
+        try { btn.ReleasePointerCapture(e.Pointer); } catch { }
+
+        var visual = ElementCompositionPreview.GetElementVisual(btn);
+        visual.Scale = Vector3.One;
+        visual.Opacity = 1.0f;
+        visual.Properties.InsertVector3("Translation", Vector3.Zero);
+
+        if (wasDragging)
+        {
+            App.Settings.SavePinnedDockOrder(App.Dock.GetPinnedOrder());
+            _lastSignature = string.Empty;
+        }
     }
 
     private void ApplyParabolicHover(int hoveredIdx)
@@ -987,12 +1090,12 @@ public sealed partial class DockWindow : Window
         }
         catch { }
 
-        double fallbackItems = Math.Max(1, itemCount) * 50.0;
-        double fallbackRecycle = 62.0;
-        double fallbackCluster = BatteryStatusButton?.Visibility == Visibility.Visible ? 268.0 : 216.0;
-        double contentWidth = Math.Max(measured, fallbackItems + fallbackRecycle + fallbackCluster);
-        double padX = DockSurface is not null ? (DockSurface.Padding.Left + DockSurface.Padding.Right) : 30.0;
-        return Math.Max(MinDockWidthDip, Math.Ceiling(contentWidth + padX + (EarWidthDip * 2.0) + 28.0));
+        double fallbackItems = Math.Max(1, itemCount) * 48.0;
+        double fallbackRecycle = 56.0;
+        double fallbackCluster = BatteryStatusButton?.Visibility == Visibility.Visible ? 250.0 : 196.0;
+        double contentWidth = measured > 10.0 ? measured : (fallbackItems + fallbackRecycle + fallbackCluster);
+        double padX = DockSurface is not null ? (DockSurface.Padding.Left + DockSurface.Padding.Right) : 22.0;
+        return Math.Max(MinDockWidthDip, Math.Ceiling(contentWidth + padX + (EarWidthDip * 2.0) + 8.0));
     }
 
     private void PositionAndClipDock(bool force)

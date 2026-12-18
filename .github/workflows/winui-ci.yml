@@ -61,16 +61,19 @@ jobs:
           if (Test-Path $rc) { Copy-Item $rc -Destination $pkgDir -Force }
           $dll = Join-Path "plugin-stage" "nectar-nekodrop-bridge.dll"
           if (Test-Path $dll) { Copy-Item $dll -Destination $pkgDir -Force }
-          $outZip = "com.catsarepro.nectar-bridge-1.0.0.nekoplugin"
+          $artifactOut = "nectar-nekodrop-dist"
+          New-Item -ItemType Directory -Path $artifactOut -Force | Out-Null
+          $outZip = Join-Path $artifactOut "com.catsarepro.nectar-bridge-1.0.0.nekoplugin"
           if (Test-Path $outZip) { Remove-Item $outZip -Force }
           Compress-Archive -Path (Join-Path $pkgDir "*") -DestinationPath $outZip -Force
-          Write-Host "Packaged $outZip"
+          Copy-Item "nectar-nekodrop-plugin/nectar-obsidian.nekotheme" -Destination (Join-Path $artifactOut "nectar-obsidian.nekotheme") -Force
+          Write-Host "Packaged $outZip and nectar-obsidian.nekotheme"
 
-      - name: Upload NekoDrop plugin artifact
+      - name: Upload NekoDrop plugin & theme artifact
         uses: actions/upload-artifact@v4
         with:
           name: nectar-nekodrop-plugin
-          path: com.catsarepro.nectar-bridge-1.0.0.nekoplugin
+          path: nectar-nekodrop-dist/
           retention-days: 14
 
       - name: Visual smoke test & screenshot capture
