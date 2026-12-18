@@ -2455,9 +2455,7 @@ public sealed partial class IslandWindow : Window
                 Directory.CreateDirectory(tempDir);
                 var uri = await data.GetWebLinkAsync();
                 string urlPath = System.IO.Path.Combine(tempDir, $"link_{DateTime.Now:yyyyMMdd_HHmmss_fff}.url");
-                await File.WriteAllTextAsync(urlPath, $"[InternetShortcut]
-URL={uri}
-");
+                await File.WriteAllTextAsync(urlPath, $"[InternetShortcut]{Environment.NewLine}URL={uri}{Environment.NewLine}");
                 _queuedDropFiles.Add(urlPath);
                 added++;
             }
@@ -2472,9 +2470,7 @@ URL={uri}
                     string outPath = isUrl
                         ? System.IO.Path.Combine(tempDir, $"link_{DateTime.Now:yyyyMMdd_HHmmss_fff}.url")
                         : System.IO.Path.Combine(tempDir, $"note_{DateTime.Now:yyyyMMdd_HHmmss_fff}.txt");
-                    string payload = isUrl ? $"[InternetShortcut]
-URL={txt.Trim()}
-" : txt;
+                    string payload = isUrl ? $"[InternetShortcut]{Environment.NewLine}URL={txt.Trim()}{Environment.NewLine}" : txt;
                     await File.WriteAllTextAsync(outPath, payload);
                     _queuedDropFiles.Add(outPath);
                     added++;
