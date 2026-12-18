@@ -358,6 +358,12 @@
                                     <TextBlock x:Name="TabLabelDrop" Text="Drop" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Visibility="Collapsed" />
                                 </StackPanel>
                             </Button>
+                            <Button x:Name="TabBtnPhone" Tag="8" Click="TabButton_Click" Height="30" Width="34" Padding="0" CornerRadius="16" BorderThickness="0">
+                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                    <FontIcon x:Name="TabIconPhone" Glyph="&#xE8EA;" FontSize="13" />
+                                    <TextBlock x:Name="TabLabelPhone" Text="Phone" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Visibility="Collapsed" />
+                                </StackPanel>
+                            </Button>
                         </StackPanel>
 
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
@@ -958,6 +964,96 @@
                         <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" MaxHeight="126">
                             <StackPanel x:Name="CalendarEventsListPanel" Spacing="5" />
                         </ScrollViewer>
+                    </Grid>
+
+                    <!-- TAB 8: PHONE (iPhone Mirroring state, executable path, and Perimeter Trace launch) -->
+                    <Grid x:Name="PanelPhone" Grid.Row="1" Visibility="Collapsed" RowSpacing="10" Padding="2,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Header: Device Name, Transport / Battery Pill, Refresh -->
+                        <Grid Grid.Row="0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <Ellipse x:Name="PhoneStatusDot" Width="7" Height="7" Fill="#6E7787" VerticalAlignment="Center" />
+                                <TextBlock x:Name="PhoneDeviceTitleText" Text="iPhone" FontFamily="Segoe UI Variable" FontSize="13.5" FontWeight="SemiBold" Foreground="#F5F7FA" VerticalAlignment="Center" />
+                                <Border x:Name="PhoneTransportBadge" Background="#14FFFFFF" CornerRadius="8" Padding="7,2" VerticalAlignment="Center">
+                                    <TextBlock x:Name="PhoneTransportBadgeText" Text="USB / Wi-Fi" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#93C5FD" />
+                                </Border>
+                            </StackPanel>
+                            <Button Grid.Column="1" Click="PhoneRefresh_Click" Width="26" Height="26" Padding="0" CornerRadius="13" Background="#0DFFFFFF" BorderThickness="0" ToolTipService.ToolTip="Refresh iPhone status">
+                                <FontIcon Glyph="&#xE72C;" FontSize="11" Foreground="#A0AABA" />
+                            </Button>
+                        </Grid>
+
+                        <!-- Executable Path Row (CustomPath for iphone-link-v4.exe / iPhone Link.exe) -->
+                        <StackPanel Grid.Row="1" Spacing="5">
+                            <Grid ColumnSpacing="6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="PhoneCustomPathBox"
+                                         Grid.Column="0"
+                                         PlaceholderText="Auto-detect iPhone Link.exe / iphone-link-v4.exe"
+                                         FontFamily="Segoe UI Variable"
+                                         FontSize="11"
+                                         Height="30"
+                                         Padding="8,4"
+                                         CornerRadius="8"
+                                         Background="#12FFFFFF"
+                                         BorderBrush="#1FFFFFFF"
+                                         BorderThickness="1"
+                                         Foreground="#E8EDF5"
+                                         LostFocus="PhoneCustomPathBox_LostFocus"
+                                         KeyDown="PhoneCustomPathBox_KeyDown" />
+                                <Button Grid.Column="1" Click="PhoneBrowseExe_Click" Height="30" Padding="10,0" CornerRadius="8" Background="#16FFFFFF" BorderThickness="0">
+                                    <TextBlock Text="Browse" FontFamily="Segoe UI Variable" FontSize="11" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                                </Button>
+                            </Grid>
+                            <TextBlock x:Name="PhoneResolvedPathText"
+                                       Text="Detecting iPhone Link..."
+                                       FontFamily="Segoe UI Variable"
+                                       FontSize="10"
+                                       Foreground="#7D8798"
+                                       TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+
+                        <!-- Action Row: Start Mirroring + Status -->
+                        <Grid Grid.Row="2" ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="PhoneStartMirrorBtn"
+                                    Grid.Column="0"
+                                    Click="PhoneStartMirror_Click"
+                                    Height="32"
+                                    Padding="14,0"
+                                    CornerRadius="10"
+                                    Background="#2E3B82F6"
+                                    BorderBrush="#6660A5FA"
+                                    BorderThickness="1">
+                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <FontIcon Glyph="&#xE8EA;" FontSize="12" Foreground="#E0F2FE" />
+                                    <TextBlock x:Name="PhoneStartMirrorText" Text="Start Mirroring" FontFamily="Segoe UI Variable" FontSize="11.5" FontWeight="SemiBold" Foreground="#F5F7FA" />
+                                </StackPanel>
+                            </Button>
+                            <TextBlock x:Name="PhoneStatusDetailText"
+                                       Grid.Column="1"
+                                       Text="Ready to mirror"
+                                       FontFamily="Segoe UI Variable"
+                                       FontSize="11"
+                                       Foreground="#9AA3B2"
+                                       VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" />
+                        </Grid>
                     </Grid>
                 </Grid>
             </Grid>

@@ -320,7 +320,7 @@ public sealed partial class IslandWindow : Window
 
     public void OpenExpandedTab(int tabIndex, bool openedExternally = false)
     {
-        int clamped = Math.Clamp(tabIndex, 0, 7);
+        int clamped = Math.Clamp(tabIndex, 0, 8);
         if (openedExternally && _isExpanded && _openedExternally && _activeTab == clamped)
         {
             _openedExternally = false;
@@ -341,6 +341,7 @@ public sealed partial class IslandWindow : Window
 
     public void OpenCalendarAgenda(bool openedExternally = false) => OpenExpandedTab(7, openedExternally);
     public void OpenAlertsInbox(bool openedExternally = false) => OpenExpandedTab(6, openedExternally);
+    public void OpenPhoneTab(bool openedExternally = false) => OpenExpandedTab(8, openedExternally);
 
     private void ConfigureWindowChrome()
     {
@@ -434,6 +435,7 @@ public sealed partial class IslandWindow : Window
         5 => 250.0, // Drop
         6 => 264.0, // Alerts Inbox
         7 => 268.0, // Calendar Agenda
+        8 => 206.0, // Phone
         _ => 192.0
     };
 
@@ -666,10 +668,11 @@ public sealed partial class IslandWindow : Window
 
     private void ApplyActiveTabVisuals(bool animateTabSlide = true)
     {
-        Button[] btns = [TabBtnStatus, TabBtnMedia, TabBtnControls, TabBtnClips, TabBtnFocus, TabBtnDrop];
-        TextBlock[] labels = [TabLabelStatus, TabLabelMedia, TabLabelControls, TabLabelClips, TabLabelFocus, TabLabelDrop];
-        FontIcon[] icons = [TabIconStatus, TabIconMedia, TabIconControls, TabIconClips, TabIconFocus, TabIconDrop];
-        Grid[] panels = [PanelStatus, PanelMedia, PanelControls, PanelClips, PanelFocus, PanelDrop, PanelAlerts, PanelCalendar];
+        Button[] btns = [TabBtnStatus, TabBtnMedia, TabBtnControls, TabBtnClips, TabBtnFocus, TabBtnDrop, TabBtnPhone];
+        TextBlock[] labels = [TabLabelStatus, TabLabelMedia, TabLabelControls, TabLabelClips, TabLabelFocus, TabLabelDrop, TabLabelPhone];
+        FontIcon[] icons = [TabIconStatus, TabIconMedia, TabIconControls, TabIconClips, TabIconFocus, TabIconDrop, TabIconPhone];
+        int[] railTabIndices = [0, 1, 2, 3, 4, 5, 8];
+        Grid[] panels = [PanelStatus, PanelMedia, PanelControls, PanelClips, PanelFocus, PanelDrop, PanelAlerts, PanelCalendar, PanelPhone];
 
         var activeBg = new SolidColorBrush(Color.FromArgb(30, 255, 255, 255));
         var activeBorder = new SolidColorBrush(Color.FromArgb(38, 255, 255, 255));
@@ -679,7 +682,7 @@ public sealed partial class IslandWindow : Window
 
         for (int i = 0; i < btns.Length; i++)
         {
-            bool active = i == _activeTab;
+            bool active = railTabIndices[i] == _activeTab;
             btns[i].Width = active ? 92 : 34;
             btns[i].Padding = active ? new Thickness(10, 0, 10, 0) : new Thickness(0);
             btns[i].Background = active ? activeBg : idleBg;
@@ -767,13 +770,17 @@ public sealed partial class IslandWindow : Window
         {
             RefreshCalendarView();
         }
+        else if (_activeTab == 8)
+        {
+            _ = RefreshPhoneViewAsync();
+        }
     }
 
     private void TabButton_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button btn && int.TryParse(btn.Tag?.ToString(), out int idx))
         {
-            int next = Math.Clamp(idx, 0, 5);
+            int next = Math.Clamp(idx, 0, 8);
             if (next == _activeTab && _isExpanded) return;
             _activeTab = next;
             ResizeAndPositionIsland();
@@ -860,9 +867,11 @@ public sealed partial class IslandWindow : Window
         if (delta == 0) return;
 
         _lastTabWheelTick = nowTick;
-        int nextTab = _activeTab > 5
-            ? (delta < 0 ? 0 : 5)
-            : (_activeTab + (delta < 0 ? 1 : -1) + 6) % 6;
+        int[] mainTabs = [0, 1, 2, 3, 4, 5, 8];
+        int curIdx = Array.IndexOf(mainTabs, _activeTab);
+        int nextTab = curIdx < 0
+            ? (delta < 0 ? 0 : 8)
+            : mainTabs[(curIdx + (delta < 0 ? 1 : -1) + mainTabs.Length) % mainTabs.Length];
 
         _activeTab = nextTab;
         ApplyActiveTabVisuals();
@@ -2906,12 +2915,154 @@ public sealed partial class IslandWindow : Window
         catch { }
     }
 
-    private async void IPhoneLinkLaunch_Click(object sender, RoutedEventArgs e)
+    private (int AnchorX, int AnchorY) GetNotchBottomCenterScreenPoint()
     {
-        if (StatusIPhoneText is not null) StatusIPhoneText.Text = "Opening...";
-        var (ok, status) = await App.IPhoneLink.LaunchOrConnectAsync();
+        try
+        {
+            var mon = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
+            double scale = Win32InteropHelper.GetScaleFactor(_hwnd);
+            int centerX = (mon.rcMonitor.Left + mon.rcMonitor.Right) / 2;
+            double visibleH = _isExpanded ? GetExpandedHeightForTab(_activeTab) : 34.0;
+            int bottomY = mon.rcMonitor.Top + (int)Math.Round(visibleH * scale);
+            return (centerX, bottomY);
+        }
+        catch
+        {
+            return (960, 44);
+        }
+    }
+
+    private async Task RefreshPhoneViewAsync()
+    {
+        try
+        {
+            if (PhoneCustomPathBox is not null && PhoneCustomPathBox.FocusState == FocusState.Unfocused)
+            {
+                PhoneCustomPathBox.Text = App.IPhoneLink.CustomPath;
+            }
+
+            var snap = await App.IPhoneLink.ProbePhoneStateAsync();
+
+            if (PhoneDeviceTitleText is not null)
+                PhoneDeviceTitleText.Text = snap.DeviceName;
+
+            if (PhoneTransportBadgeText is not null)
+            {
+                PhoneTransportBadgeText.Text = snap.BatteryPercent is int bat
+                    ? $"{snap.Transport} · {bat}%"
+                    : snap.Transport;
+            }
+
+            if (PhoneStatusDot is not null)
+            {
+                var dotColor = snap.IsRunning
+                    ? Color.FromArgb(255, 52, 211, 153)
+                    : (snap.IsPairedOrDetected || snap.ExecutableFound
+                        ? Color.FromArgb(255, 96, 165, 250)
+                        : Color.FromArgb(255, 248, 113, 113));
+                PhoneStatusDot.Fill = new SolidColorBrush(dotColor);
+            }
+
+            if (PhoneResolvedPathText is not null)
+            {
+                PhoneResolvedPathText.Text = snap.ExecutableFound && !string.IsNullOrEmpty(snap.ExecutablePath)
+                    ? $"Executable: {snap.ExecutablePath}"
+                    : "Not found — browse for iPhone Link.exe or iphone-link-v4.exe";
+            }
+
+            if (PhoneStartMirrorText is not null)
+            {
+                PhoneStartMirrorText.Text = snap.IsRunning ? "Focus / Hide" : "Start Mirroring";
+            }
+
+            if (PhoneStatusDetailText is not null)
+            {
+                PhoneStatusDetailText.Text = snap.StatusLabel;
+            }
+        }
+        catch { }
+    }
+
+    private void PhoneRefresh_Click(object sender, RoutedEventArgs e) => _ = RefreshPhoneViewAsync();
+
+    private void PhoneCustomPathBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        CommitPhoneCustomPath();
+    }
+
+    private void PhoneCustomPathBox_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (e.Key == Windows.System.VirtualKey.Enter)
+        {
+            CommitPhoneCustomPath();
+            e.Handled = true;
+        }
+    }
+
+    private void CommitPhoneCustomPath()
+    {
+        if (PhoneCustomPathBox is null) return;
+        string entered = (PhoneCustomPathBox.Text ?? string.Empty).Trim().Trim('"');
+        if (!string.Equals(App.IPhoneLink.CustomPath, entered, StringComparison.Ordinal))
+        {
+            App.IPhoneLink.CustomPath = entered;
+            App.Settings.SaveCurrent();
+            _ = RefreshPhoneViewAsync();
+        }
+    }
+
+    private async void PhoneBrowseExe_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var picker = new FileOpenPicker();
+            InitializeWithWindow.Initialize(picker, _hwnd);
+            picker.FileTypeFilter.Add(".exe");
+            var file = await picker.PickSingleFileAsync();
+            if (file is not null)
+            {
+                App.IPhoneLink.CustomPath = file.Path;
+                if (PhoneCustomPathBox is not null) PhoneCustomPathBox.Text = file.Path;
+                App.Settings.SaveCurrent();
+                await RefreshPhoneViewAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"PhoneBrowseExe_Click error: {ex.Message}");
+        }
+    }
+
+    private void PhoneStartMirror_Click(object sender, RoutedEventArgs e) => _ = LaunchIPhoneMirroringWithTraceAsync();
+
+    private void IPhoneLinkLaunch_Click(object sender, RoutedEventArgs e) => _ = LaunchIPhoneMirroringWithTraceAsync();
+
+    private async Task LaunchIPhoneMirroringWithTraceAsync()
+    {
+        if (StatusIPhoneText is not null) StatusIPhoneText.Text = "Tracing...";
+        if (PhoneStartMirrorBtn is not null) PhoneStartMirrorBtn.IsEnabled = false;
+        if (PhoneStartMirrorText is not null) PhoneStartMirrorText.Text = "Tracing...";
+        if (PhoneStatusDetailText is not null) PhoneStatusDetailText.Text = "Initializing frameless mirror...";
+
+        var (anchorX, anchorY) = GetNotchBottomCenterScreenPoint();
+        var (ok, status) = await App.IPhoneLink.LaunchOrConnectAsync(anchorX, anchorY, _hwnd);
+
         if (StatusIPhoneBtn is not null) ToolTipService.SetToolTip(StatusIPhoneBtn, status);
         if (StatusIPhoneText is not null) StatusIPhoneText.Text = ok ? "iPhone" : "Missing";
+        if (PhoneStartMirrorBtn is not null) PhoneStartMirrorBtn.IsEnabled = true;
+
+        if (!ok)
+        {
+            // Timeout or missing executable fallback: return cleanly to the Notch Phone tab
+            OpenExpandedTab(8);
+            await RefreshPhoneViewAsync();
+            if (PhoneStatusDetailText is not null) PhoneStatusDetailText.Text = status;
+        }
+        else
+        {
+            await RefreshPhoneViewAsync();
+            if (PhoneStatusDetailText is not null) PhoneStatusDetailText.Text = status;
+        }
     }
 
     private void NotifBannerOpen_Click(object sender, RoutedEventArgs e)
