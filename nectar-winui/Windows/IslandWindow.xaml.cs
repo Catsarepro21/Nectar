@@ -2992,7 +2992,7 @@ public sealed partial class IslandWindow : Window
 
     private void PhoneCustomPathBox_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
     {
-        if (e.Key == Windows.System.VirtualKey.Enter)
+        if (e.Key == global::Windows.System.VirtualKey.Enter)
         {
             CommitPhoneCustomPath();
             e.Handled = true;
@@ -3006,7 +3006,6 @@ public sealed partial class IslandWindow : Window
         if (!string.Equals(App.IPhoneLink.CustomPath, entered, StringComparison.Ordinal))
         {
             App.IPhoneLink.CustomPath = entered;
-            App.Settings.SaveCurrent();
             _ = RefreshPhoneViewAsync();
         }
     }
@@ -3023,8 +3022,7 @@ public sealed partial class IslandWindow : Window
             {
                 App.IPhoneLink.CustomPath = file.Path;
                 if (PhoneCustomPathBox is not null) PhoneCustomPathBox.Text = file.Path;
-                App.Settings.SaveCurrent();
-                await RefreshPhoneViewAsync();
+                    await RefreshPhoneViewAsync();
             }
         }
         catch (Exception ex)
