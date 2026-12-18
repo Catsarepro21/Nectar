@@ -25,6 +25,9 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
+      - name: Run AdaptiveModel unit tests
+        run: dotnet test nectar-winui/Tests/Nectar.WinUI.Tests.csproj -c Release --verbosity normal
+
       - name: Restore WinUI 3 dependencies
         run: dotnet restore nectar-winui/Nectar.WinUI.csproj -r win-x64
 

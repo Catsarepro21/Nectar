@@ -15,6 +15,7 @@ public sealed partial class SettingsWindow : Window
 {
     private bool _initializing = true;
     private bool _buildRunning;
+    private readonly Dictionary<AdaptiveActivity, (ComboBox FanCombo, ComboBox RgbCombo)> _adaptiveMappingControls = new();
 
     public SettingsWindow()
     {
@@ -45,6 +46,7 @@ public sealed partial class SettingsWindow : Window
         IPhoneLinkPathBox.Text = App.IPhoneLink.CustomPath;
         IPhoneLinkAutoMirrorToggle.IsOn = App.IPhoneLink.AutoClickStartMirroring;
         IPhoneLinkStatusText.Text = App.IPhoneLink.FindExecutable() is not null ? "Detected" : "Not found";
+        LoadAdaptiveSettingsUi();
 
         BuildAccentSwatches();
         ApplyNekoStatus(App.NekoDrop.Current);
@@ -54,6 +56,7 @@ public sealed partial class SettingsWindow : Window
         App.Taskbar.HideTaskbarChanged += OnHideTaskbarChanged;
         App.NekoDrop.SnapshotChanged += OnNekoDropChanged;
         App.Weather.WeatherChanged += OnWeatherChanged;
+        App.Adaptive.StateChanged += OnAdaptiveSettingsStateChanged;
 
         Closed += (_, _) =>
         {
@@ -61,6 +64,7 @@ public sealed partial class SettingsWindow : Window
             App.Taskbar.HideTaskbarChanged -= OnHideTaskbarChanged;
             App.NekoDrop.SnapshotChanged -= OnNekoDropChanged;
             App.Weather.WeatherChanged -= OnWeatherChanged;
+            App.Adaptive.StateChanged -= OnAdaptiveSettingsStateChanged;
         };
 
         _initializing = false;
@@ -400,5 +404,108 @@ public sealed partial class SettingsWindow : Window
         IPhoneLinkStatusText.Text = exe is not null
             ? "Saved (detected)"
             : "Saved (iPhone Link.exe not found)";
+    }
+
+    private void OnAdaptiveSettingsStateChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            AdaptiveSampleSummaryText.Text = $"{App.Adaptive.TotalSamples} samples";
+        });
+    }
+
+    private void LoadAdaptiveSettingsUi()
+    {
+        AdaptiveEnabledToggle.IsOn = App.Adaptive.Enabled;
+        AdaptiveAutoRgbToggle.IsOn = App.Adaptive.AutoApplyEnabled;
+        AdaptiveAutoFanToggle.IsOn = App.Adaptive.AutoApplyFanControl;
+        AdaptiveCooldownBox.Text = App.Adaptive.CooldownSeconds.ToString();
+        AdaptiveSampleSummaryText.Text = $"{App.Adaptive.TotalSamples} samples";
+
+        AdaptiveMappingsPanel.Children.Clear();
+        _adaptiveMappingControls.Clear();
+
+        var fanOptions = new List<string> { "(None)" };
+        fanOptions.AddRange(App.Telemetry.FanProfiles);
+
+        var rgbOptions = new List<string> { "(None)" };
+        rgbOptions.AddRange(App.SignalRgb.Presets.Select(p => p.Name));
+
+        foreach (AdaptiveActivity act in Enum.GetValues<AdaptiveActivity>())
+        {
+            var mapping = App.Adaptive.GetMapping(act);
+            var row = new Grid { ColumnSpacing = 8 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var label = new TextBlock
+            {
+                Text = act.ToString(),
+                FontSize = 12,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 220, 227, 238)),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(label, 0);
+
+            var fanCombo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+            foreach (var opt in fanOptions) fanCombo.Items.Add(opt);
+            if (!string.IsNullOrWhiteSpace(mapping.FanProfile) && !fanOptions.Contains(mapping.FanProfile, StringComparer.OrdinalIgnoreCase))
+            {
+                fanCombo.Items.Add(mapping.FanProfile);
+            }
+            fanCombo.SelectedIndex = string.IsNullOrWhiteSpace(mapping.FanProfile)
+                ? 0
+                : Math.Max(0, fanCombo.Items.IndexOf(fanCombo.Items.Cast<string>().FirstOrDefault(x => string.Equals(x, mapping.FanProfile, StringComparison.OrdinalIgnoreCase)) ?? "(None)"));
+            Grid.SetColumn(fanCombo, 1);
+
+            var rgbCombo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+            foreach (var opt in rgbOptions) rgbCombo.Items.Add(opt);
+            if (!string.IsNullOrWhiteSpace(mapping.SignalRgbPresetName) && !rgbOptions.Contains(mapping.SignalRgbPresetName, StringComparer.OrdinalIgnoreCase))
+            {
+                rgbCombo.Items.Add(mapping.SignalRgbPresetName);
+            }
+            rgbCombo.SelectedIndex = string.IsNullOrWhiteSpace(mapping.SignalRgbPresetName)
+                ? 0
+                : Math.Max(0, rgbCombo.Items.IndexOf(rgbCombo.Items.Cast<string>().FirstOrDefault(x => string.Equals(x, mapping.SignalRgbPresetName, StringComparison.OrdinalIgnoreCase)) ?? "(None)"));
+            Grid.SetColumn(rgbCombo, 2);
+
+            row.Children.Add(label);
+            row.Children.Add(fanCombo);
+            row.Children.Add(rgbCombo);
+            AdaptiveMappingsPanel.Children.Add(row);
+            _adaptiveMappingControls[act] = (fanCombo, rgbCombo);
+        }
+    }
+
+    private void SaveAdaptive_Click(object sender, RoutedEventArgs e)
+    {
+        App.Adaptive.Enabled = AdaptiveEnabledToggle.IsOn;
+        App.Adaptive.AutoApplyEnabled = AdaptiveAutoRgbToggle.IsOn;
+        App.Adaptive.AutoApplyFanControl = AdaptiveAutoFanToggle.IsOn;
+        if (int.TryParse((AdaptiveCooldownBox.Text ?? "90").Trim(), out int cd))
+        {
+            App.Adaptive.CooldownSeconds = cd;
+        }
+
+        foreach (var kv in _adaptiveMappingControls)
+        {
+            string fan = kv.Value.FanCombo.SelectedItem as string ?? "(None)";
+            string rgb = kv.Value.RgbCombo.SelectedItem as string ?? "(None)";
+            App.Adaptive.SetMapping(
+                kv.Key,
+                fan == "(None)" ? string.Empty : fan,
+                rgb == "(None)" ? string.Empty : rgb);
+        }
+
+        App.Adaptive.SaveConfiguration();
+        AdaptiveSettingsStatusText.Text = $"Saved ({App.Adaptive.TotalSamples} samples)";
+    }
+
+    private void ResetAdaptiveModel_Click(object sender, RoutedEventArgs e)
+    {
+        App.Adaptive.ResetModel();
+        AdaptiveSampleSummaryText.Text = "0 samples";
+        AdaptiveSettingsStatusText.Text = "Learned model reset";
     }
 }

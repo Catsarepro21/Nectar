@@ -219,6 +219,48 @@
                     </StackPanel>
                 </Border>
 
+
+                <!-- ADAPTIVE ENGINE (BOUNDED ONLINE LEARNER) -->
+                <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
+                    <StackPanel Spacing="12">
+                        <Grid>
+                            <TextBlock Text="Adaptive Engine (Bounded On-Device Learner)" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" VerticalAlignment="Center" />
+                            <TextBlock x:Name="AdaptiveSampleSummaryText" Text="0 samples" FontSize="12" Foreground="#93C5FD" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                        </Grid>
+                        <TextBlock Text="Learns coarse activity patterns only from explicit confirmations (zero background polling, zero idle disk writes)." FontSize="11.5" Foreground="#9AA3B2" TextWrapping="Wrap" />
+
+                        <ToggleSwitch x:Name="AdaptiveEnabledToggle"
+                                      Header="Enable Adaptive Suggestions"
+                                      OffContent="Disabled"
+                                      OnContent="Enabled" />
+
+                        <ToggleSwitch x:Name="AdaptiveAutoRgbToggle"
+                                      Header="Auto-Apply RGB Presets (opt-in)"
+                                      OffContent="Suggest first"
+                                      OnContent="Auto-apply RGB" />
+
+                        <ToggleSwitch x:Name="AdaptiveAutoFanToggle"
+                                      Header="Auto-Apply FanControl Profiles (opt-in, off by default)"
+                                      OffContent="Manual / Suggest only"
+                                      OnContent="Auto-apply Fans" />
+
+                        <TextBox x:Name="AdaptiveCooldownBox"
+                                 Header="Cooldown Between Suggestions / Switches (seconds)"
+                                 PlaceholderText="90"
+                                 Width="240"
+                                 HorizontalAlignment="Left" />
+
+                        <TextBlock Text="Per-Activity Preset Mappings (FanControl Profile | SignalRGB Preset)" FontSize="12" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                        <StackPanel x:Name="AdaptiveMappingsPanel" Spacing="8" />
+
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="Save Adaptive Settings" Click="SaveAdaptive_Click" CornerRadius="8" />
+                            <Button Content="Reset Learned Model" Click="ResetAdaptiveModel_Click" CornerRadius="8" />
+                            <TextBlock x:Name="AdaptiveSettingsStatusText" Text="" FontSize="12" Foreground="#93C5FD" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
             </StackPanel>
         </ScrollViewer>
 

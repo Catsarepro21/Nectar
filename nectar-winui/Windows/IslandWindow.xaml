@@ -254,6 +254,13 @@
                                            Foreground="#E6ECF5"
                                            VerticalAlignment="Center" />
                             </StackPanel>
+                            <Ellipse x:Name="AdaptiveCollapsedDot"
+                                     Width="5"
+                                     Height="5"
+                                     Fill="#60A5FA"
+                                     VerticalAlignment="Center"
+                                     Visibility="Collapsed"
+                                     ToolTipService.ToolTip="Adaptive preset suggestion pending" />
                         </StackPanel>
                     </Grid>
 
@@ -524,6 +531,64 @@
                                     </StackPanel>
                                 </Button>
                             </StackPanel>
+
+                            <!-- Compact Adaptive Suggestion / Seeding Pill -->
+                            <Border x:Name="AdaptiveSuggestionBar"
+                                    Background="#10FFFFFF"
+                                    BorderBrush="#1AFFFFFF"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="8,4"
+                                    Margin="0,2,0,0">
+                                <Grid ColumnSpacing="6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                        <Ellipse x:Name="AdaptivePillDot" Width="5" Height="5" Fill="#60A5FA" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="AdaptiveSuggestionText"
+                                                   Text="Adaptive · 0/16 samples"
+                                                   FontFamily="Segoe UI Variable"
+                                                   FontSize="10"
+                                                   Foreground="#D6DEEB"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                        <Button x:Name="AdaptiveApplyBtn"
+                                                Click="AdaptiveApply_Click"
+                                                Visibility="Collapsed"
+                                                Height="20"
+                                                Padding="7,0"
+                                                CornerRadius="6"
+                                                Background="#2E3B82F6"
+                                                BorderThickness="0">
+                                            <TextBlock Text="Apply" FontFamily="Segoe UI Variable" FontSize="9.5" FontWeight="SemiBold" Foreground="#F5F7FA" />
+                                        </Button>
+                                        <Button x:Name="AdaptiveDismissBtn"
+                                                Click="AdaptiveDismiss_Click"
+                                                Visibility="Collapsed"
+                                                Height="20"
+                                                Padding="6,0"
+                                                CornerRadius="6"
+                                                Background="#14FFFFFF"
+                                                BorderThickness="0">
+                                            <TextBlock Text="Dismiss" FontFamily="Segoe UI Variable" FontSize="9.5" Foreground="#A0AABA" />
+                                        </Button>
+                                        <Button x:Name="AdaptivePickActivityBtn"
+                                                Click="AdaptivePickActivity_Click"
+                                                Height="20"
+                                                Padding="6,0"
+                                                CornerRadius="6"
+                                                Background="#14FFFFFF"
+                                                BorderThickness="0"
+                                                ToolTipService.ToolTip="Confirm current activity to train Adaptive Engine">
+                                            <TextBlock Text="Set" FontFamily="Segoe UI Variable" FontSize="9.5" Foreground="#93C5FD" />
+                                        </Button>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
                         </StackPanel>
                     </Grid>
 

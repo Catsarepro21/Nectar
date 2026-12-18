@@ -51,6 +51,11 @@ public sealed class NectarSettingsSnapshot
     public List<SignalRgbPreset> SignalRgbPresets { get; set; } = [];
     public string IPhoneLinkPath { get; set; } = string.Empty;
     public bool IPhoneLinkAutoClickMirror { get; set; } = true;
+    public bool AdaptiveEnabled { get; set; } = true;
+    public bool AdaptiveAutoApplyEnabled { get; set; }
+    public bool AdaptiveAutoApplyFanControl { get; set; }
+    public int AdaptiveCooldownSeconds { get; set; } = 90;
+    public Dictionary<string, AdaptiveActivityMapping>? AdaptiveMappings { get; set; }
     public List<string> PinnedDockOrder { get; set; } = [];
 }
 
@@ -183,6 +188,11 @@ public sealed class SettingsService
             SignalRgbPresets = [.. App.SignalRgb.Presets],
             IPhoneLinkPath = App.IPhoneLink.CustomPath,
             IPhoneLinkAutoClickMirror = App.IPhoneLink.AutoClickStartMirroring,
+            AdaptiveEnabled = App.Adaptive.Enabled,
+            AdaptiveAutoApplyEnabled = App.Adaptive.AutoApplyEnabled,
+            AdaptiveAutoApplyFanControl = App.Adaptive.AutoApplyFanControl,
+            AdaptiveCooldownSeconds = App.Adaptive.CooldownSeconds,
+            AdaptiveMappings = App.Adaptive.ExportMappings(),
             PinnedDockOrder = [.. App.Dock.GetPinnedOrder()]
         };
 
@@ -231,6 +241,12 @@ public sealed class SettingsService
             }
             App.IPhoneLink.CustomPath = snap.IPhoneLinkPath ?? string.Empty;
             App.IPhoneLink.AutoClickStartMirroring = snap.IPhoneLinkAutoClickMirror;
+            App.Adaptive.Enabled = snap.AdaptiveEnabled;
+            App.Adaptive.AutoApplyEnabled = snap.AdaptiveAutoApplyEnabled;
+            App.Adaptive.AutoApplyFanControl = snap.AdaptiveAutoApplyFanControl;
+            App.Adaptive.CooldownSeconds = snap.AdaptiveCooldownSeconds;
+            App.Adaptive.ImportMappings(snap.AdaptiveMappings);
+            App.Adaptive.SaveConfiguration();
             if (snap.PinnedDockOrder is { Count: > 0 })
             {
                 App.Dock.ApplyPinnedOrder(snap.PinnedDockOrder);

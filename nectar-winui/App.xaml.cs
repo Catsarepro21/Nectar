@@ -12,6 +12,7 @@ public partial class App : Application
     public static BlueBubblesService BlueBubbles { get; } = new();
     public static SignalRgbService SignalRgb { get; } = new();
     public static IPhoneLinkService IPhoneLink { get; } = new();
+    public static AdaptiveEngineService Adaptive { get; } = new();
     public static GamingModeService GamingMode { get; } = new();
     public static AccentService Accent { get; } = new();
     public static MediaService Media { get; } = new();
@@ -69,6 +70,7 @@ public partial class App : Application
         _altTabWindow = new AltTabWindow();
         AltTabHook.Initialize(_altTabWindow, enabledByDefault: true);
         HardwareHud.Initialize();
+        Adaptive.Initialize();
 
         _volumeFlyoutWindow = new VolumeFlyoutWindow();
         ClipboardHistory.Initialize();
@@ -103,6 +105,7 @@ public partial class App : Application
         Calendar.Dispose();
         Dock.Dispose();
         NekoDrop.Dispose();
+        Adaptive.Dispose();
         IPhoneLink.Dispose();
         Taskbar.Dispose();
     }

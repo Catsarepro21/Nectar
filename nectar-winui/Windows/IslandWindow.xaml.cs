@@ -180,6 +180,8 @@ public sealed partial class IslandWindow : Window
         App.Media.MediaChanged += OnMediaChanged;
         App.Settings.PresetChanged += OnPresetChanged;
         App.Settings.NotchVisibilityModeChanged += OnNotchVisibilityModeChanged;
+        App.Adaptive.StateChanged += OnAdaptiveStateChanged;
+        RefreshAdaptiveStatusUi();
         App.GamingMode.GamingModeChanged += OnGamingModeChanged;
         App.GamingMode.ForegroundWindowChanged += OnForegroundWindowChanged;
         App.HardwareHud.HudEventRaised += OnHardwareHudEvent;
@@ -301,6 +303,7 @@ public sealed partial class IslandWindow : Window
             App.Media.MediaChanged -= OnMediaChanged;
             App.Settings.PresetChanged -= OnPresetChanged;
             App.Settings.NotchVisibilityModeChanged -= OnNotchVisibilityModeChanged;
+        App.Adaptive.StateChanged -= OnAdaptiveStateChanged;
             App.GamingMode.GamingModeChanged -= OnGamingModeChanged;
             App.GamingMode.ForegroundWindowChanged -= OnForegroundWindowChanged;
             App.HardwareHud.HudEventRaised -= OnHardwareHudEvent;
@@ -427,7 +430,7 @@ public sealed partial class IslandWindow : Window
 
     private double GetExpandedHeightForTab(int tab) => tab switch
     {
-        0 => 196.0, // Status
+        0 => 228.0, // Status
         1 => 246.0, // Media
         2 => _cachedBrightnessSupported ? 286.0 : 248.0, // Controls (includes Wave 2 strip, auto-tightens if Brightness hidden)
         3 => 274.0, // Clips
@@ -740,6 +743,7 @@ public sealed partial class IslandWindow : Window
         {
             ApplyCachedSystemMetrics();
             RefreshSystemMetricsAsync();
+            RefreshAdaptiveStatusUi();
         }
         else if (_activeTab == 1)
         {
@@ -2981,6 +2985,103 @@ public sealed partial class IslandWindow : Window
             }
         }
         catch { }
+    }
+
+    private void OnAdaptiveStateChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(RefreshAdaptiveStatusUi);
+    }
+
+    private void RefreshAdaptiveStatusUi()
+    {
+        try
+        {
+            var pending = App.Adaptive.PendingSuggestion;
+            bool hasPending = pending is not null && App.Adaptive.Enabled && !App.GamingMode.IsActive;
+
+            if (AdaptiveCollapsedDot is not null)
+            {
+                AdaptiveCollapsedDot.Visibility = hasPending ? Visibility.Visible : Visibility.Collapsed;
+            }
+
+            if (AdaptiveSuggestionBar is not null)
+            {
+                AdaptiveSuggestionBar.Visibility = App.Adaptive.Enabled ? Visibility.Visible : Visibility.Collapsed;
+            }
+
+            if (AdaptiveApplyBtn is not null)
+            {
+                AdaptiveApplyBtn.Visibility = hasPending ? Visibility.Visible : Visibility.Collapsed;
+            }
+
+            if (AdaptiveDismissBtn is not null)
+            {
+                AdaptiveDismissBtn.Visibility = hasPending ? Visibility.Visible : Visibility.Collapsed;
+            }
+
+            if (AdaptivePillDot is not null)
+            {
+                AdaptivePillDot.Fill = new SolidColorBrush(hasPending
+                    ? Color.FromArgb(255, 96, 165, 250)
+                    : Color.FromArgb(255, 110, 119, 135));
+            }
+
+            if (AdaptiveSuggestionText is not null)
+            {
+                if (hasPending && pending is not null)
+                {
+                    string summary = App.Adaptive.FormatPresetSummary(pending.Activity);
+                    AdaptiveSuggestionText.Text = $"{pending.Activity} · {summary}";
+                }
+                else
+                {
+                    uint samples = App.Adaptive.TotalSamples;
+                    string last = App.Adaptive.LastConfirmedActivity is AdaptiveActivity act
+                        ? $"{act} · "
+                        : string.Empty;
+                    AdaptiveSuggestionText.Text = samples < 16
+                        ? $"{last}Adaptive {samples}/16"
+                        : $"{last}Adaptive ({samples})";
+                }
+            }
+        }
+        catch { }
+    }
+
+    private async void AdaptiveApply_Click(object sender, RoutedEventArgs e)
+    {
+        await App.Adaptive.AcceptPendingSuggestionAsync();
+        RefreshAdaptiveStatusUi();
+    }
+
+    private void AdaptiveDismiss_Click(object sender, RoutedEventArgs e)
+    {
+        App.Adaptive.DismissPendingSuggestion();
+        RefreshAdaptiveStatusUi();
+    }
+
+    private void AdaptivePickActivity_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement anchor) return;
+        var flyout = new MenuFlyout();
+        AdaptiveActivity? preselected = App.Adaptive.GetUiPreselectedNextActivity();
+        foreach (AdaptiveActivity act in Enum.GetValues<AdaptiveActivity>())
+        {
+            string label = preselected == act ? $"★ {act}" : act.ToString();
+            string presetHint = App.Adaptive.FormatPresetSummary(act);
+            var item = new MenuFlyoutItem
+            {
+                Text = presetHint == "No preset mapped" ? label : $"{label} ({presetHint})"
+            };
+            AdaptiveActivity captured = act;
+            item.Click += async (_, _) =>
+            {
+                await App.Adaptive.ConfirmManualActivityAsync(captured, applyMappedPresets: true);
+                RefreshAdaptiveStatusUi();
+            };
+            flyout.Items.Add(item);
+        }
+        flyout.ShowAt(anchor);
     }
 
     private void PhoneRefresh_Click(object sender, RoutedEventArgs e) => _ = RefreshPhoneViewAsync();
