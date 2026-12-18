@@ -1,0 +1,315 @@
+name: WinUI 3 CI
+
+on:
+  push:
+    paths:
+      - 'nectar-winui/**'
+      - 'nectar-nekodrop-plugin/**'
+      - '.github/workflows/winui-ci.yml'
+  pull_request:
+    paths:
+      - 'nectar-winui/**'
+      - 'nectar-nekodrop-plugin/**'
+      - '.github/workflows/winui-ci.yml'
+  workflow_dispatch:
+
+jobs:
+  build-winui:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Run AdaptiveModel unit tests
+        run: dotnet test nectar-winui/Tests/Nectar.WinUI.Tests.csproj -c Release --verbosity normal
+
+      - name: Restore WinUI 3 dependencies
+        run: dotnet restore nectar-winui/Nectar.WinUI.csproj -r win-x64
+
+      - name: Build unpackaged WinUI 3 (x64 Release)
+        run: dotnet build nectar-winui/Nectar.WinUI.csproj -c Release -p:Platform=x64 --no-restore
+
+      - name: Stage build output
+        shell: pwsh
+        run: |
+          $outDir = Get-ChildItem -Path "nectar-winui/bin" -Recurse -Filter "Nectar.exe" | Select-Object -First 1 -ExpandProperty DirectoryName
+          if (-not $outDir) { throw "Nectar.exe was not found in nectar-winui/bin" }
+          New-Item -ItemType Directory -Path "nectar-winui-dist" -Force | Out-Null
+          Copy-Item -Path (Join-Path $outDir "*") -Destination "nectar-winui-dist" -Recurse -Force
+          Write-Host "Staged WinUI 3 output from $outDir"
+
+      - name: Upload Nectar WinUI 3 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nectar-winui-x64
+          path: nectar-winui-dist
+          retention-days: 14
+
+      - name: Build & package NekoDrop v3 integration plugin
+        shell: pwsh
+        run: |
+          dotnet publish nectar-nekodrop-plugin/nectar-nekodrop-plugin.csproj -c Release -r win-x64 --self-contained false -o plugin-stage
+          $pkgDir = "plugin-pkg"
+          New-Item -ItemType Directory -Path $pkgDir -Force | Out-Null
+          Copy-Item "nectar-nekodrop-plugin/plugin.json" -Destination (Join-Path $pkgDir "plugin.json") -Force
+          Copy-Item "plugin-stage/nectar-nekodrop-bridge.exe" -Destination (Join-Path $pkgDir "nectar-nekodrop-bridge.exe") -Force
+          $deps = Join-Path "plugin-stage" "nectar-nekodrop-bridge.deps.json"
+          if (Test-Path $deps) { Copy-Item $deps -Destination $pkgDir -Force }
+          $rc = Join-Path "plugin-stage" "nectar-nekodrop-bridge.runtimeconfig.json"
+          if (Test-Path $rc) { Copy-Item $rc -Destination $pkgDir -Force }
+          $dll = Join-Path "plugin-stage" "nectar-nekodrop-bridge.dll"
+          if (Test-Path $dll) { Copy-Item $dll -Destination $pkgDir -Force }
+          $artifactOut = "nectar-nekodrop-dist"
+          New-Item -ItemType Directory -Path $artifactOut -Force | Out-Null
+          $outZip = Join-Path $artifactOut "com.catsarepro.nectar-bridge-1.0.0.nekoplugin"
+          if (Test-Path $outZip) { Remove-Item $outZip -Force }
+          Compress-Archive -Path (Join-Path $pkgDir "*") -DestinationPath $outZip -Force
+          Copy-Item "nectar-nekodrop-plugin/nectar-obsidian.nekotheme" -Destination (Join-Path $artifactOut "nectar-obsidian.nekotheme") -Force
+          Write-Host "Packaged $outZip and nectar-obsidian.nekotheme"
+
+      - name: Upload NekoDrop plugin & theme artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nectar-nekodrop-plugin
+          path: nectar-nekodrop-dist/
+          retention-days: 14
+
+      - name: Visual smoke test & screenshot capture
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Continue"
+          $artifactsDir = Join-Path (Get-Location) "smoke-artifacts"
+          New-Item -ItemType Directory -Path $artifactsDir -Force | Out-Null
+
+          $exeFile = Get-ChildItem -Path "nectar-winui/bin" -Recurse -Filter "Nectar.exe" | Where-Object { $_.FullName -match "Release" } | Select-Object -First 1
+          if (-not $exeFile) {
+            $exeFile = Get-ChildItem -Path "nectar-winui-dist" -Filter "Nectar.exe" | Select-Object -First 1
+          }
+          if (-not $exeFile) {
+            throw "Nectar.exe not found for smoke test."
+          }
+
+          $winuiLogSrc = Join-Path $env:LOCALAPPDATA "Nectar\winui.log"
+          if (Test-Path $winuiLogSrc) {
+            Remove-Item -Path $winuiLogSrc -Force -ErrorAction SilentlyContinue
+          }
+
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          public static class SmokeInput {
+              [DllImport("user32.dll")]
+              public static extern bool SetCursorPos(int X, int Y);
+              [DllImport("user32.dll")]
+              public static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);
+              public const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
+              public const uint MOUSEEVENTF_LEFTUP = 0x0004;
+          }
+          "@
+
+          function Invoke-ClickAt {
+            param([int]$X, [int]$Y, [string]$Label)
+            [SmokeInput]::SetCursorPos($X, $Y) | Out-Null
+            Start-Sleep -Milliseconds 140
+            [SmokeInput]::mouse_event([SmokeInput]::MOUSEEVENTF_LEFTDOWN, 0, 0, 0, [UIntPtr]::Zero)
+            Start-Sleep -Milliseconds 60
+            [SmokeInput]::mouse_event([SmokeInput]::MOUSEEVENTF_LEFTUP, 0, 0, 0, [UIntPtr]::Zero)
+            Write-Host "Clicked $Label at ($X, $Y)"
+          }
+
+          function Save-ScreenCrop {
+            param([int]$X, [int]$Y, [int]$Width, [int]$Height, [string]$OutPath)
+            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $cx = [Math]::Max($bounds.X, [Math]::Min($X, $bounds.Right - 1))
+            $cy = [Math]::Max($bounds.Y, [Math]::Min($Y, $bounds.Bottom - 1))
+            $cw = [Math]::Max(1, [Math]::Min($Width, $bounds.Right - $cx))
+            $ch = [Math]::Max(1, [Math]::Min($Height, $bounds.Bottom - $cy))
+
+            $bmp = New-Object System.Drawing.Bitmap($cw, $ch)
+            try {
+              $gfx = [System.Drawing.Graphics]::FromImage($bmp)
+              try {
+                $gfx.CopyFromScreen($cx, $cy, 0, 0, (New-Object System.Drawing.Size($cw, $ch)))
+              } finally {
+                $gfx.Dispose()
+              }
+              $bmp.Save($OutPath, [System.Drawing.Imaging.ImageFormat]::Png)
+              Write-Host "Saved screenshot: $OutPath (${cw}x${ch} at ${cx},${cy})"
+            } finally {
+              $bmp.Dispose()
+            }
+          }
+
+          $stdoutLog = Join-Path $artifactsDir "stdout.log"
+          $stderrLog = Join-Path $artifactsDir "stderr.log"
+          $proc = $null
+          $exitStatusSummary = "Not started"
+          $smokeError = $null
+          $failureReasons = New-Object System.Collections.Generic.List[string]
+
+          try {
+            Write-Host "Launching $($exeFile.FullName)..."
+            $proc = Start-Process -FilePath $exeFile.FullName -WorkingDirectory $exeFile.DirectoryName -PassThru -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog
+            Start-Sleep -Seconds 5
+
+            $proc.Refresh()
+            if ($proc.HasExited) {
+              $exitStatusSummary = "Exited early before capture (ExitCode: $($proc.ExitCode))"
+              Write-Warning $exitStatusSummary
+              $failureReasons.Add("Nectar.exe exited early before screenshot capture (ExitCode: $($proc.ExitCode))")
+            } else {
+              $exitStatusSummary = "Running normally after 5s startup (PID: $($proc.Id))"
+              Write-Host $exitStatusSummary
+            }
+
+            $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            Write-Host "Primary screen bounds: $($screen.Width)x$($screen.Height)"
+
+            Save-ScreenCrop -X $screen.X -Y $screen.Y -Width $screen.Width -Height $screen.Height -OutPath (Join-Path $artifactsDir "desktop-full.png")
+
+            $isoW = [Math]::Min(800, $screen.Width)
+            $isoX = $screen.X + [int](($screen.Width - $isoW) / 2)
+            Save-ScreenCrop -X $isoX -Y $screen.Y -Width $isoW -Height 260 -OutPath (Join-Path $artifactsDir "island-collapsed.png")
+
+            $dockW = [Math]::Min(1200, $screen.Width)
+            $dockH = [Math]::Min(180, $screen.Height)
+            $dockX = $screen.X + [int](($screen.Width - $dockW) / 2)
+            $dockY = $screen.Bottom - $dockH
+            Save-ScreenCrop -X $dockX -Y $dockY -Width $dockW -Height $dockH -OutPath (Join-Path $artifactsDir "dock-bottom.png")
+
+            # Click top-center to expand IslandWindow (Tab 0: Status)
+            Invoke-ClickAt -X ($screen.X + [int]($screen.Width / 2)) -Y ($screen.Y + 24) -Label "Island collapsed pill"
+            Start-Sleep -Seconds 2
+
+            $expW = [Math]::Min(900, $screen.Width)
+            $expX = $screen.X + [int](($screen.Width - $expW) / 2)
+            Save-ScreenCrop -X $expX -Y $screen.Y -Width $expW -Height 520 -OutPath (Join-Path $artifactsDir "island-expanded.png")
+
+            # Click through remaining 5 top-rail tabs (ExpandedWidth=580, PaddingLeft=16, ActiveW=92, IdleW=34, Gap=6)
+            $railStart = $screen.X + [int](($screen.Width - 580) / 2) + 16
+            $railY = $screen.Y + 38
+
+            $tabTargets = @(
+              @{ Name = "Media";    X = $railStart + 115; File = "island-tab-media.png" },
+              @{ Name = "Controls"; X = $railStart + 155; File = "island-tab-controls.png" },
+              @{ Name = "Clips";    X = $railStart + 195; File = "island-tab-clips.png" },
+              @{ Name = "Focus";    X = $railStart + 235; File = "island-tab-focus.png" },
+              @{ Name = "Drop";     X = $railStart + 275; File = "island-tab-drop.png" }
+            )
+
+            foreach ($tab in $tabTargets) {
+              Invoke-ClickAt -X $tab.X -Y $railY -Label "Tab $($tab.Name)"
+              Start-Sleep -Milliseconds 1200
+              Save-ScreenCrop -X $expX -Y $screen.Y -Width $expW -Height 520 -OutPath (Join-Path $artifactsDir $tab.File)
+            }
+
+            $proc.Refresh()
+            if ($proc.HasExited -and $failureReasons.Count -eq 0) {
+              $failureReasons.Add("Nectar.exe exited during tab interaction (ExitCode: $($proc.ExitCode))")
+            }
+          } catch {
+            $smokeError = $_.Exception.ToString()
+            Write-Warning "Smoke test exception: $smokeError"
+            $failureReasons.Add("Smoke script exception: $($_.Exception.Message)")
+          } finally {
+            if ($proc -ne $null) {
+              try {
+                $proc.Refresh()
+                if (-not $proc.HasExited) {
+                  Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+                  $proc.WaitForExit(3000) | Out-Null
+                  $exitStatusSummary += " -> Alive through all 9 captures; terminated cleanly in finally"
+                } else {
+                  $exitStatusSummary += " -> Already exited (ExitCode: $($proc.ExitCode))"
+                }
+              } catch {
+                Write-Warning "Cleanup error for PID $($proc.Id): $_"
+              }
+            }
+            Get-Process -Name "Nectar" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+
+            $winuiLogContent = "_No winui.log generated._"
+            if (Test-Path $winuiLogSrc) {
+              Copy-Item -Path $winuiLogSrc -Destination (Join-Path $artifactsDir "winui.log") -Force
+              $rawLog = Get-Content -Path $winuiLogSrc -Raw -ErrorAction SilentlyContinue
+              if (-not [string]::IsNullOrWhiteSpace($rawLog)) {
+                $winuiLogContent = $rawLog
+                if ($rawLog -match "UnhandledException") {
+                  $failureReasons.Add("winui.log recorded an UnhandledException")
+                }
+              } else {
+                $winuiLogContent = "_winui.log exists but is empty._"
+              }
+            }
+
+            $stdoutText = if (Test-Path $stdoutLog) { (Get-Content -Path $stdoutLog -Raw -ErrorAction SilentlyContinue) } else { "" }
+            $stderrText = if (Test-Path $stderrLog) { (Get-Content -Path $stderrLog -Raw -ErrorAction SilentlyContinue) } else { "" }
+
+            Write-Host "=== SMOKE SUMMARY ==="
+            Write-Host "Process Status: $exitStatusSummary"
+            Write-Host "Failure Count: $($failureReasons.Count)"
+            Write-Host "=== winui.log ==="
+            Write-Host $winuiLogContent
+            if (-not [string]::IsNullOrWhiteSpace($stdoutText)) {
+              Write-Host "=== stdout.log ==="
+              Write-Host $stdoutText
+            }
+            if (-not [string]::IsNullOrWhiteSpace($stderrText)) {
+              Write-Host "=== stderr.log ==="
+              Write-Host $stderrText
+            }
+
+            $summaryLines = @(
+              "### WinUI 3 Visual Smoke Test",
+              "- **Executable:** ``$($exeFile.FullName)``",
+              "- **Process Status:** $exitStatusSummary",
+              "- **Result:** $(if ($failureReasons.Count -eq 0) { 'PASS' } else { 'FAIL (' + ($failureReasons -join '; ') + ')' })"
+            )
+            if ($smokeError) {
+              $summaryLines += "- **Smoke Script Error:** ``$smokeError``"
+            }
+            $summaryLines += ""
+            $summaryLines += "#### ``%LOCALAPPDATA%\Nectar\winui.log``"
+            $summaryLines += '```text'
+            $summaryLines += $winuiLogContent
+            $summaryLines += '```'
+            if (-not [string]::IsNullOrWhiteSpace($stderrText)) {
+              $summaryLines += ""
+              $summaryLines += "#### stderr"
+              $summaryLines += '```text'
+              $summaryLines += $stderrText
+              $summaryLines += '```'
+            }
+            if (-not [string]::IsNullOrWhiteSpace($stdoutText)) {
+              $summaryLines += ""
+              $summaryLines += "#### stdout"
+              $summaryLines += '```text'
+              $summaryLines += $stdoutText
+              $summaryLines += '```'
+            }
+
+            if ($env:GITHUB_STEP_SUMMARY) {
+              ($summaryLines -join "`n") | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+            }
+          }
+
+          if ($failureReasons.Count -gt 0) {
+            Write-Error ("Visual smoke test failed: " + ($failureReasons -join "; "))
+            exit 1
+          }
+
+      - name: Upload smoke-test screenshots & logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nectar-winui-screenshots
+          path: smoke-artifacts/
+          if-no-files-found: warn
+          retention-days: 14

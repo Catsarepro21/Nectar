@@ -1,0 +1,3686 @@
+using System.Diagnostics;
+using System.Numerics;
+using System.Text;
+using Microsoft.UI;
+using Microsoft.UI.Composition;
+using Microsoft.UI.Composition.SystemBackdrops;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.UI.Xaml.Shapes;
+using Nectar.WinUI.Interop;
+using Nectar.WinUI.Services;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
+using Windows.Storage.Pickers;
+using Windows.Storage.Streams;
+using Windows.System;
+using Windows.UI;
+using WinRT;
+using WinRT.Interop;
+
+namespace Nectar.WinUI.Windows;
+
+public sealed partial class IslandWindow : Window
+{
+    private const double CollapsedIdleWidth = 160.0;   // tight matte obsidian idle notch (includes concave ears)
+    private const double CollapsedMediaWidth = 276.0;  // compact active media ticker
+    private const double CollapsedHeight = 30.0;
+    private const double ExpandedWidth = 580.0;
+    private const double FixedHwndWidthDip = 580.0;
+    private const double FixedHwndHeightDip = 380.0;
+    private const double EarRadiusDip = 12.0;
+
+    private static readonly SolidColorBrush DarkInkBrush = new(Color.FromArgb(255, 11, 14, 20));
+    private static readonly SolidColorBrush LightInkBrush = new(Color.FromArgb(255, 230, 236, 245));
+    private static readonly SolidColorBrush MatteIdleFillBrush = new(Color.FromArgb(238, 7, 9, 13));
+    private static readonly SolidColorBrush MatteIdleStrokeBrush = new(Color.FromArgb(24, 255, 255, 255));
+
+    private readonly IntPtr _hwnd;
+    private DesktopAcrylicController? _acrylicController;
+    private SystemBackdropConfiguration? _backdropConfig;
+    private readonly DispatcherTimer _clockTimer;
+    private readonly DispatcherTimer _mediaTickTimer;
+    private readonly DispatcherTimer _focusTimer;
+    private readonly DispatcherTimer _hoverExpandTimer;
+    private readonly DispatcherTimer _collapseDelayTimer;
+    private readonly DispatcherTimer _edgePollTimer;
+    private bool _isRetracted;
+    private long _topEdgeEnterTick;
+    private long _lastRetractCheckTick;
+    private long _lastTabWheelTick;
+    private double _hudTargetWidthDip = 192.0;
+    private readonly DispatcherTimer _focusGoalSaveTimer;
+    private readonly List<string> _queuedDropFiles = [];
+    private List<AudioOutputDevice> _audioDevices = [];
+
+    private bool _isInitialized;
+    private bool _suppressDeviceEvents = true;
+    private bool _isExpanded;
+    private bool _openedExternally;
+    private long _externalOpenTick;
+    private bool _prevLeftDown;
+    private bool _prevPasteChordDown;
+    private bool _hideOnSpringSettle;
+    private int _fanCycleIndex;
+    private int _signalRgbCycleIndex;
+    private string? _activeBannerOtp;
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int vKey);
+    private int _activeTab;
+    private bool _isPointerInside;
+    private string _lastClockMinute = string.Empty;
+    private string _lastMediaSignature = string.Empty;
+    private IRandomAccessStreamReference? _lastThumbRef;
+    private TimeSpan _lastDuration = TimeSpan.Zero;
+    private int _eqTick;
+    private bool _dndEnabled;
+
+    // Fixed-HWND footprint & zero-hitch critically damped spring state (0% idle CPU)
+    private bool _fixedHwndApplied;
+    private int _lastAppliedWidthPx;
+    private int _lastAppliedHeightPx;
+    private int _lastAppliedRadPx;
+    private double _curWidthDip = CollapsedIdleWidth;
+    private double _curHeightDip = CollapsedHeight;
+    private double _targetWidthDip = CollapsedIdleWidth;
+    private double _targetHeightDip = CollapsedHeight;
+    private double _velWidthDip;
+    private double _velHeightDip;
+    private double _springOmega = 19.0;
+    private bool _springActive;
+    private long _lastSpringTick;
+
+    // Ephemeral HUD & Live Notification Banner state (strictly RAM-only)
+    private readonly DispatcherTimer _hudDismissTimer;
+    private readonly DispatcherTimer _bannerDismissTimer;
+    private bool _showingHud;
+    private bool _showingBanner;
+    private ToastItem? _activeBannerToast;
+    private BlueBubblesMessage? _activeBlueBubblesMessage;
+
+    // Power action 1-click inline confirmation state
+    private DateTimeOffset _restartConfirmUntil = DateTimeOffset.MinValue;
+    private DateTimeOffset _shutdownConfirmUntil = DateTimeOffset.MinValue;
+
+    // RAM-cached live telemetry & controls (zero synchronous WMI/COM on UI thread)
+    private int _cachedVolume = 50;
+    private bool _cachedMuted;
+    private int _cachedBrightness = 80;
+    private bool _cachedBrightnessSupported = true;
+    private int _cachedCpu;
+    private int _cachedRam;
+    private int _pendingBrightness = -1;
+    private bool _scrubbingCtrlVol;
+    private bool _scrubbingMediaVol;
+    private bool _scrubbingBrightness;
+    private bool _scrubbingTimeline;
+    private double _timelinePct;
+    private int _brightnessWorkerActive;
+    private int _metricsRefreshInFlight;
+    private int _controlsRefreshInFlight;
+    private int _audioDevicesRefreshInFlight;
+
+    // Focus timer & debounced disk write state
+    private int _focusPresetMinutes = 25;
+    private TimeSpan _focusRemaining = TimeSpan.FromMinutes(25);
+    private bool _focusRunning;
+    private string _lastSavedFocusGoal = string.Empty;
+
+    public IslandWindow()
+    {
+        _suppressDeviceEvents = true;
+        InitializeComponent();
+        _hwnd = WindowNative.GetWindowHandle(this);
+
+        try
+        {
+            ConfigureWindowChrome();
+            ConfigureObsidianAcrylic();
+
+            // Enable Translation on each tab panel for lightweight GPU transitions
+            foreach (var p in new FrameworkElement[] { PanelStatus, PanelMedia, PanelControls, PanelClips, PanelFocus, PanelDrop, PanelAlerts, PanelCalendar, PanelPhone })
+            {
+                ElementCompositionPreview.SetIsTranslationEnabled(p, true);
+            }
+
+            ApplyGlassPreset(App.Settings.CurrentPreset);
+            EnsureFixedHwndFootprint();
+
+            ApplyAccent(App.Accent.CurrentAccent);
+            ApplyWeather(App.Weather.Current);
+            ApplyMedia(App.Media.Current);
+            UpdateClock();
+            ApplyCachedSystemMetrics();
+            ApplyCachedControlCenterState();
+            RefreshClipsList();
+            LoadFocusGoal();
+            UpdateFocusPresetVisuals();
+            UpdateFocusText();
+            RenderFocusRing();
+            RenderDropShelf();
+            ApplyNekoDrop(App.NekoDrop.Current);
+            RefreshAlertsView();
+            RefreshCalendarView();
+            UpdateGamingModeVisual();
+            SetExpanded(false);
+            _isInitialized = true;
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"IslandWindow ctor error: {ex}");
+        }
+
+        App.Accent.AccentChanged += OnAccentChanged;
+        App.Weather.WeatherChanged += OnWeatherChanged;
+        App.Media.MediaChanged += OnMediaChanged;
+        App.Settings.PresetChanged += OnPresetChanged;
+        App.Settings.NotchVisibilityModeChanged += OnNotchVisibilityModeChanged;
+        App.Adaptive.StateChanged += OnAdaptiveStateChanged;
+        RefreshAdaptiveStatusUi();
+        App.GamingMode.GamingModeChanged += OnGamingModeChanged;
+        App.GamingMode.ForegroundWindowChanged += OnForegroundWindowChanged;
+        App.HardwareHud.HudEventRaised += OnHardwareHudEvent;
+        App.Notifications.NotificationsChanged += OnNotificationsChanged;
+        App.Notifications.NewToastArrived += OnNewToastArrived;
+        App.BlueBubbles.NewMessageArrived += OnBlueBubblesMessageArrived;
+        App.Notifications.SuppressNativeToastsChanged += OnSuppressToastsChanged;
+        App.Calendar.CalendarChanged += OnCalendarChanged;
+        App.NekoDrop.SnapshotChanged += OnNekoDropChanged;
+        App.Taskbar.HideTaskbarChanged += OnHideTaskbarChanged;
+        App.Dock.VisibilityModeChanged += OnDockVisibilityChanged;
+        App.ClipboardHistory.HistoryChanged += OnClipboardHistoryChanged;
+        App.SignalRgb.PresetsChanged += OnControlsWave2DataChanged;
+        App.Telemetry.FanProfilesChanged += OnControlsWave2DataChanged;
+
+        // Low-overhead clock tick (only touches UI when minute changes; CPU/RAM only when expanded on Status tab)
+        _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _clockTimer.Tick += (_, _) =>
+        {
+            UpdateClock();
+            if (_isExpanded && _activeTab == 0)
+            {
+                RefreshSystemMetricsAsync();
+            }
+        };
+        _clockTimer.Start();
+
+        // Demand-driven media tick: only runs while media is actively playing
+        _mediaTickTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        _mediaTickTimer.Tick += (_, _) =>
+        {
+            if (App.Media.Current.IsPlaying)
+            {
+                App.Media.RefreshTimelineOnly();
+                AnimateEqualizerBars();
+            }
+            else
+            {
+                _mediaTickTimer.Stop();
+            }
+        };
+
+        _focusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _focusTimer.Tick += OnFocusTick;
+
+        // Snappy 60ms hover-intent debounce for instant hover-to-expand (zero click required)
+        _hoverExpandTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
+        _hoverExpandTimer.Tick += (_, _) =>
+        {
+            _hoverExpandTimer.Stop();
+            if (_isPointerInside && !_isExpanded && !App.GamingMode.IsActive)
+            {
+                _activeTab = App.Media.Current.HasSession ? 1 : 0;
+                SetExpanded(true);
+            }
+        };
+
+        // Smooth 280ms collapse delay after cursor leaves expanded notch
+        _collapseDelayTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(280) };
+        _collapseDelayTimer.Tick += (_, _) =>
+        {
+            _collapseDelayTimer.Stop();
+            if (!IsInteractingWithExpandedNotch() && _isExpanded && !_openedExternally && !_focusRunning)
+            {
+                SetExpanded(false);
+            }
+        };
+
+        // Lightweight top-center edge hover & Smart Auto-Hide monitor (0 B/s disk I/O, <0.05% idle CPU)
+        _edgePollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
+        _edgePollTimer.Tick += (_, _) => EvaluateSmartAutoHideAndHover();
+        _edgePollTimer.Start();
+
+        _hudDismissTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1800) };
+        _hudDismissTimer.Tick += (_, _) =>
+        {
+            _hudDismissTimer.Stop();
+            DismissEphemeralOverlays();
+        };
+
+        _bannerDismissTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(4000) };
+        _bannerDismissTimer.Tick += (_, _) =>
+        {
+            _bannerDismissTimer.Stop();
+            if (!_isPointerInside) DismissEphemeralOverlays();
+        };
+
+        // 1500ms debounce for focus_goal.txt (zero disk writes per keystroke)
+        _focusGoalSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+        _focusGoalSaveTimer.Tick += (_, _) =>
+        {
+            _focusGoalSaveTimer.Stop();
+            PersistFocusGoalIfChanged();
+        };
+
+        Activated += (_, _) =>
+        {
+            if (!_isInitialized) return;
+            if (_backdropConfig is not null)
+            {
+                _backdropConfig.IsInputActive = true;
+            }
+            Win32InteropHelper.ApplyBorderlessOverlayStyles(_hwnd, Win32InteropHelper.DWMWCP_DONOTROUND, nonActivating: true);
+        };
+
+        Closed += (_, _) =>
+        {
+            _clockTimer.Stop();
+            _mediaTickTimer.Stop();
+            _focusTimer.Stop();
+            _hoverExpandTimer.Stop();
+            _edgePollTimer.Stop();
+            StopNotchSpring();
+            _hudDismissTimer.Stop();
+            _bannerDismissTimer.Stop();
+            _collapseDelayTimer.Stop();
+            _focusGoalSaveTimer.Stop();
+            PersistFocusGoalIfChanged();
+            App.Accent.AccentChanged -= OnAccentChanged;
+            App.Weather.WeatherChanged -= OnWeatherChanged;
+            App.Media.MediaChanged -= OnMediaChanged;
+            App.Settings.PresetChanged -= OnPresetChanged;
+            App.Settings.NotchVisibilityModeChanged -= OnNotchVisibilityModeChanged;
+        App.Adaptive.StateChanged -= OnAdaptiveStateChanged;
+            App.GamingMode.GamingModeChanged -= OnGamingModeChanged;
+            App.GamingMode.ForegroundWindowChanged -= OnForegroundWindowChanged;
+            App.HardwareHud.HudEventRaised -= OnHardwareHudEvent;
+            App.Notifications.NotificationsChanged -= OnNotificationsChanged;
+            App.Notifications.NewToastArrived -= OnNewToastArrived;
+            App.BlueBubbles.NewMessageArrived -= OnBlueBubblesMessageArrived;
+            App.Notifications.SuppressNativeToastsChanged -= OnSuppressToastsChanged;
+            App.Calendar.CalendarChanged -= OnCalendarChanged;
+            App.NekoDrop.SnapshotChanged -= OnNekoDropChanged;
+            App.Taskbar.HideTaskbarChanged -= OnHideTaskbarChanged;
+            App.Dock.VisibilityModeChanged -= OnDockVisibilityChanged;
+            App.ClipboardHistory.HistoryChanged -= OnClipboardHistoryChanged;
+            App.SignalRgb.PresetsChanged -= OnControlsWave2DataChanged;
+            App.Telemetry.FanProfilesChanged -= OnControlsWave2DataChanged;
+            _acrylicController?.Dispose();
+            _acrylicController = null;
+        };
+    }
+
+    public void OpenExpandedTab(int tabIndex, bool openedExternally = false)
+    {
+        int clamped = Math.Clamp(tabIndex, 0, 8);
+        if (openedExternally && _isExpanded && _openedExternally && _activeTab == clamped)
+        {
+            _openedExternally = false;
+            SetExpanded(false);
+            return;
+        }
+
+        _activeTab = clamped;
+        if (openedExternally)
+        {
+            _openedExternally = true;
+            _externalOpenTick = Stopwatch.GetTimestamp();
+            _prevLeftDown = (GetAsyncKeyState(0x01) & 0x8000) != 0;
+            _collapseDelayTimer.Stop();
+        }
+        SetExpanded(true);
+    }
+
+    public void OpenCalendarAgenda(bool openedExternally = false) => OpenExpandedTab(7, openedExternally);
+    public void OpenAlertsInbox(bool openedExternally = false) => OpenExpandedTab(6, openedExternally);
+    public void OpenPhoneTab(bool openedExternally = false) => OpenExpandedTab(8, openedExternally);
+
+    private void ConfigureWindowChrome()
+    {
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            presenter.SetBorderAndTitleBar(false, false);
+            presenter.IsResizable = false;
+            presenter.IsMaximizable = false;
+            presenter.IsMinimizable = false;
+            presenter.IsAlwaysOnTop = true;
+        }
+
+        AppWindow.IsShownInSwitchers = false;
+        Win32InteropHelper.ApplyBorderlessOverlayStyles(_hwnd, Win32InteropHelper.DWMWCP_DONOTROUND, nonActivating: true);
+        Win32InteropHelper.ExtendFrameForAcrylic(_hwnd);
+    }
+
+    private void ConfigureObsidianAcrylic()
+    {
+        if (!DesktopAcrylicController.IsSupported())
+        {
+            PillSurface.Background = new SolidColorBrush(Color.FromArgb(242, 9, 11, 16));
+            return;
+        }
+
+        _backdropConfig = new SystemBackdropConfiguration
+        {
+            IsInputActive = true,
+            Theme = SystemBackdropTheme.Dark
+        };
+
+        _acrylicController = new DesktopAcrylicController
+        {
+            Kind = DesktopAcrylicKind.Thin,
+            TintColor = Color.FromArgb(255, 11, 13, 18),
+            TintOpacity = 0.62f,
+            LuminosityOpacity = 0.72f,
+            FallbackColor = Color.FromArgb(230, 11, 13, 18)
+        };
+
+        _acrylicController.AddSystemBackdropTarget(this.As<ICompositionSupportsSystemBackdrop>());
+        _acrylicController.SetSystemBackdropConfiguration(_backdropConfig);
+    }
+
+    private void SetExpanded(bool expanded)
+    {
+        _isExpanded = expanded;
+        if (!expanded)
+        {
+            _openedExternally = false;
+        }
+        if (expanded)
+        {
+            _hideOnSpringSettle = false;
+            _showingHud = false;
+            _showingBanner = false;
+            _hudDismissTimer.Stop();
+            _bannerDismissTimer.Stop();
+            HardwareHudView.Visibility = Visibility.Collapsed;
+            NotificationBannerView.Visibility = Visibility.Collapsed;
+            EnsureNotchVisible();
+        }
+
+        CollapsedView.Visibility = expanded || _showingHud || _showingBanner ? Visibility.Collapsed : Visibility.Visible;
+        ExpandedView.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+
+        PillSurface.Margin = expanded ? new Thickness(14, 0, 14, 0) : new Thickness(12, 0, 12, 0);
+        PillSurface.Padding = expanded ? new Thickness(12, 10, 12, 12) : new Thickness(8, 1, 8, 1);
+
+        ApplyNotchSurfaceVisual();
+        ResizeAndPositionIsland(immediate: !_isInitialized);
+
+        if (expanded)
+        {
+            ApplyActiveTabVisuals(animateTabSlide: true);
+            RefreshActiveTabAsync();
+        }
+        else if (_isInitialized)
+        {
+            UpdateRetractedState();
+        }
+    }
+
+    private double GetExpandedHeightForTab(int tab) => tab switch
+    {
+        0 => 228.0, // Status
+        1 => 246.0, // Media
+        2 => _cachedBrightnessSupported ? 286.0 : 248.0, // Controls (includes Wave 2 strip, auto-tightens if Brightness hidden)
+        3 => 274.0, // Clips
+        4 => 222.0, // Focus
+        5 => 250.0, // Drop
+        6 => 264.0, // Alerts Inbox
+        7 => 268.0, // Calendar Agenda
+        8 => 206.0, // Phone
+        _ => 192.0
+    };
+
+    /// <summary>
+    /// Allocates the Win32 HWND ONCE at its maximum footprint (580x300 DIPs flush at y=0)
+    /// so DXGI never triggers synchronous ResizeBuffers stalls during spring morphing.
+    /// </summary>
+    private void EnsureFixedHwndFootprint()
+    {
+        try
+        {
+            var monitor = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
+            double scale = Win32InteropHelper.GetScaleFactor(_hwnd);
+            int monitorW = monitor.rcMonitor.Width;
+            if (monitorW <= 0) return;
+
+            int maxW = Math.Max(320, (int)Math.Round(FixedHwndWidthDip * scale));
+            int maxH = Math.Max(180, (int)Math.Round(FixedHwndHeightDip * scale));
+            int x = monitor.rcMonitor.Left + (monitorW - maxW) / 2;
+            int y = monitor.rcMonitor.Top; // Flush to top bezel (y = 0)
+
+            Win32InteropHelper.SetWindowPos(
+                _hwnd,
+                Win32InteropHelper.HWND_TOPMOST,
+                x, y, maxW, maxH,
+                Win32InteropHelper.SWP_NOACTIVATE | Win32InteropHelper.SWP_SHOWWINDOW | Win32InteropHelper.SWP_FRAMECHANGED);
+
+            _fixedHwndApplied = true;
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"IslandWindow.EnsureFixedHwndFootprint error: {ex.Message}");
+        }
+    }
+
+    private void ResizeAndPositionIsland(bool immediate = false)
+    {
+        if (!_fixedHwndApplied) EnsureFixedHwndFootprint();
+
+        double targetW;
+        double targetH;
+        if (_isExpanded)
+        {
+            targetW = ExpandedWidth;
+            targetH = GetExpandedHeightForTab(_activeTab);
+        }
+        else if (_showingBanner)
+        {
+            targetW = 436.0;
+            targetH = _activeBlueBubblesMessage is not null ? 106.0 : 74.0;
+        }
+        else if (_showingHud)
+        {
+            targetW = _hudTargetWidthDip;
+            targetH = 34.0;
+        }
+        else
+        {
+            targetW = App.Media.Current.HasSession ? CollapsedMediaWidth : CollapsedIdleWidth;
+            targetH = CollapsedHeight;
+        }
+
+        double widthDelta = Math.Abs(targetW - _curWidthDip);
+        // Crisp critically damped spring: omega=19.0 (~200-230ms) expand/collapse/retract,
+        // omega=22.0 (~170-200ms) for in-place tab morphs.
+        _springOmega = widthDelta > 40.0 ? 19.0 : 22.0;
+
+        _targetWidthDip = Math.Clamp(targetW, 144.0, FixedHwndWidthDip);
+        _targetHeightDip = Math.Clamp(targetH, 28.0, FixedHwndHeightDip);
+
+        if (immediate)
+        {
+            StopNotchSpring();
+            _curWidthDip = _targetWidthDip;
+            _curHeightDip = _targetHeightDip;
+            _velWidthDip = 0;
+            _velHeightDip = 0;
+            ApplyNotchGeometryFrame(_curWidthDip, _curHeightDip);
+            return;
+        }
+
+        if (!_springActive)
+        {
+            _springActive = true;
+            _lastSpringTick = Stopwatch.GetTimestamp();
+            CompositionTarget.Rendering += OnNotchSpringRendering;
+        }
+    }
+
+    private void StopNotchSpring()
+    {
+        if (_springActive)
+        {
+            CompositionTarget.Rendering -= OnNotchSpringRendering;
+            _springActive = false;
+        }
+    }
+
+    private void OnNotchSpringRendering(object? sender, object e)
+    {
+        long now = Stopwatch.GetTimestamp();
+        double dt = Math.Clamp((now - _lastSpringTick) / (double)Stopwatch.Frequency, 0.001, 0.033);
+        _lastSpringTick = now;
+
+        // Deliberate critically damped spring (~320-360ms expand/retract, ~240-280ms tab morph, zero jitter)
+        double omega = _springOmega;
+        StepSpring(ref _curWidthDip, ref _velWidthDip, _targetWidthDip, omega, dt);
+        StepSpring(ref _curHeightDip, ref _velHeightDip, _targetHeightDip, omega, dt);
+
+        ApplyNotchGeometryFrame(_curWidthDip, _curHeightDip);
+
+        if (Math.Abs(_curWidthDip - _targetWidthDip) < 0.35 &&
+            Math.Abs(_curHeightDip - _targetHeightDip) < 0.35 &&
+            Math.Abs(_velWidthDip) < 0.5 &&
+            Math.Abs(_velHeightDip) < 0.5)
+        {
+            _curWidthDip = _targetWidthDip;
+            _curHeightDip = _targetHeightDip;
+            _velWidthDip = 0;
+            _velHeightDip = 0;
+            ApplyNotchGeometryFrame(_curWidthDip, _curHeightDip);
+            StopNotchSpring();
+            if (_hideOnSpringSettle && !_isExpanded && !_showingHud && !_showingBanner)
+            {
+                _hideOnSpringSettle = false;
+                Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+            }
+        }
+    }
+
+    private static void StepSpring(ref double value, ref double velocity, double target, double omega, double dt)
+    {
+        double f = 1.0 + 2.0 * dt * omega;
+        double oo = omega * omega;
+        double hoo = dt * oo;
+        double hhoo = dt * hoo;
+        double detInv = 1.0 / (f + hhoo);
+        double detX = f * value + dt * velocity + hhoo * target;
+        double detV = velocity + hoo * (target - value);
+        value = detX * detInv;
+        velocity = detV * detInv;
+    }
+
+    private void ApplyNotchGeometryFrame(double widthDip, double heightDip)
+    {
+        try
+        {
+            double w = Math.Clamp(widthDip, 144.0, FixedHwndWidthDip);
+            double h = Math.Clamp(heightDip, 28.0, FixedHwndHeightDip);
+            double bottomRadDip = h > 60.0 ? 22.0 : 13.0;
+
+            NotchHost.Width = w;
+            NotchHost.Height = h;
+            NotchOutlinePath.Data = BuildFlushBezelNotchGeometry(w, h, bottomRadDip, EarRadiusDip);
+
+            double scale = Win32InteropHelper.GetScaleFactor(_hwnd);
+            int maxWPx = Math.Max(320, (int)Math.Round(FixedHwndWidthDip * scale));
+            int pillWPx = Math.Max(120, (int)Math.Round(w * scale));
+            int pillHPx = Math.Max(26, (int)Math.Round(h * scale));
+            int radPx = Math.Max(10, (int)Math.Round(bottomRadDip * scale));
+            int earPx = Math.Max(6, (int)Math.Round(EarRadiusDip * scale));
+
+            if (pillWPx == _lastAppliedWidthPx && pillHPx == _lastAppliedHeightPx && radPx == _lastAppliedRadPx)
+            {
+                return;
+            }
+
+            _lastAppliedWidthPx = pillWPx;
+            _lastAppliedHeightPx = pillHPx;
+            _lastAppliedRadPx = radPx;
+
+            int pillLeftPx = Math.Max(0, (maxWPx - pillWPx) / 2);
+            IntPtr rgn = Win32InteropHelper.CreateNotchRegion(pillLeftPx, pillWPx, pillHPx, radPx, earPx);
+            Win32InteropHelper.ApplyWindowRegion(_hwnd, rgn, redraw: true);
+        }
+        catch { }
+    }
+
+    private static PathGeometry BuildFlushBezelNotchGeometry(double w, double h, double bottomRad, double earRad)
+    {
+        double ear = Math.Clamp(earRad, 0, Math.Min(w / 4.0, h / 2.0));
+        double br = Math.Clamp(bottomRad, 4.0, Math.Min((w - ear * 2.0) / 2.0, h - ear));
+        double bodyL = ear;
+        double bodyR = w - ear;
+
+        var fig = new PathFigure
+        {
+            StartPoint = new global::Windows.Foundation.Point(0, 0),
+            IsClosed = true,
+            IsFilled = true
+        };
+
+        // Left concave top-bezel shoulder
+        fig.Segments.Add(new QuadraticBezierSegment
+        {
+            Point1 = new global::Windows.Foundation.Point(bodyL, 0),
+            Point2 = new global::Windows.Foundation.Point(bodyL, ear)
+        });
+        // Left vertical wall
+        fig.Segments.Add(new LineSegment { Point = new global::Windows.Foundation.Point(bodyL, h - br) });
+        // Bottom-left rounded corner
+        fig.Segments.Add(new ArcSegment
+        {
+            Point = new global::Windows.Foundation.Point(bodyL + br, h),
+            Size = new global::Windows.Foundation.Size(br, br),
+            SweepDirection = SweepDirection.Counterclockwise
+        });
+        // Bottom horizontal rim
+        fig.Segments.Add(new LineSegment { Point = new global::Windows.Foundation.Point(bodyR - br, h) });
+        // Bottom-right rounded corner
+        fig.Segments.Add(new ArcSegment
+        {
+            Point = new global::Windows.Foundation.Point(bodyR, h - br),
+            Size = new global::Windows.Foundation.Size(br, br),
+            SweepDirection = SweepDirection.Counterclockwise
+        });
+        // Right vertical wall
+        fig.Segments.Add(new LineSegment { Point = new global::Windows.Foundation.Point(bodyR, ear) });
+        // Right concave top-bezel shoulder
+        fig.Segments.Add(new QuadraticBezierSegment
+        {
+            Point1 = new global::Windows.Foundation.Point(bodyR, 0),
+            Point2 = new global::Windows.Foundation.Point(w, 0)
+        });
+
+        var geo = new PathGeometry();
+        geo.Figures.Add(fig);
+        return geo;
+    }
+
+    private void ApplyActiveTabVisuals(bool animateTabSlide = true)
+    {
+        Button[] btns = [TabBtnStatus, TabBtnMedia, TabBtnControls, TabBtnClips, TabBtnFocus, TabBtnDrop, TabBtnPhone];
+        TextBlock[] labels = [TabLabelStatus, TabLabelMedia, TabLabelControls, TabLabelClips, TabLabelFocus, TabLabelDrop, TabLabelPhone];
+        FontIcon[] icons = [TabIconStatus, TabIconMedia, TabIconControls, TabIconClips, TabIconFocus, TabIconDrop, TabIconPhone];
+        int[] railTabIndices = [0, 1, 2, 3, 4, 5, 8];
+        Grid[] panels = [PanelStatus, PanelMedia, PanelControls, PanelClips, PanelFocus, PanelDrop, PanelAlerts, PanelCalendar, PanelPhone];
+
+        var activeBg = new SolidColorBrush(Color.FromArgb(30, 255, 255, 255));
+        var activeBorder = new SolidColorBrush(Color.FromArgb(38, 255, 255, 255));
+        var activeFg = new SolidColorBrush(Color.FromArgb(255, 245, 247, 250));
+        var idleBg = new SolidColorBrush(Colors.Transparent);
+        var idleFg = new SolidColorBrush(Color.FromArgb(255, 154, 163, 178));
+
+        for (int i = 0; i < btns.Length; i++)
+        {
+            bool active = railTabIndices[i] == _activeTab;
+            btns[i].Width = active ? 92 : 34;
+            btns[i].Padding = active ? new Thickness(10, 0, 10, 0) : new Thickness(0);
+            btns[i].Background = active ? activeBg : idleBg;
+            btns[i].BorderBrush = active ? activeBorder : idleBg;
+            btns[i].BorderThickness = active ? new Thickness(1) : new Thickness(0);
+            labels[i].Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+            labels[i].Foreground = active ? activeFg : idleFg;
+            icons[i].Foreground = active ? activeFg : idleFg;
+        }
+
+        // Right-rail icon pills for Alerts (6) and Calendar (7)
+        TabBtnAlerts.Background = _activeTab == 6 ? activeBg : new SolidColorBrush(Color.FromArgb(13, 255, 255, 255));
+        TabIconAlerts.Foreground = _activeTab == 6 ? activeFg : idleFg;
+        TabBtnCalendar.Background = _activeTab == 7 ? activeBg : new SolidColorBrush(Color.FromArgb(13, 255, 255, 255));
+        TabIconCalendar.Foreground = _activeTab == 7 ? activeFg : idleFg;
+
+        for (int i = 0; i < panels.Length; i++)
+        {
+            bool active = i == _activeTab;
+            panels[i].Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+            if (active && animateTabSlide)
+            {
+                AnimateTabPanelEntrance(panels[i]);
+            }
+        }
+    }
+
+    private static void AnimateTabPanelEntrance(FrameworkElement panel)
+    {
+        try
+        {
+            var visual = ElementCompositionPreview.GetElementVisual(panel);
+            var compositor = visual.Compositor;
+
+            visual.Properties.InsertVector3("Translation", new Vector3(0f, 6f, 0f));
+            visual.Opacity = 0f;
+
+            var transAnim = compositor.CreateSpringVector3Animation();
+            transAnim.DampingRatio = 0.82f;
+            transAnim.Period = TimeSpan.FromMilliseconds(34);
+            transAnim.FinalValue = Vector3.Zero;
+            visual.StartAnimation("Translation", transAnim);
+
+            var opacityAnim = compositor.CreateScalarKeyFrameAnimation();
+            opacityAnim.Duration = TimeSpan.FromMilliseconds(130);
+            opacityAnim.InsertKeyFrame(1.0f, 1.0f);
+            visual.StartAnimation(nameof(visual.Opacity), opacityAnim);
+        }
+        catch { }
+    }
+
+    private void RefreshActiveTabAsync()
+    {
+        if (_activeTab == 0)
+        {
+            ApplyCachedSystemMetrics();
+            RefreshSystemMetricsAsync();
+            RefreshAdaptiveStatusUi();
+        }
+        else if (_activeTab == 1)
+        {
+            ApplyCachedControlCenterState();
+            RefreshAudioOutputDevicesAsync();
+            RefreshControlCenterAsync();
+        }
+        else if (_activeTab == 2)
+        {
+            ApplyCachedControlCenterState();
+            RefreshControlCenterAsync();
+            _ = RefreshRadioTilesAsync();
+        }
+        else if (_activeTab == 3)
+        {
+            RefreshClipsList();
+        }
+        else if (_activeTab == 5)
+        {
+            RenderDropShelf();
+            _ = App.NekoDrop.RefreshSnapshotAsync();
+        }
+        else if (_activeTab == 6)
+        {
+            RefreshAlertsView();
+        }
+        else if (_activeTab == 7)
+        {
+            RefreshCalendarView();
+        }
+        else if (_activeTab == 8)
+        {
+            _ = RefreshPhoneViewAsync();
+        }
+    }
+
+    private void TabButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && int.TryParse(btn.Tag?.ToString(), out int idx))
+        {
+            int next = Math.Clamp(idx, 0, 8);
+            if (next == _activeTab && _isExpanded) return;
+            _activeTab = next;
+            ResizeAndPositionIsland();
+            ApplyActiveTabVisuals(animateTabSlide: true);
+            RefreshActiveTabAsync();
+        }
+    }
+
+    private void StatusFocusCard_Click(object sender, RoutedEventArgs e)
+    {
+        _activeTab = 4;
+        ResizeAndPositionIsland();
+        ApplyActiveTabVisuals(animateTabSlide: true);
+    }
+
+    private void StatusMediaCard_Click(object sender, RoutedEventArgs e)
+    {
+        _activeTab = 1;
+        ResizeAndPositionIsland();
+        ApplyActiveTabVisuals(animateTabSlide: true);
+        RefreshActiveTabAsync();
+    }
+
+    private void CollapsedView_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        _hoverExpandTimer.Stop();
+        if (!_isExpanded)
+        {
+            _activeTab = App.Media.Current.HasSession ? 1 : 0;
+            SetExpanded(true);
+        }
+    }
+
+    private void CollapseButton_Click(object sender, RoutedEventArgs e)
+    {
+        _hoverExpandTimer.Stop();
+        SetExpanded(false);
+    }
+
+    private void RootGrid_PointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        _isPointerInside = true;
+        _collapseDelayTimer.Stop();
+        _openedExternally = false;
+        _bannerDismissTimer.Stop();
+        if (!_isExpanded && !_showingBanner && !_hoverExpandTimer.IsEnabled && !App.GamingMode.IsActive)
+        {
+            _hoverExpandTimer.Start();
+        }
+    }
+
+    private void RootGrid_PointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        _isPointerInside = false;
+        _hoverExpandTimer.Stop();
+        if (_showingBanner)
+        {
+            _bannerDismissTimer.Start();
+        }
+        else if (_isExpanded && !_openedExternally && !_focusRunning && !IsInteractingWithExpandedNotch())
+        {
+            _collapseDelayTimer.Start();
+        }
+    }
+
+    private void ExpandedView_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_isInitialized || !_isExpanded || e.Handled) return;
+
+        // Never hijack wheel events inside scrollable lists, combo boxes, or text inputs
+        if (e.OriginalSource is DependencyObject src && IsInsideScrollableOrInputControl(src))
+        {
+            return;
+        }
+
+        long nowTick = Stopwatch.GetTimestamp();
+        if ((nowTick - _lastTabWheelTick) * 1000.0 / Stopwatch.Frequency < 140.0)
+        {
+            e.Handled = true;
+            return;
+        }
+
+        int delta = e.GetCurrentPoint(ExpandedView).Properties.MouseWheelDelta;
+        if (delta == 0) return;
+
+        _lastTabWheelTick = nowTick;
+        int[] mainTabs = [0, 1, 2, 3, 4, 5, 8];
+        int curIdx = Array.IndexOf(mainTabs, _activeTab);
+        int nextTab = curIdx < 0
+            ? (delta < 0 ? 0 : 8)
+            : mainTabs[(curIdx + (delta < 0 ? 1 : -1) + mainTabs.Length) % mainTabs.Length];
+
+        _activeTab = nextTab;
+        ApplyActiveTabVisuals();
+        ResizeAndPositionIsland();
+        RefreshActiveTabAsync();
+        e.Handled = true;
+    }
+
+    private bool IsInsideScrollableOrInputControl(DependencyObject source)
+    {
+        DependencyObject? cur = source;
+        while (cur is not null && cur != ExpandedView)
+        {
+            if (cur is ScrollViewer or ComboBox or TextBox)
+            {
+                return true;
+            }
+            cur = VisualTreeHelper.GetParent(cur);
+        }
+        return false;
+    }
+
+    private bool IsInteractingWithExpandedNotch()
+    {
+        if (_scrubbingCtrlVol || _scrubbingMediaVol || _scrubbingBrightness || _scrubbingTimeline)
+        {
+            return true;
+        }
+        if (MediaOutputDeviceCombo is not null && MediaOutputDeviceCombo.IsDropDownOpen)
+        {
+            return true;
+        }
+        if ((FocusGoalBox is not null && FocusGoalBox.FocusState != FocusState.Unfocused) ||
+            (BannerReplyBox is not null && BannerReplyBox.FocusState != FocusState.Unfocused))
+        {
+            return true;
+        }
+        if (_isPointerInside)
+        {
+            return true;
+        }
+        if (_isExpanded && Win32InteropHelper.GetCursorPos(out var pt))
+        {
+            var monitor = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
+            double scale = Win32InteropHelper.GetScaleFactor(_hwnd);
+            int expW = (int)Math.Round(_curWidthDip * scale);
+            int expH = (int)Math.Round(_curHeightDip * scale);
+            int left = monitor.rcMonitor.Left + (monitor.rcMonitor.Width - expW) / 2;
+            if (pt.X >= left - 4 && pt.X <= left + expW + 4 &&
+                pt.Y >= monitor.rcMonitor.Top && pt.Y <= monitor.rcMonitor.Top + expH + 6)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void OnNotchVisibilityModeChanged(object? sender, NotchVisibilityMode mode)
+    {
+        DispatcherQueue.TryEnqueue(UpdateRetractedState);
+    }
+
+    private void OnForegroundWindowChanged(object? sender, IntPtr hwnd)
+    {
+        DispatcherQueue.TryEnqueue(UpdateRetractedState);
+    }
+
+    private bool ShouldRetractNotch()
+    {
+        if (_isExpanded || _showingHud || _showingBanner || _isPointerInside) return false;
+        if (App.GamingMode.IsActive) return true;
+        if (App.Settings.NotchVisibilityMode == NotchVisibilityMode.AlwaysVisible) return false;
+
+        IntPtr fg = Win32InteropHelper.GetForegroundWindow();
+        if (fg == IntPtr.Zero || fg == _hwnd) return false;
+        if (!Win32InteropHelper.IsWindowVisible(fg) || Win32InteropHelper.IsIconic(fg)) return false;
+
+        var cls = new StringBuilder(64);
+        Win32InteropHelper.GetClassNameW(fg, cls, cls.Capacity);
+        string className = cls.ToString();
+        if (className is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
+        {
+            return false;
+        }
+
+        string proc = Win32InteropHelper.GetWindowProcessName(fg);
+        if (proc is "searchhost.exe" or "startmenuexperiencehost.exe" or "shellexperiencehost.exe" or "nectar.exe")
+        {
+            return false;
+        }
+
+        if (Win32InteropHelper.IsZoomed(fg)) return true;
+
+        if (Win32InteropHelper.GetWindowRect(fg, out var rect))
+        {
+            var mon = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
+            int centerX = mon.rcMonitor.Left + mon.rcMonitor.Width / 2;
+            bool hitsTopBezel = rect.Top <= mon.rcWork.Top + 32
+                                && rect.Bottom > mon.rcWork.Top
+                                && rect.Right >= centerX - 110
+                                && rect.Left <= centerX + 110;
+            if (hitsTopBezel) return true;
+        }
+
+        return false;
+    }
+
+    private void EnsureNotchVisible()
+    {
+        _hideOnSpringSettle = false;
+        if (_isRetracted)
+        {
+            _isRetracted = false;
+            if (!_springActive)
+            {
+                _curWidthDip = App.Media.Current.HasSession ? CollapsedMediaWidth : CollapsedIdleWidth;
+                _curHeightDip = CollapsedHeight;
+                _velWidthDip = 0;
+                _velHeightDip = 0;
+                ApplyNotchGeometryFrame(_curWidthDip, _curHeightDip);
+            }
+        }
+        Win32InteropHelper.SetWindowPos(
+            _hwnd,
+            Win32InteropHelper.HWND_TOPMOST,
+            0, 0, 0, 0,
+            Win32InteropHelper.SWP_NOMOVE | Win32InteropHelper.SWP_NOSIZE | Win32InteropHelper.SWP_NOACTIVATE | Win32InteropHelper.SWP_SHOWWINDOW);
+        Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNOACTIVATE);
+    }
+
+    private void UpdateRetractedState()
+    {
+        if (!_isInitialized) return;
+        bool retract = ShouldRetractNotch();
+        if (retract == _isRetracted) return;
+
+        _isRetracted = retract;
+        if (retract)
+        {
+            _hoverExpandTimer.Stop();
+            _hideOnSpringSettle = true;
+            ResizeAndPositionIsland();
+            if (!_springActive)
+            {
+                _hideOnSpringSettle = false;
+                Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+            }
+        }
+        else
+        {
+            _hideOnSpringSettle = false;
+            if (!_springActive)
+            {
+                _curWidthDip = CollapsedIdleWidth;
+                _curHeightDip = CollapsedHeight;
+                _velWidthDip = 0;
+                _velHeightDip = 0;
+                ApplyNotchGeometryFrame(_curWidthDip, _curHeightDip);
+            }
+            Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNOACTIVATE);
+            ResizeAndPositionIsland();
+        }
+    }
+
+    private void EvaluateSmartAutoHideAndHover()
+    {
+        if (!_isInitialized) return;
+
+        long nowTick = Stopwatch.GetTimestamp();
+
+        // Periodically re-check Smart Auto-Hide (~300ms) in case a window was dragged to/from top edge
+        if (!_isExpanded && !_showingHud && !_showingBanner &&
+            (nowTick - _lastRetractCheckTick) * 1000.0 / Stopwatch.Frequency >= 300.0)
+        {
+            _lastRetractCheckTick = nowTick;
+            UpdateRetractedState();
+        }
+
+        if (App.GamingMode.IsActive)
+        {
+            _topEdgeEnterTick = 0;
+            return;
+        }
+
+        if (!Win32InteropHelper.GetCursorPos(out var pt)) return;
+
+        // 1. Top-center edge hover reveal when Smart Auto-Hidden (60ms intent debounce -> straight to expanded)
+        if (_isRetracted && !_isExpanded)
+        {
+            var mon = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
+            int centerX = mon.rcMonitor.Left + mon.rcMonitor.Width / 2;
+            bool atTopCenter = pt.Y <= mon.rcMonitor.Top + 3 && Math.Abs(pt.X - centerX) <= 110;
+            if (atTopCenter)
+            {
+                if (_topEdgeEnterTick == 0)
+                {
+                    _topEdgeEnterTick = nowTick;
+                }
+                else if ((nowTick - _topEdgeEnterTick) * 1000.0 / Stopwatch.Frequency >= 60.0)
+                {
+                    _topEdgeEnterTick = 0;
+                    _activeTab = App.Media.Current.HasSession ? 1 : 0;
+                    SetExpanded(true);
+                }
+            }
+            else
+            {
+                _topEdgeEnterTick = 0;
+            }
+            return;
+        }
+
+        _topEdgeEnterTick = 0;
+
+        // 1b. Ctrl+V paste shortcut while Drop tab (5) is open (edge-triggered, zero extra timers)
+        if (_isExpanded && _activeTab == 5)
+        {
+            bool pasteChord = (GetAsyncKeyState(0x11) & 0x8000) != 0 && (GetAsyncKeyState(0x56) & 0x8000) != 0;
+            if (pasteChord && !_prevPasteChordDown)
+            {
+                _ = PasteToDropShelfAsync();
+            }
+            _prevPasteChordDown = pasteChord;
+        }
+        else
+        {
+            _prevPasteChordDown = false;
+        }
+
+        // 2. Keep expanded notch open continuously while interacting or externally latched; collapse 280ms after leaving
+        if (_isExpanded)
+        {
+            if (_openedExternally)
+            {
+                _collapseDelayTimer.Stop();
+                if ((GetAsyncKeyState(0x1B) & 0x8000) != 0)
+                {
+                    _openedExternally = false;
+                    SetExpanded(false);
+                    return;
+                }
+
+                bool leftDown = (GetAsyncKeyState(0x01) & 0x8000) != 0;
+                double elapsedMs = (nowTick - _externalOpenTick) * 1000.0 / Stopwatch.Frequency;
+                if (leftDown && !_prevLeftDown && elapsedMs > 280.0 && Win32InteropHelper.GetWindowRect(_hwnd, out var rect))
+                {
+                    bool inside = pt.X >= rect.Left && pt.X <= rect.Right && pt.Y >= rect.Top && pt.Y <= rect.Bottom;
+                    if (!inside && !IsInteractingWithExpandedNotch())
+                    {
+                        _prevLeftDown = leftDown;
+                        _openedExternally = false;
+                        SetExpanded(false);
+                        return;
+                    }
+                }
+                _prevLeftDown = leftDown;
+                return;
+            }
+
+            if (!_focusRunning)
+            {
+                if (IsInteractingWithExpandedNotch())
+                {
+                    _collapseDelayTimer.Stop();
+                }
+                else if (!_collapseDelayTimer.IsEnabled)
+                {
+                    _collapseDelayTimer.Start();
+                }
+            }
+        }
+    }
+
+    private void OnAccentChanged(object? sender, Color color)
+    {
+        DispatcherQueue.TryEnqueue(() => ApplyAccent(color));
+    }
+
+    private void ApplyAccent(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        EqBar1.Background = brush;
+        EqBar2.Background = brush;
+        EqBar3.Background = brush;
+        EqBar4.Background = brush;
+        FocusStartPauseBtn.Background = brush;
+        RenderFocusRing();
+    }
+
+    private void UpdateClock()
+    {
+        var now = DateTime.Now;
+        string clockStr = now.ToString("h:mm tt");
+        if (clockStr == _lastClockMinute) return;
+        _lastClockMinute = clockStr;
+        CompactClockText.Text = clockStr;
+        StatusClockText.Text = clockStr;
+        StatusDateText.Text = now.ToString("ddd, MMM d");
+    }
+
+    private void ApplyCachedSystemMetrics()
+    {
+        double cpuW = StatusCpuTrack?.ActualWidth > 0 ? StatusCpuTrack.ActualWidth : 156.0;
+        double ramW = StatusRamTrack?.ActualWidth > 0 ? StatusRamTrack.ActualWidth : 156.0;
+        if (StatusCpuFill is not null) StatusCpuFill.Width = Math.Round(cpuW * (Math.Clamp(_cachedCpu, 0, 100) / 100.0));
+        if (StatusRamFill is not null) StatusRamFill.Width = Math.Round(ramW * (Math.Clamp(_cachedRam, 0, 100) / 100.0));
+        StatusCpuText.Text = $"{_cachedCpu}%";
+        StatusRamText.Text = $"{_cachedRam}%";
+    }
+
+    private void RefreshSystemMetricsAsync()
+    {
+        if (!_isExpanded || _activeTab != 0 || App.GamingMode.IsActive) return;
+        if (Interlocked.Exchange(ref _metricsRefreshInFlight, 1) != 0) return;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var snap = App.Telemetry.SampleNow(includeThermals: true);
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    _cachedCpu = snap.CpuPercent;
+                    _cachedRam = snap.RamPercent;
+                    if (_isExpanded && _activeTab == 0)
+                    {
+                        ApplyCachedSystemMetrics();
+                        ApplyThermalReadout(snap);
+                    }
+                });
+            }
+            catch { }
+            finally
+            {
+                Interlocked.Exchange(ref _metricsRefreshInFlight, 0);
+            }
+        });
+    }
+
+    private void ApplyThermalReadout(TelemetrySnapshot snap)
+    {
+        if (StatusThermalText is null) return;
+        var parts = new List<string>(2);
+        if (snap.CpuTempC.HasValue) parts.Add($"CPU {snap.CpuTempC.Value}°C");
+        if (snap.GpuTempC.HasValue)
+        {
+            string gpuPart = snap.GpuPercent.HasValue
+                ? $"GPU {snap.GpuTempC.Value}°C ({snap.GpuPercent.Value}%)"
+                : $"GPU {snap.GpuTempC.Value}°C";
+            parts.Add(gpuPart);
+        }
+
+        if (parts.Count == 0)
+        {
+            StatusThermalText.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            StatusThermalText.Text = string.Join("  ·  ", parts);
+            StatusThermalText.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void OnWeatherChanged(object? sender, WeatherSnapshot snapshot)
+    {
+        DispatcherQueue.TryEnqueue(() => ApplyWeather(snapshot));
+    }
+
+    private void ApplyWeather(WeatherSnapshot s)
+    {
+        CompactWeatherIcon.Glyph = s.Glyph;
+        StatusWeatherIcon.Glyph = s.Glyph;
+        CompactTempText.Text = s.IsLoaded ? $"{s.TempFahrenheit}°" : "--°";
+        StatusTempText.Text = s.IsLoaded ? $"{s.TempFahrenheit}°F" : "--°F";
+        StatusConditionText.Text = s.Condition;
+        StatusWeatherHighLowText.Text = s.IsLoaded
+            ? $"{s.Location} · H:{s.HighF}° L:{s.LowF}°"
+            : $"{s.Location} · H:--° L:--°";
+    }
+
+    private void RefreshWeather_Click(object sender, RoutedEventArgs e)
+    {
+        _ = App.Weather.RefreshAsync(force: true);
+    }
+
+    private void OnMediaChanged(object? sender, MediaSnapshot snapshot)
+    {
+        DispatcherQueue.TryEnqueue(() => ApplyMedia(snapshot));
+    }
+
+    private async void ApplyMedia(MediaSnapshot s)
+    {
+        if (_mediaTickTimer is not null)
+        {
+            if (s.IsPlaying)
+            {
+                if (!_mediaTickTimer.IsEnabled) _mediaTickTimer.Start();
+            }
+            else if (_mediaTickTimer.IsEnabled)
+            {
+                _mediaTickTimer.Stop();
+            }
+        }
+
+        CompactIdlePanel.Visibility = s.HasSession ? Visibility.Collapsed : Visibility.Visible;
+        CompactMediaPanel.Visibility = s.HasSession ? Visibility.Visible : Visibility.Collapsed;
+
+        StatusMediaPillText.Text = s.HasSession ? s.Title : "Idle";
+
+        CompactMediaTitle.Text = string.IsNullOrWhiteSpace(s.Title) ? "Playing" : s.Title;
+        MediaTitleText.Text = s.HasSession ? s.Title : "Nothing Playing";
+        MediaArtistText.Text = s.HasSession ? s.Artist : "Start music or video in any app";
+        MediaPlayPauseIcon.Glyph = s.IsPlaying ? "\uE769" : "\uE768";
+        MediaPlayPauseIcon.Margin = s.IsPlaying ? new Thickness(0) : new Thickness(1, 0, 0, 0);
+
+        _lastDuration = s.Duration;
+        MediaPositionText.Text = FormatDuration(s.Position);
+        MediaDurationText.Text = FormatDuration(s.Duration);
+
+        if (!_scrubbingTimeline)
+        {
+            _timelinePct = s.Duration.TotalSeconds > 0
+                ? Math.Clamp((s.Position.TotalSeconds / s.Duration.TotalSeconds) * 100.0, 0.0, 100.0)
+                : 0.0;
+            RenderMediaTimelineFill(_timelinePct);
+        }
+
+        string sig = $"{s.HasSession}:{s.Title}:{s.Artist}";
+        if (sig != _lastMediaSignature)
+        {
+            _lastMediaSignature = sig;
+            if (!_isExpanded)
+            {
+                ResizeAndPositionIsland();
+            }
+        }
+
+        if (!ReferenceEquals(_lastThumbRef, s.Thumbnail))
+        {
+            _lastThumbRef = s.Thumbnail;
+            if (s.Thumbnail is not null)
+            {
+                try
+                {
+                    using var stream = await s.Thumbnail.OpenReadAsync();
+                    var bmp = new BitmapImage();
+                    await bmp.SetSourceAsync(stream);
+                    CompactAlbumArt.Source = bmp;
+                    CompactAlbumArt.Visibility = Visibility.Visible;
+                    CompactAlbumFallbackIcon.Visibility = Visibility.Collapsed;
+                    ExpandedAlbumArt.Source = bmp;
+                    ExpandedAlbumArt.Visibility = Visibility.Visible;
+                    ExpandedAlbumFallbackIcon.Visibility = Visibility.Collapsed;
+
+                    var dominant = await MediaService.SampleDominantColorAsync(s.Thumbnail);
+                    ApplyMediaAmbientBleed(dominant);
+                }
+                catch
+                {
+                    ClearAlbumArt();
+                }
+            }
+            else
+            {
+                ClearAlbumArt();
+            }
+        }
+    }
+
+    private void ApplyMediaAmbientBleed(Color? dominant)
+    {
+        if (dominant is null)
+        {
+            MediaAmbientCard.Background = new SolidColorBrush(Colors.Transparent);
+            return;
+        }
+
+        var c = dominant.Value;
+        var bleed = new LinearGradientBrush
+        {
+            StartPoint = new global::Windows.Foundation.Point(0, 0),
+            EndPoint = new global::Windows.Foundation.Point(1, 1)
+        };
+        bleed.GradientStops.Add(new GradientStop { Color = Color.FromArgb(41, c.R, c.G, c.B), Offset = 0.0 });
+        bleed.GradientStops.Add(new GradientStop { Color = Color.FromArgb(0, c.R, c.G, c.B), Offset = 0.78 });
+        MediaAmbientCard.Background = bleed;
+    }
+
+    private void ClearAlbumArt()
+    {
+        CompactAlbumArt.Visibility = Visibility.Collapsed;
+        CompactAlbumFallbackIcon.Visibility = Visibility.Visible;
+        ExpandedAlbumArt.Visibility = Visibility.Collapsed;
+        ExpandedAlbumFallbackIcon.Visibility = Visibility.Visible;
+        ApplyMediaAmbientBleed(null);
+    }
+
+    private void AnimateEqualizerBars()
+    {
+        _eqTick = (_eqTick + 1) % 4;
+        EqBar1.Height = _eqTick switch { 0 => 6, 1 => 13, 2 => 8, _ => 11 };
+        EqBar2.Height = _eqTick switch { 0 => 13, 1 => 7, 2 => 14, _ => 9 };
+        EqBar3.Height = _eqTick switch { 0 => 8, 1 => 11, 2 => 5, _ => 13 };
+        EqBar4.Height = _eqTick switch { 0 => 11, 1 => 6, 2 => 12, _ => 7 };
+    }
+
+    private static string FormatDuration(TimeSpan t)
+    {
+        if (t.TotalHours >= 1) return $"{(int)t.TotalHours}:{t.Minutes:D2}:{t.Seconds:D2}";
+        return $"{t.Minutes}:{t.Seconds:D2}";
+    }
+
+    private void MediaPrev_Click(object sender, RoutedEventArgs e) => _ = App.Media.SkipPreviousAsync();
+    private void MediaPlayPause_Click(object sender, RoutedEventArgs e) => _ = App.Media.TogglePlayPauseAsync();
+    private void MediaNext_Click(object sender, RoutedEventArgs e) => _ = App.Media.SkipNextAsync();
+
+    private void RenderMediaTimelineFill(double pct)
+    {
+        if (MediaTimelineFill is null || MediaTimelineTrack is null) return;
+        double trackW = MediaTimelineTrack.ActualWidth > 0 ? MediaTimelineTrack.ActualWidth : 420.0;
+        MediaTimelineFill.Width = Math.Clamp(Math.Round(trackW * (pct / 100.0)), 0.0, trackW);
+    }
+
+    private void UpdateTimelineFromPointer(PointerRoutedEventArgs e)
+    {
+        if (_lastDuration.TotalSeconds <= 0) return;
+        double trackW = MediaTimelineTrack.ActualWidth > 0 ? MediaTimelineTrack.ActualWidth : 420.0;
+        double x = e.GetCurrentPoint(MediaTimelineTrack).Position.X;
+        _timelinePct = Math.Clamp((x / trackW) * 100.0, 0.0, 100.0);
+        RenderMediaTimelineFill(_timelinePct);
+        MediaPositionText.Text = FormatDuration(TimeSpan.FromSeconds((_timelinePct / 100.0) * _lastDuration.TotalSeconds));
+    }
+
+    private void MediaTimeline_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (_lastDuration.TotalSeconds <= 0) return;
+        _scrubbingTimeline = true;
+        MediaTimelineHit.CapturePointer(e.Pointer);
+        UpdateTimelineFromPointer(e);
+    }
+
+    private void MediaTimeline_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_scrubbingTimeline) return;
+        UpdateTimelineFromPointer(e);
+    }
+
+    private void MediaTimeline_PointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_scrubbingTimeline) return;
+        _scrubbingTimeline = false;
+        MediaTimelineHit.ReleasePointerCapture(e.Pointer);
+        if (_lastDuration.TotalSeconds > 0)
+        {
+            _ = App.Media.SeekAsync(TimeSpan.FromSeconds((_timelinePct / 100.0) * _lastDuration.TotalSeconds));
+        }
+    }
+
+    private void MediaTimeline_PointerCaptureLost(object sender, PointerRoutedEventArgs e)
+    {
+        _scrubbingTimeline = false;
+    }
+
+    private void RefreshAudioOutputDevicesAsync()
+    {
+        if (Interlocked.Exchange(ref _audioDevicesRefreshInFlight, 1) != 0) return;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var devices = App.SystemControl.GetAudioOutputDevices().ToList();
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    _suppressDeviceEvents = true;
+                    try
+                    {
+                        _audioDevices = devices;
+                        MediaOutputDeviceCombo.Items.Clear();
+                        int defaultIdx = -1;
+                        for (int i = 0; i < _audioDevices.Count; i++)
+                        {
+                            MediaOutputDeviceCombo.Items.Add(_audioDevices[i].Name);
+                            if (_audioDevices[i].IsDefault) defaultIdx = i;
+                        }
+                        if (defaultIdx >= 0) MediaOutputDeviceCombo.SelectedIndex = defaultIdx;
+                        else if (MediaOutputDeviceCombo.Items.Count > 0) MediaOutputDeviceCombo.SelectedIndex = 0;
+                    }
+                    finally
+                    {
+                        _suppressDeviceEvents = false;
+                    }
+                });
+            }
+            catch { }
+            finally
+            {
+                Interlocked.Exchange(ref _audioDevicesRefreshInFlight, 0);
+            }
+        });
+    }
+
+    private void MediaOutputDeviceCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_isInitialized || _suppressDeviceEvents) return;
+        int idx = MediaOutputDeviceCombo.SelectedIndex;
+        if (idx >= 0 && idx < _audioDevices.Count)
+        {
+            string targetId = _audioDevices[idx].Id;
+            _ = Task.Run(() => App.SystemControl.SetDefaultAudioOutputDevice(targetId));
+        }
+    }
+
+    private void ApplyCachedControlCenterState()
+    {
+        if (CtrlVolumeFill is null || MediaVolumeFill is null || CtrlBrightnessRow is null) return;
+
+        double ctrlVolW = CtrlVolumeTrack.ActualWidth > 0 ? CtrlVolumeTrack.ActualWidth : 520.0;
+        double mediaVolW = MediaVolumeTrack.ActualWidth > 0 ? MediaVolumeTrack.ActualWidth : 326.0;
+        double briW = CtrlBrightnessRow.ActualWidth > 0 ? CtrlBrightnessRow.ActualWidth : 520.0;
+
+        int effVol = _cachedMuted ? 0 : _cachedVolume;
+        CtrlVolumeFill.Width = Math.Round(ctrlVolW * (effVol / 100.0));
+        MediaVolumeFill.Width = Math.Round(mediaVolW * (effVol / 100.0));
+        CtrlVolumeText.Text = _cachedMuted ? "Muted" : $"{_cachedVolume}%";
+        MediaVolumeLabel.Text = _cachedMuted ? "Mute" : $"{_cachedVolume}%";
+        CtrlMuteIcon.Glyph = _cachedMuted || _cachedVolume == 0 ? "\uE74F" : "\uE767";
+
+        // Dynamic high-contrast ink whenever bright capsule fill extends beneath left glyph (>=10%) or right % (>=82%)
+        CtrlMuteIcon.Foreground = effVol >= 10 ? DarkInkBrush : LightInkBrush;
+        CtrlVolumeText.Foreground = effVol >= 82 ? DarkInkBrush : LightInkBrush;
+        if (MediaVolumeIcon is not null) MediaVolumeIcon.Foreground = effVol >= 10 ? DarkInkBrush : LightInkBrush;
+        MediaVolumeLabel.Foreground = effVol >= 82 ? DarkInkBrush : LightInkBrush;
+
+        // Auto-collapse Brightness row completely on desktop monitors lacking WMI & DDC/CI
+        bool wasVisible = CtrlBrightnessRow.Visibility == Visibility.Visible;
+        CtrlBrightnessRow.Visibility = _cachedBrightnessSupported ? Visibility.Visible : Visibility.Collapsed;
+        CtrlBrightnessFill.Width = Math.Round(briW * (_cachedBrightness / 100.0));
+        CtrlBrightnessText.Text = $"{_cachedBrightness}%";
+        if (CtrlBrightnessIcon is not null) CtrlBrightnessIcon.Foreground = _cachedBrightness >= 10 ? DarkInkBrush : LightInkBrush;
+        CtrlBrightnessText.Foreground = _cachedBrightness >= 82 ? DarkInkBrush : LightInkBrush;
+
+        if (wasVisible != _cachedBrightnessSupported && _isExpanded && _activeTab == 2)
+        {
+            ResizeAndPositionIsland();
+        }
+
+        UpdateDockAutoHideTile();
+        UpdateTaskbarTile();
+        UpdateDndVisuals();
+        UpdateGamingModeVisual();
+        PopulateControlsWave2Strip();
+    }
+
+    private void RefreshControlCenterAsync()
+    {
+        if (Interlocked.Exchange(ref _controlsRefreshInFlight, 1) != 0) return;
+        bool includeBrightness = _activeTab == 2;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                int vol = App.SystemControl.GetVolumePercent();
+                bool muted = App.SystemControl.GetMuted();
+                int bri = includeBrightness ? App.SystemControl.GetBrightnessPercent() : _cachedBrightness;
+                bool briSupported = includeBrightness ? App.SystemControl.IsBrightnessSupported : _cachedBrightnessSupported;
+
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    _cachedVolume = vol;
+                    _cachedMuted = muted;
+                    _cachedBrightness = bri;
+                    _cachedBrightnessSupported = briSupported;
+                    ApplyCachedControlCenterState();
+                });
+            }
+            catch { }
+            finally
+            {
+                Interlocked.Exchange(ref _controlsRefreshInFlight, 0);
+            }
+        });
+    }
+
+    private static SolidColorBrush SquircleBrush(bool active) =>
+        new(active ? Color.FromArgb(58, 59, 130, 246) : Color.FromArgb(13, 255, 255, 255));
+
+    private async Task RefreshRadioTilesAsync()
+    {
+        try
+        {
+            var wifi = await App.SystemControl.GetRadioStateAsync(global::Windows.Devices.Radios.RadioKind.WiFi);
+            bool wifiOn = wifi.Available ? wifi.IsOn : App.SystemControl.IsNetworkAvailable();
+            CtrlWifiBtn.Background = SquircleBrush(wifiOn);
+
+            var bt = await App.SystemControl.GetRadioStateAsync(global::Windows.Devices.Radios.RadioKind.Bluetooth);
+            CtrlBtBtn.Background = SquircleBrush(bt.Available && bt.IsOn);
+        }
+        catch { }
+    }
+
+    private void CommitVolumePercent(int val)
+    {
+        val = Math.Clamp(val, 0, 100);
+        _cachedVolume = val;
+        _cachedMuted = false;
+        ApplyCachedControlCenterState();
+        _ = Task.Run(() =>
+        {
+            App.SystemControl.SetMuted(false);
+            App.SystemControl.SetVolumePercent(val);
+        });
+    }
+
+    private void CommitBrightnessPercent(int val)
+    {
+        val = Math.Clamp(val, 0, 100);
+        _cachedBrightness = val;
+        ApplyCachedControlCenterState();
+
+        Interlocked.Exchange(ref _pendingBrightness, val);
+        if (Interlocked.Exchange(ref _brightnessWorkerActive, 1) == 0)
+        {
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    while (true)
+                    {
+                        int target = Interlocked.Exchange(ref _pendingBrightness, -1);
+                        if (target < 0) break;
+                        App.SystemControl.SetBrightnessPercent(target);
+                    }
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref _brightnessWorkerActive, 0);
+                }
+            });
+        }
+    }
+
+    private void CtrlVolume_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        _scrubbingCtrlVol = true;
+        CtrlVolumeTrack.CapturePointer(e.Pointer);
+        double w = CtrlVolumeTrack.ActualWidth > 0 ? CtrlVolumeTrack.ActualWidth : 520.0;
+        CommitVolumePercent((int)Math.Round(Math.Clamp(e.GetCurrentPoint(CtrlVolumeTrack).Position.X / w, 0, 1) * 100));
+    }
+
+    private void CtrlVolume_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_scrubbingCtrlVol) return;
+        double w = CtrlVolumeTrack.ActualWidth > 0 ? CtrlVolumeTrack.ActualWidth : 520.0;
+        CommitVolumePercent((int)Math.Round(Math.Clamp(e.GetCurrentPoint(CtrlVolumeTrack).Position.X / w, 0, 1) * 100));
+    }
+
+    private void CtrlVolume_PointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_scrubbingCtrlVol) return;
+        _scrubbingCtrlVol = false;
+        CtrlVolumeTrack.ReleasePointerCapture(e.Pointer);
+    }
+
+    private void CtrlVolume_PointerCaptureLost(object sender, PointerRoutedEventArgs e) => _scrubbingCtrlVol = false;
+
+    private void MediaVolume_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        _scrubbingMediaVol = true;
+        MediaVolumeTrack.CapturePointer(e.Pointer);
+        double w = MediaVolumeTrack.ActualWidth > 0 ? MediaVolumeTrack.ActualWidth : 326.0;
+        CommitVolumePercent((int)Math.Round(Math.Clamp(e.GetCurrentPoint(MediaVolumeTrack).Position.X / w, 0, 1) * 100));
+    }
+
+    private void MediaVolume_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_scrubbingMediaVol) return;
+        double w = MediaVolumeTrack.ActualWidth > 0 ? MediaVolumeTrack.ActualWidth : 326.0;
+        CommitVolumePercent((int)Math.Round(Math.Clamp(e.GetCurrentPoint(MediaVolumeTrack).Position.X / w, 0, 1) * 100));
+    }
+
+    private void MediaVolume_PointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_scrubbingMediaVol) return;
+        _scrubbingMediaVol = false;
+        MediaVolumeTrack.ReleasePointerCapture(e.Pointer);
+    }
+
+    private void MediaVolume_PointerCaptureLost(object sender, PointerRoutedEventArgs e) => _scrubbingMediaVol = false;
+
+    private void VolumeCapsule_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
+    {
+        int delta = e.GetCurrentPoint(RootGrid).Properties.MouseWheelDelta;
+        if (delta == 0) return;
+        CommitVolumePercent(_cachedVolume + (delta > 0 ? 2 : -2));
+        e.Handled = true;
+    }
+
+    private void CtrlBrightness_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_cachedBrightnessSupported) return;
+        _scrubbingBrightness = true;
+        CtrlBrightnessRow.CapturePointer(e.Pointer);
+        double w = CtrlBrightnessRow.ActualWidth > 0 ? CtrlBrightnessRow.ActualWidth : 520.0;
+        CommitBrightnessPercent((int)Math.Round(Math.Clamp(e.GetCurrentPoint(CtrlBrightnessRow).Position.X / w, 0, 1) * 100));
+    }
+
+    private void CtrlBrightness_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_scrubbingBrightness) return;
+        double w = CtrlBrightnessRow.ActualWidth > 0 ? CtrlBrightnessRow.ActualWidth : 520.0;
+        CommitBrightnessPercent((int)Math.Round(Math.Clamp(e.GetCurrentPoint(CtrlBrightnessRow).Position.X / w, 0, 1) * 100));
+    }
+
+    private void CtrlBrightness_PointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_scrubbingBrightness) return;
+        _scrubbingBrightness = false;
+        CtrlBrightnessRow.ReleasePointerCapture(e.Pointer);
+    }
+
+    private void CtrlBrightness_PointerCaptureLost(object sender, PointerRoutedEventArgs e) => _scrubbingBrightness = false;
+
+    private void BrightnessCapsule_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_cachedBrightnessSupported) return;
+        int delta = e.GetCurrentPoint(RootGrid).Properties.MouseWheelDelta;
+        if (delta == 0) return;
+        CommitBrightnessPercent(_cachedBrightness + (delta > 0 ? 4 : -4));
+        e.Handled = true;
+    }
+
+    private async void CtrlWifi_Click(object sender, RoutedEventArgs e)
+    {
+        _ = await App.SystemControl.ToggleRadioOrOpenSettingsAsync(global::Windows.Devices.Radios.RadioKind.WiFi);
+        await RefreshRadioTilesAsync();
+    }
+
+    private async void CtrlBt_Click(object sender, RoutedEventArgs e)
+    {
+        _ = await App.SystemControl.ToggleRadioOrOpenSettingsAsync(global::Windows.Devices.Radios.RadioKind.Bluetooth);
+        await RefreshRadioTilesAsync();
+    }
+
+    private void CtrlMute_Click(object sender, RoutedEventArgs e)
+    {
+        bool next = !_cachedMuted;
+        _cachedMuted = next;
+        ApplyCachedControlCenterState();
+        _ = Task.Run(() => App.SystemControl.SetMuted(next));
+    }
+
+    private void CtrlDnd_Click(object sender, RoutedEventArgs e)
+    {
+        _dndEnabled = !_dndEnabled;
+        UpdateDndVisuals();
+    }
+
+    private void UpdateDndVisuals()
+    {
+        if (CtrlDndBtn is not null) CtrlDndBtn.Background = SquircleBrush(_dndEnabled);
+        FocusDndBadge.Text = _dndEnabled ? "DND ON" : "DND OFF";
+        FocusDndToggleBtn.Background = _dndEnabled
+            ? new SolidColorBrush(Color.FromArgb(255, 59, 130, 246))
+            : new SolidColorBrush(Color.FromArgb(255, 26, 30, 42));
+    }
+
+    private void CtrlDockAutoHide_Click(object sender, RoutedEventArgs e)
+    {
+        App.Dock.VisibilityMode = App.Dock.VisibilityMode switch
+        {
+            DockVisibilityMode.SmartAutoHide => DockVisibilityMode.AlwaysAutoHide,
+            DockVisibilityMode.AlwaysAutoHide => DockVisibilityMode.AlwaysVisible,
+            _ => DockVisibilityMode.SmartAutoHide
+        };
+        App.Settings.SaveToDisk();
+        UpdateDockAutoHideTile();
+    }
+
+    private void OnDockVisibilityChanged(object? sender, DockVisibilityMode mode)
+    {
+        DispatcherQueue.TryEnqueue(UpdateDockAutoHideTile);
+    }
+
+    private void UpdateDockAutoHideTile()
+    {
+        if (CtrlDockAutoHideBtn is null || CtrlDockLabel is null) return;
+        bool isAuto = App.Dock.VisibilityMode != DockVisibilityMode.AlwaysVisible;
+        CtrlDockAutoHideBtn.Background = SquircleBrush(isAuto);
+        CtrlDockLabel.Text = App.Dock.VisibilityMode switch
+        {
+            DockVisibilityMode.SmartAutoHide => "Smart",
+            DockVisibilityMode.AlwaysAutoHide => "Auto",
+            _ => "Pinned"
+        };
+    }
+
+    private void CtrlTaskbar_Click(object sender, RoutedEventArgs e)
+    {
+        App.Taskbar.HideTaskbar = !App.Taskbar.HideTaskbar;
+        App.Settings.SaveToDisk();
+    }
+
+    private void OnHideTaskbarChanged(object? sender, bool hidden)
+    {
+        DispatcherQueue.TryEnqueue(UpdateTaskbarTile);
+    }
+
+    private void UpdateTaskbarTile()
+    {
+        if (CtrlTaskbarBtn is not null) CtrlTaskbarBtn.Background = SquircleBrush(App.Taskbar.HideTaskbar);
+    }
+
+    private void OpenSettings_Click(object sender, RoutedEventArgs e)
+    {
+        if (Application.Current is App app) app.OpenSettings();
+    }
+
+    // === CLIPS TAB (RAM-only 15-item history) ===
+    private void OnClipboardHistoryChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_isExpanded && _activeTab == 3)
+            {
+                RefreshClipsList();
+            }
+        });
+    }
+
+    private void RefreshClipsList()
+    {
+        if (ClipsListPanel is null || ClipsHeaderText is null) return;
+        ClipsListPanel.Children.Clear();
+        var entries = App.ClipboardHistory.Entries;
+        ClipsHeaderText.Text = $"Clipboard History ({entries.Count} / 15)";
+
+        if (entries.Count == 0)
+        {
+            ClipsListPanel.Children.Add(new TextBlock
+            {
+                Text = "Copy text, links, or files anywhere on Windows to capture them here.",
+                FontFamily = new FontFamily("Segoe UI Variable"),
+                FontSize = 11.5,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 122, 132, 150)),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(4, 12, 4, 0)
+            });
+            return;
+        }
+
+        foreach (var entry in entries)
+        {
+            var row = new Grid
+            {
+                ColumnSpacing = 8,
+                Padding = new Thickness(10, 7, 8, 7)
+            };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var badge = new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(255, 26, 30, 42)),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(6, 2, 6, 2),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock
+                {
+                    Text = entry.Kind,
+                    FontFamily = new FontFamily("Segoe UI Variable"),
+                    FontSize = 10,
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                    Foreground = new SolidColorBrush(Color.FromArgb(255, 147, 197, 253))
+                }
+            };
+            Grid.SetColumn(badge, 0);
+
+            var textStack = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+            textStack.Children.Add(new TextBlock
+            {
+                Text = entry.PreviewText,
+                FontFamily = new FontFamily("Segoe UI Variable"),
+                FontSize = 11.5,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 245, 247, 250)),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxLines = 1
+            });
+            textStack.Children.Add(new TextBlock
+            {
+                Text = entry.CapturedAt.LocalDateTime.ToString("h:mm tt"),
+                FontFamily = new FontFamily("Segoe UI Variable"),
+                FontSize = 9.5,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 122, 132, 150))
+            });
+            Grid.SetColumn(textStack, 1);
+
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+            var captured = entry;
+
+            var copyBtn = new Button
+            {
+                Width = 26,
+                Height = 26,
+                Padding = new Thickness(0),
+                CornerRadius = new CornerRadius(8),
+                Background = new SolidColorBrush(Color.FromArgb(255, 26, 30, 42)),
+                BorderThickness = new Thickness(0),
+                Content = new FontIcon { Glyph = "\uE8C8", FontSize = 11, Foreground = new SolidColorBrush(Colors.White) }
+            };
+            ToolTipService.SetToolTip(copyBtn, "Copy");
+            copyBtn.Click += (_, _) => App.ClipboardHistory.CopyBack(captured);
+
+            var pinBtn = new Button
+            {
+                Width = 26,
+                Height = 26,
+                Padding = new Thickness(0),
+                CornerRadius = new CornerRadius(8),
+                Background = new SolidColorBrush(captured.IsPinned ? Color.FromArgb(255, 59, 130, 246) : Color.FromArgb(255, 26, 30, 42)),
+                BorderThickness = new Thickness(0),
+                Content = new FontIcon { Glyph = "\uE718", FontSize = 11, Foreground = new SolidColorBrush(Colors.White) }
+            };
+            ToolTipService.SetToolTip(pinBtn, captured.IsPinned ? "Unpin" : "Pin");
+            pinBtn.Click += (_, _) => App.ClipboardHistory.TogglePin(captured.Id);
+
+            actions.Children.Add(copyBtn);
+            actions.Children.Add(pinBtn);
+            Grid.SetColumn(actions, 2);
+
+            row.Children.Add(badge);
+            row.Children.Add(textStack);
+            row.Children.Add(actions);
+
+            var card = new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(13, 255, 255, 255)),
+                BorderThickness = new Thickness(0),
+                CornerRadius = new CornerRadius(10),
+                Child = row
+            };
+            ClipsListPanel.Children.Add(card);
+        }
+    }
+
+    private void ClipsClear_Click(object sender, RoutedEventArgs e)
+    {
+        App.ClipboardHistory.ClearUnpinned();
+    }
+
+    // === FOCUS TAB ===
+    private void FocusPreset_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && int.TryParse(btn.Tag?.ToString(), out int mins))
+        {
+            _focusPresetMinutes = mins;
+            _focusRunning = false;
+            _focusTimer.Stop();
+            _focusRemaining = TimeSpan.FromMinutes(mins);
+            FocusStartPauseBtn.Content = "Start";
+            UpdateFocusPresetVisuals();
+            UpdateFocusText();
+            RenderFocusRing();
+        }
+    }
+
+    private void UpdateFocusPresetVisuals()
+    {
+        Button[] presets = [PresetBtn15, PresetBtn25, PresetBtn45, PresetBtn60];
+        var activeBg = new SolidColorBrush(Color.FromArgb(36, 255, 255, 255));
+        var activeFg = new SolidColorBrush(Color.FromArgb(255, 245, 247, 250));
+        var idleBg = new SolidColorBrush(Color.FromArgb(13, 255, 255, 255));
+        var idleFg = new SolidColorBrush(Color.FromArgb(255, 168, 178, 194));
+
+        foreach (var p in presets)
+        {
+            bool active = p.Tag?.ToString() == _focusPresetMinutes.ToString();
+            p.Background = active ? activeBg : idleBg;
+            p.Foreground = active ? activeFg : idleFg;
+            p.BorderThickness = new Thickness(0);
+        }
+    }
+
+    private void LoadFocusGoal()
+    {
+        try
+        {
+            string goalPath = System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Nectar", "focus_goal.txt");
+            if (File.Exists(goalPath))
+            {
+                string text = File.ReadAllText(goalPath).Trim();
+                _lastSavedFocusGoal = text;
+                FocusGoalBox.Text = text;
+            }
+        }
+        catch { }
+    }
+
+    private void FocusGoalBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!_isInitialized) return;
+        // Debounce 1500ms instead of writing on every keystroke
+        _focusGoalSaveTimer.Stop();
+        _focusGoalSaveTimer.Start();
+    }
+
+    private void FocusGoalBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        _focusGoalSaveTimer.Stop();
+        PersistFocusGoalIfChanged();
+    }
+
+    private void FocusGoalBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Enter)
+        {
+            _focusGoalSaveTimer.Stop();
+            PersistFocusGoalIfChanged();
+        }
+    }
+
+    private void PersistFocusGoalIfChanged()
+    {
+        string current = (FocusGoalBox?.Text ?? string.Empty).Trim();
+        if (string.Equals(current, _lastSavedFocusGoal, StringComparison.Ordinal))
+        {
+            return;
+        }
+        _lastSavedFocusGoal = current;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                string dir = System.IO.Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "Nectar");
+                Directory.CreateDirectory(dir);
+                File.WriteAllText(System.IO.Path.Combine(dir, "focus_goal.txt"), current);
+            }
+            catch { }
+        });
+    }
+
+    private void FocusStartPause_Click(object sender, RoutedEventArgs e)
+    {
+        _focusRunning = !_focusRunning;
+        if (_focusRunning)
+        {
+            _focusTimer.Start();
+            FocusStartPauseBtn.Content = "Pause";
+        }
+        else
+        {
+            _focusTimer.Stop();
+            FocusStartPauseBtn.Content = "Resume";
+        }
+        UpdateFocusText();
+    }
+
+    private void FocusReset_Click(object sender, RoutedEventArgs e)
+    {
+        _focusRunning = false;
+        _focusTimer.Stop();
+        _focusRemaining = TimeSpan.FromMinutes(_focusPresetMinutes);
+        FocusStartPauseBtn.Content = "Start";
+        UpdateFocusText();
+        RenderFocusRing();
+    }
+
+    private void OnFocusTick(object? sender, object e)
+    {
+        if (_focusRemaining.TotalSeconds <= 1)
+        {
+            _focusRunning = false;
+            _focusTimer.Stop();
+            _focusRemaining = TimeSpan.Zero;
+            FocusStartPauseBtn.Content = "Start";
+        }
+        else
+        {
+            _focusRemaining = _focusRemaining.Subtract(TimeSpan.FromSeconds(1));
+        }
+
+        UpdateFocusText();
+        RenderFocusRing();
+    }
+
+    private void UpdateFocusText()
+    {
+        string mmss = $"{(int)_focusRemaining.TotalMinutes:D2}:{_focusRemaining.Seconds:D2}";
+        FocusCountdownText.Text = mmss;
+        StatusFocusPillText.Text = _focusRunning ? $"Focus {mmss}" : $"Focus {_focusPresetMinutes}m";
+    }
+
+    private void RenderFocusRing()
+    {
+        if (FocusRingCanvas is null) return;
+        FocusRingCanvas.Children.Clear();
+
+        double size = 116;
+        double cx = size / 2.0;
+        double cy = size / 2.0;
+        double r = 50;
+
+        var track = new Ellipse
+        {
+            Width = r * 2,
+            Height = r * 2,
+            Stroke = new SolidColorBrush(Color.FromArgb(32, 255, 255, 255)),
+            StrokeThickness = 5
+        };
+        Canvas.SetLeft(track, cx - r);
+        Canvas.SetTop(track, cy - r);
+        FocusRingCanvas.Children.Add(track);
+
+        double total = Math.Max(1.0, _focusPresetMinutes * 60.0);
+        double progress = Math.Clamp(_focusRemaining.TotalSeconds / total, 0.0, 1.0);
+        if (progress > 0.01)
+        {
+            double angle = progress * 359.5;
+            double rad = (angle - 90.0) * Math.PI / 180.0;
+            double endX = cx + r * Math.Cos(rad);
+            double endY = cy + r * Math.Sin(rad);
+
+            var fig = new PathFigure
+            {
+                StartPoint = new global::Windows.Foundation.Point(cx, cy - r),
+                IsClosed = false
+            };
+            fig.Segments.Add(new ArcSegment
+            {
+                Point = new global::Windows.Foundation.Point(endX, endY),
+                Size = new global::Windows.Foundation.Size(r, r),
+                IsLargeArc = angle > 180.0,
+                SweepDirection = SweepDirection.Clockwise
+            });
+
+            var geo = new PathGeometry();
+            geo.Figures.Add(fig);
+            var arc = new Microsoft.UI.Xaml.Shapes.Path
+            {
+                Data = geo,
+                Stroke = App.Accent.CreateSolidBrush(255),
+                StrokeThickness = 5,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round
+            };
+            FocusRingCanvas.Children.Add(arc);
+        }
+    }
+
+    // === DROP TAB (File Holding Shelf + NekoDrop Radar) ===
+    private void OnNekoDropChanged(object? sender, NekoSnapshot snapshot)
+    {
+        DispatcherQueue.TryEnqueue(() => ApplyNekoDrop(snapshot));
+    }
+
+    private void ApplyNekoDrop(NekoSnapshot s)
+    {
+        string moduleSuffix = s.Modules is { Count: > 0 } ? $" · {s.Modules.Count} mod" : string.Empty;
+        DropRadarTitle.Text = s.Connected
+            ? $"NekoDrop · {s.Devices.Count} nearby{moduleSuffix}"
+            : "NekoDrop Radar";
+        DropStatusSubtitle.Text = s.ServiceInstalled && !s.ServiceRunning
+            ? "Service stopped"
+            : s.StatusText;
+        if (DropStartServiceBtn is not null)
+        {
+            DropStartServiceBtn.Visibility = s.ServiceInstalled && !s.ServiceRunning
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+        DropSelectedFilesText.Text = _queuedDropFiles.Count == 1
+            ? "1 staged file"
+            : $"{_queuedDropFiles.Count} staged files";
+        RenderDropRadar(s);
+    }
+
+    private async void DropStartService_Click(object sender, RoutedEventArgs e)
+    {
+        DropStatusSubtitle.Text = "Starting NekoDropService...";
+        bool ok = await App.NekoDrop.StartWindowsServiceElevatedAsync();
+        if (ok)
+        {
+            await App.NekoDrop.RefreshSnapshotAsync();
+        }
+        else
+        {
+            DropStatusSubtitle.Text = "Could not start service (cancelled or denied)";
+        }
+    }
+
+    private void DropOpenApp_Click(object sender, RoutedEventArgs e)
+    {
+        bool ok = App.NekoDrop.TryOpenOrUncloakCompanion();
+        if (!ok)
+        {
+            DropStatusSubtitle.Text = "NekoDrop app not found";
+        }
+    }
+
+    private void RenderDropShelf()
+    {
+        if (DropShelfPanel is null) return;
+        DropShelfPanel.Children.Clear();
+
+        if (_queuedDropFiles.Count == 0)
+        {
+            DropShelfPanel.Children.Add(new TextBlock
+            {
+                Text = "Drag files onto the Island or click Add Files to stage them here.",
+                TextWrapping = TextWrapping.Wrap,
+                FontFamily = new FontFamily("Segoe UI Variable"),
+                FontSize = 11,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 122, 132, 150))
+            });
+            DropSelectedFilesText.Text = "0 staged files";
+            if (DropSendBtn is not null) DropSendBtn.IsEnabled = false;
+            return;
+        }
+
+        DropSelectedFilesText.Text = _queuedDropFiles.Count == 1
+            ? "1 staged file"
+            : $"{_queuedDropFiles.Count} staged files";
+        if (DropSendBtn is not null) DropSendBtn.IsEnabled = true;
+
+        foreach (var path in _queuedDropFiles.ToList())
+        {
+            string name = System.IO.Path.GetFileName(path);
+            var row = new Grid { ColumnSpacing = 6, Padding = new Thickness(8, 5, 6, 5) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var openBtn = new Button
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Background = new SolidColorBrush(Colors.Transparent),
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(0),
+                Content = new TextBlock
+                {
+                    Text = name,
+                    FontFamily = new FontFamily("Segoe UI Variable"),
+                    FontSize = 11.5,
+                    Foreground = new SolidColorBrush(Color.FromArgb(255, 245, 247, 250)),
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                }
+            };
+            ToolTipService.SetToolTip(openBtn, $"Reveal {path}");
+            string capturedPath = path;
+            openBtn.Click += (_, _) =>
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{capturedPath}\"") { UseShellExecute = true });
+                }
+                catch { }
+            };
+            Grid.SetColumn(openBtn, 0);
+
+            var removeBtn = new Button
+            {
+                Width = 22,
+                Height = 22,
+                Padding = new Thickness(0),
+                CornerRadius = new CornerRadius(6),
+                Background = new SolidColorBrush(Color.FromArgb(255, 26, 30, 42)),
+                BorderThickness = new Thickness(0),
+                Content = new FontIcon { Glyph = "\uE711", FontSize = 9, Foreground = new SolidColorBrush(Color.FromArgb(255, 160, 170, 186)) }
+            };
+            removeBtn.Click += (_, _) =>
+            {
+                _queuedDropFiles.Remove(capturedPath);
+                RenderDropShelf();
+            };
+            Grid.SetColumn(removeBtn, 1);
+
+            row.Children.Add(openBtn);
+            row.Children.Add(removeBtn);
+
+            DropShelfPanel.Children.Add(new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(13, 255, 255, 255)),
+                BorderThickness = new Thickness(0),
+                CornerRadius = new CornerRadius(10),
+                Child = row
+            });
+        }
+    }
+
+    private void RenderDropRadar(NekoSnapshot s)
+    {
+        if (RadarCanvas is null) return;
+        RadarCanvas.Children.Clear();
+
+        double cx = 105.0;
+        double cy = 50.0;
+        double[] radii = [18.0, 32.0, 46.0];
+
+        foreach (double rad in radii)
+        {
+            var fig = new PathFigure { StartPoint = new global::Windows.Foundation.Point(cx - rad, cy), IsClosed = false };
+            fig.Segments.Add(new ArcSegment
+            {
+                Point = new global::Windows.Foundation.Point(cx + rad, cy),
+                Size = new global::Windows.Foundation.Size(rad, rad),
+                IsLargeArc = false,
+                SweepDirection = SweepDirection.Clockwise
+            });
+            var geo = new PathGeometry();
+            geo.Figures.Add(fig);
+            RadarCanvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Path
+            {
+                Data = geo,
+                Stroke = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
+                StrokeThickness = 1
+            });
+        }
+
+        var originDot = new Ellipse
+        {
+            Width = 10,
+            Height = 10,
+            Fill = App.Accent.CreateSolidBrush(255)
+        };
+        Canvas.SetLeft(originDot, cx - 5);
+        Canvas.SetTop(originDot, cy - 5);
+        RadarCanvas.Children.Add(originDot);
+
+        int count = Math.Min(s.Devices.Count, 5);
+        for (int i = 0; i < count; i++)
+        {
+            var peer = s.Devices[i];
+            double angle = Math.PI * (0.2 + 0.6 * ((i + 0.5) / Math.Max(1, count)));
+            double dist = 56.0 + (i % 2) * 24.0;
+            double px = cx - dist * Math.Cos(angle);
+            double py = cy - dist * Math.Sin(angle);
+
+            var pBtn = new Button
+            {
+                Content = peer.Name,
+                FontSize = 10,
+                Padding = new Thickness(8, 3, 8, 3),
+                CornerRadius = new CornerRadius(10),
+                Background = new SolidColorBrush(Color.FromArgb(255, 30, 36, 52)),
+                Foreground = new SolidColorBrush(Colors.White),
+                BorderBrush = App.Accent.CreateSolidBrush(200),
+                BorderThickness = new Thickness(1)
+            };
+            var captured = peer;
+            pBtn.Click += async (_, _) => await SendQueuedFilesToPeerAsync(captured.Id);
+            Canvas.SetLeft(pBtn, Math.Clamp(px - 32, 4, 140));
+            Canvas.SetTop(pBtn, Math.Clamp(py - 12, 4, 82));
+            RadarCanvas.Children.Add(pBtn);
+        }
+    }
+
+    private async Task SendQueuedFilesToPeerAsync(string peerId)
+    {
+        if (_queuedDropFiles.Count == 0)
+        {
+            await PickFilesAsync();
+        }
+        if (_queuedDropFiles.Count > 0)
+        {
+            await App.NekoDrop.SendFilesAsync(peerId, _queuedDropFiles);
+        }
+    }
+
+    private void DropZone_DragOver(object sender, DragEventArgs e)
+    {
+        e.AcceptedOperation = DataPackageOperation.Copy;
+        if (!_isExpanded || _activeTab != 5)
+        {
+            OpenExpandedTab(5);
+        }
+    }
+
+    private async void DropZone_Drop(object sender, DragEventArgs e)
+    {
+        if (e.DataView.Contains(StandardDataFormats.StorageItems))
+        {
+            var items = await e.DataView.GetStorageItemsAsync();
+            foreach (var item in items)
+            {
+                if (item is StorageFile file && !_queuedDropFiles.Contains(file.Path))
+                {
+                    _queuedDropFiles.Add(file.Path);
+                }
+            }
+            RenderDropShelf();
+        }
+    }
+
+    private void DropClearShelf_Click(object sender, RoutedEventArgs e)
+    {
+        _queuedDropFiles.Clear();
+        RenderDropShelf();
+    }
+
+    private void DropPickFiles_Click(object sender, RoutedEventArgs e) => _ = PickFilesAsync();
+
+    private async Task PickFilesAsync()
+    {
+        try
+        {
+            var picker = new FileOpenPicker();
+            InitializeWithWindow.Initialize(picker, _hwnd);
+            picker.FileTypeFilter.Add("*");
+            var files = await picker.PickMultipleFilesAsync();
+            if (files is not null)
+            {
+                foreach (var f in files)
+                {
+                    if (!_queuedDropFiles.Contains(f.Path))
+                    {
+                        _queuedDropFiles.Add(f.Path);
+                    }
+                }
+                RenderDropShelf();
+            }
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"PickFilesAsync error: {ex.Message}");
+        }
+    }
+
+    private void DropReceive_Click(object sender, RoutedEventArgs e) => _ = App.NekoDrop.OpenReceiveAsync();
+    private void DropRefresh_Click(object sender, RoutedEventArgs e) => _ = App.NekoDrop.RefreshSnapshotAsync();
+    private void DropPaste_Click(object sender, RoutedEventArgs e) => _ = PasteToDropShelfAsync();
+
+    private async void DropSend_Click(object sender, RoutedEventArgs e)
+    {
+        if (_queuedDropFiles.Count == 0) return;
+        DropStatusSubtitle.Text = $"Sending {_queuedDropFiles.Count} item(s)...";
+        var (ok, status) = await App.NekoDrop.SendStagedFilesAsync(_queuedDropFiles.ToList());
+        DropStatusSubtitle.Text = status;
+        if (ok && DropSendBtn is not null)
+        {
+            ToolTipService.SetToolTip(DropSendBtn, status);
+        }
+    }
+
+    private async Task PasteToDropShelfAsync()
+    {
+        try
+        {
+            var data = Clipboard.GetContent();
+            if (data is null) return;
+
+            int added = 0;
+            string tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "NectarDrop");
+
+            if (data.Contains(StandardDataFormats.StorageItems))
+            {
+                var items = await data.GetStorageItemsAsync();
+                foreach (var item in items)
+                {
+                    if (!string.IsNullOrWhiteSpace(item.Path) && !_queuedDropFiles.Contains(item.Path))
+                    {
+                        _queuedDropFiles.Add(item.Path);
+                        added++;
+                    }
+                }
+            }
+            else if (data.Contains(StandardDataFormats.Bitmap))
+            {
+                Directory.CreateDirectory(tempDir);
+                var bmpRef = await data.GetBitmapAsync();
+                using var stream = await bmpRef.OpenReadAsync();
+                var decoder = await global::Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(stream);
+                var pixels = await decoder.GetPixelDataAsync();
+                string pngPath = System.IO.Path.Combine(tempDir, $"clip_{DateTime.Now:yyyyMMdd_HHmmss_fff}.png");
+                using (var fs = File.Create(pngPath))
+                using (var ras = fs.AsRandomAccessStream())
+                {
+                    var encoder = await global::Windows.Graphics.Imaging.BitmapEncoder.CreateAsync(
+                        global::Windows.Graphics.Imaging.BitmapEncoder.PngEncoderId, ras);
+                    encoder.SetPixelData(
+                        decoder.BitmapPixelFormat,
+                        decoder.BitmapAlphaMode,
+                        decoder.PixelWidth,
+                        decoder.PixelHeight,
+                        decoder.DpiX,
+                        decoder.DpiY,
+                        pixels.DetachPixelData());
+                    await encoder.FlushAsync();
+                }
+                _queuedDropFiles.Add(pngPath);
+                added++;
+            }
+            else if (data.Contains(StandardDataFormats.WebLink))
+            {
+                Directory.CreateDirectory(tempDir);
+                var uri = await data.GetWebLinkAsync();
+                string urlPath = System.IO.Path.Combine(tempDir, $"link_{DateTime.Now:yyyyMMdd_HHmmss_fff}.url");
+                await File.WriteAllTextAsync(urlPath, $"[InternetShortcut]{Environment.NewLine}URL={uri}{Environment.NewLine}");
+                _queuedDropFiles.Add(urlPath);
+                added++;
+            }
+            else if (data.Contains(StandardDataFormats.Text))
+            {
+                string txt = (await data.GetTextAsync()) ?? string.Empty;
+                if (!string.IsNullOrWhiteSpace(txt))
+                {
+                    Directory.CreateDirectory(tempDir);
+                    bool isUrl = Uri.TryCreate(txt.Trim(), UriKind.Absolute, out var u) &&
+                                 (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps);
+                    string outPath = isUrl
+                        ? System.IO.Path.Combine(tempDir, $"link_{DateTime.Now:yyyyMMdd_HHmmss_fff}.url")
+                        : System.IO.Path.Combine(tempDir, $"note_{DateTime.Now:yyyyMMdd_HHmmss_fff}.txt");
+                    string payload = isUrl ? $"[InternetShortcut]{Environment.NewLine}URL={txt.Trim()}{Environment.NewLine}" : txt;
+                    await File.WriteAllTextAsync(outPath, payload);
+                    _queuedDropFiles.Add(outPath);
+                    added++;
+                }
+            }
+
+            if (added > 0)
+            {
+                RenderDropShelf();
+                DropStatusSubtitle.Text = $"Staged {added} pasted item(s)";
+            }
+            else
+            {
+                DropStatusSubtitle.Text = "Clipboard has no file, image, or text";
+            }
+        }
+        catch (Exception ex)
+        {
+            DropStatusSubtitle.Text = "Could not paste clipboard item";
+            Win32InteropHelper.Log($"PasteToDropShelfAsync error: {ex.Message}");
+        }
+    }
+
+    // === GLASS PRESETS & GAMING MODE ===
+    private void OnPresetChanged(object? sender, GlassPresetSpec spec)
+    {
+        DispatcherQueue.TryEnqueue(() => ApplyGlassPreset(spec));
+    }
+
+    private void ApplyGlassPreset(GlassPresetSpec spec)
+    {
+        ApplyNotchSurfaceVisual();
+        if (_acrylicController is not null)
+        {
+            _acrylicController.TintColor = spec.TintColor;
+            _acrylicController.TintOpacity = spec.NotchTintOpacity;
+            _acrylicController.LuminosityOpacity = spec.NotchLuminosityOpacity;
+            _acrylicController.FallbackColor = spec.FallbackColor;
+        }
+    }
+
+    private void ApplyNotchSurfaceVisual()
+    {
+        if (NotchOutlinePath is null) return;
+        if (!_isExpanded && !_showingBanner && !_showingHud)
+        {
+            NotchOutlinePath.Fill = MatteIdleFillBrush;
+            NotchOutlinePath.Stroke = MatteIdleStrokeBrush;
+            NotchOutlinePath.StrokeThickness = 0.75;
+        }
+        else
+        {
+            var spec = App.Settings.CurrentPreset;
+            NotchOutlinePath.Fill = new SolidColorBrush(spec.NotchSurfaceFill);
+            NotchOutlinePath.Stroke = new SolidColorBrush(spec.SpecularBorder);
+            NotchOutlinePath.StrokeThickness = 1.0;
+        }
+    }
+
+    private void OnGamingModeChanged(object? sender, bool active)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            UpdateGamingModeVisual();
+            if (active)
+            {
+                _hoverExpandTimer.Stop();
+                DismissEphemeralOverlays();
+                if (_mediaTickTimer.IsEnabled) _mediaTickTimer.Stop();
+            }
+            else if (App.Media.Current.IsPlaying && !_mediaTickTimer.IsEnabled)
+            {
+                _mediaTickTimer.Start();
+            }
+            UpdateRetractedState();
+        });
+    }
+
+    private void UpdateGamingModeVisual()
+    {
+        if (CtrlGamingBtn is null) return;
+        CtrlGamingBtn.Background = SquircleBrush(App.GamingMode.IsActive);
+    }
+
+    private void CtrlGaming_Click(object sender, RoutedEventArgs e)
+    {
+        App.GamingMode.ManualOverride = !App.GamingMode.ManualOverride;
+        App.Settings.SaveToDisk();
+        UpdateGamingModeVisual();
+        PopulateControlsWave2Strip();
+    }
+
+    // === POWER QUICK ACTIONS (1-click inline confirmation guard for Restart/Shutdown) ===
+    private void PowerLock_Click(object sender, RoutedEventArgs e) => _ = Win32InteropHelper.LockWorkStation();
+    private void PowerSleep_Click(object sender, RoutedEventArgs e) => _ = Win32InteropHelper.SetSuspendState(false, false, false);
+
+    private void PowerRestart_Click(object sender, RoutedEventArgs e)
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (now <= _restartConfirmUntil)
+        {
+            _restartConfirmUntil = DateTimeOffset.MinValue;
+            PowerRestartText.Text = "Restart";
+            try { Process.Start(new ProcessStartInfo("shutdown.exe", "/r /t 0") { CreateNoWindow = true, UseShellExecute = false }); } catch { }
+        }
+        else
+        {
+            _restartConfirmUntil = now.AddSeconds(4);
+            PowerRestartText.Text = "Confirm?";
+        }
+    }
+
+    private void PowerShutdown_Click(object sender, RoutedEventArgs e)
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (now <= _shutdownConfirmUntil)
+        {
+            _shutdownConfirmUntil = DateTimeOffset.MinValue;
+            PowerShutdownText.Text = "Shutdown";
+            try { Process.Start(new ProcessStartInfo("shutdown.exe", "/s /t 0") { CreateNoWindow = true, UseShellExecute = false }); } catch { }
+        }
+        else
+        {
+            _shutdownConfirmUntil = now.AddSeconds(4);
+            PowerShutdownText.Text = "Confirm?";
+        }
+    }
+
+    // === EPHEMERAL HARDWARE HUD & LIVE TOAST BANNER ===
+    private void OnHardwareHudEvent(object? sender, HudEvent ev)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_isExpanded || App.GamingMode.IsActive) return;
+            EnsureNotchVisible();
+            _showingBanner = false;
+            _bannerDismissTimer.Stop();
+            NotificationBannerView.Visibility = Visibility.Collapsed;
+
+            _showingHud = true;
+            bool isLockKey = ev.Title is "Caps Lock" or "Num Lock";
+            bool isOn = ev.Subtitle.Equals("ON", StringComparison.OrdinalIgnoreCase);
+
+            if (isLockKey)
+            {
+                _hudTargetWidthDip = 192.0;
+                HudKeycapBadge.Visibility = Visibility.Visible;
+                HudIconBadge.Visibility = Visibility.Collapsed;
+                HudKeycapGlyph.Text = ev.Title == "Caps Lock" ? "\u21EA" : "#";
+
+                if (isOn)
+                {
+                    HudKeycapBadge.Background = new SolidColorBrush(Color.FromArgb(40, 245, 158, 11));
+                    HudKeycapBadge.BorderBrush = new SolidColorBrush(Color.FromArgb(204, 245, 158, 11));
+                    HudKeycapGlyph.Foreground = new SolidColorBrush(Color.FromArgb(255, 252, 211, 77));
+                    HudStatusPill.Background = new SolidColorBrush(Color.FromArgb(255, 245, 158, 11));
+                    HudSubtitleText.Foreground = DarkInkBrush;
+                }
+                else
+                {
+                    HudKeycapBadge.Background = new SolidColorBrush(Color.FromArgb(20, 255, 255, 255));
+                    HudKeycapBadge.BorderBrush = new SolidColorBrush(Color.FromArgb(46, 255, 255, 255));
+                    HudKeycapGlyph.Foreground = new SolidColorBrush(Color.FromArgb(255, 148, 163, 184));
+                    HudStatusPill.Background = new SolidColorBrush(Color.FromArgb(30, 255, 255, 255));
+                    HudSubtitleText.Foreground = new SolidColorBrush(Color.FromArgb(255, 148, 163, 184));
+                }
+            }
+            else
+            {
+                _hudTargetWidthDip = Math.Clamp(136.0 + ev.Title.Length * 6.5 + ev.Subtitle.Length * 5.5, 196.0, 260.0);
+                HudKeycapBadge.Visibility = Visibility.Collapsed;
+                HudIconBadge.Visibility = Visibility.Visible;
+                HudGlyph.Glyph = ev.Glyph;
+                HudGlyph.Foreground = new SolidColorBrush(ev.AccentColor);
+
+                bool isConnected = !ev.Subtitle.Contains("Disconnected", StringComparison.OrdinalIgnoreCase);
+                bool hasPct = ev.Subtitle.Contains('%');
+                Color pillBg = hasPct
+                    ? Color.FromArgb(255, 52, 211, 153)
+                    : (isConnected ? Color.FromArgb(255, 96, 165, 250) : Color.FromArgb(30, 255, 255, 255));
+                HudStatusPill.Background = new SolidColorBrush(pillBg);
+                HudSubtitleText.Foreground = isConnected ? DarkInkBrush : new SolidColorBrush(Color.FromArgb(255, 148, 163, 184));
+            }
+
+            HudTitleText.Text = ev.Title;
+            HudSubtitleText.Text = ev.Subtitle;
+
+            CollapsedView.Visibility = Visibility.Collapsed;
+            HardwareHudView.Visibility = Visibility.Visible;
+            ApplyNotchSurfaceVisual();
+            ResizeAndPositionIsland();
+
+            _hudDismissTimer.Stop();
+            _hudDismissTimer.Start();
+        });
+    }
+
+    private static string ShortGlassLabel(GlassPresetId id) => id switch
+    {
+        GlassPresetId.DeepObsidian => "Obsidian",
+        GlassPresetId.FrostedGlass => "Frosted",
+        GlassPresetId.Daylight => "Daylight",
+        _ => "Frosted"
+    };
+
+    private Button MakeWave2Pill(string label, string? glyph, Color textColor, int col)
+    {
+        var row = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 4,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        if (!string.IsNullOrEmpty(glyph))
+        {
+            row.Children.Add(new FontIcon
+            {
+                Glyph = glyph,
+                FontSize = 10,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 147, 197, 253))
+            });
+        }
+        row.Children.Add(new TextBlock
+        {
+            Text = label,
+            FontFamily = new FontFamily("Segoe UI Variable"),
+            FontSize = 10,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(textColor),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxLines = 1
+        });
+
+        var btn = new Button
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Height = 28,
+            Padding = new Thickness(6, 0, 6, 0),
+            CornerRadius = new CornerRadius(9),
+            Background = new SolidColorBrush(Color.FromArgb(16, 255, 255, 255)),
+            BorderThickness = new Thickness(0),
+            Content = row
+        };
+        Grid.SetColumn(btn, col);
+        return btn;
+    }
+
+    private void PopulateControlsWave2Strip()
+    {
+        if (ControlsWave2Strip is null) return;
+        ControlsWave2Strip.Children.Clear();
+
+        var light = Color.FromArgb(255, 220, 227, 238);
+        var sky = Color.FromArgb(255, 191, 219, 254);
+
+        // 1. iPhone Link (1-click launch/focus + auto-mirror)
+        var iphoneBtn = MakeWave2Pill("iPhone", "\uE8EA", light, 0);
+        ToolTipService.SetToolTip(iphoneBtn, "Launch or connect iPhone Link");
+        iphoneBtn.Click += IPhoneLinkLaunch_Click;
+        ControlsWave2Strip.Children.Add(iphoneBtn);
+
+        // 2. Fan: <Mode> (cycles Quiet -> Balanced -> Performance)
+        var fanProfiles = App.Telemetry.FanProfiles.Count > 0
+            ? App.Telemetry.FanProfiles
+            : new[] { "Quiet", "Balanced", "Performance" };
+        if (_fanCycleIndex >= fanProfiles.Count) _fanCycleIndex = 0;
+        var fanBtn = MakeWave2Pill($"Fan: {fanProfiles[_fanCycleIndex]}", null, light, 1);
+        ToolTipService.SetToolTip(fanBtn, "Click to cycle FanControl profile");
+        fanBtn.Click += async (_, _) =>
+        {
+            _fanCycleIndex = (_fanCycleIndex + 1) % fanProfiles.Count;
+            string mode = fanProfiles[_fanCycleIndex];
+            if (fanBtn.Content is StackPanel sp && sp.Children.LastOrDefault() is TextBlock tb)
+            {
+                tb.Text = $"Fan: {mode}";
+            }
+            var (_, msg) = await App.Telemetry.ApplyFanProfileAsync(mode);
+            ToolTipService.SetToolTip(fanBtn, msg);
+        };
+        ControlsWave2Strip.Children.Add(fanBtn);
+
+        // 3. Glass: <Style> (cycles Obsidian -> Frosted -> Daylight)
+        var glassBtn = MakeWave2Pill($"Glass: {ShortGlassLabel(App.Settings.ActivePresetId)}", null, sky, 2);
+        ToolTipService.SetToolTip(glassBtn, "Click to cycle Glass material preset");
+        glassBtn.Click += (_, _) =>
+        {
+            var next = (GlassPresetId)(((int)App.Settings.ActivePresetId + 1) % 3);
+            App.Settings.SelectPreset(next);
+            if (glassBtn.Content is StackPanel sp && sp.Children.LastOrDefault() is TextBlock tb)
+            {
+                tb.Text = $"Glass: {ShortGlassLabel(next)}";
+            }
+        };
+        ControlsWave2Strip.Children.Add(glassBtn);
+
+        // 4. RGB (cycles SignalRGB presets silently, or falls back to Windows Snap if no presets)
+        var rgbPresets = App.SignalRgb.Presets;
+        if (rgbPresets.Count > 0 && _signalRgbCycleIndex >= rgbPresets.Count) _signalRgbCycleIndex = 0;
+        string rgbLabel = rgbPresets.Count > 0
+            ? $"RGB: {rgbPresets[_signalRgbCycleIndex].Name}"
+            : "Snap";
+        var rgbBtn = MakeWave2Pill(rgbLabel, null, sky, 3);
+        ToolTipService.SetToolTip(rgbBtn, rgbPresets.Count > 0 ? "Click to cycle SignalRGB preset (silent)" : "Windows Snap settings");
+        rgbBtn.Click += (_, _) =>
+        {
+            var latestPresets = App.SignalRgb.Presets;
+            if (latestPresets.Count > 0)
+            {
+                _signalRgbCycleIndex = (_signalRgbCycleIndex + 1) % latestPresets.Count;
+                var preset = latestPresets[_signalRgbCycleIndex];
+                if (rgbBtn.Content is StackPanel sp && sp.Children.LastOrDefault() is TextBlock tb)
+                {
+                    tb.Text = $"RGB: {preset.Name}";
+                }
+                var (_, msg) = App.SignalRgb.TriggerPreset(preset);
+                ToolTipService.SetToolTip(rgbBtn, $"{preset.Name}: {msg}");
+            }
+            else
+            {
+                _ = Launcher.LaunchUriAsync(new Uri("ms-settings:multitasking"));
+            }
+        };
+        ControlsWave2Strip.Children.Add(rgbBtn);
+    }
+
+    private void OnControlsWave2DataChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(PopulateControlsWave2Strip);
+    }
+
+    private void OnBlueBubblesMessageArrived(object? sender, BlueBubblesMessage msg)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_isExpanded || App.GamingMode.IsActive) return;
+            EnsureNotchVisible();
+            _showingHud = false;
+            _hudDismissTimer.Stop();
+            HardwareHudView.Visibility = Visibility.Collapsed;
+
+            _activeBannerToast = null;
+        _activeBlueBubblesMessage = null;
+        if (BannerQuickReplyRow is not null) BannerQuickReplyRow.Visibility = Visibility.Collapsed;
+            _activeBlueBubblesMessage = msg;
+            _showingBanner = true;
+
+            BannerAppNameText.Text = "iMessage · BlueBubbles";
+            BannerTitleText.Text = msg.SenderName;
+            BannerBodyText.Text = msg.Text;
+            BannerBodyText.Visibility = string.IsNullOrWhiteSpace(msg.Text) ? Visibility.Collapsed : Visibility.Visible;
+            UpdateBannerOtpPill($"{msg.SenderName} {msg.Text}");
+            if (BannerQuickReplyRow is not null) BannerQuickReplyRow.Visibility = Visibility.Visible;
+            if (BannerReplyBox is not null) BannerReplyBox.Text = string.Empty;
+
+            CollapsedView.Visibility = Visibility.Collapsed;
+            NotificationBannerView.Visibility = Visibility.Visible;
+            ApplyNotchSurfaceVisual();
+            ResizeAndPositionIsland();
+
+            _bannerDismissTimer.Stop();
+            if (!_isPointerInside) _bannerDismissTimer.Start();
+        });
+    }
+
+    private void BannerReplyBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Enter)
+        {
+            BannerReplySend_Click(sender, new RoutedEventArgs());
+            e.Handled = true;
+        }
+    }
+
+    private async void BannerReplySend_Click(object sender, RoutedEventArgs e)
+    {
+        var msg = _activeBlueBubblesMessage;
+        string text = BannerReplyBox?.Text?.Trim() ?? string.Empty;
+        if (msg is null || string.IsNullOrWhiteSpace(text)) return;
+
+        var (ok, _) = await App.BlueBubbles.SendQuickReplyAsync(msg.ChatGuid, text);
+        if (ok)
+        {
+            DismissEphemeralOverlays();
+        }
+    }
+
+    private void OnNewToastArrived(object? sender, ToastItem toast)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_isExpanded || App.GamingMode.IsActive) return;
+            EnsureNotchVisible();
+            _showingHud = false;
+            _hudDismissTimer.Stop();
+            HardwareHudView.Visibility = Visibility.Collapsed;
+
+            _activeBlueBubblesMessage = null;
+            if (BannerQuickReplyRow is not null) BannerQuickReplyRow.Visibility = Visibility.Collapsed;
+            _activeBannerToast = toast;
+            _showingBanner = true;
+            BannerAppNameText.Text = toast.AppName;
+            BannerTitleText.Text = toast.Title;
+            BannerBodyText.Text = toast.Body;
+            BannerBodyText.Visibility = string.IsNullOrWhiteSpace(toast.Body) ? Visibility.Collapsed : Visibility.Visible;
+            UpdateBannerOtpPill($"{toast.Title} {toast.Body}");
+
+            CollapsedView.Visibility = Visibility.Collapsed;
+            NotificationBannerView.Visibility = Visibility.Visible;
+            ApplyNotchSurfaceVisual();
+            ResizeAndPositionIsland();
+
+            _bannerDismissTimer.Stop();
+            if (!_isPointerInside) _bannerDismissTimer.Start();
+        });
+    }
+
+    private void UpdateBannerOtpPill(string text)
+    {
+        _activeBannerOtp = NotificationService.TryExtractOtpCode(text);
+        if (BannerOtpBtn is null || BannerOtpText is null) return;
+        if (!string.IsNullOrEmpty(_activeBannerOtp))
+        {
+            BannerOtpText.Text = $"Copy {_activeBannerOtp}";
+            BannerOtpBtn.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            BannerOtpBtn.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void BannerOtpCopy_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(_activeBannerOtp)) return;
+        CopyTextToClipboard(_activeBannerOtp);
+        if (BannerOtpText is not null) BannerOtpText.Text = "Copied";
+    }
+
+    private static void CopyTextToClipboard(string text)
+    {
+        try
+        {
+            var pkg = new DataPackage();
+            pkg.SetText(text);
+            Clipboard.SetContent(pkg);
+        }
+        catch { }
+    }
+
+    private (int AnchorX, int AnchorY) GetNotchBottomCenterScreenPoint()
+    {
+        try
+        {
+            var mon = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
+            double scale = Win32InteropHelper.GetScaleFactor(_hwnd);
+            int centerX = (mon.rcMonitor.Left + mon.rcMonitor.Right) / 2;
+            double visibleH = _isExpanded ? GetExpandedHeightForTab(_activeTab) : 34.0;
+            int bottomY = mon.rcMonitor.Top + (int)Math.Round(visibleH * scale);
+            return (centerX, bottomY);
+        }
+        catch
+        {
+            return (960, 44);
+        }
+    }
+
+    private async Task RefreshPhoneViewAsync()
+    {
+        try
+        {
+            if (PhoneCustomPathBox is not null && PhoneCustomPathBox.FocusState == FocusState.Unfocused)
+            {
+                PhoneCustomPathBox.Text = App.IPhoneLink.CustomPath;
+            }
+
+            var snap = await App.IPhoneLink.ProbePhoneStateAsync();
+
+            if (PhoneDeviceTitleText is not null)
+                PhoneDeviceTitleText.Text = snap.DeviceName;
+
+            if (PhoneTransportBadgeText is not null)
+            {
+                PhoneTransportBadgeText.Text = snap.BatteryPercent is int bat
+                    ? $"{snap.Transport} · {bat}%"
+                    : snap.Transport;
+            }
+
+            if (PhoneStatusDot is not null)
+            {
+                var dotColor = snap.IsRunning
+                    ? Color.FromArgb(255, 52, 211, 153)
+                    : (snap.IsPairedOrDetected || snap.ExecutableFound
+                        ? Color.FromArgb(255, 96, 165, 250)
+                        : Color.FromArgb(255, 248, 113, 113));
+                PhoneStatusDot.Fill = new SolidColorBrush(dotColor);
+            }
+
+            if (PhoneResolvedPathText is not null)
+            {
+                PhoneResolvedPathText.Text = snap.ExecutableFound && !string.IsNullOrEmpty(snap.ExecutablePath)
+                    ? $"Executable: {snap.ExecutablePath}"
+                    : "Not found — browse for iPhone Link.exe or iphone-link-v4.exe";
+            }
+
+            if (PhoneStartMirrorText is not null)
+            {
+                PhoneStartMirrorText.Text = snap.IsRunning ? "Focus / Hide" : "Start Mirroring";
+            }
+
+            if (PhoneStatusDetailText is not null)
+            {
+                PhoneStatusDetailText.Text = snap.StatusLabel;
+            }
+        }
+        catch { }
+    }
+
+    private void OnAdaptiveStateChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(RefreshAdaptiveStatusUi);
+    }
+
+    private void RefreshAdaptiveStatusUi()
+    {
+        try
+        {
+            var pending = App.Adaptive.PendingSuggestion;
+            bool hasPending = pending is not null && App.Adaptive.Enabled && !App.GamingMode.IsActive;
+
+            if (AdaptiveCollapsedDot is not null)
+            {
+                AdaptiveCollapsedDot.Visibility = hasPending ? Visibility.Visible : Visibility.Collapsed;
+            }
+
+            if (AdaptiveSuggestionBar is not null)
+            {
+                AdaptiveSuggestionBar.Visibility = App.Adaptive.Enabled ? Visibility.Visible : Visibility.Collapsed;
+            }
+
+            if (AdaptiveApplyBtn is not null)
+            {
+                AdaptiveApplyBtn.Visibility = hasPending ? Visibility.Visible : Visibility.Collapsed;
+            }
+
+            if (AdaptiveDismissBtn is not null)
+            {
+                AdaptiveDismissBtn.Visibility = hasPending ? Visibility.Visible : Visibility.Collapsed;
+            }
+
+            if (AdaptivePillDot is not null)
+            {
+                AdaptivePillDot.Fill = new SolidColorBrush(hasPending
+                    ? Color.FromArgb(255, 96, 165, 250)
+                    : Color.FromArgb(255, 110, 119, 135));
+            }
+
+            if (AdaptiveSuggestionText is not null)
+            {
+                if (hasPending && pending is not null)
+                {
+                    string summary = App.Adaptive.FormatPresetSummary(pending.Activity);
+                    AdaptiveSuggestionText.Text = $"{pending.Activity} · {summary}";
+                }
+                else
+                {
+                    uint samples = App.Adaptive.TotalSamples;
+                    string last = App.Adaptive.LastConfirmedActivity is AdaptiveActivity act
+                        ? $"{act} · "
+                        : string.Empty;
+                    AdaptiveSuggestionText.Text = samples < 16
+                        ? $"{last}Adaptive {samples}/16"
+                        : $"{last}Adaptive ({samples})";
+                }
+            }
+        }
+        catch { }
+    }
+
+    private async void AdaptiveApply_Click(object sender, RoutedEventArgs e)
+    {
+        await App.Adaptive.AcceptPendingSuggestionAsync();
+        RefreshAdaptiveStatusUi();
+    }
+
+    private void AdaptiveDismiss_Click(object sender, RoutedEventArgs e)
+    {
+        App.Adaptive.DismissPendingSuggestion();
+        RefreshAdaptiveStatusUi();
+    }
+
+    private void AdaptivePickActivity_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement anchor) return;
+        var flyout = new MenuFlyout();
+        AdaptiveActivity? preselected = App.Adaptive.GetUiPreselectedNextActivity();
+        foreach (AdaptiveActivity act in Enum.GetValues<AdaptiveActivity>())
+        {
+            string label = preselected == act ? $"★ {act}" : act.ToString();
+            string presetHint = App.Adaptive.FormatPresetSummary(act);
+            var item = new MenuFlyoutItem
+            {
+                Text = presetHint == "No preset mapped" ? label : $"{label} ({presetHint})"
+            };
+            AdaptiveActivity captured = act;
+            item.Click += async (_, _) =>
+            {
+                await App.Adaptive.ConfirmManualActivityAsync(captured, applyMappedPresets: true);
+                RefreshAdaptiveStatusUi();
+            };
+            flyout.Items.Add(item);
+        }
+        flyout.ShowAt(anchor);
+    }
+
+    private void PhoneRefresh_Click(object sender, RoutedEventArgs e) => _ = RefreshPhoneViewAsync();
+
+    private void PhoneCustomPathBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        CommitPhoneCustomPath();
+    }
+
+    private void PhoneCustomPathBox_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (e.Key == global::Windows.System.VirtualKey.Enter)
+        {
+            CommitPhoneCustomPath();
+            e.Handled = true;
+        }
+    }
+
+    private void CommitPhoneCustomPath()
+    {
+        if (PhoneCustomPathBox is null) return;
+        string entered = (PhoneCustomPathBox.Text ?? string.Empty).Trim().Trim('"');
+        if (!string.Equals(App.IPhoneLink.CustomPath, entered, StringComparison.Ordinal))
+        {
+            App.IPhoneLink.CustomPath = entered;
+            _ = RefreshPhoneViewAsync();
+        }
+    }
+
+    private async void PhoneBrowseExe_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var picker = new FileOpenPicker();
+            InitializeWithWindow.Initialize(picker, _hwnd);
+            picker.FileTypeFilter.Add(".exe");
+            var file = await picker.PickSingleFileAsync();
+            if (file is not null)
+            {
+                App.IPhoneLink.CustomPath = file.Path;
+                if (PhoneCustomPathBox is not null) PhoneCustomPathBox.Text = file.Path;
+                    await RefreshPhoneViewAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"PhoneBrowseExe_Click error: {ex.Message}");
+        }
+    }
+
+    private void PhoneStartMirror_Click(object sender, RoutedEventArgs e) => _ = LaunchIPhoneMirroringWithTraceAsync();
+
+    private void IPhoneLinkLaunch_Click(object sender, RoutedEventArgs e) => _ = LaunchIPhoneMirroringWithTraceAsync();
+
+    private async Task LaunchIPhoneMirroringWithTraceAsync()
+    {
+        if (StatusIPhoneText is not null) StatusIPhoneText.Text = "Tracing...";
+        if (PhoneStartMirrorBtn is not null) PhoneStartMirrorBtn.IsEnabled = false;
+        if (PhoneStartMirrorText is not null) PhoneStartMirrorText.Text = "Tracing...";
+        if (PhoneStatusDetailText is not null) PhoneStatusDetailText.Text = "Initializing frameless mirror...";
+
+        var (anchorX, anchorY) = GetNotchBottomCenterScreenPoint();
+        var (ok, status) = await App.IPhoneLink.LaunchOrConnectAsync(anchorX, anchorY, _hwnd);
+
+        if (StatusIPhoneBtn is not null) ToolTipService.SetToolTip(StatusIPhoneBtn, status);
+        if (StatusIPhoneText is not null) StatusIPhoneText.Text = ok ? "iPhone" : "Missing";
+        if (PhoneStartMirrorBtn is not null) PhoneStartMirrorBtn.IsEnabled = true;
+
+        if (!ok)
+        {
+            // Timeout or missing executable fallback: return cleanly to the Notch Phone tab
+            OpenExpandedTab(8);
+            await RefreshPhoneViewAsync();
+            if (PhoneStatusDetailText is not null) PhoneStatusDetailText.Text = status;
+        }
+        else
+        {
+            await RefreshPhoneViewAsync();
+            if (PhoneStatusDetailText is not null) PhoneStatusDetailText.Text = status;
+        }
+    }
+
+    private void NotifBannerOpen_Click(object sender, RoutedEventArgs e)
+    {
+        var bb = _activeBlueBubblesMessage;
+        var toast = _activeBannerToast;
+        DismissEphemeralOverlays();
+        if (bb is not null) _ = NotificationService.TryActivateBlueBubbles(bb.ChatGuid, bb.MessageGuid);
+        else if (toast is not null) App.Notifications.ActivateToast(toast);
+    }
+
+    private void NotifBannerDismiss_Click(object sender, RoutedEventArgs e)
+    {
+        var toast = _activeBannerToast;
+        DismissEphemeralOverlays();
+        if (toast is not null) App.Notifications.Dismiss(toast.Id);
+    }
+
+    private void DismissEphemeralOverlays()
+    {
+        if (!_showingHud && !_showingBanner) return;
+        _showingHud = false;
+        _showingBanner = false;
+        _activeBannerToast = null;
+        _activeBlueBubblesMessage = null;
+        _activeBannerOtp = null;
+        if (BannerOtpBtn is not null) BannerOtpBtn.Visibility = Visibility.Collapsed;
+        if (BannerQuickReplyRow is not null) BannerQuickReplyRow.Visibility = Visibility.Collapsed;
+        _hudDismissTimer.Stop();
+        _bannerDismissTimer.Stop();
+        HardwareHudView.Visibility = Visibility.Collapsed;
+        NotificationBannerView.Visibility = Visibility.Collapsed;
+        if (!_isExpanded)
+        {
+            CollapsedView.Visibility = Visibility.Visible;
+            ApplyNotchSurfaceVisual();
+            ResizeAndPositionIsland();
+            UpdateRetractedState();
+        }
+    }
+
+    // === TAB 6: LIVE NOTIFICATIONS INBOX ===
+    private void OnNotificationsChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(RefreshAlertsView);
+    }
+
+    private void OnSuppressToastsChanged(object? sender, bool suppressed)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (AlertsSuppressText is not null)
+            {
+                AlertsSuppressText.Text = suppressed ? "Native Toasts: Suppressed" : "Native Toasts: Shown";
+            }
+        });
+    }
+
+    private void RefreshAlertsView()
+    {
+        if (AlertsListPanel is null || AlertsPermissionPanel is null) return;
+
+        bool allowed = App.Notifications.IsSupported;
+        var items = App.Notifications.Items;
+        AlertsUnreadDot.Visibility = allowed && items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        AlertsHeaderText.Text = allowed ? $"Notifications ({items.Count})" : "Notifications";
+        AlertsSuppressText.Text = App.Notifications.SuppressNativeToasts ? "Native Toasts: Suppressed" : "Native Toasts: Shown";
+
+        if (!allowed)
+        {
+            AlertsPermissionStatusText.Text = App.Notifications.StatusMessage;
+            AlertsPermissionPanel.Visibility = Visibility.Visible;
+            AlertsScrollViewer.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        AlertsPermissionPanel.Visibility = Visibility.Collapsed;
+        AlertsScrollViewer.Visibility = Visibility.Visible;
+        AlertsListPanel.Children.Clear();
+
+        if (items.Count == 0)
+        {
+            AlertsListPanel.Children.Add(new TextBlock
+            {
+                Text = "All caught up — new Windows notifications will appear here.",
+                FontFamily = new FontFamily("Segoe UI Variable"),
+                FontSize = 11.5,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 138, 148, 166)),
+                Margin = new Thickness(4, 14, 4, 0)
+            });
+            return;
+        }
+
+        foreach (var item in items)
+        {
+            var captured = item;
+            var row = new Grid { ColumnSpacing = 8, Padding = new Thickness(10, 7, 8, 7) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var openBtn = new Button
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Background = new SolidColorBrush(Colors.Transparent),
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(0),
+                Content = new StackPanel
+                {
+                    Spacing = 1,
+                    Children =
+                    {
+                        new TextBlock
+                        {
+                            Text = $"{captured.AppName} · {captured.CreationTime.LocalDateTime:h:mm tt}",
+                            FontFamily = new FontFamily("Segoe UI Variable"),
+                            FontSize = 9.5,
+                            Foreground = new SolidColorBrush(Color.FromArgb(255, 147, 197, 253))
+                        },
+                        new TextBlock
+                        {
+                            Text = captured.Title,
+                            FontFamily = new FontFamily("Segoe UI Variable"),
+                            FontSize = 11.5,
+                            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                            Foreground = new SolidColorBrush(Color.FromArgb(255, 245, 247, 250)),
+                            TextTrimming = TextTrimming.CharacterEllipsis,
+                            MaxLines = 1
+                        },
+                        new TextBlock
+                        {
+                            Text = captured.Body,
+                            FontFamily = new FontFamily("Segoe UI Variable"),
+                            FontSize = 10.5,
+                            Foreground = new SolidColorBrush(Color.FromArgb(255, 160, 170, 186)),
+                            TextTrimming = TextTrimming.CharacterEllipsis,
+                            MaxLines = 1,
+                            Visibility = string.IsNullOrWhiteSpace(captured.Body) ? Visibility.Collapsed : Visibility.Visible
+                        }
+                    }
+                }
+            };
+            openBtn.Click += (_, _) => App.Notifications.ActivateToast(captured);
+            Grid.SetColumn(openBtn, 0);
+
+            var rightActions = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            string? otpCode = NotificationService.TryExtractOtpCode($"{captured.Title} {captured.Body}");
+            if (!string.IsNullOrEmpty(otpCode))
+            {
+                var otpLabel = new TextBlock
+                {
+                    Text = $"Copy {otpCode}",
+                    FontFamily = new FontFamily("Segoe UI Variable"),
+                    FontSize = 10,
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                    Foreground = new SolidColorBrush(Color.FromArgb(255, 219, 234, 254))
+                };
+                var otpBtn = new Button
+                {
+                    Height = 22,
+                    Padding = new Thickness(8, 0, 8, 0),
+                    CornerRadius = new CornerRadius(11),
+                    Background = new SolidColorBrush(Color.FromArgb(46, 59, 130, 246)),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(102, 96, 165, 250)),
+                    BorderThickness = new Thickness(1),
+                    Content = otpLabel
+                };
+                otpBtn.Click += (_, _) =>
+                {
+                    CopyTextToClipboard(otpCode);
+                    otpLabel.Text = "Copied";
+                };
+                rightActions.Children.Add(otpBtn);
+            }
+
+            var dismissBtn = new Button
+            {
+                Width = 24,
+                Height = 24,
+                Padding = new Thickness(0),
+                CornerRadius = new CornerRadius(12),
+                Background = new SolidColorBrush(Color.FromArgb(20, 255, 255, 255)),
+                BorderThickness = new Thickness(0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Content = new FontIcon { Glyph = "\uE711", FontSize = 9, Foreground = new SolidColorBrush(Color.FromArgb(255, 190, 200, 214)) }
+            };
+            dismissBtn.Click += (_, _) => App.Notifications.Dismiss(captured.Id);
+            rightActions.Children.Add(dismissBtn);
+            Grid.SetColumn(rightActions, 1);
+
+            row.Children.Add(openBtn);
+            row.Children.Add(rightActions);
+
+            AlertsListPanel.Children.Add(new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(13, 255, 255, 255)),
+                CornerRadius = new CornerRadius(10),
+                Child = row
+            });
+        }
+    }
+
+    private async void AlertsGrantAccess_Click(object sender, RoutedEventArgs e)
+    {
+        await App.Notifications.RequestAccessAsync();
+        RefreshAlertsView();
+    }
+
+    private void AlertsOpenPrivacy_Click(object sender, RoutedEventArgs e) => NotificationService.OpenPrivacySettings();
+    private void AlertsSuppressToggle_Click(object sender, RoutedEventArgs e) => App.Notifications.SetSuppressNativeToasts(!App.Notifications.SuppressNativeToasts);
+    private void AlertsClearAll_Click(object sender, RoutedEventArgs e) => App.Notifications.ClearAll();
+
+    // === TAB 7: CALENDAR AGENDA (.ics) ===
+    private void OnCalendarChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(RefreshCalendarView);
+    }
+
+    private void RefreshStatusUpNext()
+    {
+        try
+        {
+            RefreshStatusUpNextCore();
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"IslandWindow.RefreshStatusUpNext error: {ex}");
+        }
+    }
+
+    private void RefreshStatusUpNextCore()
+    {
+        if (StatusUpNextPanel is null) return;
+        StatusUpNextPanel.Children.Clear();
+
+        var now = DateTimeOffset.Now;
+        var upcoming = App.Calendar.UpcomingEvents
+            .Where(ev => ev.EndLocal >= now)
+            .OrderBy(ev => ev.StartLocal)
+            .Take(2)
+            .ToList();
+
+        if (upcoming.Count == 0)
+        {
+            var emptyBtn = new Button
+            {
+                Background = new SolidColorBrush(Colors.Transparent),
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(0),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Content = new TextBlock
+                {
+                    Text = "No upcoming events · Calendar →",
+                    FontFamily = new FontFamily("Segoe UI Variable"),
+                    FontSize = 11,
+                    Foreground = new SolidColorBrush(Color.FromArgb(255, 148, 163, 184)),
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                }
+            };
+            emptyBtn.Click += (_, _) => OpenCalendarAgenda();
+            StatusUpNextPanel.Children.Add(emptyBtn);
+            return;
+        }
+
+        foreach (var ev in upcoming)
+        {
+            var row = new Grid { ColumnSpacing = 6 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var timeText = new TextBlock
+            {
+                Text = ev.IsAllDay ? "All day" : ev.StartLocal.ToString("h:mm tt"),
+                FontFamily = new FontFamily("Segoe UI Variable"),
+                FontSize = 10.5,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 147, 197, 253)),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(timeText, 0);
+            row.Children.Add(timeText);
+
+            var titleText = new TextBlock
+            {
+                Text = ev.Summary,
+                FontFamily = new FontFamily("Segoe UI Variable"),
+                FontSize = 11,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 230, 236, 245)),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxLines = 1,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(titleText, 1);
+            row.Children.Add(titleText);
+
+            if (!string.IsNullOrWhiteSpace(ev.JoinUrl))
+            {
+                string joinUrl = ev.JoinUrl;
+                var joinBtn = new Button
+                {
+                    Content = "Join",
+                    FontFamily = new FontFamily("Segoe UI Variable"),
+                    FontSize = 10,
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                    Padding = new Thickness(7, 2, 7, 2),
+                    CornerRadius = new CornerRadius(6),
+                    Background = new SolidColorBrush(Color.FromArgb(46, 59, 130, 246)),
+                    Foreground = new SolidColorBrush(Color.FromArgb(255, 191, 219, 254)),
+                    BorderThickness = new Thickness(0),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                joinBtn.Click += (_, _) =>
+                {
+                    try { Process.Start(new ProcessStartInfo(joinUrl) { UseShellExecute = true }); } catch { }
+                };
+                Grid.SetColumn(joinBtn, 2);
+                row.Children.Add(joinBtn);
+            }
+
+            StatusUpNextPanel.Children.Add(row);
+        }
+    }
+
+    private void RefreshCalendarView()
+    {
+        try
+        {
+            RefreshCalendarViewCore();
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"IslandWindow.RefreshCalendarView error: {ex}");
+        }
+    }
+
+    private void RefreshCalendarViewCore()
+    {
+        RefreshStatusUpNext();
+        if (CalendarDayStripGrid is null || CalendarEventsListPanel is null) return;
+
+        var today = DateTime.Today;
+        CalendarMonthTitleText.Text = today.ToString("MMMM yyyy");
+
+        // Build compact 7-day strip starting today
+        CalendarDayStripGrid.Children.Clear();
+        CalendarDayStripGrid.ColumnDefinitions.Clear();
+        var events = App.Calendar.UpcomingEvents;
+
+        for (int i = 0; i < 7; i++)
+        {
+            CalendarDayStripGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var day = today.AddDays(i);
+            bool isToday = i == 0;
+            bool hasEvent = events.Any(ev => ev.StartLocal.Date == day);
+
+            var pill = new Border
+            {
+                Background = new SolidColorBrush(isToday ? Color.FromArgb(38, 255, 255, 255) : Color.FromArgb(12, 255, 255, 255)),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(4, 4, 4, 4),
+                Child = new StackPanel
+                {
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Spacing = 1,
+                    Children =
+                    {
+                        new TextBlock
+                        {
+                            Text = day.ToString("ddd"),
+                            FontFamily = new FontFamily("Segoe UI Variable"),
+                            FontSize = 9.5,
+                            Foreground = new SolidColorBrush(Color.FromArgb(255, 148, 163, 184)),
+                            HorizontalAlignment = HorizontalAlignment.Center
+                        },
+                        new TextBlock
+                        {
+                            Text = day.Day.ToString(),
+                            FontFamily = new FontFamily("Segoe UI Variable"),
+                            FontSize = 12,
+                            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                            Foreground = new SolidColorBrush(Color.FromArgb(255, 245, 247, 250)),
+                            HorizontalAlignment = HorizontalAlignment.Center
+                        },
+                        new Ellipse
+                        {
+                            Width = 4,
+                            Height = 4,
+                            Fill = new SolidColorBrush(hasEvent ? Color.FromArgb(255, 96, 165, 250) : Colors.Transparent),
+                            HorizontalAlignment = HorizontalAlignment.Center
+                        }
+                    }
+                }
+            };
+            Grid.SetColumn(pill, i);
+            CalendarDayStripGrid.Children.Add(pill);
+        }
+
+        CalendarEventsListPanel.Children.Clear();
+        if (events.Count == 0)
+        {
+            CalendarEventsListPanel.Children.Add(new TextBlock
+            {
+                Text = App.Calendar.StatusMessage,
+                FontFamily = new FontFamily("Segoe UI Variable"),
+                FontSize = 11.5,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 138, 148, 166)),
+                Margin = new Thickness(4, 10, 4, 0)
+            });
+            return;
+        }
+
+        foreach (var ev in events.Take(10))
+        {
+            var captured = ev;
+            var row = new Grid { ColumnSpacing = 8, Padding = new Thickness(10, 6, 8, 6) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            string timeLabel = captured.IsAllDay
+                ? $"{captured.StartLocal:ddd, MMM d} · All day"
+                : $"{captured.StartLocal:ddd, MMM d · h:mm tt}";
+
+            var info = new StackPanel
+            {
+                Spacing = 1,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = captured.Summary,
+                        FontFamily = new FontFamily("Segoe UI Variable"),
+                        FontSize = 11.5,
+                        FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                        Foreground = new SolidColorBrush(Color.FromArgb(255, 245, 247, 250)),
+                        TextTrimming = TextTrimming.CharacterEllipsis
+                    },
+                    new TextBlock
+                    {
+                        Text = string.IsNullOrWhiteSpace(captured.Location) ? timeLabel : $"{timeLabel} · {captured.Location}",
+                        FontFamily = new FontFamily("Segoe UI Variable"),
+                        FontSize = 10,
+                        Foreground = new SolidColorBrush(Color.FromArgb(255, 148, 163, 184)),
+                        TextTrimming = TextTrimming.CharacterEllipsis
+                    }
+                }
+            };
+            Grid.SetColumn(info, 0);
+            row.Children.Add(info);
+
+            if (!string.IsNullOrWhiteSpace(captured.JoinUrl))
+            {
+                var joinBtn = new Button
+                {
+                    Height = 24,
+                    Padding = new Thickness(10, 0, 10, 0),
+                    CornerRadius = new CornerRadius(8),
+                    Background = new SolidColorBrush(Color.FromArgb(46, 59, 130, 246)),
+                    BorderThickness = new Thickness(0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Content = new TextBlock
+                    {
+                        Text = "Join",
+                        FontFamily = new FontFamily("Segoe UI Variable"),
+                        FontSize = 10.5,
+                        FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                        Foreground = new SolidColorBrush(Color.FromArgb(255, 147, 197, 253))
+                    }
+                };
+                joinBtn.Click += (_, _) =>
+                {
+                    try { Process.Start(new ProcessStartInfo(captured.JoinUrl) { UseShellExecute = true }); } catch { }
+                };
+                Grid.SetColumn(joinBtn, 1);
+                row.Children.Add(joinBtn);
+            }
+
+            CalendarEventsListPanel.Children.Add(new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(13, 255, 255, 255)),
+                CornerRadius = new CornerRadius(10),
+                Child = row
+            });
+        }
+    }
+
+    private void CalendarRefresh_Click(object sender, RoutedEventArgs e) => _ = App.Calendar.RefreshAsync();
+}
+

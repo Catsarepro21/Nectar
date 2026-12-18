@@ -1,0 +1,149 @@
+using System.Net.Http;
+using System.Text.Json;
+
+namespace Nectar.WinUI.Services;
+
+public sealed record WeatherSnapshot(
+    bool IsLoaded,
+    int TempFahrenheit,
+    int FeelsLikeF,
+    int HighF,
+    int LowF,
+    string Condition,
+    string Location,
+    string Glyph);
+
+public sealed class WeatherService
+{
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(6) };
+    private DateTimeOffset _lastUpdated = DateTimeOffset.MinValue;
+
+    public WeatherSnapshot Current { get; private set; } = new(false, 0, 0, 0, 0, "Loading...", "Local Weather", "\uE706");
+
+    public event EventHandler<WeatherSnapshot>? WeatherChanged;
+
+    public async Task RefreshAsync(bool force = false)
+    {
+        if (!force && Current.IsLoaded && DateTimeOffset.UtcNow - _lastUpdated < TimeSpan.FromMinutes(15))
+        {
+            return;
+        }
+
+        try
+        {
+            (double lat, double lon, string city) = await ResolveCoordinatesAsync();
+            string url = $"https://api.open-meteo.com/v1/forecast?latitude={lat:F4}&longitude={lon:F4}&current=temperature_2m,apparent_temperature,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&temperature_unit=fahrenheit";
+            using var resp = await Http.GetAsync(url);
+            resp.EnsureSuccessStatusCode();
+            string json = await resp.Content.ReadAsStringAsync();
+
+            using var doc = JsonDocument.Parse(json);
+            var current = doc.RootElement.GetProperty("current");
+            int tempF = (int)Math.Round(current.GetProperty("temperature_2m").GetDouble());
+            int feelsF = current.TryGetProperty("apparent_temperature", out var appEl)
+                ? (int)Math.Round(appEl.GetDouble())
+                : tempF;
+            int code = current.GetProperty("weather_code").GetInt32();
+            bool isDay = !current.TryGetProperty("is_day", out var dayEl) || dayEl.GetInt32() == 1;
+
+            int highF = tempF;
+            int lowF = tempF;
+            if (doc.RootElement.TryGetProperty("daily", out var daily))
+            {
+                if (daily.TryGetProperty("temperature_2m_max", out var hiArr) && hiArr.GetArrayLength() > 0)
+                    highF = (int)Math.Round(hiArr[0].GetDouble());
+                if (daily.TryGetProperty("temperature_2m_min", out var loArr) && loArr.GetArrayLength() > 0)
+                    lowF = (int)Math.Round(loArr[0].GetDouble());
+            }
+
+            (string condition, string glyph) = MapWmoCode(code, isDay);
+
+            Current = new WeatherSnapshot(true, tempF, feelsF, highF, lowF, condition, city, glyph);
+            _lastUpdated = DateTimeOffset.UtcNow;
+            WeatherChanged?.Invoke(this, Current);
+        }
+        catch
+        {
+            if (!Current.IsLoaded)
+            {
+                bool isNight = DateTime.Now.Hour < 6 || DateTime.Now.Hour >= 19;
+                Current = new WeatherSnapshot(false, 0, 0, 0, 0, "Unavailable", "Offline", isNight ? "\uE708" : "\uE753");
+                WeatherChanged?.Invoke(this, Current);
+            }
+        }
+    }
+
+    private static async Task<(double Lat, double Lon, string City)> ResolveCoordinatesAsync()
+    {
+        try
+        {
+            using var resp = await Http.GetAsync("https://ipwho.is/");
+            if (resp.IsSuccessStatusCode)
+            {
+                using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+                if (doc.RootElement.TryGetProperty("success", out var ok) && ok.GetBoolean())
+                {
+                    double lat = doc.RootElement.GetProperty("latitude").GetDouble();
+                    double lon = doc.RootElement.GetProperty("longitude").GetDouble();
+                    string city = doc.RootElement.TryGetProperty("city", out var c) && !string.IsNullOrWhiteSpace(c.GetString())
+                        ? c.GetString()!
+                        : "Local Weather";
+                    return (lat, lon, city);
+                }
+            }
+        }
+        catch { }
+
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, "https://ipapi.co/json/");
+            req.Headers.UserAgent.ParseAdd("NectarWinUI/1.0");
+            using var resp = await Http.SendAsync(req);
+            if (resp.IsSuccessStatusCode)
+            {
+                using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+                if (doc.RootElement.TryGetProperty("latitude", out var latEl) &&
+                    doc.RootElement.TryGetProperty("longitude", out var lonEl))
+                {
+                    string city = doc.RootElement.TryGetProperty("city", out var c) && !string.IsNullOrWhiteSpace(c.GetString())
+                        ? c.GetString()!
+                        : "Local Weather";
+                    return (latEl.GetDouble(), lonEl.GetDouble(), city);
+                }
+            }
+        }
+        catch { }
+
+        try
+        {
+            using var resp = await Http.GetAsync("http://ip-api.com/json/");
+            if (resp.IsSuccessStatusCode)
+            {
+                using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+                if (doc.RootElement.TryGetProperty("lat", out var latEl) &&
+                    doc.RootElement.TryGetProperty("lon", out var lonEl))
+                {
+                    string city = doc.RootElement.TryGetProperty("city", out var c) && !string.IsNullOrWhiteSpace(c.GetString())
+                        ? c.GetString()!
+                        : "Local Weather";
+                    return (latEl.GetDouble(), lonEl.GetDouble(), city);
+                }
+            }
+        }
+        catch { }
+
+        return (35.8235, -78.8256, "Local Weather");
+    }
+
+    private static (string Condition, string Glyph) MapWmoCode(int code, bool isDay) => code switch
+    {
+        0 => ("Clear", isDay ? "\uE706" : "\uE708"),
+        1 or 2 => ("Partly Cloudy", isDay ? "\uE753" : "\uE708"),
+        3 => ("Overcast", "\uE753"),
+        45 or 48 => ("Foggy", "\uE753"),
+        51 or 53 or 55 or 61 or 63 or 65 or 80 or 81 or 82 => ("Rain", "\uE9C4"),
+        71 or 73 or 75 or 77 or 85 or 86 => ("Snow", "\uE9C8"),
+        95 or 96 or 99 => ("Thunderstorm", "\uE9C6"),
+        _ => ("Fair", isDay ? "\uE706" : "\uE708"),
+    };
+}

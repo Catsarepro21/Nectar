@@ -1,0 +1,415 @@
+using System.Numerics;
+using Microsoft.UI;
+using Microsoft.UI.Composition;
+using Microsoft.UI.Composition.SystemBackdrops;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Media;
+using Nectar.WinUI.Interop;
+using Nectar.WinUI.Services;
+using Windows.UI;
+using WinRT;
+using WinRT.Interop;
+
+namespace Nectar.WinUI.Windows;
+
+public sealed partial class AltTabWindow : Window
+{
+    private const double OrbitSizeDip = 460.0;
+    private const double OrbitRadiusDip = 168.0;
+    private const double CenterDip = OrbitSizeDip / 2.0;
+    private const double NodeSlotDip = 60.0;
+    private const int MaxVisibleSlots = 12;
+
+    private readonly IntPtr _hwnd;
+    private DesktopAcrylicController? _acrylicController;
+    private SystemBackdropConfiguration? _backdropConfig;
+
+    private readonly List<Border> _nodeContainers = [];
+    private IReadOnlyList<AltTabEntry> _entries = [];
+    private IntPtr _activeThumb = IntPtr.Zero;
+    private int _selectedIndex;
+    private bool _isVisible;
+    private bool _isInitialized;
+
+    public AltTabWindow()
+    {
+        InitializeComponent();
+        _hwnd = WindowNative.GetWindowHandle(this);
+
+        ConfigureWindowChrome();
+        ConfigureObsidianAcrylic();
+        ApplyGlassPreset(App.Settings.CurrentPreset);
+        App.Settings.PresetChanged += OnPresetChanged;
+
+        Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+        _isInitialized = true;
+
+        Activated += (_, _) => { if (_backdropConfig is not null) _backdropConfig.IsInputActive = true; };
+
+        Closed += (_, _) =>
+        {
+            UnregisterActiveThumbnail();
+            App.Settings.PresetChanged -= OnPresetChanged;
+            _acrylicController?.Dispose();
+            _acrylicController = null;
+        };
+    }
+
+    private void ConfigureWindowChrome()
+    {
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            presenter.SetBorderAndTitleBar(false, false);
+            presenter.IsResizable = false;
+            presenter.IsMaximizable = false;
+            presenter.IsMinimizable = false;
+            presenter.IsAlwaysOnTop = true;
+        }
+
+        AppWindow.IsShownInSwitchers = false;
+        Win32InteropHelper.ApplyBorderlessOverlayStyles(_hwnd, Win32InteropHelper.DWMWCP_DONOTROUND, nonActivating: true);
+        Win32InteropHelper.ExtendFrameForAcrylic(_hwnd);
+    }
+
+    private void OnPresetChanged(object? sender, GlassPresetSpec spec)
+    {
+        DispatcherQueue.TryEnqueue(() => ApplyGlassPreset(spec));
+    }
+
+    private void ApplyGlassPreset(GlassPresetSpec spec)
+    {
+        if (_acrylicController is not null)
+        {
+            _acrylicController.TintColor = spec.TintColor;
+            _acrylicController.TintOpacity = spec.AltTabTintOpacity;
+            _acrylicController.LuminosityOpacity = spec.AltTabLuminosityOpacity;
+            _acrylicController.FallbackColor = spec.FallbackColor;
+        }
+    }
+
+    private void ConfigureObsidianAcrylic()
+    {
+        if (!DesktopAcrylicController.IsSupported())
+        {
+            OrbitCircleSurface.Background = new SolidColorBrush(Color.FromArgb(242, 9, 11, 16));
+            return;
+        }
+
+        _backdropConfig = new SystemBackdropConfiguration
+        {
+            IsInputActive = true,
+            Theme = SystemBackdropTheme.Dark
+        };
+
+        _acrylicController = new DesktopAcrylicController
+        {
+            Kind = DesktopAcrylicKind.Thin,
+            TintColor = Color.FromArgb(255, 10, 13, 20),
+            TintOpacity = 0.14f,
+            LuminosityOpacity = 0.22f,
+            FallbackColor = Color.FromArgb(200, 10, 13, 20)
+        };
+
+        _acrylicController.AddSystemBackdropTarget(this.As<ICompositionSupportsSystemBackdrop>());
+        _acrylicController.SetSystemBackdropConfiguration(_backdropConfig);
+    }
+
+    public void ShowAndCycle(int delta)
+    {
+        if (!_isInitialized) return;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            try
+            {
+                UnregisterActiveThumbnail();
+
+                var list = App.Dock.GetAltTabWindows().ToList();
+                if (list.Count == 0)
+                {
+                    App.AltTabHook.NotifyHidden();
+                    return;
+                }
+
+                _entries = list;
+                _selectedIndex = list.Count > 1
+                    ? (delta >= 0 ? 1 : list.Count - 1)
+                    : 0;
+
+                var monitor = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
+                double scale = Win32InteropHelper.GetScaleFactor(_hwnd);
+                int sizePx = (int)Math.Round(OrbitSizeDip * scale);
+                int x = monitor.rcMonitor.Left + (monitor.rcMonitor.Width - sizePx) / 2;
+                int y = monitor.rcMonitor.Top + (monitor.rcMonitor.Height - sizePx) / 2;
+
+                Win32InteropHelper.SetWindowPos(
+                    _hwnd,
+                    Win32InteropHelper.HWND_TOPMOST,
+                    x,
+                    y,
+                    sizePx,
+                    sizePx,
+                    Win32InteropHelper.SWP_NOACTIVATE | Win32InteropHelper.SWP_SHOWWINDOW | Win32InteropHelper.SWP_FRAMECHANGED);
+
+                IntPtr rgn = Win32InteropHelper.CreateEllipticRgn(0, 0, sizePx + 1, sizePx + 1);
+                Win32InteropHelper.ApplyWindowRegion(_hwnd, rgn, true);
+
+                BuildOrbitalNodes(list);
+                _isVisible = true;
+                UpdateOrbitLayoutAndPreview(animate: false, scale);
+            }
+            catch (Exception ex)
+            {
+                Win32InteropHelper.Log($"AltTabWindow.ShowAndCycle error: {ex}");
+                HideOverlayCore();
+            }
+        });
+    }
+
+    public void CycleSelection(int delta)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!_isVisible || _entries.Count == 0) return;
+
+            _selectedIndex = (_selectedIndex + delta) % _entries.Count;
+            if (_selectedIndex < 0) _selectedIndex += _entries.Count;
+
+            double scale = Win32InteropHelper.GetScaleFactor(_hwnd);
+            UpdateOrbitLayoutAndPreview(animate: true, scale);
+        });
+    }
+
+    public void CommitAndHide()
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            IntPtr target = IntPtr.Zero;
+            if (_isVisible && _selectedIndex >= 0 && _selectedIndex < _entries.Count)
+            {
+                target = _entries[_selectedIndex].Hwnd;
+            }
+
+            HideOverlayCore();
+
+            if (target != IntPtr.Zero)
+            {
+                DockService.FocusWindow(target);
+            }
+        });
+    }
+
+    public void CancelAndHide()
+    {
+        DispatcherQueue.TryEnqueue(HideOverlayCore);
+    }
+
+    private void BuildOrbitalNodes(IReadOnlyList<AltTabEntry> entries)
+    {
+        OrbitNodesCanvas.Children.Clear();
+        _nodeContainers.Clear();
+
+        int visibleCount = Math.Min(entries.Count, MaxVisibleSlots);
+        if (entries.Count > MaxVisibleSlots)
+        {
+            OverflowBadge.Visibility = Visibility.Visible;
+            OverflowBadgeText.Text = $"+{entries.Count - MaxVisibleSlots} more";
+        }
+        else
+        {
+            OverflowBadge.Visibility = Visibility.Collapsed;
+        }
+
+        double iconSize = visibleCount > 9 ? 26.0 : 30.0;
+
+        for (int i = 0; i < visibleCount; i++)
+        {
+            var entry = entries[i];
+
+            FrameworkElement iconEl = entry.Icon is not null
+                ? new Image { Source = entry.Icon, Width = iconSize, Height = iconSize, Stretch = Stretch.Uniform }
+                : new FontIcon { Glyph = "\uE737", FontSize = 20, Foreground = new SolidColorBrush(Colors.White) };
+
+            var node = new Border
+            {
+                Width = NodeSlotDip,
+                Height = NodeSlotDip,
+                CornerRadius = new CornerRadius(NodeSlotDip / 2.0),
+                Background = new SolidColorBrush(Color.FromArgb(230, 21, 24, 33)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(32, 255, 255, 255)),
+                BorderThickness = new Thickness(1.25),
+                Child = iconEl
+            };
+
+            ToolTipService.SetToolTip(node, entry.Title);
+
+            int capturedIdx = i;
+            node.PointerEntered += (_, _) =>
+            {
+                if (_isVisible && _selectedIndex != capturedIdx)
+                {
+                    _selectedIndex = capturedIdx;
+                    UpdateOrbitLayoutAndPreview(animate: true, Win32InteropHelper.GetScaleFactor(_hwnd));
+                }
+            };
+            node.PointerPressed += (_, _) =>
+            {
+                _selectedIndex = capturedIdx;
+                CommitAndHide();
+            };
+
+            // Position via Composition Visual Offset from (0,0)
+            Canvas.SetLeft(node, 0);
+            Canvas.SetTop(node, 0);
+            OrbitNodesCanvas.Children.Add(node);
+            _nodeContainers.Add(node);
+        }
+    }
+
+    private void UpdateOrbitLayoutAndPreview(bool animate, double scale)
+    {
+        int count = _nodeContainers.Count;
+        if (count == 0) return;
+
+        int activeVisibleIdx = _selectedIndex % count;
+        var accent = App.Accent.CurrentAccent;
+        var activeBorder = new SolidColorBrush(accent);
+        var activeBg = new SolidColorBrush(Color.FromArgb(245, 28, 32, 44));
+        var idleBorder = new SolidColorBrush(Color.FromArgb(32, 255, 255, 255));
+        var idleBg = new SolidColorBrush(Color.FromArgb(228, 21, 24, 33));
+
+        for (int i = 0; i < count; i++)
+        {
+            var node = _nodeContainers[i];
+            bool isApex = i == activeVisibleIdx;
+
+            double angleDeg = -90.0 + (i - activeVisibleIdx) * (360.0 / count);
+            double rad = angleDeg * Math.PI / 180.0;
+
+            float x = (float)(CenterDip + OrbitRadiusDip * Math.Cos(rad) - NodeSlotDip / 2.0);
+            float y = (float)(CenterDip + OrbitRadiusDip * Math.Sin(rad) - NodeSlotDip / 2.0);
+            float nodeScale = isApex ? 1.0f : (count > 9 ? 0.76f : 0.80f);
+
+            node.BorderBrush = isApex ? activeBorder : idleBorder;
+            node.BorderThickness = new Thickness(isApex ? 2.0 : 1.25);
+            node.Background = isApex ? activeBg : idleBg;
+
+            var visual = ElementCompositionPreview.GetElementVisual(node);
+            visual.CenterPoint = new Vector3((float)(NodeSlotDip / 2.0), (float)(NodeSlotDip / 2.0), 0f);
+
+            if (!animate)
+            {
+                visual.Offset = new Vector3(x, y, 0f);
+                visual.Scale = new Vector3(nodeScale, nodeScale, 1f);
+            }
+            else
+            {
+                var compositor = visual.Compositor;
+                var offsetSpring = compositor.CreateSpringVector3Animation();
+                offsetSpring.FinalValue = new Vector3(x, y, 0f);
+                offsetSpring.DampingRatio = 0.76f;
+                offsetSpring.Period = TimeSpan.FromMilliseconds(36);
+                visual.StartAnimation(nameof(visual.Offset), offsetSpring);
+
+                var scaleSpring = compositor.CreateSpringVector3Animation();
+                scaleSpring.FinalValue = new Vector3(nodeScale, nodeScale, 1f);
+                scaleSpring.DampingRatio = 0.76f;
+                scaleSpring.Period = TimeSpan.FromMilliseconds(36);
+                visual.StartAnimation(nameof(visual.Scale), scaleSpring);
+            }
+        }
+
+        // Update Central Metadata & DWM Thumbnail
+        var sel = _entries[Math.Clamp(_selectedIndex, 0, _entries.Count - 1)];
+        SelectedTitleText.Text = sel.Title;
+        SelectedAppText.Text = !string.IsNullOrWhiteSpace(sel.ExecutablePath)
+            ? System.IO.Path.GetFileNameWithoutExtension(sel.ExecutablePath)
+            : "Window";
+        CounterText.Text = $"{_selectedIndex + 1} / {_entries.Count}";
+
+        UpdateCentralThumbnail(sel.Hwnd, scale);
+    }
+
+    private void UpdateCentralThumbnail(IntPtr srcHwnd, double scale)
+    {
+        UnregisterActiveThumbnail();
+        if (srcHwnd == IntPtr.Zero || srcHwnd == _hwnd) return;
+
+        if (Win32InteropHelper.DwmRegisterThumbnail(_hwnd, srcHwnd, out IntPtr thumb) != 0 || thumb == IntPtr.Zero)
+        {
+            return;
+        }
+
+        _activeThumb = thumb;
+
+        // PreviewFrame is centered at (230, 230 + 24 - ~18) => top-left ~(125, 166) inside 460x460 circle
+        const double slotW = 202.0;
+        const double slotH = 124.0;
+        const double slotX = (OrbitSizeDip - slotW) / 2.0;
+        const double slotY = 172.0;
+
+        double drawX = slotX;
+        double drawY = slotY;
+        double drawW = slotW;
+        double drawH = slotH;
+
+        if (Win32InteropHelper.DwmQueryThumbnailSourceSize(thumb, out var srcSize) == 0 && srcSize.x > 0 && srcSize.y > 0)
+        {
+            double aspect = (double)srcSize.x / srcSize.y;
+            double slotAspect = slotW / slotH;
+            if (aspect > slotAspect)
+            {
+                drawH = slotW / aspect;
+                drawY = slotY + (slotH - drawH) / 2.0;
+            }
+            else
+            {
+                drawW = slotH * aspect;
+                drawX = slotX + (slotW - drawW) / 2.0;
+            }
+        }
+
+        var props = new Win32InteropHelper.DWM_THUMBNAIL_PROPERTIES
+        {
+            dwFlags = Win32InteropHelper.DWM_TNP_RECTDESTINATION
+                    | Win32InteropHelper.DWM_TNP_VISIBLE
+                    | Win32InteropHelper.DWM_TNP_OPACITY
+                    | Win32InteropHelper.DWM_TNP_SOURCECLIENTAREAONLY,
+            rcDestination = new Win32InteropHelper.RECT
+            {
+                Left = (int)Math.Round(drawX * scale),
+                Top = (int)Math.Round(drawY * scale),
+                Right = (int)Math.Round((drawX + drawW) * scale),
+                Bottom = (int)Math.Round((drawY + drawH) * scale)
+            },
+            opacity = 255,
+            fVisible = true,
+            fSourceClientAreaOnly = false
+        };
+
+        Win32InteropHelper.DwmUpdateThumbnailProperties(thumb, ref props);
+    }
+
+    private void HideOverlayCore()
+    {
+        UnregisterActiveThumbnail();
+        _isVisible = false;
+        Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+        App.AltTabHook.NotifyHidden();
+    }
+
+    private void UnregisterActiveThumbnail()
+    {
+        if (_activeThumb != IntPtr.Zero)
+        {
+            try
+            {
+                Win32InteropHelper.DwmUnregisterThumbnail(_activeThumb);
+            }
+            catch { }
+            _activeThumb = IntPtr.Zero;
+        }
+    }
+}

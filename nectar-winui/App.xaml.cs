@@ -1,0 +1,114 @@
+using Microsoft.UI.Xaml;
+using Nectar.WinUI.Interop;
+using Nectar.WinUI.Services;
+using Nectar.WinUI.Windows;
+
+namespace Nectar.WinUI;
+
+public partial class App : Application
+{
+    public static SettingsService Settings { get; } = new();
+    public static TelemetryService Telemetry { get; } = new();
+    public static BlueBubblesService BlueBubbles { get; } = new();
+    public static SignalRgbService SignalRgb { get; } = new();
+    public static IPhoneLinkService IPhoneLink { get; } = new();
+    public static AdaptiveEngineService Adaptive { get; } = new();
+    public static GamingModeService GamingMode { get; } = new();
+    public static AccentService Accent { get; } = new();
+    public static MediaService Media { get; } = new();
+    public static LocalBuilderService LocalBuilder { get; } = new();
+    public static TaskbarService Taskbar { get; } = new();
+    public static WeatherService Weather { get; } = new();
+    public static SystemControlService SystemControl { get; } = new();
+    public static AudioMixerService AudioMixer { get; } = new();
+    public static DockService Dock { get; } = new();
+    public static NotificationService Notifications { get; } = new();
+    public static HardwareHudService HardwareHud { get; } = new();
+    public static CalendarService Calendar { get; } = new();
+    public static NekoDropService NekoDrop { get; } = new();
+    public static AltTabHookService AltTabHook { get; } = new();
+    public static ClipboardHistoryService ClipboardHistory { get; } = new();
+    public static RecycleBinService RecycleBin { get; } = new();
+
+    private IslandWindow? _islandWindow;
+    private DockWindow? _dockWindow;
+    private AltTabWindow? _altTabWindow;
+    private VolumeFlyoutWindow? _volumeFlyoutWindow;
+    private SettingsWindow? _settingsWindow;
+
+    public App()
+    {
+        InitializeComponent();
+
+        // Always restore taskbar, uncloak/restore native toasts, and unhook global hooks on any exit or crash
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => CleanupGlobalHooks();
+        AppDomain.CurrentDomain.UnhandledException += (_, _) => CleanupGlobalHooks();
+        Console.CancelKeyPress += (_, _) => CleanupGlobalHooks();
+        UnhandledException += (_, e) =>
+        {
+            Win32InteropHelper.Log($"UnhandledException: {e.Exception}");
+            CleanupGlobalHooks();
+        };
+    }
+
+    protected override void OnLaunched(LaunchActivatedEventArgs args)
+    {
+        Telemetry.RefreshDiscoveredFanProfiles();
+        Settings.LoadFromDisk();
+        Accent.RefreshFromWindows();
+        Taskbar.Initialize(hideByDefault: Taskbar.HideTaskbar);
+        _ = Media.InitializeAsync();
+        _ = Weather.RefreshAsync();
+        _ = Notifications.InitializeAsync();
+        NekoDrop.StartPluginBridgeListener();
+        _ = NekoDrop.RefreshSnapshotAsync();
+
+        _islandWindow = new IslandWindow();
+        _islandWindow.Activate();
+
+        _dockWindow = new DockWindow();
+        _dockWindow.Activate();
+
+        _altTabWindow = new AltTabWindow();
+        AltTabHook.Initialize(_altTabWindow, enabledByDefault: AltTabHook.IsEnabled);
+        HardwareHud.Initialize();
+        Adaptive.Initialize();
+
+        _volumeFlyoutWindow = new VolumeFlyoutWindow();
+        ClipboardHistory.Initialize();
+    }
+
+    public void OpenIslandTab(int tabIndex) => _islandWindow?.OpenExpandedTab(tabIndex, openedExternally: true);
+    public void OpenCalendarAgenda() => _islandWindow?.OpenCalendarAgenda(openedExternally: true);
+    public void OpenAlertsInbox() => _islandWindow?.OpenAlertsInbox(openedExternally: true);
+    public void ToggleVolumeFlyout() => _volumeFlyoutWindow?.TogglePinned();
+    public void StepVolumeFromWheel(int deltaPercent) => _volumeFlyoutWindow?.StepMasterVolume(deltaPercent);
+
+    public void OpenSettings()
+    {
+        if (_settingsWindow is not null)
+        {
+            _settingsWindow.BringToFront();
+            return;
+        }
+
+        _settingsWindow = new SettingsWindow();
+        _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+        _settingsWindow.Activate();
+        _settingsWindow.BringToFront();
+    }
+
+    public static void CleanupGlobalHooks()
+    {
+        AltTabHook.Dispose();
+        HardwareHud.Dispose();
+        Notifications.Dispose();
+        BlueBubbles.Dispose();
+        Calendar.Dispose();
+        Dock.Dispose();
+        NekoDrop.Dispose();
+        Adaptive.Dispose();
+        IPhoneLink.Dispose();
+        Taskbar.Dispose();
+    }
+}

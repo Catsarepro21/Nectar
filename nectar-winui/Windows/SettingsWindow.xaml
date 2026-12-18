@@ -1,0 +1,276 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="Nectar.WinUI.Windows.SettingsWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Nectar Settings">
+
+    <Grid Background="#FF101216" Padding="24,20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="18" MaxWidth="680" HorizontalAlignment="Stretch">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Nectar Shell Settings" FontSize="24" FontWeight="Bold" Foreground="#FFFFFFFF" />
+                    <TextBlock Text="Native WinUI 3 Dynamic Island, Curved Dock, Alt+Tab Switcher &amp; Local Builder" FontSize="12.5" Foreground="#99FFFFFF" />
+                </StackPanel>
+
+                <!-- APPEARANCE -->
+                <Border Background="#12FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Appearance" FontSize="15" FontWeight="SemiBold" Foreground="#FFFFFFFF" />
+                        <ToggleSwitch x:Name="MatchAccentToggle"
+                                      Header="Match Windows 11 DWM Accent Color"
+                                      Toggled="MatchAccentToggle_Toggled" />
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Accent Presets" FontSize="12" Foreground="#B3FFFFFF" />
+                            <StackPanel x:Name="AccentSwatchesPanel" Orientation="Horizontal" Spacing="10" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- SHELL & BEHAVIOR -->
+                <Border Background="#12FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Shell &amp; Behavior" FontSize="15" FontWeight="SemiBold" Foreground="#FFFFFFFF" />
+                        <ToggleSwitch x:Name="HideTaskbarToggle"
+                                      Header="Hide Native Windows Taskbar (Emergency Restore: Ctrl+Alt+Shift+T)"
+                                      Toggled="HideTaskbarToggle_Toggled" />
+                        <ToggleSwitch x:Name="AltTabToggle"
+                                      Header="Custom Native Alt+Tab Switcher (Live DWM Previews)"
+                                      Toggled="AltTabToggle_Toggled" />
+                        <ComboBox x:Name="DockVisibilityCombo"
+                                  Header="Dock Visibility Mode"
+                                  SelectionChanged="DockVisibilityCombo_SelectionChanged"
+                                  Width="240">
+                            <ComboBoxItem Content="Smart Auto-Hide" Tag="0" />
+                            <ComboBoxItem Content="Always Auto-Hide" Tag="1" />
+                            <ComboBoxItem Content="Always Visible" Tag="2" />
+                        </ComboBox>
+                        <ComboBox x:Name="NotchVisibilityCombo"
+                                  Header="Notch Visibility Mode"
+                                  SelectionChanged="NotchVisibilityCombo_SelectionChanged"
+                                  Width="260">
+                            <ComboBoxItem Content="Smart Auto-Hide (Maximized)" Tag="0" />
+                            <ComboBoxItem Content="Always Visible" Tag="1" />
+                        </ComboBox>
+                        <ToggleSwitch x:Name="StartupToggle"
+                                      Header="Launch Nectar on Windows Startup"
+                                      Toggled="StartupToggle_Toggled" />
+                    </StackPanel>
+                </Border>
+
+                <!-- INTEGRATIONS -->
+                <Border Background="#12FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Integrations" FontSize="15" FontWeight="SemiBold" Foreground="#FFFFFFFF" />
+
+                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <TextBlock Text="NekoDrop Companion (\\.\pipe\nekodrop-nectar-v1)" FontSize="13" FontWeight="SemiBold" Foreground="#FFFFFFFF" />
+                                <TextBlock x:Name="SettingsNekoStatusText" Text="Checking..." FontSize="11.5" Foreground="#99FFFFFF" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Content="Launch" Click="LaunchNekoDrop_Click" CornerRadius="8" />
+                            <Button Grid.Column="2" Content="Refresh" Click="RefreshNekoDrop_Click" CornerRadius="8" />
+                        </Grid>
+
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <TextBlock Text="Live Weather (Open-Meteo)" FontSize="13" FontWeight="SemiBold" Foreground="#FFFFFFFF" />
+                                <TextBlock x:Name="SettingsWeatherStatusText" Text="Loading..." FontSize="11.5" Foreground="#99FFFFFF" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Content="Refresh" Click="RefreshWeather_Click" CornerRadius="8" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- LOCAL SOURCE BUILDER -->
+                <Border Background="#12FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Local Source Builder" FontSize="15" FontWeight="SemiBold" Foreground="#FFFFFFFF" />
+                        <TextBox x:Name="RepoPathBox"
+                                 Header="Local Nectar Repository Path"
+                                 PlaceholderText="C:\path\to\Nectar" />
+
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Button x:Name="CheckUpdatesBtn" Content="Check for Updates" Click="CheckUpdates_Click" CornerRadius="8" />
+                            <Button x:Name="PullBuildRestartBtn" Content="Pull, Build &amp; Restart" Click="PullBuildRestart_Click" CornerRadius="8" />
+                        </StackPanel>
+
+                        <TextBlock x:Name="BuilderStatusText"
+                                   Text="Ready to check feat/winui3-shell."
+                                   FontSize="12"
+                                   Foreground="#B3FFFFFF"
+                                   TextWrapping="Wrap" />
+
+                        <TextBox x:Name="BuilderLogBox"
+                                 IsReadOnly="True"
+                                 AcceptsReturn="True"
+                                 TextWrapping="Wrap"
+                                 Height="110"
+                                 FontFamily="Cascadia Mono, Consolas"
+                                 FontSize="11"
+                                 PlaceholderText="Build output will appear here..." />
+                    </StackPanel>
+                </Border>
+                <!-- GLASS PRESETS, GAMING MODE, NOTIFICATIONS, CALENDAR & BACKUP -->
+                <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Shell Material, Focus &amp; Feeds" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Glass Preset (updates Dock, Notch, Alt+Tab &amp; Volume Flyout live)" FontSize="12" Foreground="#B3FFFFFF" />
+                            <ComboBox x:Name="GlassPresetCombo" Width="240" SelectionChanged="GlassPresetCombo_SelectionChanged">
+                                <ComboBoxItem Content="Deep Obsidian" />
+                                <ComboBoxItem Content="Frosted Glass" />
+                                <ComboBoxItem Content="Daylight" />
+                            </ComboBox>
+                        </StackPanel>
+
+                        <ToggleSwitch x:Name="SuppressToastsToggle"
+                                      Header="Suppress Native Windows Toasts"
+                                      OffContent="Off"
+                                      OnContent="On (Nectar Notch only)"
+                                      Toggled="SuppressToastsToggle_Toggled" />
+
+                        <ToggleSwitch x:Name="GamingModeToggle"
+                                      Header="Gaming Mode Override (suppresses auto-hide &amp; Notch popups)"
+                                      OffContent="Auto-detect D3D fullscreen"
+                                      OnContent="Forced On"
+                                      Toggled="GamingModeToggle_Toggled" />
+
+                        <StackPanel Spacing="6">
+                            <TextBox x:Name="CalendarIcsUrlsBox"
+                                     Header="Calendar .ics Feed URL(s) (one per line, RAM-only, 30m lazy refresh)"
+                                     AcceptsReturn="True"
+                                     Height="64"
+                                     PlaceholderText="https://calendar.google.com/calendar/ical/.../basic.ics" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="Apply Calendar Feeds" Click="ApplyCalendarFeeds_Click" CornerRadius="8" />
+                                <TextBlock x:Name="CalendarSettingsStatusText" Text="" FontSize="12" Foreground="#93C5FD" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Button Content="Export Settings JSON" Click="ExportSettings_Click" CornerRadius="8" />
+                            <Button Content="Import Settings JSON" Click="ImportSettings_Click" CornerRadius="8" />
+                            <TextBlock x:Name="BackupStatusText" Text="" FontSize="12" Foreground="#B3FFFFFF" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- WAVE 2: FANCONTROL, BLUEBUBBLES & SIGNALRGB -->
+                <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Wave 2 Integrations (Dormant Until Configured)" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="FanControl (CLI / Local HTTP API — zero background polling)" FontSize="12" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                            <TextBox x:Name="FanControlPathBox" Header="FanControl.exe Path (optional, auto-detected if blank)" PlaceholderText="C:\Program Files (x86)\FanControl\FanControl.exe" />
+                            <TextBox x:Name="FanControlApiUrlBox" Header="FanControl HTTP API URL (optional)" PlaceholderText="http://127.0.0.1:5000" />
+                            <TextBox x:Name="FanProfilesBox" Header="Profiles (comma-separated)" PlaceholderText="Quiet, Balanced, Performance" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="Save FanControl" Click="SaveFanControl_Click" CornerRadius="8" />
+                                <TextBlock x:Name="FanControlStatusText" Text="" FontSize="12" Foreground="#93C5FD" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="BlueBubbles iMessage (dormant until URL &amp; password set)" FontSize="12" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                            <TextBox x:Name="BlueBubblesUrlBox" Header="Server URL" PlaceholderText="http://100.x.x.x:1234" />
+                            <PasswordBox x:Name="BlueBubblesPasswordBox" Header="Server Password / API Key (RAM-only)" />
+                            <TextBox x:Name="BlueBubblesPollBox" Header="Poll Interval in Seconds (0 = manual on-demand only)" PlaceholderText="0" Width="220" HorizontalAlignment="Left" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="Apply BlueBubbles" Click="ApplyBlueBubbles_Click" CornerRadius="8" />
+                                <TextBlock x:Name="BlueBubblesStatusText" Text="" FontSize="12" Foreground="#93C5FD" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="SignalRGB Presets (zero-daemon signalrgb:// triggers)" FontSize="12" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                            <TextBox x:Name="SignalRgbPresetsBox"
+                                     Header="One preset per line: Name | signalrgb://effect/apply/..."
+                                     AcceptsReturn="True"
+                                     Height="72"
+                                     PlaceholderText="Solid Obsidian | signalrgb://effect/apply/Solid%20Color" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="Save SignalRGB Presets" Click="SaveSignalRgb_Click" CornerRadius="8" />
+                                <TextBlock x:Name="SignalRgbStatusText" Text="" FontSize="12" Foreground="#93C5FD" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="iPhone Link (1-click launch &amp; mirroring — zero background polling)" FontSize="12" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                            <TextBox x:Name="IPhoneLinkPathBox"
+                                     Header="iPhone Link.exe Path (optional, auto-detected if blank)"
+                                     PlaceholderText="C:\Users\...\AppData\Local\Programs\iPhone Link\iPhone Link.exe" />
+                            <ToggleSwitch x:Name="IPhoneLinkAutoMirrorToggle"
+                                          Header="Auto-click &quot;Start mirroring&quot; when launched"
+                                          OffContent="Focus only"
+                                          OnContent="Auto-click" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="Save iPhone Link" Click="SaveIPhoneLink_Click" CornerRadius="8" />
+                                <TextBlock x:Name="IPhoneLinkStatusText" Text="" FontSize="12" Foreground="#93C5FD" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+
+                <!-- ADAPTIVE ENGINE (BOUNDED ONLINE LEARNER) -->
+                <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
+                    <StackPanel Spacing="12">
+                        <Grid>
+                            <TextBlock Text="Adaptive Engine (Bounded On-Device Learner)" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" VerticalAlignment="Center" />
+                            <TextBlock x:Name="AdaptiveSampleSummaryText" Text="0 samples" FontSize="12" Foreground="#93C5FD" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                        </Grid>
+                        <TextBlock Text="Learns coarse activity patterns only from explicit confirmations (zero background polling, zero idle disk writes)." FontSize="11.5" Foreground="#9AA3B2" TextWrapping="Wrap" />
+
+                        <ToggleSwitch x:Name="AdaptiveEnabledToggle"
+                                      Header="Enable Adaptive Suggestions"
+                                      OffContent="Disabled"
+                                      OnContent="Enabled" />
+
+                        <ToggleSwitch x:Name="AdaptiveAutoRgbToggle"
+                                      Header="Auto-Apply RGB Presets (opt-in)"
+                                      OffContent="Suggest first"
+                                      OnContent="Auto-apply RGB" />
+
+                        <ToggleSwitch x:Name="AdaptiveAutoFanToggle"
+                                      Header="Auto-Apply FanControl Profiles (opt-in, off by default)"
+                                      OffContent="Manual / Suggest only"
+                                      OnContent="Auto-apply Fans" />
+
+                        <TextBox x:Name="AdaptiveCooldownBox"
+                                 Header="Cooldown Between Suggestions / Switches (seconds)"
+                                 PlaceholderText="90"
+                                 Width="240"
+                                 HorizontalAlignment="Left" />
+
+                        <TextBlock Text="Per-Activity Preset Mappings (FanControl Profile | SignalRGB Preset)" FontSize="12" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                        <StackPanel x:Name="AdaptiveMappingsPanel" Spacing="8" />
+
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="Save Adaptive Settings" Click="SaveAdaptive_Click" CornerRadius="8" />
+                            <Button Content="Reset Learned Model" Click="ResetAdaptiveModel_Click" CornerRadius="8" />
+                            <TextBlock x:Name="AdaptiveSettingsStatusText" Text="" FontSize="12" Foreground="#93C5FD" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- COMPILE-TIME FOOTER WATERMARK -->
+        <Grid Grid.Row="1" Margin="0,12,0,0">
+            <TextBlock x:Name="BuildWatermarkText"
+                       Text="Build: local"
+                       FontSize="11"
+                       Foreground="#66FFFFFF"
+                       HorizontalAlignment="Right" />
+        </Grid>
+    </Grid>
+</Window>

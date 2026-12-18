@@ -1,0 +1,356 @@
+using System.Text.Json;
+using Nectar.WinUI.Interop;
+using Windows.UI;
+
+namespace Nectar.WinUI.Services;
+
+public enum GlassPresetId
+{
+    DeepObsidian = 0,
+    FrostedGlass = 1,
+    Daylight = 2
+}
+
+public enum NotchVisibilityMode
+{
+    SmartAutoHide = 0,
+    AlwaysVisible = 1
+}
+
+public sealed record GlassPresetSpec(
+    GlassPresetId Id,
+    string DisplayName,
+    Color TintColor,
+    float NotchTintOpacity,
+    float NotchLuminosityOpacity,
+    float DockTintOpacity,
+    float DockLuminosityOpacity,
+    float AltTabTintOpacity,
+    float AltTabLuminosityOpacity,
+    Color NotchSurfaceFill,
+    Color DockSurfaceFill,
+    Color SpecularBorder,
+    Color FallbackColor,
+    bool IsLight);
+
+public sealed class NectarSettingsSnapshot
+{
+    public string GlassPreset { get; set; } = nameof(GlassPresetId.FrostedGlass);
+    public bool MatchWindowsAccent { get; set; } = true;
+    public string ManualAccentHex { get; set; } = string.Empty;
+    public bool HideTaskbar { get; set; } = true;
+    public bool AltTabEnabled { get; set; } = true;
+    public string DockVisibilityMode { get; set; } = nameof(Services.DockVisibilityMode.SmartAutoHide);
+    public string NotchVisibilityMode { get; set; } = nameof(Services.NotchVisibilityMode.SmartAutoHide);
+    public bool SuppressNativeToasts { get; set; }
+    public bool GamingModeManualOverride { get; set; }
+    public List<string> CalendarIcsUrls { get; set; } = [];
+    public string FanControlPath { get; set; } = string.Empty;
+    public string FanControlApiUrl { get; set; } = string.Empty;
+    public bool HasCustomFanProfiles { get; set; }
+    public List<string> FanProfiles { get; set; } = [];
+    public string BlueBubblesServerUrl { get; set; } = string.Empty;
+    public int BlueBubblesPollSeconds { get; set; }
+    public List<SignalRgbPreset> SignalRgbPresets { get; set; } = [];
+    public string IPhoneLinkPath { get; set; } = string.Empty;
+    public bool IPhoneLinkAutoClickMirror { get; set; } = true;
+    public bool AdaptiveEnabled { get; set; } = true;
+    public bool AdaptiveAutoApplyEnabled { get; set; }
+    public bool AdaptiveAutoApplyFanControl { get; set; }
+    public int AdaptiveCooldownSeconds { get; set; } = 90;
+    public Dictionary<string, AdaptiveActivityMapping>? AdaptiveMappings { get; set; }
+    public List<string> PinnedDockOrder { get; set; } = [];
+}
+
+public sealed class SettingsService
+{
+    private readonly object _saveSync = new();
+    private bool _suppressAutoSave;
+    private GlassPresetId _activePreset = GlassPresetId.FrostedGlass;
+    private NotchVisibilityMode _notchVisibilityMode = NotchVisibilityMode.SmartAutoHide;
+
+    public static readonly IReadOnlyList<GlassPresetSpec> AllPresets =
+    [
+        new GlassPresetSpec(
+            GlassPresetId.DeepObsidian,
+            "Deep Obsidian",
+            TintColor: Color.FromArgb(255, 9, 11, 16),
+            NotchTintOpacity: 0.62f,
+            NotchLuminosityOpacity: 0.74f,
+            DockTintOpacity: 0.60f,
+            DockLuminosityOpacity: 0.72f,
+            AltTabTintOpacity: 0.18f,
+            AltTabLuminosityOpacity: 0.28f,
+            NotchSurfaceFill: Color.FromArgb(148, 9, 11, 16),
+            DockSurfaceFill: Color.FromArgb(136, 9, 11, 16),
+            SpecularBorder: Color.FromArgb(34, 255, 255, 255),
+            FallbackColor: Color.FromArgb(236, 9, 11, 16),
+            IsLight: false),
+        new GlassPresetSpec(
+            GlassPresetId.FrostedGlass,
+            "Frosted Glass",
+            TintColor: Color.FromArgb(255, 14, 18, 26),
+            NotchTintOpacity: 0.42f,
+            NotchLuminosityOpacity: 0.54f,
+            DockTintOpacity: 0.46f,
+            DockLuminosityOpacity: 0.58f,
+            AltTabTintOpacity: 0.14f,
+            AltTabLuminosityOpacity: 0.22f,
+            NotchSurfaceFill: Color.FromArgb(96, 12, 15, 22),
+            DockSurfaceFill: Color.FromArgb(100, 11, 14, 20),
+            SpecularBorder: Color.FromArgb(46, 255, 255, 255),
+            FallbackColor: Color.FromArgb(224, 14, 18, 26),
+            IsLight: false),
+        new GlassPresetSpec(
+            GlassPresetId.Daylight,
+            "Daylight",
+            TintColor: Color.FromArgb(255, 36, 44, 60),
+            NotchTintOpacity: 0.28f,
+            NotchLuminosityOpacity: 0.44f,
+            DockTintOpacity: 0.30f,
+            DockLuminosityOpacity: 0.46f,
+            AltTabTintOpacity: 0.12f,
+            AltTabLuminosityOpacity: 0.20f,
+            NotchSurfaceFill: Color.FromArgb(72, 24, 30, 44),
+            DockSurfaceFill: Color.FromArgb(78, 24, 30, 44),
+            SpecularBorder: Color.FromArgb(64, 255, 255, 255),
+            FallbackColor: Color.FromArgb(210, 32, 40, 54),
+            IsLight: false)
+    ];
+
+    public event EventHandler<GlassPresetSpec>? PresetChanged;
+    public event EventHandler<NotchVisibilityMode>? NotchVisibilityModeChanged;
+
+    public GlassPresetId ActivePresetId => _activePreset;
+    public GlassPresetSpec CurrentPreset => AllPresets[(int)_activePreset];
+
+    public NotchVisibilityMode NotchVisibilityMode
+    {
+        get => _notchVisibilityMode;
+        set
+        {
+            if (_notchVisibilityMode == value) return;
+            _notchVisibilityMode = value;
+            NotchVisibilityModeChanged?.Invoke(this, _notchVisibilityMode);
+            SaveToDisk();
+        }
+    }
+
+    public void SelectPreset(GlassPresetId id)
+    {
+        if (_activePreset == id) return;
+        _activePreset = id;
+        PresetChanged?.Invoke(this, CurrentPreset);
+        SaveToDisk();
+    }
+
+    private static string SettingsFilePath =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Nectar", "settings.json");
+
+    private static string DockOrderFilePath =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Nectar", "dock_order.json");
+
+    public void SaveToDisk()
+    {
+        if (_suppressAutoSave) return;
+        try
+        {
+            lock (_saveSync)
+            {
+                string path = SettingsFilePath;
+                string? dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                string tmp = path + ".tmp";
+                File.WriteAllText(tmp, ExportToJson());
+                File.Move(tmp, path, overwrite: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"SettingsService.SaveToDisk error: {ex.Message}");
+        }
+    }
+
+    public bool LoadFromDisk()
+    {
+        try
+        {
+            string path = SettingsFilePath;
+            if (!File.Exists(path)) return false;
+            string json = File.ReadAllText(path);
+            return TryImportFromJson(json, out _, isStartupLoad: true);
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"SettingsService.LoadFromDisk error: {ex.Message}");
+            return false;
+        }
+    }
+
+    public IReadOnlyList<string> LoadPinnedDockOrder()
+    {
+        try
+        {
+            string path = DockOrderFilePath;
+            if (!File.Exists(path)) return [];
+            var list = JsonSerializer.Deserialize<List<string>>(File.ReadAllText(path));
+            return list is { Count: > 0 } ? list : [];
+        }
+        catch
+        {
+            return [];
+        }
+    }
+
+    public void SavePinnedDockOrder(IReadOnlyList<string> order)
+    {
+        try
+        {
+            string path = DockOrderFilePath;
+            string? dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllText(path, JsonSerializer.Serialize(order));
+        }
+        catch { }
+    }
+
+    public string ExportToJson()
+    {
+        var snapshot = new NectarSettingsSnapshot
+        {
+            GlassPreset = _activePreset.ToString(),
+            MatchWindowsAccent = App.Accent.MatchWindowsAccent,
+            ManualAccentHex = App.Accent.ManualAccentHex,
+            HideTaskbar = App.Taskbar.HideTaskbar,
+            AltTabEnabled = App.AltTabHook.IsEnabled,
+            DockVisibilityMode = App.Dock.VisibilityMode.ToString(),
+            NotchVisibilityMode = _notchVisibilityMode.ToString(),
+            SuppressNativeToasts = App.Notifications.SuppressNativeToasts,
+            GamingModeManualOverride = App.GamingMode.ManualOverride,
+            CalendarIcsUrls = [.. App.Calendar.FeedUrls],
+            FanControlPath = App.Telemetry.FanControlPath,
+            FanControlApiUrl = App.Telemetry.FanControlApiUrl,
+            HasCustomFanProfiles = App.Telemetry.HasCustomFanProfiles,
+            FanProfiles = App.Telemetry.HasCustomFanProfiles ? [.. App.Telemetry.FanProfiles] : [],
+            BlueBubblesServerUrl = App.BlueBubbles.ServerUrl,
+            BlueBubblesPollSeconds = App.BlueBubbles.PollSeconds,
+            SignalRgbPresets = [.. App.SignalRgb.Presets],
+            IPhoneLinkPath = App.IPhoneLink.CustomPath,
+            IPhoneLinkAutoClickMirror = App.IPhoneLink.AutoClickStartMirroring,
+            AdaptiveEnabled = App.Adaptive.Enabled,
+            AdaptiveAutoApplyEnabled = App.Adaptive.AutoApplyEnabled,
+            AdaptiveAutoApplyFanControl = App.Adaptive.AutoApplyFanControl,
+            AdaptiveCooldownSeconds = App.Adaptive.CooldownSeconds,
+            AdaptiveMappings = App.Adaptive.ExportMappings(),
+            PinnedDockOrder = [.. App.Dock.GetPinnedOrder()]
+        };
+
+        return JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    public bool TryImportFromJson(string json, out string statusMessage)
+        => TryImportFromJson(json, out statusMessage, isStartupLoad: false);
+
+    private bool TryImportFromJson(string json, out string statusMessage, bool isStartupLoad)
+    {
+        bool prevSuppress = _suppressAutoSave;
+        bool imported = false;
+        _suppressAutoSave = true;
+        try
+        {
+            var snap = JsonSerializer.Deserialize<NectarSettingsSnapshot>(json);
+            if (snap is null)
+            {
+                statusMessage = "Invalid settings JSON.";
+                return false;
+            }
+
+            if (Enum.TryParse<GlassPresetId>(snap.GlassPreset, ignoreCase: true, out var preset))
+            {
+                SelectPreset(preset);
+            }
+
+            if (!string.IsNullOrWhiteSpace(snap.ManualAccentHex))
+            {
+                App.Accent.TrySetManualAccentHex(snap.ManualAccentHex, applyIfManual: false);
+            }
+            App.Accent.MatchWindowsAccent = snap.MatchWindowsAccent;
+            if (!snap.MatchWindowsAccent && !string.IsNullOrWhiteSpace(snap.ManualAccentHex))
+            {
+                App.Accent.TrySetManualAccentHex(snap.ManualAccentHex, applyIfManual: true);
+            }
+
+            App.Taskbar.HideTaskbar = snap.HideTaskbar;
+            App.AltTabHook.IsEnabled = snap.AltTabEnabled;
+
+            if (Enum.TryParse<DockVisibilityMode>(snap.DockVisibilityMode, ignoreCase: true, out var mode))
+            {
+                App.Dock.VisibilityMode = mode;
+            }
+
+            if (Enum.TryParse<NotchVisibilityMode>(snap.NotchVisibilityMode, ignoreCase: true, out var notchMode))
+            {
+                NotchVisibilityMode = notchMode;
+            }
+
+            App.Notifications.SetSuppressNativeToasts(snap.SuppressNativeToasts);
+            App.GamingMode.ManualOverride = snap.GamingModeManualOverride;
+            App.Calendar.SetFeedUrls(snap.CalendarIcsUrls ?? []);
+            App.Telemetry.FanControlPath = snap.FanControlPath ?? string.Empty;
+            App.Telemetry.FanControlApiUrl = snap.FanControlApiUrl ?? string.Empty;
+            if (snap.HasCustomFanProfiles && snap.FanProfiles is { Count: > 0 })
+            {
+                App.Telemetry.SetFanProfiles(snap.FanProfiles);
+            }
+            else
+            {
+                App.Telemetry.RefreshDiscoveredFanProfiles(force: true);
+            }
+
+            if (!string.IsNullOrWhiteSpace(snap.BlueBubblesServerUrl))
+            {
+                App.BlueBubbles.Configure(snap.BlueBubblesServerUrl, App.BlueBubbles.Password, snap.BlueBubblesPollSeconds);
+            }
+            App.IPhoneLink.CustomPath = snap.IPhoneLinkPath ?? string.Empty;
+            App.IPhoneLink.AutoClickStartMirroring = snap.IPhoneLinkAutoClickMirror;
+
+            // On startup, AdaptiveEngineService loads its own persisted config + trained model during Adaptive.Initialize().
+            if (!isStartupLoad)
+            {
+                App.Adaptive.Enabled = snap.AdaptiveEnabled;
+                App.Adaptive.AutoApplyEnabled = snap.AdaptiveAutoApplyEnabled;
+                App.Adaptive.AutoApplyFanControl = snap.AdaptiveAutoApplyFanControl;
+                App.Adaptive.CooldownSeconds = snap.AdaptiveCooldownSeconds;
+                App.Adaptive.ImportMappings(snap.AdaptiveMappings);
+                App.Adaptive.SaveConfiguration();
+            }
+
+            if (snap.PinnedDockOrder is { Count: > 0 })
+            {
+                App.Dock.ApplyPinnedOrder(snap.PinnedDockOrder);
+                SavePinnedDockOrder(snap.PinnedDockOrder);
+            }
+            if (snap.SignalRgbPresets is { Count: > 0 })
+            {
+                App.SignalRgb.SetPresets(snap.SignalRgbPresets);
+            }
+
+            imported = true;
+            statusMessage = "Imported settings successfully.";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            statusMessage = $"Import failed: {ex.Message}";
+            return false;
+        }
+        finally
+        {
+            _suppressAutoSave = prevSuppress;
+            if (imported && !isStartupLoad && !_suppressAutoSave)
+            {
+                SaveToDisk();
+            }
+        }
+    }
+}

@@ -1,0 +1,653 @@
+using System.Diagnostics;
+using System.Management;
+using System.Net.NetworkInformation;
+using System.Runtime.InteropServices;
+using System.Text;
+using Nectar.WinUI.Interop;
+using Windows.Devices.Radios;
+
+namespace Nectar.WinUI.Services;
+
+public sealed record BatteryInfo(bool HasBattery, int Percent, bool IsCharging);
+public sealed record AudioOutputDevice(string Id, string Name, bool IsDefault);
+public sealed record SystemMetrics(int CpuPercent, int RamPercent);
+
+public sealed class SystemControlService
+{
+    private const string RunSubKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string StartupValueName = "NectarWinUI";
+
+    private static readonly Guid ClsidMMDeviceEnumerator = new("BCDE0395-E52F-467C-8E3D-C4579291692E");
+    private static readonly Guid IidIAudioEndpointVolume = new("5CDF2C82-841E-4546-9722-0CF74078229A");
+
+    public bool IsBrightnessSupported { get; private set; } = true;
+
+    public bool IsNetworkAvailable() => NetworkInterface.GetIsNetworkAvailable();
+
+    public BatteryInfo GetBatteryInfo()
+    {
+        if (Win32InteropHelper.GetSystemPowerStatus(out var status))
+        {
+            bool noBattery = (status.BatteryFlag & 128) != 0 || status.BatteryLifePercent == 255;
+            if (!noBattery)
+            {
+                bool charging = status.ACLineStatus == 1 || (status.BatteryFlag & 8) != 0;
+                return new BatteryInfo(true, Math.Clamp((int)status.BatteryLifePercent, 0, 100), charging);
+            }
+        }
+        return new BatteryInfo(false, 100, false);
+    }
+
+    public async Task<(bool Available, bool IsOn)> GetRadioStateAsync(RadioKind kind)
+    {
+        try
+        {
+            var access = await Radio.RequestAccessAsync();
+            if (access != RadioAccessStatus.Allowed) return (false, false);
+            var radios = await Radio.GetRadiosAsync();
+            var target = radios.FirstOrDefault(r => r.Kind == kind);
+            if (target is null) return (false, false);
+            return (true, target.State == RadioState.On);
+        }
+        catch
+        {
+            return (false, false);
+        }
+    }
+
+    public async Task<bool> ToggleRadioOrOpenSettingsAsync(RadioKind kind)
+    {
+        try
+        {
+            var access = await Radio.RequestAccessAsync();
+            if (access == RadioAccessStatus.Allowed)
+            {
+                var radios = await Radio.GetRadiosAsync();
+                var target = radios.FirstOrDefault(r => r.Kind == kind);
+                if (target is not null)
+                {
+                    RadioState next = target.State == RadioState.On ? RadioState.Off : RadioState.On;
+                    var res = await target.SetStateAsync(next);
+                    if (res == RadioAccessStatus.Allowed) return next == RadioState.On;
+                }
+            }
+        }
+        catch { }
+
+        // Safe fallback to Windows Settings URI if radio control is restricted
+        string uri = kind == RadioKind.Bluetooth ? "ms-settings:bluetooth" : "ms-settings:network-wifi";
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = uri, UseShellExecute = true });
+        }
+        catch { }
+        return false;
+    }
+
+    public bool GetLaunchOnStartup()
+    {
+        if (Win32InteropHelper.RegOpenKeyExW(Win32InteropHelper.HKEY_CURRENT_USER, RunSubKey, 0, Win32InteropHelper.KEY_QUERY_VALUE, out IntPtr hKey) != 0)
+            return false;
+        try
+        {
+            uint size = 0;
+            return Win32InteropHelper.RegQueryValueExW(hKey, StartupValueName, IntPtr.Zero, out _, IntPtr.Zero, ref size) == 0 && size > 0;
+        }
+        finally
+        {
+            _ = Win32InteropHelper.RegCloseKey(hKey);
+        }
+    }
+
+    public void SetLaunchOnStartup(bool enabled)
+    {
+        if (Win32InteropHelper.RegOpenKeyExW(Win32InteropHelper.HKEY_CURRENT_USER, RunSubKey, 0, Win32InteropHelper.KEY_SET_VALUE, out IntPtr hKey) != 0)
+            return;
+        try
+        {
+            if (enabled)
+            {
+                string exePath = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "Nectar.exe");
+                byte[] data = Encoding.Unicode.GetBytes($"\"{exePath}\"\0");
+                _ = Win32InteropHelper.RegSetValueExW(hKey, StartupValueName, 0, Win32InteropHelper.REG_SZ, data, (uint)data.Length);
+            }
+            else
+            {
+                _ = Win32InteropHelper.RegDeleteValueW(hKey, StartupValueName);
+            }
+        }
+        finally
+        {
+            _ = Win32InteropHelper.RegCloseKey(hKey);
+        }
+    }
+
+    public int GetVolumePercent()
+    {
+        var ep = GetEndpointVolume();
+        if (ep is null) return 50;
+        try
+        {
+            ep.GetMasterVolumeLevelScalar(out float level);
+            return Math.Clamp((int)Math.Round(level * 100f), 0, 100);
+        }
+        catch { return 50; }
+        finally { Marshal.ReleaseComObject(ep); }
+    }
+
+    public void SetVolumePercent(int percent)
+    {
+        var ep = GetEndpointVolume();
+        if (ep is null) return;
+        try
+        {
+            float scalar = Math.Clamp(percent, 0, 100) / 100f;
+            Guid ctx = Guid.Empty;
+            ep.SetMasterVolumeLevelScalar(scalar, ref ctx);
+        }
+        catch { }
+        finally { Marshal.ReleaseComObject(ep); }
+    }
+
+    public bool GetMuted()
+    {
+        var ep = GetEndpointVolume();
+        if (ep is null) return false;
+        try
+        {
+            ep.GetMute(out bool muted);
+            return muted;
+        }
+        catch { return false; }
+        finally { Marshal.ReleaseComObject(ep); }
+    }
+
+    public void SetMuted(bool muted)
+    {
+        var ep = GetEndpointVolume();
+        if (ep is null) return;
+        try
+        {
+            Guid ctx = Guid.Empty;
+            ep.SetMute(muted, ref ctx);
+        }
+        catch { }
+        finally { Marshal.ReleaseComObject(ep); }
+    }
+
+    public int GetBrightnessPercent()
+    {
+        // 1. Try laptop WMI backlight first
+        try
+        {
+            using var searcher = new ManagementObjectSearcher(@"root\WMI", "SELECT CurrentBrightness FROM WmiMonitorBrightness");
+            using var results = searcher.Get();
+            foreach (ManagementObject obj in results)
+            {
+                using (obj)
+                {
+                    IsBrightnessSupported = true;
+                    return Convert.ToInt32(obj["CurrentBrightness"]);
+                }
+            }
+        }
+        catch { }
+
+        // 2. Fall back to desktop monitor DDC/CI (dxva2.dll)
+        if (TryGetDdcBrightness(out int ddcPercent))
+        {
+            IsBrightnessSupported = true;
+            return ddcPercent;
+        }
+
+        IsBrightnessSupported = false;
+        return 80;
+    }
+
+
+    private ulong _prevIdleTime;
+    private ulong _prevKernelTime;
+    private ulong _prevUserTime;
+    private bool _hasPrevTimes;
+
+    public SystemMetrics GetSystemMetrics()
+    {
+        int cpu = 0;
+        int ram = 0;
+        try
+        {
+            var mem = new Win32InteropHelper.MEMORYSTATUSEX
+            {
+                dwLength = (uint)Marshal.SizeOf<Win32InteropHelper.MEMORYSTATUSEX>()
+            };
+            if (Win32InteropHelper.GlobalMemoryStatusEx(ref mem))
+            {
+                ram = (int)Math.Clamp(mem.dwMemoryLoad, 0, 100);
+            }
+
+            if (Win32InteropHelper.GetSystemTimes(out var idle, out var kernel, out var user))
+            {
+                ulong i = idle.ToUInt64();
+                ulong k = kernel.ToUInt64();
+                ulong u = user.ToUInt64();
+                if (_hasPrevTimes)
+                {
+                    ulong di = i - _prevIdleTime;
+                    ulong dk = k - _prevKernelTime;
+                    ulong du = u - _prevUserTime;
+                    ulong total = dk + du;
+                    if (total > 0 && total >= di)
+                    {
+                        cpu = (int)Math.Clamp(Math.Round(((total - di) * 100.0) / total), 0, 100);
+                    }
+                }
+                _prevIdleTime = i;
+                _prevKernelTime = k;
+                _prevUserTime = u;
+                _hasPrevTimes = true;
+            }
+        }
+        catch { }
+
+        return new SystemMetrics(cpu, ram);
+    }
+
+    public IReadOnlyList<AudioOutputDevice> GetAudioOutputDevices()
+    {
+        var list = new List<AudioOutputDevice>();
+        IMMDeviceEnumerator? enumerator = null;
+        IMMDeviceCollection? col = null;
+        try
+        {
+            var enumType = Type.GetTypeFromCLSID(ClsidMMDeviceEnumerator);
+            if (enumType is null) return list;
+            enumerator = Activator.CreateInstance(enumType) as IMMDeviceEnumerator;
+            if (enumerator is null) return list;
+
+            string? defaultId = null;
+            IMMDevice? defDev = null;
+            try
+            {
+                if (enumerator.GetDefaultAudioEndpoint(0, 0, out defDev) == 0 && defDev is not null)
+                {
+                    if (defDev.GetId(out string id) == 0) defaultId = id;
+                }
+            }
+            catch { }
+            finally
+            {
+                if (defDev is not null) Marshal.ReleaseComObject(defDev);
+            }
+
+            if (enumerator.EnumAudioEndpoints(0, 1, out col) == 0 && col is not null)
+            {
+                if (col.GetCount(out uint count) == 0)
+                {
+                    for (uint i = 0; i < count; i++)
+                    {
+                        if (col.Item(i, out var dev) != 0 || dev is null) continue;
+                        try
+                        {
+                            if (dev.GetId(out string id) != 0 || string.IsNullOrWhiteSpace(id)) continue;
+                            string name = TryReadDeviceFriendlyName(dev) ?? "Audio Output";
+                            list.Add(new AudioOutputDevice(id, name, string.Equals(id, defaultId, StringComparison.OrdinalIgnoreCase)));
+                        }
+                        catch { }
+                        finally
+                        {
+                            Marshal.ReleaseComObject(dev);
+                        }
+                    }
+                }
+            }
+        }
+        catch { }
+        finally
+        {
+            if (col is not null) Marshal.ReleaseComObject(col);
+            if (enumerator is not null) Marshal.ReleaseComObject(enumerator);
+        }
+        return list;
+    }
+
+    public bool SetDefaultAudioOutputDevice(string deviceId)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId)) return false;
+        object? obj = null;
+        try
+        {
+            var policyType = Type.GetTypeFromCLSID(new Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9"));
+            if (policyType is null) return false;
+            obj = Activator.CreateInstance(policyType);
+            if (obj is null) return false;
+
+            if (obj is IPolicyConfig policyWin10)
+            {
+                _ = policyWin10.SetDefaultEndpoint(deviceId, 0);
+                _ = policyWin10.SetDefaultEndpoint(deviceId, 1);
+                _ = policyWin10.SetDefaultEndpoint(deviceId, 2);
+                return true;
+            }
+            if (obj is IPolicyConfigVista policyVista)
+            {
+                _ = policyVista.SetDefaultEndpoint(deviceId, 0);
+                _ = policyVista.SetDefaultEndpoint(deviceId, 1);
+                _ = policyVista.SetDefaultEndpoint(deviceId, 2);
+                return true;
+            }
+        }
+        catch { }
+        finally
+        {
+            if (obj is not null)
+            {
+                try { Marshal.ReleaseComObject(obj); } catch { }
+            }
+        }
+        return false;
+    }
+
+    [DllImport("ole32.dll")]
+    private static extern int PropVariantClear(ref PROPVARIANT pvar);
+
+    private static string? TryReadDeviceFriendlyName(IMMDevice dev)
+    {
+        IPropertyStore? store = null;
+        try
+        {
+            if (dev.OpenPropertyStore(0, out store) == 0 && store is not null)
+            {
+                // PKEY_Device_FriendlyName = {a45c254e-df1c-4efd-8020-67d146a850e0}, pid 14
+                var key = new PROPERTYKEY { fmtid = new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), pid = 14 };
+                if (store.GetValue(ref key, out var pv) == 0)
+                {
+                    try
+                    {
+                        if (pv.vt == 31 && pv.pwszVal != IntPtr.Zero)
+                        {
+                            return Marshal.PtrToStringUni(pv.pwszVal);
+                        }
+                    }
+                    finally
+                    {
+                        _ = PropVariantClear(ref pv);
+                    }
+                }
+            }
+        }
+        catch { }
+        finally
+        {
+            if (store is not null) Marshal.ReleaseComObject(store);
+        }
+        return null;
+    }
+
+    public bool SetBrightnessPercent(int percent)
+    {
+        int clamped = Math.Clamp(percent, 0, 100);
+        try
+        {
+            byte target = (byte)clamped;
+            using var searcher = new ManagementObjectSearcher(@"root\WMI", "SELECT * FROM WmiMonitorBrightnessMethods");
+            using var results = searcher.Get();
+            foreach (ManagementObject obj in results)
+            {
+                using (obj)
+                {
+                    obj.InvokeMethod("WmiSetBrightness", new object[] { 1u, target });
+                    IsBrightnessSupported = true;
+                    return true;
+                }
+            }
+        }
+        catch { }
+
+        if (TrySetDdcBrightness(clamped))
+        {
+            IsBrightnessSupported = true;
+            return true;
+        }
+
+        IsBrightnessSupported = false;
+        return false;
+    }
+
+    private static bool TryGetDdcBrightness(out int percent)
+    {
+        percent = 80;
+        try
+        {
+            IntPtr hMon = MonitorFromPoint(new Win32InteropHelper.POINT { X = 0, Y = 0 }, Win32InteropHelper.MONITOR_DEFAULTTOPRIMARY);
+            if (hMon == IntPtr.Zero) return false;
+            if (!GetNumberOfPhysicalMonitorsFromHMONITOR(hMon, out uint count) || count == 0) return false;
+
+            var monitors = new PHYSICAL_MONITOR[count];
+            if (!GetPhysicalMonitorsFromHMONITOR(hMon, count, monitors)) return false;
+            try
+            {
+                foreach (var m in monitors)
+                {
+                    if (m.hPhysicalMonitor != IntPtr.Zero &&
+                        GetMonitorBrightness(m.hPhysicalMonitor, out uint min, out uint cur, out uint max) &&
+                        max > min)
+                    {
+                        percent = (int)Math.Clamp(Math.Round(((cur - min) * 100.0) / (max - min)), 0, 100);
+                        return true;
+                    }
+                }
+            }
+            finally
+            {
+                _ = DestroyPhysicalMonitors(count, monitors);
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    private static bool TrySetDdcBrightness(int percent)
+    {
+        try
+        {
+            IntPtr hMon = MonitorFromPoint(new Win32InteropHelper.POINT { X = 0, Y = 0 }, Win32InteropHelper.MONITOR_DEFAULTTOPRIMARY);
+            if (hMon == IntPtr.Zero) return false;
+            if (!GetNumberOfPhysicalMonitorsFromHMONITOR(hMon, out uint count) || count == 0) return false;
+
+            var monitors = new PHYSICAL_MONITOR[count];
+            if (!GetPhysicalMonitorsFromHMONITOR(hMon, count, monitors)) return false;
+            try
+            {
+                bool anyOk = false;
+                foreach (var m in monitors)
+                {
+                    if (m.hPhysicalMonitor != IntPtr.Zero &&
+                        GetMonitorBrightness(m.hPhysicalMonitor, out uint min, out _, out uint max) &&
+                        max > min)
+                    {
+                        uint target = min + (uint)Math.Round(((max - min) * Math.Clamp(percent, 0, 100)) / 100.0);
+                        if (SetMonitorBrightness(m.hPhysicalMonitor, target)) anyOk = true;
+                    }
+                }
+                return anyOk;
+            }
+            finally
+            {
+                _ = DestroyPhysicalMonitors(count, monitors);
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct PHYSICAL_MONITOR
+    {
+        public IntPtr hPhysicalMonitor;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+        public string szPhysicalMonitorDescription;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromPoint(Win32InteropHelper.POINT pt, uint dwFlags);
+
+    [DllImport("dxva2.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetNumberOfPhysicalMonitorsFromHMONITOR(IntPtr hMonitor, out uint pdwNumberOfPhysicalMonitors);
+
+    [DllImport("dxva2.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetPhysicalMonitorsFromHMONITOR(IntPtr hMonitor, uint dwPhysicalMonitorArraySize, [Out] PHYSICAL_MONITOR[] pPhysicalMonitorArray);
+
+    [DllImport("dxva2.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetMonitorBrightness(IntPtr hMonitor, out uint pdwMinimumBrightness, out uint pdwCurrentBrightness, out uint pdwMaximumBrightness);
+
+    [DllImport("dxva2.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetMonitorBrightness(IntPtr hMonitor, uint dwNewBrightness);
+
+    [DllImport("dxva2.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DestroyPhysicalMonitors(uint dwPhysicalMonitorArraySize, [In] PHYSICAL_MONITOR[] pPhysicalMonitorArray);
+
+    private static IAudioEndpointVolume? GetEndpointVolume()
+    {
+        IMMDeviceEnumerator? enumerator = null;
+        IMMDevice? device = null;
+        try
+        {
+            Type? type = Type.GetTypeFromCLSID(ClsidMMDeviceEnumerator);
+            if (type is null) return null;
+            enumerator = Activator.CreateInstance(type) as IMMDeviceEnumerator;
+            if (enumerator is null) return null;
+            enumerator.GetDefaultAudioEndpoint(0, 1, out device);
+            if (device is null) return null;
+            Guid iid = IidIAudioEndpointVolume;
+            device.Activate(ref iid, 23, IntPtr.Zero, out object obj);
+            return obj as IAudioEndpointVolume;
+        }
+        catch { return null; }
+        finally
+        {
+            if (device is not null) Marshal.ReleaseComObject(device);
+            if (enumerator is not null) Marshal.ReleaseComObject(enumerator);
+        }
+    }
+
+    [ComImport]
+    [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IMMDeviceEnumerator
+    {
+        [PreserveSig] int EnumAudioEndpoints(int dataFlow, int dwStateMask, out IMMDeviceCollection ppDevices);
+        [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice ppDevice);
+    }
+
+    [ComImport]
+    [Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IMMDeviceCollection
+    {
+        [PreserveSig] int GetCount(out uint pcDevices);
+        [PreserveSig] int Item(uint nDevice, out IMMDevice ppDevice);
+    }
+
+    [ComImport]
+    [Guid("D666063F-1587-4E43-81F1-B948E807363F")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IMMDevice
+    {
+        [PreserveSig] int Activate(ref Guid iid, int dwClsCtx, IntPtr pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
+        [PreserveSig] int OpenPropertyStore(int stgmAccess, out IPropertyStore ppProperties);
+        [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string ppstrId);
+        [PreserveSig] int GetState(out uint pdwState);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PROPERTYKEY
+    {
+        public Guid fmtid;
+        public uint pid;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PROPVARIANT
+    {
+        public ushort vt;
+        public ushort wReserved1;
+        public ushort wReserved2;
+        public ushort wReserved3;
+        public IntPtr pwszVal;
+        public IntPtr extra;
+    }
+
+    [ComImport]
+    [Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IPropertyStore
+    {
+        [PreserveSig] int GetCount(out uint cProps);
+        [PreserveSig] int GetAt(uint iProp, out PROPERTYKEY pkey);
+        [PreserveSig] int GetValue(ref PROPERTYKEY key, out PROPVARIANT pv);
+    }
+
+    // Windows 7/10/11 IPolicyConfig (exact vtable order with ResetDeviceFormat at slot 5)
+    [ComImport]
+    [Guid("f8679f50-850a-41cf-9c72-430f290290c8")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IPolicyConfig
+    {
+        [PreserveSig] int GetMixFormat([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, IntPtr ppFormat);
+        [PreserveSig] int GetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, int bDefault, IntPtr ppFormat);
+        [PreserveSig] int ResetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName);
+        [PreserveSig] int SetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, IntPtr pEndpointFormat, IntPtr mixFormat);
+        [PreserveSig] int GetProcessingPeriod([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, int bDefault, IntPtr pmftDefaultPeriod, IntPtr pmftMinimumPeriod);
+        [PreserveSig] int SetProcessingPeriod([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, IntPtr pmftPeriod);
+        [PreserveSig] int GetShareMode([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, IntPtr pMode);
+        [PreserveSig] int SetShareMode([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, IntPtr mode);
+        [PreserveSig] int GetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, int bFxStore, IntPtr key, IntPtr pv);
+        [PreserveSig] int SetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, int bFxStore, IntPtr key, IntPtr pv);
+        [PreserveSig] int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, int role);
+        [PreserveSig] int SetEndpointVisibility([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, int bVisible);
+    }
+
+    // Vista fallback IPolicyConfigVista (no ResetDeviceFormat slot)
+    [ComImport]
+    [Guid("568b9108-44bf-40b4-9006-86afe5b5a620")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IPolicyConfigVista
+    {
+        [PreserveSig] int GetMixFormat([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, IntPtr ppFormat);
+        [PreserveSig] int GetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, int bDefault, IntPtr ppFormat);
+        [PreserveSig] int SetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, IntPtr pEndpointFormat, IntPtr mixFormat);
+        [PreserveSig] int GetProcessingPeriod([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, int bDefault, IntPtr pmftDefaultPeriod, IntPtr pmftMinimumPeriod);
+        [PreserveSig] int SetProcessingPeriod([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, IntPtr pmftPeriod);
+        [PreserveSig] int GetShareMode([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, IntPtr pMode);
+        [PreserveSig] int SetShareMode([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, IntPtr mode);
+        [PreserveSig] int GetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, int bFxStore, IntPtr key, IntPtr pv);
+        [PreserveSig] int SetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, int bFxStore, IntPtr key, IntPtr pv);
+        [PreserveSig] int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, int role);
+        [PreserveSig] int SetEndpointVisibility([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, int bVisible);
+    }
+
+    [ComImport]
+    [Guid("5CDF2C82-841E-4546-9722-0CF74078229A")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAudioEndpointVolume
+    {
+        [PreserveSig] int RegisterControlChangeNotify(IntPtr pNotify);
+        [PreserveSig] int UnregisterControlChangeNotify(IntPtr pNotify);
+        [PreserveSig] int GetChannelCount(out uint pnChannelCount);
+        [PreserveSig] int SetMasterVolumeLevel(float fLevelDB, ref Guid pguidEventContext);
+        [PreserveSig] int SetMasterVolumeLevelScalar(float fLevel, ref Guid pguidEventContext);
+        [PreserveSig] int GetMasterVolumeLevel(out float pfLevelDB);
+        [PreserveSig] int GetMasterVolumeLevelScalar(out float pfLevel);
+        [PreserveSig] int SetChannelVolumeLevel(uint nChannel, float fLevelDB, ref Guid pguidEventContext);
+        [PreserveSig] int SetChannelVolumeLevelScalar(uint nChannel, float fLevel, ref Guid pguidEventContext);
+        [PreserveSig] int GetChannelVolumeLevel(uint nChannel, out float pfLevelDB);
+        [PreserveSig] int GetChannelVolumeLevelScalar(uint nChannel, out float pfLevel);
+        [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool bMute, ref Guid pguidEventContext);
+        [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool pbMute);
+    }
+}
