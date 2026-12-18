@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.UI.Xaml.Media;
 using Nectar.WinUI.Interop;
 using Windows.UI;
@@ -44,6 +45,28 @@ public sealed class AccentService
     }
 
     public Color CurrentAccent => _currentAccent;
+
+    public string ManualAccentHex => $"#{_manualAccent.R:X2}{_manualAccent.G:X2}{_manualAccent.B:X2}";
+
+    public bool TrySetManualAccentHex(string? hex, bool applyIfManual = true)
+    {
+        if (string.IsNullOrWhiteSpace(hex)) return false;
+        string clean = hex.Trim().TrimStart('#');
+        if (clean.Length != 6) return false;
+        if (!byte.TryParse(clean[0..2], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out byte r) ||
+            !byte.TryParse(clean[2..4], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out byte g) ||
+            !byte.TryParse(clean[4..6], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out byte b))
+        {
+            return false;
+        }
+
+        _manualAccent = Color.FromArgb(255, r, g, b);
+        if (!_matchWindowsAccent && applyIfManual)
+        {
+            SetCurrentAccent(_manualAccent);
+        }
+        return true;
+    }
 
     public void SelectPreset(AccentPreset preset)
     {

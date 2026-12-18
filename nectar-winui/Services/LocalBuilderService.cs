@@ -83,8 +83,22 @@ public sealed class LocalBuilderService
         bool isDirty = !string.IsNullOrWhiteSpace(statusRes.StdOut);
         int behind = int.TryParse(behindRes.StdOut.Trim(), out int count) ? count : 0;
 
+        string dirtyHint = string.Empty;
+        if (isDirty)
+        {
+            var dirtyItems = statusRes.StdOut
+                .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+                .Select(s => s.Trim())
+                .Take(3)
+                .ToList();
+            if (dirtyItems.Count > 0)
+            {
+                dirtyHint = $" ({string.Join(", ", dirtyItems)})";
+            }
+        }
+
         string summary = isDirty
-            ? $"Dirty working tree on {branch} ({shortSha}). Commit or stash local changes before building."
+            ? $"Dirty working tree on {branch} ({shortSha}){dirtyHint}. Commit, stash, or delete untracked files before building."
             : behind > 0
                 ? $"{behind} commit(s) behind upstream on {branch} ({shortSha})."
                 : $"Up to date on {branch} ({shortSha}).";
@@ -104,8 +118,12 @@ public sealed class LocalBuilderService
         var dirtyCheck = await RunHiddenCaptureAsync("git", "status --porcelain", repoPath, ct);
         if (!string.IsNullOrWhiteSpace(dirtyCheck.StdOut))
         {
-            onLog("[blocked] Working tree has uncommitted changes. Refusing to pull.");
-            return (false, "Working tree is dirty. Commit or stash changes first.");
+            onLog("[blocked] Working tree has uncommitted or untracked changes. Refusing to pull:");
+            foreach (string entry in dirtyCheck.StdOut.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Take(10))
+            {
+                onLog($"  {entry}");
+            }
+            return (false, "Working tree is dirty. See build log for listed files.");
         }
 
         onLog("$ git pull --ff-only");
@@ -142,10 +160,13 @@ public sealed class LocalBuilderService
     {
         string[] candidates =
         [
-            Path.Combine(repoPath, "nectar-winui", "bin", "x64", "Release", "net8.0-windows10.0.22621.0", "win-x64"),
             Path.Combine(repoPath, "nectar-winui", "bin", "Release", "net8.0-windows10.0.22621.0", "win-x64"),
+            Path.Combine(repoPath, "nectar-winui", "bin", "x64", "Release", "net8.0-windows10.0.22621.0", "win-x64"),
         ];
-        return candidates.FirstOrDefault(c => File.Exists(Path.Combine(c, "Nectar.exe")));
+        return candidates
+            .Where(c => File.Exists(Path.Combine(c, "Nectar.exe")))
+            .OrderByDescending(c => File.GetLastWriteTimeUtc(Path.Combine(c, "Nectar.exe")))
+            .FirstOrDefault();
     }
 
     private static void LaunchSwapScript(string sourceDir, string targetDir, int currentPid)
@@ -166,16 +187,23 @@ public sealed class LocalBuilderService
             Start-Sleep -Milliseconds 400
             $src = '{{escapedSource}}'
             $dst = '{{escapedTarget}}'
+            $srcNorm = [System.IO.Path]::GetFullPath($src).TrimEnd('\')
+            $dstNorm = [System.IO.Path]::GetFullPath($dst).TrimEnd('\')
             $copied = $false
-            for ($attempt = 1; $attempt -le 15; $attempt++) {
-                try {
-                    Copy-Item -Path (Join-Path $src '*') -Destination $dst -Recurse -Force -ErrorAction Stop
-                    $copied = $true
-                    Write-SwapLog "Copied binaries on attempt $attempt"
-                    break
-                } catch {
-                    Write-SwapLog "Attempt $attempt locked: $($_.Exception.Message)"
-                    Start-Sleep -Milliseconds 400
+            if ($srcNorm.Equals($dstNorm, [System.StringComparison]::OrdinalIgnoreCase)) {
+                $copied = $true
+                Write-SwapLog "Source and target directories match ($dstNorm); skipping self-copy."
+            } else {
+                for ($attempt = 1; $attempt -le 15; $attempt++) {
+                    try {
+                        Copy-Item -Path (Join-Path $src '*') -Destination $dst -Recurse -Force -ErrorAction Stop
+                        $copied = $true
+                        Write-SwapLog "Copied binaries on attempt $attempt"
+                        break
+                    } catch {
+                        Write-SwapLog "Attempt $attempt locked: $($_.Exception.Message)"
+                        Start-Sleep -Milliseconds 400
+                    }
                 }
             }
             $exe = Join-Path $dst 'Nectar.exe'

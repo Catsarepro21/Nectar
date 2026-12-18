@@ -108,6 +108,7 @@ public sealed partial class SettingsWindow : Window
                 MatchAccentToggle.IsOn = false;
                 _initializing = false;
                 App.Accent.SelectPreset(captured);
+                App.Settings.SaveToDisk();
                 BuildAccentSwatches();
             };
 
@@ -158,6 +159,7 @@ public sealed partial class SettingsWindow : Window
     {
         if (_initializing || MatchAccentToggle is null) return;
         App.Accent.MatchWindowsAccent = MatchAccentToggle.IsOn;
+        App.Settings.SaveToDisk();
         BuildAccentSwatches();
     }
 
@@ -165,12 +167,14 @@ public sealed partial class SettingsWindow : Window
     {
         if (_initializing || HideTaskbarToggle is null) return;
         App.Taskbar.HideTaskbar = HideTaskbarToggle.IsOn;
+        App.Settings.SaveToDisk();
     }
 
     private void AltTabToggle_Toggled(object sender, RoutedEventArgs e)
     {
         if (_initializing || AltTabToggle is null) return;
         App.AltTabHook.IsEnabled = AltTabToggle.IsOn;
+        App.Settings.SaveToDisk();
     }
 
     private void DockVisibilityCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -178,6 +182,7 @@ public sealed partial class SettingsWindow : Window
         if (_initializing || DockVisibilityCombo is null) return;
         int idx = Math.Clamp(DockVisibilityCombo.SelectedIndex, 0, 2);
         App.Dock.VisibilityMode = (DockVisibilityMode)idx;
+        App.Settings.SaveToDisk();
     }
 
     private void NotchVisibilityCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -269,12 +274,14 @@ public sealed partial class SettingsWindow : Window
     {
         if (_initializing || SuppressToastsToggle is null) return;
         App.Notifications.SetSuppressNativeToasts(SuppressToastsToggle.IsOn);
+        App.Settings.SaveToDisk();
     }
 
     private void GamingModeToggle_Toggled(object sender, RoutedEventArgs e)
     {
         if (_initializing || GamingModeToggle is null) return;
         App.GamingMode.ManualOverride = GamingModeToggle.IsOn;
+        App.Settings.SaveToDisk();
     }
 
     private void ApplyCalendarFeeds_Click(object sender, RoutedEventArgs e)
@@ -282,6 +289,7 @@ public sealed partial class SettingsWindow : Window
         string raw = CalendarIcsUrlsBox.Text ?? string.Empty;
         var urls = raw.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
         App.Calendar.SetFeedUrls(urls);
+        App.Settings.SaveToDisk();
         CalendarSettingsStatusText.Text = App.Calendar.HasFeeds
             ? $"Active ({App.Calendar.FeedUrls.Count} feed{(App.Calendar.FeedUrls.Count == 1 ? "" : "s")})"
             : "Dormant (no feeds)";
@@ -334,21 +342,22 @@ public sealed partial class SettingsWindow : Window
                 AltTabToggle.IsOn = App.AltTabHook.IsEnabled;
                 DockVisibilityCombo.SelectedIndex = (int)App.Dock.VisibilityMode;
                 NotchVisibilityCombo.SelectedIndex = (int)App.Settings.NotchVisibilityMode;
-        NotchVisibilityCombo.SelectedIndex = (int)App.Settings.NotchVisibilityMode;
                 SuppressToastsToggle.IsOn = App.Notifications.SuppressNativeToasts;
                 GamingModeToggle.IsOn = App.GamingMode.ManualOverride;
                 CalendarIcsUrlsBox.Text = string.Join(Environment.NewLine, App.Calendar.FeedUrls);
-        FanControlPathBox.Text = App.Telemetry.FanControlPath;
-        FanControlApiUrlBox.Text = App.Telemetry.FanControlApiUrl;
-        FanProfilesBox.Text = string.Join(", ", App.Telemetry.FanProfiles);
-        FanControlStatusText.Text = App.Telemetry.IsFanControlDetected ? "Detected" : "Not detected";
-        BlueBubblesUrlBox.Text = App.BlueBubbles.ServerUrl;
-        BlueBubblesPollBox.Text = App.BlueBubbles.PollSeconds.ToString();
-        BlueBubblesStatusText.Text = App.BlueBubbles.StatusMessage;
-        SignalRgbPresetsBox.Text = string.Join(Environment.NewLine, App.SignalRgb.Presets.Select(p => $"{p.Name} | {p.Url}"));
-        IPhoneLinkPathBox.Text = App.IPhoneLink.CustomPath;
-        IPhoneLinkAutoMirrorToggle.IsOn = App.IPhoneLink.AutoClickStartMirroring;
-        IPhoneLinkStatusText.Text = App.IPhoneLink.FindExecutable() is not null ? "Detected" : "Not found";
+                FanControlPathBox.Text = App.Telemetry.FanControlPath;
+                FanControlApiUrlBox.Text = App.Telemetry.FanControlApiUrl;
+                FanProfilesBox.Text = string.Join(", ", App.Telemetry.FanProfiles);
+                FanControlStatusText.Text = App.Telemetry.IsFanControlDetected ? "Detected" : "Not detected";
+                BlueBubblesUrlBox.Text = App.BlueBubbles.ServerUrl;
+                BlueBubblesPollBox.Text = App.BlueBubbles.PollSeconds.ToString();
+                BlueBubblesStatusText.Text = App.BlueBubbles.StatusMessage;
+                SignalRgbPresetsBox.Text = string.Join(Environment.NewLine, App.SignalRgb.Presets.Select(p => $"{p.Name} | {p.Url}"));
+                IPhoneLinkPathBox.Text = App.IPhoneLink.CustomPath;
+                IPhoneLinkAutoMirrorToggle.IsOn = App.IPhoneLink.AutoClickStartMirroring;
+                IPhoneLinkStatusText.Text = App.IPhoneLink.FindExecutable() is not null ? "Detected" : "Not found";
+                LoadAdaptiveSettingsUi();
+                BuildAccentSwatches();
                 _initializing = false;
             }
         }
@@ -365,8 +374,11 @@ public sealed partial class SettingsWindow : Window
         var profiles = (FanProfilesBox.Text ?? string.Empty)
             .Split([',', ';'], StringSplitOptions.RemoveEmptyEntries);
         App.Telemetry.SetFanProfiles(profiles);
+        FanProfilesBox.Text = string.Join(", ", App.Telemetry.FanProfiles);
+        App.Settings.SaveToDisk();
+        LoadAdaptiveSettingsUi();
         FanControlStatusText.Text = App.Telemetry.IsFanControlDetected
-            ? $"Saved ({App.Telemetry.FanProfiles.Count} profiles)"
+            ? $"Saved ({App.Telemetry.FanProfiles.Count} profile(s))"
             : "Saved (FanControl exe/API not detected)";
     }
 
@@ -376,6 +388,7 @@ public sealed partial class SettingsWindow : Window
         string pwd = BlueBubblesPasswordBox.Password ?? string.Empty;
         int pollSec = int.TryParse((BlueBubblesPollBox.Text ?? "0").Trim(), out int p) ? p : 0;
         App.BlueBubbles.Configure(url, pwd, pollSec);
+        App.Settings.SaveToDisk();
         BlueBubblesStatusText.Text = App.BlueBubbles.StatusMessage;
     }
 
@@ -393,6 +406,8 @@ public sealed partial class SettingsWindow : Window
             }
         }
         App.SignalRgb.SetPresets(list);
+        App.Settings.SaveToDisk();
+        LoadAdaptiveSettingsUi();
         SignalRgbStatusText.Text = $"Saved {App.SignalRgb.Presets.Count} preset(s)";
     }
 
@@ -400,6 +415,7 @@ public sealed partial class SettingsWindow : Window
     {
         App.IPhoneLink.CustomPath = (IPhoneLinkPathBox.Text ?? string.Empty).Trim();
         App.IPhoneLink.AutoClickStartMirroring = IPhoneLinkAutoMirrorToggle.IsOn;
+        App.Settings.SaveToDisk();
         string? exe = App.IPhoneLink.FindExecutable();
         IPhoneLinkStatusText.Text = exe is not null
             ? "Saved (detected)"
@@ -499,6 +515,7 @@ public sealed partial class SettingsWindow : Window
         }
 
         App.Adaptive.SaveConfiguration();
+        App.Settings.SaveToDisk();
         AdaptiveSettingsStatusText.Text = $"Saved ({App.Adaptive.TotalSamples} samples)";
     }
 

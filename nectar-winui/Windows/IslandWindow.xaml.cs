@@ -143,7 +143,7 @@ public sealed partial class IslandWindow : Window
             ConfigureObsidianAcrylic();
 
             // Enable Translation on each tab panel for lightweight GPU transitions
-            foreach (var p in new FrameworkElement[] { PanelStatus, PanelMedia, PanelControls, PanelClips, PanelFocus, PanelDrop, PanelAlerts, PanelCalendar })
+            foreach (var p in new FrameworkElement[] { PanelStatus, PanelMedia, PanelControls, PanelClips, PanelFocus, PanelDrop, PanelAlerts, PanelCalendar, PanelPhone })
             {
                 ElementCompositionPreview.SetIsTranslationEnabled(p, true);
             }
@@ -194,6 +194,8 @@ public sealed partial class IslandWindow : Window
         App.Taskbar.HideTaskbarChanged += OnHideTaskbarChanged;
         App.Dock.VisibilityModeChanged += OnDockVisibilityChanged;
         App.ClipboardHistory.HistoryChanged += OnClipboardHistoryChanged;
+        App.SignalRgb.PresetsChanged += OnControlsWave2DataChanged;
+        App.Telemetry.FanProfilesChanged += OnControlsWave2DataChanged;
 
         // Low-overhead clock tick (only touches UI when minute changes; CPU/RAM only when expanded on Status tab)
         _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
@@ -316,6 +318,8 @@ public sealed partial class IslandWindow : Window
             App.Taskbar.HideTaskbarChanged -= OnHideTaskbarChanged;
             App.Dock.VisibilityModeChanged -= OnDockVisibilityChanged;
             App.ClipboardHistory.HistoryChanged -= OnClipboardHistoryChanged;
+            App.SignalRgb.PresetsChanged -= OnControlsWave2DataChanged;
+            App.Telemetry.FanProfilesChanged -= OnControlsWave2DataChanged;
             _acrylicController?.Dispose();
             _acrylicController = null;
         };
@@ -997,8 +1001,13 @@ public sealed partial class IslandWindow : Window
                 _velHeightDip = 0;
                 ApplyNotchGeometryFrame(_curWidthDip, _curHeightDip);
             }
-            Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNOACTIVATE);
         }
+        Win32InteropHelper.SetWindowPos(
+            _hwnd,
+            Win32InteropHelper.HWND_TOPMOST,
+            0, 0, 0, 0,
+            Win32InteropHelper.SWP_NOMOVE | Win32InteropHelper.SWP_NOSIZE | Win32InteropHelper.SWP_NOACTIVATE | Win32InteropHelper.SWP_SHOWWINDOW);
+        Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNOACTIVATE);
     }
 
     private void UpdateRetractedState()
@@ -1744,6 +1753,7 @@ public sealed partial class IslandWindow : Window
             DockVisibilityMode.AlwaysAutoHide => DockVisibilityMode.AlwaysVisible,
             _ => DockVisibilityMode.SmartAutoHide
         };
+        App.Settings.SaveToDisk();
         UpdateDockAutoHideTile();
     }
 
@@ -1768,6 +1778,7 @@ public sealed partial class IslandWindow : Window
     private void CtrlTaskbar_Click(object sender, RoutedEventArgs e)
     {
         App.Taskbar.HideTaskbar = !App.Taskbar.HideTaskbar;
+        App.Settings.SaveToDisk();
     }
 
     private void OnHideTaskbarChanged(object? sender, bool hidden)
@@ -2571,6 +2582,7 @@ public sealed partial class IslandWindow : Window
     private void CtrlGaming_Click(object sender, RoutedEventArgs e)
     {
         App.GamingMode.ManualOverride = !App.GamingMode.ManualOverride;
+        App.Settings.SaveToDisk();
         UpdateGamingModeVisual();
         PopulateControlsWave2Strip();
     }
@@ -2779,25 +2791,39 @@ public sealed partial class IslandWindow : Window
         };
         ControlsWave2Strip.Children.Add(glassBtn);
 
-        // 4. Snap (cycles SignalRGB presets or opens Windows Snap multitasking settings)
+        // 4. RGB (cycles SignalRGB presets silently, or falls back to Windows Snap if no presets)
         var rgbPresets = App.SignalRgb.Presets;
-        var snapBtn = MakeWave2Pill("Snap", null, sky, 3);
-        ToolTipService.SetToolTip(snapBtn, rgbPresets.Count > 0 ? "Click to cycle SignalRGB preset" : "Windows Snap settings");
-        snapBtn.Click += (_, _) =>
+        if (rgbPresets.Count > 0 && _signalRgbCycleIndex >= rgbPresets.Count) _signalRgbCycleIndex = 0;
+        string rgbLabel = rgbPresets.Count > 0
+            ? $"RGB: {rgbPresets[_signalRgbCycleIndex].Name}"
+            : "Snap";
+        var rgbBtn = MakeWave2Pill(rgbLabel, null, sky, 3);
+        ToolTipService.SetToolTip(rgbBtn, rgbPresets.Count > 0 ? "Click to cycle SignalRGB preset (silent)" : "Windows Snap settings");
+        rgbBtn.Click += (_, _) =>
         {
-            if (rgbPresets.Count > 0)
+            var latestPresets = App.SignalRgb.Presets;
+            if (latestPresets.Count > 0)
             {
-                _signalRgbCycleIndex = (_signalRgbCycleIndex + 1) % rgbPresets.Count;
-                var preset = rgbPresets[_signalRgbCycleIndex];
+                _signalRgbCycleIndex = (_signalRgbCycleIndex + 1) % latestPresets.Count;
+                var preset = latestPresets[_signalRgbCycleIndex];
+                if (rgbBtn.Content is StackPanel sp && sp.Children.LastOrDefault() is TextBlock tb)
+                {
+                    tb.Text = $"RGB: {preset.Name}";
+                }
                 var (_, msg) = App.SignalRgb.TriggerPreset(preset);
-                ToolTipService.SetToolTip(snapBtn, $"{preset.Name}: {msg}");
+                ToolTipService.SetToolTip(rgbBtn, $"{preset.Name}: {msg}");
             }
             else
             {
                 _ = Launcher.LaunchUriAsync(new Uri("ms-settings:multitasking"));
             }
         };
-        ControlsWave2Strip.Children.Add(snapBtn);
+        ControlsWave2Strip.Children.Add(rgbBtn);
+    }
+
+    private void OnControlsWave2DataChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(PopulateControlsWave2Strip);
     }
 
     private void OnBlueBubblesMessageArrived(object? sender, BlueBubblesMessage msg)
@@ -3388,6 +3414,18 @@ public sealed partial class IslandWindow : Window
 
     private void RefreshStatusUpNext()
     {
+        try
+        {
+            RefreshStatusUpNextCore();
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"IslandWindow.RefreshStatusUpNext error: {ex}");
+        }
+    }
+
+    private void RefreshStatusUpNextCore()
+    {
         if (StatusUpNextPanel is null) return;
         StatusUpNextPanel.Children.Clear();
 
@@ -3482,6 +3520,18 @@ public sealed partial class IslandWindow : Window
     }
 
     private void RefreshCalendarView()
+    {
+        try
+        {
+            RefreshCalendarViewCore();
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"IslandWindow.RefreshCalendarView error: {ex}");
+        }
+    }
+
+    private void RefreshCalendarViewCore()
     {
         RefreshStatusUpNext();
         if (CalendarDayStripGrid is null || CalendarEventsListPanel is null) return;

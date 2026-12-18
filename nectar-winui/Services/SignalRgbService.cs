@@ -15,6 +15,8 @@ public sealed class SignalRgbService
     ];
     private string _lastStatus = string.Empty;
 
+    public event EventHandler? PresetsChanged;
+
     public IReadOnlyList<SignalRgbPreset> Presets
     {
         get { lock (_sync) return [.. _presets]; }
@@ -39,11 +41,19 @@ public sealed class SignalRgbService
         {
             _presets = clean;
         }
+        PresetsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public static string EnsureSilentLaunchUrl(string url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return url;
+        if (url.Contains("-silentlaunch-", StringComparison.OrdinalIgnoreCase)) return url;
+        return url.Contains('?') ? $"{url}&-silentlaunch-" : $"{url}?-silentlaunch-";
     }
 
     /// <summary>
-    /// Zero-daemon protocol trigger: launches signalrgb:// URL directly via Windows shell handler.
-    /// Zero background processes, timers, or disk writes.
+    /// Zero-daemon protocol trigger: launches signalrgb:// URL directly via Windows shell handler
+    /// with SignalRGB's -silentlaunch- flag so the GUI does not steal focus.
     /// </summary>
     public (bool Ok, string Message) TriggerPreset(SignalRgbPreset preset)
     {
@@ -54,7 +64,8 @@ public sealed class SignalRgbService
 
         try
         {
-            Process.Start(new ProcessStartInfo(preset.Url) { UseShellExecute = true });
+            string launchUrl = EnsureSilentLaunchUrl(preset.Url);
+            Process.Start(new ProcessStartInfo(launchUrl) { UseShellExecute = true });
             return SetStatus(true, $"SignalRGB: {preset.Name}");
         }
         catch (Exception ex)

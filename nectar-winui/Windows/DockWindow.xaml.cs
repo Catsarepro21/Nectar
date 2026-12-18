@@ -387,8 +387,8 @@ public sealed partial class DockWindow : Window
             rootVisual.Opacity = 0.0f;
             rootVisual.Scale = new Vector3(1.0f, 0.94f, 1.0f);
             _ = Win32InteropHelper.SetWindowPos(
-                _hwnd, IntPtr.Zero, _dockLeftPx, hiddenY, 0, 0,
-                Win32InteropHelper.SWP_NOZORDER | Win32InteropHelper.SWP_NOACTIVATE | Win32InteropHelper.SWP_NOSIZE);
+                _hwnd, Win32InteropHelper.HWND_TOPMOST, _dockLeftPx, hiddenY, _dockWidthPx, _dockHeightPx,
+                Win32InteropHelper.SWP_NOACTIVATE | Win32InteropHelper.SWP_FRAMECHANGED);
             _ = Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNA);
         }
         else
@@ -1084,6 +1084,7 @@ public sealed partial class DockWindow : Window
         {
             if (DockContentPanel is not null)
             {
+                DockContentPanel.InvalidateMeasure();
                 DockContentPanel.Measure(new Size(double.PositiveInfinity, DockHeightDip));
                 measured = DockContentPanel.DesiredSize.Width;
             }
@@ -1095,7 +1096,7 @@ public sealed partial class DockWindow : Window
         double fallbackCluster = BatteryStatusButton?.Visibility == Visibility.Visible ? 250.0 : 196.0;
         double contentWidth = measured > 10.0 ? measured : (fallbackItems + fallbackRecycle + fallbackCluster);
         double padX = DockSurface is not null ? (DockSurface.Padding.Left + DockSurface.Padding.Right) : 22.0;
-        return Math.Max(MinDockWidthDip, Math.Ceiling(contentWidth + padX + (EarWidthDip * 2.0) + 8.0));
+        return Math.Max(MinDockWidthDip, Math.Ceiling(contentWidth + padX + (EarWidthDip * 2.0) + 16.0));
     }
 
     private void PositionAndClipDock(bool force)
@@ -1145,6 +1146,29 @@ public sealed partial class DockWindow : Window
                     widthPx,
                     heightPx,
                     Win32InteropHelper.SWP_NOACTIVATE | Win32InteropHelper.SWP_SHOWWINDOW | Win32InteropHelper.SWP_FRAMECHANGED);
+            }
+            else if (!_isSlideRendering)
+            {
+                // Keep hidden HWND width/height synchronized with DockOutlinePath and curved clip region
+                Win32InteropHelper.SetWindowPos(
+                    _hwnd,
+                    IntPtr.Zero,
+                    x,
+                    _monitorBottomPx + 4,
+                    widthPx,
+                    heightPx,
+                    Win32InteropHelper.SWP_NOZORDER | Win32InteropHelper.SWP_NOACTIVATE);
+            }
+            else
+            {
+                Win32InteropHelper.SetWindowPos(
+                    _hwnd,
+                    IntPtr.Zero,
+                    0,
+                    0,
+                    widthPx,
+                    heightPx,
+                    Win32InteropHelper.SWP_NOMOVE | Win32InteropHelper.SWP_NOZORDER | Win32InteropHelper.SWP_NOACTIVATE);
             }
 
             UpdateDockOutlinePath(widthDip);

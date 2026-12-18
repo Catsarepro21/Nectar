@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using Nectar.WinUI.Interop;
 
 namespace Nectar.WinUI.Services;
 
@@ -51,6 +52,14 @@ public sealed partial class CalendarService : IDisposable
     {
         var clean = urls
             .Select(u => u.Trim())
+            .Select(u =>
+            {
+                if (u.StartsWith("webcals://", StringComparison.OrdinalIgnoreCase))
+                    return "https://" + u["webcals://".Length..];
+                if (u.StartsWith("webcal://", StringComparison.OrdinalIgnoreCase))
+                    return "https://" + u["webcal://".Length..];
+                return u;
+            })
             .Where(u => u.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
                      || u.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -100,7 +109,10 @@ public sealed partial class CalendarService : IDisposable
                 collected.AddRange(ParseIcsEvents(ics, windowStart, windowEnd));
                 okCount++;
             }
-            catch { }
+            catch (Exception ex)
+            {
+                Win32InteropHelper.Log($"CalendarService.RefreshAsync failed for feed: {ex.Message}");
+            }
         }
 
         var ordered = collected
@@ -233,10 +245,15 @@ public sealed partial class CalendarService : IDisposable
         DateTimeOffset windowStart,
         DateTimeOffset windowEnd)
     {
-        var parts = rrule.Split(';', StringSplitOptions.RemoveEmptyEntries)
-            .Select(p => p.Split('=', 2))
-            .Where(a => a.Length == 2)
-            .ToDictionary(a => a[0].ToUpperInvariant(), a => a[1].ToUpperInvariant());
+        var parts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string token in rrule.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var kv = token.Split('=', 2);
+            if (kv.Length == 2)
+            {
+                parts[kv[0].Trim().ToUpperInvariant()] = kv[1].Trim().ToUpperInvariant();
+            }
+        }
 
         if (!parts.TryGetValue("FREQ", out string? freq)) return;
         int interval = parts.TryGetValue("INTERVAL", out string? ivStr) && int.TryParse(ivStr, out int iv) && iv > 0 ? iv : 1;

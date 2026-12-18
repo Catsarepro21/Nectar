@@ -53,8 +53,10 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        Telemetry.RefreshDiscoveredFanProfiles();
+        Settings.LoadFromDisk();
         Accent.RefreshFromWindows();
-        Taskbar.Initialize(hideByDefault: true);
+        Taskbar.Initialize(hideByDefault: Taskbar.HideTaskbar);
         _ = Media.InitializeAsync();
         _ = Weather.RefreshAsync();
         _ = Notifications.InitializeAsync();
@@ -68,7 +70,7 @@ public partial class App : Application
         _dockWindow.Activate();
 
         _altTabWindow = new AltTabWindow();
-        AltTabHook.Initialize(_altTabWindow, enabledByDefault: true);
+        AltTabHook.Initialize(_altTabWindow, enabledByDefault: AltTabHook.IsEnabled);
         HardwareHud.Initialize();
         Adaptive.Initialize();
 

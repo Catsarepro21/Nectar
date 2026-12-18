@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net.Http;
@@ -23,7 +24,15 @@ public sealed class TelemetryService
     private string _fanControlPath = string.Empty;
     private string _fanControlApiUrl = string.Empty;
     private string _lastFanStatus = string.Empty;
+    private bool _hasCustomFanProfiles;
     private List<string> _fanProfiles = ["Quiet", "Balanced", "Performance"];
+
+    public event EventHandler? FanProfilesChanged;
+
+    public bool HasCustomFanProfiles
+    {
+        get { lock (_sync) return _hasCustomFanProfiles; }
+    }
 
     public TelemetrySnapshot Current
     {
@@ -64,10 +73,65 @@ public sealed class TelemetryService
             .Take(6)
             .ToList();
 
+        if (clean.Count > 0)
+        {
+            lock (_sync)
+            {
+                _hasCustomFanProfiles = true;
+                _fanProfiles = clean;
+            }
+            FanProfilesChanged?.Invoke(this, EventArgs.Empty);
+        }
+        else
+        {
+            lock (_sync)
+            {
+                _hasCustomFanProfiles = false;
+            }
+            RefreshDiscoveredFanProfiles(force: true);
+        }
+    }
+
+    public IReadOnlyList<string> DiscoverFanControlConfigs()
+    {
+        try
+        {
+            string? exePath = ResolveFanControlExe();
+            string? exeDir = string.IsNullOrWhiteSpace(exePath) ? null : Path.GetDirectoryName(exePath);
+            if (string.IsNullOrWhiteSpace(exeDir)) return [];
+
+            string configDir = Path.Combine(exeDir, "Configurations");
+            if (!Directory.Exists(configDir)) return [];
+
+            return Directory.EnumerateFiles(configDir, "*.json", SearchOption.TopDirectoryOnly)
+                .Select(Path.GetFileNameWithoutExtension)
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .Select(n => n!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                .Take(6)
+                .ToList();
+        }
+        catch
+        {
+            return [];
+        }
+    }
+
+    public void RefreshDiscoveredFanProfiles(bool force = false)
+    {
         lock (_sync)
         {
-            _fanProfiles = clean.Count > 0 ? clean : ["Quiet", "Balanced", "Performance"];
+            if (_hasCustomFanProfiles && !force) return;
         }
+
+        var discovered = DiscoverFanControlConfigs();
+        lock (_sync)
+        {
+            if (_hasCustomFanProfiles && !force) return;
+            _fanProfiles = discovered.Count > 0 ? [.. discovered] : ["Quiet", "Balanced", "Performance"];
+        }
+        FanProfilesChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>
@@ -149,14 +213,28 @@ public sealed class TelemetryService
                 ? profileName
                 : $"{profileName}.json";
 
+            string exeDir = Path.GetDirectoryName(exePath) ?? string.Empty;
+            string configDir = Path.Combine(exeDir, "Configurations");
+            if (Directory.Exists(configDir) &&
+                !Path.IsPathRooted(fileArg) &&
+                !File.Exists(Path.Combine(configDir, fileArg)) &&
+                !File.Exists(Path.Combine(exeDir, fileArg)))
+            {
+                return SetFanStatus(false, $"Config '{fileArg}' not found in FanControl\\Configurations.");
+            }
+
             var psi = new ProcessStartInfo(exePath, $"-c \"{fileArg}\"")
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,
-                WorkingDirectory = Path.GetDirectoryName(exePath) ?? string.Empty
+                WorkingDirectory = exeDir
             };
             Process.Start(psi);
             return SetFanStatus(true, $"FanControl: {profileName}");
+        }
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 740)
+        {
+            return SetFanStatus(false, "FanControl requires elevation (configure FanControl API URL or run elevated).");
         }
         catch (Exception ex)
         {

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Nectar.WinUI.Interop;
 using Windows.UI;
 
 namespace Nectar.WinUI.Services;
@@ -36,6 +37,7 @@ public sealed class NectarSettingsSnapshot
 {
     public string GlassPreset { get; set; } = nameof(GlassPresetId.FrostedGlass);
     public bool MatchWindowsAccent { get; set; } = true;
+    public string ManualAccentHex { get; set; } = string.Empty;
     public bool HideTaskbar { get; set; } = true;
     public bool AltTabEnabled { get; set; } = true;
     public string DockVisibilityMode { get; set; } = nameof(Services.DockVisibilityMode.SmartAutoHide);
@@ -45,7 +47,8 @@ public sealed class NectarSettingsSnapshot
     public List<string> CalendarIcsUrls { get; set; } = [];
     public string FanControlPath { get; set; } = string.Empty;
     public string FanControlApiUrl { get; set; } = string.Empty;
-    public List<string> FanProfiles { get; set; } = ["Quiet", "Balanced", "Performance"];
+    public bool HasCustomFanProfiles { get; set; }
+    public List<string> FanProfiles { get; set; } = [];
     public string BlueBubblesServerUrl { get; set; } = string.Empty;
     public int BlueBubblesPollSeconds { get; set; }
     public List<SignalRgbPreset> SignalRgbPresets { get; set; } = [];
@@ -61,6 +64,8 @@ public sealed class NectarSettingsSnapshot
 
 public sealed class SettingsService
 {
+    private readonly object _saveSync = new();
+    private bool _suppressAutoSave;
     private GlassPresetId _activePreset = GlassPresetId.FrostedGlass;
     private NotchVisibilityMode _notchVisibilityMode = NotchVisibilityMode.SmartAutoHide;
 
@@ -127,6 +132,7 @@ public sealed class SettingsService
             if (_notchVisibilityMode == value) return;
             _notchVisibilityMode = value;
             NotchVisibilityModeChanged?.Invoke(this, _notchVisibilityMode);
+            SaveToDisk();
         }
     }
 
@@ -135,10 +141,51 @@ public sealed class SettingsService
         if (_activePreset == id) return;
         _activePreset = id;
         PresetChanged?.Invoke(this, CurrentPreset);
+        SaveToDisk();
     }
+
+    private static string SettingsFilePath =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Nectar", "settings.json");
 
     private static string DockOrderFilePath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Nectar", "dock_order.json");
+
+    public void SaveToDisk()
+    {
+        if (_suppressAutoSave) return;
+        try
+        {
+            lock (_saveSync)
+            {
+                string path = SettingsFilePath;
+                string? dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                string tmp = path + ".tmp";
+                File.WriteAllText(tmp, ExportToJson());
+                File.Move(tmp, path, overwrite: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"SettingsService.SaveToDisk error: {ex.Message}");
+        }
+    }
+
+    public bool LoadFromDisk()
+    {
+        try
+        {
+            string path = SettingsFilePath;
+            if (!File.Exists(path)) return false;
+            string json = File.ReadAllText(path);
+            return TryImportFromJson(json, out _, isStartupLoad: true);
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"SettingsService.LoadFromDisk error: {ex.Message}");
+            return false;
+        }
+    }
 
     public IReadOnlyList<string> LoadPinnedDockOrder()
     {
@@ -173,6 +220,7 @@ public sealed class SettingsService
         {
             GlassPreset = _activePreset.ToString(),
             MatchWindowsAccent = App.Accent.MatchWindowsAccent,
+            ManualAccentHex = App.Accent.ManualAccentHex,
             HideTaskbar = App.Taskbar.HideTaskbar,
             AltTabEnabled = App.AltTabHook.IsEnabled,
             DockVisibilityMode = App.Dock.VisibilityMode.ToString(),
@@ -182,7 +230,8 @@ public sealed class SettingsService
             CalendarIcsUrls = [.. App.Calendar.FeedUrls],
             FanControlPath = App.Telemetry.FanControlPath,
             FanControlApiUrl = App.Telemetry.FanControlApiUrl,
-            FanProfiles = [.. App.Telemetry.FanProfiles],
+            HasCustomFanProfiles = App.Telemetry.HasCustomFanProfiles,
+            FanProfiles = App.Telemetry.HasCustomFanProfiles ? [.. App.Telemetry.FanProfiles] : [],
             BlueBubblesServerUrl = App.BlueBubbles.ServerUrl,
             BlueBubblesPollSeconds = App.BlueBubbles.PollSeconds,
             SignalRgbPresets = [.. App.SignalRgb.Presets],
@@ -200,7 +249,13 @@ public sealed class SettingsService
     }
 
     public bool TryImportFromJson(string json, out string statusMessage)
+        => TryImportFromJson(json, out statusMessage, isStartupLoad: false);
+
+    private bool TryImportFromJson(string json, out string statusMessage, bool isStartupLoad)
     {
+        bool prevSuppress = _suppressAutoSave;
+        bool imported = false;
+        _suppressAutoSave = true;
         try
         {
             var snap = JsonSerializer.Deserialize<NectarSettingsSnapshot>(json);
@@ -215,7 +270,16 @@ public sealed class SettingsService
                 SelectPreset(preset);
             }
 
+            if (!string.IsNullOrWhiteSpace(snap.ManualAccentHex))
+            {
+                App.Accent.TrySetManualAccentHex(snap.ManualAccentHex, applyIfManual: false);
+            }
             App.Accent.MatchWindowsAccent = snap.MatchWindowsAccent;
+            if (!snap.MatchWindowsAccent && !string.IsNullOrWhiteSpace(snap.ManualAccentHex))
+            {
+                App.Accent.TrySetManualAccentHex(snap.ManualAccentHex, applyIfManual: true);
+            }
+
             App.Taskbar.HideTaskbar = snap.HideTaskbar;
             App.AltTabHook.IsEnabled = snap.AltTabEnabled;
 
@@ -234,19 +298,33 @@ public sealed class SettingsService
             App.Calendar.SetFeedUrls(snap.CalendarIcsUrls ?? []);
             App.Telemetry.FanControlPath = snap.FanControlPath ?? string.Empty;
             App.Telemetry.FanControlApiUrl = snap.FanControlApiUrl ?? string.Empty;
-            App.Telemetry.SetFanProfiles(snap.FanProfiles ?? []);
+            if (snap.HasCustomFanProfiles && snap.FanProfiles is { Count: > 0 })
+            {
+                App.Telemetry.SetFanProfiles(snap.FanProfiles);
+            }
+            else
+            {
+                App.Telemetry.RefreshDiscoveredFanProfiles(force: true);
+            }
+
             if (!string.IsNullOrWhiteSpace(snap.BlueBubblesServerUrl))
             {
                 App.BlueBubbles.Configure(snap.BlueBubblesServerUrl, App.BlueBubbles.Password, snap.BlueBubblesPollSeconds);
             }
             App.IPhoneLink.CustomPath = snap.IPhoneLinkPath ?? string.Empty;
             App.IPhoneLink.AutoClickStartMirroring = snap.IPhoneLinkAutoClickMirror;
-            App.Adaptive.Enabled = snap.AdaptiveEnabled;
-            App.Adaptive.AutoApplyEnabled = snap.AdaptiveAutoApplyEnabled;
-            App.Adaptive.AutoApplyFanControl = snap.AdaptiveAutoApplyFanControl;
-            App.Adaptive.CooldownSeconds = snap.AdaptiveCooldownSeconds;
-            App.Adaptive.ImportMappings(snap.AdaptiveMappings);
-            App.Adaptive.SaveConfiguration();
+
+            // On startup, AdaptiveEngineService loads its own persisted config + trained model during Adaptive.Initialize().
+            if (!isStartupLoad)
+            {
+                App.Adaptive.Enabled = snap.AdaptiveEnabled;
+                App.Adaptive.AutoApplyEnabled = snap.AdaptiveAutoApplyEnabled;
+                App.Adaptive.AutoApplyFanControl = snap.AdaptiveAutoApplyFanControl;
+                App.Adaptive.CooldownSeconds = snap.AdaptiveCooldownSeconds;
+                App.Adaptive.ImportMappings(snap.AdaptiveMappings);
+                App.Adaptive.SaveConfiguration();
+            }
+
             if (snap.PinnedDockOrder is { Count: > 0 })
             {
                 App.Dock.ApplyPinnedOrder(snap.PinnedDockOrder);
@@ -257,6 +335,7 @@ public sealed class SettingsService
                 App.SignalRgb.SetPresets(snap.SignalRgbPresets);
             }
 
+            imported = true;
             statusMessage = "Imported settings successfully.";
             return true;
         }
@@ -264,6 +343,14 @@ public sealed class SettingsService
         {
             statusMessage = $"Import failed: {ex.Message}";
             return false;
+        }
+        finally
+        {
+            _suppressAutoSave = prevSuppress;
+            if (imported && !isStartupLoad && !_suppressAutoSave)
+            {
+                SaveToDisk();
+            }
         }
     }
 }
