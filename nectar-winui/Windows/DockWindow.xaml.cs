@@ -607,7 +607,7 @@ public sealed partial class DockWindow : Window
         {
             _dragActive = true;
             _suppressNextClick = true;
-            ResetParabolicHover();
+            ApplyParabolicHover(-1);
             var visual = ElementCompositionPreview.GetElementVisual(btn);
             visual.Scale = new Vector3(1.12f, 1.12f, 1.0f);
             visual.Opacity = 0.88f;
