@@ -427,6 +427,46 @@
                                     <StackPanel x:Name="StatusUpNextPanel" Spacing="4" />
                                 </StackPanel>
                             </Border>
+
+                            <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,2,0,0">
+                                <Button Click="StatusVolumeQuick_Click"
+                                        Height="26"
+                                        Padding="9,0"
+                                        CornerRadius="13"
+                                        Background="#10FFFFFF"
+                                        BorderBrush="#1AFFFFFF"
+                                        BorderThickness="1"
+                                        ToolTipService.ToolTip="Open Volume Mixer">
+                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                        <FontIcon Glyph="&#xE767;" FontSize="11" Foreground="#C8D0DE" />
+                                        <TextBlock Text="Volume" FontFamily="Segoe UI Variable" FontSize="11" Foreground="#E2E8F0" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Click="StatusSettingsQuick_Click"
+                                        Height="26"
+                                        Padding="9,0"
+                                        CornerRadius="13"
+                                        Background="#10FFFFFF"
+                                        BorderBrush="#1AFFFFFF"
+                                        BorderThickness="1"
+                                        ToolTipService.ToolTip="Open Nectar Settings">
+                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                        <FontIcon Glyph="&#xE713;" FontSize="11" Foreground="#C8D0DE" />
+                                        <TextBlock Text="Settings" FontFamily="Segoe UI Variable" FontSize="11" Foreground="#E2E8F0" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Click="StatusLockQuick_Click"
+                                        Height="26"
+                                        Width="30"
+                                        Padding="0"
+                                        CornerRadius="13"
+                                        Background="#10FFFFFF"
+                                        BorderBrush="#1AFFFFFF"
+                                        BorderThickness="1"
+                                        ToolTipService.ToolTip="Lock PC">
+                                    <FontIcon Glyph="&#xE72E;" FontSize="11" Foreground="#C8D0DE" />
+                                </Button>
+                            </StackPanel>
                         </StackPanel>
 
                         <!-- Crisp 1px Hairline Vertical Divider -->

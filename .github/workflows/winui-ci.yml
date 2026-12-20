@@ -194,7 +194,7 @@ jobs:
 
             # Click through remaining 5 top-rail tabs (ExpandedWidth=580, PaddingLeft=16, ActiveW=92, IdleW=34, Gap=6)
             $railStart = $screen.X + [int](($screen.Width - 580) / 2) + 16
-            $railY = $screen.Y + 38
+            $railY = $screen.Y + 24
 
             $tabTargets = @(
               @{ Name = "Media";    X = $railStart + 115; File = "island-tab-media.png" },

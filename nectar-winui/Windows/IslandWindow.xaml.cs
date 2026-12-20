@@ -854,6 +854,25 @@ public sealed partial class IslandWindow : Window
         }
     }
 
+    private void StatusVolumeQuick_Click(object sender, RoutedEventArgs e)
+    {
+        (Application.Current as App)?.ToggleVolumeFlyout();
+    }
+
+    private void StatusSettingsQuick_Click(object sender, RoutedEventArgs e)
+    {
+        _openedExternally = false;
+        SetExpanded(false);
+        (Application.Current as App)?.OpenSettings();
+    }
+
+    private void StatusLockQuick_Click(object sender, RoutedEventArgs e)
+    {
+        _openedExternally = false;
+        SetExpanded(false);
+        App.SystemControl.LockWorkstation();
+    }
+
     private void StatusFocusCard_Click(object sender, RoutedEventArgs e)
     {
         _activeTab = 4;
