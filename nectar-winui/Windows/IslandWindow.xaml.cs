@@ -801,13 +801,13 @@ public sealed partial class IslandWindow : Window
         }
 
         bool ctrlDown = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
-            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+            .HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
         if (!ctrlDown) return;
 
         if (e.Key == VirtualKey.Tab)
         {
             bool shiftDown = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift)
-                .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+                .HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
             int nextTab = (_activeTab + (shiftDown ? 6 : 1)) % 7;
             SwitchToTab(nextTab);
             e.Handled = true;
