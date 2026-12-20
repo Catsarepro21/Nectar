@@ -492,7 +492,7 @@ public sealed partial class IslandWindow : Window
     {
         0 => 228.0, // Status
         1 => 246.0, // Media
-        2 => _cachedBrightnessSupported ? 318.0 : 280.0, // Controls (includes Wave 2 + Wave 4 capture strip, auto-tightens if Brightness hidden)
+        2 => _cachedBrightnessSupported ? 248.0 : 210.0, // Controls (clean 3-row layout, auto-tightens if Brightness hidden)
         3 => 274.0, // Clips
         4 => 222.0, // Focus
         5 => App.Settings.DropTabStyle == DropTabStyle.MinimalistRipple ? 196.0 : 180.0, // Drop
@@ -3312,13 +3312,13 @@ public sealed partial class IslandWindow : Window
         if (now <= _restartConfirmUntil)
         {
             _restartConfirmUntil = DateTimeOffset.MinValue;
-            PowerRestartText.Text = "Restart";
+            if (PowerRestartItem is not null) PowerRestartItem.Text = "Restart";
             try { Process.Start(new ProcessStartInfo("shutdown.exe", "/r /t 0") { CreateNoWindow = true, UseShellExecute = false }); } catch { }
         }
         else
         {
-            _restartConfirmUntil = now.AddSeconds(4);
-            PowerRestartText.Text = "Confirm?";
+            _restartConfirmUntil = now.AddSeconds(6);
+            if (PowerRestartItem is not null) PowerRestartItem.Text = "Click again to Restart";
         }
     }
 
@@ -3328,13 +3328,13 @@ public sealed partial class IslandWindow : Window
         if (now <= _shutdownConfirmUntil)
         {
             _shutdownConfirmUntil = DateTimeOffset.MinValue;
-            PowerShutdownText.Text = "Shutdown";
+            if (PowerShutdownItem is not null) PowerShutdownItem.Text = "Shut down";
             try { Process.Start(new ProcessStartInfo("shutdown.exe", "/s /t 0") { CreateNoWindow = true, UseShellExecute = false }); } catch { }
         }
         else
         {
-            _shutdownConfirmUntil = now.AddSeconds(4);
-            PowerShutdownText.Text = "Confirm?";
+            _shutdownConfirmUntil = now.AddSeconds(6);
+            if (PowerShutdownItem is not null) PowerShutdownItem.Text = "Click again to Shut down";
         }
     }
 
@@ -3415,125 +3415,74 @@ public sealed partial class IslandWindow : Window
         _ => "Frosted"
     };
 
-    private Button MakeWave2Pill(string label, string? glyph, Color textColor, int col)
+    private void CtrlQuickMore_Click(object sender, RoutedEventArgs e)
     {
-        var row = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 4,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        if (!string.IsNullOrEmpty(glyph))
-        {
-            row.Children.Add(new FontIcon
-            {
-                Glyph = glyph,
-                FontSize = 10,
-                Foreground = new SolidColorBrush(Color.FromArgb(255, 147, 197, 253))
-            });
-        }
-        row.Children.Add(new TextBlock
-        {
-            Text = label,
-            FontFamily = new FontFamily("Segoe UI Variable"),
-            FontSize = 10,
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-            Foreground = new SolidColorBrush(textColor),
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            MaxLines = 1
-        });
+        var flyout = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft };
 
-        var btn = new Button
-        {
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            Height = 28,
-            Padding = new Thickness(6, 0, 6, 0),
-            CornerRadius = new CornerRadius(9),
-            Background = new SolidColorBrush(Color.FromArgb(16, 255, 255, 255)),
-            BorderThickness = new Thickness(0),
-            Content = row
-        };
-        Grid.SetColumn(btn, col);
-        return btn;
-    }
-
-    private void PopulateControlsWave2Strip()
-    {
-        if (ControlsWave2Strip is null) return;
-        ControlsWave2Strip.Children.Clear();
-
-        var light = Color.FromArgb(255, 220, 227, 238);
-        var sky = Color.FromArgb(255, 191, 219, 254);
-
-        // 1. iPhone Link (1-click launch/focus + auto-mirror)
-        var iphoneBtn = MakeWave2Pill("iPhone", "\uE8EA", light, 0);
-        ToolTipService.SetToolTip(iphoneBtn, "Launch or connect iPhone Link");
-        iphoneBtn.Click += IPhoneLinkLaunch_Click;
-        ControlsWave2Strip.Children.Add(iphoneBtn);
-
-        // 2. Fan: <Mode> (cycles Quiet -> Balanced -> Performance)
+        // Fan Profile submenu
         var fanProfiles = App.Telemetry.FanProfiles.Count > 0
             ? App.Telemetry.FanProfiles
             : new[] { "Quiet", "Balanced", "Performance" };
         if (_fanCycleIndex >= fanProfiles.Count) _fanCycleIndex = 0;
-        var fanBtn = MakeWave2Pill($"Fan: {fanProfiles[_fanCycleIndex]}", null, light, 1);
-        ToolTipService.SetToolTip(fanBtn, "Click to cycle FanControl profile");
-        fanBtn.Click += async (_, _) =>
+        var fanSub = new MenuFlyoutSubItem { Text = $"Fan: {fanProfiles[_fanCycleIndex]}", Icon = new FontIcon { Glyph = "\uE9CA" } };
+        for (int i = 0; i < fanProfiles.Count; i++)
         {
-            _fanCycleIndex = (_fanCycleIndex + 1) % fanProfiles.Count;
-            string mode = fanProfiles[_fanCycleIndex];
-            if (fanBtn.Content is StackPanel sp && sp.Children.LastOrDefault() is TextBlock tb)
+            int idx = i;
+            string mode = fanProfiles[i];
+            var item = new ToggleMenuFlyoutItem { Text = mode, IsChecked = idx == _fanCycleIndex };
+            item.Click += async (_, _) =>
             {
-                tb.Text = $"Fan: {mode}";
-            }
-            var (_, msg) = await App.Telemetry.ApplyFanProfileAsync(mode);
-            ToolTipService.SetToolTip(fanBtn, msg);
-        };
-        ControlsWave2Strip.Children.Add(fanBtn);
+                _fanCycleIndex = idx;
+                await App.Telemetry.ApplyFanProfileAsync(mode);
+            };
+            fanSub.Items.Add(item);
+        }
+        flyout.Items.Add(fanSub);
 
-        // 3. Glass: <Style> (cycles Obsidian -> Frosted -> Daylight)
-        var glassBtn = MakeWave2Pill($"Glass: {ShortGlassLabel(App.Settings.ActivePresetId)}", null, sky, 2);
-        ToolTipService.SetToolTip(glassBtn, "Click to cycle Glass material preset");
-        glassBtn.Click += (_, _) =>
+        // Glass Material submenu
+        var glassSub = new MenuFlyoutSubItem { Text = $"Glass: {ShortGlassLabel(App.Settings.ActivePresetId)}", Icon = new FontIcon { Glyph = "\uE790" } };
+        foreach (var preset in new[] { GlassPresetId.Obsidian, GlassPresetId.FrostedGlass, GlassPresetId.Daylight })
         {
-            var next = (GlassPresetId)(((int)App.Settings.ActivePresetId + 1) % 3);
-            App.Settings.SelectPreset(next);
-            if (glassBtn.Content is StackPanel sp && sp.Children.LastOrDefault() is TextBlock tb)
-            {
-                tb.Text = $"Glass: {ShortGlassLabel(next)}";
-            }
-        };
-        ControlsWave2Strip.Children.Add(glassBtn);
+            var p = preset;
+            var item = new ToggleMenuFlyoutItem { Text = ShortGlassLabel(p), IsChecked = App.Settings.ActivePresetId == p };
+            item.Click += (_, _) => App.Settings.SelectPreset(p);
+            glassSub.Items.Add(item);
+        }
+        flyout.Items.Add(glassSub);
 
-        // 4. RGB (cycles SignalRGB presets silently, or falls back to Windows Snap if no presets)
+        // SignalRGB Preset submenu (if available)
         var rgbPresets = App.SignalRgb.Presets;
-        if (rgbPresets.Count > 0 && _signalRgbCycleIndex >= rgbPresets.Count) _signalRgbCycleIndex = 0;
-        string rgbLabel = rgbPresets.Count > 0
-            ? $"RGB: {rgbPresets[_signalRgbCycleIndex].Name}"
-            : "Snap";
-        var rgbBtn = MakeWave2Pill(rgbLabel, null, sky, 3);
-        ToolTipService.SetToolTip(rgbBtn, rgbPresets.Count > 0 ? "Click to cycle SignalRGB preset (silent)" : "Windows Snap settings");
-        rgbBtn.Click += (_, _) =>
+        if (rgbPresets.Count > 0)
         {
-            var latestPresets = App.SignalRgb.Presets;
-            if (latestPresets.Count > 0)
+            if (_signalRgbCycleIndex >= rgbPresets.Count) _signalRgbCycleIndex = 0;
+            var rgbSub = new MenuFlyoutSubItem { Text = $"RGB: {rgbPresets[_signalRgbCycleIndex].Name}", Icon = new FontIcon { Glyph = "\uE706" } };
+            for (int i = 0; i < rgbPresets.Count; i++)
             {
-                _signalRgbCycleIndex = (_signalRgbCycleIndex + 1) % latestPresets.Count;
-                var preset = latestPresets[_signalRgbCycleIndex];
-                if (rgbBtn.Content is StackPanel sp && sp.Children.LastOrDefault() is TextBlock tb)
+                int idx = i;
+                var preset = rgbPresets[i];
+                var item = new ToggleMenuFlyoutItem { Text = preset.Name, IsChecked = idx == _signalRgbCycleIndex };
+                item.Click += (_, _) =>
                 {
-                    tb.Text = $"RGB: {preset.Name}";
-                }
-                var (_, msg) = App.SignalRgb.TriggerPreset(preset);
-                ToolTipService.SetToolTip(rgbBtn, $"{preset.Name}: {msg}");
+                    _signalRgbCycleIndex = idx;
+                    App.SignalRgb.TriggerPreset(preset);
+                };
+                rgbSub.Items.Add(item);
             }
-            else
-            {
-                _ = Launcher.LaunchUriAsync(new Uri("ms-settings:multitasking"));
-            }
-        };
-        ControlsWave2Strip.Children.Add(rgbBtn);
+            flyout.Items.Add(rgbSub);
+        }
+        else
+        {
+            var snapItem = new MenuFlyoutItem { Text = "Windows Snap Settings", Icon = new FontIcon { Glyph = "\uE740" } };
+            snapItem.Click += (_, _) => _ = Launcher.LaunchUriAsync(new Uri("ms-settings:multitasking"));
+            flyout.Items.Add(snapItem);
+        }
+
+        flyout.ShowAt(CtrlQuickMoreBtn);
+    }
+
+    private void PopulateControlsWave2Strip()
+    {
+        // Replaced by on-demand CtrlQuickMore_Click flyout for a calmer 3-row Controls tab.
     }
 
     private void OnControlsWave2DataChanged(object? sender, EventArgs e)

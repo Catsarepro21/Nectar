@@ -871,84 +871,129 @@
                                 </Button>
                             </Grid>
 
-                            <!-- Wave 2 Quick Strip: 4 evenly spaced compact pills (zero overflow) -->
-                            <Grid x:Name="ControlsWave2Strip" ColumnSpacing="6">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                            </Grid>
+                            <Border Height="1" Background="#12FFFFFF" Margin="0,2,0,0" />
 
-                            <!-- Wave 4 Capture Tools: Snip to Drop, Offline WinRT OCR, Pixel Color Eyedropper -->
-                            <Grid x:Name="ControlsCaptureStrip" ColumnSpacing="6">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Button Grid.Column="0" Click="CtrlSnipDrop_Click" HorizontalAlignment="Stretch" Height="26" Padding="6,0" CornerRadius="9" Background="#10FFFFFF" BorderThickness="0" ToolTipService.ToolTip="Capture screen region directly into Drop tray">
-                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                        <FontIcon Glyph="&#xE722;" FontSize="10.5" Foreground="#93C5FD" />
-                                        <TextBlock Text="Snip to Drop" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#DCE3EE" />
-                                    </StackPanel>
-                                </Button>
-                                <Button Grid.Column="1" Click="CtrlOcr_Click" HorizontalAlignment="Stretch" Height="26" Padding="6,0" CornerRadius="9" Background="#10FFFFFF" BorderThickness="0" ToolTipService.ToolTip="Capture screen region and copy recognized text (offline WinRT OCR)">
-                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                        <FontIcon Glyph="&#xE8D2;" FontSize="10.5" Foreground="#A7F3D0" />
-                                        <TextBlock Text="OCR Text" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#DCE3EE" />
-                                    </StackPanel>
-                                </Button>
-                                <Button Grid.Column="2" Click="CtrlEyedropper_Click" HorizontalAlignment="Stretch" Height="26" Padding="6,0" CornerRadius="9" Background="#10FFFFFF" BorderThickness="0" ToolTipService.ToolTip="Pick any screen pixel color and copy #RRGGBB">
-                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                        <FontIcon Glyph="&#xEF3C;" FontSize="10.5" Foreground="#FCD34D" />
-                                        <TextBlock Text="Color #HEX" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#DCE3EE" />
-                                    </StackPanel>
-                                </Button>
-                            </Grid>
-
-                            <Border Height="1" Background="#14FFFFFF" />
-
-                            <!-- Fully Visible Unclipped Inline Power & Settings Bar -->
+                            <!-- Single Calm Utility Footer Row (replaces 3 stacked rows) -->
                             <Grid ColumnSpacing="6">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <Button Grid.Column="0" Click="PowerLock_Click" HorizontalAlignment="Stretch" Height="30" Padding="6,0" CornerRadius="9" Background="#0DFFFFFF" BorderThickness="0">
-                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
-                                        <FontIcon Glyph="&#xE72E;" FontSize="11" Foreground="#E6ECF5" />
-                                        <TextBlock Text="Lock" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#E6ECF5" />
-                                    </StackPanel>
-                                </Button>
-                                <Button Grid.Column="1" Click="PowerSleep_Click" HorizontalAlignment="Stretch" Height="30" Padding="6,0" CornerRadius="9" Background="#0DFFFFFF" BorderThickness="0">
-                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
-                                        <FontIcon Glyph="&#xE708;" FontSize="11" Foreground="#E6ECF5" />
-                                        <TextBlock Text="Sleep" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#E6ECF5" />
-                                    </StackPanel>
-                                </Button>
-                                <Button x:Name="PowerRestartBtn" Grid.Column="2" Click="PowerRestart_Click" HorizontalAlignment="Stretch" Height="30" Padding="6,0" CornerRadius="9" Background="#0DFFFFFF" BorderThickness="0">
-                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
-                                        <FontIcon Glyph="&#xE777;" FontSize="11" Foreground="#FBBF24" />
-                                        <TextBlock x:Name="PowerRestartText" Text="Restart" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#E6ECF5" />
-                                    </StackPanel>
-                                </Button>
-                                <Button x:Name="PowerShutdownBtn" Grid.Column="3" Click="PowerShutdown_Click" HorizontalAlignment="Stretch" Height="30" Padding="6,0" CornerRadius="9" Background="#0DFFFFFF" BorderThickness="0">
-                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
-                                        <FontIcon Glyph="&#xE7E8;" FontSize="11" Foreground="#F87171" />
-                                        <TextBlock x:Name="PowerShutdownText" Text="Shutdown" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#E6ECF5" />
-                                    </StackPanel>
-                                </Button>
-                                <Button Grid.Column="4" Click="OpenSettings_Click" Height="30" Padding="10,0" CornerRadius="9" Background="#16FFFFFF" BorderThickness="0">
-                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
-                                        <FontIcon Glyph="&#xE713;" FontSize="11" Foreground="#DCE3EE" />
-                                        <TextBlock Text="Settings" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#DCE3EE" />
-                                    </StackPanel>
-                                </Button>
+
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <Button x:Name="CtrlCaptureMenuBtn"
+                                            Height="30"
+                                            Padding="10,0"
+                                            CornerRadius="9"
+                                            Background="#0FFFFFFF"
+                                            BorderThickness="0"
+                                            ToolTipService.ToolTip="Screen capture, OCR &amp; color tools">
+                                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                            <FontIcon Glyph="&#xE722;" FontSize="11" Foreground="#93C5FD" />
+                                            <TextBlock Text="Capture" FontFamily="Segoe UI Variable" FontSize="10.5" FontWeight="SemiBold" Foreground="#E6ECF5" />
+                                            <FontIcon Glyph="&#xE70D;" FontSize="8.5" Foreground="#7A8496" Margin="1,1,0,0" />
+                                        </StackPanel>
+                                        <Button.Flyout>
+                                            <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                                                <MenuFlyoutItem Text="Snip to Drop" Click="CtrlSnipDrop_Click">
+                                                    <MenuFlyoutItem.Icon>
+                                                        <FontIcon Glyph="&#xE722;" />
+                                                    </MenuFlyoutItem.Icon>
+                                                </MenuFlyoutItem>
+                                                <MenuFlyoutItem Text="OCR Text from Screen" Click="CtrlOcr_Click">
+                                                    <MenuFlyoutItem.Icon>
+                                                        <FontIcon Glyph="&#xE8D2;" />
+                                                    </MenuFlyoutItem.Icon>
+                                                </MenuFlyoutItem>
+                                                <MenuFlyoutItem Text="Pick Color (#HEX)" Click="CtrlEyedropper_Click">
+                                                    <MenuFlyoutItem.Icon>
+                                                        <FontIcon Glyph="&#xEF3C;" />
+                                                    </MenuFlyoutItem.Icon>
+                                                </MenuFlyoutItem>
+                                            </MenuFlyout>
+                                        </Button.Flyout>
+                                    </Button>
+
+                                    <Button Click="IPhoneLinkLaunch_Click"
+                                            Height="30"
+                                            Padding="10,0"
+                                            CornerRadius="9"
+                                            Background="#0FFFFFFF"
+                                            BorderThickness="0"
+                                            ToolTipService.ToolTip="Launch or connect iPhone Link">
+                                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                            <FontIcon Glyph="&#xE8EA;" FontSize="11" Foreground="#93C5FD" />
+                                            <TextBlock Text="iPhone" FontFamily="Segoe UI Variable" FontSize="10.5" FontWeight="SemiBold" Foreground="#E6ECF5" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Button x:Name="CtrlQuickMoreBtn"
+                                            Click="CtrlQuickMore_Click"
+                                            Height="30"
+                                            Padding="10,0"
+                                            CornerRadius="9"
+                                            Background="#0FFFFFFF"
+                                            BorderThickness="0"
+                                            ToolTipService.ToolTip="Fan profile, Glass style &amp; RGB preset">
+                                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                            <TextBlock Text="Quick" FontFamily="Segoe UI Variable" FontSize="10.5" FontWeight="SemiBold" Foreground="#C8D0DE" />
+                                            <FontIcon Glyph="&#xE70D;" FontSize="8.5" Foreground="#7A8496" Margin="1,1,0,0" />
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                    <Button Click="PowerLock_Click"
+                                            Width="30"
+                                            Height="30"
+                                            Padding="0"
+                                            CornerRadius="9"
+                                            Background="#0DFFFFFF"
+                                            BorderThickness="0"
+                                            ToolTipService.ToolTip="Lock PC">
+                                        <FontIcon Glyph="&#xE72E;" FontSize="11.5" Foreground="#DCE3EE" />
+                                    </Button>
+                                    <Button x:Name="PowerMenuBtn"
+                                            Width="30"
+                                            Height="30"
+                                            Padding="0"
+                                            CornerRadius="9"
+                                            Background="#0DFFFFFF"
+                                            BorderThickness="0"
+                                            ToolTipService.ToolTip="Power options">
+                                        <FontIcon Glyph="&#xE7E8;" FontSize="11.5" Foreground="#F87171" />
+                                        <Button.Flyout>
+                                            <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                                <MenuFlyoutItem Text="Sleep" Click="PowerSleep_Click">
+                                                    <MenuFlyoutItem.Icon>
+                                                        <FontIcon Glyph="&#xE708;" />
+                                                    </MenuFlyoutItem.Icon>
+                                                </MenuFlyoutItem>
+                                                <MenuFlyoutSeparator />
+                                                <MenuFlyoutItem x:Name="PowerRestartItem" Text="Restart" Click="PowerRestart_Click">
+                                                    <MenuFlyoutItem.Icon>
+                                                        <FontIcon Glyph="&#xE777;" Foreground="#FBBF24" />
+                                                    </MenuFlyoutItem.Icon>
+                                                </MenuFlyoutItem>
+                                                <MenuFlyoutItem x:Name="PowerShutdownItem" Text="Shut down" Click="PowerShutdown_Click">
+                                                    <MenuFlyoutItem.Icon>
+                                                        <FontIcon Glyph="&#xE7E8;" Foreground="#F87171" />
+                                                    </MenuFlyoutItem.Icon>
+                                                </MenuFlyoutItem>
+                                            </MenuFlyout>
+                                        </Button.Flyout>
+                                    </Button>
+                                    <Button Click="OpenSettings_Click"
+                                            Width="30"
+                                            Height="30"
+                                            Padding="0"
+                                            CornerRadius="9"
+                                            Background="#14FFFFFF"
+                                            BorderThickness="0"
+                                            ToolTipService.ToolTip="Settings">
+                                        <FontIcon Glyph="&#xE713;" FontSize="11.5" Foreground="#E6ECF5" />
+                                    </Button>
+                                </StackPanel>
                             </Grid>
                         </StackPanel>
                     </Grid>
