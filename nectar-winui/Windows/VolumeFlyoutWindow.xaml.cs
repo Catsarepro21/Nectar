@@ -252,6 +252,12 @@ public sealed partial class VolumeFlyoutWindow : Window
 
         if (!_isVisible)
         {
+            // Adaptive poll cadence: 200ms when cursor is far from left edge (~70% fewer idle wakeups),
+            // 60ms when approaching the edge for instant hover trigger.
+            bool nearLeftEdge = pt.X <= monitor.rcWork.Left + 80;
+            var desiredInterval = nearLeftEdge ? TimeSpan.FromMilliseconds(60) : TimeSpan.FromMilliseconds(200);
+            if (_edgePollTimer.Interval != desiredInterval) _edgePollTimer.Interval = desiredInterval;
+
             int centerY = monitor.rcWork.Top + workH / 2;
             bool atLeftCenterEdge = pt.X <= monitor.rcWork.Left + 3 && Math.Abs(pt.Y - centerY) <= 140;
             if (atLeftCenterEdge)

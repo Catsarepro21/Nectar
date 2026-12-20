@@ -155,7 +155,7 @@ public sealed class IPhoneLinkService : IDisposable
             IsPairedOrDetected: hasSavedPairing,
             DeviceName: savedDeviceName,
             Transport: exe is null ? "Not Installed" : savedTransport,
-            StatusLabel: exe is null ? "Set iPhone Link.exe path below" : (hasSavedPairing ? "Paired · Ready to mirror" : "Ready to launch"),
+            StatusLabel: exe is null ? "Set iPhone Link.exe path above" : (hasSavedPairing ? "Paired · Ready to mirror" : "Ready to launch"),
             BatteryPercent: null);
     }
 

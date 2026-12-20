@@ -174,6 +174,10 @@ jobs:
 
             Save-ScreenCrop -X $screen.X -Y $screen.Y -Width $screen.Width -Height $screen.Height -OutPath (Join-Path $artifactsDir "desktop-full.png")
 
+            # Hover top-center to reveal IslandWindow if Smart Auto-Hide retracted it
+            [SmokeInput]::SetCursorPos($screen.X + [int]($screen.Width / 2), $screen.Y + 2) | Out-Null
+            Start-Sleep -Milliseconds 700
+
             $isoW = [Math]::Min(800, $screen.Width)
             $isoX = $screen.X + [int](($screen.Width - $isoW) / 2)
             Save-ScreenCrop -X $isoX -Y $screen.Y -Width $isoW -Height 260 -OutPath (Join-Path $artifactsDir "island-collapsed.png")
@@ -184,30 +188,30 @@ jobs:
             $dockY = $screen.Bottom - $dockH
             Save-ScreenCrop -X $dockX -Y $dockY -Width $dockW -Height $dockH -OutPath (Join-Path $artifactsDir "dock-bottom.png")
 
-            # Click top-center to expand IslandWindow (Tab 0: Status)
-            Invoke-ClickAt -X ($screen.X + [int]($screen.Width / 2)) -Y ($screen.Y + 24) -Label "Island collapsed pill"
-            Start-Sleep -Seconds 2
+            # Click top-center collapsed pill to expand IslandWindow (Tab 0: Status)
+            Invoke-ClickAt -X ($screen.X + [int]($screen.Width / 2)) -Y ($screen.Y + 14) -Label "Island collapsed pill"
+            Start-Sleep -Milliseconds 1500
 
             $expW = [Math]::Min(900, $screen.Width)
             $expX = $screen.X + [int](($screen.Width - $expW) / 2)
             Save-ScreenCrop -X $expX -Y $screen.Y -Width $expW -Height 520 -OutPath (Join-Path $artifactsDir "island-expanded.png")
 
-            # Click through remaining 5 top-rail tabs (ExpandedWidth=580, PaddingLeft=16, ActiveW=92, IdleW=34, Gap=6)
+            # Click through remaining 6 top-rail tabs (ExpandedWidth=580, PaddingLeft=16, Active pill ~92px, Idle icon ~34px)
             $railStart = $screen.X + [int](($screen.Width - 580) / 2) + 16
             $railY = $screen.Y + 24
 
             $tabTargets = @(
-              @{ Name = "Media";    X = $railStart + 115; File = "island-tab-media.png" },
-              @{ Name = "Controls"; X = $railStart + 155; File = "island-tab-controls.png" },
-              @{ Name = "Clips";    X = $railStart + 195; File = "island-tab-clips.png" },
-              @{ Name = "Focus";    X = $railStart + 235; File = "island-tab-focus.png" },
+              @{ Name = "Media";    X = $railStart + 120; File = "island-tab-media.png" },
+              @{ Name = "Controls"; X = $railStart + 158; File = "island-tab-controls.png" },
+              @{ Name = "Clips";    X = $railStart + 210; File = "island-tab-clips.png" },
+              @{ Name = "Focus";    X = $railStart + 238; File = "island-tab-focus.png" },
               @{ Name = "Drop";     X = $railStart + 275; File = "island-tab-drop.png" },
               @{ Name = "Phone";    X = $railStart + 315; File = "island-tab-phone.png" }
             )
 
             foreach ($tab in $tabTargets) {
               Invoke-ClickAt -X $tab.X -Y $railY -Label "Tab $($tab.Name)"
-              Start-Sleep -Milliseconds 1200
+              Start-Sleep -Milliseconds 1000
               Save-ScreenCrop -X $expX -Y $screen.Y -Width $expW -Height 520 -OutPath (Join-Path $artifactsDir $tab.File)
             }
 

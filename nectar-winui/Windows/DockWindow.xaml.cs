@@ -1130,7 +1130,7 @@ public sealed partial class DockWindow : Window
         double fallbackCluster = BatteryStatusButton?.Visibility == Visibility.Visible ? 250.0 : 196.0;
         double contentWidth = measured > 10.0 ? measured : (fallbackItems + fallbackRecycle + fallbackCluster);
         double padX = DockSurface is not null ? (DockSurface.Padding.Left + DockSurface.Padding.Right) : 22.0;
-        return Math.Max(MinDockWidthDip, Math.Ceiling(contentWidth + padX + (EarWidthDip * 2.0) + 16.0));
+        return Math.Max(MinDockWidthDip, Math.Ceiling(contentWidth + padX + (EarWidthDip * 2.0) + 6.0));
     }
 
     private void PositionAndClipDock(bool force)
