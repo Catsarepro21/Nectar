@@ -107,6 +107,7 @@ public sealed partial class DockWindow : Window
         App.Dock.VisibilityModeChanged += OnVisibilityModeChanged;
         App.Dock.WindowsChanged += OnWindowsChanged;
         App.Settings.PresetChanged += OnPresetChanged;
+        App.Settings.DisplayPreferencesChanged += OnDisplayPreferencesChanged;
         App.GamingMode.StartOrSearchForegroundChanged += OnStartOrSearchChanged;
         App.AltTabHook.BareWinKeyTapped += OnBareWinKeyTapped;
 
@@ -155,6 +156,7 @@ public sealed partial class DockWindow : Window
             App.Dock.VisibilityModeChanged -= OnVisibilityModeChanged;
             App.Dock.WindowsChanged -= OnWindowsChanged;
             App.Settings.PresetChanged -= OnPresetChanged;
+            App.Settings.DisplayPreferencesChanged -= OnDisplayPreferencesChanged;
             App.GamingMode.StartOrSearchForegroundChanged -= OnStartOrSearchChanged;
             App.AltTabHook.BareWinKeyTapped -= OnBareWinKeyTapped;
             _acrylicController?.Dispose();
@@ -798,6 +800,15 @@ public sealed partial class DockWindow : Window
         _lastPointerInsideTime = DateTimeOffset.UtcNow;
     }
 
+    private void OnDisplayPreferencesChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _lastClockText = string.Empty;
+            UpdateStatusCluster(forceSystemPoll: false);
+        });
+    }
+
     private void OnPresetChanged(object? sender, GlassPresetSpec spec)
     {
         DispatcherQueue.TryEnqueue(() => ApplyGlassPreset(spec));
@@ -1013,7 +1024,7 @@ public sealed partial class DockWindow : Window
         try
         {
             var now = DateTime.Now;
-            string clockStr = now.ToString("h:mm tt");
+            string clockStr = App.Settings.FormatTime(now);
             if (clockStr != _lastClockText)
             {
                 _lastClockText = clockStr;

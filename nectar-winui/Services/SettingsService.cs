@@ -40,6 +40,9 @@ public sealed class NectarSettingsSnapshot
     public string ManualAccentHex { get; set; } = string.Empty;
     public bool HideTaskbar { get; set; } = true;
     public bool AltTabEnabled { get; set; } = true;
+    public bool Use24HourClock { get; set; }
+    public bool UseCelsius { get; set; }
+    public bool GlobalNotchHotkeyEnabled { get; set; } = true;
     public string DockVisibilityMode { get; set; } = nameof(Services.DockVisibilityMode.SmartAutoHide);
     public string NotchVisibilityMode { get; set; } = nameof(Services.NotchVisibilityMode.SmartAutoHide);
     public bool SuppressNativeToasts { get; set; }
@@ -68,6 +71,8 @@ public sealed class SettingsService
     private bool _suppressAutoSave;
     private GlassPresetId _activePreset = GlassPresetId.FrostedGlass;
     private NotchVisibilityMode _notchVisibilityMode = NotchVisibilityMode.SmartAutoHide;
+    private bool _use24HourClock;
+    private bool _useCelsius;
 
     public static readonly IReadOnlyList<GlassPresetSpec> AllPresets =
     [
@@ -120,6 +125,34 @@ public sealed class SettingsService
 
     public event EventHandler<GlassPresetSpec>? PresetChanged;
     public event EventHandler<NotchVisibilityMode>? NotchVisibilityModeChanged;
+    public event EventHandler? DisplayPreferencesChanged;
+
+    public bool Use24HourClock
+    {
+        get => _use24HourClock;
+        set
+        {
+            if (_use24HourClock == value) return;
+            _use24HourClock = value;
+            DisplayPreferencesChanged?.Invoke(this, EventArgs.Empty);
+            SaveToDisk();
+        }
+    }
+
+    public bool UseCelsius
+    {
+        get => _useCelsius;
+        set
+        {
+            if (_useCelsius == value) return;
+            _useCelsius = value;
+            DisplayPreferencesChanged?.Invoke(this, EventArgs.Empty);
+            SaveToDisk();
+        }
+    }
+
+    public string FormatTime(DateTime dt) =>
+        dt.ToString(_use24HourClock ? "HH:mm" : "h:mm tt");
 
     public GlassPresetId ActivePresetId => _activePreset;
     public GlassPresetSpec CurrentPreset => AllPresets[(int)_activePreset];
@@ -209,7 +242,9 @@ public sealed class SettingsService
             string path = DockOrderFilePath;
             string? dir = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            File.WriteAllText(path, JsonSerializer.Serialize(order));
+            string tmp = path + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(order));
+            File.Move(tmp, path, overwrite: true);
         }
         catch { }
     }
@@ -223,6 +258,9 @@ public sealed class SettingsService
             ManualAccentHex = App.Accent.ManualAccentHex,
             HideTaskbar = App.Taskbar.HideTaskbar,
             AltTabEnabled = App.AltTabHook.IsEnabled,
+            Use24HourClock = _use24HourClock,
+            UseCelsius = _useCelsius,
+            GlobalNotchHotkeyEnabled = App.AltTabHook.GlobalNotchHotkeyEnabled,
             DockVisibilityMode = App.Dock.VisibilityMode.ToString(),
             NotchVisibilityMode = _notchVisibilityMode.ToString(),
             SuppressNativeToasts = App.Notifications.SuppressNativeToasts,
@@ -282,6 +320,9 @@ public sealed class SettingsService
 
             App.Taskbar.HideTaskbar = snap.HideTaskbar;
             App.AltTabHook.IsEnabled = snap.AltTabEnabled;
+            App.AltTabHook.GlobalNotchHotkeyEnabled = snap.GlobalNotchHotkeyEnabled;
+            Use24HourClock = snap.Use24HourClock;
+            UseCelsius = snap.UseCelsius;
 
             if (Enum.TryParse<DockVisibilityMode>(snap.DockVisibilityMode, ignoreCase: true, out var mode))
             {
@@ -309,7 +350,10 @@ public sealed class SettingsService
 
             if (!string.IsNullOrWhiteSpace(snap.BlueBubblesServerUrl))
             {
-                App.BlueBubbles.Configure(snap.BlueBubblesServerUrl, App.BlueBubbles.Password, snap.BlueBubblesPollSeconds);
+                string pwd = !string.IsNullOrWhiteSpace(App.BlueBubbles.Password)
+                    ? App.BlueBubbles.Password
+                    : BlueBubblesService.LoadProtectedPassword();
+                App.BlueBubbles.Configure(snap.BlueBubblesServerUrl, pwd, snap.BlueBubblesPollSeconds, persistPassword: false);
             }
             App.IPhoneLink.CustomPath = snap.IPhoneLinkPath ?? string.Empty;
             App.IPhoneLink.AutoClickStartMirroring = snap.IPhoneLinkAutoClickMirror;

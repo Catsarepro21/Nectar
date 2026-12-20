@@ -22,6 +22,15 @@ public sealed class WeatherService
 
     public event EventHandler<WeatherSnapshot>? WeatherChanged;
 
+    public static int ConvertFahrenheitToCelsius(int tempF) =>
+        (int)Math.Round((tempF - 32) * 5.0 / 9.0);
+
+    public static string FormatTemp(int tempF, bool useCelsius, bool includeUnit = true)
+    {
+        int val = useCelsius ? ConvertFahrenheitToCelsius(tempF) : tempF;
+        return includeUnit ? $"{val}°{(useCelsius ? "C" : "F")}" : $"{val}°";
+    }
+
     public async Task RefreshAsync(bool force = false)
     {
         if (!force && Current.IsLoaded && DateTimeOffset.UtcNow - _lastUpdated < TimeSpan.FromMinutes(15))

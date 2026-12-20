@@ -40,44 +40,11 @@ public sealed class NotificationService : IDisposable
     private IntPtr _toastShowHook = IntPtr.Zero;
 
 
-    private static readonly Regex GPrefixOtpRegex = new(@"\bG-(\d{4,8})\b", RegexOptions.Compiled);
-    private static readonly Regex KeywordOtpRegex = new(@"(?i)(?:code|otp|verification|verify|passcode|pin|2fa|security|one[- ]time)[^0-9]{0,24}(\d{4,8})\b", RegexOptions.Compiled);
-    private static readonly Regex CodeBeforeKeywordRegex = new(@"(?i)\b(\d{4,8})\b[^0-9]{0,24}(?:is your|verification|code|otp|passcode|pin|2fa)", RegexOptions.Compiled);
-    private static readonly Regex StandaloneSixDigitRegex = new(@"(?<![\d\-+])(\d{6})(?![\d\-])", RegexOptions.Compiled);
-
     /// <summary>
     /// Extracts a 4-8 digit OTP / 2FA code from message/notification text while avoiding
-    /// phone numbers and calendar years. Strictly in-RAM (zero disk writes).
+    /// phone numbers, order numbers, hex colors, and calendar years. Strictly in-RAM.
     /// </summary>
-    public static string? TryExtractOtpCode(string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text)) return null;
-
-        var g = GPrefixOtpRegex.Match(text);
-        if (g.Success) return g.Groups[1].Value;
-
-        var kw = KeywordOtpRegex.Match(text);
-        if (kw.Success)
-        {
-            string val = kw.Groups[1].Value;
-            if (!IsLikelyYear(val)) return val;
-        }
-
-        var rev = CodeBeforeKeywordRegex.Match(text);
-        if (rev.Success)
-        {
-            string val = rev.Groups[1].Value;
-            if (!IsLikelyYear(val)) return val;
-        }
-
-        var stand = StandaloneSixDigitRegex.Match(text);
-        if (stand.Success) return stand.Groups[1].Value;
-
-        return null;
-    }
-
-    private static bool IsLikelyYear(string digits) =>
-        digits.Length == 4 && int.TryParse(digits, out int y) && y is >= 1990 and <= 2035;
+    public static string? TryExtractOtpCode(string? text) => OtpCodeExtractor.TryExtract(text);
 
     public UserNotificationListenerAccessStatus AccessStatus { get; private set; } = UserNotificationListenerAccessStatus.Unspecified;
     public bool IsSupported => AccessStatus == UserNotificationListenerAccessStatus.Allowed;

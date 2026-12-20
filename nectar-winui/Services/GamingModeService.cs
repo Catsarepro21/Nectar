@@ -20,7 +20,18 @@ public sealed class GamingModeService
         "shellexperiencehost.exe",
         "applicationframehost.exe",
         "lockapp.exe",
-        "nectar.exe"
+        "nectar.exe",
+        "code.exe",
+        "windowsterminal.exe",
+        "powershell.exe",
+        "pwsh.exe",
+        "discord.exe",
+        "obsidian.exe",
+        "notion.exe",
+        "spotify.exe",
+        "vlc.exe",
+        "obs64.exe",
+        "steamwebhelper.exe"
     };
 
     private bool _autoActive;

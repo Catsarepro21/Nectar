@@ -16,5 +16,6 @@
 
   <ItemGroup>
     <Compile Include="..\Services\AdaptiveModel.cs" Link="AdaptiveModel.cs" />
+    <Compile Include="..\Services\OtpCodeExtractor.cs" Link="OtpCodeExtractor.cs" />
   </ItemGroup>
 </Project>

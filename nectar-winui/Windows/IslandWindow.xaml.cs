@@ -180,6 +180,7 @@ public sealed partial class IslandWindow : Window
         App.Media.MediaChanged += OnMediaChanged;
         App.Settings.PresetChanged += OnPresetChanged;
         App.Settings.NotchVisibilityModeChanged += OnNotchVisibilityModeChanged;
+        App.Settings.DisplayPreferencesChanged += OnDisplayPreferencesChanged;
         App.Adaptive.StateChanged += OnAdaptiveStateChanged;
         RefreshAdaptiveStatusUi();
         App.GamingMode.GamingModeChanged += OnGamingModeChanged;
@@ -305,6 +306,7 @@ public sealed partial class IslandWindow : Window
             App.Media.MediaChanged -= OnMediaChanged;
             App.Settings.PresetChanged -= OnPresetChanged;
             App.Settings.NotchVisibilityModeChanged -= OnNotchVisibilityModeChanged;
+            App.Settings.DisplayPreferencesChanged -= OnDisplayPreferencesChanged;
         App.Adaptive.StateChanged -= OnAdaptiveStateChanged;
             App.GamingMode.GamingModeChanged -= OnGamingModeChanged;
             App.GamingMode.ForegroundWindowChanged -= OnForegroundWindowChanged;
@@ -323,6 +325,35 @@ public sealed partial class IslandWindow : Window
             _acrylicController?.Dispose();
             _acrylicController = null;
         };
+    }
+
+    public void ToggleNotchFromHotkey()
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (App.GamingMode.IsActive) return;
+            if (_isExpanded)
+            {
+                _openedExternally = false;
+                SetExpanded(false);
+            }
+            else
+            {
+                OpenExpandedTab(_activeTab, openedExternally: true);
+            }
+        });
+    }
+
+    private void OnDisplayPreferencesChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _lastClockText = string.Empty;
+            UpdateClock();
+            ApplyWeather(App.Weather.Current);
+            RefreshClipsView();
+            RefreshCalendarView();
+        });
     }
 
     public void OpenExpandedTab(int tabIndex, bool openedExternally = false)
@@ -1172,7 +1203,7 @@ public sealed partial class IslandWindow : Window
     private void UpdateClock()
     {
         var now = DateTime.Now;
-        string clockStr = now.ToString("h:mm tt");
+        string clockStr = App.Settings.FormatTime(now);
         if (clockStr == _lastClockMinute) return;
         _lastClockMinute = clockStr;
         CompactClockText.Text = clockStr;
@@ -1251,11 +1282,13 @@ public sealed partial class IslandWindow : Window
     {
         CompactWeatherIcon.Glyph = s.Glyph;
         StatusWeatherIcon.Glyph = s.Glyph;
-        CompactTempText.Text = s.IsLoaded ? $"{s.TempFahrenheit}°" : "--°";
-        StatusTempText.Text = s.IsLoaded ? $"{s.TempFahrenheit}°F" : "--°F";
+        bool c = App.Settings.UseCelsius;
+        string unit = c ? "C" : "F";
+        CompactTempText.Text = s.IsLoaded ? WeatherService.FormatTemp(s.TempFahrenheit, c, includeUnit: false) : "--°";
+        StatusTempText.Text = s.IsLoaded ? WeatherService.FormatTemp(s.TempFahrenheit, c, includeUnit: true) : $"--°{unit}";
         StatusConditionText.Text = s.Condition;
         StatusWeatherHighLowText.Text = s.IsLoaded
-            ? $"{s.Location} · H:{s.HighF}° L:{s.LowF}°"
+            ? $"{s.Location} · H:{WeatherService.FormatTemp(s.HighF, c, includeUnit: false)} L:{WeatherService.FormatTemp(s.LowF, c, includeUnit: false)}"
             : $"{s.Location} · H:--° L:--°";
     }
 
@@ -1869,7 +1902,7 @@ public sealed partial class IslandWindow : Window
             });
             textStack.Children.Add(new TextBlock
             {
-                Text = entry.CapturedAt.LocalDateTime.ToString("h:mm tt"),
+                Text = App.Settings.FormatTime(entry.CapturedAt.LocalDateTime),
                 FontFamily = new FontFamily("Segoe UI Variable"),
                 FontSize = 9.5,
                 Foreground = new SolidColorBrush(Color.FromArgb(255, 122, 132, 150))
@@ -2058,6 +2091,7 @@ public sealed partial class IslandWindow : Window
             _focusTimer.Stop();
             _focusRemaining = TimeSpan.Zero;
             FocusStartPauseBtn.Content = "Start";
+            NotifyFocusSessionCompleted();
         }
         else
         {
@@ -2066,6 +2100,47 @@ public sealed partial class IslandWindow : Window
 
         UpdateFocusText();
         RenderFocusRing();
+    }
+
+    private void NotifyFocusSessionCompleted()
+    {
+        try
+        {
+            Win32InteropHelper.MessageBeep(Win32InteropHelper.MB_ICONASTERISK);
+        }
+        catch { }
+
+        if (_isExpanded || App.GamingMode.IsActive) return;
+
+        string goal = FocusGoalBox?.Text?.Trim() ?? string.Empty;
+        string body = string.IsNullOrWhiteSpace(goal)
+            ? $"{_focusPresetMinutes}-minute focus session finished."
+            : $"{_focusPresetMinutes}m complete · {goal}";
+
+        EnsureNotchVisible();
+        _showingHud = false;
+        _hudDismissTimer.Stop();
+        HardwareHudView.Visibility = Visibility.Collapsed;
+
+        _activeBannerToast = null;
+        _activeBlueBubblesMessage = null;
+        _activeBannerOtp = null;
+        if (BannerOtpBtn is not null) BannerOtpBtn.Visibility = Visibility.Collapsed;
+        if (BannerQuickReplyRow is not null) BannerQuickReplyRow.Visibility = Visibility.Collapsed;
+
+        _showingBanner = true;
+        BannerAppNameText.Text = "Nectar Focus";
+        BannerTitleText.Text = "Focus Session Complete";
+        BannerBodyText.Text = body;
+        BannerBodyText.Visibility = Visibility.Visible;
+
+        CollapsedView.Visibility = Visibility.Collapsed;
+        NotificationBannerView.Visibility = Visibility.Visible;
+        ApplyNotchSurfaceVisual();
+        ResizeAndPositionIsland();
+
+        _bannerDismissTimer.Stop();
+        if (!_isPointerInside) _bannerDismissTimer.Start();
     }
 
     private void UpdateFocusText()
@@ -3468,7 +3543,7 @@ public sealed partial class IslandWindow : Window
 
             var timeText = new TextBlock
             {
-                Text = ev.IsAllDay ? "All day" : ev.StartLocal.ToString("h:mm tt"),
+                Text = ev.IsAllDay ? "All day" : App.Settings.FormatTime(ev.StartLocal),
                 FontFamily = new FontFamily("Segoe UI Variable"),
                 FontSize = 10.5,
                 FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,

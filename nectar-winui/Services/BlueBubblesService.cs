@@ -1,6 +1,7 @@
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using Nectar.WinUI.Interop;
 
 namespace Nectar.WinUI.Services;
 
@@ -65,11 +66,55 @@ public sealed class BlueBubblesService : IDisposable
         get { lock (_sync) return [.. _recentMessages]; }
     }
 
-    public void Configure(string serverUrl, string password, int pollSeconds)
+    private static string ProtectedPasswordFilePath =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Nectar", "bluebubbles.cred");
+
+    public static string LoadProtectedPassword()
+    {
+        try
+        {
+            string path = ProtectedPasswordFilePath;
+            if (!File.Exists(path)) return string.Empty;
+            string b64 = File.ReadAllText(path);
+            return Win32InteropHelper.UnprotectSecret(b64) ?? string.Empty;
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    private static void PersistProtectedPassword(string password)
+    {
+        try
+        {
+            string path = ProtectedPasswordFilePath;
+            if (string.IsNullOrWhiteSpace(password))
+            {
+                if (File.Exists(path)) File.Delete(path);
+                return;
+            }
+            string? protectedB64 = Win32InteropHelper.ProtectSecret(password);
+            if (string.IsNullOrEmpty(protectedB64)) return;
+            string? dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            string tmp = path + ".tmp";
+            File.WriteAllText(tmp, protectedB64);
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch { }
+    }
+
+    public void Configure(string serverUrl, string password, int pollSeconds, bool persistPassword = true)
     {
         string cleanUrl = (serverUrl ?? string.Empty).Trim().TrimEnd('/');
         string cleanPwd = (password ?? string.Empty).Trim();
         int clampedPoll = pollSeconds <= 0 ? 0 : Math.Clamp(pollSeconds, 15, 300);
+
+        if (persistPassword)
+        {
+            PersistProtectedPassword(string.IsNullOrWhiteSpace(cleanUrl) ? string.Empty : cleanPwd);
+        }
 
         bool shouldFetch = false;
         lock (_sync)

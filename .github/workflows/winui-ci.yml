@@ -25,7 +25,7 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      - name: Run AdaptiveModel unit tests
+      - name: Run WinUI unit tests
         run: dotnet test nectar-winui/Tests/Nectar.WinUI.Tests.csproj -c Release --verbosity normal
 
       - name: Restore WinUI 3 dependencies
@@ -201,7 +201,8 @@ jobs:
               @{ Name = "Controls"; X = $railStart + 155; File = "island-tab-controls.png" },
               @{ Name = "Clips";    X = $railStart + 195; File = "island-tab-clips.png" },
               @{ Name = "Focus";    X = $railStart + 235; File = "island-tab-focus.png" },
-              @{ Name = "Drop";     X = $railStart + 275; File = "island-tab-drop.png" }
+              @{ Name = "Drop";     X = $railStart + 275; File = "island-tab-drop.png" },
+              @{ Name = "Phone";    X = $railStart + 315; File = "island-tab-phone.png" }
             )
 
             foreach ($tab in $tabTargets) {

@@ -71,6 +71,7 @@ public partial class App : Application
 
         _altTabWindow = new AltTabWindow();
         AltTabHook.Initialize(_altTabWindow, enabledByDefault: AltTabHook.IsEnabled);
+        AltTabHook.NotchToggleHotkeyPressed += (_, _) => _islandWindow?.ToggleNotchFromHotkey();
         HardwareHud.Initialize();
         Adaptive.Initialize();
 
@@ -107,6 +108,7 @@ public partial class App : Application
         Calendar.Dispose();
         Dock.Dispose();
         NekoDrop.Dispose();
+        ClipboardHistory.Dispose();
         Adaptive.Dispose();
         IPhoneLink.Dispose();
         Taskbar.Dispose();

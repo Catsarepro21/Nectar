@@ -90,6 +90,10 @@ internal static class Win32InteropHelper
 
     public const int VK_TAB = 0x09;
     public const int VK_SHIFT = 0x10;
+    public const int VK_CONTROL = 0x11;
+    public const int VK_SPACE = 0x20;
+    public const uint MB_ICONASTERISK = 0x00000040;
+    private const uint CRYPTPROTECT_UI_FORBIDDEN = 0x01;
     public const int VK_MENU = 0x12;
     public const int VK_LMENU = 0xA4;
     public const int VK_RMENU = 0xA5;
@@ -858,6 +862,127 @@ internal static class Win32InteropHelper
         finally
         {
             CloseHandle(hProc);
+        }
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool MessageBeep(uint uType);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DATA_BLOB
+    {
+        public int cbData;
+        public IntPtr pbData;
+    }
+
+    [DllImport("crypt32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CryptProtectData(
+        ref DATA_BLOB pDataIn,
+        string? szDataDescr,
+        IntPtr pOptionalEntropy,
+        IntPtr pvReserved,
+        IntPtr pPromptStruct,
+        uint dwFlags,
+        out DATA_BLOB pDataOut);
+
+    [DllImport("crypt32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CryptUnprotectData(
+        ref DATA_BLOB pDataIn,
+        IntPtr ppszDataDescr,
+        IntPtr pOptionalEntropy,
+        IntPtr pvReserved,
+        IntPtr pPromptStruct,
+        uint dwFlags,
+        out DATA_BLOB pDataOut);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr LocalFree(IntPtr hMem);
+
+    /// <summary>
+    /// Encrypts a short secret string using Windows per-user DPAPI (CryptProtectData).
+    /// Returns base64 ciphertext, or null on failure.
+    /// </summary>
+    public static string? ProtectSecret(string plainText)
+    {
+        if (string.IsNullOrEmpty(plainText)) return null;
+        byte[] raw = Encoding.UTF8.GetBytes(plainText);
+        IntPtr inPtr = Marshal.AllocHGlobal(raw.Length);
+        try
+        {
+            Marshal.Copy(raw, 0, inPtr, raw.Length);
+            var inBlob = new DATA_BLOB { cbData = raw.Length, pbData = inPtr };
+            if (!CryptProtectData(ref inBlob, "Nectar", IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, CRYPTPROTECT_UI_FORBIDDEN, out var outBlob))
+            {
+                return null;
+            }
+            try
+            {
+                byte[] encrypted = new byte[outBlob.cbData];
+                Marshal.Copy(outBlob.pbData, encrypted, 0, outBlob.cbData);
+                return Convert.ToBase64String(encrypted);
+            }
+            finally
+            {
+                if (outBlob.pbData != IntPtr.Zero) LocalFree(outBlob.pbData);
+            }
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(inPtr);
+        }
+    }
+
+    /// <summary>
+    /// Decrypts a base64 DPAPI blob produced by ProtectSecret for the current Windows user.
+    /// </summary>
+    public static string? UnprotectSecret(string protectedBase64)
+    {
+        if (string.IsNullOrWhiteSpace(protectedBase64)) return null;
+        byte[] encrypted;
+        try
+        {
+            encrypted = Convert.FromBase64String(protectedBase64.Trim());
+        }
+        catch
+        {
+            return null;
+        }
+        if (encrypted.Length == 0) return null;
+
+        IntPtr inPtr = Marshal.AllocHGlobal(encrypted.Length);
+        try
+        {
+            Marshal.Copy(encrypted, 0, inPtr, encrypted.Length);
+            var inBlob = new DATA_BLOB { cbData = encrypted.Length, pbData = inPtr };
+            if (!CryptUnprotectData(ref inBlob, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, CRYPTPROTECT_UI_FORBIDDEN, out var outBlob))
+            {
+                return null;
+            }
+            try
+            {
+                byte[] plain = new byte[outBlob.cbData];
+                Marshal.Copy(outBlob.pbData, plain, 0, outBlob.cbData);
+                return Encoding.UTF8.GetString(plain);
+            }
+            finally
+            {
+                if (outBlob.pbData != IntPtr.Zero) LocalFree(outBlob.pbData);
+            }
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(inPtr);
         }
     }
 }

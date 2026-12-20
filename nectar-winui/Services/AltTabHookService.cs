@@ -18,6 +18,9 @@ public sealed class AltTabHookService : IDisposable
     public event EventHandler? BareWinKeyTapped;
     public event EventHandler<(string KeyName, bool IsOn)>? LockKeyToggled;
     public event EventHandler<int>? HardwareVolumeKeyPressed;
+    public event EventHandler? NotchToggleHotkeyPressed;
+
+    public bool GlobalNotchHotkeyEnabled { get; set; } = true;
 
     public bool IsEnabled
     {
@@ -130,6 +133,19 @@ public sealed class AltTabHookService : IDisposable
                 int capturedVk = vk;
                 ThreadPool.QueueUserWorkItem(_ => HardwareVolumeKeyPressed?.Invoke(this, capturedVk));
                 return (IntPtr)1;
+            }
+
+            // 3b. Global Notch Toggle Hotkey (Ctrl+Shift+Space)
+            if (GlobalNotchHotkeyEnabled && isKeyDown && vk == Win32InteropHelper.VK_SPACE && !App.GamingMode.IsActive)
+            {
+                bool ctrlDown = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_CONTROL) & 0x8000) != 0;
+                bool shiftDown = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_SHIFT) & 0x8000) != 0;
+                bool altHeld = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_MENU) & 0x8000) != 0;
+                if (ctrlDown && shiftDown && !altHeld)
+                {
+                    ThreadPool.QueueUserWorkItem(_ => NotchToggleHotkeyPressed?.Invoke(this, EventArgs.Empty));
+                    return (IntPtr)1;
+                }
             }
 
             // 4. Kinetic Orbit Alt+Tab interception

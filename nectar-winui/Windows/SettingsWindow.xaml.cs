@@ -29,6 +29,9 @@ public sealed partial class SettingsWindow : Window
         HideTaskbarToggle.IsOn = App.Taskbar.HideTaskbar;
         AltTabToggle.IsOn = App.AltTabHook.IsEnabled;
         StartupToggle.IsOn = App.SystemControl.GetLaunchOnStartup();
+        GlobalNotchHotkeyToggle.IsOn = App.AltTabHook.GlobalNotchHotkeyEnabled;
+        Use24HourClockToggle.IsOn = App.Settings.Use24HourClock;
+        UseCelsiusToggle.IsOn = App.Settings.UseCelsius;
         DockVisibilityCombo.SelectedIndex = (int)App.Dock.VisibilityMode;
         NotchVisibilityCombo.SelectedIndex = (int)App.Settings.NotchVisibilityMode;
         GlassPresetCombo.SelectedIndex = (int)App.Settings.ActivePresetId;
@@ -40,6 +43,7 @@ public sealed partial class SettingsWindow : Window
         FanProfilesBox.Text = string.Join(", ", App.Telemetry.FanProfiles);
         FanControlStatusText.Text = App.Telemetry.IsFanControlDetected ? "Detected" : "Not detected";
         BlueBubblesUrlBox.Text = App.BlueBubbles.ServerUrl;
+        BlueBubblesPasswordBox.Password = App.BlueBubbles.Password;
         BlueBubblesPollBox.Text = App.BlueBubbles.PollSeconds.ToString();
         BlueBubblesStatusText.Text = App.BlueBubbles.StatusMessage;
         SignalRgbPresetsBox.Text = string.Join(Environment.NewLine, App.SignalRgb.Presets.Select(p => $"{p.Name} | {p.Url}"));
@@ -151,7 +155,7 @@ public sealed partial class SettingsWindow : Window
     private void ApplyWeatherStatus(WeatherSnapshot snapshot)
     {
         SettingsWeatherStatusText.Text = snapshot.IsLoaded
-            ? $"{snapshot.TempFahrenheit}°F • {snapshot.Condition} • {snapshot.Location}"
+            ? $"{WeatherService.FormatTemp(snapshot.TempFahrenheit, App.Settings.UseCelsius)} • {snapshot.Condition} • {snapshot.Location}"
             : $"{snapshot.Condition} ({snapshot.Location})";
     }
 
@@ -196,6 +200,26 @@ public sealed partial class SettingsWindow : Window
     {
         if (_initializing || StartupToggle is null) return;
         App.SystemControl.SetLaunchOnStartup(StartupToggle.IsOn);
+    }
+
+    private void GlobalNotchHotkeyToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_initializing || GlobalNotchHotkeyToggle is null) return;
+        App.AltTabHook.GlobalNotchHotkeyEnabled = GlobalNotchHotkeyToggle.IsOn;
+        App.Settings.SaveToDisk();
+    }
+
+    private void Use24HourClockToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_initializing || Use24HourClockToggle is null) return;
+        App.Settings.Use24HourClock = Use24HourClockToggle.IsOn;
+    }
+
+    private void UseCelsiusToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_initializing || UseCelsiusToggle is null) return;
+        App.Settings.UseCelsius = UseCelsiusToggle.IsOn;
+        ApplyWeatherStatus(App.Weather.Current);
     }
 
     private async void LaunchNekoDrop_Click(object sender, RoutedEventArgs e)
