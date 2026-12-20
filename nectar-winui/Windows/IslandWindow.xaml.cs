@@ -475,10 +475,10 @@ public sealed partial class IslandWindow : Window
         2 => _cachedBrightnessSupported ? 286.0 : 248.0, // Controls (includes Wave 2 strip, auto-tightens if Brightness hidden)
         3 => 274.0, // Clips
         4 => 222.0, // Focus
-        5 => 250.0, // Drop
+        5 => 256.0, // Drop
         6 => 264.0, // Alerts Inbox
         7 => 268.0, // Calendar Agenda
-        8 => 206.0, // Phone
+        8 => 234.0, // Phone
         _ => 192.0
     };
 
@@ -2432,12 +2432,21 @@ public sealed partial class IslandWindow : Window
 
     private void ApplyNekoDrop(NekoSnapshot s)
     {
-        string moduleSuffix = s.Modules is { Count: > 0 } ? $" · {s.Modules.Count} mod" : string.Empty;
+        string moduleSuffix = s.Modules is { Count: > 0 } ? $" · {s.Modules.Count}m" : string.Empty;
         DropRadarTitle.Text = s.Connected
-            ? $"NekoDrop · {s.Devices.Count} nearby{moduleSuffix}"
-            : "NekoDrop Radar";
+            ? $"AirDrop · {s.Devices.Count} nearby{moduleSuffix}"
+            : "AirDrop Radar";
+        if (DropRadarDot is not null)
+        {
+            var dotColor = s.Connected
+                ? Color.FromArgb(255, 52, 211, 153)
+                : (s.ServiceInstalled && !s.ServiceRunning
+                    ? Color.FromArgb(255, 251, 191, 36)
+                    : Color.FromArgb(255, 96, 165, 250));
+            DropRadarDot.Fill = new SolidColorBrush(dotColor);
+        }
         DropStatusSubtitle.Text = s.ServiceInstalled && !s.ServiceRunning
-            ? "Service stopped"
+            ? "NekoDrop service stopped"
             : s.StatusText;
         if (DropStartServiceBtn is not null)
         {
@@ -2445,10 +2454,30 @@ public sealed partial class IslandWindow : Window
                 ? Visibility.Visible
                 : Visibility.Collapsed;
         }
-        DropSelectedFilesText.Text = _queuedDropFiles.Count == 1
-            ? "1 staged file"
-            : $"{_queuedDropFiles.Count} staged files";
+        UpdateDropCountBadge();
         RenderDropRadar(s);
+    }
+
+    private void UpdateDropCountBadge()
+    {
+        int n = _queuedDropFiles.Count;
+        if (DropSelectedFilesText is not null)
+        {
+            DropSelectedFilesText.Text = n == 1 ? "1 file" : $"{n} files";
+            DropSelectedFilesText.Foreground = new SolidColorBrush(
+                n > 0 ? Color.FromArgb(255, 191, 219, 254) : Color.FromArgb(255, 148, 163, 184));
+        }
+        if (DropCountBadge is not null)
+        {
+            DropCountBadge.Background = new SolidColorBrush(
+                n > 0 ? Color.FromArgb(46, 59, 130, 246) : Color.FromArgb(22, 255, 255, 255));
+            DropCountBadge.BorderBrush = new SolidColorBrush(
+                n > 0 ? Color.FromArgb(102, 96, 165, 250) : Color.FromArgb(31, 255, 255, 255));
+        }
+        if (DropClearBtn is not null)
+        {
+            DropClearBtn.Opacity = n > 0 ? 1.0 : 0.45;
+        }
     }
 
     private async void DropStartService_Click(object sender, RoutedEventArgs e)
@@ -2474,37 +2503,117 @@ public sealed partial class IslandWindow : Window
         }
     }
 
+    private static string GetDropFileGlyph(string path)
+    {
+        string ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
+        return ext switch
+        {
+            ".png" or ".jpg" or ".jpeg" or ".webp" or ".gif" or ".bmp" or ".heic" => "\uEB9F",
+            ".mp4" or ".mov" or ".mkv" or ".webm" or ".avi" => "\uE714",
+            ".mp3" or ".wav" or ".flac" or ".m4a" or ".ogg" => "\uE8D6",
+            ".zip" or ".rar" or ".7z" or ".tar" or ".gz" => "\uE8B7",
+            _ => "\uE8A5"
+        };
+    }
+
     private void RenderDropShelf()
     {
         if (DropShelfPanel is null) return;
         DropShelfPanel.Children.Clear();
+        UpdateDropCountBadge();
 
         if (_queuedDropFiles.Count == 0)
         {
-            DropShelfPanel.Children.Add(new TextBlock
-            {
-                Text = "Drag files onto the Island or click Add Files to stage them here.",
-                TextWrapping = TextWrapping.Wrap,
-                FontFamily = new FontFamily("Segoe UI Variable"),
-                FontSize = 11,
-                Foreground = new SolidColorBrush(Color.FromArgb(255, 122, 132, 150))
-            });
-            DropSelectedFilesText.Text = "0 staged files";
+            DropShelfPanel.VerticalAlignment = VerticalAlignment.Center;
             if (DropSendBtn is not null) DropSendBtn.IsEnabled = false;
+
+            var emptyStack = new StackPanel
+            {
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Spacing = 5,
+                Padding = new Thickness(6, 10, 6, 10)
+            };
+
+            var iconWell = new Border
+            {
+                Width = 34,
+                Height = 34,
+                CornerRadius = new CornerRadius(17),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Background = new SolidColorBrush(Color.FromArgb(36, 59, 130, 246)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(90, 96, 165, 250)),
+                BorderThickness = new Thickness(1),
+                Child = new FontIcon
+                {
+                    Glyph = "\uE898",
+                    FontSize = 14,
+                    Foreground = new SolidColorBrush(Color.FromArgb(255, 147, 197, 253)),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+
+            emptyStack.Children.Add(iconWell);
+            emptyStack.Children.Add(new TextBlock
+            {
+                Text = "Drop files or paste",
+                FontFamily = new FontFamily("Segoe UI Variable"),
+                FontSize = 11.5,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 226, 232, 240)),
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+            emptyStack.Children.Add(new TextBlock
+            {
+                Text = "Drag onto Notch or press Ctrl+V",
+                FontFamily = new FontFamily("Segoe UI Variable"),
+                FontSize = 10,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 122, 132, 150)),
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+
+            var tapZone = new Button
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch,
+                Background = new SolidColorBrush(Colors.Transparent),
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(0),
+                Content = emptyStack
+            };
+            tapZone.Click += DropPickFiles_Click;
+            DropShelfPanel.Children.Add(tapZone);
             return;
         }
 
-        DropSelectedFilesText.Text = _queuedDropFiles.Count == 1
-            ? "1 staged file"
-            : $"{_queuedDropFiles.Count} staged files";
+        DropShelfPanel.VerticalAlignment = VerticalAlignment.Top;
         if (DropSendBtn is not null) DropSendBtn.IsEnabled = true;
 
         foreach (var path in _queuedDropFiles.ToList())
         {
             string name = System.IO.Path.GetFileName(path);
-            var row = new Grid { ColumnSpacing = 6, Padding = new Thickness(8, 5, 6, 5) };
+            var row = new Grid { ColumnSpacing = 7, Padding = new Thickness(8, 5, 6, 5) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var iconPill = new Border
+            {
+                Width = 22,
+                Height = 22,
+                CornerRadius = new CornerRadius(6),
+                Background = new SolidColorBrush(Color.FromArgb(30, 59, 130, 246)),
+                Child = new FontIcon
+                {
+                    Glyph = GetDropFileGlyph(path),
+                    FontSize = 10.5,
+                    Foreground = new SolidColorBrush(Color.FromArgb(255, 147, 197, 253)),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+            Grid.SetColumn(iconPill, 0);
 
             var openBtn = new Button
             {
@@ -2517,8 +2626,8 @@ public sealed partial class IslandWindow : Window
                 {
                     Text = name,
                     FontFamily = new FontFamily("Segoe UI Variable"),
-                    FontSize = 11.5,
-                    Foreground = new SolidColorBrush(Color.FromArgb(255, 245, 247, 250)),
+                    FontSize = 11,
+                    Foreground = new SolidColorBrush(Color.FromArgb(255, 241, 245, 249)),
                     TextTrimming = TextTrimming.CharacterEllipsis
                 }
             };
@@ -2532,33 +2641,35 @@ public sealed partial class IslandWindow : Window
                 }
                 catch { }
             };
-            Grid.SetColumn(openBtn, 0);
+            Grid.SetColumn(openBtn, 1);
 
             var removeBtn = new Button
             {
-                Width = 22,
-                Height = 22,
+                Width = 20,
+                Height = 20,
                 Padding = new Thickness(0),
                 CornerRadius = new CornerRadius(6),
-                Background = new SolidColorBrush(Color.FromArgb(255, 26, 30, 42)),
+                Background = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255)),
                 BorderThickness = new Thickness(0),
-                Content = new FontIcon { Glyph = "\uE711", FontSize = 9, Foreground = new SolidColorBrush(Color.FromArgb(255, 160, 170, 186)) }
+                Content = new FontIcon { Glyph = "\uE711", FontSize = 8.5, Foreground = new SolidColorBrush(Color.FromArgb(255, 160, 170, 186)) }
             };
             removeBtn.Click += (_, _) =>
             {
                 _queuedDropFiles.Remove(capturedPath);
                 RenderDropShelf();
             };
-            Grid.SetColumn(removeBtn, 1);
+            Grid.SetColumn(removeBtn, 2);
 
+            row.Children.Add(iconPill);
             row.Children.Add(openBtn);
             row.Children.Add(removeBtn);
 
             DropShelfPanel.Children.Add(new Border
             {
-                Background = new SolidColorBrush(Color.FromArgb(13, 255, 255, 255)),
-                BorderThickness = new Thickness(0),
-                CornerRadius = new CornerRadius(10),
+                Background = new SolidColorBrush(Color.FromArgb(16, 255, 255, 255)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(20, 255, 255, 255)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(9),
                 Child = row
             });
         }
@@ -2569,63 +2680,133 @@ public sealed partial class IslandWindow : Window
         if (RadarCanvas is null) return;
         RadarCanvas.Children.Clear();
 
-        double cx = 105.0;
-        double cy = 50.0;
-        double[] radii = [18.0, 32.0, 46.0];
+        double cx = 103.0;
+        double cy = 55.0;
 
-        foreach (double rad in radii)
+        // Soft layered ambient radar glow
+        var glowOuter = new Ellipse
         {
-            var fig = new PathFigure { StartPoint = new global::Windows.Foundation.Point(cx - rad, cy), IsClosed = false };
-            fig.Segments.Add(new ArcSegment
+            Width = 106,
+            Height = 106,
+            Fill = new SolidColorBrush(Color.FromArgb(s.Connected ? (byte)22 : (byte)14, 59, 130, 246))
+        };
+        Canvas.SetLeft(glowOuter, cx - 53);
+        Canvas.SetTop(glowOuter, cy - 53);
+        RadarCanvas.Children.Add(glowOuter);
+
+        var glowInner = new Ellipse
+        {
+            Width = 64,
+            Height = 64,
+            Fill = new SolidColorBrush(Color.FromArgb(s.Connected ? (byte)32 : (byte)20, 96, 165, 250))
+        };
+        Canvas.SetLeft(glowInner, cx - 32);
+        Canvas.SetTop(glowInner, cy - 32);
+        RadarCanvas.Children.Add(glowInner);
+
+        // Subtle crosshair axis lines
+        var hLine = new Microsoft.UI.Xaml.Shapes.Line
+        {
+            X1 = cx - 54, Y1 = cy, X2 = cx + 54, Y2 = cy,
+            Stroke = new SolidColorBrush(Color.FromArgb(16, 255, 255, 255)),
+            StrokeThickness = 1
+        };
+        var vLine = new Microsoft.UI.Xaml.Shapes.Line
+        {
+            X1 = cx, Y1 = cy - 52, X2 = cx, Y2 = cy + 52,
+            Stroke = new SolidColorBrush(Color.FromArgb(16, 255, 255, 255)),
+            StrokeThickness = 1
+        };
+        RadarCanvas.Children.Add(hLine);
+        RadarCanvas.Children.Add(vLine);
+
+        // 4 concentric AirDrop radar rings with graduated alpha
+        (double rad, byte alpha)[] rings =
+        [
+            (16.0, 74),
+            (29.0, 50),
+            (42.0, 30),
+            (53.0, 16)
+        ];
+
+        foreach (var (rad, alpha) in rings)
+        {
+            var ring = new Ellipse
             {
-                Point = new global::Windows.Foundation.Point(cx + rad, cy),
-                Size = new global::Windows.Foundation.Size(rad, rad),
-                IsLargeArc = false,
-                SweepDirection = SweepDirection.Clockwise
-            });
-            var geo = new PathGeometry();
-            geo.Figures.Add(fig);
-            RadarCanvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Path
-            {
-                Data = geo,
-                Stroke = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
+                Width = rad * 2,
+                Height = rad * 2,
+                Stroke = new SolidColorBrush(Color.FromArgb(alpha, 147, 197, 253)),
                 StrokeThickness = 1
-            });
+            };
+            Canvas.SetLeft(ring, cx - rad);
+            Canvas.SetTop(ring, cy - rad);
+            RadarCanvas.Children.Add(ring);
         }
+
+        // Center glowing emitter node
+        var centerHalo = new Ellipse
+        {
+            Width = 22,
+            Height = 22,
+            Fill = new SolidColorBrush(Color.FromArgb(46, 59, 130, 246)),
+            Stroke = new SolidColorBrush(Color.FromArgb(110, 147, 197, 253)),
+            StrokeThickness = 1
+        };
+        Canvas.SetLeft(centerHalo, cx - 11);
+        Canvas.SetTop(centerHalo, cy - 11);
+        RadarCanvas.Children.Add(centerHalo);
 
         var originDot = new Ellipse
         {
-            Width = 10,
-            Height = 10,
-            Fill = App.Accent.CreateSolidBrush(255)
+            Width = 9,
+            Height = 9,
+            Fill = s.Connected
+                ? new SolidColorBrush(Color.FromArgb(255, 52, 211, 153))
+                : App.Accent.CreateSolidBrush(255)
         };
-        Canvas.SetLeft(originDot, cx - 5);
-        Canvas.SetTop(originDot, cy - 5);
+        Canvas.SetLeft(originDot, cx - 4.5);
+        Canvas.SetTop(originDot, cy - 4.5);
         RadarCanvas.Children.Add(originDot);
 
         int count = Math.Min(s.Devices.Count, 5);
         for (int i = 0; i < count; i++)
         {
             var peer = s.Devices[i];
-            double angle = Math.PI * (0.2 + 0.6 * ((i + 0.5) / Math.Max(1, count)));
-            double dist = 56.0 + (i % 2) * 24.0;
+            double angle = Math.PI * (0.15 + 0.70 * ((i + 0.5) / Math.Max(1, count)));
+            double dist = 36.0 + (i % 2) * 14.0;
             double px = cx - dist * Math.Cos(angle);
             double py = cy - dist * Math.Sin(angle);
 
+            var pillContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+            pillContent.Children.Add(new FontIcon
+            {
+                Glyph = "\uE8EA",
+                FontSize = 9.5,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 147, 197, 253))
+            });
+            pillContent.Children.Add(new TextBlock
+            {
+                Text = peer.Name,
+                FontFamily = new FontFamily("Segoe UI Variable"),
+                FontSize = 10,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Colors.White),
+                MaxWidth = 76,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+
             var pBtn = new Button
             {
-                Content = peer.Name,
-                FontSize = 10,
-                Padding = new Thickness(8, 3, 8, 3),
-                CornerRadius = new CornerRadius(10),
-                Background = new SolidColorBrush(Color.FromArgb(255, 30, 36, 52)),
-                Foreground = new SolidColorBrush(Colors.White),
-                BorderBrush = App.Accent.CreateSolidBrush(200),
+                Content = pillContent,
+                Padding = new Thickness(7, 3, 8, 3),
+                CornerRadius = new CornerRadius(11),
+                Background = new SolidColorBrush(Color.FromArgb(235, 22, 30, 46)),
+                BorderBrush = App.Accent.CreateSolidBrush(210),
                 BorderThickness = new Thickness(1)
             };
             var captured = peer;
             pBtn.Click += async (_, _) => await SendQueuedFilesToPeerAsync(captured.Id);
-            Canvas.SetLeft(pBtn, Math.Clamp(px - 32, 4, 140));
+            Canvas.SetLeft(pBtn, Math.Clamp(px - 36, 4, 126));
             Canvas.SetTop(pBtn, Math.Clamp(py - 12, 4, 82));
             RadarCanvas.Children.Add(pBtn);
         }
@@ -3275,14 +3456,40 @@ public sealed partial class IslandWindow : Window
                     : snap.Transport;
             }
 
+            var dotColor = snap.IsRunning
+                ? Color.FromArgb(255, 52, 211, 153)
+                : (snap.IsPairedOrDetected || snap.ExecutableFound
+                    ? Color.FromArgb(255, 96, 165, 250)
+                    : Color.FromArgb(255, 248, 113, 113));
             if (PhoneStatusDot is not null)
             {
-                var dotColor = snap.IsRunning
-                    ? Color.FromArgb(255, 52, 211, 153)
-                    : (snap.IsPairedOrDetected || snap.ExecutableFound
-                        ? Color.FromArgb(255, 96, 165, 250)
-                        : Color.FromArgb(255, 248, 113, 113));
                 PhoneStatusDot.Fill = new SolidColorBrush(dotColor);
+            }
+            if (PhoneScreenGlowOuter is not null)
+            {
+                PhoneScreenGlowOuter.Fill = new SolidColorBrush(Color.FromArgb(30, dotColor.R, dotColor.G, dotColor.B));
+            }
+            if (PhoneScreenGlowInner is not null)
+            {
+                PhoneScreenGlowInner.Fill = new SolidColorBrush(Color.FromArgb(46, dotColor.R, dotColor.G, dotColor.B));
+            }
+            if (PhonePreviewStateText is not null)
+            {
+                PhonePreviewStateText.Text = snap.IsRunning
+                    ? "Live"
+                    : (snap.ExecutableFound ? "Ready" : "Setup");
+            }
+            if (PhoneTransportBadge is not null)
+            {
+                PhoneTransportBadge.Background = new SolidColorBrush(Color.FromArgb(26, dotColor.R, dotColor.G, dotColor.B));
+                PhoneTransportBadge.BorderBrush = new SolidColorBrush(Color.FromArgb(72, dotColor.R, dotColor.G, dotColor.B));
+            }
+            if (PhoneTransportBadgeText is not null)
+            {
+                PhoneTransportBadgeText.Foreground = new SolidColorBrush(Color.FromArgb(255,
+                    (byte)Math.Min(255, dotColor.R + 40),
+                    (byte)Math.Min(255, dotColor.G + 40),
+                    (byte)Math.Min(255, dotColor.B + 40)));
             }
 
             if (PhoneResolvedPathText is not null)
