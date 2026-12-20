@@ -335,6 +335,7 @@ public sealed class SettingsService
             }
             Use24HourClock = snap.Use24HourClock;
             UseCelsius = snap.UseCelsius;
+            ShowDockWindowPreviews = snap.ShowDockWindowPreviews;
 
             if (Enum.TryParse<DockVisibilityMode>(snap.DockVisibilityMode, ignoreCase: true, out var mode))
             {

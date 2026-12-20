@@ -50,6 +50,9 @@
                             <ComboBoxItem Content="Always Auto-Hide" Tag="1" />
                             <ComboBoxItem Content="Always Visible" Tag="2" />
                         </ComboBox>
+                        <ToggleSwitch x:Name="DockPreviewsToggle"
+                                      Header="Live DWM Window Previews on Dock Hover"
+                                      Toggled="DockPreviewsToggle_Toggled" />
                         <ComboBox x:Name="NotchVisibilityCombo"
                                   Header="Notch Visibility Mode"
                                   SelectionChanged="NotchVisibilityCombo_SelectionChanged"
