@@ -1,3 +1,4 @@
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -41,20 +42,31 @@ public sealed partial class CaptureOverlayWindow : Window
 
     private void ConfigureFullscreenOverlay()
     {
-        Win32InteropHelper.ConfigureBorderlessOverlay(_hwnd, toolWindow: true, topmost: true, transparentHitTest: false);
-        Win32InteropHelper.EnableTransparentWindowComposition(_hwnd);
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            presenter.SetBorderAndTitleBar(false, false);
+            presenter.IsResizable = false;
+            presenter.IsMaximizable = false;
+            presenter.IsMinimizable = false;
+            presenter.IsAlwaysOnTop = true;
+        }
+        AppWindow.IsShownInSwitchers = false;
+        Win32InteropHelper.ApplyBorderlessOverlayStyles(_hwnd, Win32InteropHelper.DWMWCP_DONOTROUND, nonActivating: false);
+        Win32InteropHelper.ExtendFrameForAcrylic(_hwnd);
 
         var monitor = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
         _scale = Math.Max(1.0, Win32InteropHelper.GetScaleFactor(_hwnd));
         _originScreenX = monitor.rcMonitor.Left;
         _originScreenY = monitor.rcMonitor.Top;
 
-        Win32InteropHelper.SetWindowBounds(
+        Win32InteropHelper.SetWindowPos(
             _hwnd,
+            Win32InteropHelper.HWND_TOPMOST,
             monitor.rcMonitor.Left,
             monitor.rcMonitor.Top,
             monitor.rcMonitor.Width,
-            monitor.rcMonitor.Height);
+            monitor.rcMonitor.Height,
+            Win32InteropHelper.SWP_SHOWWINDOW | Win32InteropHelper.SWP_FRAMECHANGED);
 
         if (_mode == ScreenCaptureMode.Eyedropper)
         {

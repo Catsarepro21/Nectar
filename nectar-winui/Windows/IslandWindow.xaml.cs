@@ -969,12 +969,12 @@ public sealed partial class IslandWindow : Window
 
     private void CtrlOcr_Click(object sender, RoutedEventArgs e)
     {
-        (Application.Current as App)?.LaunchScreenCapture(ScreenCaptureMode.OcrToClipboard);
+        (Application.Current as App)?.LaunchScreenCapture(ScreenCaptureMode.Ocr);
     }
 
     private void CtrlEyedropper_Click(object sender, RoutedEventArgs e)
     {
-        (Application.Current as App)?.LaunchScreenCapture(ScreenCaptureMode.ColorEyedropper);
+        (Application.Current as App)?.LaunchScreenCapture(ScreenCaptureMode.Eyedropper);
     }
 
     private async Task RefreshBluetoothBatteryAsync()

@@ -30,7 +30,6 @@ public sealed class ClipboardSyncService : IDisposable
         Timeout = TimeSpan.FromSeconds(5)
     };
 
-    private static readonly byte[] DpapiEntropy = Encoding.UTF8.GetBytes("Nectar.ClipboardSync.v1");
 
     private readonly object _sync = new();
     private CancellationTokenSource? _listenerCts;
@@ -131,8 +130,8 @@ public sealed class ClipboardSyncService : IDisposable
         byte[] keyBytes = Encoding.UTF8.GetBytes(secret);
         byte[] prefix = Encoding.UTF8.GetBytes(timestampSeconds + ".");
         byte[] message = new byte[prefix.Length + payload.Length];
-        Buffer.BlockCopy(prefix, 0, message, 0, prefix.Length);
-        Buffer.BlockCopy(payload, 0, message, prefix.Length, payload.Length);
+        System.Buffer.BlockCopy(prefix, 0, message, 0, prefix.Length);
+        System.Buffer.BlockCopy(payload, 0, message, prefix.Length, payload.Length);
 
         using var hmac = new HMACSHA256(keyBytes);
         return Convert.ToHexString(hmac.ComputeHash(message)).ToLowerInvariant();
@@ -339,7 +338,7 @@ public sealed class ClipboardSyncService : IDisposable
                 if (alreadyReadBody > 0 && contentLength > 0)
                 {
                     int copyLen = Math.Min(alreadyReadBody, contentLength);
-                    Buffer.BlockCopy(raw, bodyStart, body, 0, copyLen);
+                    System.Buffer.BlockCopy(raw, bodyStart, body, 0, copyLen);
                 }
 
                 int bodyOffset = Math.Min(alreadyReadBody, contentLength);
@@ -572,11 +571,14 @@ public sealed class ClipboardSyncService : IDisposable
         try
         {
             if (!File.Exists(SecretFilePath)) return;
-            byte[] encrypted = File.ReadAllBytes(SecretFilePath);
-            byte[] plain = ProtectedData.Unprotect(encrypted, DpapiEntropy, DataProtectionScope.CurrentUser);
-            lock (_sync)
+            string protectedB64 = File.ReadAllText(SecretFilePath, Encoding.UTF8).Trim();
+            string? plain = Win32InteropHelper.UnprotectSecret(protectedB64);
+            if (!string.IsNullOrEmpty(plain))
             {
-                SharedSecret = Encoding.UTF8.GetString(plain);
+                lock (_sync)
+                {
+                    SharedSecret = plain;
+                }
             }
         }
         catch { }
@@ -593,9 +595,11 @@ public sealed class ClipboardSyncService : IDisposable
                 if (File.Exists(SecretFilePath)) File.Delete(SecretFilePath);
                 return;
             }
-            byte[] plain = Encoding.UTF8.GetBytes(secret);
-            byte[] encrypted = ProtectedData.Protect(plain, DpapiEntropy, DataProtectionScope.CurrentUser);
-            File.WriteAllBytes(SecretFilePath, encrypted);
+            string? protectedB64 = Win32InteropHelper.ProtectSecret(secret);
+            if (!string.IsNullOrEmpty(protectedB64))
+            {
+                File.WriteAllText(SecretFilePath, protectedB64, Encoding.UTF8);
+            }
         }
         catch { }
     }
