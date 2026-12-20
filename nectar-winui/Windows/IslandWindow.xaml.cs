@@ -2490,8 +2490,16 @@ public sealed partial class IslandWindow : Window
         bool hasFiles = _queuedDropFiles.Count > 0;
         if (DropSendBtn is not null)
         {
-            DropSendBtn.IsEnabled = hasFiles;
-            DropSendBtn.Opacity = hasFiles ? 1.0 : 0.38;
+            DropSendBtn.Background = new SolidColorBrush(
+                hasFiles ? Color.FromArgb(255, 245, 247, 250) : Color.FromArgb(26, 255, 255, 255));
+            DropSendBtn.BorderBrush = new SolidColorBrush(
+                hasFiles ? Colors.Transparent : Color.FromArgb(36, 255, 255, 255));
+            DropSendBtn.Opacity = 1.0;
+        }
+        if (DropSendBtnText is not null)
+        {
+            DropSendBtnText.Foreground = new SolidColorBrush(
+                hasFiles ? Color.FromArgb(255, 10, 12, 16) : Color.FromArgb(255, 132, 142, 160));
         }
         if (DropRippleSendBtn is not null)
         {

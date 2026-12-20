@@ -1021,31 +1021,36 @@
                                     <Button x:Name="DropSendBtn"
                                             Grid.Column="1"
                                             Click="DropSend_Click"
-                                            IsEnabled="False"
                                             Height="32"
                                             Padding="16,0"
                                             CornerRadius="16"
-                                            Background="#F5F7FA"
-                                            BorderThickness="0"
+                                            Background="#1AFFFFFF"
+                                            BorderBrush="#24FFFFFF"
+                                            BorderThickness="1"
                                             VerticalAlignment="Center">
-                                        <TextBlock Text="Send" FontFamily="Segoe UI Variable" FontSize="11.5" FontWeight="SemiBold" Foreground="#0A0C10" />
+                                        <TextBlock x:Name="DropSendBtnText" Text="Send" FontFamily="Segoe UI Variable" FontSize="11.5" FontWeight="SemiBold" Foreground="#7A8496" />
                                     </Button>
                                 </Grid>
 
-                                <Grid Grid.Row="1">
+                                <Grid Grid.Row="1" ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
                                     <TextBlock x:Name="DropStatusSubtitle"
+                                               Grid.Column="0"
                                                Text="Scanning nearby..."
                                                FontFamily="Segoe UI Variable"
                                                FontSize="10"
                                                Foreground="#6E788A"
                                                VerticalAlignment="Center"
                                                TextTrimming="CharacterEllipsis" />
-                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10" VerticalAlignment="Center">
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                         <Button x:Name="DropStartServiceBtn" Click="DropStartService_Click" Visibility="Collapsed" Background="Transparent" BorderThickness="0" Padding="2,1">
-                                            <TextBlock Text="Start Service" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                                            <TextBlock Text="Start" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#CBD5E1" />
                                         </Button>
                                         <Button x:Name="DropOpenAppBtn" Click="DropOpenApp_Click" Background="Transparent" BorderThickness="0" Padding="2,1">
-                                            <TextBlock Text="Open NekoDrop" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#8C96A8" />
+                                            <TextBlock Text="Open" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#94A3B8" />
                                         </Button>
                                         <Button x:Name="DropRefreshBtn" Click="DropRefresh_Click" Background="Transparent" BorderThickness="0" Padding="2,1" ToolTipService.ToolTip="Refresh nearby devices">
                                             <FontIcon Glyph="&#xE72C;" FontSize="10" Foreground="#7A8496" />
@@ -1063,15 +1068,20 @@
 
                                 <Canvas x:Name="RadarCanvas" Grid.Row="0" Width="220" Height="112" HorizontalAlignment="Center" VerticalAlignment="Center" />
 
-                                <Grid Grid.Row="1">
+                                <Grid Grid.Row="1" ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
                                     <TextBlock x:Name="DropRippleStatusText"
+                                               Grid.Column="0"
                                                Text="Scanning nearby..."
                                                FontFamily="Segoe UI Variable"
                                                FontSize="10"
                                                Foreground="#6E788A"
                                                VerticalAlignment="Center"
                                                TextTrimming="CharacterEllipsis" />
-                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10" VerticalAlignment="Center">
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                         <Button x:Name="DropRippleSendBtn"
                                                 Click="DropSend_Click"
                                                 Visibility="Collapsed"
