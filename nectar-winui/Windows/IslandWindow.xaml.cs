@@ -3441,7 +3441,7 @@ public sealed partial class IslandWindow : Window
 
         // Glass Material submenu
         var glassSub = new MenuFlyoutSubItem { Text = $"Glass: {ShortGlassLabel(App.Settings.ActivePresetId)}", Icon = new FontIcon { Glyph = "\uE790" } };
-        foreach (var preset in new[] { GlassPresetId.Obsidian, GlassPresetId.FrostedGlass, GlassPresetId.Daylight })
+        foreach (var preset in new[] { GlassPresetId.DeepObsidian, GlassPresetId.FrostedGlass, GlassPresetId.Daylight })
         {
             var p = preset;
             var item = new ToggleMenuFlyoutItem { Text = ShortGlassLabel(p), IsChecked = App.Settings.ActivePresetId == p };
