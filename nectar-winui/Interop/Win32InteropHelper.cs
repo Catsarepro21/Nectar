@@ -102,6 +102,9 @@ internal static class Win32InteropHelper
     public const int VK_ESCAPE = 0x1B;
     public const int VK_LEFT = 0x25;
     public const int VK_RIGHT = 0x27;
+    public const int VK_UP = 0x26;
+    public const int VK_DOWN = 0x28;
+    public const int VK_C = 0x43;
 
     public const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
     public const uint EVENT_OBJECT_CREATE = 0x8000;

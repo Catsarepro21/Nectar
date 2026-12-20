@@ -341,6 +341,23 @@ public sealed partial class SpotlightWindow : Window
         catalog.Add(new PaletteItem("act:glass_obsidian", "Glass: Deep Obsidian", "Switch Nectar theme to Deep Obsidian", "\uE790", PaletteItemKind.Action, "Theme", "glass:1"));
         catalog.Add(new PaletteItem("act:glass_daylight", "Glass: Daylight Sea Glass", "Switch Nectar theme to Daylight light glass", "\uE706", PaletteItemKind.Action, "Theme", "glass:2"));
 
+        // 2b. Live WASAPI Audio Output Devices (instant hot-switch)
+        try
+        {
+            foreach (var dev in App.SystemControl.GetAudioOutputDevices())
+            {
+                catalog.Add(new PaletteItem(
+                    Id: $"audio:{dev.Id}",
+                    Title: $"Audio Output: {dev.Name}",
+                    Subtitle: dev.IsDefault ? "Currently active default output" : "Switch default Windows audio output",
+                    Glyph: "\uE767",
+                    Kind: PaletteItemKind.Action,
+                    Badge: dev.IsDefault ? "Active" : "Audio",
+                    Payload: $"audio:{dev.Id}|{dev.Name}"));
+            }
+        }
+        catch { }
+
         // 3. Discovered FanControl profiles
         foreach (string profile in App.Telemetry.FanProfiles)
         {
@@ -627,6 +644,19 @@ public sealed partial class SpotlightWindow : Window
             int.TryParse(payload[6..], out int presetIdx))
         {
             App.Settings.SelectPreset((GlassPresetId)presetIdx);
+            return;
+        }
+
+        if (payload.StartsWith("audio:", StringComparison.Ordinal))
+        {
+            string rest = payload[6..];
+            int sep = rest.IndexOf('|');
+            string devId = sep > 0 ? rest[..sep] : rest;
+            string devName = sep > 0 ? rest[(sep + 1)..] : "Audio Device";
+            if (App.SystemControl.SetDefaultAudioOutputDevice(devId))
+            {
+                app?.ShowNotchToast("Audio Output", devName);
+            }
             return;
         }
 

@@ -53,6 +53,9 @@
                         <ToggleSwitch x:Name="DockPreviewsToggle"
                                       Header="Live DWM Window Previews on Dock Hover"
                                       Toggled="DockPreviewsToggle_Toggled" />
+                        <ToggleSwitch x:Name="WindowSnapHotkeysToggle"
+                                      Header="Global Window Snap Hotkeys (Ctrl+Alt+Arrows / C)"
+                                      Toggled="WindowSnapHotkeysToggle_Toggled" />
                         <ComboBox x:Name="NotchVisibilityCombo"
                                   Header="Notch Visibility Mode"
                                   SelectionChanged="NotchVisibilityCombo_SelectionChanged"

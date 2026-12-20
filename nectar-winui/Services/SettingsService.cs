@@ -42,6 +42,8 @@ public sealed class NectarSettingsSnapshot
     public bool AltTabEnabled { get; set; } = true;
     public bool Use24HourClock { get; set; }
     public bool UseCelsius { get; set; }
+    public bool ShowDockWindowPreviews { get; set; } = true;
+    public bool EnableWindowSnapHotkeys { get; set; } = true;
     public string NotchHotkeyPreset { get; set; } = nameof(Services.NotchHotkeyPreset.AltShiftN);
     public string SpotlightHotkeyPreset { get; set; } = nameof(Services.SpotlightHotkeyPreset.AltSpace);
     public string DockVisibilityMode { get; set; } = nameof(Services.DockVisibilityMode.SmartAutoHide);
@@ -139,6 +141,9 @@ public sealed class SettingsService
             SaveToDisk();
         }
     }
+
+    public bool ShowDockWindowPreviews { get; set; } = true;
+    public bool EnableWindowSnapHotkeys { get; set; } = true;
 
     public bool UseCelsius
     {
@@ -264,6 +269,8 @@ public sealed class SettingsService
             AltTabEnabled = App.AltTabHook.IsEnabled,
             Use24HourClock = _use24HourClock,
             UseCelsius = _useCelsius,
+            ShowDockWindowPreviews = ShowDockWindowPreviews,
+            EnableWindowSnapHotkeys = EnableWindowSnapHotkeys,
             NotchHotkeyPreset = App.AltTabHook.NotchHotkeyPreset.ToString(),
             SpotlightHotkeyPreset = App.AltTabHook.SpotlightHotkeyPreset.ToString(),
             DockVisibilityMode = App.Dock.VisibilityMode.ToString(),
@@ -336,6 +343,7 @@ public sealed class SettingsService
             Use24HourClock = snap.Use24HourClock;
             UseCelsius = snap.UseCelsius;
             ShowDockWindowPreviews = snap.ShowDockWindowPreviews;
+            EnableWindowSnapHotkeys = snap.EnableWindowSnapHotkeys;
 
             if (Enum.TryParse<DockVisibilityMode>(snap.DockVisibilityMode, ignoreCase: true, out var mode))
             {

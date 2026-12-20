@@ -197,6 +197,37 @@ public sealed class AltTabHookService : IDisposable
                 }
             }
 
+            // 3d. Global Window Snap Hotkeys (Ctrl+Alt+Left/Right/Up/Down/C; never touches Ctrl+Shift+Space)
+            if (App.Settings.EnableWindowSnapHotkeys && isKeyDown && !App.GamingMode.IsActive)
+            {
+                bool ctrlDown = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_CONTROL) & 0x8000) != 0;
+                bool shiftDown = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_SHIFT) & 0x8000) != 0;
+                bool altHeld = (info.flags & 0x20) != 0 || (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_MENU) & 0x8000) != 0;
+
+                if (ctrlDown && altHeld && !shiftDown)
+                {
+                    SnapLayout? snap = vk switch
+                    {
+                        Win32InteropHelper.VK_LEFT => SnapLayout.LeftHalf,
+                        Win32InteropHelper.VK_RIGHT => SnapLayout.RightHalf,
+                        Win32InteropHelper.VK_UP => SnapLayout.Maximize,
+                        Win32InteropHelper.VK_DOWN => SnapLayout.CenterLarge,
+                        Win32InteropHelper.VK_C => SnapLayout.CenterLarge,
+                        _ => null
+                    };
+
+                    if (snap is { } layout)
+                    {
+                        ThreadPool.QueueUserWorkItem(_ =>
+                        {
+                            IntPtr fg = Win32InteropHelper.GetForegroundWindow();
+                            if (fg != IntPtr.Zero) WindowSnapService.SnapWindow(fg, layout);
+                        });
+                        return (IntPtr)1;
+                    }
+                }
+            }
+
             // 4. Kinetic Orbit Alt+Tab interception
             if (_isEnabled && _window is not null)
             {

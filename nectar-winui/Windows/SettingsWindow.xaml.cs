@@ -35,6 +35,7 @@ public sealed partial class SettingsWindow : Window
         UseCelsiusToggle.IsOn = App.Settings.UseCelsius;
         DockVisibilityCombo.SelectedIndex = (int)App.Dock.VisibilityMode;
         DockPreviewsToggle.IsOn = App.Settings.ShowDockWindowPreviews;
+        WindowSnapHotkeysToggle.IsOn = App.Settings.EnableWindowSnapHotkeys;
         NotchVisibilityCombo.SelectedIndex = (int)App.Settings.NotchVisibilityMode;
         GlassPresetCombo.SelectedIndex = (int)App.Settings.ActivePresetId;
         SuppressToastsToggle.IsOn = App.Notifications.SuppressNativeToasts;
@@ -195,6 +196,13 @@ public sealed partial class SettingsWindow : Window
     {
         if (_initializing) return;
         App.Settings.ShowDockWindowPreviews = DockPreviewsToggle.IsOn;
+        App.Settings.SaveToDisk();
+    }
+
+    private void WindowSnapHotkeysToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        App.Settings.EnableWindowSnapHotkeys = WindowSnapHotkeysToggle.IsOn;
         App.Settings.SaveToDisk();
     }
 
@@ -382,6 +390,7 @@ public sealed partial class SettingsWindow : Window
                 AltTabToggle.IsOn = App.AltTabHook.IsEnabled;
                 DockVisibilityCombo.SelectedIndex = (int)App.Dock.VisibilityMode;
         DockPreviewsToggle.IsOn = App.Settings.ShowDockWindowPreviews;
+        WindowSnapHotkeysToggle.IsOn = App.Settings.EnableWindowSnapHotkeys;
                 NotchVisibilityCombo.SelectedIndex = (int)App.Settings.NotchVisibilityMode;
                 SuppressToastsToggle.IsOn = App.Notifications.SuppressNativeToasts;
                 GamingModeToggle.IsOn = App.GamingMode.ManualOverride;
