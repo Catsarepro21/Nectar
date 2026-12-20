@@ -32,12 +32,12 @@
                     <FontIcon Grid.Column="0"
                               Glyph="&#xE721;"
                               FontSize="16"
-                              Foreground="#93C5FD"
+                              Foreground="#C8D0DE"
                               VerticalAlignment="Center"
                               Margin="4,0,0,0" />
                     <TextBox x:Name="SearchBox"
                              Grid.Column="1"
-                             PlaceholderText="Search apps, windows, actions, clip history, or math (= 42 * 1.0725)..."
+                             PlaceholderText="Search Nectar..."
                              FontFamily="Segoe UI Variable"
                              FontSize="15"
                              Foreground="#F5F7FA"
@@ -78,7 +78,7 @@
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="FooterStatusText"
                                Grid.Column="0"
-                               Text="↑↓ Navigate · Enter Run · Type 'clip ' for Clipboard · '72f to c' for Units"
+                               Text="↑↓ Navigate · ↵ Run · clip · math"
                                FontFamily="Segoe UI Variable"
                                FontSize="10.5"
                                Foreground="#7A869E"

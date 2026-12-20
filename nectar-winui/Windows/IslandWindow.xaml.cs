@@ -1234,6 +1234,15 @@ public sealed partial class IslandWindow : Window
         {
             return true;
         }
+        try
+        {
+            if (RootGrid?.XamlRoot is not null &&
+                VisualTreeHelper.GetOpenPopupsForXamlRoot(RootGrid.XamlRoot).Count > 0)
+            {
+                return true;
+            }
+        }
+        catch { }
         if ((FocusGoalBox is not null && FocusGoalBox.FocusState != FocusState.Unfocused) ||
             (BannerReplyBox is not null && BannerReplyBox.FocusState != FocusState.Unfocused))
         {
@@ -1402,6 +1411,35 @@ public sealed partial class IslandWindow : Window
             int centerX = mon.rcMonitor.Left + mon.rcMonitor.Width / 2;
             bool atTopCenter = pt.Y <= mon.rcMonitor.Top + 3 && Math.Abs(pt.X - centerX) <= 110;
             if (atTopCenter)
+            {
+                if (_topEdgeEnterTick == 0)
+                {
+                    _topEdgeEnterTick = nowTick;
+                }
+                else if ((nowTick - _topEdgeEnterTick) * 1000.0 / Stopwatch.Frequency >= 60.0)
+                {
+                    _topEdgeEnterTick = 0;
+                    _activeTab = App.Media.Current.HasSession ? 1 : 0;
+                    SetExpanded(true);
+                }
+            }
+            else
+            {
+                _topEdgeEnterTick = 0;
+            }
+            return;
+        }
+
+        // 1a. Bulletproof collapsed-pill hover-expand fallback (handles focus changes / non-activating clicks)
+        if (!_isExpanded && !_isRetracted && !_showingBanner && !_showingHud)
+        {
+            double scale = Win32InteropHelper.GetScaleFactor(_hwnd);
+            int pillHalfW = (int)Math.Round((_curWidthDip * scale) / 2.0) + 6;
+            int pillH = (int)Math.Round(_curHeightDip * scale) + 4;
+            int centerX = monFast.rcMonitor.Left + monFast.rcMonitor.Width / 2;
+            bool inCollapsedPill = pt.Y >= monFast.rcMonitor.Top && pt.Y <= monFast.rcMonitor.Top + pillH &&
+                                   Math.Abs(pt.X - centerX) <= pillHalfW;
+            if (inCollapsedPill)
             {
                 if (_topEdgeEnterTick == 0)
                 {
