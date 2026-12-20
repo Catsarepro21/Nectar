@@ -348,10 +348,10 @@ public sealed partial class IslandWindow : Window
     {
         DispatcherQueue.TryEnqueue(() =>
         {
-            _lastClockText = string.Empty;
+            _lastClockMinute = string.Empty;
             UpdateClock();
             ApplyWeather(App.Weather.Current);
-            RefreshClipsView();
+            if (_isExpanded && _activeTab == 3) RefreshClipsList();
             RefreshCalendarView();
         });
     }

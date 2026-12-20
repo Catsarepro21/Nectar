@@ -154,6 +154,9 @@ public sealed class SettingsService
     public string FormatTime(DateTime dt) =>
         dt.ToString(_use24HourClock ? "HH:mm" : "h:mm tt");
 
+    public string FormatTime(DateTimeOffset dto) =>
+        FormatTime(dto.LocalDateTime);
+
     public GlassPresetId ActivePresetId => _activePreset;
     public GlassPresetSpec CurrentPreset => AllPresets[(int)_activePreset];
 
