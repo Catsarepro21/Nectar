@@ -20,5 +20,6 @@
     <Compile Include="..\Services\SpringMath.cs" Link="SpringMath.cs" />
     <Compile Include="..\Services\CommandPaletteEngine.cs" Link="CommandPaletteEngine.cs" />
     <Compile Include="..\Services\WindowSnapService.cs" Link="WindowSnapService.cs" />
+    <Compile Include="..\Services\ClipboardSyncProtocol.cs" Link="ClipboardSyncProtocol.cs" />
   </ItemGroup>
 </Project>

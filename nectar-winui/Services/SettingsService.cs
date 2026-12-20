@@ -80,6 +80,9 @@ public sealed class NectarSettingsSnapshot
     public int AdaptiveCooldownSeconds { get; set; } = 90;
     public Dictionary<string, AdaptiveActivityMapping>? AdaptiveMappings { get; set; }
     public List<string> PinnedDockOrder { get; set; } = [];
+    public bool ClipboardSyncEnabled { get; set; }
+    public string ClipboardSyncPeerUrl { get; set; } = string.Empty;
+    public int ClipboardSyncListenPort { get; set; } = ClipboardSyncProtocol.DefaultListenPort;
 }
 
 public sealed class SettingsService
@@ -329,7 +332,10 @@ public sealed class SettingsService
             AdaptiveAutoApplyFanControl = App.Adaptive.AutoApplyFanControl,
             AdaptiveCooldownSeconds = App.Adaptive.CooldownSeconds,
             AdaptiveMappings = App.Adaptive.ExportMappings(),
-            PinnedDockOrder = [.. App.Dock.GetPinnedOrder()]
+            PinnedDockOrder = [.. App.Dock.GetPinnedOrder()],
+            ClipboardSyncEnabled = App.ClipboardSync.Enabled,
+            ClipboardSyncPeerUrl = App.ClipboardSync.PeerUrl,
+            ClipboardSyncListenPort = App.ClipboardSync.ListenPort
         };
 
         return JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true });
@@ -436,6 +442,13 @@ public sealed class SettingsService
                 App.Adaptive.ImportMappings(snap.AdaptiveMappings);
                 App.Adaptive.SaveConfiguration();
             }
+
+            App.ClipboardSync.Configure(
+                snap.ClipboardSyncEnabled,
+                snap.ClipboardSyncPeerUrl,
+                snap.ClipboardSyncListenPort,
+                sharedSecret: null,
+                persistSecret: false);
 
             if (snap.PinnedDockOrder is { Count: > 0 })
             {

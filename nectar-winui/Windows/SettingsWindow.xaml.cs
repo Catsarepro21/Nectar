@@ -51,6 +51,11 @@ public sealed partial class SettingsWindow : Window
         BlueBubblesPasswordBox.Password = App.BlueBubbles.Password;
         BlueBubblesPollBox.Text = App.BlueBubbles.PollSeconds.ToString();
         BlueBubblesStatusText.Text = App.BlueBubbles.StatusMessage;
+        ClipSyncEnabledToggle.IsOn = App.ClipboardSync.Enabled;
+        ClipSyncPeerUrlBox.Text = App.ClipboardSync.PeerUrl;
+        ClipSyncPortBox.Text = App.ClipboardSync.ListenPort.ToString();
+        ClipSyncSecretBox.Password = App.ClipboardSync.SharedSecret;
+        ClipSyncStatusText.Text = App.ClipboardSync.StatusMessage;
         SignalRgbPresetsBox.Text = string.Join(Environment.NewLine, App.SignalRgb.Presets.Select(p => $"{p.Name} | {p.Url}"));
         IPhoneLinkPathBox.Text = App.IPhoneLink.CustomPath;
         IPhoneLinkAutoMirrorToggle.IsOn = App.IPhoneLink.AutoClickStartMirroring;
@@ -418,6 +423,10 @@ public sealed partial class SettingsWindow : Window
                 BlueBubblesUrlBox.Text = App.BlueBubbles.ServerUrl;
                 BlueBubblesPollBox.Text = App.BlueBubbles.PollSeconds.ToString();
                 BlueBubblesStatusText.Text = App.BlueBubbles.StatusMessage;
+                ClipSyncEnabledToggle.IsOn = App.ClipboardSync.Enabled;
+                ClipSyncPeerUrlBox.Text = App.ClipboardSync.PeerUrl;
+                ClipSyncPortBox.Text = App.ClipboardSync.ListenPort.ToString();
+                ClipSyncStatusText.Text = App.ClipboardSync.StatusMessage;
                 SignalRgbPresetsBox.Text = string.Join(Environment.NewLine, App.SignalRgb.Presets.Select(p => $"{p.Name} | {p.Url}"));
                 IPhoneLinkPathBox.Text = App.IPhoneLink.CustomPath;
                 IPhoneLinkAutoMirrorToggle.IsOn = App.IPhoneLink.AutoClickStartMirroring;
@@ -590,5 +599,35 @@ public sealed partial class SettingsWindow : Window
         App.Adaptive.ResetModel();
         AdaptiveSampleSummaryText.Text = "0 samples";
         AdaptiveSettingsStatusText.Text = "Learned model reset";
+    }
+
+    private void GenerateClipSyncSecret_Click(object sender, RoutedEventArgs e)
+    {
+        string secret = ClipboardSyncProtocol.GenerateSharedSecret();
+        ClipSyncSecretBox.Password = secret;
+        var pkg = new global::Windows.ApplicationModel.DataTransfer.DataPackage();
+        pkg.SetText(secret);
+        global::Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(pkg);
+        ClipSyncStatusText.Text = "Generated & copied secret to clipboard";
+    }
+
+    private void SaveClipSync_Click(object sender, RoutedEventArgs e)
+    {
+        int port = int.TryParse(ClipSyncPortBox.Text?.Trim(), out int p) ? p : ClipboardSyncProtocol.DefaultListenPort;
+        App.ClipboardSync.Configure(
+            ClipSyncEnabledToggle.IsOn,
+            ClipSyncPeerUrlBox.Text,
+            port,
+            ClipSyncSecretBox.Password,
+            persistSecret: true);
+        App.Settings.SaveToDisk();
+        ClipSyncStatusText.Text = App.ClipboardSync.StatusMessage;
+    }
+
+    private async void TestClipSync_Click(object sender, RoutedEventArgs e)
+    {
+        ClipSyncStatusText.Text = "Testing connection...";
+        var (_, msg) = await App.ClipboardSync.TestConnectionAsync();
+        ClipSyncStatusText.Text = msg;
     }
 }

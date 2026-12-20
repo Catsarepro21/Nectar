@@ -30,6 +30,8 @@ public partial class App : Application
     public static ClipboardHistoryService ClipboardHistory { get; } = new();
     public static RecycleBinService RecycleBin { get; } = new();
     public static PrivacyIndicatorService Privacy { get; } = new();
+    public static ClipboardSyncService ClipboardSync { get; } = new();
+    public static BluetoothBatteryService BluetoothBattery { get; } = new();
 
     private IslandWindow? _islandWindow;
     private DockWindow? _dockWindow;
@@ -82,6 +84,8 @@ public partial class App : Application
 
         _volumeFlyoutWindow = new VolumeFlyoutWindow();
         ClipboardHistory.Initialize();
+        ClipboardSync.RemoteClipboardApplied += (_, msg) => _islandWindow?.ShowTransientToast("Universal Clipboard", msg, "Synced via Mac");
+        ClipboardSync.Initialize(_islandWindow.DispatcherQueue);
     }
 
     public void OpenIslandTab(int tabIndex) => _islandWindow?.OpenExpandedTab(tabIndex, openedExternally: true);
@@ -92,6 +96,17 @@ public partial class App : Application
     public void ShowSpotlight(string? initialQuery = null) => _spotlightWindow?.ShowPalette(initialQuery);
     public void ShowNotchToast(string title, string body) => _islandWindow?.ShowTransientToast("Nectar", title, body);
     public void StepVolumeFromWheel(int deltaPercent) => _volumeFlyoutWindow?.StepMasterVolume(deltaPercent);
+
+    public void LaunchScreenCapture(ScreenCaptureMode mode)
+    {
+        _spotlightWindow?.HidePalette();
+        _islandWindow?.CollapseForCapture();
+        var overlay = new CaptureOverlayWindow(
+            mode,
+            onSnipSaved: path => _islandWindow?.StageDropFileAndOpen(path),
+            onCompletedMessage: msg => _islandWindow?.ShowTransientToast("Capture", msg, string.Empty));
+        overlay.Activate();
+    }
 
     public void OpenSettings()
     {
@@ -119,6 +134,7 @@ public partial class App : Application
         ClipboardHistory.Dispose();
         Adaptive.Dispose();
         Privacy.Dispose();
+        ClipboardSync.Dispose();
         IPhoneLink.Dispose();
         Taskbar.Dispose();
     }

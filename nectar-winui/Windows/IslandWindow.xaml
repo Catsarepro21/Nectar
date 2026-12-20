@@ -12,6 +12,7 @@
           PreviewKeyDown="RootGrid_PreviewKeyDown"
           AllowDrop="True"
           DragOver="DropZone_DragOver"
+          DragLeave="DropZone_DragLeave"
           Drop="DropZone_Drop">
 
         <Grid.Resources>
@@ -269,6 +270,27 @@
                                      VerticalAlignment="Center"
                                      Visibility="Collapsed"
                                      ToolTipService.ToolTip="Adaptive preset suggestion pending" />
+                            <Border x:Name="FocusCollapsedBadge"
+                                    Visibility="Collapsed"
+                                    VerticalAlignment="Center"
+                                    CornerRadius="8"
+                                    Padding="6,1"
+                                    Background="#2434D399"
+                                    BorderBrush="#4034D399"
+                                    BorderThickness="1"
+                                    ToolTipService.ToolTip="Focus timer active">
+                                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                    <Ellipse Width="5" Height="5" Fill="#34D399" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="FocusCollapsedText"
+                                               Text="25:00"
+                                               FontFamily="Segoe UI Variable"
+                                               FontSize="10.5"
+                                               FontWeight="SemiBold"
+                                               Typography.NumeralAlignment="Tabular"
+                                               Foreground="#A7F3D0"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
                     </Grid>
 
@@ -367,13 +389,13 @@
                                     <TextBlock x:Name="TabLabelFocus" Text="Focus" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Visibility="Collapsed" />
                                 </StackPanel>
                             </Button>
-                            <Button x:Name="TabBtnDrop" Tag="5" Click="TabButton_Click" Height="30" Width="34" Padding="0" CornerRadius="16" BorderThickness="0">
+                            <Button x:Name="TabBtnDrop" Tag="5" Click="TabButton_Click" RightTapped="TabBtnDrop_RightTapped" Height="30" Width="34" Padding="0" CornerRadius="16" BorderThickness="0" ToolTipService.ToolTip="Drop (right-click to switch layout)">
                                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" HorizontalAlignment="Center">
                                     <FontIcon x:Name="TabIconDrop" Glyph="&#xE898;" FontSize="13" />
                                     <TextBlock x:Name="TabLabelDrop" Text="Drop" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Visibility="Collapsed" />
                                 </StackPanel>
                             </Button>
-                            <Button x:Name="TabBtnPhone" Tag="8" Click="TabButton_Click" Height="30" Width="34" Padding="0" CornerRadius="16" BorderThickness="0">
+                            <Button x:Name="TabBtnPhone" Tag="8" Click="TabButton_Click" RightTapped="TabBtnPhone_RightTapped" Height="30" Width="34" Padding="0" CornerRadius="16" BorderThickness="0" ToolTipService.ToolTip="Phone (right-click to switch layout)">
                                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" HorizontalAlignment="Center">
                                     <FontIcon x:Name="TabIconPhone" Glyph="&#xE8EA;" FontSize="13" />
                                     <TextBlock x:Name="TabLabelPhone" Text="Phone" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Visibility="Collapsed" />
@@ -543,6 +565,26 @@
                                            Typography.NumeralAlignment="Tabular"
                                            Foreground="#8C96A8"
                                            Visibility="Collapsed" />
+                                <Border x:Name="StatusBluetoothPill"
+                                        Visibility="Collapsed"
+                                        HorizontalAlignment="Left"
+                                        CornerRadius="6"
+                                        Padding="6,2"
+                                        Background="#10FFFFFF"
+                                        BorderBrush="#1AFFFFFF"
+                                        BorderThickness="1">
+                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                        <FontIcon Glyph="&#xE702;" FontSize="9.5" Foreground="#93C5FD" />
+                                        <TextBlock x:Name="StatusBluetoothText"
+                                                   Text=""
+                                                   FontFamily="Segoe UI Variable"
+                                                   FontSize="10"
+                                                   Typography.NumeralAlignment="Tabular"
+                                                   Foreground="#DCE3EE"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   MaxWidth="210" />
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
 
                             <!-- Compact Bottom Quick-Jump Micro-Row -->
@@ -837,6 +879,33 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
+                            </Grid>
+
+                            <!-- Wave 4 Capture Tools: Snip to Drop, Offline WinRT OCR, Pixel Color Eyedropper -->
+                            <Grid x:Name="ControlsCaptureStrip" ColumnSpacing="6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Button Grid.Column="0" Click="CtrlSnipDrop_Click" HorizontalAlignment="Stretch" Height="26" Padding="6,0" CornerRadius="9" Background="#10FFFFFF" BorderThickness="0" ToolTipService.ToolTip="Capture screen region directly into Drop tray">
+                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <FontIcon Glyph="&#xE722;" FontSize="10.5" Foreground="#93C5FD" />
+                                        <TextBlock Text="Snip to Drop" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Grid.Column="1" Click="CtrlOcr_Click" HorizontalAlignment="Stretch" Height="26" Padding="6,0" CornerRadius="9" Background="#10FFFFFF" BorderThickness="0" ToolTipService.ToolTip="Capture screen region and copy recognized text (offline WinRT OCR)">
+                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <FontIcon Glyph="&#xE8D2;" FontSize="10.5" Foreground="#A7F3D0" />
+                                        <TextBlock Text="OCR Text" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Grid.Column="2" Click="CtrlEyedropper_Click" HorizontalAlignment="Stretch" Height="26" Padding="6,0" CornerRadius="9" Background="#10FFFFFF" BorderThickness="0" ToolTipService.ToolTip="Pick any screen pixel color and copy #RRGGBB">
+                                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <FontIcon Glyph="&#xEF3C;" FontSize="10.5" Foreground="#FCD34D" />
+                                        <TextBlock Text="Color #HEX" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                                    </StackPanel>
+                                </Button>
                             </Grid>
 
                             <Border Height="1" Background="#14FFFFFF" />

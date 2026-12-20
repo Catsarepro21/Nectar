@@ -389,6 +389,23 @@ public sealed partial class IslandWindow : Window
     public void OpenAlertsInbox(bool openedExternally = false) => OpenExpandedTab(6, openedExternally);
     public void OpenPhoneTab(bool openedExternally = false) => OpenExpandedTab(8, openedExternally);
 
+    public void CollapseForCapture()
+    {
+        _openedExternally = false;
+        SetExpanded(false);
+    }
+
+    public void StageDropFileAndOpen(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || !System.IO.File.Exists(filePath)) return;
+        if (!_queuedDropFiles.Contains(filePath))
+        {
+            _queuedDropFiles.Add(filePath);
+        }
+        RenderDropShelf();
+        OpenExpandedTab(5, openedExternally: true);
+    }
+
     private void ConfigureWindowChrome()
     {
         if (AppWindow.Presenter is OverlappedPresenter presenter)
@@ -475,7 +492,7 @@ public sealed partial class IslandWindow : Window
     {
         0 => 228.0, // Status
         1 => 246.0, // Media
-        2 => _cachedBrightnessSupported ? 286.0 : 248.0, // Controls (includes Wave 2 strip, auto-tightens if Brightness hidden)
+        2 => _cachedBrightnessSupported ? 318.0 : 280.0, // Controls (includes Wave 2 + Wave 4 capture strip, auto-tightens if Brightness hidden)
         3 => 274.0, // Clips
         4 => 222.0, // Focus
         5 => App.Settings.DropTabStyle == DropTabStyle.MinimalistRipple ? 196.0 : 180.0, // Drop
@@ -540,7 +557,7 @@ public sealed partial class IslandWindow : Window
         }
         else
         {
-            targetW = App.Media.Current.HasSession ? CollapsedMediaWidth : CollapsedIdleWidth;
+            targetW = App.Media.Current.HasSession ? CollapsedMediaWidth : (_focusRunning ? CollapsedIdleWidth + 68.0 : CollapsedIdleWidth);
             targetH = CollapsedHeight;
         }
 
@@ -843,6 +860,7 @@ public sealed partial class IslandWindow : Window
             ApplyCachedSystemMetrics();
             RefreshSystemMetricsAsync();
             RefreshAdaptiveStatusUi();
+            _ = RefreshBluetoothBatteryAsync();
         }
         else if (_activeTab == 1)
         {
@@ -892,6 +910,99 @@ public sealed partial class IslandWindow : Window
             ApplyActiveTabVisuals(animateTabSlide: true);
             RefreshActiveTabAsync();
         }
+    }
+
+    private void TabBtnDrop_RightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        var flyout = new MenuFlyout();
+        bool isRipple = App.Settings.DropTabStyle == DropTabStyle.MinimalistRipple;
+
+        var peerItem = new ToggleMenuFlyoutItem
+        {
+            Text = "Peer Avatars",
+            IsChecked = !isRipple
+        };
+        peerItem.Click += (_, _) => App.Settings.SetDropTabStyle(DropTabStyle.PeerAvatars);
+
+        var rippleItem = new ToggleMenuFlyoutItem
+        {
+            Text = "Minimalist Ripple",
+            IsChecked = isRipple
+        };
+        rippleItem.Click += (_, _) => App.Settings.SetDropTabStyle(DropTabStyle.MinimalistRipple);
+
+        flyout.Items.Add(peerItem);
+        flyout.Items.Add(rippleItem);
+        flyout.ShowAt(TabBtnDrop);
+        e.Handled = true;
+    }
+
+    private void TabBtnPhone_RightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        var flyout = new MenuFlyout();
+        bool isCompact = App.Settings.PhoneTabStyle == PhoneTabStyle.CompactBar;
+
+        var lockItem = new ToggleMenuFlyoutItem
+        {
+            Text = "Lockscreen Preview",
+            IsChecked = !isCompact
+        };
+        lockItem.Click += (_, _) => App.Settings.SetPhoneTabStyle(PhoneTabStyle.LockscreenPreview);
+
+        var compactItem = new ToggleMenuFlyoutItem
+        {
+            Text = "Compact Action Bar",
+            IsChecked = isCompact
+        };
+        compactItem.Click += (_, _) => App.Settings.SetPhoneTabStyle(PhoneTabStyle.CompactBar);
+
+        flyout.Items.Add(lockItem);
+        flyout.Items.Add(compactItem);
+        flyout.ShowAt(TabBtnPhone);
+        e.Handled = true;
+    }
+
+    private void CtrlSnipDrop_Click(object sender, RoutedEventArgs e)
+    {
+        (Application.Current as App)?.LaunchScreenCapture(ScreenCaptureMode.SnipToDrop);
+    }
+
+    private void CtrlOcr_Click(object sender, RoutedEventArgs e)
+    {
+        (Application.Current as App)?.LaunchScreenCapture(ScreenCaptureMode.OcrToClipboard);
+    }
+
+    private void CtrlEyedropper_Click(object sender, RoutedEventArgs e)
+    {
+        (Application.Current as App)?.LaunchScreenCapture(ScreenCaptureMode.ColorEyedropper);
+    }
+
+    private async Task RefreshBluetoothBatteryAsync()
+    {
+        if (StatusBluetoothPill is null || StatusBluetoothText is null) return;
+        try
+        {
+            var devices = await Task.Run(() => App.BluetoothBattery.GetDevices());
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (devices.Count == 0)
+                {
+                    StatusBluetoothPill.Visibility = Visibility.Collapsed;
+                    return;
+                }
+
+                static string ShortBtName(string name) =>
+                    name.Length > 14 ? name[..13].TrimEnd() + "…" : name;
+
+                StatusBluetoothText.Text = string.Join(" · ",
+                    devices.Take(2).Select(d => $"{ShortBtName(d.Name)} {d.BatteryPercent}%"));
+                string fullTip = string.Join(Environment.NewLine,
+                    devices.Select(d => $"{d.Name}: {d.BatteryPercent}%"));
+                ToolTipService.SetToolTip(StatusBluetoothPill, fullTip);
+                StatusBluetoothPill.Visibility = Visibility.Visible;
+            });
+        }
+        catch { }
     }
 
     private void StatusVolumeQuick_Click(object sender, RoutedEventArgs e)
@@ -2368,6 +2479,16 @@ public sealed partial class IslandWindow : Window
         string mmss = $"{(int)_focusRemaining.TotalMinutes:D2}:{_focusRemaining.Seconds:D2}";
         FocusCountdownText.Text = mmss;
         StatusFocusPillText.Text = _focusRunning ? $"Focus {mmss}" : $"Focus {_focusPresetMinutes}m";
+        if (FocusCollapsedBadge is not null && FocusCollapsedText is not null)
+        {
+            bool wasVisible = FocusCollapsedBadge.Visibility == Visibility.Visible;
+            FocusCollapsedText.Text = mmss;
+            FocusCollapsedBadge.Visibility = _focusRunning ? Visibility.Visible : Visibility.Collapsed;
+            if (_focusRunning != wasVisible && !_isExpanded && !_showingBanner && !_showingHud)
+            {
+                ResizeAndPositionIsland();
+            }
+        }
     }
 
     private void RenderFocusRing()
@@ -2923,17 +3044,39 @@ public sealed partial class IslandWindow : Window
         }
     }
 
+    private void ApplyDragHighlight(bool active)
+    {
+        if (NotchOutlinePath is null) return;
+        if (active)
+        {
+            NotchOutlinePath.Stroke = new SolidColorBrush(Color.FromArgb(170, 96, 165, 250));
+            NotchOutlinePath.StrokeThickness = 1.5;
+        }
+        else
+        {
+            NotchOutlinePath.StrokeThickness = 0.75;
+            ApplyNotchSurfaceVisual();
+        }
+    }
+
     private void DropZone_DragOver(object sender, DragEventArgs e)
     {
         e.AcceptedOperation = DataPackageOperation.Copy;
+        ApplyDragHighlight(true);
         if (!_isExpanded || _activeTab != 5)
         {
             OpenExpandedTab(5);
         }
     }
 
+    private void DropZone_DragLeave(object sender, DragEventArgs e)
+    {
+        ApplyDragHighlight(false);
+    }
+
     private async void DropZone_Drop(object sender, DragEventArgs e)
     {
+        ApplyDragHighlight(false);
         if (e.DataView.Contains(StandardDataFormats.StorageItems))
         {
             var items = await e.DataView.GetStorageItemsAsync();

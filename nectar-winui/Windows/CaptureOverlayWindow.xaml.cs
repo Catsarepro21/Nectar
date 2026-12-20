@@ -1,0 +1,230 @@
+using Microsoft.UI.Input;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Nectar.WinUI.Interop;
+using Nectar.WinUI.Services;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.UI;
+using WinRT.Interop;
+
+namespace Nectar.WinUI.Windows;
+
+public sealed partial class CaptureOverlayWindow : Window
+{
+    private readonly ScreenCaptureMode _mode;
+    private readonly Action<string>? _onSnipSaved;
+    private readonly Action<string>? _onCompletedMessage;
+    private readonly IntPtr _hwnd;
+
+    private double _scale = 1.0;
+    private int _originScreenX;
+    private int _originScreenY;
+    private bool _dragging;
+    private global::Windows.Foundation.Point _startDip;
+    private global::Windows.Foundation.Point _currentDip;
+
+    public CaptureOverlayWindow(
+        ScreenCaptureMode mode,
+        Action<string>? onSnipSaved = null,
+        Action<string>? onCompletedMessage = null)
+    {
+        _mode = mode;
+        _onSnipSaved = onSnipSaved;
+        _onCompletedMessage = onCompletedMessage;
+        InitializeComponent();
+
+        _hwnd = WindowNative.GetWindowHandle(this);
+        ConfigureFullscreenOverlay();
+    }
+
+    private void ConfigureFullscreenOverlay()
+    {
+        Win32InteropHelper.ConfigureBorderlessOverlay(_hwnd, toolWindow: true, topmost: true, transparentHitTest: false);
+        Win32InteropHelper.EnableTransparentWindowComposition(_hwnd);
+
+        var monitor = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
+        _scale = Math.Max(1.0, Win32InteropHelper.GetScaleFactor(_hwnd));
+        _originScreenX = monitor.rcMonitor.Left;
+        _originScreenY = monitor.rcMonitor.Top;
+
+        Win32InteropHelper.SetWindowBounds(
+            _hwnd,
+            monitor.rcMonitor.Left,
+            monitor.rcMonitor.Top,
+            monitor.rcMonitor.Width,
+            monitor.rcMonitor.Height);
+
+        if (_mode == ScreenCaptureMode.Eyedropper)
+        {
+            RootGrid.Background = new SolidColorBrush(Color.FromArgb(4, 0, 0, 0));
+            HintText.Text = "Click any pixel to copy #HEX · Esc to cancel";
+            ColorSwatch.Visibility = Visibility.Visible;
+        }
+        else if (_mode == ScreenCaptureMode.Ocr)
+        {
+            HintText.Text = "Drag over text to copy via OCR · Esc to cancel";
+        }
+        else
+        {
+            HintText.Text = "Drag to snip straight into Drop tray · Esc to cancel";
+        }
+
+        RootGrid.Focus(FocusState.Programmatic);
+    }
+
+    private void RootGrid_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == global::Windows.System.VirtualKey.Escape)
+        {
+            e.Handled = true;
+            Close();
+        }
+    }
+
+    private void RootGrid_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        var pt = e.GetCurrentPoint(RootGrid);
+        if (pt.Properties.IsRightButtonPressed)
+        {
+            Close();
+            return;
+        }
+
+        if (_mode == ScreenCaptureMode.Eyedropper)
+        {
+            int sx = _originScreenX + (int)Math.Round(pt.Position.X * _scale);
+            int sy = _originScreenY + (int)Math.Round(pt.Position.Y * _scale);
+            Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+            var col = ScreenCaptureService.SampleScreenPixel(sx, sy);
+            string hex = $"#{col.R:X2}{col.G:X2}{col.B:X2}";
+            CopyTextToClipboard(hex);
+            _onCompletedMessage?.Invoke($"Copied {hex}");
+            Close();
+            return;
+        }
+
+        _dragging = true;
+        _startDip = pt.Position;
+        _currentDip = pt.Position;
+        RootGrid.CapturePointer(e.Pointer);
+        UpdateSelectionVisual();
+    }
+
+    private void RootGrid_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        var pt = e.GetCurrentPoint(RootGrid).Position;
+
+        if (_mode == ScreenCaptureMode.Eyedropper)
+        {
+            int sx = _originScreenX + (int)Math.Round(pt.X * _scale);
+            int sy = _originScreenY + (int)Math.Round(pt.Y * _scale);
+            var col = ScreenCaptureService.SampleScreenPixel(sx, sy);
+            ColorSwatch.Background = new SolidColorBrush(col);
+            CursorPillText.Text = $"#{col.R:X2}{col.G:X2}{col.B:X2}";
+            CursorPill.Visibility = Visibility.Visible;
+            Canvas.SetLeft(CursorPill, pt.X + 16);
+            Canvas.SetTop(CursorPill, Math.Max(8, pt.Y - 32));
+            return;
+        }
+
+        if (!_dragging) return;
+        _currentDip = pt;
+        UpdateSelectionVisual();
+    }
+
+    private async void RootGrid_PointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_dragging) return;
+        _dragging = false;
+        RootGrid.ReleasePointerCapture(e.Pointer);
+
+        double x1 = Math.Min(_startDip.X, _currentDip.X);
+        double y1 = Math.Min(_startDip.Y, _currentDip.Y);
+        double wDip = Math.Abs(_currentDip.X - _startDip.X);
+        double hDip = Math.Abs(_currentDip.Y - _startDip.Y);
+
+        if (wDip < 8 || hDip < 8)
+        {
+            Close();
+            return;
+        }
+
+        int sx = _originScreenX + (int)Math.Round(x1 * _scale);
+        int sy = _originScreenY + (int)Math.Round(y1 * _scale);
+        int sw = (int)Math.Round(wDip * _scale);
+        int sh = (int)Math.Round(hDip * _scale);
+
+        // Hide overlay before BitBlt so the scrim isn't captured
+        Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+        await Task.Delay(35);
+
+        try
+        {
+            if (_mode == ScreenCaptureMode.SnipToDrop)
+            {
+                string? pngPath = await ScreenCaptureService.SaveRegionPngAsync(sx, sy, sw, sh);
+                if (!string.IsNullOrEmpty(pngPath))
+                {
+                    _onSnipSaved?.Invoke(pngPath);
+                    _onCompletedMessage?.Invoke("Snip staged to Drop");
+                }
+            }
+            else if (_mode == ScreenCaptureMode.Ocr)
+            {
+                string? text = await ScreenCaptureService.RecognizeRegionTextAsync(sx, sy, sw, sh);
+                if (!string.IsNullOrWhiteSpace(text))
+                {
+                    CopyTextToClipboard(text);
+                    _onCompletedMessage?.Invoke($"Copied {text.Length} chars via OCR");
+                }
+                else
+                {
+                    _onCompletedMessage?.Invoke("No text detected in region");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"CaptureOverlayWindow error: {ex.Message}");
+        }
+        finally
+        {
+            Close();
+        }
+    }
+
+    private void UpdateSelectionVisual()
+    {
+        double x = Math.Min(_startDip.X, _currentDip.X);
+        double y = Math.Min(_startDip.Y, _currentDip.Y);
+        double w = Math.Abs(_currentDip.X - _startDip.X);
+        double h = Math.Abs(_currentDip.Y - _startDip.Y);
+
+        SelectionRect.Visibility = Visibility.Visible;
+        SelectionRect.Width = w;
+        SelectionRect.Height = h;
+        Canvas.SetLeft(SelectionRect, x);
+        Canvas.SetTop(SelectionRect, y);
+
+        int pw = (int)Math.Round(w * _scale);
+        int ph = (int)Math.Round(h * _scale);
+        CursorPillText.Text = $"{pw} × {ph}";
+        CursorPill.Visibility = Visibility.Visible;
+        Canvas.SetLeft(CursorPill, x + w + 8);
+        Canvas.SetTop(CursorPill, Math.Max(8, y));
+    }
+
+    private static void CopyTextToClipboard(string text)
+    {
+        try
+        {
+            var pkg = new DataPackage();
+            pkg.SetText(text);
+            Clipboard.SetContent(pkg);
+            Clipboard.Flush();
+        }
+        catch { }
+    }
+}
