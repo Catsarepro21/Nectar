@@ -56,25 +56,6 @@ public sealed class NectarSettingsSnapshot
     public bool UseCelsius { get; set; }
     public bool ShowDockWindowPreviews { get; set; } = true;
     public bool EnableWindowSnapHotkeys { get; set; } = true;
-    public DropTabStyle DropTabStyle => _dropTabStyle;
-    public PhoneTabStyle PhoneTabStyle => _phoneTabStyle;
-    public event EventHandler? TabStyleChanged;
-
-    public void SetDropTabStyle(DropTabStyle style, bool persist = true)
-    {
-        if (_dropTabStyle == style) return;
-        _dropTabStyle = style;
-        if (persist && !_suppressAutoSave) SaveNow();
-        TabStyleChanged?.Invoke(this, EventArgs.Empty);
-    }
-
-    public void SetPhoneTabStyle(PhoneTabStyle style, bool persist = true)
-    {
-        if (_phoneTabStyle == style) return;
-        _phoneTabStyle = style;
-        if (persist && !_suppressAutoSave) SaveNow();
-        TabStyleChanged?.Invoke(this, EventArgs.Empty);
-    }
     public string NotchHotkeyPreset { get; set; } = nameof(Services.NotchHotkeyPreset.AltShiftN);
     public string SpotlightHotkeyPreset { get; set; } = nameof(Services.SpotlightHotkeyPreset.AltSpace);
     public string DockVisibilityMode { get; set; } = nameof(Services.DockVisibilityMode.SmartAutoHide);
@@ -179,6 +160,25 @@ public sealed class SettingsService
 
     public bool ShowDockWindowPreviews { get; set; } = true;
     public bool EnableWindowSnapHotkeys { get; set; } = true;
+    public DropTabStyle DropTabStyle => _dropTabStyle;
+    public PhoneTabStyle PhoneTabStyle => _phoneTabStyle;
+    public event EventHandler? TabStyleChanged;
+
+    public void SetDropTabStyle(DropTabStyle style, bool persist = true)
+    {
+        if (_dropTabStyle == style) return;
+        _dropTabStyle = style;
+        if (persist && !_suppressAutoSave) SaveNow();
+        TabStyleChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void SetPhoneTabStyle(PhoneTabStyle style, bool persist = true)
+    {
+        if (_phoneTabStyle == style) return;
+        _phoneTabStyle = style;
+        if (persist && !_suppressAutoSave) SaveNow();
+        TabStyleChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     public bool UseCelsius
     {
