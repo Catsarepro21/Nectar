@@ -34,6 +34,7 @@ public sealed partial class SettingsWindow : Window
         Use24HourClockToggle.IsOn = App.Settings.Use24HourClock;
         UseCelsiusToggle.IsOn = App.Settings.UseCelsius;
         DockVisibilityCombo.SelectedIndex = (int)App.Dock.VisibilityMode;
+        DockPreviewsToggle.IsOn = App.Settings.ShowDockWindowPreviews;
         NotchVisibilityCombo.SelectedIndex = (int)App.Settings.NotchVisibilityMode;
         GlassPresetCombo.SelectedIndex = (int)App.Settings.ActivePresetId;
         SuppressToastsToggle.IsOn = App.Notifications.SuppressNativeToasts;
@@ -187,6 +188,13 @@ public sealed partial class SettingsWindow : Window
         if (_initializing || DockVisibilityCombo is null) return;
         int idx = Math.Clamp(DockVisibilityCombo.SelectedIndex, 0, 2);
         App.Dock.VisibilityMode = (DockVisibilityMode)idx;
+        App.Settings.SaveToDisk();
+    }
+
+    private void DockPreviewsToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        App.Settings.ShowDockWindowPreviews = DockPreviewsToggle.IsOn;
         App.Settings.SaveToDisk();
     }
 
@@ -373,6 +381,7 @@ public sealed partial class SettingsWindow : Window
                 HideTaskbarToggle.IsOn = App.Taskbar.HideTaskbar;
                 AltTabToggle.IsOn = App.AltTabHook.IsEnabled;
                 DockVisibilityCombo.SelectedIndex = (int)App.Dock.VisibilityMode;
+        DockPreviewsToggle.IsOn = App.Settings.ShowDockWindowPreviews;
                 NotchVisibilityCombo.SelectedIndex = (int)App.Settings.NotchVisibilityMode;
                 SuppressToastsToggle.IsOn = App.Notifications.SuppressNativeToasts;
                 GamingModeToggle.IsOn = App.GamingMode.ManualOverride;
