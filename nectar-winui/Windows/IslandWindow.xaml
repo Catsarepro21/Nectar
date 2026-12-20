@@ -9,6 +9,7 @@
           Background="Transparent"
           PointerEntered="RootGrid_PointerEntered"
           PointerExited="RootGrid_PointerExited"
+          PreviewKeyDown="RootGrid_PreviewKeyDown"
           AllowDrop="True"
           DragOver="DropZone_DragOver"
           Drop="DropZone_Drop">

@@ -42,7 +42,7 @@ public sealed class NectarSettingsSnapshot
     public bool AltTabEnabled { get; set; } = true;
     public bool Use24HourClock { get; set; }
     public bool UseCelsius { get; set; }
-    public bool GlobalNotchHotkeyEnabled { get; set; } = true;
+    public string NotchHotkeyPreset { get; set; } = nameof(Services.NotchHotkeyPreset.AltShiftN);
     public string DockVisibilityMode { get; set; } = nameof(Services.DockVisibilityMode.SmartAutoHide);
     public string NotchVisibilityMode { get; set; } = nameof(Services.NotchVisibilityMode.SmartAutoHide);
     public bool SuppressNativeToasts { get; set; }
@@ -263,7 +263,7 @@ public sealed class SettingsService
             AltTabEnabled = App.AltTabHook.IsEnabled,
             Use24HourClock = _use24HourClock,
             UseCelsius = _useCelsius,
-            GlobalNotchHotkeyEnabled = App.AltTabHook.GlobalNotchHotkeyEnabled,
+            NotchHotkeyPreset = App.AltTabHook.NotchHotkeyPreset.ToString(),
             DockVisibilityMode = App.Dock.VisibilityMode.ToString(),
             NotchVisibilityMode = _notchVisibilityMode.ToString(),
             SuppressNativeToasts = App.Notifications.SuppressNativeToasts,
@@ -323,7 +323,10 @@ public sealed class SettingsService
 
             App.Taskbar.HideTaskbar = snap.HideTaskbar;
             App.AltTabHook.IsEnabled = snap.AltTabEnabled;
-            App.AltTabHook.GlobalNotchHotkeyEnabled = snap.GlobalNotchHotkeyEnabled;
+            if (Enum.TryParse<NotchHotkeyPreset>(snap.NotchHotkeyPreset, ignoreCase: true, out var hotkeyPreset))
+            {
+                App.AltTabHook.NotchHotkeyPreset = hotkeyPreset;
+            }
             Use24HourClock = snap.Use24HourClock;
             UseCelsius = snap.UseCelsius;
 

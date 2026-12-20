@@ -549,6 +549,7 @@ public sealed partial class DockWindow : Window
                     _suppressNextClick = false;
                     return;
                 }
+                PlayDockLaunchBounce(btn);
                 App.Dock.ActivateOrLaunch(captured);
             };
             btn.ContextFlyout = BuildItemContextMenu(captured);
@@ -652,6 +653,28 @@ public sealed partial class DockWindow : Window
             App.Settings.SavePinnedDockOrder(App.Dock.GetPinnedOrder());
             _lastSignature = string.Empty;
         }
+    }
+
+    private static void PlayDockLaunchBounce(Button btn)
+    {
+        try
+        {
+            var visual = ElementCompositionPreview.GetElementVisual(btn);
+            var compositor = visual.Compositor;
+
+            var easeOut = compositor.CreateCubicBezierEasingFunction(new Vector2(0.22f, 1f), new Vector2(0.36f, 1f));
+            var easeIn = compositor.CreateCubicBezierEasingFunction(new Vector2(0.64f, 0f), new Vector2(0.78f, 0f));
+
+            var bounce = compositor.CreateVector3KeyFrameAnimation();
+            bounce.Duration = TimeSpan.FromMilliseconds(440);
+            bounce.InsertKeyFrame(0.00f, new Vector3(0f, 0f, 0f));
+            bounce.InsertKeyFrame(0.30f, new Vector3(0f, -13f, 0f), easeOut);
+            bounce.InsertKeyFrame(0.56f, new Vector3(0f, 0f, 0f), easeIn);
+            bounce.InsertKeyFrame(0.78f, new Vector3(0f, -5f, 0f), easeOut);
+            bounce.InsertKeyFrame(1.00f, new Vector3(0f, 0f, 0f), easeIn);
+            visual.StartAnimation("Translation", bounce);
+        }
+        catch { }
     }
 
     private void ApplyParabolicHover(int hoveredIdx)

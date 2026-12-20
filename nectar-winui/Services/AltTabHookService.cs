@@ -5,6 +5,14 @@ using Nectar.WinUI.Windows;
 
 namespace Nectar.WinUI.Services;
 
+public enum NotchHotkeyPreset
+{
+    AltShiftN = 0,
+    CtrlAltN = 1,
+    AltShiftSpace = 2,
+    Disabled = 3
+}
+
 public sealed class AltTabHookService : IDisposable
 {
     private IntPtr _hookId = IntPtr.Zero;
@@ -20,7 +28,7 @@ public sealed class AltTabHookService : IDisposable
     public event EventHandler<int>? HardwareVolumeKeyPressed;
     public event EventHandler? NotchToggleHotkeyPressed;
 
-    public bool GlobalNotchHotkeyEnabled { get; set; } = true;
+    public NotchHotkeyPreset NotchHotkeyPreset { get; set; } = NotchHotkeyPreset.AltShiftN;
 
     public bool IsEnabled
     {
@@ -135,13 +143,22 @@ public sealed class AltTabHookService : IDisposable
                 return (IntPtr)1;
             }
 
-            // 3b. Global Notch Toggle Hotkey (Ctrl+Shift+Space)
-            if (GlobalNotchHotkeyEnabled && isKeyDown && vk == Win32InteropHelper.VK_SPACE && !App.GamingMode.IsActive)
+            // 3b. Conflict-Free Global Notch Toggle Hotkey (never uses Ctrl+Shift+Space / 1Password)
+            if (NotchHotkeyPreset != NotchHotkeyPreset.Disabled && isKeyDown && !App.GamingMode.IsActive)
             {
                 bool ctrlDown = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_CONTROL) & 0x8000) != 0;
                 bool shiftDown = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_SHIFT) & 0x8000) != 0;
                 bool altHeld = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_MENU) & 0x8000) != 0;
-                if (ctrlDown && shiftDown && !altHeld)
+
+                bool matched = NotchHotkeyPreset switch
+                {
+                    NotchHotkeyPreset.AltShiftN => vk == Win32InteropHelper.VK_N && altHeld && shiftDown && !ctrlDown,
+                    NotchHotkeyPreset.CtrlAltN => vk == Win32InteropHelper.VK_N && ctrlDown && altHeld && !shiftDown,
+                    NotchHotkeyPreset.AltShiftSpace => vk == Win32InteropHelper.VK_SPACE && altHeld && shiftDown && !ctrlDown,
+                    _ => false
+                };
+
+                if (matched)
                 {
                     ThreadPool.QueueUserWorkItem(_ => NotchToggleHotkeyPressed?.Invoke(this, EventArgs.Empty));
                     return (IntPtr)1;

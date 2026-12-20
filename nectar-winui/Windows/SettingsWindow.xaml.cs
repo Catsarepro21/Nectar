@@ -29,7 +29,7 @@ public sealed partial class SettingsWindow : Window
         HideTaskbarToggle.IsOn = App.Taskbar.HideTaskbar;
         AltTabToggle.IsOn = App.AltTabHook.IsEnabled;
         StartupToggle.IsOn = App.SystemControl.GetLaunchOnStartup();
-        GlobalNotchHotkeyToggle.IsOn = App.AltTabHook.GlobalNotchHotkeyEnabled;
+        NotchHotkeyCombo.SelectedIndex = (int)App.AltTabHook.NotchHotkeyPreset;
         Use24HourClockToggle.IsOn = App.Settings.Use24HourClock;
         UseCelsiusToggle.IsOn = App.Settings.UseCelsius;
         DockVisibilityCombo.SelectedIndex = (int)App.Dock.VisibilityMode;
@@ -202,10 +202,10 @@ public sealed partial class SettingsWindow : Window
         App.SystemControl.SetLaunchOnStartup(StartupToggle.IsOn);
     }
 
-    private void GlobalNotchHotkeyToggle_Toggled(object sender, RoutedEventArgs e)
+    private void NotchHotkeyCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_initializing || GlobalNotchHotkeyToggle is null) return;
-        App.AltTabHook.GlobalNotchHotkeyEnabled = GlobalNotchHotkeyToggle.IsOn;
+        if (_initializing || NotchHotkeyCombo.SelectedIndex < 0) return;
+        App.AltTabHook.NotchHotkeyPreset = (NotchHotkeyPreset)NotchHotkeyCombo.SelectedIndex;
         App.Settings.SaveToDisk();
     }
 

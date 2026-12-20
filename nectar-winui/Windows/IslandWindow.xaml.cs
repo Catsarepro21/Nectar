@@ -31,8 +31,8 @@ public sealed partial class IslandWindow : Window
     private const double CollapsedMediaWidth = 276.0;  // compact active media ticker
     private const double CollapsedHeight = 30.0;
     private const double ExpandedWidth = 580.0;
-    private const double FixedHwndWidthDip = 580.0;
-    private const double FixedHwndHeightDip = 380.0;
+    private const double FixedHwndWidthDip = 612.0;   // +16 DIP per side for Apple-style spring overshoot
+    private const double FixedHwndHeightDip = 404.0;  // +24 DIP vertical overshoot headroom
     private const double EarRadiusDip = 12.0;
 
     private static readonly SolidColorBrush DarkInkBrush = new(Color.FromArgb(255, 11, 14, 20));
@@ -72,6 +72,8 @@ public sealed partial class IslandWindow : Window
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int vKey);
     private int _activeTab;
+    private int _prevActiveTab;
+    private double _springZeta = SpringMath.ExpandZeta;
     private bool _isPointerInside;
     private string _lastClockMinute = string.Empty;
     private string _lastMediaSignature = string.Empty;
@@ -536,10 +538,23 @@ public sealed partial class IslandWindow : Window
             targetH = CollapsedHeight;
         }
 
-        double widthDelta = Math.Abs(targetW - _curWidthDip);
-        // Crisp critically damped spring: omega=19.0 (~200-230ms) expand/collapse/retract,
-        // omega=22.0 (~170-200ms) for in-place tab morphs.
-        _springOmega = widthDelta > 40.0 ? 19.0 : 22.0;
+        bool isExpanding = targetW > _curWidthDip + 16.0 || targetH > _curHeightDip + 16.0;
+        bool isCollapsing = targetW < _curWidthDip - 16.0 || targetH < _curHeightDip - 16.0;
+        if (isExpanding)
+        {
+            _springOmega = SpringMath.ExpandOmega;
+            _springZeta = SpringMath.ExpandZeta;
+        }
+        else if (isCollapsing)
+        {
+            _springOmega = SpringMath.CollapseOmega;
+            _springZeta = SpringMath.CollapseZeta;
+        }
+        else
+        {
+            _springOmega = SpringMath.MorphOmega;
+            _springZeta = SpringMath.MorphZeta;
+        }
 
         _targetWidthDip = Math.Clamp(targetW, 144.0, FixedHwndWidthDip);
         _targetHeightDip = Math.Clamp(targetH, 28.0, FixedHwndHeightDip);
@@ -578,10 +593,11 @@ public sealed partial class IslandWindow : Window
         double dt = Math.Clamp((now - _lastSpringTick) / (double)Stopwatch.Frequency, 0.001, 0.033);
         _lastSpringTick = now;
 
-        // Deliberate critically damped spring (~320-360ms expand/retract, ~240-280ms tab morph, zero jitter)
+        // Apple Dynamic Island asymmetric spring: organic overshoot on expand, clean tuck on collapse
         double omega = _springOmega;
-        StepSpring(ref _curWidthDip, ref _velWidthDip, _targetWidthDip, omega, dt);
-        StepSpring(ref _curHeightDip, ref _velHeightDip, _targetHeightDip, omega, dt);
+        double zeta = _springZeta;
+        SpringMath.Step(ref _curWidthDip, ref _velWidthDip, _targetWidthDip, omega, zeta, dt);
+        SpringMath.Step(ref _curHeightDip, ref _velHeightDip, _targetHeightDip, omega, zeta, dt);
 
         ApplyNotchGeometryFrame(_curWidthDip, _curHeightDip);
 
@@ -604,26 +620,13 @@ public sealed partial class IslandWindow : Window
         }
     }
 
-    private static void StepSpring(ref double value, ref double velocity, double target, double omega, double dt)
-    {
-        double f = 1.0 + 2.0 * dt * omega;
-        double oo = omega * omega;
-        double hoo = dt * oo;
-        double hhoo = dt * hoo;
-        double detInv = 1.0 / (f + hhoo);
-        double detX = f * value + dt * velocity + hhoo * target;
-        double detV = velocity + hoo * (target - value);
-        value = detX * detInv;
-        velocity = detV * detInv;
-    }
-
     private void ApplyNotchGeometryFrame(double widthDip, double heightDip)
     {
         try
         {
             double w = Math.Clamp(widthDip, 144.0, FixedHwndWidthDip);
             double h = Math.Clamp(heightDip, 28.0, FixedHwndHeightDip);
-            double bottomRadDip = h > 60.0 ? 22.0 : 13.0;
+            double bottomRadDip = SpringMath.InterpolateCornerRadius(h);
 
             NotchHost.Width = w;
             NotchHost.Height = h;
@@ -743,33 +746,56 @@ public sealed partial class IslandWindow : Window
             panels[i].Visibility = active ? Visibility.Visible : Visibility.Collapsed;
             if (active && animateTabSlide)
             {
-                AnimateTabPanelEntrance(panels[i]);
+                int dir = _activeTab == _prevActiveTab ? 0 : (_activeTab > _prevActiveTab ? 1 : -1);
+                AnimateTabPanelEntrance(panels[i], dir);
             }
         }
+        _prevActiveTab = _activeTab;
     }
 
-    private static void AnimateTabPanelEntrance(FrameworkElement panel)
+    private static void AnimateTabPanelEntrance(FrameworkElement panel, int direction)
     {
         try
         {
             var visual = ElementCompositionPreview.GetElementVisual(panel);
             var compositor = visual.Compositor;
 
-            visual.Properties.InsertVector3("Translation", new Vector3(0f, 6f, 0f));
+            float startX = direction == 0 ? 0f : (direction > 0 ? 16f : -16f);
+            float startY = direction == 0 ? 8f : 2f;
+            visual.Properties.InsertVector3("Translation", new Vector3(startX, startY, 0f));
+            visual.CenterPoint = new Vector3((float)Math.Max(1.0, panel.ActualWidth / 2.0), (float)Math.Max(1.0, panel.ActualHeight / 2.0), 0f);
+            visual.Scale = new Vector3(0.978f, 0.978f, 1f);
             visual.Opacity = 0f;
 
             var transAnim = compositor.CreateSpringVector3Animation();
-            transAnim.DampingRatio = 0.82f;
-            transAnim.Period = TimeSpan.FromMilliseconds(34);
+            transAnim.DampingRatio = 0.80f;
+            transAnim.Period = TimeSpan.FromMilliseconds(36);
             transAnim.FinalValue = Vector3.Zero;
             visual.StartAnimation("Translation", transAnim);
 
+            var scaleAnim = compositor.CreateSpringVector3Animation();
+            scaleAnim.DampingRatio = 0.82f;
+            scaleAnim.Period = TimeSpan.FromMilliseconds(36);
+            scaleAnim.FinalValue = Vector3.One;
+            visual.StartAnimation(nameof(visual.Scale), scaleAnim);
+
             var opacityAnim = compositor.CreateScalarKeyFrameAnimation();
-            opacityAnim.Duration = TimeSpan.FromMilliseconds(130);
+            opacityAnim.Duration = TimeSpan.FromMilliseconds(145);
             opacityAnim.InsertKeyFrame(1.0f, 1.0f);
             visual.StartAnimation(nameof(visual.Opacity), opacityAnim);
         }
         catch { }
+    }
+
+    private void RootGrid_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Escape && _isExpanded)
+        {
+            if (e.OriginalSource is TextBox or PasswordBox) return;
+            _openedExternally = false;
+            SetExpanded(false);
+            e.Handled = true;
+        }
     }
 
     private void RefreshActiveTabAsync()

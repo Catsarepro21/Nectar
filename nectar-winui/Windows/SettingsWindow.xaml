@@ -60,9 +60,15 @@
                         <ToggleSwitch x:Name="StartupToggle"
                                       Header="Launch Nectar on Windows Startup"
                                       Toggled="StartupToggle_Toggled" />
-                        <ToggleSwitch x:Name="GlobalNotchHotkeyToggle"
-                                      Header="Global Notch Toggle Hotkey (Ctrl+Shift+Space)"
-                                      Toggled="GlobalNotchHotkeyToggle_Toggled" />
+                        <ComboBox x:Name="NotchHotkeyCombo"
+                                  Header="Global Notch Toggle Hotkey"
+                                  SelectionChanged="NotchHotkeyCombo_SelectionChanged"
+                                  Width="260">
+                            <ComboBoxItem Content="Alt + Shift + N (Default)" Tag="0" />
+                            <ComboBoxItem Content="Ctrl + Alt + N" Tag="1" />
+                            <ComboBoxItem Content="Alt + Shift + Space" Tag="2" />
+                            <ComboBoxItem Content="Disabled" Tag="3" />
+                        </ComboBox>
                         <ToggleSwitch x:Name="Use24HourClockToggle"
                                       Header="Use 24-Hour Clock (Dock &amp; Notch)"
                                       Toggled="Use24HourClockToggle_Toggled" />
