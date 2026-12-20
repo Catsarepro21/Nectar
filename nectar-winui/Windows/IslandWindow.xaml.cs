@@ -789,13 +789,45 @@ public sealed partial class IslandWindow : Window
 
     private void RootGrid_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key == VirtualKey.Escape && _isExpanded)
+        if (!_isExpanded) return;
+
+        if (e.Key == VirtualKey.Escape)
         {
             if (e.OriginalSource is TextBox or PasswordBox) return;
             _openedExternally = false;
             SetExpanded(false);
             e.Handled = true;
+            return;
         }
+
+        bool ctrlDown = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
+            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        if (!ctrlDown) return;
+
+        if (e.Key == VirtualKey.Tab)
+        {
+            bool shiftDown = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift)
+                .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+            int nextTab = (_activeTab + (shiftDown ? 6 : 1)) % 7;
+            SwitchToTab(nextTab);
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key >= VirtualKey.Number1 && e.Key <= VirtualKey.Number7)
+        {
+            SwitchToTab((int)e.Key - (int)VirtualKey.Number1);
+            e.Handled = true;
+        }
+    }
+
+    private void SwitchToTab(int tabIndex)
+    {
+        if (tabIndex < 0 || tabIndex > 6 || tabIndex == _activeTab) return;
+        _activeTab = tabIndex;
+        ResizeAndPositionIsland();
+        ApplyActiveTabVisuals(animateTabSlide: true);
+        RefreshActiveTabAsync();
     }
 
     private void RefreshActiveTabAsync()

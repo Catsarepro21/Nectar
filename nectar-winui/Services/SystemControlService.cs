@@ -24,6 +24,15 @@ public sealed class SystemControlService
 
     public bool IsNetworkAvailable() => NetworkInterface.GetIsNetworkAvailable();
 
+    public bool LockWorkstation()
+    {
+        try { return LockWorkStationNative(); }
+        catch { return false; }
+    }
+
+    [DllImport("user32.dll", EntryPoint = "LockWorkStation", SetLastError = true)]
+    private static extern bool LockWorkStationNative();
+
     public BatteryInfo GetBatteryInfo()
     {
         if (Win32InteropHelper.GetSystemPowerStatus(out var status))
