@@ -536,11 +536,13 @@ public sealed partial class DockWindow : Window
 
             var indicator = new Border
             {
-                Width = item.IsFocused ? 16 : 12,
-                Height = 3,
-                CornerRadius = new CornerRadius(1.5),
+                Width = item.IsFocused ? 5 : 4,
+                Height = item.IsFocused ? 5 : 4,
+                CornerRadius = new CornerRadius(2.5),
                 HorizontalAlignment = HorizontalAlignment.Center,
-                Background = item.IsFocused ? accentBrush : runningBrush,
+                Background = item.IsFocused
+                    ? new SolidColorBrush(Color.FromArgb(255, 245, 247, 250))
+                    : new SolidColorBrush(Color.FromArgb(148, 226, 232, 240)),
                 Opacity = item.IsRunning ? 1.0 : 0.0
             };
 
@@ -553,11 +555,14 @@ public sealed partial class DockWindow : Window
                 Width = 44,
                 Height = 44,
                 Padding = new Thickness(0),
-                CornerRadius = new CornerRadius(10),
+                CornerRadius = new CornerRadius(11),
                 Background = item.IsFocused
-                    ? new SolidColorBrush(Color.FromArgb(255, 26, 30, 41))
+                    ? new SolidColorBrush(Color.FromArgb(22, 255, 255, 255))
                     : new SolidColorBrush(Colors.Transparent),
-                BorderThickness = new Thickness(0)
+                BorderBrush = item.IsFocused
+                    ? new SolidColorBrush(Color.FromArgb(28, 255, 255, 255))
+                    : new SolidColorBrush(Colors.Transparent),
+                BorderThickness = new Thickness(item.IsFocused ? 1 : 0)
             };
 
             ToolTipService.SetToolTip(btn, item.Title);

@@ -247,7 +247,7 @@ public sealed partial class IslandWindow : Window
         };
 
         // Smooth 280ms collapse delay after cursor leaves expanded notch
-        _collapseDelayTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(280) };
+        _collapseDelayTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(420) };
         _collapseDelayTimer.Tick += (_, _) =>
         {
             _collapseDelayTimer.Stop();
@@ -490,11 +490,11 @@ public sealed partial class IslandWindow : Window
 
     private double GetExpandedHeightForTab(int tab) => tab switch
     {
-        0 => 228.0, // Status
+        0 => (AdaptiveSuggestionBar?.Visibility == Visibility.Visible ? 226.0 : 194.0), // Status
         1 => 246.0, // Media
         2 => _cachedBrightnessSupported ? 248.0 : 210.0, // Controls (clean 3-row layout, auto-tightens if Brightness hidden)
         3 => 274.0, // Clips
-        4 => 222.0, // Focus
+        4 => 188.0, // Focus
         5 => App.Settings.DropTabStyle == DropTabStyle.MinimalistRipple ? 196.0 : 180.0, // Drop
         6 => 264.0, // Alerts Inbox
         7 => 268.0, // Calendar Agenda
@@ -903,6 +903,7 @@ public sealed partial class IslandWindow : Window
     {
         if (sender is Button btn && int.TryParse(btn.Tag?.ToString(), out int idx))
         {
+            _collapseDelayTimer.Stop();
             int next = Math.Clamp(idx, 0, 8);
             if (next == _activeTab && _isExpanded) return;
             _activeTab = next;
@@ -1493,7 +1494,7 @@ public sealed partial class IslandWindow : Window
         EqBar2.Background = brush;
         EqBar3.Background = brush;
         EqBar4.Background = brush;
-        FocusStartPauseBtn.Background = brush;
+        UpdateFocusStartButtonVisual();
         RenderFocusRing();
     }
 
@@ -2474,8 +2475,24 @@ public sealed partial class IslandWindow : Window
         if (!_isPointerInside) _bannerDismissTimer.Start();
     }
 
+    private void UpdateFocusStartButtonVisual()
+    {
+        if (FocusStartPauseBtn is null) return;
+        if (_focusRunning)
+        {
+            FocusStartPauseBtn.Background = new SolidColorBrush(Color.FromArgb(32, 255, 255, 255));
+            FocusStartPauseBtn.Foreground = LightInkBrush;
+        }
+        else
+        {
+            FocusStartPauseBtn.Background = new SolidColorBrush(Color.FromArgb(255, 245, 247, 250));
+            FocusStartPauseBtn.Foreground = DarkInkBrush;
+        }
+    }
+
     private void UpdateFocusText()
     {
+        UpdateFocusStartButtonVisual();
         string mmss = $"{(int)_focusRemaining.TotalMinutes:D2}:{_focusRemaining.Seconds:D2}";
         FocusCountdownText.Text = mmss;
         StatusFocusPillText.Text = _focusRunning ? $"Focus {mmss}" : $"Focus {_focusPresetMinutes}m";
@@ -2505,8 +2522,8 @@ public sealed partial class IslandWindow : Window
         {
             Width = r * 2,
             Height = r * 2,
-            Stroke = new SolidColorBrush(Color.FromArgb(32, 255, 255, 255)),
-            StrokeThickness = 5
+            Stroke = new SolidColorBrush(Color.FromArgb(26, 255, 255, 255)),
+            StrokeThickness = 4
         };
         Canvas.SetLeft(track, cx - r);
         Canvas.SetTop(track, cy - r);
@@ -2539,8 +2556,8 @@ public sealed partial class IslandWindow : Window
             var arc = new Microsoft.UI.Xaml.Shapes.Path
             {
                 Data = geo,
-                Stroke = App.Accent.CreateSolidBrush(255),
-                StrokeThickness = 5,
+                Stroke = new SolidColorBrush(_focusRunning ? Color.FromArgb(255, 52, 211, 153) : Color.FromArgb(235, 245, 247, 250)),
+                StrokeThickness = 4,
                 StrokeStartLineCap = PenLineCap.Round,
                 StrokeEndLineCap = PenLineCap.Round
             };
@@ -2591,8 +2608,8 @@ public sealed partial class IslandWindow : Window
         string status = s.ServiceInstalled && !s.ServiceRunning
             ? "Service stopped"
             : (s.Connected
-                ? (s.Devices.Count == 0 ? "Listening for nearby devices" : $"{s.Devices.Count} nearby")
-                : s.StatusText);
+                ? (s.Devices.Count == 0 ? "Listening nearby" : $"{s.Devices.Count} nearby")
+                : (!s.ServiceInstalled ? "NekoDrop offline" : s.StatusText));
         SetDropStatusText(status);
 
         if (DropStartServiceBtn is not null)
@@ -3715,7 +3732,12 @@ public sealed partial class IslandWindow : Window
 
             if (AdaptiveSuggestionBar is not null)
             {
-                AdaptiveSuggestionBar.Visibility = App.Adaptive.Enabled ? Visibility.Visible : Visibility.Collapsed;
+                bool wasVis = AdaptiveSuggestionBar.Visibility == Visibility.Visible;
+                AdaptiveSuggestionBar.Visibility = hasPending ? Visibility.Visible : Visibility.Collapsed;
+                if (wasVis != hasPending && _isExpanded && _activeTab == 0)
+                {
+                    ResizeAndPositionIsland();
+                }
             }
 
             if (AdaptiveApplyBtn is not null)

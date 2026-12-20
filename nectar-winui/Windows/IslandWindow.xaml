@@ -444,57 +444,48 @@
                                            Foreground="#8C96A8" />
                             </StackPanel>
 
-                            <Border Background="#0AFFFFFF"
-                                    BorderBrush="#14FFFFFF"
-                                    BorderThickness="1"
-                                    CornerRadius="10"
-                                    Padding="9,6">
-                                <StackPanel Spacing="4">
-                                    <TextBlock Text="UP NEXT"
-                                               FontFamily="Segoe UI Variable"
-                                               FontSize="9.5"
-                                               FontWeight="SemiBold"
-                                               CharacterSpacing="60"
-                                               Foreground="#6E7787" />
-                                    <StackPanel x:Name="StatusUpNextPanel" Spacing="4" />
-                                </StackPanel>
-                            </Border>
+                            <StackPanel Spacing="3" Margin="0,2,0,2">
+                                <TextBlock Text="UP NEXT"
+                                           FontFamily="Segoe UI Variable"
+                                           FontSize="9.5"
+                                           FontWeight="SemiBold"
+                                           CharacterSpacing="70"
+                                           Foreground="#6E7787" />
+                                <StackPanel x:Name="StatusUpNextPanel" Spacing="3" />
+                            </StackPanel>
 
-                            <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,2,0,0">
+                            <StackPanel Orientation="Horizontal" Spacing="5" Margin="0,2,0,0">
                                 <Button Click="StatusVolumeQuick_Click"
                                         Height="26"
                                         Padding="9,0"
-                                        CornerRadius="13"
-                                        Background="#10FFFFFF"
-                                        BorderBrush="#1AFFFFFF"
-                                        BorderThickness="1"
+                                        CornerRadius="9"
+                                        Background="#0EFFFFFF"
+                                        BorderThickness="0"
                                         ToolTipService.ToolTip="Open Volume Mixer">
                                     <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
                                         <FontIcon Glyph="&#xE767;" FontSize="11" Foreground="#C8D0DE" />
-                                        <TextBlock Text="Volume" FontFamily="Segoe UI Variable" FontSize="11" Foreground="#E2E8F0" />
+                                        <TextBlock Text="Volume" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#E2E8F0" />
                                     </StackPanel>
                                 </Button>
                                 <Button Click="StatusSettingsQuick_Click"
                                         Height="26"
                                         Padding="9,0"
-                                        CornerRadius="13"
-                                        Background="#10FFFFFF"
-                                        BorderBrush="#1AFFFFFF"
-                                        BorderThickness="1"
+                                        CornerRadius="9"
+                                        Background="#0EFFFFFF"
+                                        BorderThickness="0"
                                         ToolTipService.ToolTip="Open Nectar Settings">
                                     <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
                                         <FontIcon Glyph="&#xE713;" FontSize="11" Foreground="#C8D0DE" />
-                                        <TextBlock Text="Settings" FontFamily="Segoe UI Variable" FontSize="11" Foreground="#E2E8F0" />
+                                        <TextBlock Text="Settings" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#E2E8F0" />
                                     </StackPanel>
                                 </Button>
                                 <Button Click="StatusLockQuick_Click"
                                         Height="26"
-                                        Width="30"
+                                        Width="28"
                                         Padding="0"
-                                        CornerRadius="13"
-                                        Background="#10FFFFFF"
-                                        BorderBrush="#1AFFFFFF"
-                                        BorderThickness="1"
+                                        CornerRadius="9"
+                                        Background="#0EFFFFFF"
+                                        BorderThickness="0"
                                         ToolTipService.ToolTip="Lock PC">
                                     <FontIcon Glyph="&#xE72E;" FontSize="11" Foreground="#C8D0DE" />
                                 </Button>
@@ -625,8 +616,9 @@
                                 </Button>
                             </StackPanel>
 
-                            <!-- Compact Adaptive Suggestion / Seeding Pill -->
+                            <!-- Compact Adaptive Suggestion Pill (only shown when a suggestion is ready) -->
                             <Border x:Name="AdaptiveSuggestionBar"
+                                    Visibility="Collapsed"
                                     Background="#10FFFFFF"
                                     BorderBrush="#1AFFFFFF"
                                     BorderThickness="1"
@@ -1058,9 +1050,9 @@
                             </StackPanel>
 
                             <StackPanel Orientation="Horizontal" Spacing="6">
-                                <Button x:Name="FocusStartPauseBtn" Click="FocusStartPause_Click" Content="Start" Background="#3B82F6" Foreground="#FFFFFF" FontWeight="SemiBold" CornerRadius="10" Padding="14,6" BorderThickness="0" />
-                                <Button Click="FocusReset_Click" Content="Reset" Background="#0DFFFFFF" Foreground="#E6ECF5" CornerRadius="10" Padding="12,6" BorderThickness="0" />
-                                <Button x:Name="FocusDndToggleBtn" Click="CtrlDnd_Click" Content="DND" Background="#0DFFFFFF" Foreground="#E6ECF5" CornerRadius="10" Padding="12,6" BorderThickness="0" />
+                                <Button x:Name="FocusStartPauseBtn" Click="FocusStartPause_Click" Content="Start" Height="30" Padding="18,0" Background="#F5F7FA" Foreground="#0B0E14" FontSize="11.5" FontWeight="SemiBold" CornerRadius="15" BorderThickness="0" />
+                                <Button Click="FocusReset_Click" Content="Reset" Height="30" Padding="12,0" Background="#0EFFFFFF" Foreground="#DCE3EE" FontSize="11" CornerRadius="15" BorderThickness="0" />
+                                <Button x:Name="FocusDndToggleBtn" Click="CtrlDnd_Click" Content="DND" Height="30" Padding="12,0" Background="#0EFFFFFF" Foreground="#DCE3EE" FontSize="11" CornerRadius="15" BorderThickness="0" />
                             </StackPanel>
                         </StackPanel>
                     </Grid>
