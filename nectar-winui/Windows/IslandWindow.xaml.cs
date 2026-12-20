@@ -2440,8 +2440,7 @@ public sealed partial class IslandWindow : Window
             ApplyTabStylePreferences();
             if (_isExpanded && (_activeTab == 5 || _activeTab == 8))
             {
-                _targetHeightDip = GetExpandedHeightForTab(_activeTab);
-                EnsureSpringLoop();
+                ResizeAndPositionIsland();
             }
         });
     }

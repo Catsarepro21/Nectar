@@ -168,7 +168,7 @@ public sealed class SettingsService
     {
         if (_dropTabStyle == style) return;
         _dropTabStyle = style;
-        if (persist && !_suppressAutoSave) SaveNow();
+        if (persist && !_suppressAutoSave) SaveToDisk();
         TabStyleChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -176,7 +176,7 @@ public sealed class SettingsService
     {
         if (_phoneTabStyle == style) return;
         _phoneTabStyle = style;
-        if (persist && !_suppressAutoSave) SaveNow();
+        if (persist && !_suppressAutoSave) SaveToDisk();
         TabStyleChanged?.Invoke(this, EventArgs.Empty);
     }
 
