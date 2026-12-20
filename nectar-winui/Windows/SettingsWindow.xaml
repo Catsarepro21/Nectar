@@ -160,6 +160,23 @@
                             </ComboBox>
                         </StackPanel>
 
+                        <StackPanel Orientation="Horizontal" Spacing="16">
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="AirDrop (Drop) Tab Style" FontSize="12" Foreground="#B3FFFFFF" />
+                                <ComboBox x:Name="DropTabStyleCombo" Width="240" SelectionChanged="DropTabStyleCombo_SelectionChanged">
+                                    <ComboBoxItem Content="Borderless Shelf + Peer Avatars" />
+                                    <ComboBoxItem Content="Minimalist Ripple + Floating Tray" />
+                                </ComboBox>
+                            </StackPanel>
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="Phone (iPhone Mirroring) Tab Style" FontSize="12" Foreground="#B3FFFFFF" />
+                                <ComboBox x:Name="PhoneTabStyleCombo" Width="240" SelectionChanged="PhoneTabStyleCombo_SelectionChanged">
+                                    <ComboBoxItem Content="Lockscreen Preview + Quick Actions" />
+                                    <ComboBoxItem Content="Ultra-Compact Continuity Bar" />
+                                </ComboBox>
+                            </StackPanel>
+                        </StackPanel>
+
                         <ToggleSwitch x:Name="SuppressToastsToggle"
                                       Header="Suppress Native Windows Toasts"
                                       OffContent="Off"

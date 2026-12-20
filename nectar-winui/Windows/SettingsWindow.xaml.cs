@@ -38,6 +38,8 @@ public sealed partial class SettingsWindow : Window
         WindowSnapHotkeysToggle.IsOn = App.Settings.EnableWindowSnapHotkeys;
         NotchVisibilityCombo.SelectedIndex = (int)App.Settings.NotchVisibilityMode;
         GlassPresetCombo.SelectedIndex = (int)App.Settings.ActivePresetId;
+        DropTabStyleCombo.SelectedIndex = (int)App.Settings.DropTabStyle;
+        PhoneTabStyleCombo.SelectedIndex = (int)App.Settings.PhoneTabStyle;
         SuppressToastsToggle.IsOn = App.Notifications.SuppressNativeToasts;
         GamingModeToggle.IsOn = App.GamingMode.ManualOverride;
         CalendarIcsUrlsBox.Text = string.Join(Environment.NewLine, App.Calendar.FeedUrls);
@@ -318,6 +320,18 @@ public sealed partial class SettingsWindow : Window
         }
     }
 
+    private void DropTabStyleCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_initializing || DropTabStyleCombo is null || DropTabStyleCombo.SelectedIndex < 0) return;
+        App.Settings.SetDropTabStyle((DropTabStyle)DropTabStyleCombo.SelectedIndex);
+    }
+
+    private void PhoneTabStyleCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_initializing || PhoneTabStyleCombo is null || PhoneTabStyleCombo.SelectedIndex < 0) return;
+        App.Settings.SetPhoneTabStyle((PhoneTabStyle)PhoneTabStyleCombo.SelectedIndex);
+    }
+
     private void SuppressToastsToggle_Toggled(object sender, RoutedEventArgs e)
     {
         if (_initializing || SuppressToastsToggle is null) return;
@@ -385,6 +399,8 @@ public sealed partial class SettingsWindow : Window
             {
                 _initializing = true;
                 GlassPresetCombo.SelectedIndex = (int)App.Settings.ActivePresetId;
+                DropTabStyleCombo.SelectedIndex = (int)App.Settings.DropTabStyle;
+                PhoneTabStyleCombo.SelectedIndex = (int)App.Settings.PhoneTabStyle;
                 MatchAccentToggle.IsOn = App.Accent.MatchWindowsAccent;
                 HideTaskbarToggle.IsOn = App.Taskbar.HideTaskbar;
                 AltTabToggle.IsOn = App.AltTabHook.IsEnabled;

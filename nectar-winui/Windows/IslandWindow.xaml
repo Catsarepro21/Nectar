@@ -951,141 +951,147 @@
                         </StackPanel>
                     </Grid>
 
-                    <!-- TAB 5: DROP (AirDrop Staging Tray + Live NekoDrop Radar Card) -->
-                    <Grid x:Name="PanelDrop" Grid.Row="1" Visibility="Collapsed" ColumnSpacing="12" Padding="2,0">
+                    <!-- TAB 5: DROP (Borderless AirDrop Shelf + Peer Avatars / Minimalist Ripple) -->
+                    <Grid x:Name="PanelDrop" Grid.Row="1" Visibility="Collapsed" Padding="4,2">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="1.12*" />
-                            <ColumnDefinition Width="0.88*" />
+                            <ColumnDefinition Width="1.05*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="0.95*" />
                         </Grid.ColumnDefinitions>
 
-                        <!-- Left Column: Obsidian AirDrop Staging Tray -->
+                        <!-- Left Column: Borderless Staging Shelf + Quiet Ghost Actions -->
                         <Grid Grid.Column="0" RowSpacing="8">
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
-                            <Grid Grid.Row="0">
-                                <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-                                    <TextBlock Text="AirDrop Tray" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Foreground="#F1F5F9" VerticalAlignment="Center" />
-                                    <Border x:Name="DropCountBadge" Background="#16FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1" CornerRadius="8" Padding="7,1.5" VerticalAlignment="Center">
-                                        <TextBlock x:Name="DropSelectedFilesText" Text="0 files" FontFamily="Segoe UI Variable" FontSize="9.5" FontWeight="SemiBold" Foreground="#94A3B8" />
-                                    </Border>
-                                </StackPanel>
-                                <Button x:Name="DropClearBtn" Click="DropClearShelf_Click" HorizontalAlignment="Right" Height="22" Padding="8,0" CornerRadius="7" Background="#0DFFFFFF" BorderThickness="0">
-                                    <TextBlock Text="Clear" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#8C96A8" />
-                                </Button>
-                            </Grid>
+                            <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
+                                <StackPanel x:Name="DropShelfPanel" Spacing="0" VerticalAlignment="Center" />
+                            </ScrollViewer>
 
-                            <Border Grid.Row="1" Background="#0AFFFFFF" BorderBrush="#1BFFFFFF" BorderThickness="1" CornerRadius="14" Padding="8">
-                                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                    <StackPanel x:Name="DropShelfPanel" Spacing="5" VerticalAlignment="Center">
-                                        <TextBlock x:Name="DropShelfEmptyText" Text="Drop files or paste (Ctrl+V)" TextWrapping="Wrap" FontFamily="Segoe UI Variable" FontSize="11" Foreground="#7A8496" HorizontalAlignment="Center" />
-                                    </StackPanel>
-                                </ScrollViewer>
-                            </Border>
-
-                            <Grid Grid.Row="2" ColumnSpacing="6">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="5">
-                                    <Button Click="DropPickFiles_Click" Height="30" Padding="9,0" CornerRadius="9" Background="#15FFFFFF" BorderBrush="#1EFFFFFF" BorderThickness="1" ToolTipService.ToolTip="Choose files to stage">
-                                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                                            <FontIcon Glyph="&#xE710;" FontSize="10" Foreground="#E2E8F0" />
-                                            <TextBlock Text="Add" FontFamily="Segoe UI Variable" FontSize="10.5" FontWeight="SemiBold" Foreground="#F1F5F9" />
+                            <Grid Grid.Row="1">
+                                <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                    <Button Click="DropPickFiles_Click" Background="Transparent" BorderThickness="0" Padding="2,2" ToolTipService.ToolTip="Choose files to stage">
+                                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                            <FontIcon Glyph="&#xE710;" FontSize="10" Foreground="#94A3B8" />
+                                            <TextBlock Text="Add" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#B4BECA" />
                                         </StackPanel>
                                     </Button>
-                                    <Button x:Name="DropPasteBtn" Click="DropPaste_Click" Height="30" Padding="9,0" CornerRadius="9" Background="#12FFFFFF" BorderBrush="#18FFFFFF" BorderThickness="1" ToolTipService.ToolTip="Paste files, screenshot, or text (Ctrl+V)">
-                                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                                            <FontIcon Glyph="&#xE77F;" FontSize="10" Foreground="#CBD5E1" />
-                                            <TextBlock Text="Paste" FontFamily="Segoe UI Variable" FontSize="10.5" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                                    <Button x:Name="DropPasteBtn" Click="DropPaste_Click" Background="Transparent" BorderThickness="0" Padding="2,2" ToolTipService.ToolTip="Paste files, screenshot, or text (Ctrl+V)">
+                                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                            <FontIcon Glyph="&#xE77F;" FontSize="10" Foreground="#94A3B8" />
+                                            <TextBlock Text="Paste" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#B4BECA" />
                                         </StackPanel>
                                     </Button>
-                                    <Button Click="DropReceive_Click" Height="30" Padding="9,0" CornerRadius="9" Background="#0DFFFFFF" BorderBrush="#14FFFFFF" BorderThickness="1" ToolTipService.ToolTip="Open received files folder">
-                                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                    <Button Click="DropReceive_Click" Background="Transparent" BorderThickness="0" Padding="2,2" ToolTipService.ToolTip="Open received files folder">
+                                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                                             <FontIcon Glyph="&#xE896;" FontSize="10" Foreground="#94A3B8" />
-                                            <TextBlock Text="Inbox" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#C8D0DE" />
+                                            <TextBlock Text="Inbox" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#B4BECA" />
                                         </StackPanel>
                                     </Button>
                                 </StackPanel>
-                                <Button x:Name="DropSendBtn" Grid.Column="1" Click="DropSend_Click" IsEnabled="False" Height="30" Padding="12,0" CornerRadius="9" Background="#3B82F6" BorderBrush="#6693C5FD" BorderThickness="1">
-                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                                        <FontIcon Glyph="&#xE724;" FontSize="10" Foreground="#FFFFFF" />
-                                        <TextBlock Text="Send" FontFamily="Segoe UI Variable" FontSize="10.5" FontWeight="SemiBold" Foreground="#FFFFFF" />
-                                    </StackPanel>
+
+                                <Button x:Name="DropClearBtn" Click="DropClearShelf_Click" HorizontalAlignment="Right" Background="Transparent" BorderThickness="0" Padding="4,2" Visibility="Collapsed">
+                                    <TextBlock Text="Clear" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#7A8496" />
                                 </Button>
                             </Grid>
                         </Grid>
 
-                        <!-- Right Column: Live AirDrop Radar Card -->
-                        <Border Grid.Column="1" Background="#0AFFFFFF" BorderBrush="#18FFFFFF" BorderThickness="1" CornerRadius="14" Padding="10,8">
-                            <Grid RowSpacing="4">
+                        <!-- Quiet Vertical Hairline -->
+                        <Border Grid.Column="1" Width="1" Background="#14FFFFFF" Margin="16,4,16,4" />
+
+                        <!-- Right Column: Style A (Peer Avatars + Send Pill) OR Style B (Minimalist Ripple) -->
+                        <Grid Grid.Column="2">
+                            <!-- STYLE A: Borderless Circular AirDrop Peer Avatars + Solid White Send Pill -->
+                            <Grid x:Name="DropAvatarsView" Visibility="Visible" RowSpacing="8">
                                 <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
                                     <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
 
-                                <Grid Grid.Row="0">
-                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                        <Ellipse x:Name="DropRadarDot" Width="6.5" Height="6.5" Fill="#60A5FA" VerticalAlignment="Center" />
-                                        <TextBlock x:Name="DropRadarTitle" Text="AirDrop Radar" FontFamily="Segoe UI Variable" FontSize="11.5" FontWeight="SemiBold" Foreground="#F1F5F9" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                    </StackPanel>
-                                    <Button x:Name="DropRefreshBtn" Click="DropRefresh_Click" HorizontalAlignment="Right" Width="22" Height="22" Padding="0" CornerRadius="11" Background="#12FFFFFF" BorderThickness="0" ToolTipService.ToolTip="Scan for nearby devices">
-                                        <FontIcon Glyph="&#xE72C;" FontSize="10" Foreground="#A0AABA" />
-                                    </Button>
-                                </Grid>
-
-                                <Canvas x:Name="RadarCanvas" Grid.Row="1" Width="206" Height="110" HorizontalAlignment="Center" VerticalAlignment="Center" />
-
-                                <Grid Grid.Row="2" ColumnSpacing="6">
+                                <Grid Grid.Row="0" ColumnSpacing="12" VerticalAlignment="Center">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
+
+                                    <StackPanel x:Name="DropPeerAvatarsPanel" Grid.Column="0" Orientation="Horizontal" Spacing="14" HorizontalAlignment="Center" VerticalAlignment="Center" />
+
+                                    <Button x:Name="DropSendBtn"
+                                            Grid.Column="1"
+                                            Click="DropSend_Click"
+                                            IsEnabled="False"
+                                            Height="32"
+                                            Padding="16,0"
+                                            CornerRadius="16"
+                                            Background="#F5F7FA"
+                                            BorderThickness="0"
+                                            VerticalAlignment="Center">
+                                        <TextBlock Text="Send" FontFamily="Segoe UI Variable" FontSize="11.5" FontWeight="SemiBold" Foreground="#0A0C10" />
+                                    </Button>
+                                </Grid>
+
+                                <Grid Grid.Row="1">
                                     <TextBlock x:Name="DropStatusSubtitle"
-                                               Grid.Column="0"
                                                Text="Scanning nearby..."
                                                FontFamily="Segoe UI Variable"
                                                FontSize="10"
-                                               Foreground="#8C96A8"
+                                               Foreground="#6E788A"
                                                VerticalAlignment="Center"
-                                               TextTrimming="CharacterEllipsis"
-                                               MaxLines="2"
-                                               TextWrapping="Wrap" />
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                                        <Button x:Name="DropStartServiceBtn"
-                                                Click="DropStartService_Click"
-                                                Visibility="Collapsed"
-                                                Height="24"
-                                                Padding="8,0"
-                                                CornerRadius="8"
-                                                Background="#2E3B82F6"
-                                                BorderBrush="#6660A5FA"
-                                                BorderThickness="1">
-                                            <TextBlock Text="Start" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#DBEAFE" />
+                                               TextTrimming="CharacterEllipsis" />
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10" VerticalAlignment="Center">
+                                        <Button x:Name="DropStartServiceBtn" Click="DropStartService_Click" Visibility="Collapsed" Background="Transparent" BorderThickness="0" Padding="2,1">
+                                            <TextBlock Text="Start Service" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#CBD5E1" />
                                         </Button>
-                                        <Button x:Name="DropOpenAppBtn"
-                                                Click="DropOpenApp_Click"
-                                                Height="24"
-                                                Padding="8,0"
-                                                CornerRadius="8"
-                                                Background="#14FFFFFF"
-                                                BorderBrush="#1EFFFFFF"
-                                                BorderThickness="1"
-                                                ToolTipService.ToolTip="Open NekoDrop">
-                                            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                                                <FontIcon Glyph="&#xE8A7;" FontSize="9" Foreground="#CBD5E1" />
-                                                <TextBlock Text="Open" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#E2E8F0" />
-                                            </StackPanel>
+                                        <Button x:Name="DropOpenAppBtn" Click="DropOpenApp_Click" Background="Transparent" BorderThickness="0" Padding="2,1">
+                                            <TextBlock Text="Open NekoDrop" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#8C96A8" />
+                                        </Button>
+                                        <Button x:Name="DropRefreshBtn" Click="DropRefresh_Click" Background="Transparent" BorderThickness="0" Padding="2,1" ToolTipService.ToolTip="Refresh nearby devices">
+                                            <FontIcon Glyph="&#xE72C;" FontSize="10" Foreground="#7A8496" />
                                         </Button>
                                     </StackPanel>
                                 </Grid>
                             </Grid>
-                        </Border>
+
+                            <!-- STYLE B: Minimalist White-Hairline Concentric Ripple (Zero Crosshairs, Zero Boxes) -->
+                            <Grid x:Name="DropRippleView" Visibility="Collapsed" RowSpacing="4">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <Canvas x:Name="RadarCanvas" Grid.Row="0" Width="220" Height="112" HorizontalAlignment="Center" VerticalAlignment="Center" />
+
+                                <Grid Grid.Row="1">
+                                    <TextBlock x:Name="DropRippleStatusText"
+                                               Text="Scanning nearby..."
+                                               FontFamily="Segoe UI Variable"
+                                               FontSize="10"
+                                               Foreground="#6E788A"
+                                               VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10" VerticalAlignment="Center">
+                                        <Button x:Name="DropRippleSendBtn"
+                                                Click="DropSend_Click"
+                                                Visibility="Collapsed"
+                                                Height="22"
+                                                Padding="10,0"
+                                                CornerRadius="11"
+                                                Background="#F5F7FA"
+                                                BorderThickness="0">
+                                            <TextBlock Text="Send" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#0A0C10" />
+                                        </Button>
+                                        <Button Click="DropOpenApp_Click" Background="Transparent" BorderThickness="0" Padding="2,1">
+                                            <TextBlock Text="Open" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#8C96A8" />
+                                        </Button>
+                                        <Button Click="DropRefresh_Click" Background="Transparent" BorderThickness="0" Padding="2,1" ToolTipService.ToolTip="Refresh nearby devices">
+                                            <FontIcon Glyph="&#xE72C;" FontSize="10" Foreground="#7A8496" />
+                                        </Button>
+                                    </StackPanel>
+                                </Grid>
+                            </Grid>
+                        </Grid>
                     </Grid>
 
                     <!-- TAB 6: LIVE NOTIFICATIONS INBOX (RAM-only, explicit permission flow) -->
@@ -1145,160 +1151,185 @@
                         </ScrollViewer>
                     </Grid>
 
-                    <!-- TAB 8: PHONE (Apple-style iPhone Mirroring Hero + Titanium Device Silhouette) -->
-                    <Grid x:Name="PanelPhone" Grid.Row="1" Visibility="Collapsed" ColumnSpacing="14" Padding="2,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="126" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
+                    <!-- TAB 8: PHONE (Apple Continuity Bar OR Lockscreen Preview + Hidden Path Flyout) -->
+                    <Grid x:Name="PanelPhone" Grid.Row="1" Visibility="Collapsed" Padding="6,0">
+                        <Grid.Resources>
+                            <Flyout x:Name="PhonePathFlyout" Placement="BottomEdgeAlignedRight">
+                                <StackPanel Width="290" Spacing="8" Padding="2">
+                                    <TextBlock Text="iPhone Link Executable" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Foreground="#F1F5F9" />
+                                    <Grid ColumnSpacing="6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="PhoneCustomPathBox"
+                                                 Grid.Column="0"
+                                                 PlaceholderText="Auto-detect iPhone Link.exe"
+                                                 FontFamily="Segoe UI Variable"
+                                                 FontSize="11"
+                                                 Height="30"
+                                                 Padding="8,4"
+                                                 CornerRadius="8"
+                                                 LostFocus="PhoneCustomPathBox_LostFocus"
+                                                 KeyDown="PhoneCustomPathBox_KeyDown" />
+                                        <Button Grid.Column="1" Click="PhoneBrowseExe_Click" Height="30" Padding="10,0" CornerRadius="8">
+                                            <TextBlock Text="Browse" FontFamily="Segoe UI Variable" FontSize="11" FontWeight="SemiBold" />
+                                        </Button>
+                                    </Grid>
+                                    <TextBlock x:Name="PhoneResolvedPathText"
+                                               Text="Detecting iPhone Link..."
+                                               FontFamily="Segoe UI Variable"
+                                               FontSize="10"
+                                               Foreground="#8C96A8"
+                                               TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Flyout>
+                        </Grid.Resources>
 
-                        <!-- Left Column: Tactile Titanium iPhone Silhouette Preview -->
-                        <Border Grid.Column="0" Background="#09FFFFFF" BorderBrush="#16FFFFFF" BorderThickness="1" CornerRadius="14" Padding="10,8">
-                            <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <!-- Outer Titanium Bezel -->
-                                <Border Width="82" Height="138" CornerRadius="18" Background="#FF07090E" BorderThickness="1.75">
-                                    <Border.BorderBrush>
-                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                            <GradientStop Color="#66FFFFFF" Offset="0" />
-                                            <GradientStop Color="#1EFFFFFF" Offset="0.48" />
-                                            <GradientStop Color="#44FFFFFF" Offset="1" />
+                        <!-- STYLE B (Default): Cropped Titanium Lockscreen Preview + Quick Actions -->
+                        <Grid x:Name="PhoneLockscreenView" Visibility="Visible" ColumnSpacing="20">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="124" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Cropped Titanium iPhone Peeking Up From Bottom Edge -->
+                            <Border Grid.Column="0"
+                                    Width="104"
+                                    Height="122"
+                                    VerticalAlignment="Bottom"
+                                    HorizontalAlignment="Center"
+                                    Margin="0,4,0,-14"
+                                    CornerRadius="22,22,0,0"
+                                    Background="#FF090B10"
+                                    BorderThickness="2,2,2,0">
+                                <Border.BorderBrush>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                        <GradientStop Color="#70FFFFFF" Offset="0" />
+                                        <GradientStop Color="#24FFFFFF" Offset="0.5" />
+                                        <GradientStop Color="#52FFFFFF" Offset="1" />
+                                    </LinearGradientBrush>
+                                </Border.BorderBrush>
+                                <Border Margin="4,4,4,0" CornerRadius="17,17,0,0" BorderBrush="#14FFFFFF" BorderThickness="0.5,0.5,0.5,0">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0.15,0" EndPoint="0.85,1">
+                                            <GradientStop Color="#FF222734" Offset="0" />
+                                            <GradientStop Color="#FF11141C" Offset="0.55" />
+                                            <GradientStop Color="#FF080A0F" Offset="1" />
                                         </LinearGradientBrush>
-                                    </Border.BorderBrush>
-                                    <Grid Padding="4">
-                                        <!-- Inner OLED Screen -->
-                                        <Border CornerRadius="13.5" Background="#FF0B101B" BorderBrush="#12FFFFFF" BorderThickness="0.5">
-                                            <Grid>
-                                                <!-- Soft Ambient Glow -->
-                                                <Ellipse x:Name="PhoneScreenGlowOuter" Width="70" Height="70" Fill="#1E3B82F6" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                <Ellipse x:Name="PhoneScreenGlowInner" Width="44" Height="44" Fill="#2A60A5FA" HorizontalAlignment="Center" VerticalAlignment="Center" />
-
-                                                <!-- Miniature Dynamic Island -->
-                                                <Border Width="24" Height="6" CornerRadius="3" Background="#FF020305" BorderBrush="#20FFFFFF" BorderThickness="0.5" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,5,0,0" />
-
-                                                <!-- Center Device Glyph + State -->
-                                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="5">
-                                                    <Border x:Name="PhoneScreenGlyphRing" Width="30" Height="30" CornerRadius="15" Background="#24FFFFFF" BorderBrush="#3BFFFFFF" BorderThickness="1" HorizontalAlignment="Center">
-                                                        <FontIcon x:Name="PhoneScreenGlyph" Glyph="&#xE8EA;" FontSize="13" Foreground="#F1F5F9" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                    </Border>
-                                                    <TextBlock x:Name="PhonePreviewStateText" Text="Standby" FontFamily="Segoe UI Variable" FontSize="8.5" FontWeight="SemiBold" Foreground="#CBD5E1" HorizontalAlignment="Center" />
-                                                </StackPanel>
-
-                                                <!-- Miniature Home Indicator -->
-                                                <Border Width="26" Height="2.5" CornerRadius="1.25" Background="#52FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,4" />
-                                            </Grid>
-                                        </Border>
+                                    </Border.Background>
+                                    <Grid>
+                                        <!-- Miniature Dynamic Island -->
+                                        <Border Width="28" Height="7" CornerRadius="3.5" Background="#FF000000" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,6,0,0" />
+                                        <!-- Live Lockscreen Clock -->
+                                        <TextBlock x:Name="PhoneLockClockText"
+                                                   Text="9:41"
+                                                   FontFamily="Segoe UI Variable Display"
+                                                   FontSize="22"
+                                                   FontWeight="Light"
+                                                   Foreground="#EEF2F7"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Top"
+                                                   Margin="0,24,0,0" />
                                     </Grid>
                                 </Border>
-                            </Grid>
-                        </Border>
-
-                        <!-- Right Column: Mirroring Hero Controls + Sleek Path Bar -->
-                        <Grid Grid.Column="1" RowSpacing="8">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="*" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-
-                            <!-- Header: Device Name, Transport/Battery Pill, Refresh -->
-                            <Grid Grid.Row="0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                    <Ellipse x:Name="PhoneStatusDot" Width="7.5" Height="7.5" Fill="#60A5FA" VerticalAlignment="Center" />
-                                    <TextBlock x:Name="PhoneDeviceTitleText" Text="iPhone" FontFamily="Segoe UI Variable" FontSize="14" FontWeight="SemiBold" Foreground="#F8FAFC" VerticalAlignment="Center" />
-                                    <Border x:Name="PhoneTransportBadge" Background="#163B82F6" BorderBrush="#3360A5FA" BorderThickness="1" CornerRadius="8" Padding="7,1.5" VerticalAlignment="Center">
-                                        <TextBlock x:Name="PhoneTransportBadgeText" Text="USB / Wi-Fi" FontFamily="Segoe UI Variable" FontSize="9.5" FontWeight="SemiBold" Foreground="#93C5FD" />
-                                    </Border>
-                                </StackPanel>
-                                <Button Grid.Column="1" Click="PhoneRefresh_Click" Width="26" Height="26" Padding="0" CornerRadius="13" Background="#12FFFFFF" BorderThickness="0" ToolTipService.ToolTip="Refresh iPhone status">
-                                    <FontIcon Glyph="&#xE72C;" FontSize="10.5" Foreground="#A0AABA" />
-                                </Button>
-                            </Grid>
-
-                            <!-- Hero Action Surface -->
-                            <Border Grid.Row="1" Background="#0AFFFFFF" BorderBrush="#18FFFFFF" BorderThickness="1" CornerRadius="13" Padding="11,9">
-                                <Grid RowSpacing="8">
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="*" />
-                                    </Grid.RowDefinitions>
-
-                                    <Grid Grid.Row="0">
-                                        <TextBlock x:Name="PhoneStatusDetailText"
-                                                   Text="Ready to mirror"
-                                                   FontFamily="Segoe UI Variable"
-                                                   FontSize="11"
-                                                   Foreground="#CBD5E1"
-                                                   VerticalAlignment="Center"
-                                                   TextTrimming="CharacterEllipsis" />
-                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="4" VerticalAlignment="Center">
-                                            <Border Background="#12FFFFFF" CornerRadius="6" Padding="6,1.5">
-                                                <TextBlock Text="Frameless" FontFamily="Segoe UI Variable" FontSize="9" Foreground="#94A3B8" />
-                                            </Border>
-                                            <Border Background="#12FFFFFF" CornerRadius="6" Padding="6,1.5">
-                                                <TextBlock Text="Auto-Start" FontFamily="Segoe UI Variable" FontSize="9" Foreground="#94A3B8" />
-                                            </Border>
-                                        </StackPanel>
-                                    </Grid>
-
-                                    <Button x:Name="PhoneStartMirrorBtn"
-                                            Grid.Row="1"
-                                            Click="PhoneStartMirror_Click"
-                                            HorizontalAlignment="Stretch"
-                                            Height="34"
-                                            Padding="14,0"
-                                            CornerRadius="10"
-                                            BorderBrush="#7793C5FD"
-                                            BorderThickness="1">
-                                        <Button.Background>
-                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                                                <GradientStop Color="#FF2563EB" Offset="0" />
-                                                <GradientStop Color="#FF3B82F6" Offset="1" />
-                                            </LinearGradientBrush>
-                                        </Button.Background>
-                                        <StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <FontIcon Glyph="&#xE8EA;" FontSize="12.5" Foreground="#FFFFFF" />
-                                            <TextBlock x:Name="PhoneStartMirrorText" Text="Start Mirroring" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Foreground="#FFFFFF" />
-                                        </StackPanel>
-                                    </Button>
-                                </Grid>
                             </Border>
 
-                            <!-- Compact Executable Path Config Bar -->
-                            <StackPanel Grid.Row="2" Spacing="3">
-                                <Grid ColumnSpacing="6">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBox x:Name="PhoneCustomPathBox"
-                                             Grid.Column="0"
-                                             PlaceholderText="iPhone Link.exe / iphone-link-v4.exe (auto-detect)"
-                                             FontFamily="Segoe UI Variable"
-                                             FontSize="10.5"
-                                             MinHeight="26"
-                                             Height="26"
-                                             Padding="8,3"
-                                             CornerRadius="8"
-                                             Background="#0DFFFFFF"
-                                             BorderBrush="#1AFFFFFF"
-                                             BorderThickness="1"
-                                             Foreground="#DCE3EE"
-                                             LostFocus="PhoneCustomPathBox_LostFocus"
-                                             KeyDown="PhoneCustomPathBox_KeyDown" />
-                                    <Button Grid.Column="1" Click="PhoneBrowseExe_Click" Height="26" Padding="9,0" CornerRadius="8" Background="#14FFFFFF" BorderBrush="#1EFFFFFF" BorderThickness="1">
-                                        <TextBlock Text="Browse" FontFamily="Segoe UI Variable" FontSize="10.5" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                            <!-- Clean Right Lockup: Title + Status + Monochrome White Pill + Ghost Icon Buttons -->
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="10">
+                                <StackPanel Spacing="2">
+                                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                        <TextBlock x:Name="PhoneDeviceTitleText" Text="iPhone" FontFamily="Segoe UI Variable" FontSize="16" FontWeight="SemiBold" Foreground="#F8FAFC" VerticalAlignment="Center" />
+                                        <Ellipse x:Name="PhoneStatusDot" Width="6" Height="6" Fill="#60A5FA" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="PhoneStatusDetailText"
+                                               Text="USB · Ready"
+                                               FontFamily="Segoe UI Variable"
+                                               FontSize="11.5"
+                                               Foreground="#8C96A8"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <Button x:Name="PhoneStartMirrorBtn"
+                                            Click="PhoneStartMirror_Click"
+                                            Height="34"
+                                            Padding="18,0"
+                                            CornerRadius="17"
+                                            Background="#F5F7FA"
+                                            BorderThickness="0">
+                                        <TextBlock x:Name="PhoneStartMirrorText" Text="Start Mirroring" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Foreground="#0A0C10" />
                                     </Button>
-                                </Grid>
-                                <TextBlock x:Name="PhoneResolvedPathText"
-                                           Text="Detecting iPhone Link..."
-                                           FontFamily="Segoe UI Variable"
-                                           FontSize="9.5"
-                                           Foreground="#6E788A"
-                                           TextTrimming="CharacterEllipsis" />
+                                    <Button Click="PhoneRefresh_Click"
+                                            Width="34"
+                                            Height="34"
+                                            Padding="0"
+                                            CornerRadius="17"
+                                            Background="#14FFFFFF"
+                                            BorderBrush="#22FFFFFF"
+                                            BorderThickness="1"
+                                            ToolTipService.ToolTip="Refresh iPhone status">
+                                        <FontIcon Glyph="&#xE72C;" FontSize="12" Foreground="#CBD5E1" />
+                                    </Button>
+                                    <Button Click="PhoneConfigFlyout_Click"
+                                            Width="34"
+                                            Height="34"
+                                            Padding="0"
+                                            CornerRadius="17"
+                                            Background="#14FFFFFF"
+                                            BorderBrush="#22FFFFFF"
+                                            BorderThickness="1"
+                                            ToolTipService.ToolTip="Configure iPhone Link path">
+                                        <FontIcon Glyph="&#xE713;" FontSize="12" Foreground="#CBD5E1" />
+                                    </Button>
+                                </StackPanel>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- STYLE A: Ultra-Compact Continuity Bar (~138px Notch height) -->
+                        <Grid x:Name="PhoneCompactView" Visibility="Collapsed" VerticalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                                <FontIcon Glyph="&#xE8EA;" FontSize="22" Foreground="#CBD5E1" VerticalAlignment="Center" />
+                                <StackPanel Spacing="1" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <TextBlock x:Name="PhoneCompactTitleText" Text="iPhone" FontFamily="Segoe UI Variable" FontSize="14.5" FontWeight="SemiBold" Foreground="#F8FAFC" VerticalAlignment="Center" />
+                                        <Ellipse x:Name="PhoneCompactStatusDot" Width="5.5" Height="5.5" Fill="#60A5FA" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="PhoneCompactSubtitleText"
+                                               Text="USB · Ready"
+                                               FontFamily="Segoe UI Variable"
+                                               FontSize="11"
+                                               Foreground="#8C96A8"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <Button x:Name="PhoneCompactMirrorBtn"
+                                        Click="PhoneStartMirror_Click"
+                                        Height="32"
+                                        Padding="16,0"
+                                        CornerRadius="16"
+                                        Background="#F5F7FA"
+                                        BorderThickness="0">
+                                    <TextBlock x:Name="PhoneCompactMirrorText" Text="Mirror" FontFamily="Segoe UI Variable" FontSize="11.5" FontWeight="SemiBold" Foreground="#0A0C10" />
+                                </Button>
+                                <Button Click="PhoneConfigFlyout_Click"
+                                        Width="32"
+                                        Height="32"
+                                        Padding="0"
+                                        CornerRadius="16"
+                                        Background="#14FFFFFF"
+                                        BorderBrush="#22FFFFFF"
+                                        BorderThickness="1"
+                                        ToolTipService.ToolTip="iPhone Link settings &amp; path">
+                                    <FontIcon Glyph="&#xE712;" FontSize="12" Foreground="#CBD5E1" />
+                                </Button>
                             </StackPanel>
                         </Grid>
                     </Grid>

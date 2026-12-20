@@ -196,6 +196,8 @@ public sealed partial class IslandWindow : Window
         App.Notifications.SuppressNativeToastsChanged += OnSuppressToastsChanged;
         App.Calendar.CalendarChanged += OnCalendarChanged;
         App.NekoDrop.SnapshotChanged += OnNekoDropChanged;
+        App.Settings.TabStyleChanged += OnTabStyleChanged;
+        ApplyTabStylePreferences();
         App.Taskbar.HideTaskbarChanged += OnHideTaskbarChanged;
         App.Dock.VisibilityModeChanged += OnDockVisibilityChanged;
         App.ClipboardHistory.HistoryChanged += OnClipboardHistoryChanged;
@@ -322,6 +324,7 @@ public sealed partial class IslandWindow : Window
             App.Notifications.SuppressNativeToastsChanged -= OnSuppressToastsChanged;
             App.Calendar.CalendarChanged -= OnCalendarChanged;
             App.NekoDrop.SnapshotChanged -= OnNekoDropChanged;
+            App.Settings.TabStyleChanged -= OnTabStyleChanged;
             App.Taskbar.HideTaskbarChanged -= OnHideTaskbarChanged;
             App.Dock.VisibilityModeChanged -= OnDockVisibilityChanged;
             App.ClipboardHistory.HistoryChanged -= OnClipboardHistoryChanged;
@@ -475,10 +478,10 @@ public sealed partial class IslandWindow : Window
         2 => _cachedBrightnessSupported ? 286.0 : 248.0, // Controls (includes Wave 2 strip, auto-tightens if Brightness hidden)
         3 => 274.0, // Clips
         4 => 222.0, // Focus
-        5 => 256.0, // Drop
+        5 => App.Settings.DropTabStyle == DropTabStyle.MinimalistRipple ? 196.0 : 180.0, // Drop
         6 => 264.0, // Alerts Inbox
         7 => 268.0, // Calendar Agenda
-        8 => 234.0, // Phone
+        8 => App.Settings.PhoneTabStyle == PhoneTabStyle.CompactBar ? 136.0 : 186.0, // Phone
         _ => 192.0
     };
 
@@ -2430,59 +2433,80 @@ public sealed partial class IslandWindow : Window
         DispatcherQueue.TryEnqueue(() => ApplyNekoDrop(snapshot));
     }
 
+    private void OnTabStyleChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            ApplyTabStylePreferences();
+            if (_isExpanded && (_activeTab == 5 || _activeTab == 8))
+            {
+                _targetHeightDip = GetExpandedHeightForTab(_activeTab);
+                EnsureSpringLoop();
+            }
+        });
+    }
+
+    private void ApplyTabStylePreferences()
+    {
+        bool ripple = App.Settings.DropTabStyle == DropTabStyle.MinimalistRipple;
+        if (DropAvatarsView is not null) DropAvatarsView.Visibility = ripple ? Visibility.Collapsed : Visibility.Visible;
+        if (DropRippleView is not null) DropRippleView.Visibility = ripple ? Visibility.Visible : Visibility.Collapsed;
+
+        bool compactPhone = App.Settings.PhoneTabStyle == PhoneTabStyle.CompactBar;
+        if (PhoneLockscreenView is not null) PhoneLockscreenView.Visibility = compactPhone ? Visibility.Collapsed : Visibility.Visible;
+        if (PhoneCompactView is not null) PhoneCompactView.Visibility = compactPhone ? Visibility.Visible : Visibility.Collapsed;
+
+        RenderDropShelf();
+        ApplyNekoDrop(App.NekoDrop.Current);
+    }
+
+    private void SetDropStatusText(string text)
+    {
+        if (DropStatusSubtitle is not null) DropStatusSubtitle.Text = text;
+        if (DropRippleStatusText is not null) DropRippleStatusText.Text = text;
+    }
+
     private void ApplyNekoDrop(NekoSnapshot s)
     {
-        string moduleSuffix = s.Modules is { Count: > 0 } ? $" · {s.Modules.Count}m" : string.Empty;
-        DropRadarTitle.Text = s.Connected
-            ? $"AirDrop · {s.Devices.Count} nearby{moduleSuffix}"
-            : "AirDrop Radar";
-        if (DropRadarDot is not null)
-        {
-            var dotColor = s.Connected
-                ? Color.FromArgb(255, 52, 211, 153)
-                : (s.ServiceInstalled && !s.ServiceRunning
-                    ? Color.FromArgb(255, 251, 191, 36)
-                    : Color.FromArgb(255, 96, 165, 250));
-            DropRadarDot.Fill = new SolidColorBrush(dotColor);
-        }
-        DropStatusSubtitle.Text = s.ServiceInstalled && !s.ServiceRunning
-            ? "NekoDrop service stopped"
-            : s.StatusText;
+        string status = s.ServiceInstalled && !s.ServiceRunning
+            ? "Service stopped"
+            : (s.Connected
+                ? (s.Devices.Count == 0 ? "Listening for nearby devices" : $"{s.Devices.Count} nearby")
+                : s.StatusText);
+        SetDropStatusText(status);
+
         if (DropStartServiceBtn is not null)
         {
             DropStartServiceBtn.Visibility = s.ServiceInstalled && !s.ServiceRunning
                 ? Visibility.Visible
                 : Visibility.Collapsed;
         }
-        UpdateDropCountBadge();
+        UpdateDropSendControls();
+        RenderDropPeerAvatars(s);
         RenderDropRadar(s);
     }
 
-    private void UpdateDropCountBadge()
+    private void UpdateDropSendControls()
     {
-        int n = _queuedDropFiles.Count;
-        if (DropSelectedFilesText is not null)
+        bool hasFiles = _queuedDropFiles.Count > 0;
+        if (DropSendBtn is not null)
         {
-            DropSelectedFilesText.Text = n == 1 ? "1 file" : $"{n} files";
-            DropSelectedFilesText.Foreground = new SolidColorBrush(
-                n > 0 ? Color.FromArgb(255, 191, 219, 254) : Color.FromArgb(255, 148, 163, 184));
+            DropSendBtn.IsEnabled = hasFiles;
+            DropSendBtn.Opacity = hasFiles ? 1.0 : 0.38;
         }
-        if (DropCountBadge is not null)
+        if (DropRippleSendBtn is not null)
         {
-            DropCountBadge.Background = new SolidColorBrush(
-                n > 0 ? Color.FromArgb(46, 59, 130, 246) : Color.FromArgb(22, 255, 255, 255));
-            DropCountBadge.BorderBrush = new SolidColorBrush(
-                n > 0 ? Color.FromArgb(102, 96, 165, 250) : Color.FromArgb(31, 255, 255, 255));
+            DropRippleSendBtn.Visibility = hasFiles ? Visibility.Visible : Visibility.Collapsed;
         }
         if (DropClearBtn is not null)
         {
-            DropClearBtn.Opacity = n > 0 ? 1.0 : 0.45;
+            DropClearBtn.Visibility = hasFiles ? Visibility.Visible : Visibility.Collapsed;
         }
     }
 
     private async void DropStartService_Click(object sender, RoutedEventArgs e)
     {
-        DropStatusSubtitle.Text = "Starting NekoDropService...";
+        SetDropStatusText("Starting NekoDropService...");
         bool ok = await App.NekoDrop.StartWindowsServiceElevatedAsync();
         if (ok)
         {
@@ -2490,7 +2514,7 @@ public sealed partial class IslandWindow : Window
         }
         else
         {
-            DropStatusSubtitle.Text = "Could not start service (cancelled or denied)";
+            SetDropStatusText("Could not start service");
         }
     }
 
@@ -2499,7 +2523,7 @@ public sealed partial class IslandWindow : Window
         bool ok = App.NekoDrop.TryOpenOrUncloakCompanion();
         if (!ok)
         {
-            DropStatusSubtitle.Text = "NekoDrop app not found";
+            SetDropStatusText("NekoDrop not installed");
         }
     }
 
@@ -2516,71 +2540,77 @@ public sealed partial class IslandWindow : Window
         };
     }
 
+    private static string FormatShortFileSize(string path)
+    {
+        try
+        {
+            var info = new System.IO.FileInfo(path);
+            if (!info.Exists) return string.Empty;
+            double bytes = info.Length;
+            if (bytes < 1024) return $"{bytes:0} B";
+            if (bytes < 1024 * 1024) return $"{bytes / 1024.0:0.#} KB";
+            if (bytes < 1024L * 1024 * 1024) return $"{bytes / (1024.0 * 1024.0):0.#} MB";
+            return $"{bytes / (1024.0 * 1024.0 * 1024.0):0.##} GB";
+        }
+        catch { return string.Empty; }
+    }
+
     private void RenderDropShelf()
     {
         if (DropShelfPanel is null) return;
         DropShelfPanel.Children.Clear();
-        UpdateDropCountBadge();
+        UpdateDropSendControls();
+
+        bool rippleMode = App.Settings.DropTabStyle == DropTabStyle.MinimalistRipple;
 
         if (_queuedDropFiles.Count == 0)
         {
             DropShelfPanel.VerticalAlignment = VerticalAlignment.Center;
-            if (DropSendBtn is not null) DropSendBtn.IsEnabled = false;
 
-            var emptyStack = new StackPanel
+            var innerRow = new StackPanel
             {
+                Orientation = Orientation.Horizontal,
+                Spacing = 7,
                 HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                Spacing = 5,
-                Padding = new Thickness(6, 10, 6, 10)
+                VerticalAlignment = VerticalAlignment.Center
             };
-
-            var iconWell = new Border
+            innerRow.Children.Add(new FontIcon
             {
-                Width = 34,
-                Height = 34,
-                CornerRadius = new CornerRadius(17),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                Background = new SolidColorBrush(Color.FromArgb(36, 59, 130, 246)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(90, 96, 165, 250)),
-                BorderThickness = new Thickness(1),
-                Child = new FontIcon
-                {
-                    Glyph = "\uE898",
-                    FontSize = 14,
-                    Foreground = new SolidColorBrush(Color.FromArgb(255, 147, 197, 253)),
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
-                }
-            };
-
-            emptyStack.Children.Add(iconWell);
-            emptyStack.Children.Add(new TextBlock
+                Glyph = "\uE723",
+                FontSize = 12,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 148, 163, 184))
+            });
+            innerRow.Children.Add(new TextBlock
             {
                 Text = "Drop files or paste",
                 FontFamily = new FontFamily("Segoe UI Variable"),
                 FontSize = 11.5,
-                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                Foreground = new SolidColorBrush(Color.FromArgb(255, 226, 232, 240)),
-                HorizontalAlignment = HorizontalAlignment.Center
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 180, 190, 204))
             });
-            emptyStack.Children.Add(new TextBlock
+
+            var dropHost = new Grid { Height = 64 };
+            if (!rippleMode)
             {
-                Text = "Drag onto Notch or press Ctrl+V",
-                FontFamily = new FontFamily("Segoe UI Variable"),
-                FontSize = 10,
-                Foreground = new SolidColorBrush(Color.FromArgb(255, 122, 132, 150)),
-                HorizontalAlignment = HorizontalAlignment.Center
-            });
+                dropHost.Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle
+                {
+                    RadiusX = 11,
+                    RadiusY = 11,
+                    Fill = new SolidColorBrush(Color.FromArgb(8, 255, 255, 255)),
+                    Stroke = new SolidColorBrush(Color.FromArgb(42, 255, 255, 255)),
+                    StrokeThickness = 1,
+                    StrokeDashArray = new DoubleCollection { 4, 3 }
+                });
+            }
+            dropHost.Children.Add(innerRow);
 
             var tapZone = new Button
             {
                 HorizontalAlignment = HorizontalAlignment.Stretch,
-                VerticalAlignment = VerticalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 Background = new SolidColorBrush(Colors.Transparent),
                 BorderThickness = new Thickness(0),
                 Padding = new Thickness(0),
-                Content = emptyStack
+                Content = dropHost
             };
             tapZone.Click += DropPickFiles_Click;
             DropShelfPanel.Children.Add(tapZone);
@@ -2588,32 +2618,27 @@ public sealed partial class IslandWindow : Window
         }
 
         DropShelfPanel.VerticalAlignment = VerticalAlignment.Top;
-        if (DropSendBtn is not null) DropSendBtn.IsEnabled = true;
 
-        foreach (var path in _queuedDropFiles.ToList())
+        for (int i = 0; i < _queuedDropFiles.Count; i++)
         {
+            string path = _queuedDropFiles[i];
             string name = System.IO.Path.GetFileName(path);
-            var row = new Grid { ColumnSpacing = 7, Padding = new Thickness(8, 5, 6, 5) };
+            string sizeLabel = FormatShortFileSize(path);
+
+            var row = new Grid { ColumnSpacing = 8, Padding = new Thickness(2, 6, 2, 6) };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var iconPill = new Border
+            var fileIcon = new FontIcon
             {
-                Width = 22,
-                Height = 22,
-                CornerRadius = new CornerRadius(6),
-                Background = new SolidColorBrush(Color.FromArgb(30, 59, 130, 246)),
-                Child = new FontIcon
-                {
-                    Glyph = GetDropFileGlyph(path),
-                    FontSize = 10.5,
-                    Foreground = new SolidColorBrush(Color.FromArgb(255, 147, 197, 253)),
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
-                }
+                Glyph = GetDropFileGlyph(path),
+                FontSize = 12,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 203, 213, 225)),
+                VerticalAlignment = VerticalAlignment.Center
             };
-            Grid.SetColumn(iconPill, 0);
+            Grid.SetColumn(fileIcon, 0);
 
             var openBtn = new Button
             {
@@ -2626,7 +2651,7 @@ public sealed partial class IslandWindow : Window
                 {
                     Text = name,
                     FontFamily = new FontFamily("Segoe UI Variable"),
-                    FontSize = 11,
+                    FontSize = 11.5,
                     Foreground = new SolidColorBrush(Color.FromArgb(255, 241, 245, 249)),
                     TextTrimming = TextTrimming.CharacterEllipsis
                 }
@@ -2643,35 +2668,144 @@ public sealed partial class IslandWindow : Window
             };
             Grid.SetColumn(openBtn, 1);
 
+            var sizeTb = new TextBlock
+            {
+                Text = sizeLabel,
+                FontFamily = new FontFamily("Segoe UI Variable"),
+                FontSize = 10.5,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 116, 126, 144)),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(sizeTb, 2);
+
             var removeBtn = new Button
             {
-                Width = 20,
-                Height = 20,
+                Width = 18,
+                Height = 18,
                 Padding = new Thickness(0),
-                CornerRadius = new CornerRadius(6),
-                Background = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255)),
+                Background = new SolidColorBrush(Colors.Transparent),
                 BorderThickness = new Thickness(0),
-                Content = new FontIcon { Glyph = "\uE711", FontSize = 8.5, Foreground = new SolidColorBrush(Color.FromArgb(255, 160, 170, 186)) }
+                Content = new FontIcon { Glyph = "\uE711", FontSize = 8.5, Foreground = new SolidColorBrush(Color.FromArgb(255, 120, 130, 148)) }
             };
             removeBtn.Click += (_, _) =>
             {
                 _queuedDropFiles.Remove(capturedPath);
                 RenderDropShelf();
             };
-            Grid.SetColumn(removeBtn, 2);
+            Grid.SetColumn(removeBtn, 3);
 
-            row.Children.Add(iconPill);
+            row.Children.Add(fileIcon);
             row.Children.Add(openBtn);
+            row.Children.Add(sizeTb);
             row.Children.Add(removeBtn);
 
             DropShelfPanel.Children.Add(new Border
             {
-                Background = new SolidColorBrush(Color.FromArgb(16, 255, 255, 255)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(20, 255, 255, 255)),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(9),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(i < _queuedDropFiles.Count - 1 ? (byte)16 : (byte)0, 255, 255, 255)),
+                BorderThickness = new Thickness(0, 0, 0, i < _queuedDropFiles.Count - 1 ? 1 : 0),
                 Child = row
             });
+        }
+    }
+
+    private void RenderDropPeerAvatars(NekoSnapshot s)
+    {
+        if (DropPeerAvatarsPanel is null) return;
+        DropPeerAvatarsPanel.Children.Clear();
+
+        if (s.Devices.Count == 0)
+        {
+            var emptyCircle = new Border
+            {
+                Width = 40,
+                Height = 40,
+                CornerRadius = new CornerRadius(20),
+                Background = new SolidColorBrush(Color.FromArgb(20, 255, 255, 255)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(34, 255, 255, 255)),
+                BorderThickness = new Thickness(1),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Child = new FontIcon
+                {
+                    Glyph = "\uE701",
+                    FontSize = 15,
+                    Foreground = new SolidColorBrush(Color.FromArgb(255, 180, 190, 204)),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+
+            var stack = new StackPanel { Spacing = 5, HorizontalAlignment = HorizontalAlignment.Center };
+            stack.Children.Add(emptyCircle);
+            stack.Children.Add(new TextBlock
+            {
+                Text = s.Connected ? "No devices" : "Nearby",
+                FontFamily = new FontFamily("Segoe UI Variable"),
+                FontSize = 10,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 136, 146, 164)),
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+
+            var tap = new Button
+            {
+                Background = new SolidColorBrush(Colors.Transparent),
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(2),
+                Content = stack
+            };
+            tap.Click += DropRefresh_Click;
+            DropPeerAvatarsPanel.Children.Add(tap);
+            return;
+        }
+
+        int count = Math.Min(s.Devices.Count, 3);
+        for (int i = 0; i < count; i++)
+        {
+            var peer = s.Devices[i];
+            string glyph = peer.Name.Contains("Mac", StringComparison.OrdinalIgnoreCase)
+                ? "\uE7F8"
+                : "\uE8EA";
+
+            var avatarCircle = new Border
+            {
+                Width = 40,
+                Height = 40,
+                CornerRadius = new CornerRadius(20),
+                Background = new SolidColorBrush(Color.FromArgb(28, 255, 255, 255)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(46, 255, 255, 255)),
+                BorderThickness = new Thickness(1),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Child = new FontIcon
+                {
+                    Glyph = glyph,
+                    FontSize = 15,
+                    Foreground = new SolidColorBrush(Color.FromArgb(255, 236, 241, 248)),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+
+            var stack = new StackPanel { Spacing = 5, Width = 58, HorizontalAlignment = HorizontalAlignment.Center };
+            stack.Children.Add(avatarCircle);
+            stack.Children.Add(new TextBlock
+            {
+                Text = peer.Name,
+                FontFamily = new FontFamily("Segoe UI Variable"),
+                FontSize = 10,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 203, 213, 225)),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+
+            var peerBtn = new Button
+            {
+                Background = new SolidColorBrush(Colors.Transparent),
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(0),
+                Content = stack
+            };
+            var captured = peer;
+            peerBtn.Click += async (_, _) => await SendQueuedFilesToPeerAsync(captured.Id);
+            DropPeerAvatarsPanel.Children.Add(peerBtn);
         }
     }
 
@@ -2680,53 +2814,16 @@ public sealed partial class IslandWindow : Window
         if (RadarCanvas is null) return;
         RadarCanvas.Children.Clear();
 
-        double cx = 103.0;
-        double cy = 55.0;
+        double cx = 110.0;
+        double cy = 56.0;
 
-        // Soft layered ambient radar glow
-        var glowOuter = new Ellipse
-        {
-            Width = 106,
-            Height = 106,
-            Fill = new SolidColorBrush(Color.FromArgb(s.Connected ? (byte)22 : (byte)14, 59, 130, 246))
-        };
-        Canvas.SetLeft(glowOuter, cx - 53);
-        Canvas.SetTop(glowOuter, cy - 53);
-        RadarCanvas.Children.Add(glowOuter);
-
-        var glowInner = new Ellipse
-        {
-            Width = 64,
-            Height = 64,
-            Fill = new SolidColorBrush(Color.FromArgb(s.Connected ? (byte)32 : (byte)20, 96, 165, 250))
-        };
-        Canvas.SetLeft(glowInner, cx - 32);
-        Canvas.SetTop(glowInner, cy - 32);
-        RadarCanvas.Children.Add(glowInner);
-
-        // Subtle crosshair axis lines
-        var hLine = new Microsoft.UI.Xaml.Shapes.Line
-        {
-            X1 = cx - 54, Y1 = cy, X2 = cx + 54, Y2 = cy,
-            Stroke = new SolidColorBrush(Color.FromArgb(16, 255, 255, 255)),
-            StrokeThickness = 1
-        };
-        var vLine = new Microsoft.UI.Xaml.Shapes.Line
-        {
-            X1 = cx, Y1 = cy - 52, X2 = cx, Y2 = cy + 52,
-            Stroke = new SolidColorBrush(Color.FromArgb(16, 255, 255, 255)),
-            StrokeThickness = 1
-        };
-        RadarCanvas.Children.Add(hLine);
-        RadarCanvas.Children.Add(vLine);
-
-        // 4 concentric AirDrop radar rings with graduated alpha
+        // 4 ultra-delicate borderless white-hairline concentric rings (zero crosshairs, zero boxes)
         (double rad, byte alpha)[] rings =
         [
-            (16.0, 74),
-            (29.0, 50),
-            (42.0, 30),
-            (53.0, 16)
+            (15.0, 56),
+            (28.0, 36),
+            (42.0, 22),
+            (55.0, 12)
         ];
 
         foreach (var (rad, alpha) in rings)
@@ -2735,7 +2832,7 @@ public sealed partial class IslandWindow : Window
             {
                 Width = rad * 2,
                 Height = rad * 2,
-                Stroke = new SolidColorBrush(Color.FromArgb(alpha, 147, 197, 253)),
+                Stroke = new SolidColorBrush(Color.FromArgb(alpha, 255, 255, 255)),
                 StrokeThickness = 1
             };
             Canvas.SetLeft(ring, cx - rad);
@@ -2743,71 +2840,66 @@ public sealed partial class IslandWindow : Window
             RadarCanvas.Children.Add(ring);
         }
 
-        // Center glowing emitter node
-        var centerHalo = new Ellipse
+        // Soft white glowing center dot
+        var halo = new Ellipse
         {
-            Width = 22,
-            Height = 22,
-            Fill = new SolidColorBrush(Color.FromArgb(46, 59, 130, 246)),
-            Stroke = new SolidColorBrush(Color.FromArgb(110, 147, 197, 253)),
-            StrokeThickness = 1
+            Width = 18,
+            Height = 18,
+            Fill = new SolidColorBrush(Color.FromArgb(30, 255, 255, 255))
         };
-        Canvas.SetLeft(centerHalo, cx - 11);
-        Canvas.SetTop(centerHalo, cy - 11);
-        RadarCanvas.Children.Add(centerHalo);
+        Canvas.SetLeft(halo, cx - 9);
+        Canvas.SetTop(halo, cy - 9);
+        RadarCanvas.Children.Add(halo);
 
-        var originDot = new Ellipse
+        var centerDot = new Ellipse
         {
-            Width = 9,
-            Height = 9,
-            Fill = s.Connected
-                ? new SolidColorBrush(Color.FromArgb(255, 52, 211, 153))
-                : App.Accent.CreateSolidBrush(255)
+            Width = 8,
+            Height = 8,
+            Fill = new SolidColorBrush(Color.FromArgb(255, 245, 247, 250))
         };
-        Canvas.SetLeft(originDot, cx - 4.5);
-        Canvas.SetTop(originDot, cy - 4.5);
-        RadarCanvas.Children.Add(originDot);
+        Canvas.SetLeft(centerDot, cx - 4);
+        Canvas.SetTop(centerDot, cy - 4);
+        RadarCanvas.Children.Add(centerDot);
 
-        int count = Math.Min(s.Devices.Count, 5);
+        int count = Math.Min(s.Devices.Count, 4);
         for (int i = 0; i < count; i++)
         {
             var peer = s.Devices[i];
-            double angle = Math.PI * (0.15 + 0.70 * ((i + 0.5) / Math.Max(1, count)));
-            double dist = 36.0 + (i % 2) * 14.0;
-            double px = cx - dist * Math.Cos(angle);
+            double angle = Math.PI * (0.18 + 0.64 * ((i + 0.5) / Math.Max(1, count)));
+            double dist = 38.0 + (i % 2) * 14.0;
+            double px = cx + dist * Math.Cos(angle - Math.PI * 0.5);
             double py = cy - dist * Math.Sin(angle);
 
-            var pillContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+            var pillContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
             pillContent.Children.Add(new FontIcon
             {
-                Glyph = "\uE8EA",
-                FontSize = 9.5,
-                Foreground = new SolidColorBrush(Color.FromArgb(255, 147, 197, 253))
+                Glyph = peer.Name.Contains("Mac", StringComparison.OrdinalIgnoreCase) ? "\uE7F8" : "\uE8EA",
+                FontSize = 10,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 203, 213, 225))
             });
             pillContent.Children.Add(new TextBlock
             {
                 Text = peer.Name,
                 FontFamily = new FontFamily("Segoe UI Variable"),
                 FontSize = 10,
-                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                Foreground = new SolidColorBrush(Colors.White),
-                MaxWidth = 76,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 241, 245, 249)),
+                MaxWidth = 82,
                 TextTrimming = TextTrimming.CharacterEllipsis
             });
 
             var pBtn = new Button
             {
                 Content = pillContent,
-                Padding = new Thickness(7, 3, 8, 3),
+                Padding = new Thickness(8, 3, 9, 3),
                 CornerRadius = new CornerRadius(11),
-                Background = new SolidColorBrush(Color.FromArgb(235, 22, 30, 46)),
-                BorderBrush = App.Accent.CreateSolidBrush(210),
+                Background = new SolidColorBrush(Color.FromArgb(228, 26, 30, 38)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(44, 255, 255, 255)),
                 BorderThickness = new Thickness(1)
             };
             var captured = peer;
             pBtn.Click += async (_, _) => await SendQueuedFilesToPeerAsync(captured.Id);
-            Canvas.SetLeft(pBtn, Math.Clamp(px - 36, 4, 126));
-            Canvas.SetTop(pBtn, Math.Clamp(py - 12, 4, 82));
+            Canvas.SetLeft(pBtn, Math.Clamp(px - 36, 4, 130));
+            Canvas.SetTop(pBtn, Math.Clamp(py - 12, 4, 84));
             RadarCanvas.Children.Add(pBtn);
         }
     }
@@ -2890,9 +2982,9 @@ public sealed partial class IslandWindow : Window
     private async void DropSend_Click(object sender, RoutedEventArgs e)
     {
         if (_queuedDropFiles.Count == 0) return;
-        DropStatusSubtitle.Text = $"Sending {_queuedDropFiles.Count} item(s)...";
+        SetDropStatusText($"Sending {_queuedDropFiles.Count} item(s)...");
         var (ok, status) = await App.NekoDrop.SendStagedFilesAsync(_queuedDropFiles.ToList());
-        DropStatusSubtitle.Text = status;
+        SetDropStatusText(status);
         if (ok && DropSendBtn is not null)
         {
             ToolTipService.SetToolTip(DropSendBtn, status);
@@ -2977,16 +3069,16 @@ public sealed partial class IslandWindow : Window
             if (added > 0)
             {
                 RenderDropShelf();
-                DropStatusSubtitle.Text = $"Staged {added} pasted item(s)";
+                SetDropStatusText($"Staged {added} pasted item(s)");
             }
             else
             {
-                DropStatusSubtitle.Text = "Clipboard has no file, image, or text";
+                SetDropStatusText("Clipboard has no file, image, or text");
             }
         }
         catch (Exception ex)
         {
-            DropStatusSubtitle.Text = "Could not paste clipboard item";
+            SetDropStatusText("Could not paste clipboard item");
             Win32InteropHelper.Log($"PasteToDropShelfAsync error: {ex.Message}");
         }
     }
@@ -3435,10 +3527,23 @@ public sealed partial class IslandWindow : Window
         }
     }
 
+    private void PhoneConfigFlyout_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement anchor && PhonePathFlyout is not null)
+        {
+            PhonePathFlyout.ShowAt(anchor);
+        }
+    }
+
     private async Task RefreshPhoneViewAsync()
     {
         try
         {
+            if (PhoneLockClockText is not null)
+            {
+                PhoneLockClockText.Text = DateTime.Now.ToString(App.Settings.Use24HourClock ? "HH:mm" : "h:mm");
+            }
+
             if (PhoneCustomPathBox is not null && PhoneCustomPathBox.FocusState == FocusState.Unfocused)
             {
                 PhoneCustomPathBox.Text = App.IPhoneLink.CustomPath;
@@ -3446,67 +3551,47 @@ public sealed partial class IslandWindow : Window
 
             var snap = await App.IPhoneLink.ProbePhoneStateAsync();
 
-            if (PhoneDeviceTitleText is not null)
-                PhoneDeviceTitleText.Text = snap.DeviceName;
-
-            if (PhoneTransportBadgeText is not null)
-            {
-                PhoneTransportBadgeText.Text = snap.BatteryPercent is int bat
-                    ? $"{snap.Transport} · {bat}%"
-                    : snap.Transport;
-            }
-
             var dotColor = snap.IsRunning
                 ? Color.FromArgb(255, 52, 211, 153)
                 : (snap.IsPairedOrDetected || snap.ExecutableFound
-                    ? Color.FromArgb(255, 96, 165, 250)
-                    : Color.FromArgb(255, 248, 113, 113));
-            if (PhoneStatusDot is not null)
+                    ? Color.FromArgb(255, 148, 163, 184)
+                    : Color.FromArgb(255, 110, 119, 135));
+
+            string subtitle;
+            if (!snap.ExecutableFound)
             {
-                PhoneStatusDot.Fill = new SolidColorBrush(dotColor);
+                subtitle = "iPhone Link not installed";
             }
-            if (PhoneScreenGlowOuter is not null)
+            else if (snap.BatteryPercent is int bat)
             {
-                PhoneScreenGlowOuter.Fill = new SolidColorBrush(Color.FromArgb(30, dotColor.R, dotColor.G, dotColor.B));
+                subtitle = $"{snap.Transport} · {bat}% · {(snap.IsRunning ? "Mirroring" : "Ready")}";
             }
-            if (PhoneScreenGlowInner is not null)
+            else
             {
-                PhoneScreenGlowInner.Fill = new SolidColorBrush(Color.FromArgb(46, dotColor.R, dotColor.G, dotColor.B));
+                subtitle = $"{snap.Transport} · {(snap.IsRunning ? "Mirroring" : "Ready")}";
             }
-            if (PhonePreviewStateText is not null)
-            {
-                PhonePreviewStateText.Text = snap.IsRunning
-                    ? "Live"
-                    : (snap.ExecutableFound ? "Ready" : "Setup");
-            }
-            if (PhoneTransportBadge is not null)
-            {
-                PhoneTransportBadge.Background = new SolidColorBrush(Color.FromArgb(26, dotColor.R, dotColor.G, dotColor.B));
-                PhoneTransportBadge.BorderBrush = new SolidColorBrush(Color.FromArgb(72, dotColor.R, dotColor.G, dotColor.B));
-            }
-            if (PhoneTransportBadgeText is not null)
-            {
-                PhoneTransportBadgeText.Foreground = new SolidColorBrush(Color.FromArgb(255,
-                    (byte)Math.Min(255, dotColor.R + 40),
-                    (byte)Math.Min(255, dotColor.G + 40),
-                    (byte)Math.Min(255, dotColor.B + 40)));
-            }
+
+            string ctaLockscreen = !snap.ExecutableFound
+                ? "Locate App…"
+                : (snap.IsRunning ? "Focus / Hide" : "Start Mirroring");
+            string ctaCompact = !snap.ExecutableFound
+                ? "Locate…"
+                : (snap.IsRunning ? "Focus" : "Mirror");
+
+            if (PhoneDeviceTitleText is not null) PhoneDeviceTitleText.Text = snap.DeviceName;
+            if (PhoneCompactTitleText is not null) PhoneCompactTitleText.Text = snap.DeviceName;
+            if (PhoneStatusDot is not null) PhoneStatusDot.Fill = new SolidColorBrush(dotColor);
+            if (PhoneCompactStatusDot is not null) PhoneCompactStatusDot.Fill = new SolidColorBrush(dotColor);
+            if (PhoneStatusDetailText is not null) PhoneStatusDetailText.Text = subtitle;
+            if (PhoneCompactSubtitleText is not null) PhoneCompactSubtitleText.Text = subtitle;
+            if (PhoneStartMirrorText is not null) PhoneStartMirrorText.Text = ctaLockscreen;
+            if (PhoneCompactMirrorText is not null) PhoneCompactMirrorText.Text = ctaCompact;
 
             if (PhoneResolvedPathText is not null)
             {
                 PhoneResolvedPathText.Text = snap.ExecutableFound && !string.IsNullOrEmpty(snap.ExecutablePath)
                     ? $"Executable: {snap.ExecutablePath}"
-                    : "Not found — browse for iPhone Link.exe or iphone-link-v4.exe";
-            }
-
-            if (PhoneStartMirrorText is not null)
-            {
-                PhoneStartMirrorText.Text = snap.IsRunning ? "Focus / Hide" : "Start Mirroring";
-            }
-
-            if (PhoneStatusDetailText is not null)
-            {
-                PhoneStatusDetailText.Text = snap.StatusLabel;
+                    : "Not found — click Browse to locate iPhone Link.exe or iphone-link-v4.exe";
             }
         }
         catch { }
@@ -3657,7 +3742,15 @@ public sealed partial class IslandWindow : Window
         }
     }
 
-    private void PhoneStartMirror_Click(object sender, RoutedEventArgs e) => _ = LaunchIPhoneMirroringWithTraceAsync();
+    private void PhoneStartMirror_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.IPhoneLink.FindExecutable() is null)
+        {
+            PhoneBrowseExe_Click(sender, e);
+            return;
+        }
+        _ = LaunchIPhoneMirroringWithTraceAsync();
+    }
 
     private void IPhoneLinkLaunch_Click(object sender, RoutedEventArgs e) => _ = LaunchIPhoneMirroringWithTraceAsync();
 
@@ -3665,8 +3758,11 @@ public sealed partial class IslandWindow : Window
     {
         if (StatusIPhoneText is not null) StatusIPhoneText.Text = "Tracing...";
         if (PhoneStartMirrorBtn is not null) PhoneStartMirrorBtn.IsEnabled = false;
+        if (PhoneCompactMirrorBtn is not null) PhoneCompactMirrorBtn.IsEnabled = false;
         if (PhoneStartMirrorText is not null) PhoneStartMirrorText.Text = "Tracing...";
+        if (PhoneCompactMirrorText is not null) PhoneCompactMirrorText.Text = "Tracing...";
         if (PhoneStatusDetailText is not null) PhoneStatusDetailText.Text = "Initializing frameless mirror...";
+        if (PhoneCompactSubtitleText is not null) PhoneCompactSubtitleText.Text = "Initializing frameless mirror...";
 
         var (anchorX, anchorY) = GetNotchBottomCenterScreenPoint();
         var (ok, status) = await App.IPhoneLink.LaunchOrConnectAsync(anchorX, anchorY, _hwnd);
@@ -3674,6 +3770,7 @@ public sealed partial class IslandWindow : Window
         if (StatusIPhoneBtn is not null) ToolTipService.SetToolTip(StatusIPhoneBtn, status);
         if (StatusIPhoneText is not null) StatusIPhoneText.Text = ok ? "iPhone" : "Missing";
         if (PhoneStartMirrorBtn is not null) PhoneStartMirrorBtn.IsEnabled = true;
+        if (PhoneCompactMirrorBtn is not null) PhoneCompactMirrorBtn.IsEnabled = true;
 
         if (!ok)
         {

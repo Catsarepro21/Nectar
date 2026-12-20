@@ -17,6 +17,18 @@ public enum NotchVisibilityMode
     AlwaysVisible = 1
 }
 
+public enum DropTabStyle
+{
+    PeerAvatars = 0,
+    MinimalistRipple = 1
+}
+
+public enum PhoneTabStyle
+{
+    LockscreenPreview = 0,
+    CompactBar = 1
+}
+
 public sealed record GlassPresetSpec(
     GlassPresetId Id,
     string DisplayName,
@@ -44,10 +56,31 @@ public sealed class NectarSettingsSnapshot
     public bool UseCelsius { get; set; }
     public bool ShowDockWindowPreviews { get; set; } = true;
     public bool EnableWindowSnapHotkeys { get; set; } = true;
+    public DropTabStyle DropTabStyle => _dropTabStyle;
+    public PhoneTabStyle PhoneTabStyle => _phoneTabStyle;
+    public event EventHandler? TabStyleChanged;
+
+    public void SetDropTabStyle(DropTabStyle style, bool persist = true)
+    {
+        if (_dropTabStyle == style) return;
+        _dropTabStyle = style;
+        if (persist && !_suppressAutoSave) SaveNow();
+        TabStyleChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void SetPhoneTabStyle(PhoneTabStyle style, bool persist = true)
+    {
+        if (_phoneTabStyle == style) return;
+        _phoneTabStyle = style;
+        if (persist && !_suppressAutoSave) SaveNow();
+        TabStyleChanged?.Invoke(this, EventArgs.Empty);
+    }
     public string NotchHotkeyPreset { get; set; } = nameof(Services.NotchHotkeyPreset.AltShiftN);
     public string SpotlightHotkeyPreset { get; set; } = nameof(Services.SpotlightHotkeyPreset.AltSpace);
     public string DockVisibilityMode { get; set; } = nameof(Services.DockVisibilityMode.SmartAutoHide);
     public string NotchVisibilityMode { get; set; } = nameof(Services.NotchVisibilityMode.SmartAutoHide);
+    public string DropTabStyle { get; set; } = nameof(Services.DropTabStyle.PeerAvatars);
+    public string PhoneTabStyle { get; set; } = nameof(Services.PhoneTabStyle.LockscreenPreview);
     public bool SuppressNativeToasts { get; set; }
     public bool GamingModeManualOverride { get; set; }
     public List<string> CalendarIcsUrls { get; set; } = [];
@@ -74,6 +107,8 @@ public sealed class SettingsService
     private bool _suppressAutoSave;
     private GlassPresetId _activePreset = GlassPresetId.FrostedGlass;
     private NotchVisibilityMode _notchVisibilityMode = NotchVisibilityMode.SmartAutoHide;
+    private DropTabStyle _dropTabStyle = DropTabStyle.PeerAvatars;
+    private PhoneTabStyle _phoneTabStyle = PhoneTabStyle.LockscreenPreview;
     private bool _use24HourClock;
     private bool _useCelsius;
 
@@ -275,6 +310,8 @@ public sealed class SettingsService
             SpotlightHotkeyPreset = App.AltTabHook.SpotlightHotkeyPreset.ToString(),
             DockVisibilityMode = App.Dock.VisibilityMode.ToString(),
             NotchVisibilityMode = _notchVisibilityMode.ToString(),
+            DropTabStyle = _dropTabStyle.ToString(),
+            PhoneTabStyle = _phoneTabStyle.ToString(),
             SuppressNativeToasts = App.Notifications.SuppressNativeToasts,
             GamingModeManualOverride = App.GamingMode.ManualOverride,
             CalendarIcsUrls = [.. App.Calendar.FeedUrls],
@@ -353,6 +390,16 @@ public sealed class SettingsService
             if (Enum.TryParse<NotchVisibilityMode>(snap.NotchVisibilityMode, ignoreCase: true, out var notchMode))
             {
                 NotchVisibilityMode = notchMode;
+            }
+
+            if (Enum.TryParse<DropTabStyle>(snap.DropTabStyle, ignoreCase: true, out var dropStyle))
+            {
+                SetDropTabStyle(dropStyle, persist: false);
+            }
+
+            if (Enum.TryParse<PhoneTabStyle>(snap.PhoneTabStyle, ignoreCase: true, out var phoneStyle))
+            {
+                SetPhoneTabStyle(phoneStyle, persist: false);
             }
 
             App.Notifications.SetSuppressNativeToasts(snap.SuppressNativeToasts);
