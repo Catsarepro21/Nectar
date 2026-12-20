@@ -1174,6 +1174,13 @@ public sealed partial class IslandWindow : Window
 
         if (!Win32InteropHelper.GetCursorPos(out var pt)) return;
 
+        // Adaptive idle poll cadence: 200ms when collapsed & cursor is far from top edge (~70% fewer wakeups),
+        // 60ms when expanded or approaching the top edge for responsive hover/reveal.
+        var monFast = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
+        bool fastPoll = _isExpanded || _showingHud || _showingBanner || pt.Y <= monFast.rcMonitor.Top + 90;
+        var desiredEdgeInterval = fastPoll ? TimeSpan.FromMilliseconds(60) : TimeSpan.FromMilliseconds(200);
+        if (_edgePollTimer.Interval != desiredEdgeInterval) _edgePollTimer.Interval = desiredEdgeInterval;
+
         // 1. Top-center edge hover reveal when Smart Auto-Hidden (60ms intent debounce -> straight to expanded)
         if (_isRetracted && !_isExpanded)
         {
@@ -1927,14 +1934,48 @@ public sealed partial class IslandWindow : Window
 
         if (entries.Count == 0)
         {
-            ClipsListPanel.Children.Add(new TextBlock
+            var emptyStack = new StackPanel
             {
-                Text = "Copy text, links, or files anywhere on Windows to capture them here.",
+                Spacing = 5,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            emptyStack.Children.Add(new FontIcon
+            {
+                Glyph = "\uE8C8",
+                FontSize = 20,
+                Foreground = new SolidColorBrush(Color.FromArgb(180, 148, 163, 184)),
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+            emptyStack.Children.Add(new TextBlock
+            {
+                Text = "Clipboard is empty",
                 FontFamily = new FontFamily("Segoe UI Variable"),
-                FontSize = 11.5,
-                Foreground = new SolidColorBrush(Color.FromArgb(255, 122, 132, 150)),
+                FontSize = 12.5,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromArgb(230, 226, 232, 240)),
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+            emptyStack.Children.Add(new TextBlock
+            {
+                Text = "Copy text, links, or files anywhere on Windows. Password-manager items are skipped automatically.",
+                FontFamily = new FontFamily("Segoe UI Variable"),
+                FontSize = 11.0,
+                Foreground = new SolidColorBrush(Color.FromArgb(215, 134, 146, 166)),
                 TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(4, 12, 4, 0)
+                TextAlignment = TextAlignment.Center,
+                MaxWidth = 380,
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+            ClipsListPanel.Children.Add(new Border
+            {
+                CornerRadius = new CornerRadius(12),
+                Background = new SolidColorBrush(Color.FromArgb(14, 255, 255, 255)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(20, 255, 255, 255)),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(18, 22, 18, 22),
+                Margin = new Thickness(0, 18, 0, 0),
+                Child = emptyStack
             });
             return;
         }

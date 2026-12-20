@@ -174,23 +174,19 @@ jobs:
 
             Save-ScreenCrop -X $screen.X -Y $screen.Y -Width $screen.Width -Height $screen.Height -OutPath (Join-Path $artifactsDir "desktop-full.png")
 
-            # Hover top-center to reveal IslandWindow if Smart Auto-Hide retracted it
-            [SmokeInput]::SetCursorPos($screen.X + [int]($screen.Width / 2), $screen.Y + 2) | Out-Null
-            Start-Sleep -Milliseconds 700
-
-            $isoW = [Math]::Min(800, $screen.Width)
-            $isoX = $screen.X + [int](($screen.Width - $isoW) / 2)
-            Save-ScreenCrop -X $isoX -Y $screen.Y -Width $isoW -Height 260 -OutPath (Join-Path $artifactsDir "island-collapsed.png")
-
             $dockW = [Math]::Min(1200, $screen.Width)
             $dockH = [Math]::Min(180, $screen.Height)
             $dockX = $screen.X + [int](($screen.Width - $dockW) / 2)
             $dockY = $screen.Bottom - $dockH
             Save-ScreenCrop -X $dockX -Y $dockY -Width $dockW -Height $dockH -OutPath (Join-Path $artifactsDir "dock-bottom.png")
 
-            # Click top-center collapsed pill to expand IslandWindow (Tab 0: Status)
-            Invoke-ClickAt -X ($screen.X + [int]($screen.Width / 2)) -Y ($screen.Y + 14) -Label "Island collapsed pill"
-            Start-Sleep -Milliseconds 1500
+            # Hover top-center to reveal & expand IslandWindow (Tab 0: Status)
+            [SmokeInput]::SetCursorPos($screen.X + [int]($screen.Width / 2), $screen.Y + 2) | Out-Null
+            Start-Sleep -Milliseconds 900
+
+            $isoW = [Math]::Min(800, $screen.Width)
+            $isoX = $screen.X + [int](($screen.Width - $isoW) / 2)
+            Save-ScreenCrop -X $isoX -Y $screen.Y -Width $isoW -Height 260 -OutPath (Join-Path $artifactsDir "island-collapsed.png")
 
             $expW = [Math]::Min(900, $screen.Width)
             $expX = $screen.X + [int](($screen.Width - $expW) / 2)
