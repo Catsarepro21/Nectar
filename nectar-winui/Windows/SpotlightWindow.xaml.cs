@@ -42,6 +42,7 @@ public sealed partial class SpotlightWindow : Window
     private bool _isVisible;
     private bool _isInitialized;
     private long _lastOpenedTick;
+    private IntPtr _lastExternalHwnd;
 
     public SpotlightWindow()
     {
@@ -137,7 +138,7 @@ public sealed partial class SpotlightWindow : Window
         if (PaletteSurface is not null)
         {
             PaletteSurface.Background = new SolidColorBrush(spec.NotchSurfaceFill);
-            PaletteSurface.BorderBrush = new SolidColorBrush(spec.NotchBorderStroke);
+            PaletteSurface.BorderBrush = new SolidColorBrush(spec.SpecularBorder);
         }
     }
 
@@ -154,6 +155,8 @@ public sealed partial class SpotlightWindow : Window
     {
         DispatcherQueue.TryEnqueue(() =>
         {
+            IntPtr fg = Win32InteropHelper.GetForegroundWindow();
+            if (fg != IntPtr.Zero && fg != _hwnd) _lastExternalHwnd = fg;
             EnsureStartMenuIndexed();
             _isVisible = true;
             _lastOpenedTick = Stopwatch.GetTimestamp();
@@ -216,7 +219,7 @@ public sealed partial class SpotlightWindow : Window
 
     private void PositionCentered()
     {
-        double scale = Win32InteropHelper.GetDpiScaleForWindow(_hwnd);
+        double scale = (Win32InteropHelper.GetDpiForWindow(_hwnd) is > 0 and var d ? d / 96.0 : 1.0);
         var mon = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
         int workW = mon.rcWork.Right - mon.rcWork.Left;
         int workH = mon.rcWork.Bottom - mon.rcWork.Top;
@@ -318,6 +321,17 @@ public sealed partial class SpotlightWindow : Window
         catalog.Add(new PaletteItem("act:settings", "Nectar Settings", "Configure hotkeys, glass, integrations & dock", "\uE713", PaletteItemKind.Action, "Action", "settings"));
         catalog.Add(new PaletteItem("act:volume", "Volume Flyout & App Mixer", "Toggle left-edge audio capsule", "\uE767", PaletteItemKind.Action, "Action", "volume"));
         catalog.Add(new PaletteItem("act:mute", "Toggle System Mute", "Mute or unmute default audio output", "\uE74F", PaletteItemKind.Action, "System", "mute"));
+        catalog.Add(new PaletteItem("act:mic_mute", "Toggle Microphone Mute", "Hardware mute/unmute default capture mic", "\uE720", PaletteItemKind.Action, "Audio", "mic_mute"));
+        catalog.Add(new PaletteItem("act:power_plan", $"Power Plan: Cycle ({App.SystemControl.GetActivePowerPlanName()})", "Switch Windows Power Saver / Balanced / High Performance", "\uE945", PaletteItemKind.Action, "Power", "power_plan"));
+        catalog.Add(new PaletteItem("act:snap_left", "Snap Window: Left Half", "Tile active window to left half of work area", "\uE737", PaletteItemKind.Action, "Snap", "snap:left"));
+        catalog.Add(new PaletteItem("act:snap_right", "Snap Window: Right Half", "Tile active window to right half of work area", "\uE737", PaletteItemKind.Action, "Snap", "snap:right"));
+        catalog.Add(new PaletteItem("act:snap_center", "Snap Window: Center Large", "Center active window at 76% × 84% of screen", "\uE737", PaletteItemKind.Action, "Snap", "snap:center"));
+        catalog.Add(new PaletteItem("act:snap_max", "Snap Window: Maximize", "Maximize active window cleanly", "\uE740", PaletteItemKind.Action, "Snap", "snap:max"));
+        catalog.Add(new PaletteItem("act:snap_tl", "Snap Window: Top-Left Quarter", "Tile active window to top-left quadrant", "\uE737", PaletteItemKind.Action, "Snap", "snap:tl"));
+        catalog.Add(new PaletteItem("act:snap_tr", "Snap Window: Top-Right Quarter", "Tile active window to top-right quadrant", "\uE737", PaletteItemKind.Action, "Snap", "snap:tr"));
+        catalog.Add(new PaletteItem("act:snap_bl", "Snap Window: Bottom-Left Quarter", "Tile active window to bottom-left quadrant", "\uE737", PaletteItemKind.Action, "Snap", "snap:bl"));
+        catalog.Add(new PaletteItem("act:snap_br", "Snap Window: Bottom-Right Quarter", "Tile active window to bottom-right quadrant", "\uE737", PaletteItemKind.Action, "Snap", "snap:br"));
+        catalog.Add(new PaletteItem("act:snap_nextmon", "Move Window: Next Monitor", "Move active window to next display", "\uE7F4", PaletteItemKind.Action, "Snap", "snap:nextmon"));
         catalog.Add(new PaletteItem("act:gaming", "Toggle Gaming Mode", "Suppress overlays & notifications during games", "\uE7FC", PaletteItemKind.Action, "System", "gaming"));
         catalog.Add(new PaletteItem("act:taskbar", "Toggle Windows Taskbar", "Hide or restore native Windows taskbar", "\uE75B", PaletteItemKind.Action, "System", "taskbar"));
         catalog.Add(new PaletteItem("act:lock", "Lock PC", "Lock Windows workstation immediately", "\uE72E", PaletteItemKind.Action, "Power", "lock"));
@@ -589,7 +603,7 @@ public sealed partial class SpotlightWindow : Window
                 }
                 case PaletteItemKind.Action:
                 {
-                    ExecuteActionPayload(item.Payload, app);
+                    ExecuteActionPayload(item.Payload, app, _lastExternalHwnd);
                     break;
                 }
             }
@@ -600,7 +614,7 @@ public sealed partial class SpotlightWindow : Window
         }
     }
 
-    private static void ExecuteActionPayload(string payload, App? app)
+    private static void ExecuteActionPayload(string payload, App? app, IntPtr targetHwnd)
     {
         if (payload.StartsWith("tab:", StringComparison.Ordinal) &&
             int.TryParse(payload[4..], out int tabIdx))
@@ -612,7 +626,7 @@ public sealed partial class SpotlightWindow : Window
         if (payload.StartsWith("glass:", StringComparison.Ordinal) &&
             int.TryParse(payload[6..], out int presetIdx))
         {
-            App.Settings.SetPreset((GlassPreset)presetIdx);
+            App.Settings.SelectPreset((GlassPresetId)presetIdx);
             return;
         }
 
@@ -628,6 +642,32 @@ public sealed partial class SpotlightWindow : Window
         {
             case "settings": app?.OpenSettings(); break;
             case "volume": app?.ToggleVolumeFlyout(); break;
+            case "mic_mute":
+            {
+                bool micMuted = App.SystemControl.ToggleMicMuted();
+                app?.ShowNotchToast("Microphone", micMuted ? "Mic Muted" : "Mic Live");
+                break;
+            }
+            case "power_plan":
+            {
+                string plan = App.SystemControl.CyclePowerPlan();
+                app?.ShowNotchToast("Power Plan", plan);
+                break;
+            }
+            case "snap:left": WindowSnapService.SnapWindow(targetHwnd, SnapLayout.LeftHalf); break;
+            case "snap:right": WindowSnapService.SnapWindow(targetHwnd, SnapLayout.RightHalf); break;
+            case "snap:center": WindowSnapService.SnapWindow(targetHwnd, SnapLayout.CenterLarge); break;
+            case "snap:max": WindowSnapService.SnapWindow(targetHwnd, SnapLayout.Maximize); break;
+            case "snap:tl": WindowSnapService.SnapWindow(targetHwnd, SnapLayout.TopLeft); break;
+            case "snap:tr": WindowSnapService.SnapWindow(targetHwnd, SnapLayout.TopRight); break;
+            case "snap:bl": WindowSnapService.SnapWindow(targetHwnd, SnapLayout.BottomLeft); break;
+            case "snap:br": WindowSnapService.SnapWindow(targetHwnd, SnapLayout.BottomRight); break;
+            case "snap:nextmon":
+            {
+                if (!WindowSnapService.MoveWindowToNextMonitor(targetHwnd))
+                    app?.ShowNotchToast("Displays", "Only one display detected");
+                break;
+            }
             case "mute":
             {
                 bool next = !App.SystemControl.GetMuted();
@@ -637,9 +677,9 @@ public sealed partial class SpotlightWindow : Window
             }
             case "gaming":
             {
-                App.GamingMode.IsEnabled = !App.GamingMode.IsEnabled;
+                App.GamingMode.ManualOverride = !App.GamingMode.ManualOverride;
                 App.Settings.SaveToDisk();
-                app?.ShowNotchToast("Gaming Mode", App.GamingMode.IsEnabled ? "Enabled" : "Disabled");
+                app?.ShowNotchToast("Gaming Mode", App.GamingMode.ManualOverride ? "Enabled" : "Disabled");
                 break;
             }
             case "taskbar":

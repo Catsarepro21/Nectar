@@ -171,6 +171,130 @@ public sealed class SystemControlService
         finally { Marshal.ReleaseComObject(ep); }
     }
 
+    public bool GetMicMuted()
+    {
+        IAudioEndpointVolume? ep = null;
+        try
+        {
+            ep = GetCaptureEndpointVolume();
+            if (ep is null) return false;
+            return ep.GetMute(out bool muted) == 0 && muted;
+        }
+        catch { return false; }
+        finally
+        {
+            if (ep is not null && Marshal.IsComObject(ep)) Marshal.ReleaseComObject(ep);
+        }
+    }
+
+    public bool SetMicMuted(bool muted)
+    {
+        IAudioEndpointVolume? ep = null;
+        try
+        {
+            ep = GetCaptureEndpointVolume();
+            if (ep is null) return false;
+            Guid ctx = Guid.Empty;
+            return ep.SetMute(muted, ref ctx) == 0;
+        }
+        catch { return false; }
+        finally
+        {
+            if (ep is not null && Marshal.IsComObject(ep)) Marshal.ReleaseComObject(ep);
+        }
+    }
+
+    public bool ToggleMicMuted()
+    {
+        bool next = !GetMicMuted();
+        SetMicMuted(next);
+        return next;
+    }
+
+    private static IAudioEndpointVolume? GetCaptureEndpointVolume()
+    {
+        IMMDeviceEnumerator? enumerator = null;
+        IMMDevice? device = null;
+        try
+        {
+            var type = Type.GetTypeFromCLSID(ClsidMMDeviceEnumerator);
+            if (type is null) return null;
+            enumerator = Activator.CreateInstance(type) as IMMDeviceEnumerator;
+            if (enumerator is null) return null;
+
+            // dataFlow = 1 (eCapture / Microphone), role = 2 (eCommunications) fallback to 0 (eConsole)
+            if (enumerator.GetDefaultAudioEndpoint(1, 2, out device) != 0 || device is null)
+            {
+                if (enumerator.GetDefaultAudioEndpoint(1, 0, out device) != 0 || device is null)
+                    return null;
+            }
+            Guid iid = IidIAudioEndpointVolume;
+            int hr = device.Activate(ref iid, 23, IntPtr.Zero, out object obj);
+            return hr == 0 ? obj as IAudioEndpointVolume : null;
+        }
+        catch { return null; }
+        finally
+        {
+            if (device is not null && Marshal.IsComObject(device)) Marshal.ReleaseComObject(device);
+            if (enumerator is not null && Marshal.IsComObject(enumerator)) Marshal.ReleaseComObject(enumerator);
+        }
+    }
+
+    private static readonly Guid PowerPlanSaver = new("a1841308-3541-4fab-bc81-f71556f20b4a");
+    private static readonly Guid PowerPlanBalanced = new("381b4222-f694-41f0-9685-ff5bb260df2e");
+    private static readonly Guid PowerPlanHighPerf = new("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c");
+
+    public string GetActivePowerPlanName()
+    {
+        IntPtr pGuid = IntPtr.Zero;
+        try
+        {
+            if (PowerGetActiveScheme(IntPtr.Zero, out pGuid) != 0 || pGuid == IntPtr.Zero)
+                return "Balanced";
+            var g = Marshal.PtrToStructure<Guid>(pGuid);
+            if (g == PowerPlanSaver) return "Saver";
+            if (g == PowerPlanHighPerf) return "High Perf";
+            return "Balanced";
+        }
+        catch { return "Balanced"; }
+        finally
+        {
+            if (pGuid != IntPtr.Zero) _ = LocalFree(pGuid);
+        }
+    }
+
+    public string CyclePowerPlan()
+    {
+        string current = GetActivePowerPlanName();
+        Guid nextGuid = current switch
+        {
+            "Balanced" => PowerPlanHighPerf,
+            "High Perf" => PowerPlanSaver,
+            _ => PowerPlanBalanced
+        };
+        try
+        {
+            int rc = PowerSetActiveScheme(IntPtr.Zero, ref nextGuid);
+            if (rc != 0 && nextGuid == PowerPlanHighPerf)
+            {
+                // Some Modern Standby laptops omit High Performance; fall back cleanly to Saver/Balanced
+                Guid fallback = PowerPlanSaver;
+                _ = PowerSetActiveScheme(IntPtr.Zero, ref fallback);
+            }
+        }
+        catch { }
+        return GetActivePowerPlanName();
+    }
+
+    [DllImport("powrprof.dll")]
+    private static extern uint PowerGetActiveScheme(IntPtr UserRootPowerKey, out IntPtr ActivePolicyGuid);
+
+    [DllImport("powrprof.dll")]
+    private static extern int PowerSetActiveScheme(IntPtr UserRootPowerKey, ref Guid SchemeGuid);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr LocalFree(IntPtr hMem);
+
     public void SetMuted(bool muted)
     {
         var ep = GetEndpointVolume();

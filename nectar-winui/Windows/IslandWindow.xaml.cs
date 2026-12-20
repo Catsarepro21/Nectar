@@ -181,6 +181,8 @@ public sealed partial class IslandWindow : Window
         App.Weather.WeatherChanged += OnWeatherChanged;
         App.Media.MediaChanged += OnMediaChanged;
         App.Settings.PresetChanged += OnPresetChanged;
+        App.Privacy.StateChanged += OnPrivacyStateChanged;
+        ApplyPrivacyIndicator(App.Privacy.Current);
         App.Settings.NotchVisibilityModeChanged += OnNotchVisibilityModeChanged;
         App.Settings.DisplayPreferencesChanged += OnDisplayPreferencesChanged;
         App.Adaptive.StateChanged += OnAdaptiveStateChanged;
@@ -307,6 +309,7 @@ public sealed partial class IslandWindow : Window
             App.Weather.WeatherChanged -= OnWeatherChanged;
             App.Media.MediaChanged -= OnMediaChanged;
             App.Settings.PresetChanged -= OnPresetChanged;
+            App.Privacy.StateChanged -= OnPrivacyStateChanged;
             App.Settings.NotchVisibilityModeChanged -= OnNotchVisibilityModeChanged;
             App.Settings.DisplayPreferencesChanged -= OnDisplayPreferencesChanged;
         App.Adaptive.StateChanged -= OnAdaptiveStateChanged;
@@ -843,11 +846,13 @@ public sealed partial class IslandWindow : Window
             ApplyCachedControlCenterState();
             RefreshAudioOutputDevicesAsync();
             RefreshControlCenterAsync();
+            RefreshMicAndPowerPlanUi();
         }
         else if (_activeTab == 2)
         {
             ApplyCachedControlCenterState();
             RefreshControlCenterAsync();
+            RefreshMicAndPowerPlanUi();
             _ = RefreshRadioTilesAsync();
         }
         else if (_activeTab == 3)
@@ -896,6 +901,62 @@ public sealed partial class IslandWindow : Window
         _openedExternally = false;
         SetExpanded(false);
         (Application.Current as App)?.ToggleSpotlight();
+    }
+
+    private void OnPrivacyStateChanged(object? sender, PrivacyIndicatorState state)
+    {
+        DispatcherQueue.TryEnqueue(() => ApplyPrivacyIndicator(state));
+    }
+
+    private void ApplyPrivacyIndicator(PrivacyIndicatorState state)
+    {
+        if (PrivacyCollapsedDot is null) return;
+        if (state.CamActive)
+        {
+            PrivacyCollapsedDot.Fill = new SolidColorBrush(Color.FromArgb(255, 48, 209, 88)); // macOS Camera Green
+            PrivacyCollapsedDot.Visibility = Visibility.Visible;
+            ToolTipService.SetToolTip(PrivacyCollapsedDot, $"Camera active: {state.CamApp ?? "App"}");
+        }
+        else if (state.MicActive)
+        {
+            PrivacyCollapsedDot.Fill = new SolidColorBrush(Color.FromArgb(255, 255, 159, 10)); // macOS Mic Orange
+            PrivacyCollapsedDot.Visibility = Visibility.Visible;
+            ToolTipService.SetToolTip(PrivacyCollapsedDot, $"Microphone active: {state.MicApp ?? "App"}");
+        }
+        else
+        {
+            PrivacyCollapsedDot.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void RefreshMicAndPowerPlanUi()
+    {
+        if (CtrlMicMuteBtn is not null && CtrlMicMuteIcon is not null && CtrlMicMuteText is not null)
+        {
+            bool micMuted = App.SystemControl.GetMicMuted();
+            CtrlMicMuteIcon.Glyph = micMuted ? "\uF781" : "\uE720";
+            CtrlMicMuteText.Text = micMuted ? "Muted" : "Mic";
+            CtrlMicMuteBtn.Background = new SolidColorBrush(micMuted
+                ? Color.FromArgb(52, 239, 68, 68)
+                : Color.FromArgb(20, 255, 255, 255));
+        }
+
+        if (CtrlPowerPlanText is not null)
+        {
+            CtrlPowerPlanText.Text = App.SystemControl.GetActivePowerPlanName();
+        }
+    }
+
+    private void CtrlMicMute_Click(object sender, RoutedEventArgs e)
+    {
+        App.SystemControl.ToggleMicMuted();
+        RefreshMicAndPowerPlanUi();
+    }
+
+    private void CtrlPowerPlan_Click(object sender, RoutedEventArgs e)
+    {
+        string plan = App.SystemControl.CyclePowerPlan();
+        if (CtrlPowerPlanText is not null) CtrlPowerPlanText.Text = plan;
     }
 
     public void ShowTransientToast(string appName, string title, string body)

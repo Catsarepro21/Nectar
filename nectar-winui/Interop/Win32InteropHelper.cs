@@ -54,6 +54,7 @@ internal static class Win32InteropHelper
     public static readonly IntPtr HKEY_CURRENT_USER = new(unchecked((int)0x80000001));
 
     public const int SW_HIDE = 0;
+    public const int SW_SHOW = 5;
     public const int WINDING = 2;
     public const int SW_SHOWNA = 8;
     public const int SW_SHOWNOACTIVATE = 4;

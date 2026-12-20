@@ -255,6 +255,13 @@
                                            Foreground="#E6ECF5"
                                            VerticalAlignment="Center" />
                             </StackPanel>
+                            <Ellipse x:Name="PrivacyCollapsedDot"
+                                     Width="6"
+                                     Height="6"
+                                     Fill="#FF9F0A"
+                                     Visibility="Collapsed"
+                                     VerticalAlignment="Center"
+                                     ToolTipService.ToolTip="Microphone or Camera Active" />
                             <Ellipse x:Name="AdaptiveCollapsedDot"
                                      Width="5"
                                      Height="5"
@@ -719,21 +726,40 @@
                     <!-- TAB 2: CONTROLS (Hardware Control Center: 30px capsule bars, 1x6 squircle strip, unclipped Power bar) -->
                     <Grid x:Name="PanelControls" Grid.Row="1" Visibility="Collapsed" Padding="2,0">
                         <StackPanel Spacing="10">
-                            <!-- Thick 30px Tactile Volume Capsule Bar -->
-                            <Border x:Name="CtrlVolumeTrack" Height="30" CornerRadius="10" Background="#14FFFFFF"
-                                    PointerPressed="CtrlVolume_PointerPressed" PointerMoved="CtrlVolume_PointerMoved"
-                                    PointerReleased="CtrlVolume_PointerReleased" PointerCaptureLost="CtrlVolume_PointerCaptureLost"
-                                    PointerWheelChanged="VolumeCapsule_PointerWheelChanged">
-                                <Grid>
-                                    <Border x:Name="CtrlVolumeFill" HorizontalAlignment="Left" Width="220" CornerRadius="10" Background="#D8E4F0" IsHitTestVisible="False" />
-                                    <Grid Padding="4,0,10,0">
-                                        <Button x:Name="CtrlMuteInlineBtn" Click="CtrlMute_Click" Width="26" Height="26" Padding="0" CornerRadius="7" Background="Transparent" BorderThickness="0" HorizontalAlignment="Left" VerticalAlignment="Center" ToolTipService.ToolTip="Mute / Unmute">
-                                            <FontIcon x:Name="CtrlMuteIcon" Glyph="&#xE767;" FontSize="12" Foreground="#0B0E14" />
-                                        </Button>
-                                        <TextBlock x:Name="CtrlVolumeText" Text="50%" FontFamily="Segoe UI Variable" FontSize="11" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="#E6ECF5" HorizontalAlignment="Right" VerticalAlignment="Center" IsHitTestVisible="False" />
+                            <!-- Thick 30px Tactile Volume Capsule Bar + Mic Mute + Power Plan -->
+                            <Grid ColumnSpacing="6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border x:Name="CtrlVolumeTrack" Grid.Column="0" Height="30" CornerRadius="10" Background="#14FFFFFF"
+                                        PointerPressed="CtrlVolume_PointerPressed" PointerMoved="CtrlVolume_PointerMoved"
+                                        PointerReleased="CtrlVolume_PointerReleased" PointerCaptureLost="CtrlVolume_PointerCaptureLost"
+                                        PointerWheelChanged="VolumeCapsule_PointerWheelChanged">
+                                    <Grid>
+                                        <Border x:Name="CtrlVolumeFill" HorizontalAlignment="Left" Width="220" CornerRadius="10" Background="#D8E4F0" IsHitTestVisible="False" />
+                                        <Grid Padding="4,0,10,0">
+                                            <Button x:Name="CtrlMuteInlineBtn" Click="CtrlMute_Click" Width="26" Height="26" Padding="0" CornerRadius="7" Background="Transparent" BorderThickness="0" HorizontalAlignment="Left" VerticalAlignment="Center" ToolTipService.ToolTip="Mute / Unmute">
+                                                <FontIcon x:Name="CtrlMuteIcon" Glyph="&#xE767;" FontSize="12" Foreground="#0B0E14" />
+                                            </Button>
+                                            <TextBlock x:Name="CtrlVolumeText" Text="50%" FontFamily="Segoe UI Variable" FontSize="11" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="#E6ECF5" HorizontalAlignment="Right" VerticalAlignment="Center" IsHitTestVisible="False" />
+                                        </Grid>
                                     </Grid>
-                                </Grid>
-                            </Border>
+                                </Border>
+                                <Button x:Name="CtrlMicMuteBtn" Grid.Column="1" Click="CtrlMicMute_Click" Height="30" Padding="9,0" CornerRadius="10" Background="#14FFFFFF" BorderThickness="0" ToolTipService.ToolTip="Toggle Hardware Microphone Mute">
+                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                        <FontIcon x:Name="CtrlMicMuteIcon" Glyph="&#xE720;" FontSize="12" Foreground="#E6ECF5" />
+                                        <TextBlock x:Name="CtrlMicMuteText" Text="Mic" FontFamily="Segoe UI Variable" FontSize="10.5" FontWeight="SemiBold" Foreground="#E6ECF5" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="CtrlPowerPlanBtn" Grid.Column="2" Click="CtrlPowerPlan_Click" Height="30" Padding="9,0" CornerRadius="10" Background="#14FFFFFF" BorderThickness="0" ToolTipService.ToolTip="Cycle Windows Power Plan">
+                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                        <FontIcon Glyph="&#xE945;" FontSize="11.5" Foreground="#93C5FD" />
+                                        <TextBlock x:Name="CtrlPowerPlanText" Text="Balanced" FontFamily="Segoe UI Variable" FontSize="10.5" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
 
                             <!-- Thick 30px Tactile Brightness Capsule Bar (auto-collapsed on desktop monitors without WMI/DDC) -->
                             <Border x:Name="CtrlBrightnessRow" Height="30" CornerRadius="10" Background="#14FFFFFF"

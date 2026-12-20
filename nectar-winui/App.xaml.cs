@@ -29,6 +29,7 @@ public partial class App : Application
     public static AltTabHookService AltTabHook { get; } = new();
     public static ClipboardHistoryService ClipboardHistory { get; } = new();
     public static RecycleBinService RecycleBin { get; } = new();
+    public static PrivacyIndicatorService Privacy { get; } = new();
 
     private IslandWindow? _islandWindow;
     private DockWindow? _dockWindow;
@@ -77,6 +78,7 @@ public partial class App : Application
         AltTabHook.SpotlightHotkeyPressed += (_, _) => _spotlightWindow?.TogglePalette();
         HardwareHud.Initialize();
         Adaptive.Initialize();
+        Privacy.Initialize();
 
         _volumeFlyoutWindow = new VolumeFlyoutWindow();
         ClipboardHistory.Initialize();
@@ -116,6 +118,7 @@ public partial class App : Application
         NekoDrop.Dispose();
         ClipboardHistory.Dispose();
         Adaptive.Dispose();
+        Privacy.Dispose();
         IPhoneLink.Dispose();
         Taskbar.Dispose();
     }
