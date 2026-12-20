@@ -30,6 +30,7 @@ public sealed partial class SettingsWindow : Window
         AltTabToggle.IsOn = App.AltTabHook.IsEnabled;
         StartupToggle.IsOn = App.SystemControl.GetLaunchOnStartup();
         NotchHotkeyCombo.SelectedIndex = (int)App.AltTabHook.NotchHotkeyPreset;
+        SpotlightHotkeyCombo.SelectedIndex = (int)App.AltTabHook.SpotlightHotkeyPreset;
         Use24HourClockToggle.IsOn = App.Settings.Use24HourClock;
         UseCelsiusToggle.IsOn = App.Settings.UseCelsius;
         DockVisibilityCombo.SelectedIndex = (int)App.Dock.VisibilityMode;
@@ -206,6 +207,13 @@ public sealed partial class SettingsWindow : Window
     {
         if (_initializing || NotchHotkeyCombo.SelectedIndex < 0) return;
         App.AltTabHook.NotchHotkeyPreset = (NotchHotkeyPreset)NotchHotkeyCombo.SelectedIndex;
+        App.Settings.SaveToDisk();
+    }
+
+    private void SpotlightHotkeyCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_initializing || SpotlightHotkeyCombo.SelectedIndex < 0) return;
+        App.AltTabHook.SpotlightHotkeyPreset = (SpotlightHotkeyPreset)SpotlightHotkeyCombo.SelectedIndex;
         App.Settings.SaveToDisk();
     }
 

@@ -13,6 +13,14 @@ public enum NotchHotkeyPreset
     Disabled = 3
 }
 
+public enum SpotlightHotkeyPreset
+{
+    AltSpace = 0,
+    CtrlAltSpace = 1,
+    AltShiftP = 2,
+    Disabled = 3
+}
+
 public sealed class AltTabHookService : IDisposable
 {
     private IntPtr _hookId = IntPtr.Zero;
@@ -27,8 +35,10 @@ public sealed class AltTabHookService : IDisposable
     public event EventHandler<(string KeyName, bool IsOn)>? LockKeyToggled;
     public event EventHandler<int>? HardwareVolumeKeyPressed;
     public event EventHandler? NotchToggleHotkeyPressed;
+    public event EventHandler? SpotlightHotkeyPressed;
 
     public NotchHotkeyPreset NotchHotkeyPreset { get; set; } = NotchHotkeyPreset.AltShiftN;
+    public SpotlightHotkeyPreset SpotlightHotkeyPreset { get; set; } = SpotlightHotkeyPreset.AltSpace;
 
     public bool IsEnabled
     {
@@ -161,6 +171,28 @@ public sealed class AltTabHookService : IDisposable
                 if (matched)
                 {
                     ThreadPool.QueueUserWorkItem(_ => NotchToggleHotkeyPressed?.Invoke(this, EventArgs.Empty));
+                    return (IntPtr)1;
+                }
+            }
+
+            // 3c. Global Spotlight Command Palette Hotkey (Alt+Space default; never uses Ctrl+Shift+Space / 1Password)
+            if (SpotlightHotkeyPreset != SpotlightHotkeyPreset.Disabled && isKeyDown && !App.GamingMode.IsActive)
+            {
+                bool ctrlDown = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_CONTROL) & 0x8000) != 0;
+                bool shiftDown = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_SHIFT) & 0x8000) != 0;
+                bool altHeld = (info.flags & 0x20) != 0 || (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_MENU) & 0x8000) != 0;
+
+                bool spotMatched = SpotlightHotkeyPreset switch
+                {
+                    SpotlightHotkeyPreset.AltSpace => vk == Win32InteropHelper.VK_SPACE && altHeld && !ctrlDown && !shiftDown,
+                    SpotlightHotkeyPreset.CtrlAltSpace => vk == Win32InteropHelper.VK_SPACE && ctrlDown && altHeld && !shiftDown,
+                    SpotlightHotkeyPreset.AltShiftP => vk == Win32InteropHelper.VK_P && altHeld && shiftDown && !ctrlDown,
+                    _ => false
+                };
+
+                if (spotMatched)
+                {
+                    ThreadPool.QueueUserWorkItem(_ => SpotlightHotkeyPressed?.Invoke(this, EventArgs.Empty));
                     return (IntPtr)1;
                 }
             }

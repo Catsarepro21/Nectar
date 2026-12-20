@@ -375,7 +375,10 @@
                         </StackPanel>
 
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                            <Button x:Name="TabBtnAlerts" Tag="6" Click="TabButton_Click" Width="30" Height="30" Padding="0" CornerRadius="15" Background="#0DFFFFFF" BorderThickness="0" ToolTipService.ToolTip="Notifications">
+                            <Button x:Name="TabBtnSpotlight" Click="SpotlightRail_Click" Width="30" Height="30" Padding="0" CornerRadius="15" Background="#0DFFFFFF" BorderThickness="0" ToolTipService.ToolTip="Spotlight Search (Alt+Space)">
+                                    <FontIcon Glyph="&#xE721;" FontSize="12" Foreground="#9CA6B8" />
+                                </Button>
+                                <Button x:Name="TabBtnAlerts" Tag="6" Click="TabButton_Click" Width="30" Height="30" Padding="0" CornerRadius="15" Background="#0DFFFFFF" BorderThickness="0" ToolTipService.ToolTip="Notifications">
                                 <Grid>
                                     <FontIcon x:Name="TabIconAlerts" Glyph="&#xEA8F;" FontSize="11.5" Foreground="#A0AABA" />
                                     <Ellipse x:Name="AlertsUnreadDot" Width="5" Height="5" Fill="#60A5FA" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,4,0" Visibility="Collapsed" />

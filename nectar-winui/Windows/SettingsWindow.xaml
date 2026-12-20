@@ -69,6 +69,15 @@
                             <ComboBoxItem Content="Alt + Shift + Space" Tag="2" />
                             <ComboBoxItem Content="Disabled" Tag="3" />
                         </ComboBox>
+                        <ComboBox x:Name="SpotlightHotkeyCombo"
+                                  Header="Spotlight Command Palette Hotkey"
+                                  SelectionChanged="SpotlightHotkeyCombo_SelectionChanged"
+                                  Width="260">
+                            <ComboBoxItem Content="Alt + Space (Default)" Tag="0" />
+                            <ComboBoxItem Content="Ctrl + Alt + Space" Tag="1" />
+                            <ComboBoxItem Content="Alt + Shift + P" Tag="2" />
+                            <ComboBoxItem Content="Disabled" Tag="3" />
+                        </ComboBox>
                         <ToggleSwitch x:Name="Use24HourClockToggle"
                                       Header="Use 24-Hour Clock (Dock &amp; Notch)"
                                       Toggled="Use24HourClockToggle_Toggled" />

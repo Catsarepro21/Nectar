@@ -92,6 +92,7 @@ internal static class Win32InteropHelper
     public const int VK_SHIFT = 0x10;
     public const int VK_CONTROL = 0x11;
     public const int VK_N = 0x4E;
+    public const int VK_P = 0x50;
     public const uint MB_ICONASTERISK = 0x00000040;
     private const uint CRYPTPROTECT_UI_FORBIDDEN = 0x01;
     public const int VK_MENU = 0x12;

@@ -1,0 +1,660 @@
+using System.Diagnostics;
+using System.Numerics;
+using Microsoft.UI;
+using Microsoft.UI.Composition;
+using Microsoft.UI.Composition.SystemBackdrops;
+using Microsoft.UI.Text;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Nectar.WinUI.Interop;
+using Nectar.WinUI.Services;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.System;
+using Windows.UI;
+using WinRT;
+using WinRT.Interop;
+
+namespace Nectar.WinUI.Windows;
+
+/// <summary>
+/// Zero-idle-overhead native Spotlight / Raycast-style Command Palette (Alt+Space default).
+/// Stays SW_HIDE with zero background timers until invoked. Indexes Start Menu apps lazily once on first open.
+/// </summary>
+public sealed partial class SpotlightWindow : Window
+{
+    private const double PaletteWidthDip = 640.0;
+    private const double BaseHeightDip = 104.0;
+    private const double RowHeightDip = 48.0;
+    private const int MaxResults = 7;
+
+    private readonly IntPtr _hwnd;
+    private DesktopAcrylicController? _acrylicController;
+    private SystemBackdropConfiguration? _backdropConfig;
+
+    private List<PaletteItem>? _cachedStartApps;
+    private IReadOnlyList<PaletteItem> _currentResults = Array.Empty<PaletteItem>();
+    private readonly List<Border> _rowContainers = [];
+    private int _selectedIndex;
+    private bool _isVisible;
+    private bool _isInitialized;
+    private long _lastOpenedTick;
+
+    public SpotlightWindow()
+    {
+        InitializeComponent();
+        _hwnd = WindowNative.GetWindowHandle(this);
+
+        ConfigureWindowChrome();
+        ConfigureAcrylicBackdrop();
+        ApplyGlassPreset(App.Settings.CurrentPreset);
+        App.Settings.PresetChanged += OnPresetChanged;
+
+        Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+        _isInitialized = true;
+
+        Activated += (_, e) =>
+        {
+            if (!_isInitialized) return;
+            if (_backdropConfig is not null) _backdropConfig.IsInputActive = true;
+
+            if (e.WindowActivationState == WindowActivationState.Deactivated && _isVisible)
+            {
+                // Ignore spurious deactivation within 220ms of opening
+                double elapsedMs = (Stopwatch.GetTimestamp() - _lastOpenedTick) * 1000.0 / Stopwatch.Frequency;
+                if (elapsedMs > 220.0)
+                {
+                    HidePalette();
+                }
+            }
+        };
+
+        Closed += (_, _) =>
+        {
+            App.Settings.PresetChanged -= OnPresetChanged;
+            _acrylicController?.Dispose();
+            _acrylicController = null;
+        };
+    }
+
+    private void ConfigureWindowChrome()
+    {
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            presenter.SetBorderAndTitleBar(false, false);
+            presenter.IsResizable = false;
+            presenter.IsMaximizable = false;
+            presenter.IsMinimizable = false;
+            presenter.IsAlwaysOnTop = true;
+        }
+
+        AppWindow.IsShownInSwitchers = false;
+        Win32InteropHelper.ApplyBorderlessOverlayStyles(_hwnd, Win32InteropHelper.DWMWCP_DONOTROUND, nonActivating: false);
+        Win32InteropHelper.ExtendFrameForAcrylic(_hwnd);
+    }
+
+    private void ConfigureAcrylicBackdrop()
+    {
+        if (!DesktopAcrylicController.IsSupported()) return;
+        try
+        {
+            _backdropConfig = new SystemBackdropConfiguration
+            {
+                IsInputActive = true,
+                Theme = SystemBackdropTheme.Dark
+            };
+            _acrylicController = new DesktopAcrylicController
+            {
+                Kind = DesktopAcrylicKind.Thin
+            };
+            _acrylicController.AddSystemBackdropTarget(this.As<ICompositionSupportsSystemBackdrop>());
+            _acrylicController.SetSystemBackdropConfiguration(_backdropConfig);
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"SpotlightWindow.ConfigureAcrylicBackdrop failed: {ex.Message}");
+        }
+    }
+
+    private void OnPresetChanged(object? sender, GlassPresetSpec spec)
+    {
+        DispatcherQueue.TryEnqueue(() => ApplyGlassPreset(spec));
+    }
+
+    private void ApplyGlassPreset(GlassPresetSpec spec)
+    {
+        if (_acrylicController is not null)
+        {
+            _acrylicController.TintColor = spec.TintColor;
+            _acrylicController.TintOpacity = spec.NotchTintOpacity;
+            _acrylicController.LuminosityOpacity = spec.NotchLuminosityOpacity;
+            _acrylicController.FallbackColor = spec.FallbackColor;
+        }
+
+        if (PaletteSurface is not null)
+        {
+            PaletteSurface.Background = new SolidColorBrush(spec.NotchSurfaceFill);
+            PaletteSurface.BorderBrush = new SolidColorBrush(spec.NotchBorderStroke);
+        }
+    }
+
+    public void TogglePalette()
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_isVisible) HidePalette();
+            else ShowPalette();
+        });
+    }
+
+    public void ShowPalette(string? initialQuery = null)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            EnsureStartMenuIndexed();
+            _isVisible = true;
+            _lastOpenedTick = Stopwatch.GetTimestamp();
+            _selectedIndex = 0;
+
+            SearchBox.Text = initialQuery ?? string.Empty;
+            RefreshResults(SearchBox.Text);
+            PositionCentered();
+
+            Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOW);
+            Win32InteropHelper.SetForegroundWindow(_hwnd);
+            PlayOpenAnimation();
+
+            SearchBox.Focus(FocusState.Programmatic);
+            SearchBox.Select(SearchBox.Text.Length, 0);
+        });
+    }
+
+    public void HidePalette()
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!_isVisible) return;
+            _isVisible = false;
+            Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+        });
+    }
+
+    private void PlayOpenAnimation()
+    {
+        try
+        {
+            var visual = ElementCompositionPreview.GetElementVisual(PaletteSurface);
+            var compositor = visual.Compositor;
+            visual.CenterPoint = new Vector3((float)(PaletteWidthDip * 0.5), 0f, 0f);
+
+            var ease = compositor.CreateCubicBezierEasingFunction(new Vector2(0.22f, 1f), new Vector2(0.36f, 1f));
+
+            var scaleAnim = compositor.CreateVector3KeyFrameAnimation();
+            scaleAnim.InsertKeyFrame(0f, new Vector3(0.965f, 0.965f, 1f));
+            scaleAnim.InsertKeyFrame(1f, Vector3.One, ease);
+            scaleAnim.Duration = TimeSpan.FromMilliseconds(170);
+
+            var offsetAnim = compositor.CreateVector3KeyFrameAnimation();
+            offsetAnim.InsertKeyFrame(0f, new Vector3(0f, -10f, 0f));
+            offsetAnim.InsertKeyFrame(1f, Vector3.Zero, ease);
+            offsetAnim.Duration = TimeSpan.FromMilliseconds(170);
+
+            var opacityAnim = compositor.CreateScalarKeyFrameAnimation();
+            opacityAnim.InsertKeyFrame(0f, 0f);
+            opacityAnim.InsertKeyFrame(1f, 1f, ease);
+            opacityAnim.Duration = TimeSpan.FromMilliseconds(140);
+
+            visual.StartAnimation("Scale", scaleAnim);
+            visual.StartAnimation("Offset", offsetAnim);
+            visual.StartAnimation("Opacity", opacityAnim);
+        }
+        catch { }
+    }
+
+    private void PositionCentered()
+    {
+        double scale = Win32InteropHelper.GetDpiScaleForWindow(_hwnd);
+        var mon = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
+        int workW = mon.rcWork.Right - mon.rcWork.Left;
+        int workH = mon.rcWork.Bottom - mon.rcWork.Top;
+
+        int rows = Math.Max(1, _currentResults.Count);
+        double heightDip = BaseHeightDip + (rows * RowHeightDip);
+        int wPx = (int)Math.Round(PaletteWidthDip * scale);
+        int hPx = (int)Math.Round(heightDip * scale);
+
+        int xPx = mon.rcWork.Left + (workW - wPx) / 2;
+        int yPx = mon.rcWork.Top + Math.Max(64, (int)(workH * 0.18));
+
+        Win32InteropHelper.SetWindowPos(
+            _hwnd,
+            Win32InteropHelper.HWND_TOPMOST,
+            xPx, yPx, wPx, hPx,
+            Win32InteropHelper.SWP_NOACTIVATE);
+    }
+
+    private void EnsureStartMenuIndexed()
+    {
+        if (_cachedStartApps is not null) return;
+        var apps = new List<PaletteItem>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        string[] dirs =
+        [
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu),
+            Environment.GetFolderPath(Environment.SpecialFolder.StartMenu)
+        ];
+
+        foreach (string dir in dirs)
+        {
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) continue;
+            try
+            {
+                foreach (string lnk in Directory.EnumerateFiles(dir, "*.lnk", SearchOption.AllDirectories))
+                {
+                    string name = Path.GetFileNameWithoutExtension(lnk);
+                    if (string.IsNullOrWhiteSpace(name)) continue;
+                    if (name.Contains("Uninstall", StringComparison.OrdinalIgnoreCase) ||
+                        name.Contains("Help", StringComparison.OrdinalIgnoreCase) ||
+                        name.Contains("Readme", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    if (!seen.Add(name)) continue;
+
+                    apps.Add(new PaletteItem(
+                        Id: $"app:{name}",
+                        Title: name,
+                        Subtitle: "Application",
+                        Glyph: "\uE71D",
+                        Kind: PaletteItemKind.App,
+                        Badge: "App",
+                        Payload: lnk));
+                    if (apps.Count >= 220) break;
+                }
+            }
+            catch { }
+        }
+
+        _cachedStartApps = apps;
+    }
+
+    private List<PaletteItem> BuildCatalog()
+    {
+        var catalog = new List<PaletteItem>(96);
+
+        // 1. Live running windows
+        try
+        {
+            foreach (var win in App.Dock.GetAltTabWindows())
+            {
+                string exeName = string.IsNullOrEmpty(win.ExecutablePath)
+                    ? "Running window"
+                    : Path.GetFileNameWithoutExtension(win.ExecutablePath);
+                catalog.Add(new PaletteItem(
+                    Id: $"win:{win.Hwnd}",
+                    Title: win.Title,
+                    Subtitle: $"Switch to {exeName}",
+                    Glyph: "\uE737",
+                    Kind: PaletteItemKind.Window,
+                    Badge: "Window",
+                    Payload: win.Hwnd.ToInt64().ToString()));
+            }
+        }
+        catch { }
+
+        // 2. Built-in Nectar & Windows shell actions
+        catalog.Add(new PaletteItem("act:notch_status", "Notch: Status & Weather", "Open expanded Status overview", "\uE706", PaletteItemKind.Action, "Notch", "tab:0"));
+        catalog.Add(new PaletteItem("act:notch_media", "Notch: Media & Audio Output", "Open SMTC player & audio switcher", "\uE8D6", PaletteItemKind.Action, "Notch", "tab:1"));
+        catalog.Add(new PaletteItem("act:notch_controls", "Notch: Controls & Hardware", "Wi-Fi, Bluetooth, FanControl, SignalRGB", "\uE713", PaletteItemKind.Action, "Notch", "tab:2"));
+        catalog.Add(new PaletteItem("act:notch_clips", "Notch: Clipboard History", "Browse recent text, links & files", "\uE8C8", PaletteItemKind.Action, "Notch", "tab:3"));
+        catalog.Add(new PaletteItem("act:notch_focus", "Notch: Focus Timer", "Open Pomodoro ring & DND session", "\uE916", PaletteItemKind.Action, "Notch", "tab:4"));
+        catalog.Add(new PaletteItem("act:notch_drop", "Notch: Drop & NekoDrop Radar", "Stage files or send via NekoDrop", "\uE898", PaletteItemKind.Action, "Notch", "tab:5"));
+        catalog.Add(new PaletteItem("act:notch_phone", "Notch: Phone Mirroring", "Open iPhone Link tab", "\uE8EA", PaletteItemKind.Action, "Notch", "tab:6"));
+
+        catalog.Add(new PaletteItem("act:settings", "Nectar Settings", "Configure hotkeys, glass, integrations & dock", "\uE713", PaletteItemKind.Action, "Action", "settings"));
+        catalog.Add(new PaletteItem("act:volume", "Volume Flyout & App Mixer", "Toggle left-edge audio capsule", "\uE767", PaletteItemKind.Action, "Action", "volume"));
+        catalog.Add(new PaletteItem("act:mute", "Toggle System Mute", "Mute or unmute default audio output", "\uE74F", PaletteItemKind.Action, "System", "mute"));
+        catalog.Add(new PaletteItem("act:gaming", "Toggle Gaming Mode", "Suppress overlays & notifications during games", "\uE7FC", PaletteItemKind.Action, "System", "gaming"));
+        catalog.Add(new PaletteItem("act:taskbar", "Toggle Windows Taskbar", "Hide or restore native Windows taskbar", "\uE75B", PaletteItemKind.Action, "System", "taskbar"));
+        catalog.Add(new PaletteItem("act:lock", "Lock PC", "Lock Windows workstation immediately", "\uE72E", PaletteItemKind.Action, "Power", "lock"));
+        catalog.Add(new PaletteItem("act:empty_bin", "Empty Recycle Bin", "Permanently clear Windows Recycle Bin", "\uE74D", PaletteItemKind.Action, "System", "empty_bin"));
+
+        catalog.Add(new PaletteItem("act:glass_frosted", "Glass: Frosted Obsidian", "Switch Nectar theme to Frosted Glass", "\uE790", PaletteItemKind.Action, "Theme", "glass:0"));
+        catalog.Add(new PaletteItem("act:glass_obsidian", "Glass: Deep Obsidian", "Switch Nectar theme to Deep Obsidian", "\uE790", PaletteItemKind.Action, "Theme", "glass:1"));
+        catalog.Add(new PaletteItem("act:glass_daylight", "Glass: Daylight Sea Glass", "Switch Nectar theme to Daylight light glass", "\uE706", PaletteItemKind.Action, "Theme", "glass:2"));
+
+        // 3. Discovered FanControl profiles
+        foreach (string profile in App.Telemetry.FanProfiles)
+        {
+            catalog.Add(new PaletteItem(
+                Id: $"fan:{profile}",
+                Title: $"FanControl: {profile}",
+                Subtitle: "Apply discovered FanControl curve profile",
+                Glyph: "\uE9CA",
+                Kind: PaletteItemKind.Action,
+                Badge: "Fan",
+                Payload: $"fan:{profile}"));
+        }
+
+        // 4. Recent Clipboard entries
+        foreach (var entry in App.ClipboardHistory.Entries.Take(10))
+        {
+            string preview = entry.PreviewText.Replace('\r', ' ').Replace('\n', ' ').Trim();
+            if (preview.Length > 68) preview = preview[..68] + "…";
+            catalog.Add(new PaletteItem(
+                Id: $"clip:{entry.Id}",
+                Title: preview,
+                Subtitle: $"{entry.Kind} · {App.Settings.FormatTime(entry.CapturedAt)} · Enter to copy",
+                Glyph: "\uE8C8",
+                Kind: PaletteItemKind.Clipboard,
+                Badge: "Clip",
+                Payload: entry.FullContent));
+        }
+
+        // 5. Lazily indexed Start Menu apps
+        if (_cachedStartApps is not null)
+        {
+            catalog.AddRange(_cachedStartApps);
+        }
+
+        return catalog;
+    }
+
+    private void RefreshResults(string query)
+    {
+        var catalog = BuildCatalog();
+        _currentResults = CommandPaletteEngine.Search(query, catalog, MaxResults);
+        _selectedIndex = Math.Clamp(_selectedIndex, 0, Math.Max(0, _currentResults.Count - 1));
+        RenderResults();
+        PositionCentered();
+    }
+
+    private void RenderResults()
+    {
+        ResultsPanel.Children.Clear();
+        _rowContainers.Clear();
+
+        if (_currentResults.Count == 0)
+        {
+            ResultsPanel.Children.Add(new Border
+            {
+                Height = RowHeightDip,
+                Padding = new Thickness(12, 0, 12, 0),
+                Child = new TextBlock
+                {
+                    Text = "No matching apps, windows, or actions.",
+                    FontFamily = new FontFamily("Segoe UI Variable"),
+                    FontSize = 12.5,
+                    Foreground = new SolidColorBrush(Color.FromArgb(200, 148, 163, 184)),
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            });
+            ResultCountText.Text = "0 results";
+            return;
+        }
+
+        for (int i = 0; i < _currentResults.Count; i++)
+        {
+            int idx = i;
+            var item = _currentResults[i];
+            bool selected = i == _selectedIndex;
+
+            var grid = new Grid { ColumnSpacing = 10 };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var iconBox = new Border
+            {
+                Width = 28,
+                Height = 28,
+                CornerRadius = new CornerRadius(8),
+                Background = new SolidColorBrush(item.Kind == PaletteItemKind.Calculator
+                    ? Color.FromArgb(46, 59, 130, 246)
+                    : Color.FromArgb(20, 255, 255, 255)),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new FontIcon
+                {
+                    Glyph = item.Glyph,
+                    FontSize = 13,
+                    Foreground = new SolidColorBrush(item.Kind == PaletteItemKind.Calculator
+                        ? Color.FromArgb(255, 147, 197, 253)
+                        : Color.FromArgb(235, 226, 232, 240))
+                }
+            };
+            Grid.SetColumn(iconBox, 0);
+            grid.Children.Add(iconBox);
+
+            var textStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 1 };
+            textStack.Children.Add(new TextBlock
+            {
+                Text = item.Title,
+                FontFamily = new FontFamily("Segoe UI Variable"),
+                FontSize = item.Kind == PaletteItemKind.Calculator ? 14.5 : 13,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromArgb(250, 245, 247, 250)),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxLines = 1
+            });
+            textStack.Children.Add(new TextBlock
+            {
+                Text = item.Subtitle,
+                FontFamily = new FontFamily("Segoe UI Variable"),
+                FontSize = 11,
+                Foreground = new SolidColorBrush(Color.FromArgb(215, 148, 163, 184)),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxLines = 1
+            });
+            Grid.SetColumn(textStack, 1);
+            grid.Children.Add(textStack);
+
+            var badge = new Border
+            {
+                CornerRadius = new CornerRadius(7),
+                Background = new SolidColorBrush(Color.FromArgb(18, 255, 255, 255)),
+                Padding = new Thickness(7, 2, 7, 2),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock
+                {
+                    Text = item.Badge,
+                    FontFamily = new FontFamily("Segoe UI Variable"),
+                    FontSize = 10,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = new SolidColorBrush(Color.FromArgb(200, 186, 198, 218))
+                }
+            };
+            Grid.SetColumn(badge, 2);
+            grid.Children.Add(badge);
+
+            var row = new Border
+            {
+                Height = RowHeightDip - 3,
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(8, 0, 10, 0),
+                Background = new SolidColorBrush(selected
+                    ? Color.FromArgb(46, 59, 130, 246)
+                    : Color.FromArgb(0, 0, 0, 0)),
+                BorderBrush = new SolidColorBrush(selected
+                    ? Color.FromArgb(95, 96, 165, 250)
+                    : Color.FromArgb(0, 0, 0, 0)),
+                BorderThickness = new Thickness(1),
+                Child = grid
+            };
+
+            row.PointerEntered += (_, _) =>
+            {
+                if (_selectedIndex != idx)
+                {
+                    _selectedIndex = idx;
+                    UpdateSelectionHighlight();
+                }
+            };
+            row.PointerPressed += (_, _) => ExecuteItem(item);
+
+            _rowContainers.Add(row);
+            ResultsPanel.Children.Add(row);
+        }
+
+        ResultCountText.Text = $"{_currentResults.Count} result{(_currentResults.Count == 1 ? "" : "s")}";
+    }
+
+    private void UpdateSelectionHighlight()
+    {
+        for (int i = 0; i < _rowContainers.Count; i++)
+        {
+            bool sel = i == _selectedIndex;
+            _rowContainers[i].Background = new SolidColorBrush(sel
+                ? Color.FromArgb(46, 59, 130, 246)
+                : Color.FromArgb(0, 0, 0, 0));
+            _rowContainers[i].BorderBrush = new SolidColorBrush(sel
+                ? Color.FromArgb(95, 96, 165, 250)
+                : Color.FromArgb(0, 0, 0, 0));
+        }
+    }
+
+    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!_isInitialized) return;
+        _selectedIndex = 0;
+        RefreshResults(SearchBox.Text);
+    }
+
+    private void RootGrid_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Escape)
+        {
+            HidePalette();
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == VirtualKey.Down && _currentResults.Count > 0)
+        {
+            _selectedIndex = (_selectedIndex + 1) % _currentResults.Count;
+            UpdateSelectionHighlight();
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == VirtualKey.Up && _currentResults.Count > 0)
+        {
+            _selectedIndex = (_selectedIndex - 1 + _currentResults.Count) % _currentResults.Count;
+            UpdateSelectionHighlight();
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == VirtualKey.Enter && _currentResults.Count > 0)
+        {
+            int idx = Math.Clamp(_selectedIndex, 0, _currentResults.Count - 1);
+            ExecuteItem(_currentResults[idx]);
+            e.Handled = true;
+        }
+    }
+
+    private void ExecuteItem(PaletteItem item)
+    {
+        HidePalette();
+        var app = Application.Current as App;
+
+        try
+        {
+            switch (item.Kind)
+            {
+                case PaletteItemKind.Calculator:
+                case PaletteItemKind.Clipboard:
+                {
+                    var pkg = new DataPackage();
+                    pkg.SetText(item.Payload);
+                    Clipboard.SetContent(pkg);
+                    app?.ShowNotchToast("Copied to Clipboard", item.Title);
+                    break;
+                }
+                case PaletteItemKind.Window:
+                {
+                    if (long.TryParse(item.Payload, out long raw))
+                    {
+                        DockService.FocusWindow(new IntPtr(raw));
+                    }
+                    break;
+                }
+                case PaletteItemKind.App:
+                {
+                    Process.Start(new ProcessStartInfo(item.Payload) { UseShellExecute = true });
+                    break;
+                }
+                case PaletteItemKind.Action:
+                {
+                    ExecuteActionPayload(item.Payload, app);
+                    break;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"SpotlightWindow.ExecuteItem({item.Id}) failed: {ex.Message}");
+        }
+    }
+
+    private static void ExecuteActionPayload(string payload, App? app)
+    {
+        if (payload.StartsWith("tab:", StringComparison.Ordinal) &&
+            int.TryParse(payload[4..], out int tabIdx))
+        {
+            app?.OpenIslandTab(tabIdx);
+            return;
+        }
+
+        if (payload.StartsWith("glass:", StringComparison.Ordinal) &&
+            int.TryParse(payload[6..], out int presetIdx))
+        {
+            App.Settings.SetPreset((GlassPreset)presetIdx);
+            return;
+        }
+
+        if (payload.StartsWith("fan:", StringComparison.Ordinal))
+        {
+            string profile = payload[4..];
+            _ = App.Telemetry.ApplyFanProfileAsync(profile);
+            app?.ShowNotchToast("FanControl", $"Applied {profile}");
+            return;
+        }
+
+        switch (payload)
+        {
+            case "settings": app?.OpenSettings(); break;
+            case "volume": app?.ToggleVolumeFlyout(); break;
+            case "mute":
+            {
+                bool next = !App.SystemControl.GetMuted();
+                App.SystemControl.SetMuted(next);
+                app?.ShowNotchToast("Audio", next ? "Muted" : "Unmuted");
+                break;
+            }
+            case "gaming":
+            {
+                App.GamingMode.IsEnabled = !App.GamingMode.IsEnabled;
+                App.Settings.SaveToDisk();
+                app?.ShowNotchToast("Gaming Mode", App.GamingMode.IsEnabled ? "Enabled" : "Disabled");
+                break;
+            }
+            case "taskbar":
+            {
+                if (App.Taskbar.HideTaskbar) App.Taskbar.Restore(); else App.Taskbar.Hide();
+                App.Settings.SaveToDisk();
+                break;
+            }
+            case "lock":
+                App.SystemControl.LockWorkstation();
+                break;
+            case "empty_bin":
+                _ = App.RecycleBin.EmptyAsync();
+                app?.ShowNotchToast("Recycle Bin", "Emptied");
+                break;
+        }
+    }
+}

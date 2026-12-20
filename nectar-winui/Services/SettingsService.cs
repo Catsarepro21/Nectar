@@ -43,6 +43,7 @@ public sealed class NectarSettingsSnapshot
     public bool Use24HourClock { get; set; }
     public bool UseCelsius { get; set; }
     public string NotchHotkeyPreset { get; set; } = nameof(Services.NotchHotkeyPreset.AltShiftN);
+    public string SpotlightHotkeyPreset { get; set; } = nameof(Services.SpotlightHotkeyPreset.AltSpace);
     public string DockVisibilityMode { get; set; } = nameof(Services.DockVisibilityMode.SmartAutoHide);
     public string NotchVisibilityMode { get; set; } = nameof(Services.NotchVisibilityMode.SmartAutoHide);
     public bool SuppressNativeToasts { get; set; }
@@ -264,6 +265,7 @@ public sealed class SettingsService
             Use24HourClock = _use24HourClock,
             UseCelsius = _useCelsius,
             NotchHotkeyPreset = App.AltTabHook.NotchHotkeyPreset.ToString(),
+            SpotlightHotkeyPreset = App.AltTabHook.SpotlightHotkeyPreset.ToString(),
             DockVisibilityMode = App.Dock.VisibilityMode.ToString(),
             NotchVisibilityMode = _notchVisibilityMode.ToString(),
             SuppressNativeToasts = App.Notifications.SuppressNativeToasts,
@@ -326,6 +328,10 @@ public sealed class SettingsService
             if (Enum.TryParse<NotchHotkeyPreset>(snap.NotchHotkeyPreset, ignoreCase: true, out var hotkeyPreset))
             {
                 App.AltTabHook.NotchHotkeyPreset = hotkeyPreset;
+            }
+            if (Enum.TryParse<SpotlightHotkeyPreset>(snap.SpotlightHotkeyPreset, ignoreCase: true, out var spotPreset))
+            {
+                App.AltTabHook.SpotlightHotkeyPreset = spotPreset;
             }
             Use24HourClock = snap.Use24HourClock;
             UseCelsius = snap.UseCelsius;

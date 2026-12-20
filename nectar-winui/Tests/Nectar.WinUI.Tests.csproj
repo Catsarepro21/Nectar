@@ -18,5 +18,6 @@
     <Compile Include="..\Services\AdaptiveModel.cs" Link="AdaptiveModel.cs" />
     <Compile Include="..\Services\OtpCodeExtractor.cs" Link="OtpCodeExtractor.cs" />
     <Compile Include="..\Services\SpringMath.cs" Link="SpringMath.cs" />
+    <Compile Include="..\Services\CommandPaletteEngine.cs" Link="CommandPaletteEngine.cs" />
   </ItemGroup>
 </Project>

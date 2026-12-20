@@ -34,6 +34,7 @@ public partial class App : Application
     private DockWindow? _dockWindow;
     private AltTabWindow? _altTabWindow;
     private VolumeFlyoutWindow? _volumeFlyoutWindow;
+    private SpotlightWindow? _spotlightWindow;
     private SettingsWindow? _settingsWindow;
 
     public App()
@@ -72,6 +73,8 @@ public partial class App : Application
         _altTabWindow = new AltTabWindow();
         AltTabHook.Initialize(_altTabWindow, enabledByDefault: AltTabHook.IsEnabled);
         AltTabHook.NotchToggleHotkeyPressed += (_, _) => _islandWindow?.ToggleNotchFromHotkey();
+        _spotlightWindow = new SpotlightWindow();
+        AltTabHook.SpotlightHotkeyPressed += (_, _) => _spotlightWindow?.TogglePalette();
         HardwareHud.Initialize();
         Adaptive.Initialize();
 
@@ -83,6 +86,9 @@ public partial class App : Application
     public void OpenCalendarAgenda() => _islandWindow?.OpenCalendarAgenda(openedExternally: true);
     public void OpenAlertsInbox() => _islandWindow?.OpenAlertsInbox(openedExternally: true);
     public void ToggleVolumeFlyout() => _volumeFlyoutWindow?.TogglePinned();
+    public void ToggleSpotlight() => _spotlightWindow?.TogglePalette();
+    public void ShowSpotlight(string? initialQuery = null) => _spotlightWindow?.ShowPalette(initialQuery);
+    public void ShowNotchToast(string title, string body) => _islandWindow?.ShowTransientToast("Nectar", title, body);
     public void StepVolumeFromWheel(int deltaPercent) => _volumeFlyoutWindow?.StepMasterVolume(deltaPercent);
 
     public void OpenSettings()

@@ -891,6 +891,44 @@ public sealed partial class IslandWindow : Window
         (Application.Current as App)?.ToggleVolumeFlyout();
     }
 
+    private void SpotlightRail_Click(object sender, RoutedEventArgs e)
+    {
+        _openedExternally = false;
+        SetExpanded(false);
+        (Application.Current as App)?.ToggleSpotlight();
+    }
+
+    public void ShowTransientToast(string appName, string title, string body)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!_isInitialized || _isExpanded) return;
+
+            _hudDismissTimer.Stop();
+            HardwareHudView.Visibility = Visibility.Collapsed;
+
+            _activeBannerToast = null;
+            _activeBlueBubblesMessage = null;
+            _activeBannerOtp = null;
+            if (BannerOtpBtn is not null) BannerOtpBtn.Visibility = Visibility.Collapsed;
+            if (BannerQuickReplyRow is not null) BannerQuickReplyRow.Visibility = Visibility.Collapsed;
+
+            _showingBanner = true;
+            BannerAppNameText.Text = appName;
+            BannerTitleText.Text = title;
+            BannerBodyText.Text = body;
+            BannerBodyText.Visibility = string.IsNullOrWhiteSpace(body) ? Visibility.Collapsed : Visibility.Visible;
+
+            CollapsedView.Visibility = Visibility.Collapsed;
+            NotificationBannerView.Visibility = Visibility.Visible;
+            ApplyNotchSurfaceVisual();
+            ResizeAndPositionIsland();
+
+            _bannerDismissTimer.Stop();
+            if (!_isPointerInside) _bannerDismissTimer.Start();
+        });
+    }
+
     private void StatusSettingsQuick_Click(object sender, RoutedEventArgs e)
     {
         _openedExternally = false;
