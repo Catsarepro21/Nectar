@@ -134,7 +134,8 @@ public sealed class BlueBubblesService : IDisposable
             if (string.IsNullOrWhiteSpace(_serverUrl) || string.IsNullOrWhiteSpace(_password))
             {
                 _recentMessages = [];
-                _lastSeenGuid = string.Empty;
+                _seenGuids.Clear();
+                _seenOrder.Clear();
                 _status = "Dormant (configure server URL & password in Settings)";
             }
             else

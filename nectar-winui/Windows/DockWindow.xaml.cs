@@ -1162,15 +1162,15 @@ public sealed partial class DockWindow : Window
                 Text = "Snap Window",
                 Icon = new FontIcon { Glyph = "\uE740" }
             };
-            (string Label, WindowSnapZone? Zone)[] snapEntries =
+            (string Label, SnapLayout? Zone)[] snapEntries =
             [
-                ("Left Half", WindowSnapZone.LeftHalf),
-                ("Right Half", WindowSnapZone.RightHalf),
-                ("Center 70%", WindowSnapZone.Center70),
-                ("Left Third", WindowSnapZone.LeftThird),
-                ("Center Third", WindowSnapZone.CenterThird),
-                ("Right Third", WindowSnapZone.RightThird),
-                ("Maximize", WindowSnapZone.Maximize),
+                ("Left Half", SnapLayout.LeftHalf),
+                ("Right Half", SnapLayout.RightHalf),
+                ("Center 70%", SnapLayout.Center70),
+                ("Left Third", SnapLayout.LeftThird),
+                ("Center Third", SnapLayout.CenterThird),
+                ("Right Third", SnapLayout.RightThird),
+                ("Maximize", SnapLayout.Maximize),
                 ("Move to Next Monitor", null)
             ];
             foreach (var (label, zone) in snapEntries)

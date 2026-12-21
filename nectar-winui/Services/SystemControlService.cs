@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Management;
 using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 using Nectar.WinUI.Interop;
