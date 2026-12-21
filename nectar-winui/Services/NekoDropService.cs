@@ -180,7 +180,7 @@ public sealed class NekoDropService : IDisposable
 
             string? exe = FindCompanionExecutable();
             if (exe is null) return false;
-            using var _ = Process.Start(new ProcessStartInfo(exe)
+            using var startedProc = Process.Start(new ProcessStartInfo(exe)
             {
                 WorkingDirectory = Path.GetDirectoryName(exe) ?? AppContext.BaseDirectory,
                 UseShellExecute = true
