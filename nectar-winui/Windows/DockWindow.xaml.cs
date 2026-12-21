@@ -499,7 +499,7 @@ public sealed partial class DockWindow : Window
     {
         _pendingPreviewItem = null;
         _pendingPreviewBtn = null;
-        _previewHoverTimer.Stop();
+        _previewHoverTimer?.Stop();
         DockItemsPanel.Children.Clear();
         _dockButtons.Clear();
 
