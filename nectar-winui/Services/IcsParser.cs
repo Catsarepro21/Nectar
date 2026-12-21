@@ -170,7 +170,8 @@ public static partial class IcsParser
 
         if (!parts.TryGetValue("FREQ", out string? freq)) return;
         int interval = parts.TryGetValue("INTERVAL", out string? ivStr) && int.TryParse(ivStr, out int iv) && iv > 0 ? iv : 1;
-        bool hasExplicitCount = parts.TryGetValue("COUNT", out string? cStr) && int.TryParse(cStr, out int cnt) && cnt > 0;
+        int cnt = 0;
+        bool hasExplicitCount = parts.TryGetValue("COUNT", out string? cStr) && int.TryParse(cStr, out cnt) && cnt > 0;
         int maxCount = hasExplicitCount ? Math.Min(cnt, 500) : 500;
         DateTimeOffset until = windowEnd;
         if (parts.TryGetValue("UNTIL", out string? uStr) && TryParseIcsDate("UNTIL", uStr, out var uDt, out bool uAllDay))
