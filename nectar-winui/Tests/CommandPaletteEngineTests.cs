@@ -294,12 +294,12 @@ public sealed class CommandPaletteEngineTests
     [Fact]
     public void TryEvaluateJsonOrJwt_FormatsValidAndReportsInvalidLine()
     {
-        Assert.True(CommandPaletteEngine.TryEvaluateJsonOrJwt("json {"a":1}", out _, out _, out string pretty, out string badge));
+        Assert.True(CommandPaletteEngine.TryEvaluateJsonOrJwt("json {\"a\":1}", out _, out _, out string pretty, out string badge));
         Assert.Equal("JSON", badge);
         Assert.Contains("\n", pretty);
 
-        Assert.True(CommandPaletteEngine.TryEvaluateJsonOrJwt("jsonmin { "a" : 1 }", out _, out _, out string mini, out _));
-        Assert.Equal("{"a":1}", mini);
+        Assert.True(CommandPaletteEngine.TryEvaluateJsonOrJwt("jsonmin { \"a\" : 1 }", out _, out _, out string mini, out _));
+        Assert.Equal("{\"a\":1}", mini);
 
         Assert.True(CommandPaletteEngine.TryEvaluateJsonOrJwt("json {bad}", out string errTitle, out _, out _, out _));
         Assert.Contains("Invalid JSON", errTitle);
