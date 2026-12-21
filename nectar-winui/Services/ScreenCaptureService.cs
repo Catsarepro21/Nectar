@@ -194,6 +194,16 @@ public static class ScreenCaptureService
         if (bgra is null) return null;
 
         var engine = OcrEngine.TryCreateFromUserProfileLanguages();
+        if (engine is null)
+        {
+            var fallbackLang = OcrEngine.AvailableRecognizerLanguages
+                .FirstOrDefault(l => l.LanguageTag.StartsWith("en", StringComparison.OrdinalIgnoreCase))
+                ?? OcrEngine.AvailableRecognizerLanguages.FirstOrDefault();
+            if (fallbackLang is not null)
+            {
+                engine = OcrEngine.TryCreateFromLanguage(fallbackLang);
+            }
+        }
         if (engine is null) return null;
 
         using var sbmp = SoftwareBitmap.CreateCopyFromBuffer(

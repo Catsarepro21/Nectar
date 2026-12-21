@@ -16,13 +16,14 @@ public sealed class AccentService
         new("Nectar Amber", "#F59E0B", Color.FromArgb(255, 0xF5, 0x9E, 0x0B)),
         new("Cobalt Blue", "#3B82F6", Color.FromArgb(255, 0x3B, 0x82, 0xF6)),
         new("Emerald", "#10B981", Color.FromArgb(255, 0x10, 0xB9, 0x81)),
-        new("Violet", "#8B5CF6", Color.FromArgb(255, 0x8B, 0x5C, 0xF6)),
-        new("Graphite", "#6B7280", Color.FromArgb(255, 0x6B, 0x72, 0x80)),
+        new("Titanium", "#CBD5E1", Color.FromArgb(255, 0xCB, 0xD5, 0xE1)),
+        new("Graphite", "#9CA3AF", Color.FromArgb(255, 0x9C, 0xA3, 0xAF)),
     ];
 
     private bool _matchWindowsAccent = true;
     private Color _manualAccent = CobaltFallback;
     private Color _currentAccent = CobaltFallback;
+    private readonly Dictionary<byte, SolidColorBrush> _brushCache = new();
 
     public event EventHandler<Color>? AccentChanged;
 
@@ -94,28 +95,29 @@ public sealed class AccentService
         SetCurrentAccent(ReadWindowsDwmAccent());
     }
 
-    public SolidColorBrush CreateSolidBrush(byte alpha = 255)
-    {
-        Color c = _currentAccent;
-        return new SolidColorBrush(Color.FromArgb(alpha, c.R, c.G, c.B));
-    }
+    public SolidColorBrush CreateSolidBrush(byte alpha = 255) => GetCachedBrush(alpha);
 
-    public SolidColorBrush CreateGlassTintBrush(byte alpha = 52)
-    {
-        Color c = _currentAccent;
-        return new SolidColorBrush(Color.FromArgb(alpha, c.R, c.G, c.B));
-    }
+    public SolidColorBrush CreateGlassTintBrush(byte alpha = 52) => GetCachedBrush(alpha);
 
-    public SolidColorBrush CreateGlassBorderBrush(byte alpha = 128)
+    public SolidColorBrush CreateGlassBorderBrush(byte alpha = 128) => GetCachedBrush(alpha);
+
+    private SolidColorBrush GetCachedBrush(byte alpha)
     {
+        if (_brushCache.TryGetValue(alpha, out var cached))
+        {
+            return cached;
+        }
         Color c = _currentAccent;
-        return new SolidColorBrush(Color.FromArgb(alpha, c.R, c.G, c.B));
+        var brush = new SolidColorBrush(Color.FromArgb(alpha, c.R, c.G, c.B));
+        _brushCache[alpha] = brush;
+        return brush;
     }
 
     private void SetCurrentAccent(Color color)
     {
         if (_currentAccent == color) return;
         _currentAccent = color;
+        _brushCache.Clear();
         AccentChanged?.Invoke(this, _currentAccent);
     }
 }

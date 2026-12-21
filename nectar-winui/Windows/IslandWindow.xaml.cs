@@ -1101,6 +1101,7 @@ public sealed partial class IslandWindow : Window
         DispatcherQueue.TryEnqueue(() =>
         {
             if (!_isInitialized || _isExpanded) return;
+            if (_dndEnabled && string.IsNullOrEmpty(OtpCodeExtractor.TryExtract($"{title} {body}"))) return;
 
             _hudDismissTimer.Stop();
             HardwareHudView.Visibility = Visibility.Collapsed;
@@ -1428,9 +1429,8 @@ public sealed partial class IslandWindow : Window
         // 1. Top-center edge hover reveal when Smart Auto-Hidden (60ms intent debounce -> straight to expanded)
         if (_isRetracted && !_isExpanded)
         {
-            var mon = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
-            int centerX = mon.rcMonitor.Left + mon.rcMonitor.Width / 2;
-            bool atTopCenter = pt.Y <= mon.rcMonitor.Top + 3 && Math.Abs(pt.X - centerX) <= 110;
+            int centerX = monFast.rcMonitor.Left + monFast.rcMonitor.Width / 2;
+            bool atTopCenter = pt.Y <= monFast.rcMonitor.Top + 3 && Math.Abs(pt.X - centerX) <= 110;
             if (atTopCenter)
             {
                 if (_topEdgeEnterTick == 0)
@@ -1482,8 +1482,8 @@ public sealed partial class IslandWindow : Window
 
         _topEdgeEnterTick = 0;
 
-        // 1b. Ctrl+V paste shortcut while Drop tab (5) is open (edge-triggered, zero extra timers)
-        if (_isExpanded && _activeTab == 5)
+        // 1b. Ctrl+V paste shortcut while Drop tab (5) is open and Nectar owns foreground focus
+        if (_isExpanded && _activeTab == 5 && Win32InteropHelper.GetForegroundWindow() == _hwnd)
         {
             bool pasteChord = (GetAsyncKeyState(0x11) & 0x8000) != 0 && (GetAsyncKeyState(0x56) & 0x8000) != 0;
             if (pasteChord && !_prevPasteChordDown)
@@ -2568,16 +2568,21 @@ public sealed partial class IslandWindow : Window
         });
     }
 
+    private DateTimeOffset _focusEndsAtUtc;
+
     private void FocusStartPause_Click(object sender, RoutedEventArgs e)
     {
         _focusRunning = !_focusRunning;
         if (_focusRunning)
         {
+            _focusEndsAtUtc = DateTimeOffset.UtcNow + _focusRemaining;
             _focusTimer.Start();
             FocusStartPauseBtn.Content = "Pause";
         }
         else
         {
+            var rem = _focusEndsAtUtc - DateTimeOffset.UtcNow;
+            if (rem > TimeSpan.Zero) _focusRemaining = rem;
             _focusTimer.Stop();
             FocusStartPauseBtn.Content = "Resume";
         }
@@ -2590,6 +2595,7 @@ public sealed partial class IslandWindow : Window
         _focusPhase = FocusPhase.Work;
         _focusTimer.Stop();
         _focusRemaining = TimeSpan.FromMinutes(_focusPresetMinutes);
+        _focusEndsAtUtc = default;
         FocusStartPauseBtn.Content = "Start";
         UpdateFocusText();
         RenderFocusRing();
@@ -2597,7 +2603,8 @@ public sealed partial class IslandWindow : Window
 
     private void OnFocusTick(object? sender, object e)
     {
-        if (_focusRemaining.TotalSeconds <= 1)
+        var computed = _focusEndsAtUtc - DateTimeOffset.UtcNow;
+        if (computed.TotalSeconds <= 0.5)
         {
             _focusRunning = false;
             _focusTimer.Stop();
@@ -2628,7 +2635,7 @@ public sealed partial class IslandWindow : Window
         }
         else
         {
-            _focusRemaining = _focusRemaining.Subtract(TimeSpan.FromSeconds(1));
+            _focusRemaining = computed;
         }
 
         UpdateFocusText();
@@ -2802,7 +2809,11 @@ public sealed partial class IslandWindow : Window
     // === DROP TAB (File Holding Shelf + NekoDrop Radar) ===
     private void OnNekoDropChanged(object? sender, NekoSnapshot snapshot)
     {
-        DispatcherQueue.TryEnqueue(() => ApplyNekoDrop(snapshot));
+        if (!_isExpanded || _activeTab != 5) return;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_isExpanded && _activeTab == 5) ApplyNekoDrop(snapshot);
+        });
     }
 
     private void OnTabStyleChanged(object? sender, EventArgs e)
@@ -3807,6 +3818,7 @@ public sealed partial class IslandWindow : Window
         DispatcherQueue.TryEnqueue(() =>
         {
             if (_isExpanded || App.GamingMode.IsActive) return;
+            if (_dndEnabled && string.IsNullOrEmpty(OtpCodeExtractor.TryExtract($"{msg.SenderName} {msg.Text}"))) return;
             EnsureNotchVisible();
             _showingHud = false;
             _hudDismissTimer.Stop();
@@ -3846,16 +3858,36 @@ public sealed partial class IslandWindow : Window
         }
     }
 
+    private bool _bannerReplyInFlight;
+
     private async void BannerReplySend_Click(object sender, RoutedEventArgs e)
     {
+        if (_bannerReplyInFlight) return;
         var msg = _activeBlueBubblesMessage;
         string text = BannerReplyBox?.Text?.Trim() ?? string.Empty;
         if (msg is null || string.IsNullOrWhiteSpace(text)) return;
 
-        var (ok, _) = await App.BlueBubbles.SendQuickReplyAsync(msg.ChatGuid, text);
-        if (ok)
+        _bannerReplyInFlight = true;
+        _bannerDismissTimer.Stop();
+        if (BannerReplyBox is not null) BannerReplyBox.IsEnabled = false;
+        try
         {
-            DismissEphemeralOverlays();
+            var (ok, err) = await App.BlueBubbles.SendQuickReplyAsync(msg.ChatGuid, text);
+            if (ok)
+            {
+                DismissEphemeralOverlays();
+            }
+            else
+            {
+                BannerBodyText.Text = $"Reply failed: {err}";
+                BannerBodyText.Visibility = Visibility.Visible;
+            }
+        }
+        finally
+        {
+            _bannerReplyInFlight = false;
+            if (BannerReplyBox is not null) BannerReplyBox.IsEnabled = true;
+            if (_showingBanner && !_isPointerInside) _bannerDismissTimer.Start();
         }
     }
 

@@ -84,6 +84,14 @@ public sealed partial class DockWindow : Window
         InitializeComponent();
         _hwnd = WindowNative.GetWindowHandle(this);
 
+        _previewWindow = new DockPreviewWindow();
+        _previewHoverTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(260) };
+        _previewHoverTimer.Tick += (_, _) =>
+        {
+            _previewHoverTimer.Stop();
+            ShowPendingDockPreview();
+        };
+
         try
         {
             ConfigureWindowChrome();
@@ -137,18 +145,11 @@ public sealed partial class DockWindow : Window
         _clockTimer.Tick += (_, _) => UpdateStatusCluster(forceSystemPoll: false);
         _clockTimer.Start();
 
-        // Auto-hide polling timer (disabled completely when AlwaysVisible)
+        // Auto-hide polling timer (disabled completely when AlwaysVisible; adaptive 60ms/180ms cadence)
         _autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
         _autoHideTimer.Tick += (_, _) => EvaluateAutoHide();
-        _previewWindow = new DockPreviewWindow();
 
         UpdateAutoHideTimerState();
-        _previewHoverTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(260) };
-        _previewHoverTimer.Tick += (_, _) =>
-        {
-            _previewHoverTimer.Stop();
-            ShowPendingDockPreview();
-        };
 
         Activated += (_, _) =>
         {
@@ -330,6 +331,11 @@ public sealed partial class DockWindow : Window
 
             if (Win32InteropHelper.GetCursorPos(out var pt))
             {
+                // Adaptive idle cadence: 180ms when hidden & cursor is far from bottom edge (~66% fewer wakeups)
+                bool fastPoll = !_isAutoHidden || _isPointerInside || (_monitorBottomPx > 0 && pt.Y >= _monitorBottomPx - 96);
+                var desiredInterval = fastPoll ? TimeSpan.FromMilliseconds(60) : TimeSpan.FromMilliseconds(180);
+                if (_autoHideTimer.Interval != desiredInterval) _autoHideTimer.Interval = desiredInterval;
+
                 int edgeLeft = _monitorRightPx > _monitorLeftPx ? _monitorLeftPx + 24 : _dockLeftPx;
                 int edgeRight = _monitorRightPx > _monitorLeftPx ? _monitorRightPx - 24 : _dockRightPx;
                 bool atBottomEdge = _monitorBottomPx > 0
@@ -499,7 +505,7 @@ public sealed partial class DockWindow : Window
     {
         _pendingPreviewItem = null;
         _pendingPreviewBtn = null;
-        _previewHoverTimer?.Stop();
+        _previewHoverTimer.Stop();
         DockItemsPanel.Children.Clear();
         _dockButtons.Clear();
 

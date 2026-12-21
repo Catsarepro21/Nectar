@@ -127,7 +127,10 @@ public sealed class NekoDropService : IDisposable
         if (exe is null) return false;
         try
         {
-            if (Process.GetProcessesByName("nekodrop").Length == 0)
+            var existingProcs = Process.GetProcessesByName("nekodrop");
+            bool anyRunning = existingProcs.Length > 0;
+            foreach (var p in existingProcs) p.Dispose();
+            if (!anyRunning)
             {
                 var psi = new ProcessStartInfo
                 {
@@ -137,7 +140,7 @@ public sealed class NekoDropService : IDisposable
                     CreateNoWindow = true,
                     WindowStyle = ProcessWindowStyle.Hidden,
                 };
-                Process.Start(psi);
+                using var _ = Process.Start(psi);
             }
             Win32InteropHelper.CloakProcessWindows("nekodrop");
             return true;
@@ -155,22 +158,29 @@ public sealed class NekoDropService : IDisposable
             var procs = Process.GetProcessesByName("nekodrop");
             if (procs.Length > 0)
             {
-                foreach (var p in procs)
+                try
                 {
-                    if (p.MainWindowHandle != IntPtr.Zero)
+                    foreach (var p in procs)
                     {
-                        int cloak = 0;
-                        _ = Win32InteropHelper.DwmSetWindowAttribute(p.MainWindowHandle, Win32InteropHelper.DWMWA_CLOAK, ref cloak, sizeof(int));
-                        Win32InteropHelper.ShowWindow(p.MainWindowHandle, Win32InteropHelper.SW_RESTORE);
-                        Win32InteropHelper.SetForegroundWindow(p.MainWindowHandle);
+                        if (p.MainWindowHandle != IntPtr.Zero)
+                        {
+                            int cloak = 0;
+                            _ = Win32InteropHelper.DwmSetWindowAttribute(p.MainWindowHandle, Win32InteropHelper.DWMWA_CLOAK, ref cloak, sizeof(int));
+                            Win32InteropHelper.ShowWindow(p.MainWindowHandle, Win32InteropHelper.SW_RESTORE);
+                            Win32InteropHelper.SetForegroundWindow(p.MainWindowHandle);
+                        }
                     }
+                }
+                finally
+                {
+                    foreach (var p in procs) p.Dispose();
                 }
                 return true;
             }
 
             string? exe = FindCompanionExecutable();
             if (exe is null) return false;
-            Process.Start(new ProcessStartInfo(exe)
+            using var _ = Process.Start(new ProcessStartInfo(exe)
             {
                 WorkingDirectory = Path.GetDirectoryName(exe) ?? AppContext.BaseDirectory,
                 UseShellExecute = true
@@ -353,34 +363,97 @@ public sealed class NekoDropService : IDisposable
                         client = await listener.AcceptTcpClientAsync(ct);
                         using (client)
                         using (var stream = client.GetStream())
-                        using (var reader = new StreamReader(stream, Encoding.UTF8, false, 4096, leaveOpen: true))
                         {
                             using var connCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                             connCts.CancelAfter(1500);
                             var connCt = connCts.Token;
 
-                            string? requestLine = await reader.ReadLineAsync(connCt);
-                            if (string.IsNullOrEmpty(requestLine)) continue;
+                            // Read raw HTTP header block byte-for-byte so UTF-8 Content-Length never stalls
+                            byte[] rawBuf = new byte[4096];
+                            int rawLen = 0;
+                            int headerEnd = -1;
+                            while (rawLen < rawBuf.Length)
+                            {
+                                int n = await stream.ReadAsync(rawBuf.AsMemory(rawLen, rawBuf.Length - rawLen), connCt);
+                                if (n <= 0) break;
+                                rawLen += n;
+                                headerEnd = FindHeaderEnd(rawBuf.AsSpan(0, rawLen));
+                                if (headerEnd >= 0) break;
+                            }
+
+                            if (headerEnd < 0) continue;
+
+                            string headerText = Encoding.ASCII.GetString(rawBuf, 0, headerEnd);
+                            string[] headerLines = headerText.Split(["\r\n", "\n"], StringSplitOptions.None);
+                            if (headerLines.Length == 0) continue;
+
+                            string[] reqParts = headerLines[0].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                            if (reqParts.Length < 2 || !reqParts[0].Equals("POST", StringComparison.OrdinalIgnoreCase))
+                            {
+                                byte[] mna = Encoding.ASCII.GetBytes("HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                                await stream.WriteAsync(mna, connCt);
+                                continue;
+                            }
+
+                            if (!reqParts[1].Equals("/nekodrop/state", StringComparison.OrdinalIgnoreCase))
+                            {
+                                byte[] nf = Encoding.ASCII.GetBytes("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                                await stream.WriteAsync(nf, connCt);
+                                continue;
+                            }
 
                             int contentLength = 0;
-                            int headerCount = 0;
-                            string? header;
-                            while (headerCount < 32 && !string.IsNullOrEmpty(header = await reader.ReadLineAsync(connCt)))
+                            bool hasOrigin = false;
+                            for (int h = 1; h < Math.Min(headerLines.Length, 33); h++)
                             {
-                                headerCount++;
-                                if (header.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase) &&
-                                    int.TryParse(header.AsSpan("Content-Length:".Length).Trim(), out int len))
+                                string line = headerLines[h];
+                                if (line.StartsWith("Origin:", StringComparison.OrdinalIgnoreCase))
                                 {
-                                    contentLength = Math.Clamp(len, 0, 16384);
+                                    hasOrigin = true;
                                 }
+                                else if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase) &&
+                                         int.TryParse(line.AsSpan("Content-Length:".Length).Trim(), out int len))
+                                {
+                                    contentLength = len;
+                                }
+                            }
+
+                            // Reject cross-origin browser requests (DNS rebinding / CSRF defense)
+                            if (hasOrigin)
+                            {
+                                byte[] forb = Encoding.ASCII.GetBytes("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                                await stream.WriteAsync(forb, connCt);
+                                continue;
+                            }
+
+                            if (contentLength < 0 || contentLength > 16384)
+                            {
+                                byte[] tooLarge = Encoding.ASCII.GetBytes("HTTP/1.1 413 Payload Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                                await stream.WriteAsync(tooLarge, connCt);
+                                continue;
                             }
 
                             string body = string.Empty;
                             if (contentLength > 0)
                             {
-                                char[] buf = new char[contentLength];
-                                int read = await reader.ReadBlockAsync(buf.AsMemory(0, contentLength), connCt);
-                                body = new string(buf, 0, read);
+                                byte[] bodyBytes = new byte[contentLength];
+                                int bodyStart = headerEnd + 4;
+                                int alreadyRead = Math.Max(0, Math.Min(contentLength, rawLen - bodyStart));
+                                if (alreadyRead > 0)
+                                {
+                                    Buffer.BlockCopy(rawBuf, bodyStart, bodyBytes, 0, alreadyRead);
+                                }
+                                int offset = alreadyRead;
+                                while (offset < contentLength)
+                                {
+                                    int n = await stream.ReadAsync(bodyBytes.AsMemory(offset, contentLength - offset), connCt);
+                                    if (n <= 0) break;
+                                    offset += n;
+                                }
+                                if (offset == contentLength)
+                                {
+                                    body = Encoding.UTF8.GetString(bodyBytes, 0, offset);
+                                }
                             }
 
                             ApplyPluginEventJson(body);
@@ -405,6 +478,18 @@ public sealed class NekoDropService : IDisposable
         {
             Win32InteropHelper.Log($"NekoDropService.StartPluginBridgeListener skipped: {ex.Message}");
         }
+    }
+
+    private static int FindHeaderEnd(ReadOnlySpan<byte> buf)
+    {
+        for (int i = 0; i <= buf.Length - 4; i++)
+        {
+            if (buf[i] == '\r' && buf[i + 1] == '\n' && buf[i + 2] == '\r' && buf[i + 3] == '\n')
+            {
+                return i;
+            }
+        }
+        return -1;
     }
 
     private void ApplyPluginEventJson(string json)

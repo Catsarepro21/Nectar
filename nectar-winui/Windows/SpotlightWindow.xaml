@@ -99,7 +99,7 @@
                                Text=""
                                FontFamily="Segoe UI Variable"
                                FontSize="10.5"
-                               Foreground="#64748B"
+                               Foreground="#8E98AA"
                                VerticalAlignment="Center" />
                 </Grid>
             </Grid>

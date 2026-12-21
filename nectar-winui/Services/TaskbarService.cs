@@ -99,9 +99,20 @@ public sealed class TaskbarService : IDisposable
                 Win32InteropHelper.EVENT_OBJECT_UNCLOAKED,
                 IntPtr.Zero, _trayEventProc, explorerPid, 0,
                 Win32InteropHelper.WINEVENT_OUTOFCONTEXT);
+
+            if (_trayShowHook == IntPtr.Zero && _trayUncloakHook == IntPtr.Zero && _trayEventPin.IsAllocated)
+            {
+                _trayEventPin.Free();
+                _trayEventProc = null;
+            }
         }
         catch (Exception ex)
         {
+            if (_trayShowHook == IntPtr.Zero && _trayUncloakHook == IntPtr.Zero && _trayEventPin.IsAllocated)
+            {
+                _trayEventPin.Free();
+                _trayEventProc = null;
+            }
             Win32InteropHelper.Log($"TaskbarService.InstallTrayVisibilityGuard error: {ex.Message}");
         }
     }
@@ -371,6 +382,11 @@ public sealed class TaskbarService : IDisposable
         IntPtr primary = Win32InteropHelper.FindWindowW("Shell_TrayWnd", null);
         if (primary != IntPtr.Zero)
         {
+            if (visible)
+            {
+                int uncloak = 0;
+                _ = Win32InteropHelper.DwmSetWindowAttribute(primary, Win32InteropHelper.DWMWA_CLOAK, ref uncloak, sizeof(int));
+            }
             _ = Win32InteropHelper.ShowWindow(primary, cmd);
         }
 
@@ -379,6 +395,11 @@ public sealed class TaskbarService : IDisposable
         {
             secondary = Win32InteropHelper.FindWindowExW(IntPtr.Zero, secondary, "Shell_SecondaryTrayWnd", null);
             if (secondary == IntPtr.Zero) break;
+            if (visible)
+            {
+                int uncloak = 0;
+                _ = Win32InteropHelper.DwmSetWindowAttribute(secondary, Win32InteropHelper.DWMWA_CLOAK, ref uncloak, sizeof(int));
+            }
             _ = Win32InteropHelper.ShowWindow(secondary, cmd);
         }
     }

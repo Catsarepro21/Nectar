@@ -38,7 +38,7 @@ public sealed class AudioMixerService
             enumeratorObj = Activator.CreateInstance(type);
             if (enumeratorObj is not IMMDeviceEnumerator enumerator) return results;
 
-            if (enumerator.GetDefaultAudioEndpoint(0, 1, out device) != 0 || device is null) return results;
+            if ((enumerator.GetDefaultAudioEndpoint(0, 1, out device) != 0 || device is null) && (enumerator.GetDefaultAudioEndpoint(0, 0, out device) != 0 || device is null)) return results;
 
             Guid iid = IidIAudioSessionManager2;
             if (device.Activate(ref iid, 23 /* CLSCTX_ALL */, IntPtr.Zero, out mgrObj) != 0 || mgrObj is not IAudioSessionManager2 mgr)
@@ -119,17 +119,17 @@ public sealed class AudioMixerService
                 catch { }
                 finally
                 {
-                    if (ctrl is not null) Marshal.ReleaseComObject(ctrl);
+                    SafeRelease(ctrl);
                 }
             }
         }
         catch { }
         finally
         {
-            if (sessionEnum is not null) Marshal.ReleaseComObject(sessionEnum);
-            if (mgrObj is not null) Marshal.ReleaseComObject(mgrObj);
-            if (device is not null) Marshal.ReleaseComObject(device);
-            if (enumeratorObj is not null) Marshal.ReleaseComObject(enumeratorObj);
+            SafeRelease(sessionEnum);
+            SafeRelease(mgrObj);
+            SafeRelease(device);
+            SafeRelease(enumeratorObj);
         }
 
         return results;
@@ -177,7 +177,7 @@ public sealed class AudioMixerService
             enumeratorObj = Activator.CreateInstance(type);
             if (enumeratorObj is not IMMDeviceEnumerator enumerator) return;
 
-            if (enumerator.GetDefaultAudioEndpoint(0, 1, out device) != 0 || device is null) return;
+            if ((enumerator.GetDefaultAudioEndpoint(0, 1, out device) != 0 || device is null) && (enumerator.GetDefaultAudioEndpoint(0, 0, out device) != 0 || device is null)) return;
             Guid iid = IidIAudioSessionManager2;
             if (device.Activate(ref iid, 23, IntPtr.Zero, out mgrObj) != 0 || mgrObj is not IAudioSessionManager2 mgr)
                 return;
@@ -201,18 +201,28 @@ public sealed class AudioMixerService
                 }
                 finally
                 {
-                    if (ctrl is not null) Marshal.ReleaseComObject(ctrl);
+                    SafeRelease(ctrl);
                 }
             }
         }
         catch { }
         finally
         {
-            if (sessionEnum is not null) Marshal.ReleaseComObject(sessionEnum);
-            if (mgrObj is not null) Marshal.ReleaseComObject(mgrObj);
-            if (device is not null) Marshal.ReleaseComObject(device);
-            if (enumeratorObj is not null) Marshal.ReleaseComObject(enumeratorObj);
+            SafeRelease(sessionEnum);
+            SafeRelease(mgrObj);
+            SafeRelease(device);
+            SafeRelease(enumeratorObj);
         }
+    }
+
+    private static void SafeRelease(object? comObj)
+    {
+        if (comObj is null) return;
+        try
+        {
+            if (Marshal.IsComObject(comObj)) Marshal.ReleaseComObject(comObj);
+        }
+        catch { }
     }
 
     [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

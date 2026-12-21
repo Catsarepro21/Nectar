@@ -271,10 +271,7 @@ public sealed class BlueBubblesService : IDisposable
         }
         catch (Exception ex)
         {
-            string safeMsg = System.Text.RegularExpressions.Regex.Replace(
-                ex.Message, @"password=[^&\s]*", "password=***",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            SetStatus($"BlueBubbles error: {safeMsg}");
+            SetStatus($"BlueBubbles error: {RedactSecrets(ex.Message)}");
             return false;
         }
         finally
@@ -323,9 +320,16 @@ public sealed class BlueBubblesService : IDisposable
         }
         catch (Exception ex)
         {
-            return (false, ex.Message);
+            return (false, RedactSecrets(ex.Message));
         }
     }
+
+    private static string RedactSecrets(string message) =>
+        System.Text.RegularExpressions.Regex.Replace(
+            message ?? string.Empty,
+            @"password=[^&\s]*",
+            "password=***",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     private void SetStatus(string status)
     {

@@ -338,7 +338,7 @@
             <TextBlock x:Name="BuildWatermarkText"
                        Text="Build: local"
                        FontSize="11"
-                       Foreground="#66FFFFFF"
+                       Foreground="#99FFFFFF"
                        HorizontalAlignment="Right" />
         </Grid>
     </Grid>

@@ -380,7 +380,7 @@ public sealed partial class SpotlightWindow : Window
 
         catalog.Add(new PaletteItem("act:glass_obsidian", "Glass: Deep Obsidian", "Switch Nectar theme to Deep Obsidian", "\uE790", PaletteItemKind.Action, "Theme", "glass:0"));
         catalog.Add(new PaletteItem("act:glass_frosted", "Glass: Frosted Glass", "Switch Nectar theme to Frosted Glass", "\uE790", PaletteItemKind.Action, "Theme", "glass:1"));
-        catalog.Add(new PaletteItem("act:glass_daylight", "Glass: Daylight Sea Glass", "Switch Nectar theme to Daylight light glass", "\uE706", PaletteItemKind.Action, "Theme", "glass:2"));
+        catalog.Add(new PaletteItem("act:glass_daylight", "Glass: Daylight Slate", "Switch Nectar theme to Daylight Slate glass", "\uE706", PaletteItemKind.Action, "Theme", "glass:2"));
 
         // 2b. Live WASAPI Audio Output Devices (instant hot-switch)
         try
@@ -868,7 +868,7 @@ public sealed partial class SpotlightWindow : Window
             }
             case "taskbar":
             {
-                if (App.Taskbar.HideTaskbar) App.Taskbar.Restore(); else App.Taskbar.Hide();
+                App.Taskbar.HideTaskbar = !App.Taskbar.HideTaskbar;
                 App.Settings.SaveToDisk();
                 break;
             }

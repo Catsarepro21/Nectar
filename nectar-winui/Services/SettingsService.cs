@@ -241,6 +241,9 @@ public sealed class SettingsService
     private static string SettingsFilePath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Nectar", "settings.json");
 
+    private static readonly JsonSerializerOptions IndentedJson = new() { WriteIndented = true };
+    private string? _lastSavedJson;
+
     private static string DockOrderFilePath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Nectar", "dock_order.json");
 
@@ -251,12 +254,15 @@ public sealed class SettingsService
         {
             lock (_saveSync)
             {
+                string json = ExportToJson();
+                if (string.Equals(json, _lastSavedJson, StringComparison.Ordinal)) return;
                 string path = SettingsFilePath;
                 string? dir = Path.GetDirectoryName(path);
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
                 string tmp = path + ".tmp";
-                File.WriteAllText(tmp, ExportToJson());
+                File.WriteAllText(tmp, json);
                 File.Move(tmp, path, overwrite: true);
+                _lastSavedJson = json;
             }
         }
         catch (Exception ex)
@@ -300,14 +306,20 @@ public sealed class SettingsService
     {
         try
         {
-            string path = DockOrderFilePath;
-            string? dir = Path.GetDirectoryName(path);
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            string tmp = path + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(order));
-            File.Move(tmp, path, overwrite: true);
+            lock (_saveSync)
+            {
+                string path = DockOrderFilePath;
+                string? dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                string tmp = path + ".tmp";
+                File.WriteAllText(tmp, JsonSerializer.Serialize(order));
+                File.Move(tmp, path, overwrite: true);
+            }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"SettingsService.SavePinnedDockOrder error: {ex.Message}");
+        }
     }
 
     public string ExportToJson()
@@ -353,7 +365,7 @@ public sealed class SettingsService
             ClipboardSyncListenPort = App.ClipboardSync.ListenPort
         };
 
-        return JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true });
+        return JsonSerializer.Serialize(snapshot, IndentedJson);
     }
 
     public bool TryImportFromJson(string json, out string statusMessage)
@@ -469,7 +481,7 @@ public sealed class SettingsService
             if (snap.PinnedDockOrder is { Count: > 0 })
             {
                 App.Dock.ApplyPinnedOrder(snap.PinnedDockOrder);
-                SavePinnedDockOrder(snap.PinnedDockOrder);
+                if (!isStartupLoad) SavePinnedDockOrder(snap.PinnedDockOrder);
             }
             if (snap.SignalRgbPresets is { Count: > 0 })
             {

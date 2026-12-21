@@ -22,6 +22,16 @@ public sealed partial class SettingsWindow : Window
     {
         InitializeComponent();
         AppWindow.Resize(new SizeInt32(760, 740));
+        if (Microsoft.UI.Windowing.AppWindowTitleBar.IsCustomizationSupported())
+        {
+            var tb = AppWindow.TitleBar;
+            tb.BackgroundColor = Color.FromArgb(255, 11, 14, 20);
+            tb.InactiveBackgroundColor = Color.FromArgb(255, 11, 14, 20);
+            tb.ButtonBackgroundColor = Color.FromArgb(255, 11, 14, 20);
+            tb.ButtonInactiveBackgroundColor = Color.FromArgb(255, 11, 14, 20);
+            tb.ForegroundColor = Colors.White;
+            tb.ButtonForegroundColor = Colors.White;
+        }
 
         BuildWatermarkText.Text = App.LocalBuilder.GetBuildWatermark();
         RepoPathBox.Text = App.LocalBuilder.DetectRepoPath();

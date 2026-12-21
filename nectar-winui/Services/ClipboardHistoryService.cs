@@ -1,5 +1,6 @@
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
+using Windows.Storage.Streams;
 
 namespace Nectar.WinUI.Services;
 
@@ -18,6 +19,7 @@ public sealed class ClipboardHistoryService : IDisposable
     private const string CanIncludeInHistoryFormat = "CanIncludeInClipboardHistory";
 
     private readonly object _sync = new();
+    private readonly SemaphoreSlim _captureGate = new(1, 1);
     private readonly List<ClipboardEntry> _entries = [];
     private string _lastCapturedSignature = string.Empty;
     private bool _subscribed;
@@ -59,12 +61,13 @@ public sealed class ClipboardHistoryService : IDisposable
 
     public async Task CaptureCurrentAsync()
     {
+        if (!await _captureGate.WaitAsync(0)) return;
         try
         {
             var view = Clipboard.GetContent();
             if (view is null) return;
 
-            // Respect password-manager / OS privacy markers so secrets are never captured
+            // Respect password-manager / OS privacy markers so secrets are never captured (fail-closed)
             if (view.Contains(ExcludeFromMonitorFormat)) return;
             if (view.Contains(CanIncludeInHistoryFormat))
             {
@@ -74,8 +77,34 @@ public sealed class ClipboardHistoryService : IDisposable
                     if (flag is int i && i == 0) return;
                     if (flag is uint u && u == 0) return;
                     if (flag is bool b && !b) return;
+                    if (flag is byte[] bytes && bytes.Length >= 4 && BitConverter.ToUInt32(bytes, 0) == 0) return;
+                    if (flag is IRandomAccessStream ras)
+                    {
+                        using (ras)
+                        using (var reader = new DataReader(ras.GetInputStreamAt(0)))
+                        {
+                            uint loaded = await reader.LoadAsync(4);
+                            if (loaded < 4) return;
+                            reader.ByteOrder = ByteOrder.LittleEndian;
+                            if (reader.ReadUInt32() == 0) return;
+                        }
+                    }
+                    else if (flag is IInputStream input)
+                    {
+                        using (var reader = new DataReader(input))
+                        {
+                            uint loaded = await reader.LoadAsync(4);
+                            if (loaded < 4) return;
+                            reader.ByteOrder = ByteOrder.LittleEndian;
+                            if (reader.ReadUInt32() == 0) return;
+                        }
+                    }
                 }
-                catch { }
+                catch
+                {
+                    // Fail closed if a password manager attached the marker but reading it threw
+                    return;
+                }
             }
 
             string? kind = null;
@@ -136,6 +165,10 @@ public sealed class ClipboardHistoryService : IDisposable
             HistoryChanged?.Invoke(this, EventArgs.Empty);
         }
         catch { }
+        finally
+        {
+            _captureGate.Release();
+        }
     }
 
     public void CopyBack(ClipboardEntry entry)
@@ -158,6 +191,7 @@ public sealed class ClipboardHistoryService : IDisposable
                 _lastCapturedSignature = $"{entry.Kind}:{entry.FullContent}";
             }
             Clipboard.SetContent(pkg);
+            Clipboard.Flush();
         }
         catch { }
     }

@@ -88,9 +88,9 @@ public static class WindowSnapService
 
         if (layout == SnapLayout.Maximize)
         {
-            ShowWindowNative(hwnd, SW_MAXIMIZE);
-            SetForegroundWindowNative(hwnd);
-            return true;
+            bool maxed = ShowWindowNative(hwnd, SW_MAXIMIZE);
+            if (maxed) SetForegroundWindowNative(hwnd);
+            return maxed;
         }
 
         IntPtr hMon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
@@ -99,8 +99,11 @@ public static class WindowSnapService
 
         var target = ComputeTargetRect(layout, mi.rcWork.Left, mi.rcWork.Top, mi.rcWork.Right, mi.rcWork.Bottom, gapPx);
 
-        // Restore first if maximized/minimized so SetWindowPos takes effect cleanly
-        ShowWindowNative(hwnd, SW_RESTORE);
+        // Restore first only if maximized/minimized so SetWindowPos takes effect cleanly
+        if (IsIconicNative(hwnd) || IsZoomedNative(hwnd))
+        {
+            ShowWindowNative(hwnd, SW_RESTORE);
+        }
         var (inL, inT, inR, inB) = GetInvisibleBorderInsets(hwnd);
         bool ok = SetWindowPosNative(
             hwnd,
@@ -110,7 +113,7 @@ public static class WindowSnapService
             target.Width + inL + inR,
             target.Height + inT + inB,
             SWP_NOZORDER | SWP_SHOWWINDOW);
-        SetForegroundWindowNative(hwnd);
+        if (ok) SetForegroundWindowNative(hwnd);
         return ok;
     }
 
@@ -149,6 +152,11 @@ public static class WindowSnapService
         var src = monitors[currentIndex].Work;
         var dst = monitors[(currentIndex + 1) % monitors.Count].Work;
 
+        if (IsIconicNative(hwnd) || IsZoomedNative(hwnd))
+        {
+            ShowWindowNative(hwnd, SW_RESTORE);
+        }
+
         if (!GetWindowRectNative(hwnd, out var winRect)) return false;
 
         var target = ComputeNextMonitorRect(
@@ -156,7 +164,6 @@ public static class WindowSnapService
             new SnapRect(src.Left, src.Top, src.Right - src.Left, src.Bottom - src.Top),
             new SnapRect(dst.Left, dst.Top, dst.Right - dst.Left, dst.Bottom - dst.Top));
 
-        ShowWindowNative(hwnd, SW_RESTORE);
         var (inL, inT, inR, inB) = GetInvisibleBorderInsets(hwnd);
         bool ok = SetWindowPosNative(
             hwnd,
@@ -166,7 +173,7 @@ public static class WindowSnapService
             target.Width + inL + inR,
             target.Height + inT + inB,
             SWP_NOZORDER | SWP_SHOWWINDOW);
-        SetForegroundWindowNative(hwnd);
+        if (ok) SetForegroundWindowNative(hwnd);
         return ok;
     }
 
@@ -259,7 +266,13 @@ public static class WindowSnapService
     [DllImport("user32.dll", EntryPoint = "ShowWindow")]
     private static extern bool ShowWindowNative(IntPtr hWnd, int nCmdShow);
 
-    [DllImport("user32.dll", EntryPoint = "SetWindowPos")]
+    [DllImport("user32.dll", EntryPoint = "IsIconic")]
+    private static extern bool IsIconicNative(IntPtr hWnd);
+
+    [DllImport("user32.dll", EntryPoint = "IsZoomed")]
+    private static extern bool IsZoomedNative(IntPtr hWnd);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowPos", SetLastError = true)]
     private static extern bool SetWindowPosNative(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 
     [DllImport("user32.dll", EntryPoint = "SetForegroundWindow")]

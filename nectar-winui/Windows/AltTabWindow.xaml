@@ -85,7 +85,7 @@
                                        FontSize="11"
                                        FontWeight="SemiBold"
                                        Typography.NumeralAlignment="Tabular"
-                                       Foreground="#6E7787" />
+                                       Foreground="#8E98AA" />
                         </StackPanel>
                     </StackPanel>
                 </StackPanel>

@@ -209,6 +209,11 @@ public sealed class TelemetryService
 
         try
         {
+            if (profileName.Contains("..") || profileName.IndexOfAny(['/', '\\']) >= 0)
+            {
+                return SetFanStatus(false, "Invalid FanControl profile name.");
+            }
+
             string fileArg = profileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
                 ? profileName
                 : $"{profileName}.json";
@@ -229,7 +234,7 @@ public sealed class TelemetryService
                 CreateNoWindow = true,
                 WorkingDirectory = exeDir
             };
-            Process.Start(psi);
+            using var _ = Process.Start(psi);
             return SetFanStatus(true, $"FanControl: {profileName}");
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == 740)

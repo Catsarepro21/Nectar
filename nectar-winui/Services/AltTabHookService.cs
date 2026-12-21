@@ -88,6 +88,11 @@ public sealed class AltTabHookService : IDisposable
         }
         catch (Exception ex)
         {
+            if (_hookId == IntPtr.Zero && _procPin.IsAllocated)
+            {
+                _procPin.Free();
+                _proc = null;
+            }
             Win32InteropHelper.Log($"AltTabHookService.InstallHook failed: {ex}");
         }
     }

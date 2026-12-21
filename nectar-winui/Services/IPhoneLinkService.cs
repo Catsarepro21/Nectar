@@ -252,7 +252,7 @@ public sealed class IPhoneLinkService : IDisposable
         PerimeterTraceOverlay? overlay = null;
         try
         {
-            var running = FindRunningProcess();
+            using var running = FindRunningProcess();
             IntPtr hwnd = running is not null ? ResolveWindowHandle(running) : IntPtr.Zero;
 
             // Toggle dismiss if already visible & foregrounded
@@ -267,7 +267,7 @@ public sealed class IPhoneLinkService : IDisposable
 
             var target = ComputeTargetPhoneRect(anchorHwnd != IntPtr.Zero ? anchorHwnd : hwnd);
             bool launchedNew = false;
-            Process? startedProc = null;
+            using var startedHolder = new ProcessDisposableHolder();
             string? exe = null;
 
             if (running is null)
@@ -310,7 +310,7 @@ public sealed class IPhoneLinkService : IDisposable
                     ? "--auto-mirror --frameless"
                     : "--frameless";
 
-                startedProc = StartProcessSafe(exe, launchArgs);
+                startedHolder.Replace(StartProcessSafe(exe, launchArgs));
                 launchedNew = true;
             }
 
@@ -321,21 +321,21 @@ public sealed class IPhoneLinkService : IDisposable
             {
                 await Task.Delay(70);
 
-                if (launchedNew && !retriedWithoutFlags && startedProc is not null && exe is not null)
+                if (launchedNew && !retriedWithoutFlags && startedHolder.Current is not null && exe is not null)
                 {
                     try
                     {
-                        if (startedProc.HasExited && startedProc.ExitCode != 0 && traceSw.ElapsedMilliseconds < 1800)
+                        if (startedHolder.Current.HasExited && startedHolder.Current.ExitCode != 0 && traceSw.ElapsedMilliseconds < 1800)
                         {
                             retriedWithoutFlags = true;
-                            startedProc = StartProcessSafe(exe, string.Empty);
+                            startedHolder.Replace(StartProcessSafe(exe, string.Empty));
                             continue;
                         }
                     }
                     catch { }
                 }
 
-                var p = FindRunningProcess();
+                using var p = FindRunningProcess();
                 if (p is not null) hwnd = ResolveWindowHandle(p);
             }
 
@@ -372,6 +372,17 @@ public sealed class IPhoneLinkService : IDisposable
             }
             return (false, $"Launch failed: {ex.Message}");
         }
+    }
+
+    private sealed class ProcessDisposableHolder : IDisposable
+    {
+        public Process? Current { get; private set; }
+        public void Replace(Process? next)
+        {
+            try { Current?.Dispose(); } catch { }
+            Current = next;
+        }
+        public void Dispose() => Replace(null);
     }
 
     private static Process? StartProcessSafe(string exe, string arguments)

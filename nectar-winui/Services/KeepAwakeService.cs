@@ -29,7 +29,9 @@ public sealed class KeepAwakeService : IDisposable
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern EXECUTION_STATE SetThreadExecutionState(EXECUTION_STATE esFlags);
 
+    private readonly object _sync = new();
     private CancellationTokenSource? _autoOffCts;
+    private Microsoft.UI.Dispatching.DispatcherQueue? _ownerQueue;
 
     public bool IsActive { get; private set; }
     public KeepAwakeDuration ActiveDuration { get; private set; } = KeepAwakeDuration.Off;
@@ -39,40 +41,57 @@ public sealed class KeepAwakeService : IDisposable
 
     public void Enable(KeepAwakeDuration duration = KeepAwakeDuration.Indefinite)
     {
-        CancelAutoOff();
         if (duration == KeepAwakeDuration.Off)
         {
             Disable();
             return;
         }
 
-        _ = SetThreadExecutionState(
-            EXECUTION_STATE.ES_CONTINUOUS |
-            EXECUTION_STATE.ES_DISPLAY_REQUIRED |
-            EXECUTION_STATE.ES_SYSTEM_REQUIRED);
+        CancellationToken ct = default;
+        TimeSpan? timedSpan = null;
+        Microsoft.UI.Dispatching.DispatcherQueue? uiQueue;
 
-        IsActive = true;
-        ActiveDuration = duration;
-
-        if ((int)duration > 0)
+        lock (_sync)
         {
-            var span = TimeSpan.FromMinutes((int)duration);
-            ExpiresAt = DateTimeOffset.UtcNow + span;
-            _autoOffCts = new CancellationTokenSource();
-            var ct = _autoOffCts.Token;
-            var uiQueue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
-            _ = Task.Delay(span, ct).ContinueWith(t =>
+            CancelAutoOffLocked();
+            uiQueue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread() ?? _ownerQueue;
+            if (uiQueue is not null) _ownerQueue = uiQueue;
+
+            _ = SetThreadExecutionState(
+                EXECUTION_STATE.ES_CONTINUOUS |
+                EXECUTION_STATE.ES_DISPLAY_REQUIRED |
+                EXECUTION_STATE.ES_SYSTEM_REQUIRED);
+
+            IsActive = true;
+            ActiveDuration = duration;
+
+            if ((int)duration > 0)
             {
-                if (!t.IsCanceled)
+                timedSpan = TimeSpan.FromMinutes((int)duration);
+                ExpiresAt = DateTimeOffset.UtcNow + timedSpan.Value;
+                _autoOffCts = new CancellationTokenSource();
+                ct = _autoOffCts.Token;
+            }
+            else
+            {
+                ExpiresAt = null;
+            }
+        }
+
+        if (timedSpan.HasValue)
+        {
+            var span = timedSpan.Value;
+            _ = Task.Run(async () =>
+            {
+                try
                 {
+                    await Task.Delay(span, ct);
+                    if (ct.IsCancellationRequested) return;
                     if (uiQueue is not null) uiQueue.TryEnqueue(Disable);
                     else Disable();
                 }
-            }, TaskScheduler.Default);
-        }
-        else
-        {
-            ExpiresAt = null;
+                catch (OperationCanceledException) { }
+            });
         }
 
         StateChanged?.Invoke(this, EventArgs.Empty);
@@ -80,23 +99,41 @@ public sealed class KeepAwakeService : IDisposable
 
     public void Disable()
     {
-        CancelAutoOff();
-        _ = SetThreadExecutionState(EXECUTION_STATE.ES_CONTINUOUS);
-        if (!IsActive) return;
-        IsActive = false;
-        ActiveDuration = KeepAwakeDuration.Off;
-        ExpiresAt = null;
-        StateChanged?.Invoke(this, EventArgs.Empty);
+        bool changed;
+        Microsoft.UI.Dispatching.DispatcherQueue? ownerQueue;
+        lock (_sync)
+        {
+            CancelAutoOffLocked();
+            ownerQueue = _ownerQueue;
+            _ = SetThreadExecutionState(EXECUTION_STATE.ES_CONTINUOUS);
+            changed = IsActive;
+            IsActive = false;
+            ActiveDuration = KeepAwakeDuration.Off;
+            ExpiresAt = null;
+        }
+
+        // Also clear ES_CONTINUOUS on the owning UI thread if Disable() was invoked from another thread
+        if (ownerQueue is not null && !ownerQueue.HasThreadAccess)
+        {
+            ownerQueue.TryEnqueue(() => _ = SetThreadExecutionState(EXECUTION_STATE.ES_CONTINUOUS));
+        }
+
+        if (changed)
+        {
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     public bool Toggle()
     {
-        if (IsActive) Disable();
-        else Enable();
+        bool next;
+        lock (_sync) next = !IsActive;
+        if (next) Enable();
+        else Disable();
         return IsActive;
     }
 
-    private void CancelAutoOff()
+    private void CancelAutoOffLocked()
     {
         try
         {

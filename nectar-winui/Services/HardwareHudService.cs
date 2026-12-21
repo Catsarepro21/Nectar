@@ -53,7 +53,8 @@ public sealed class HardwareHudService : IDisposable
 
             _watcher.Added += OnDeviceAdded;
             _watcher.Updated += OnDeviceUpdated;
-            _watcher.EnumerationCompleted += (_, _) => _enumerationCompleted = true;
+            _watcher.Removed += OnDeviceRemoved;
+            _watcher.EnumerationCompleted += OnEnumerationCompleted;
             _watcher.Start();
         }
         catch { }
@@ -103,6 +104,16 @@ public sealed class HardwareHudService : IDisposable
         catch { }
     }
 
+    private void OnDeviceRemoved(DeviceWatcher sender, DeviceInformationUpdate update)
+    {
+        _devices.TryRemove(update.Id, out _);
+    }
+
+    private void OnEnumerationCompleted(DeviceWatcher sender, object args)
+    {
+        _enumerationCompleted = true;
+    }
+
     private static byte? ExtractBattery(IReadOnlyDictionary<string, object> props)
     {
         if (!props.TryGetValue(PropBtBattery, out object? val) || val is null) return null;
@@ -120,10 +131,16 @@ public sealed class HardwareHudService : IDisposable
         App.AltTabHook.LockKeyToggled -= OnLockKeyToggled;
         try
         {
-            if (_watcher is not null &&
-                (_watcher.Status == DeviceWatcherStatus.Started || _watcher.Status == DeviceWatcherStatus.EnumerationCompleted))
+            if (_watcher is not null)
             {
-                _watcher.Stop();
+                _watcher.Added -= OnDeviceAdded;
+                _watcher.Updated -= OnDeviceUpdated;
+                _watcher.Removed -= OnDeviceRemoved;
+                _watcher.EnumerationCompleted -= OnEnumerationCompleted;
+                if (_watcher.Status == DeviceWatcherStatus.Started || _watcher.Status == DeviceWatcherStatus.EnumerationCompleted)
+                {
+                    _watcher.Stop();
+                }
             }
         }
         catch { }
