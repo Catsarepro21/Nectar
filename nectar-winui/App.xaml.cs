@@ -32,6 +32,7 @@ public partial class App : Application
     public static PrivacyIndicatorService Privacy { get; } = new();
     public static ClipboardSyncService ClipboardSync { get; } = new();
     public static BluetoothBatteryService BluetoothBattery { get; } = new();
+    public static KeepAwakeService KeepAwake { get; } = new();
 
     private IslandWindow? _islandWindow;
     private DockWindow? _dockWindow;
@@ -137,6 +138,7 @@ public partial class App : Application
         ClipboardSync.Dispose();
         IPhoneLink.Dispose();
         Media.Dispose();
+        KeepAwake.Dispose();
         Taskbar.Dispose();
     }
 }

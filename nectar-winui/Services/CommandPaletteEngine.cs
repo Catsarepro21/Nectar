@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -55,6 +56,27 @@ public static partial class CommandPaletteEngine
     [GeneratedRegex(@"^\s*(?<ts>\d{10}|\d{13})\s*$", RegexOptions.CultureInvariant)]
     private static partial Regex UnixTimestampRegex();
 
+    [GeneratedRegex(@"^\s*time\s+(?:in\s+)?(?<tz>[a-zA-Z0-9_/+ -]+)\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex WorldClockNowRegex();
+
+    [GeneratedRegex(@"^\s*(?<hour>\d{1,2})(?::(?<min>\d{2}))?\s*(?<ampm>am|pm)?\s+(?<from>[a-zA-Z0-9_/+]+)\s+(?:to|in)\s+(?<to>[a-zA-Z0-9_/+]+)\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex WorldClockConvertRegex();
+
+    [GeneratedRegex(@"^\s*days\s+(?<dir>until|since)\s+(?<date>\d{4}-\d{2}-\d{2})\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex DaysUntilSinceRegex();
+
+    [GeneratedRegex(@"^\s*(?<base>today|\d{4}-\d{2}-\d{2})\s*(?<op>[+-])\s*(?<n>\d+)\s*(?<unit>d|day|days|w|week|weeks|m|mo|month|months|y|yr|year|years)\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex DateOffsetRegex();
+
+    [GeneratedRegex(@"^\s*(?:=\s*)?(?<pct>\d+(?:\.\d+)?)\s*%\s+off\s+(?<base>\d+(?:\.\d+)?)\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex DiscountOffRegex();
+
+    [GeneratedRegex(@"^\s*(?:=\s*)?(?<pct>\d+(?:\.\d+)?)\s*%\s+tip\s+(?:on\s+)?(?<base>\d+(?:\.\d+)?)\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex TipOnRegex();
+
+    [GeneratedRegex(@"^\s*(?<w>\d{1,6})\s*[x×:]\s*(?<h>\d{1,6})\s+(?:ratio|aspect)\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AspectRatioRegex();
+
     public static IReadOnlyList<PaletteItem> Search(
         string? rawQuery,
         IReadOnlyList<PaletteItem> catalog,
@@ -84,48 +106,130 @@ public static partial class CommandPaletteEngine
             return results;
         }
 
-        // 0. Live Color Converter & WCAG Contrast Ratio evaluator (Raycast-grade, zero disk I/O)
-        if (TryEvaluateColorOrContrast(query, out string colorTitle, out string colorDetail, out string colorPayload, out string colorBadge))
+        // 00. Explicit Web Quick-Search Bangs (g, gh, yt, mdn, wiki, npm, nuget)
+        if (TryEvaluateWebBang(query, out string bangTitle, out string bangDetail, out string bangPayload, out string bangBadge))
         {
             results.Add(new PaletteItem(
-                Id: "color:result",
-                Title: colorTitle,
-                Subtitle: $"{colorDetail} · Press Enter to copy",
-                Glyph: "\uE790",
-                Kind: PaletteItemKind.Calculator,
-                Badge: colorBadge,
-                Payload: colorPayload));
+                Id: "web:bang",
+                Title: bangTitle,
+                Subtitle: $"{bangDetail} · Press Enter to open",
+                Glyph: "\uE774",
+                Kind: PaletteItemKind.Action,
+                Badge: bangBadge,
+                Payload: bangPayload));
+            return results;
         }
 
-        // 0b. Pure-C# Developer Utilities (UUID, Unix Epoch, Base64)
-        if (TryEvaluateUtility(query, out string utilTitle, out string utilDetail, out string utilPayload, out string utilBadge))
-        {
-            results.Add(new PaletteItem(
-                Id: "util:result",
-                Title: utilTitle,
-                Subtitle: $"{utilDetail} · Press Enter to copy",
-                Glyph: "\uE943",
-                Kind: PaletteItemKind.Calculator,
-                Badge: utilBadge,
-                Payload: utilPayload));
-        }
-
-        // 1. Live Calculator / Unit Conversion at top slot
-        if (TryEvaluateMathOrUnit(query, out string calcValue, out string calcDetail))
-        {
-            results.Add(new PaletteItem(
-                Id: "calc:result",
-                Title: calcValue,
-                Subtitle: $"{calcDetail} · Press Enter to copy",
-                Glyph: "\uE8EF",
-                Kind: PaletteItemKind.Calculator,
-                Badge: "Calc",
-                Payload: calcValue));
-        }
-
-        // 2. Special prefix "clip " narrows directly to clipboard history
+        // 00b. Special prefix "clip " narrows directly to clipboard history (never hijacked by evaluators)
         bool clipOnly = query.StartsWith("clip ", StringComparison.OrdinalIgnoreCase);
         string effectiveQuery = clipOnly ? query[5..].Trim() : query;
+
+        if (!clipOnly)
+        {
+            // 0. Live Color Converter & WCAG Contrast Ratio evaluator
+            if (TryEvaluateColorOrContrast(query, out string colorTitle, out string colorDetail, out string colorPayload, out string colorBadge))
+            {
+                results.Add(new PaletteItem(
+                    Id: "color:result",
+                    Title: colorTitle,
+                    Subtitle: $"{colorDetail} · Press Enter to copy",
+                    Glyph: "\uE790",
+                    Kind: PaletteItemKind.Calculator,
+                    Badge: colorBadge,
+                    Payload: colorPayload));
+            }
+
+            // 0b. Pure-C# Developer Utilities (UUID, Unix Epoch, Base64)
+            if (TryEvaluateUtility(query, out string utilTitle, out string utilDetail, out string utilPayload, out string utilBadge))
+            {
+                results.Add(new PaletteItem(
+                    Id: "util:result",
+                    Title: utilTitle,
+                    Subtitle: $"{utilDetail} · Press Enter to copy",
+                    Glyph: "\uE943",
+                    Kind: PaletteItemKind.Calculator,
+                    Badge: utilBadge,
+                    Payload: utilPayload));
+            }
+
+            // 0c. Hash evaluator (SHA-256 / MD5)
+            if (TryEvaluateHash(query, out string hashTitle, out string hashDetail, out string hashPayload, out string hashBadge))
+            {
+                results.Add(new PaletteItem(
+                    Id: "hash:result",
+                    Title: hashTitle,
+                    Subtitle: $"{hashDetail} · Press Enter to copy",
+                    Glyph: "\uE8D7",
+                    Kind: PaletteItemKind.Calculator,
+                    Badge: hashBadge,
+                    Payload: hashPayload));
+            }
+
+            // 0d. URL Encode / Decode
+            if (TryEvaluateUrlCodec(query, out string urlTitle, out string urlDetail, out string urlPayload, out string urlBadge))
+            {
+                results.Add(new PaletteItem(
+                    Id: "urlcodec:result",
+                    Title: urlTitle,
+                    Subtitle: $"{urlDetail} · Press Enter to copy",
+                    Glyph: "\uE71B",
+                    Kind: PaletteItemKind.Calculator,
+                    Badge: urlBadge,
+                    Payload: urlPayload));
+            }
+
+            // 0e. World Clock / Timezone Conversion
+            if (TryEvaluateWorldClock(query, out string tzTitle, out string tzDetail, out string tzPayload, out string tzBadge))
+            {
+                results.Add(new PaletteItem(
+                    Id: "time:result",
+                    Title: tzTitle,
+                    Subtitle: $"{tzDetail} · Press Enter to copy",
+                    Glyph: "\uE916",
+                    Kind: PaletteItemKind.Calculator,
+                    Badge: tzBadge,
+                    Payload: tzPayload));
+            }
+
+            // 0f. Date Math (days until/since, today +/- N days/weeks/months/years)
+            if (TryEvaluateDateMath(query, out string dateTitle, out string dateDetail, out string datePayload, out string dateBadge))
+            {
+                results.Add(new PaletteItem(
+                    Id: "date:result",
+                    Title: dateTitle,
+                    Subtitle: $"{dateDetail} · Press Enter to copy",
+                    Glyph: "\uE787",
+                    Kind: PaletteItemKind.Calculator,
+                    Badge: dateBadge,
+                    Payload: datePayload));
+            }
+
+            // 0g. Discount / Tip Math & Aspect Ratio
+            if (TryEvaluateFinanceOrRatio(query, out string finTitle, out string finDetail, out string finPayload, out string finBadge))
+            {
+                results.Add(new PaletteItem(
+                    Id: "fin:result",
+                    Title: finTitle,
+                    Subtitle: $"{finDetail} · Press Enter to copy",
+                    Glyph: "\uE8EF",
+                    Kind: PaletteItemKind.Calculator,
+                    Badge: finBadge,
+                    Payload: finPayload));
+            }
+
+            // 1. Live Calculator / Unit Conversion at top slot
+            if (TryEvaluateMathOrUnit(query, out string calcValue, out string calcDetail))
+            {
+                results.Add(new PaletteItem(
+                    Id: "calc:result",
+                    Title: calcValue,
+                    Subtitle: $"{calcDetail} · Press Enter to copy",
+                    Glyph: "\uE8EF",
+                    Kind: PaletteItemKind.Calculator,
+                    Badge: "Calc",
+                    Payload: calcValue));
+            }
+        }
 
         var scored = new List<(PaletteItem Item, int Score)>();
         foreach (var item in catalog)
@@ -365,6 +469,405 @@ public static partial class CommandPaletteEngine
             (byte)Math.Clamp((int)Math.Round((r1 + m) * 255.0), 0, 255),
             (byte)Math.Clamp((int)Math.Round((g1 + m) * 255.0), 0, 255),
             (byte)Math.Clamp((int)Math.Round((b1 + m) * 255.0), 0, 255));
+    }
+
+    private static readonly Dictionary<string, (string Label, string WindowsId, string IanaId)> TimeZoneAliases =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["utc"] = ("UTC", "UTC", "Etc/UTC"),
+            ["gmt"] = ("GMT", "UTC", "Etc/UTC"),
+            ["est"] = ("New York", "Eastern Standard Time", "America/New_York"),
+            ["edt"] = ("New York", "Eastern Standard Time", "America/New_York"),
+            ["ny"] = ("New York", "Eastern Standard Time", "America/New_York"),
+            ["nyc"] = ("New York", "Eastern Standard Time", "America/New_York"),
+            ["new york"] = ("New York", "Eastern Standard Time", "America/New_York"),
+            ["cst"] = ("Chicago", "Central Standard Time", "America/Chicago"),
+            ["cdt"] = ("Chicago", "Central Standard Time", "America/Chicago"),
+            ["chicago"] = ("Chicago", "Central Standard Time", "America/Chicago"),
+            ["mst"] = ("Denver", "Mountain Standard Time", "America/Denver"),
+            ["mdt"] = ("Denver", "Mountain Standard Time", "America/Denver"),
+            ["denver"] = ("Denver", "Mountain Standard Time", "America/Denver"),
+            ["pst"] = ("Los Angeles", "Pacific Standard Time", "America/Los_Angeles"),
+            ["pdt"] = ("Los Angeles", "Pacific Standard Time", "America/Los_Angeles"),
+            ["la"] = ("Los Angeles", "Pacific Standard Time", "America/Los_Angeles"),
+            ["sf"] = ("San Francisco", "Pacific Standard Time", "America/Los_Angeles"),
+            ["los angeles"] = ("Los Angeles", "Pacific Standard Time", "America/Los_Angeles"),
+            ["seattle"] = ("Seattle", "Pacific Standard Time", "America/Los_Angeles"),
+            ["london"] = ("London", "GMT Standard Time", "Europe/London"),
+            ["uk"] = ("London", "GMT Standard Time", "Europe/London"),
+            ["bst"] = ("London", "GMT Standard Time", "Europe/London"),
+            ["paris"] = ("Paris", "Central European Standard Time", "Europe/Paris"),
+            ["berlin"] = ("Berlin", "Central European Standard Time", "Europe/Berlin"),
+            ["cet"] = ("Central Europe", "Central European Standard Time", "Europe/Paris"),
+            ["cest"] = ("Central Europe", "Central European Standard Time", "Europe/Paris"),
+            ["amman"] = ("Amman", "Jordan Standard Time", "Asia/Amman"),
+            ["jordan"] = ("Amman", "Jordan Standard Time", "Asia/Amman"),
+            ["dubai"] = ("Dubai", "Arabian Standard Time", "Asia/Dubai"),
+            ["gst"] = ("Dubai", "Arabian Standard Time", "Asia/Dubai"),
+            ["ist"] = ("India", "India Standard Time", "Asia/Kolkata"),
+            ["india"] = ("India", "India Standard Time", "Asia/Kolkata"),
+            ["tokyo"] = ("Tokyo", "Tokyo Standard Time", "Asia/Tokyo"),
+            ["jst"] = ("Tokyo", "Tokyo Standard Time", "Asia/Tokyo"),
+            ["japan"] = ("Tokyo", "Tokyo Standard Time", "Asia/Tokyo"),
+            ["seoul"] = ("Seoul", "Korea Standard Time", "Asia/Seoul"),
+            ["kst"] = ("Seoul", "Korea Standard Time", "Asia/Seoul"),
+            ["sydney"] = ("Sydney", "AUS Eastern Standard Time", "Australia/Sydney"),
+            ["aest"] = ("Sydney", "AUS Eastern Standard Time", "Australia/Sydney"),
+            ["singapore"] = ("Singapore", "Singapore Standard Time", "Asia/Singapore"),
+            ["sgt"] = ("Singapore", "Singapore Standard Time", "Asia/Singapore")
+        };
+
+    public static bool TryEvaluateWebBang(
+        string input,
+        out string title,
+        out string detail,
+        out string urlPayload,
+        out string badge)
+    {
+        title = detail = urlPayload = badge = string.Empty;
+        if (string.IsNullOrWhiteSpace(input)) return false;
+
+        string trimmed = input.Trim();
+        int sp = trimmed.IndexOf(' ');
+        if (sp <= 0 || sp >= trimmed.Length - 1) return false;
+
+        string prefix = trimmed[..sp].ToLowerInvariant();
+        string term = trimmed[(sp + 1)..].Trim();
+        if (string.IsNullOrEmpty(term)) return false;
+
+        string esc = Uri.EscapeDataString(term);
+        (string engine, string url)? match = prefix switch
+        {
+            "g" => ("Google", $"https://www.google.com/search?q={esc}"),
+            "gh" => ("GitHub", $"https://github.com/search?q={esc}"),
+            "yt" => ("YouTube", $"https://www.youtube.com/results?search_query={esc}"),
+            "mdn" => ("MDN", $"https://developer.mozilla.org/en-US/search?q={esc}"),
+            "wiki" => ("Wikipedia", $"https://en.wikipedia.org/wiki/Special:Search?search={esc}"),
+            "npm" => ("npm", $"https://www.npmjs.com/search?q={esc}"),
+            "nuget" => ("NuGet", $"https://www.nuget.org/packages?q={esc}"),
+            _ => null
+        };
+
+        if (match is null) return false;
+        title = $"Search {match.Value.engine} for \"{term}\"";
+        detail = match.Value.url;
+        urlPayload = $"url:{match.Value.url}";
+        badge = match.Value.engine;
+        return true;
+    }
+
+    public static bool TryEvaluateUrlCodec(
+        string input,
+        out string title,
+        out string detail,
+        out string payload,
+        out string badge)
+    {
+        title = detail = payload = string.Empty;
+        badge = "URL";
+        if (string.IsNullOrWhiteSpace(input)) return false;
+
+        string trimmed = input.Trim();
+        string lower = trimmed.ToLowerInvariant();
+
+        if (lower.StartsWith("url ", StringComparison.Ordinal))
+        {
+            string raw = trimmed[4..];
+            if (raw.Length == 0) return false;
+            string encoded = Uri.EscapeDataString(raw);
+            title = encoded;
+            detail = $"URL encoded ({raw.Length} chars)";
+            payload = encoded;
+            return true;
+        }
+
+        if (lower.StartsWith("unurl ", StringComparison.Ordinal) || lower.StartsWith("urld ", StringComparison.Ordinal))
+        {
+            int sp = trimmed.IndexOf(' ');
+            string raw = sp >= 0 ? trimmed[(sp + 1)..] : string.Empty;
+            if (raw.Length == 0) return false;
+            string decoded = Uri.UnescapeDataString(raw);
+            title = decoded;
+            detail = "URL decoded";
+            payload = decoded;
+            return true;
+        }
+
+        return false;
+    }
+
+    public static bool TryEvaluateHash(
+        string input,
+        out string title,
+        out string detail,
+        out string payload,
+        out string badge)
+    {
+        title = detail = payload = badge = string.Empty;
+        if (string.IsNullOrWhiteSpace(input)) return false;
+
+        string trimmed = input.Trim();
+        string lower = trimmed.ToLowerInvariant();
+
+        if (lower.StartsWith("sha256 ", StringComparison.Ordinal))
+        {
+            string raw = trimmed[7..];
+            if (raw.Length == 0) return false;
+            string hex = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw))).ToLowerInvariant();
+            title = hex;
+            detail = "SHA-256 hex (64 chars)";
+            payload = hex;
+            badge = "SHA256";
+            return true;
+        }
+
+        if (lower.StartsWith("md5 ", StringComparison.Ordinal))
+        {
+            string raw = trimmed[4..];
+            if (raw.Length == 0) return false;
+            string hex = Convert.ToHexString(MD5.HashData(Encoding.UTF8.GetBytes(raw))).ToLowerInvariant();
+            title = hex;
+            detail = "MD5 hex (32 chars)";
+            payload = hex;
+            badge = "MD5";
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryResolveTimeZone(string alias, out TimeZoneInfo tz, out string label)
+    {
+        tz = TimeZoneInfo.Utc;
+        label = alias.Trim();
+        if (string.IsNullOrWhiteSpace(alias)) return false;
+
+        string key = alias.Trim();
+        if (TimeZoneAliases.TryGetValue(key, out var entry))
+        {
+            label = entry.Label;
+            if (TimeZoneInfo.TryFindSystemTimeZoneById(entry.WindowsId, out var winTz)) { tz = winTz; return true; }
+            if (TimeZoneInfo.TryFindSystemTimeZoneById(entry.IanaId, out var ianaTz)) { tz = ianaTz; return true; }
+            return false;
+        }
+
+        if (TimeZoneInfo.TryFindSystemTimeZoneById(key, out var direct))
+        {
+            tz = direct;
+            label = direct.Id;
+            return true;
+        }
+
+        return false;
+    }
+
+    public static bool TryEvaluateWorldClock(
+        string input,
+        out string title,
+        out string detail,
+        out string payload,
+        out string badge,
+        DateTimeOffset? nowOverride = null)
+    {
+        title = detail = payload = string.Empty;
+        badge = "Time";
+        if (string.IsNullOrWhiteSpace(input)) return false;
+
+        var utcNow = (nowOverride ?? DateTimeOffset.UtcNow).ToUniversalTime();
+
+        var nowMatch = WorldClockNowRegex().Match(input);
+        if (nowMatch.Success && TryResolveTimeZone(nowMatch.Groups["tz"].Value, out var targetTz, out string label))
+        {
+            var converted = TimeZoneInfo.ConvertTime(utcNow, targetTz);
+            string offsetStr = FormatUtcOffset(converted.Offset);
+            title = converted.ToString("HH:mm · ddd, MMM d", CultureInfo.InvariantCulture);
+            detail = $"{label} ({offsetStr})";
+            payload = converted.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+            return true;
+        }
+
+        var convMatch = WorldClockConvertRegex().Match(input);
+        if (convMatch.Success &&
+            int.TryParse(convMatch.Groups["hour"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int hour) &&
+            TryResolveTimeZone(convMatch.Groups["from"].Value, out var fromTz, out string fromLabel) &&
+            TryResolveTimeZone(convMatch.Groups["to"].Value, out var toTz, out string toLabel))
+        {
+            int minute = convMatch.Groups["min"].Success &&
+                         int.TryParse(convMatch.Groups["min"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int m)
+                ? m
+                : 0;
+            string ampm = convMatch.Groups["ampm"].Value.ToLowerInvariant();
+            if (minute is < 0 or > 59) return false;
+
+            if (!string.IsNullOrEmpty(ampm))
+            {
+                if (hour is < 1 or > 12) return false;
+                if (ampm == "pm" && hour < 12) hour += 12;
+                if (ampm == "am" && hour == 12) hour = 0;
+            }
+            else if (hour is < 0 or > 23)
+            {
+                return false;
+            }
+
+            var fromToday = TimeZoneInfo.ConvertTime(utcNow, fromTz);
+            var localDt = new DateTime(fromToday.Year, fromToday.Month, fromToday.Day, hour, minute, 0, DateTimeKind.Unspecified);
+            var srcDto = new DateTimeOffset(localDt, fromTz.GetUtcOffset(localDt));
+            var dstDto = TimeZoneInfo.ConvertTime(srcDto, toTz);
+
+            int dayDelta = (dstDto.Date - srcDto.Date).Days;
+            string daySuffix = dayDelta > 0 ? $" (+{dayDelta}d)" : dayDelta < 0 ? $" ({dayDelta}d)" : string.Empty;
+            title = $"{dstDto.ToString("HH:mm", CultureInfo.InvariantCulture)} {toLabel}{daySuffix}";
+            detail = $"{srcDto.ToString("HH:mm", CultureInfo.InvariantCulture)} {fromLabel} → {toLabel} ({FormatUtcOffset(dstDto.Offset)})";
+            payload = dstDto.ToString("HH:mm", CultureInfo.InvariantCulture);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static string FormatUtcOffset(TimeSpan offset)
+    {
+        string sign = offset < TimeSpan.Zero ? "-" : "+";
+        var abs = offset.Duration();
+        return $"UTC{sign}{abs.Hours:00}:{abs.Minutes:00}";
+    }
+
+    public static bool TryEvaluateDateMath(
+        string input,
+        out string title,
+        out string detail,
+        out string payload,
+        out string badge,
+        DateTimeOffset? nowOverride = null)
+    {
+        title = detail = payload = string.Empty;
+        badge = "Date";
+        if (string.IsNullOrWhiteSpace(input)) return false;
+
+        var today = DateOnly.FromDateTime((nowOverride ?? DateTimeOffset.Now).Date);
+
+        var duMatch = DaysUntilSinceRegex().Match(input);
+        if (duMatch.Success && DateOnly.TryParseExact(duMatch.Groups["date"].Value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var targetDate))
+        {
+            bool isUntil = duMatch.Groups["dir"].Value.Equals("until", StringComparison.OrdinalIgnoreCase);
+            int days = isUntil ? (targetDate.DayNumber - today.DayNumber) : (today.DayNumber - targetDate.DayNumber);
+            string unit = Math.Abs(days) == 1 ? "day" : "days";
+            title = $"{days} {unit}";
+            detail = isUntil
+                ? $"{today:yyyy-MM-dd} → {targetDate:yyyy-MM-dd} ({targetDate.DayOfWeek})"
+                : $"{targetDate:yyyy-MM-dd} ({targetDate.DayOfWeek}) → {today:yyyy-MM-dd}";
+            payload = days.ToString(CultureInfo.InvariantCulture);
+            return true;
+        }
+
+        var offMatch = DateOffsetRegex().Match(input);
+        if (offMatch.Success && int.TryParse(offMatch.Groups["n"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n))
+        {
+            if (n < 0 || n > 36500) return false;
+            string baseStr = offMatch.Groups["base"].Value;
+            DateOnly startDate;
+            if (baseStr.Equals("today", StringComparison.OrdinalIgnoreCase))
+            {
+                startDate = today;
+            }
+            else if (!DateOnly.TryParseExact(baseStr, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out startDate))
+            {
+                return false;
+            }
+
+            int sign = offMatch.Groups["op"].Value == "-" ? -1 : 1;
+            string unit = offMatch.Groups["unit"].Value.ToLowerInvariant();
+            try
+            {
+                DateOnly result = unit switch
+                {
+                    "d" or "day" or "days" => startDate.AddDays(sign * n),
+                    "w" or "week" or "weeks" => startDate.AddDays(sign * n * 7),
+                    "m" or "mo" or "month" or "months" => startDate.AddMonths(sign * n),
+                    "y" or "yr" or "year" or "years" => startDate.AddYears(sign * n),
+                    _ => startDate
+                };
+                title = $"{result:yyyy-MM-dd} ({result.DayOfWeek})";
+                detail = $"{startDate:yyyy-MM-dd} {(sign > 0 ? "+" : "-")} {n} {unit}";
+                payload = result.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    public static bool TryEvaluateFinanceOrRatio(
+        string input,
+        out string title,
+        out string detail,
+        out string payload,
+        out string badge)
+    {
+        title = detail = payload = string.Empty;
+        badge = "Calc";
+        if (string.IsNullOrWhiteSpace(input)) return false;
+
+        var disc = DiscountOffRegex().Match(input);
+        if (disc.Success &&
+            double.TryParse(disc.Groups["pct"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double dPct) &&
+            double.TryParse(disc.Groups["base"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double dBase))
+        {
+            double saved = (dPct / 100.0) * dBase;
+            double finalVal = dBase - saved;
+            string fStr = FormatNumber(finalVal);
+            title = fStr;
+            detail = $"{FormatNumber(dPct)}% off {FormatNumber(dBase)} (save {FormatNumber(saved)})";
+            payload = fStr;
+            return true;
+        }
+
+        var tip = TipOnRegex().Match(input);
+        if (tip.Success &&
+            double.TryParse(tip.Groups["pct"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double tPct) &&
+            double.TryParse(tip.Groups["base"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double tBase))
+        {
+            double tipVal = (tPct / 100.0) * tBase;
+            double total = tBase + tipVal;
+            string tStr = FormatNumber(tipVal);
+            title = tStr;
+            detail = $"{FormatNumber(tPct)}% tip on {FormatNumber(tBase)} (total {FormatNumber(total)})";
+            payload = tStr;
+            return true;
+        }
+
+        var ar = AspectRatioRegex().Match(input);
+        if (ar.Success &&
+            int.TryParse(ar.Groups["w"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int w) &&
+            int.TryParse(ar.Groups["h"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int h) &&
+            w > 0 && h > 0)
+        {
+            int g = Gcd(w, h);
+            string ratioStr = $"{w / g}:{h / g}";
+            title = ratioStr;
+            detail = $"{w} × {h} ({(double)w / h:0.####}:1)";
+            payload = ratioStr;
+            badge = "Ratio";
+            return true;
+        }
+
+        return false;
+    }
+
+    private static int Gcd(int a, int b)
+    {
+        while (b != 0)
+        {
+            int t = a % b;
+            a = b;
+            b = t;
+        }
+        return a == 0 ? 1 : a;
     }
 
     public static bool TryEvaluateUtility(

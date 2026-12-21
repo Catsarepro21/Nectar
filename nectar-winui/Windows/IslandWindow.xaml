@@ -6,6 +6,7 @@
     Title="Nectar Island">
 
     <Grid x:Name="RootGrid"
+          RequestedTheme="Dark"
           Background="Transparent"
           PointerEntered="RootGrid_PointerEntered"
           PointerExited="RootGrid_PointerExited"
@@ -207,7 +208,15 @@
                                  Background="#14FFFFFF"
                                  BorderBrush="#22FFFFFF"
                                  Foreground="#F5F7FA"
-                                 KeyDown="BannerReplyBox_KeyDown" />
+                                 KeyDown="BannerReplyBox_KeyDown">
+                            <TextBox.Resources>
+                                <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#1CFFFFFF" />
+                                <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#18FFFFFF" />
+                                <SolidColorBrush x:Key="TextControlForeground" Color="#F5F7FA" />
+                                <SolidColorBrush x:Key="TextControlForegroundFocused" Color="#F5F7FA" />
+                                <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#7E889B" />
+                            </TextBox.Resources>
+                        </TextBox>
                         <Button Grid.Column="1"
                                 Content="Send"
                                 Height="26"
@@ -215,8 +224,8 @@
                                 FontSize="11"
                                 FontWeight="SemiBold"
                                 CornerRadius="8"
-                                Background="#3B82F6"
-                                Foreground="#FFFFFF"
+                                Background="#F5F7FA"
+                                Foreground="#0B0E14"
                                 BorderThickness="0"
                                 Click="BannerReplySend_Click" />
                     </Grid>
@@ -272,6 +281,13 @@
                                      VerticalAlignment="Center"
                                      Visibility="Collapsed"
                                      ToolTipService.ToolTip="Adaptive preset suggestion pending" />
+                            <Ellipse x:Name="KeepAwakeCollapsedDot"
+                                     Width="5"
+                                     Height="5"
+                                     Fill="#FBBF24"
+                                     VerticalAlignment="Center"
+                                     Visibility="Collapsed"
+                                     ToolTipService.ToolTip="Keep Awake active" />
                             <Border x:Name="FocusCollapsedBadge"
                                     Visibility="Collapsed"
                                     VerticalAlignment="Center"
@@ -361,43 +377,43 @@
                         </Grid.ColumnDefinitions>
 
                         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                            <Button x:Name="TabBtnStatus" Tag="0" Click="TabButton_Click" Height="30" Width="92" Padding="10,0" CornerRadius="16" BorderThickness="1">
+                            <Button x:Name="TabBtnStatus" Tag="0" Click="TabButton_Click" Height="30" Width="92" Padding="10,0" CornerRadius="16" BorderThickness="1" ToolTipService.ToolTip="Status (Ctrl+1)">
                                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                     <FontIcon x:Name="TabIconStatus" Glyph="&#xE706;" FontSize="13" />
                                     <TextBlock x:Name="TabLabelStatus" Text="Status" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" />
                                 </StackPanel>
                             </Button>
-                            <Button x:Name="TabBtnMedia" Tag="1" Click="TabButton_Click" Height="30" Width="34" Padding="0" CornerRadius="16" BorderThickness="0">
+                            <Button x:Name="TabBtnMedia" Tag="1" Click="TabButton_Click" Height="30" Width="34" Padding="0" CornerRadius="16" BorderThickness="0" ToolTipService.ToolTip="Media (Ctrl+2)">
                                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" HorizontalAlignment="Center">
                                     <FontIcon x:Name="TabIconMedia" Glyph="&#xE8D6;" FontSize="13" />
                                     <TextBlock x:Name="TabLabelMedia" Text="Media" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Visibility="Collapsed" />
                                 </StackPanel>
                             </Button>
-                            <Button x:Name="TabBtnControls" Tag="2" Click="TabButton_Click" Height="30" Width="34" Padding="0" CornerRadius="16" BorderThickness="0">
+                            <Button x:Name="TabBtnControls" Tag="2" Click="TabButton_Click" Height="30" Width="34" Padding="0" CornerRadius="16" BorderThickness="0" ToolTipService.ToolTip="Controls (Ctrl+3)">
                                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" HorizontalAlignment="Center">
                                     <FontIcon x:Name="TabIconControls" Glyph="&#xE713;" FontSize="13" />
                                     <TextBlock x:Name="TabLabelControls" Text="Controls" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Visibility="Collapsed" />
                                 </StackPanel>
                             </Button>
-                            <Button x:Name="TabBtnClips" Tag="3" Click="TabButton_Click" Height="30" Width="34" Padding="0" CornerRadius="16" BorderThickness="0">
+                            <Button x:Name="TabBtnClips" Tag="3" Click="TabButton_Click" Height="30" Width="34" Padding="0" CornerRadius="16" BorderThickness="0" ToolTipService.ToolTip="Clips (Ctrl+4)">
                                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" HorizontalAlignment="Center">
                                     <FontIcon x:Name="TabIconClips" Glyph="&#xE77F;" FontSize="13" />
                                     <TextBlock x:Name="TabLabelClips" Text="Clips" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Visibility="Collapsed" />
                                 </StackPanel>
                             </Button>
-                            <Button x:Name="TabBtnFocus" Tag="4" Click="TabButton_Click" Height="30" Width="34" Padding="0" CornerRadius="16" BorderThickness="0">
+                            <Button x:Name="TabBtnFocus" Tag="4" Click="TabButton_Click" Height="30" Width="34" Padding="0" CornerRadius="16" BorderThickness="0" ToolTipService.ToolTip="Focus (Ctrl+5)">
                                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" HorizontalAlignment="Center">
                                     <FontIcon x:Name="TabIconFocus" Glyph="&#xE916;" FontSize="13" />
                                     <TextBlock x:Name="TabLabelFocus" Text="Focus" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Visibility="Collapsed" />
                                 </StackPanel>
                             </Button>
-                            <Button x:Name="TabBtnDrop" Tag="5" Click="TabButton_Click" RightTapped="TabBtnDrop_RightTapped" Height="30" Width="34" Padding="0" CornerRadius="16" BorderThickness="0" ToolTipService.ToolTip="Drop (right-click to switch layout)">
+                            <Button x:Name="TabBtnDrop" Tag="5" Click="TabButton_Click" RightTapped="TabBtnDrop_RightTapped" Height="30" Width="34" Padding="0" CornerRadius="16" BorderThickness="0" ToolTipService.ToolTip="Drop (Ctrl+6 · right-click to switch layout)">
                                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" HorizontalAlignment="Center">
                                     <FontIcon x:Name="TabIconDrop" Glyph="&#xE898;" FontSize="13" />
                                     <TextBlock x:Name="TabLabelDrop" Text="Drop" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Visibility="Collapsed" />
                                 </StackPanel>
                             </Button>
-                            <Button x:Name="TabBtnPhone" Tag="8" Click="TabButton_Click" RightTapped="TabBtnPhone_RightTapped" Height="30" Width="34" Padding="0" CornerRadius="16" BorderThickness="0" ToolTipService.ToolTip="Phone (right-click to switch layout)">
+                            <Button x:Name="TabBtnPhone" Tag="8" Click="TabButton_Click" RightTapped="TabBtnPhone_RightTapped" Height="30" Width="34" Padding="0" CornerRadius="16" BorderThickness="0" ToolTipService.ToolTip="Phone (Ctrl+7 · right-click to switch layout)">
                                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" HorizontalAlignment="Center">
                                     <FontIcon x:Name="TabIconPhone" Glyph="&#xE8EA;" FontSize="13" />
                                     <TextBlock x:Name="TabLabelPhone" Text="Phone" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Visibility="Collapsed" />
@@ -409,13 +425,13 @@
                             <Button x:Name="TabBtnSpotlight" Click="SpotlightRail_Click" Width="30" Height="30" Padding="0" CornerRadius="15" Background="#0DFFFFFF" BorderThickness="0" ToolTipService.ToolTip="Spotlight Search (Alt+Space)">
                                     <FontIcon Glyph="&#xE721;" FontSize="12" Foreground="#9CA6B8" />
                                 </Button>
-                                <Button x:Name="TabBtnAlerts" Tag="6" Click="TabButton_Click" Width="30" Height="30" Padding="0" CornerRadius="15" Background="#0DFFFFFF" BorderThickness="0" ToolTipService.ToolTip="Notifications">
+                                <Button x:Name="TabBtnAlerts" Tag="6" Click="TabButton_Click" Width="30" Height="30" Padding="0" CornerRadius="15" Background="#0DFFFFFF" BorderThickness="0" ToolTipService.ToolTip="Notifications (Ctrl+8)">
                                 <Grid>
                                     <FontIcon x:Name="TabIconAlerts" Glyph="&#xEA8F;" FontSize="11.5" Foreground="#A0AABA" />
                                     <Ellipse x:Name="AlertsUnreadDot" Width="5" Height="5" Fill="#60A5FA" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,4,0" Visibility="Collapsed" />
                                 </Grid>
                             </Button>
-                            <Button x:Name="TabBtnCalendar" Tag="7" Click="TabButton_Click" Width="30" Height="30" Padding="0" CornerRadius="15" Background="#0DFFFFFF" BorderThickness="0" ToolTipService.ToolTip="Calendar Agenda">
+                            <Button x:Name="TabBtnCalendar" Tag="7" Click="TabButton_Click" Width="30" Height="30" Padding="0" CornerRadius="15" Background="#0DFFFFFF" BorderThickness="0" ToolTipService.ToolTip="Calendar Agenda (Ctrl+9)">
                                 <FontIcon x:Name="TabIconCalendar" Glyph="&#xE787;" FontSize="11.5" Foreground="#A0AABA" />
                             </Button>
                         </StackPanel>
@@ -1104,11 +1120,20 @@
                                      FontFamily="Segoe UI Variable"
                                      FontSize="12"
                                      Background="#0DFFFFFF"
+                                     Foreground="#F5F7FA"
                                      BorderThickness="0"
                                      CornerRadius="8"
                                      TextChanged="FocusGoalBox_TextChanged"
                                      LostFocus="FocusGoalBox_LostFocus"
-                                     KeyDown="FocusGoalBox_KeyDown" />
+                                     KeyDown="FocusGoalBox_KeyDown">
+                                <TextBox.Resources>
+                                    <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#18FFFFFF" />
+                                    <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#14FFFFFF" />
+                                    <SolidColorBrush x:Key="TextControlForeground" Color="#F5F7FA" />
+                                    <SolidColorBrush x:Key="TextControlForegroundFocused" Color="#F5F7FA" />
+                                    <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#7E889B" />
+                                </TextBox.Resources>
+                            </TextBox>
 
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <Button x:Name="PresetBtn15" Tag="15" Click="FocusPreset_Click" Content="15m" Height="26" Padding="10,0" CornerRadius="13" FontSize="11" BorderThickness="0" />

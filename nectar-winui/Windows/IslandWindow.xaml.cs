@@ -126,10 +126,17 @@ public sealed partial class IslandWindow : Window
     private int _controlsRefreshInFlight;
     private int _audioDevicesRefreshInFlight;
 
+    private static readonly int[] VisualTabOrder = [0, 1, 2, 3, 4, 5, 8, 6, 7];
+
+    private enum FocusPhase { Work, ShortBreak, LongBreak }
+
     // Focus timer & debounced disk write state
     private int _focusPresetMinutes = 25;
     private TimeSpan _focusRemaining = TimeSpan.FromMinutes(25);
     private bool _focusRunning;
+    private FocusPhase _focusPhase = FocusPhase.Work;
+    private int _completedWorkSessionsToday;
+    private DateOnly _focusSessionDate = DateOnly.FromDateTime(DateTime.Now);
     private string _lastSavedFocusGoal = string.Empty;
 
     public IslandWindow()
@@ -202,6 +209,8 @@ public sealed partial class IslandWindow : Window
         App.ClipboardHistory.HistoryChanged += OnClipboardHistoryChanged;
         App.SignalRgb.PresetsChanged += OnControlsWave2DataChanged;
         App.Telemetry.FanProfilesChanged += OnControlsWave2DataChanged;
+        App.KeepAwake.StateChanged += OnKeepAwakeStateChanged;
+        ApplyKeepAwakeIndicator();
 
         // Low-overhead clock tick (only touches UI when minute changes; CPU/RAM only when expanded on Status tab)
         _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
@@ -329,6 +338,7 @@ public sealed partial class IslandWindow : Window
             App.ClipboardHistory.HistoryChanged -= OnClipboardHistoryChanged;
             App.SignalRgb.PresetsChanged -= OnControlsWave2DataChanged;
             App.Telemetry.FanProfilesChanged -= OnControlsWave2DataChanged;
+            App.KeepAwake.StateChanged -= OnKeepAwakeStateChanged;
             _acrylicController?.Dispose();
             _acrylicController = null;
         };
@@ -831,22 +841,28 @@ public sealed partial class IslandWindow : Window
         {
             bool shiftDown = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift)
                 .HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
-            int nextTab = (_activeTab + (shiftDown ? 6 : 1)) % 7;
-            SwitchToTab(nextTab);
+            int curIdx = Array.IndexOf(VisualTabOrder, _activeTab);
+            if (curIdx < 0) curIdx = 0;
+            int nextIdx = (curIdx + (shiftDown ? VisualTabOrder.Length - 1 : 1)) % VisualTabOrder.Length;
+            SwitchToTab(VisualTabOrder[nextIdx]);
             e.Handled = true;
             return;
         }
 
-        if (e.Key >= VirtualKey.Number1 && e.Key <= VirtualKey.Number7)
+        if (e.Key >= VirtualKey.Number1 && e.Key <= VirtualKey.Number9)
         {
-            SwitchToTab((int)e.Key - (int)VirtualKey.Number1);
-            e.Handled = true;
+            int keyIdx = (int)e.Key - (int)VirtualKey.Number1;
+            if (keyIdx >= 0 && keyIdx < VisualTabOrder.Length)
+            {
+                SwitchToTab(VisualTabOrder[keyIdx]);
+                e.Handled = true;
+            }
         }
     }
 
     private void SwitchToTab(int tabIndex)
     {
-        if (tabIndex < 0 || tabIndex > 6 || tabIndex == _activeTab) return;
+        if (tabIndex < 0 || tabIndex > 8 || tabIndex == _activeTab) return;
         _activeTab = tabIndex;
         ResizeAndPositionIsland();
         ApplyActiveTabVisuals(animateTabSlide: true);
@@ -1623,6 +1639,30 @@ public sealed partial class IslandWindow : Window
         StatusWeatherHighLowText.Text = s.IsLoaded
             ? $"{s.Location} · H:{WeatherService.FormatTemp(s.HighF, c, includeUnit: false)} L:{WeatherService.FormatTemp(s.LowF, c, includeUnit: false)}"
             : $"{s.Location} · H:--° L:--°";
+
+        if (s.IsLoaded)
+        {
+            var lines = new List<string>
+            {
+                $"{s.Location} — {s.Condition}",
+                $"Feels like {WeatherService.FormatTemp(s.FeelsLikeF, c, includeUnit: true)}"
+            };
+            if (s.HumidityPercent >= 0) lines.Add($"Humidity: {s.HumidityPercent}%");
+            if (s.WindMph >= 0)
+            {
+                lines.Add(c
+                    ? $"Wind: {(int)Math.Round(s.WindMph * 1.60934)} km/h"
+                    : $"Wind: {s.WindMph} mph");
+            }
+            if (s.UvIndex >= 0) lines.Add($"UV Index: {s.UvIndex:0.#}");
+            if (!string.IsNullOrWhiteSpace(s.Sunrise) && !string.IsNullOrWhiteSpace(s.Sunset))
+            {
+                lines.Add($"Sunrise {s.Sunrise} · Sunset {s.Sunset}");
+            }
+            string weatherTip = string.Join("\n", lines);
+            ToolTipService.SetToolTip(StatusWeatherIcon, weatherTip);
+            ToolTipService.SetToolTip(StatusTempText, weatherTip);
+        }
     }
 
     private void RefreshWeather_Click(object sender, RoutedEventArgs e)
@@ -2121,7 +2161,13 @@ public sealed partial class IslandWindow : Window
     private void UpdateDndVisuals()
     {
         if (CtrlDndBtn is not null) CtrlDndBtn.Background = SquircleBrush(_dndEnabled);
-        FocusDndBadge.Text = _dndEnabled ? "DND ON" : "DND OFF";
+        string focusPhaseTag = _focusPhase switch
+        {
+            FocusPhase.ShortBreak => "BREAK",
+            FocusPhase.LongBreak => "LONG BREAK",
+            _ => _completedWorkSessionsToday > 0 ? $"SESSION {_completedWorkSessionsToday + 1}" : "FOCUS"
+        };
+        FocusDndBadge.Text = _dndEnabled ? $"{focusPhaseTag} · DND" : focusPhaseTag;
         FocusDndToggleBtn.Background = _dndEnabled
             ? new SolidColorBrush(Color.FromArgb(255, 59, 130, 246))
             : new SolidColorBrush(Color.FromArgb(255, 26, 30, 42));
@@ -2421,6 +2467,7 @@ public sealed partial class IslandWindow : Window
         if (sender is Button btn && int.TryParse(btn.Tag?.ToString(), out int mins))
         {
             _focusPresetMinutes = mins;
+            _focusPhase = FocusPhase.Work;
             _focusRunning = false;
             _focusTimer.Stop();
             _focusRemaining = TimeSpan.FromMinutes(mins);
@@ -2529,6 +2576,7 @@ public sealed partial class IslandWindow : Window
     private void FocusReset_Click(object sender, RoutedEventArgs e)
     {
         _focusRunning = false;
+        _focusPhase = FocusPhase.Work;
         _focusTimer.Stop();
         _focusRemaining = TimeSpan.FromMinutes(_focusPresetMinutes);
         FocusStartPauseBtn.Content = "Start";
@@ -2542,9 +2590,30 @@ public sealed partial class IslandWindow : Window
         {
             _focusRunning = false;
             _focusTimer.Stop();
-            _focusRemaining = TimeSpan.Zero;
+            FocusPhase finishedPhase = _focusPhase;
+
+            var today = DateOnly.FromDateTime(DateTime.Now);
+            if (today != _focusSessionDate)
+            {
+                _focusSessionDate = today;
+                _completedWorkSessionsToday = 0;
+            }
+
+            if (finishedPhase == FocusPhase.Work)
+            {
+                _completedWorkSessionsToday++;
+                bool isLongBreak = _completedWorkSessionsToday % 4 == 0;
+                _focusPhase = isLongBreak ? FocusPhase.LongBreak : FocusPhase.ShortBreak;
+                _focusRemaining = TimeSpan.FromMinutes(isLongBreak ? 15 : 5);
+            }
+            else
+            {
+                _focusPhase = FocusPhase.Work;
+                _focusRemaining = TimeSpan.FromMinutes(_focusPresetMinutes);
+            }
+
             FocusStartPauseBtn.Content = "Start";
-            NotifyFocusSessionCompleted();
+            NotifyFocusSessionCompleted(finishedPhase);
         }
         else
         {
@@ -2555,20 +2624,35 @@ public sealed partial class IslandWindow : Window
         RenderFocusRing();
     }
 
-    private void NotifyFocusSessionCompleted()
+    private void NotifyFocusSessionCompleted(FocusPhase finishedPhase)
     {
         try
         {
-            Win32InteropHelper.MessageBeep(Win32InteropHelper.MB_ICONASTERISK);
+            if (!Win32InteropHelper.MessageBeep(Win32InteropHelper.MB_ICONASTERISK))
+            {
+                _ = Task.Run(() => { try { Console.Beep(880, 140); } catch { } });
+            }
         }
-        catch { }
+        catch
+        {
+            _ = Task.Run(() => { try { Console.Beep(880, 140); } catch { } });
+        }
 
         if (_isExpanded || App.GamingMode.IsActive) return;
 
         string goal = FocusGoalBox?.Text?.Trim() ?? string.Empty;
-        string body = string.IsNullOrWhiteSpace(goal)
-            ? $"{_focusPresetMinutes}-minute focus session finished."
-            : $"{_focusPresetMinutes}m complete · {goal}";
+        string title = finishedPhase == FocusPhase.Work ? "Focus Session Complete" : "Break Complete";
+        string nextCue = _focusPhase switch
+        {
+            FocusPhase.LongBreak => "Next: 15m long break",
+            FocusPhase.ShortBreak => "Next: 5m break",
+            _ => $"Next: {_focusPresetMinutes}m focus"
+        };
+        string body = finishedPhase == FocusPhase.Work
+            ? (string.IsNullOrWhiteSpace(goal)
+                ? $"Session #{_completedWorkSessionsToday} done · {nextCue}"
+                : $"#{_completedWorkSessionsToday} · {goal} · {nextCue}")
+            : $"Ready for session #{_completedWorkSessionsToday + 1} · {nextCue}";
 
         EnsureNotchVisible();
         _showingHud = false;
@@ -2583,7 +2667,7 @@ public sealed partial class IslandWindow : Window
 
         _showingBanner = true;
         BannerAppNameText.Text = "Nectar Focus";
-        BannerTitleText.Text = "Focus Session Complete";
+        BannerTitleText.Text = title;
         BannerBodyText.Text = body;
         BannerBodyText.Visibility = Visibility.Visible;
 
@@ -2616,7 +2700,19 @@ public sealed partial class IslandWindow : Window
         UpdateFocusStartButtonVisual();
         string mmss = $"{(int)_focusRemaining.TotalMinutes:D2}:{_focusRemaining.Seconds:D2}";
         FocusCountdownText.Text = mmss;
-        StatusFocusPillText.Text = _focusRunning ? $"Focus {mmss}" : $"Focus {_focusPresetMinutes}m";
+        string phaseTag = _focusPhase switch
+        {
+            FocusPhase.ShortBreak => "BREAK",
+            FocusPhase.LongBreak => "LONG BREAK",
+            _ => _completedWorkSessionsToday > 0 ? $"SESSION {_completedWorkSessionsToday + 1}" : "FOCUS"
+        };
+        if (FocusDndBadge is not null)
+        {
+            FocusDndBadge.Text = _dndEnabled ? $"{phaseTag} · DND" : phaseTag;
+        }
+        StatusFocusPillText.Text = _focusRunning
+            ? (_focusPhase == FocusPhase.Work ? $"Focus {mmss}" : $"Break {mmss}")
+            : $"Focus {_focusPresetMinutes}m";
         if (FocusCollapsedBadge is not null && FocusCollapsedText is not null)
         {
             bool wasVisible = FocusCollapsedBadge.Visibility == Visibility.Visible;
@@ -2650,7 +2746,13 @@ public sealed partial class IslandWindow : Window
         Canvas.SetTop(track, cy - r);
         FocusRingCanvas.Children.Add(track);
 
-        double total = Math.Max(1.0, _focusPresetMinutes * 60.0);
+        int activePhaseMinutes = _focusPhase switch
+        {
+            FocusPhase.ShortBreak => 5,
+            FocusPhase.LongBreak => 15,
+            _ => _focusPresetMinutes
+        };
+        double total = Math.Max(1.0, activePhaseMinutes * 60.0);
         double progress = Math.Clamp(_focusRemaining.TotalSeconds / total, 0.0, 1.0);
         if (progress > 0.01)
         {
@@ -3577,6 +3679,43 @@ public sealed partial class IslandWindow : Window
         }
         flyout.Items.Add(fanSub);
 
+        // Keep Awake (Caffeine) submenu
+        string awakeStatus = App.KeepAwake.IsActive
+            ? (App.KeepAwake.ActiveDuration == KeepAwakeDuration.Indefinite
+                ? "On"
+                : $"{(int)App.KeepAwake.ActiveDuration}m")
+            : "Off";
+        var awakeSub = new MenuFlyoutSubItem
+        {
+            Text = $"Keep Awake: {awakeStatus}",
+            Icon = new FontIcon { Glyph = "\uE706" }
+        };
+        (string Label, KeepAwakeDuration Duration)[] awakeOptions =
+        [
+            ("Off", KeepAwakeDuration.Off),
+            ("Indefinite", KeepAwakeDuration.Indefinite),
+            ("30 minutes", KeepAwakeDuration.Minutes30),
+            ("1 hour", KeepAwakeDuration.Hours1),
+            ("2 hours", KeepAwakeDuration.Hours2),
+            ("4 hours", KeepAwakeDuration.Hours4)
+        ];
+        foreach (var (label, dur) in awakeOptions)
+        {
+            var capturedDur = dur;
+            var item = new ToggleMenuFlyoutItem
+            {
+                Text = label,
+                IsChecked = App.KeepAwake.ActiveDuration == capturedDur
+            };
+            item.Click += (_, _) =>
+            {
+                if (capturedDur == KeepAwakeDuration.Off) App.KeepAwake.Disable();
+                else App.KeepAwake.Enable(capturedDur);
+            };
+            awakeSub.Items.Add(item);
+        }
+        flyout.Items.Add(awakeSub);
+
         // Glass Material submenu
         var glassSub = new MenuFlyoutSubItem { Text = $"Glass: {ShortGlassLabel(App.Settings.ActivePresetId)}", Icon = new FontIcon { Glyph = "\uE790" } };
         foreach (var preset in new[] { GlassPresetId.DeepObsidian, GlassPresetId.FrostedGlass, GlassPresetId.Daylight })
@@ -3626,6 +3765,30 @@ public sealed partial class IslandWindow : Window
     private void OnControlsWave2DataChanged(object? sender, EventArgs e)
     {
         DispatcherQueue.TryEnqueue(PopulateControlsWave2Strip);
+    }
+
+    private void OnKeepAwakeStateChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(ApplyKeepAwakeIndicator);
+    }
+
+    private void ApplyKeepAwakeIndicator()
+    {
+        if (KeepAwakeCollapsedDot is null) return;
+        bool active = App.KeepAwake.IsActive;
+        bool wasVisible = KeepAwakeCollapsedDot.Visibility == Visibility.Visible;
+        KeepAwakeCollapsedDot.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        if (active)
+        {
+            string tip = App.KeepAwake.ExpiresAt.HasValue
+                ? $"Keep Awake active until {App.Settings.FormatTime(App.KeepAwake.ExpiresAt.Value.LocalDateTime)}"
+                : "Keep Awake active (Indefinite)";
+            ToolTipService.SetToolTip(KeepAwakeCollapsedDot, tip);
+        }
+        if (active != wasVisible && !_isExpanded && !_showingBanner && !_showingHud)
+        {
+            ResizeAndPositionIsland();
+        }
     }
 
     private void OnBlueBubblesMessageArrived(object? sender, BlueBubblesMessage msg)
@@ -4144,7 +4307,7 @@ public sealed partial class IslandWindow : Window
                     {
                         new TextBlock
                         {
-                            Text = $"{captured.AppName} · {captured.CreationTime.LocalDateTime:h:mm tt}",
+                            Text = $"{captured.AppName} · {App.Settings.FormatTime(captured.CreationTime.LocalDateTime)}",
                             FontFamily = new FontFamily("Segoe UI Variable"),
                             FontSize = 9.5,
                             Foreground = new SolidColorBrush(Color.FromArgb(255, 147, 197, 253))
@@ -4473,7 +4636,7 @@ public sealed partial class IslandWindow : Window
 
             string timeLabel = captured.IsAllDay
                 ? $"{captured.StartLocal:ddd, MMM d} · All day"
-                : $"{captured.StartLocal:ddd, MMM d · h:mm tt}";
+                : $"{captured.StartLocal:ddd, MMM d} · {App.Settings.FormatTime(captured.StartLocal)}";
 
             var info = new StackPanel
             {

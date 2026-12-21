@@ -262,8 +262,6 @@ public sealed partial class DockWindow : Window
         if (App.Dock.VisibilityMode == DockVisibilityMode.AlwaysVisible)
         {
             _autoHideTimer.Stop();
-            _previewHoverTimer.Stop();
-            _previewWindow?.HideImmediate();
         }
         else if (!_autoHideTimer.IsEnabled)
         {
@@ -312,8 +310,6 @@ public sealed partial class DockWindow : Window
             {
                 if (_isAutoHidden) StartHwndSlide(hide: false);
                 _autoHideTimer.Stop();
-                _previewHoverTimer.Stop();
-                _previewWindow?.HideImmediate();
                 return;
             }
 
@@ -441,32 +437,39 @@ public sealed partial class DockWindow : Window
 
     private void OnHwndSlideRendering(object? sender, object e)
     {
-        double t = Math.Clamp(_slideWatch.Elapsed.TotalMilliseconds / _slideDurationMs, 0.0, 1.0);
-        // Smooth ease-out cubic synced to native display refresh rate (60/120/144/240Hz)
-        double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
-        int curY = (int)Math.Round(_slideStartY + (_slideTargetY - _slideStartY) * eased);
+        try
+        {
+            double t = Math.Clamp(_slideWatch.Elapsed.TotalMilliseconds / _slideDurationMs, 0.0, 1.0);
+            // Smooth ease-out cubic synced to native display refresh rate (60/120/144/240Hz)
+            double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
+            int curY = (int)Math.Round(_slideStartY + (_slideTargetY - _slideStartY) * eased);
 
-        _ = Win32InteropHelper.SetWindowPos(
-            _hwnd, IntPtr.Zero, _dockLeftPx, curY, 0, 0,
-            Win32InteropHelper.SWP_NOZORDER | Win32InteropHelper.SWP_NOACTIVATE | Win32InteropHelper.SWP_NOSIZE);
+            _ = Win32InteropHelper.SetWindowPos(
+                _hwnd, IntPtr.Zero, _dockLeftPx, curY, 0, 0,
+                Win32InteropHelper.SWP_NOZORDER | Win32InteropHelper.SWP_NOACTIVATE | Win32InteropHelper.SWP_NOSIZE);
 
-        var rootVisual = ElementCompositionPreview.GetElementVisual(RootGrid);
-        float progress = (float)(_slideHideOnComplete ? (1.0 - eased) : eased);
-        rootVisual.Opacity = progress;
-        rootVisual.Scale = new Vector3(1.0f, 0.94f + (0.06f * progress), 1.0f);
+            var rootVisual = ElementCompositionPreview.GetElementVisual(RootGrid);
+            float progress = (float)(_slideHideOnComplete ? (1.0 - eased) : eased);
+            rootVisual.Opacity = progress;
+            rootVisual.Scale = new Vector3(1.0f, 0.94f + (0.06f * progress), 1.0f);
 
-        if (t >= 1.0)
+            if (t >= 1.0)
+            {
+                StopHwndSlideRendering();
+                if (_slideHideOnComplete)
+                {
+                    _ = Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+                }
+                else
+                {
+                    rootVisual.Opacity = 1.0f;
+                    rootVisual.Scale = Vector3.One;
+                }
+            }
+        }
+        catch
         {
             StopHwndSlideRendering();
-            if (_slideHideOnComplete)
-            {
-                _ = Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
-            }
-            else
-            {
-                rootVisual.Opacity = 1.0f;
-                rootVisual.Scale = Vector3.One;
-            }
         }
     }
 
@@ -578,7 +581,15 @@ public sealed partial class DockWindow : Window
                 _previewHoverTimer.Stop();
                 _previewWindow.HideImmediate();
                 PlayDockLaunchBounce(btn);
-                App.Dock.ActivateOrLaunch(captured);
+                bool shiftDown = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_SHIFT) & 0x8000) != 0;
+                if (shiftDown)
+                {
+                    App.Dock.LaunchNewWindow(captured);
+                }
+                else
+                {
+                    App.Dock.ActivateOrLaunch(captured);
+                }
             };
             btn.ContextFlyout = BuildItemContextMenu(captured);
             btn.PointerEntered += (_, _) =>
@@ -604,9 +615,26 @@ public sealed partial class DockWindow : Window
                 }
             };
 
+            btn.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((s, e) =>
+            {
+                var props = e.GetCurrentPoint(btn).Properties;
+                if (props.IsMiddleButtonPressed)
+                {
+                    _previewHoverTimer.Stop();
+                    _previewWindow.HideImmediate();
+                    PlayDockLaunchBounce(btn);
+                    App.Dock.LaunchNewWindow(captured);
+                    e.Handled = true;
+                    return;
+                }
+                if (captured.IsPinned)
+                {
+                    OnDockItemPointerPressed(btn, captured.Key, e);
+                }
+            }), true);
+
             if (item.IsPinned)
             {
-                btn.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((s, e) => OnDockItemPointerPressed(btn, captured.Key, e)), true);
                 btn.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((s, e) => OnDockItemPointerMoved(btn, e)), true);
                 btn.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((s, e) => FinishDockDrag(btn, e)), true);
                 btn.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler((s, e) => FinishDockDrag(btn, e)), true);
@@ -815,17 +843,32 @@ public sealed partial class DockWindow : Window
                 RecycleBinFallbackIcon.Visibility = Visibility.Visible;
             }
 
+            string sizeSuffix = snap.SizeBytes > 0 ? $" · {FormatBytes(snap.SizeBytes)}" : string.Empty;
             string tip = snap.ItemCount == 0
                 ? "Recycle Bin (Empty)"
                 : snap.ItemCount == 1
-                    ? "Recycle Bin (1 item)"
-                    : $"Recycle Bin ({snap.ItemCount} items)";
+                    ? $"Recycle Bin (1 item{sizeSuffix})"
+                    : $"Recycle Bin ({snap.ItemCount} items{sizeSuffix})";
             ToolTipService.SetToolTip(RecycleBinButton, tip);
+            if (RecycleBinEmptySubItem is not null)
+            {
+                RecycleBinEmptySubItem.IsEnabled = snap.ItemCount > 0;
+            }
         }
         catch (Exception ex)
         {
             Win32InteropHelper.Log($"DockWindow.RefreshRecycleBin error: {ex.Message}");
         }
+    }
+
+    private static string FormatBytes(long bytes)
+    {
+        if (bytes < 1024) return $"{bytes} B";
+        double kb = bytes / 1024.0;
+        if (kb < 1024.0) return $"{kb:0.#} KB";
+        double mb = kb / 1024.0;
+        if (mb < 1024.0) return $"{mb:0.#} MB";
+        return $"{mb / 1024.0:0.##} GB";
     }
 
     private void RecycleBinButton_Click(object sender, RoutedEventArgs e)
@@ -1085,9 +1128,72 @@ public sealed partial class DockWindow : Window
         newWinItem.Click += (_, _) => App.Dock.LaunchNewWindow(item);
         flyout.Items.Add(newWinItem);
 
+        string? fileTarget = !string.IsNullOrWhiteSpace(item.ExecutablePath) ? item.ExecutablePath : item.LaunchTarget;
+        if (!string.IsNullOrWhiteSpace(fileTarget) && System.IO.File.Exists(fileTarget))
+        {
+            string capturedPath = fileTarget;
+            var openLocItem = new MenuFlyoutItem
+            {
+                Text = "Open File Location",
+                Icon = new FontIcon { Glyph = "\uE838" }
+            };
+            openLocItem.Click += (_, _) =>
+            {
+                try
+                {
+                    using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = "explorer.exe",
+                        Arguments = $"/select,\"{capturedPath}\"",
+                        UseShellExecute = true
+                    });
+                }
+                catch { }
+            };
+            flyout.Items.Add(openLocItem);
+        }
+
         if (item.IsRunning && item.Hwnd != IntPtr.Zero)
         {
             flyout.Items.Add(new MenuFlyoutSeparator());
+
+            var snapSub = new MenuFlyoutSubItem
+            {
+                Text = "Snap Window",
+                Icon = new FontIcon { Glyph = "\uE740" }
+            };
+            (string Label, WindowSnapZone? Zone)[] snapEntries =
+            [
+                ("Left Half", WindowSnapZone.LeftHalf),
+                ("Right Half", WindowSnapZone.RightHalf),
+                ("Center 70%", WindowSnapZone.Center70),
+                ("Left Third", WindowSnapZone.LeftThird),
+                ("Center Third", WindowSnapZone.CenterThird),
+                ("Right Third", WindowSnapZone.RightThird),
+                ("Maximize", WindowSnapZone.Maximize),
+                ("Move to Next Monitor", null)
+            ];
+            foreach (var (label, zone) in snapEntries)
+            {
+                var capturedZone = zone;
+                var snapItem = new MenuFlyoutItem { Text = label };
+                snapItem.Click += (_, _) =>
+                {
+                    if (capturedZone.HasValue) WindowSnapService.SnapWindow(item.Hwnd, capturedZone.Value);
+                    else WindowSnapService.MoveWindowToNextMonitor(item.Hwnd);
+                };
+                snapSub.Items.Add(snapItem);
+            }
+            flyout.Items.Add(snapSub);
+
+            var minimizeItem = new MenuFlyoutItem
+            {
+                Text = "Minimize",
+                Icon = new FontIcon { Glyph = "\uE921" }
+            };
+            minimizeItem.Click += (_, _) => _ = Win32InteropHelper.ShowWindow(item.Hwnd, Win32InteropHelper.SW_MINIMIZE);
+            flyout.Items.Add(minimizeItem);
+
             var closeItem = new MenuFlyoutItem
             {
                 Text = "Close Window",

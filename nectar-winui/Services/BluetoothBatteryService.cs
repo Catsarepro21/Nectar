@@ -102,49 +102,54 @@ public sealed class BluetoothBatteryService
 
     private static List<BluetoothBatteryDevice> QueryDevicesInternal()
     {
-        var list = new List<BluetoothBatteryDevice>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var byName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        byte[] batBuf = new byte[4];
+        byte[] nameBuf = new byte[512];
 
-        IntPtr hDevInfo = SetupDiGetClassDevsW(IntPtr.Zero, "BTHENUM", IntPtr.Zero, DIGCF_PRESENT | DIGCF_ALLCLASSES);
-        if (hDevInfo == IntPtr.Zero || hDevInfo == new IntPtr(-1))
+        foreach (string enumerator in new[] { "BTHENUM", "BTHLEDEVICE" })
         {
-            return list;
-        }
-
-        try
-        {
-            var devInfo = new SP_DEVINFO_DATA { cbSize = (uint)Marshal.SizeOf<SP_DEVINFO_DATA>() };
-            byte[] batBuf = new byte[4];
-            byte[] nameBuf = new byte[512];
-
-            for (uint i = 0; SetupDiEnumDeviceInfo(hDevInfo, i, ref devInfo); i++)
+            IntPtr hDevInfo = SetupDiGetClassDevsW(IntPtr.Zero, enumerator, IntPtr.Zero, DIGCF_PRESENT | DIGCF_ALLCLASSES);
+            if (hDevInfo == IntPtr.Zero || hDevInfo == new IntPtr(-1))
             {
-                var batKey = DEVPKEY_Bluetooth_Battery;
-                if (!SetupDiGetDevicePropertyW(hDevInfo, ref devInfo, ref batKey, out uint propType, batBuf, (uint)batBuf.Length, out uint reqSize, 0))
-                {
-                    continue;
-                }
-                if (propType != DEVPROP_TYPE_BYTE || reqSize < 1) continue;
+                continue;
+            }
 
-                int pct = Math.Clamp((int)batBuf[0], 0, 100);
-                string name = ReadStringProperty(hDevInfo, ref devInfo, DEVPKEY_Device_FriendlyName, nameBuf)
-                              ?? ReadStringProperty(hDevInfo, ref devInfo, DEVPKEY_NAME, nameBuf)
-                              ?? "Bluetooth Device";
-
-                name = CleanDeviceName(name);
-                if (seen.Add(name))
+            try
+            {
+                var devInfo = new SP_DEVINFO_DATA { cbSize = (uint)Marshal.SizeOf<SP_DEVINFO_DATA>() };
+                for (uint i = 0; SetupDiEnumDeviceInfo(hDevInfo, i, ref devInfo); i++)
                 {
-                    list.Add(new BluetoothBatteryDevice(name, pct));
+                    var batKey = DEVPKEY_Bluetooth_Battery;
+                    if (!SetupDiGetDevicePropertyW(hDevInfo, ref devInfo, ref batKey, out uint propType, batBuf, (uint)batBuf.Length, out uint reqSize, 0))
+                    {
+                        continue;
+                    }
+                    if (propType != DEVPROP_TYPE_BYTE || reqSize < 1) continue;
+
+                    int pct = Math.Clamp((int)batBuf[0], 0, 100);
+                    string name = ReadStringProperty(hDevInfo, ref devInfo, DEVPKEY_Device_FriendlyName, nameBuf)
+                                  ?? ReadStringProperty(hDevInfo, ref devInfo, DEVPKEY_NAME, nameBuf)
+                                  ?? "Bluetooth Device";
+
+                    name = CleanDeviceName(name);
+                    if (byName.TryGetValue(name, out int existing))
+                    {
+                        if (pct > existing) byName[name] = pct;
+                    }
+                    else
+                    {
+                        byName[name] = pct;
+                    }
                 }
             }
-        }
-        catch { }
-        finally
-        {
-            SetupDiDestroyDeviceInfoList(hDevInfo);
+            catch { }
+            finally
+            {
+                SetupDiDestroyDeviceInfoList(hDevInfo);
+            }
         }
 
-        return list;
+        return byName.Select(kv => new BluetoothBatteryDevice(kv.Key, kv.Value)).ToList();
     }
 
     private static string? ReadStringProperty(IntPtr hDevInfo, ref SP_DEVINFO_DATA devInfo, DEVPROPKEY key, byte[] buf)

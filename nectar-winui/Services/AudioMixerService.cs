@@ -153,6 +153,16 @@ public sealed class AudioMixerService
         });
     }
 
+    public void SetSessionVolumeAndUnmute(uint targetPid, float volume01)
+    {
+        ModifySession(targetPid, simpleVol =>
+        {
+            Guid ctx = Guid.Empty;
+            _ = simpleVol.SetMute(false, ref ctx);
+            _ = simpleVol.SetMasterVolume(Math.Clamp(volume01, 0f, 1f), ref ctx);
+        });
+    }
+
     private static void ModifySession(uint targetPid, Action<ISimpleAudioVolume> action)
     {
         object? enumeratorObj = null;

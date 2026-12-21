@@ -11,12 +11,22 @@ public sealed record WeatherSnapshot(
     int LowF,
     string Condition,
     string Location,
-    string Glyph);
+    string Glyph,
+    int HumidityPercent = -1,
+    int WindMph = -1,
+    double UvIndex = -1.0,
+    string Sunrise = "",
+    string Sunset = "");
 
 public sealed class WeatherService
 {
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(6) };
+    private static readonly HttpClient Http = new(new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(10)
+    }) { Timeout = TimeSpan.FromSeconds(6) };
+    private readonly SemaphoreSlim _refreshGate = new(1, 1);
     private DateTimeOffset _lastUpdated = DateTimeOffset.MinValue;
+    private (double Lat, double Lon, string City, DateTimeOffset ResolvedAtUtc)? _cachedCoords;
 
     public WeatherSnapshot Current { get; private set; } = new(false, 0, 0, 0, 0, "Loading...", "Local Weather", "\uE706");
 
@@ -38,36 +48,59 @@ public sealed class WeatherService
             return;
         }
 
+        if (!await _refreshGate.WaitAsync(0)) return;
         try
         {
-            (double lat, double lon, string city) = await ResolveCoordinatesAsync();
-            string url = $"https://api.open-meteo.com/v1/forecast?latitude={lat:F4}&longitude={lon:F4}&current=temperature_2m,apparent_temperature,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&temperature_unit=fahrenheit";
+            double lat, lon;
+            string city;
+            if (!force && _cachedCoords is { } cached && DateTimeOffset.UtcNow - cached.ResolvedAtUtc < TimeSpan.FromHours(6))
+            {
+                lat = cached.Lat;
+                lon = cached.Lon;
+                city = cached.City;
+            }
+            else
+            {
+                (lat, lon, city) = await ResolveCoordinatesAsync();
+                _cachedCoords = (lat, lon, city, DateTimeOffset.UtcNow);
+            }
+
+            string url = $"https://api.open-meteo.com/v1/forecast?latitude={lat:F4}&longitude={lon:F4}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,uv_index,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset&timezone=auto&forecast_days=1&temperature_unit=fahrenheit&wind_speed_unit=mph";
             using var resp = await Http.GetAsync(url);
             resp.EnsureSuccessStatusCode();
             string json = await resp.Content.ReadAsStringAsync();
 
             using var doc = JsonDocument.Parse(json);
-            var current = doc.RootElement.GetProperty("current");
-            int tempF = (int)Math.Round(current.GetProperty("temperature_2m").GetDouble());
+            if (!doc.RootElement.TryGetProperty("current", out var current)) return;
+            int tempF = current.TryGetProperty("temperature_2m", out var tempEl) ? (int)Math.Round(tempEl.GetDouble()) : 0;
             int feelsF = current.TryGetProperty("apparent_temperature", out var appEl)
                 ? (int)Math.Round(appEl.GetDouble())
                 : tempF;
-            int code = current.GetProperty("weather_code").GetInt32();
+            int humidity = current.TryGetProperty("relative_humidity_2m", out var humEl) ? (int)Math.Round(humEl.GetDouble()) : -1;
+            int windMph = current.TryGetProperty("wind_speed_10m", out var windEl) ? (int)Math.Round(windEl.GetDouble()) : -1;
+            double uv = current.TryGetProperty("uv_index", out var uvEl) ? Math.Round(uvEl.GetDouble(), 1) : -1.0;
+            int code = current.TryGetProperty("weather_code", out var codeEl) ? codeEl.GetInt32() : 0;
             bool isDay = !current.TryGetProperty("is_day", out var dayEl) || dayEl.GetInt32() == 1;
 
             int highF = tempF;
             int lowF = tempF;
+            string sunrise = string.Empty;
+            string sunset = string.Empty;
             if (doc.RootElement.TryGetProperty("daily", out var daily))
             {
                 if (daily.TryGetProperty("temperature_2m_max", out var hiArr) && hiArr.GetArrayLength() > 0)
                     highF = (int)Math.Round(hiArr[0].GetDouble());
                 if (daily.TryGetProperty("temperature_2m_min", out var loArr) && loArr.GetArrayLength() > 0)
                     lowF = (int)Math.Round(loArr[0].GetDouble());
+                if (daily.TryGetProperty("sunrise", out var srArr) && srArr.GetArrayLength() > 0)
+                    sunrise = srArr[0].GetString() ?? string.Empty;
+                if (daily.TryGetProperty("sunset", out var ssArr) && ssArr.GetArrayLength() > 0)
+                    sunset = ssArr[0].GetString() ?? string.Empty;
             }
 
             (string condition, string glyph) = MapWmoCode(code, isDay);
 
-            Current = new WeatherSnapshot(true, tempF, feelsF, highF, lowF, condition, city, glyph);
+            Current = new WeatherSnapshot(true, tempF, feelsF, highF, lowF, condition, city, glyph, humidity, windMph, uv, sunrise, sunset);
             _lastUpdated = DateTimeOffset.UtcNow;
             WeatherChanged?.Invoke(this, Current);
         }
@@ -79,6 +112,10 @@ public sealed class WeatherService
                 Current = new WeatherSnapshot(false, 0, 0, 0, 0, "Unavailable", "Offline", isNight ? "\uE708" : "\uE753");
                 WeatherChanged?.Invoke(this, Current);
             }
+        }
+        finally
+        {
+            _refreshGate.Release();
         }
     }
 

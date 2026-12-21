@@ -72,12 +72,15 @@ public sealed class NekoDropService : IDisposable
             };
             using var proc = Process.Start(psi);
             if (proc is null) return (false, false);
-            string output = proc.StandardOutput.ReadToEnd();
+            var stdoutTask = proc.StandardOutput.ReadToEndAsync();
+            var stderrTask = proc.StandardError.ReadToEndAsync();
             if (!proc.WaitForExit(1200))
             {
-                try { proc.Kill(); } catch { }
+                try { proc.Kill(entireProcessTree: true); } catch { }
                 return (false, false);
             }
+            string output = stdoutTask.Wait(250) ? stdoutTask.Result : string.Empty;
+            _ = stderrTask.Wait(100);
 
             if (proc.ExitCode != 0 || output.Contains("1060", StringComparison.Ordinal))
             {
@@ -352,14 +355,19 @@ public sealed class NekoDropService : IDisposable
                         using (var stream = client.GetStream())
                         using (var reader = new StreamReader(stream, Encoding.UTF8, false, 4096, leaveOpen: true))
                         {
-                            stream.ReadTimeout = 1500;
-                            string? requestLine = await reader.ReadLineAsync(ct);
+                            using var connCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                            connCts.CancelAfter(1500);
+                            var connCt = connCts.Token;
+
+                            string? requestLine = await reader.ReadLineAsync(connCt);
                             if (string.IsNullOrEmpty(requestLine)) continue;
 
                             int contentLength = 0;
+                            int headerCount = 0;
                             string? header;
-                            while (!string.IsNullOrEmpty(header = await reader.ReadLineAsync(ct)))
+                            while (headerCount < 32 && !string.IsNullOrEmpty(header = await reader.ReadLineAsync(connCt)))
                             {
+                                headerCount++;
                                 if (header.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase) &&
                                     int.TryParse(header.AsSpan("Content-Length:".Length).Trim(), out int len))
                                 {
@@ -371,15 +379,15 @@ public sealed class NekoDropService : IDisposable
                             if (contentLength > 0)
                             {
                                 char[] buf = new char[contentLength];
-                                int read = await reader.ReadBlockAsync(buf, 0, contentLength);
+                                int read = await reader.ReadBlockAsync(buf.AsMemory(0, contentLength), connCt);
                                 body = new string(buf, 0, read);
                             }
 
                             ApplyPluginEventJson(body);
 
                             byte[] okResp = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
-                            await stream.WriteAsync(okResp, ct);
-                            await stream.FlushAsync(ct);
+                            await stream.WriteAsync(okResp, connCt);
+                            await stream.FlushAsync(connCt);
                         }
                     }
                     catch (OperationCanceledException)
@@ -496,7 +504,7 @@ public sealed class NekoDropService : IDisposable
                 {
                     if (!Win32InteropHelper.IsWindowVisible(h) || Win32InteropHelper.IsIconic(h)) return true;
                     string procName = Win32InteropHelper.GetWindowProcessName(h);
-                    if (!procName.Equals("nekodrop", StringComparison.OrdinalIgnoreCase)) return true;
+                    if (!procName.Equals("nekodrop.exe", StringComparison.OrdinalIgnoreCase)) return true;
 
                     int len = Win32InteropHelper.GetWindowTextLengthW(h);
                     var sb = new StringBuilder(Math.Max(64, len + 2));

@@ -10,7 +10,7 @@ public sealed class TaskbarService : IDisposable
     private const uint VkT = 0x54;
 
     private readonly object _sync = new();
-    private bool _hideTaskbar = true;
+    private volatile bool _hideTaskbar = true;
     private bool _hotkeyStarted;
     private int _suppressTaskbarRehide;
 
@@ -338,15 +338,18 @@ public sealed class TaskbarService : IDisposable
             {
                 if (root.FindFirst(4, cond, out target) == 0 && target is not null)
                 {
-                    if (target.GetCurrentPattern(10000, out object? patternObj) == 0 && patternObj is IUIAutomationInvokePattern invoker)
+                    if (target.GetCurrentPattern(10000, out object? patternObj) == 0 && patternObj is not null)
                     {
                         try
                         {
-                            return invoker.Invoke() == 0;
+                            if (patternObj is IUIAutomationInvokePattern invoker)
+                            {
+                                return invoker.Invoke() == 0;
+                            }
                         }
                         finally
                         {
-                            Marshal.ReleaseComObject(invoker);
+                            if (Marshal.IsComObject(patternObj)) Marshal.ReleaseComObject(patternObj);
                         }
                     }
                 }

@@ -15,14 +15,19 @@ public sealed record BlueBubblesMessage(
 
 public sealed class BlueBubblesService : IDisposable
 {
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
+    private static readonly HttpClient Http = new(new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(10)
+    }) { Timeout = TimeSpan.FromSeconds(10) };
 
     private readonly object _sync = new();
     private string _serverUrl = string.Empty;
     private string _password = string.Empty;
     private int _pollSeconds; // 0 = dormant / on-demand only
     private Timer? _pollTimer;
-    private string _lastSeenGuid = string.Empty;
+    private int _fetchInFlight;
+    private readonly Queue<string> _seenOrder = new();
+    private readonly HashSet<string> _seenGuids = new(StringComparer.Ordinal);
     private bool _initialFetchDone;
     private string _status = "Dormant (configure server URL & password in Settings)";
     private List<BlueBubblesMessage> _recentMessages = [];
@@ -166,6 +171,7 @@ public sealed class BlueBubblesService : IDisposable
             pwd = _password;
         }
         if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(pwd)) return false;
+        if (Interlocked.Exchange(ref _fetchInFlight, 1) != 0) return false;
 
         try
         {
@@ -236,14 +242,21 @@ public sealed class BlueBubblesService : IDisposable
             {
                 _recentMessages = parsed;
                 _status = $"Connected ({parsed.Count} recent)";
-                var topIncoming = parsed.FirstOrDefault(m => !m.IsFromMe && !string.IsNullOrWhiteSpace(m.Text));
-                if (topIncoming is not null)
+                foreach (var msg in parsed.Where(m => !m.IsFromMe && !string.IsNullOrWhiteSpace(m.Text)))
                 {
-                    if (_initialFetchDone && raiseBannerForNew && topIncoming.MessageGuid != _lastSeenGuid)
+                    bool isNew = _seenGuids.Add(msg.MessageGuid);
+                    if (isNew)
                     {
-                        newestIncoming = topIncoming;
+                        _seenOrder.Enqueue(msg.MessageGuid);
+                        while (_seenOrder.Count > 32)
+                        {
+                            _seenGuids.Remove(_seenOrder.Dequeue());
+                        }
+                        if (_initialFetchDone && raiseBannerForNew && newestIncoming is null)
+                        {
+                            newestIncoming = msg;
+                        }
                     }
-                    _lastSeenGuid = topIncoming.MessageGuid;
                 }
                 _initialFetchDone = true;
             }
@@ -257,8 +270,15 @@ public sealed class BlueBubblesService : IDisposable
         }
         catch (Exception ex)
         {
-            SetStatus($"BlueBubbles error: {ex.Message}");
+            string safeMsg = System.Text.RegularExpressions.Regex.Replace(
+                ex.Message, @"password=[^&\s]*", "password=***",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            SetStatus($"BlueBubbles error: {safeMsg}");
             return false;
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _fetchInFlight, 0);
         }
     }
 

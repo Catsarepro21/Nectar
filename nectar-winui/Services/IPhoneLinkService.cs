@@ -392,7 +392,11 @@ public sealed class IPhoneLinkService : IDisposable
             try
             {
                 var procs = Process.GetProcessesByName(name);
-                if (procs.Length > 0) return procs[0];
+                if (procs.Length > 0)
+                {
+                    for (int i = 1; i < procs.Length; i++) procs[i].Dispose();
+                    return procs[0];
+                }
             }
             catch { }
         }

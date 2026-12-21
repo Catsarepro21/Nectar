@@ -15,9 +15,13 @@ public sealed record CalendarEventItem(
 
 public sealed partial class CalendarService : IDisposable
 {
-    private static readonly HttpClient Http = new()
+    private static readonly HttpClient Http = new(new SocketsHttpHandler
     {
-        Timeout = TimeSpan.FromSeconds(12)
+        PooledConnectionLifetime = TimeSpan.FromMinutes(10)
+    })
+    {
+        Timeout = TimeSpan.FromSeconds(12),
+        MaxResponseContentBufferSize = 4 * 1024 * 1024
     };
 
     private readonly object _sync = new();
@@ -65,6 +69,7 @@ public sealed partial class CalendarService : IDisposable
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
+        bool cleared;
         lock (_sync)
         {
             _feedUrls = clean;
@@ -75,12 +80,20 @@ public sealed partial class CalendarService : IDisposable
             {
                 _events = [];
                 _status = "Add an .ics calendar feed URL in Settings";
-                CalendarChanged?.Invoke(this, EventArgs.Empty);
-                return;
+                cleared = true;
             }
+            else
+            {
+                cleared = false;
+                // Lazy 30-minute refresh strictly in RAM (zero disk writes)
+                _refreshTimer = new Timer(_ => _ = RefreshAsync(), null, TimeSpan.FromMinutes(30), TimeSpan.FromMinutes(30));
+            }
+        }
 
-            // Lazy 30-minute refresh strictly in RAM (zero disk writes)
-            _refreshTimer = new Timer(_ => _ = RefreshAsync(), null, TimeSpan.FromMinutes(30), TimeSpan.FromMinutes(30));
+        if (cleared)
+        {
+            CalendarChanged?.Invoke(this, EventArgs.Empty);
+            return;
         }
 
         _ = RefreshAsync();
@@ -148,6 +161,8 @@ public sealed partial class CalendarService : IDisposable
         string location = string.Empty;
         string description = string.Empty;
         string rrule = string.Empty;
+        string conferenceUrl = string.Empty;
+        bool isCancelled = false;
         DateTimeOffset? dtStart = null;
         DateTimeOffset? dtEnd = null;
         bool isAllDay = false;
@@ -158,7 +173,8 @@ public sealed partial class CalendarService : IDisposable
             if (line.Equals("BEGIN:VEVENT", StringComparison.OrdinalIgnoreCase))
             {
                 inEvent = true;
-                summary = location = description = rrule = string.Empty;
+                summary = location = description = rrule = conferenceUrl = string.Empty;
+                isCancelled = false;
                 dtStart = dtEnd = null;
                 isAllDay = false;
                 continue;
@@ -166,14 +182,16 @@ public sealed partial class CalendarService : IDisposable
 
             if (line.Equals("END:VEVENT", StringComparison.OrdinalIgnoreCase))
             {
-                if (inEvent && dtStart.HasValue)
+                if (inEvent && dtStart.HasValue && !isCancelled)
                 {
                     var start = dtStart.Value;
                     var end = dtEnd ?? (isAllDay ? start.AddDays(1) : start.AddHours(1));
                     string cleanSummary = UnescapeIcs(string.IsNullOrWhiteSpace(summary) ? "Untitled Event" : summary);
                     string cleanLoc = UnescapeIcs(location);
                     string cleanDesc = UnescapeIcs(description);
-                    string? joinUrl = ExtractMeetingUrl(cleanLoc) ?? ExtractMeetingUrl(cleanDesc);
+                    string? joinUrl = ExtractMeetingUrl(conferenceUrl)
+                                      ?? ExtractMeetingUrl(cleanLoc)
+                                      ?? ExtractMeetingUrl(cleanDesc);
 
                     if (string.IsNullOrWhiteSpace(rrule))
                     {
@@ -213,6 +231,13 @@ public sealed partial class CalendarService : IDisposable
                     break;
                 case "RRULE":
                     rrule = value;
+                    break;
+                case "URL":
+                case "X-GOOGLE-CONFERENCE":
+                    if (string.IsNullOrWhiteSpace(conferenceUrl)) conferenceUrl = value;
+                    break;
+                case "STATUS":
+                    isCancelled = value.Trim().Equals("CANCELLED", StringComparison.OrdinalIgnoreCase);
                     break;
                 case "DTSTART":
                     if (TryParseIcsDate(keyPart, value, out var s, out bool sAllDay))
@@ -352,7 +377,17 @@ public sealed partial class CalendarService : IDisposable
 
         if (DateTime.TryParseExact(value, "yyyyMMdd'T'HHmmss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
         {
-            result = new DateTimeOffset(local, TimeZoneInfo.Local.GetUtcOffset(local));
+            TimeZoneInfo tz = TimeZoneInfo.Local;
+            int tzIdx = keyPart.IndexOf("TZID=", StringComparison.OrdinalIgnoreCase);
+            if (tzIdx >= 0)
+            {
+                string rawTz = keyPart[(tzIdx + 5)..].Split(';')[0].Trim().Trim('"');
+                if (TimeZoneInfo.TryFindSystemTimeZoneById(rawTz, out var parsedTz))
+                {
+                    tz = parsedTz;
+                }
+            }
+            result = new DateTimeOffset(local, tz.GetUtcOffset(local)).ToLocalTime();
             return true;
         }
 
@@ -367,7 +402,7 @@ public sealed partial class CalendarService : IDisposable
         .Replace("\\\\", "\\")
         .Trim();
 
-    [GeneratedRegex(@"https?://(?:meet\.google\.com|[\w.-]*zoom\.us|teams\.microsoft\.com|teams\.live\.com)/[^\s""'<>]+", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"https?://(?:meet\.google\.com|[\w.-]*zoom\.us|[\w.-]*zoom\.gov|teams\.microsoft\.com|teams\.live\.com|[\w.-]*webex\.com|discord\.gg|discord\.com/events|whereby\.com|meet\.jit\.si|chime\.aws|app\.slack\.com/huddle|cal\.com)/[^\s""'<>]+", RegexOptions.IgnoreCase)]
     private static partial Regex MeetingUrlRegex();
 
     private static string? ExtractMeetingUrl(string text)

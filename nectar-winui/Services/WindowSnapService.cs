@@ -13,7 +13,13 @@ public enum SnapLayout
     BottomLeft = 6,
     BottomRight = 7,
     CenterLarge = 8,
-    Maximize = 9
+    Maximize = 9,
+    Center70 = 10,
+    LeftThird = 11,
+    CenterThird = 12,
+    RightThird = 13,
+    LeftTwoThirds = 14,
+    RightTwoThirds = 15
 }
 
 public readonly record struct SnapRect(int X, int Y, int Width, int Height);
@@ -42,6 +48,8 @@ public static class WindowSnapService
         int halfH = (h - (g * 3)) / 2;
         int fullW = w - (g * 2);
         int fullH = h - (g * 2);
+        int thirdW = (w - (g * 4)) / 3;
+        int rightThirdW = w - (g * 4) - (thirdW * 2);
 
         return layout switch
         {
@@ -54,6 +62,12 @@ public static class WindowSnapService
             SnapLayout.BottomLeft => new SnapRect(workLeft + g, workTop + g + halfH + g, halfW, h - (g * 3) - halfH),
             SnapLayout.BottomRight => new SnapRect(workLeft + g + halfW + g, workTop + g + halfH + g, w - (g * 3) - halfW, h - (g * 3) - halfH),
             SnapLayout.CenterLarge => ComputeCentered(workLeft, workTop, w, h, 0.76, 0.84),
+            SnapLayout.Center70 => ComputeCentered(workLeft, workTop, w, h, 0.70, 0.80),
+            SnapLayout.LeftThird => new SnapRect(workLeft + g, workTop + g, thirdW, fullH),
+            SnapLayout.CenterThird => new SnapRect(workLeft + g + thirdW + g, workTop + g, thirdW, fullH),
+            SnapLayout.RightThird => new SnapRect(workLeft + g + (thirdW * 2) + (g * 2), workTop + g, rightThirdW, fullH),
+            SnapLayout.LeftTwoThirds => new SnapRect(workLeft + g, workTop + g, (thirdW * 2) + g, fullH),
+            SnapLayout.RightTwoThirds => new SnapRect(workLeft + g + thirdW + g, workTop + g, thirdW + g + rightThirdW, fullH),
             SnapLayout.Maximize => new SnapRect(workLeft, workTop, w, h),
             _ => new SnapRect(workLeft + g, workTop + g, fullW, fullH)
         };
@@ -137,22 +151,53 @@ public static class WindowSnapService
 
         if (!GetWindowRectNative(hwnd, out var winRect)) return false;
 
-        int srcW = Math.Max(1, src.Right - src.Left);
-        int srcH = Math.Max(1, src.Bottom - src.Top);
-        int dstW = Math.Max(1, dst.Right - dst.Left);
-        int dstH = Math.Max(1, dst.Bottom - dst.Top);
-
-        double relX = Math.Clamp((winRect.Left - src.Left) / (double)srcW, 0.0, 0.85);
-        double relY = Math.Clamp((winRect.Top - src.Top) / (double)srcH, 0.0, 0.85);
-        int newW = Math.Min(dstW - 16, Math.Max(320, winRect.Right - winRect.Left));
-        int newH = Math.Min(dstH - 16, Math.Max(240, winRect.Bottom - winRect.Top));
-        int newX = Math.Clamp(dst.Left + (int)Math.Round(relX * dstW), dst.Left, dst.Right - newW);
-        int newY = Math.Clamp(dst.Top + (int)Math.Round(relY * dstH), dst.Top, dst.Bottom - newH);
+        var target = ComputeNextMonitorRect(
+            new SnapRect(winRect.Left, winRect.Top, winRect.Right - winRect.Left, winRect.Bottom - winRect.Top),
+            new SnapRect(src.Left, src.Top, src.Right - src.Left, src.Bottom - src.Top),
+            new SnapRect(dst.Left, dst.Top, dst.Right - dst.Left, dst.Bottom - dst.Top));
 
         ShowWindowNative(hwnd, SW_RESTORE);
-        bool ok = SetWindowPosNative(hwnd, IntPtr.Zero, newX, newY, newW, newH, SWP_NOZORDER | SWP_SHOWWINDOW);
+        var (inL, inT, inR, inB) = GetInvisibleBorderInsets(hwnd);
+        bool ok = SetWindowPosNative(
+            hwnd,
+            IntPtr.Zero,
+            target.X - inL,
+            target.Y - inT,
+            target.Width + inL + inR,
+            target.Height + inT + inB,
+            SWP_NOZORDER | SWP_SHOWWINDOW);
         SetForegroundWindowNative(hwnd);
         return ok;
+    }
+
+    public static SnapRect ComputeNextMonitorRect(
+        SnapRect winRect,
+        SnapRect srcWork,
+        SnapRect dstWork,
+        double srcScale = 1.0,
+        double dstScale = 1.0)
+    {
+        int srcW = Math.Max(1, srcWork.Width);
+        int srcH = Math.Max(1, srcWork.Height);
+        int dstW = Math.Max(100, dstWork.Width);
+        int dstH = Math.Max(100, dstWork.Height);
+        double dpiRatio = (srcScale > 0.1 && dstScale > 0.1) ? (dstScale / srcScale) : 1.0;
+
+        double relX = Math.Clamp((winRect.X - srcWork.X) / (double)srcW, 0.0, 0.85);
+        double relY = Math.Clamp((winRect.Y - srcWork.Y) / (double)srcH, 0.0, 0.85);
+
+        int maxW = Math.Max(100, dstW - 16);
+        int maxH = Math.Max(100, dstH - 16);
+        int scaledW = (int)Math.Round(winRect.Width * dpiRatio);
+        int scaledH = (int)Math.Round(winRect.Height * dpiRatio);
+        int newW = Math.Clamp(scaledW, Math.Min(320, maxW), maxW);
+        int newH = Math.Clamp(scaledH, Math.Min(240, maxH), maxH);
+
+        int maxX = Math.Max(dstWork.X, dstWork.X + dstW - newW);
+        int maxY = Math.Max(dstWork.Y, dstWork.Y + dstH - newH);
+        int newX = Math.Clamp(dstWork.X + (int)Math.Round(relX * dstW), dstWork.X, maxX);
+        int newY = Math.Clamp(dstWork.Y + (int)Math.Round(relY * dstH), dstWork.Y, maxY);
+        return new SnapRect(newX, newY, newW, newH);
     }
 
     private const uint MONITOR_DEFAULTTONEAREST = 2;

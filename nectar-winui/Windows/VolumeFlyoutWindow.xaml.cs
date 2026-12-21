@@ -45,6 +45,7 @@ public sealed partial class VolumeFlyoutWindow : Window
     private int _lastRgnH;
     private int _lastRgnRad;
     private bool _currentMuted;
+    private int _refreshGen;
 
     // CompositionTarget.Rendering smooth horizontal spring from left edge
     private bool _isAnimating;
@@ -401,8 +402,18 @@ public sealed partial class VolumeFlyoutWindow : Window
         catch { }
     }
 
+    private void RootGrid_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == global::Windows.System.VirtualKey.Escape)
+        {
+            HideFlyout();
+            e.Handled = true;
+        }
+    }
+
     private void RefreshMasterAndMixerAsync()
     {
+        int gen = Interlocked.Increment(ref _refreshGen);
         _ = Task.Run(() =>
         {
             int vol = App.SystemControl.GetVolumePercent();
@@ -412,6 +423,7 @@ public sealed partial class VolumeFlyoutWindow : Window
 
             DispatcherQueue.TryEnqueue(() =>
             {
+                if (gen != _refreshGen) return;
                 ApplyMasterUi(vol, muted);
                 if (_isExpanded)
                 {
@@ -538,6 +550,7 @@ public sealed partial class VolumeFlyoutWindow : Window
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
+            object iconContent;
             if (captured.IconBgra is not null && captured.IconWidth > 0 && captured.IconHeight > 0)
             {
                 var bmp = new WriteableBitmap(captured.IconWidth, captured.IconHeight);
@@ -545,16 +558,26 @@ public sealed partial class VolumeFlyoutWindow : Window
                 {
                     stream.Write(captured.IconBgra, 0, captured.IconBgra.Length);
                 }
-                var img = new Image { Source = bmp, Width = 15, Height = 15, VerticalAlignment = VerticalAlignment.Center };
-                Grid.SetColumn(img, 0);
-                header.Children.Add(img);
+                bmp.Invalidate();
+                iconContent = new Image { Source = bmp, Width = 15, Height = 15, VerticalAlignment = VerticalAlignment.Center };
             }
             else
             {
-                var icon = new FontIcon { Glyph = "\uE8D6", FontSize = 11, Foreground = new SolidColorBrush(Color.FromArgb(255, 168, 178, 194)) };
-                Grid.SetColumn(icon, 0);
-                header.Children.Add(icon);
+                iconContent = new FontIcon { Glyph = "\uE8D6", FontSize = 11, Foreground = new SolidColorBrush(Color.FromArgb(255, 168, 178, 194)) };
             }
+            var iconBtn = new Button
+            {
+                Width = 22,
+                Height = 22,
+                Padding = new Thickness(0),
+                CornerRadius = new CornerRadius(6),
+                Background = new SolidColorBrush(Colors.Transparent),
+                BorderThickness = new Thickness(0),
+                Content = iconContent
+            };
+            ToolTipService.SetToolTip(iconBtn, "Mute / Unmute app");
+            Grid.SetColumn(iconBtn, 0);
+            header.Children.Add(iconBtn);
 
             var nameTb = new TextBlock
             {
@@ -576,6 +599,7 @@ public sealed partial class VolumeFlyoutWindow : Window
                 Foreground = new SolidColorBrush(Color.FromArgb(255, 160, 170, 186)),
                 VerticalAlignment = VerticalAlignment.Center
             };
+            Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(pctTb, FontNumeralAlignment.Tabular);
             Grid.SetColumn(pctTb, 2);
             header.Children.Add(pctTb);
 
@@ -627,11 +651,7 @@ public sealed partial class VolumeFlyoutWindow : Window
                 double actualW = track.ActualWidth > 0 ? track.ActualWidth : barW;
                 fillBar.Width = Math.Round(actualW * (appVol / 100.0));
                 float v = appVol / 100f;
-                _ = Task.Run(() =>
-                {
-                    App.AudioMixer.SetSessionMute(captured.ProcessId, false);
-                    App.AudioMixer.SetSessionVolume(captured.ProcessId, v);
-                });
+                _ = Task.Run(() => App.AudioMixer.SetSessionVolumeAndUnmute(captured.ProcessId, v));
             }
 
             bool draggingApp = false;
@@ -655,7 +675,7 @@ public sealed partial class VolumeFlyoutWindow : Window
             };
             track.PointerCaptureLost += (_, _) => draggingApp = false;
 
-            muteBtn.Click += (_, _) =>
+            void ToggleAppMute()
             {
                 appMuted = !appMuted;
                 muteIcon.Glyph = appMuted ? "\uE74F" : "\uE767";
@@ -664,7 +684,9 @@ public sealed partial class VolumeFlyoutWindow : Window
                 fillBar.Width = appMuted ? 0 : Math.Round(actualW * (appVol / 100.0));
                 bool mState = appMuted;
                 _ = Task.Run(() => App.AudioMixer.SetSessionMute(captured.ProcessId, mState));
-            };
+            }
+            muteBtn.Click += (_, _) => ToggleAppMute();
+            iconBtn.Click += (_, _) => ToggleAppMute();
 
             row.Children.Add(header);
             row.Children.Add(track);

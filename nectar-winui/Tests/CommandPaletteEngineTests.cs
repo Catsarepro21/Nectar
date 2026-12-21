@@ -180,4 +180,101 @@ public sealed class CommandPaletteEngineTests
         Assert.True(CommandPaletteEngine.MatchesClipboardQuery("pinned note", "pinned note", "Text", true, "pinned"));
         Assert.False(CommandPaletteEngine.MatchesClipboardQuery("normal note", "normal note", "Text", false, "pinned"));
     }
+
+    [Theory]
+    [InlineData("g dotnet winui", "url:https://www.google.com/search?q=dotnet%20winui", "Google")]
+    [InlineData("gh Catsarepro21/Nectar", "url:https://github.com/search?q=Catsarepro21%2FNectar", "GitHub")]
+    [InlineData("yt lofi beats", "url:https://www.youtube.com/results?search_query=lofi%20beats", "YouTube")]
+    [InlineData("mdn grid-template", "url:https://developer.mozilla.org/en-US/search?q=grid-template", "MDN")]
+    [InlineData("wiki Amman", "url:https://en.wikipedia.org/wiki/Special:Search?search=Amman", "Wikipedia")]
+    [InlineData("npm vite", "url:https://www.npmjs.com/search?q=vite", "npm")]
+    [InlineData("nuget xunit", "url:https://www.nuget.org/packages?q=xunit", "NuGet")]
+    public void TryEvaluateWebBang_BuildsEncodedSearchUrl(string input, string expectedPayload, string expectedBadge)
+    {
+        Assert.True(CommandPaletteEngine.TryEvaluateWebBang(input, out _, out _, out string payload, out string badge));
+        Assert.Equal(expectedPayload, payload);
+        Assert.Equal(expectedBadge, badge);
+    }
+
+    [Theory]
+    [InlineData("g")]
+    [InlineData("gh   ")]
+    public void TryEvaluateWebBang_RejectsEmptyQuery(string input)
+    {
+        Assert.False(CommandPaletteEngine.TryEvaluateWebBang(input, out _, out _, out _, out _));
+    }
+
+    [Fact]
+    public void TryEvaluateUrlCodec_EncodesAndDecodes()
+    {
+        Assert.True(CommandPaletteEngine.TryEvaluateUrlCodec("url hello world?a=1&b=2", out _, out _, out string enc, out _));
+        Assert.Equal("hello%20world%3Fa%3D1%26b%3D2", enc);
+
+        Assert.True(CommandPaletteEngine.TryEvaluateUrlCodec("unurl hello%20world%3Fa%3D1%26b%3D2", out _, out _, out string dec, out _));
+        Assert.Equal("hello world?a=1&b=2", dec);
+    }
+
+    [Fact]
+    public void TryEvaluateHash_ComputesSha256AndMd5()
+    {
+        Assert.True(CommandPaletteEngine.TryEvaluateHash("sha256 nectar", out _, out _, out string sha, out string b1));
+        Assert.Equal(64, sha.Length);
+        Assert.Equal("SHA256", b1);
+
+        Assert.True(CommandPaletteEngine.TryEvaluateHash("md5 nectar", out _, out _, out string md5, out string b2));
+        Assert.Equal(32, md5.Length);
+        Assert.Equal("MD5", b2);
+
+        Assert.False(CommandPaletteEngine.TryEvaluateHash("sha256   ", out _, out _, out _, out _));
+    }
+
+    [Fact]
+    public void TryEvaluateWorldClock_ResolvesCityAndConverts()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 21, 14, 0, 0, TimeSpan.Zero);
+        Assert.True(CommandPaletteEngine.TryEvaluateWorldClock("time tokyo", out string title, out _, out _, out string badge, nowOverride: fixedNow));
+        Assert.Contains("23:00", title);
+        Assert.Equal("Time", badge);
+
+        Assert.True(CommandPaletteEngine.TryEvaluateWorldClock("3pm EST to UTC", out string convTitle, out _, out string convPayload, out _, nowOverride: fixedNow));
+        Assert.Contains("20:00", convTitle);
+        Assert.Equal("20:00", convPayload);
+
+        Assert.False(CommandPaletteEngine.TryEvaluateWorldClock("25:00 EST to UTC", out _, out _, out _, out _, nowOverride: fixedNow));
+    }
+
+    [Fact]
+    public void TryEvaluateDateMath_HandlesUntilAndOffsets()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 21, 0, 0, 0, TimeSpan.Zero);
+        Assert.True(CommandPaletteEngine.TryEvaluateDateMath("days until 2027-01-01", out string title, out _, out string payload, out _, nowOverride: fixedNow));
+        Assert.Equal("11 days", title);
+        Assert.Equal("11", payload);
+
+        Assert.True(CommandPaletteEngine.TryEvaluateDateMath("today + 14 days", out _, out _, out string addPayload, out _, nowOverride: fixedNow));
+        Assert.Equal("2027-01-04", addPayload);
+
+        Assert.True(CommandPaletteEngine.TryEvaluateDateMath("2027-01-01 - 10 days", out _, out _, out string subPayload, out _, nowOverride: fixedNow));
+        Assert.Equal("2026-12-22", subPayload);
+
+        Assert.False(CommandPaletteEngine.TryEvaluateDateMath("today + 999999 days", out _, out _, out _, out _, nowOverride: fixedNow));
+    }
+
+    [Theory]
+    [InlineData("20% off 85", "68")]
+    [InlineData("18% tip on 64", "11.52")]
+    [InlineData("1920x1080 ratio", "16:9")]
+    [InlineData("2560x1440 aspect", "16:9")]
+    [InlineData("3440x1440 ratio", "43:18")]
+    public void TryEvaluateFinanceOrRatio_ComputesDiscountsTipsAndAspect(string input, string expectedPayload)
+    {
+        Assert.True(CommandPaletteEngine.TryEvaluateFinanceOrRatio(input, out _, out _, out string payload, out _));
+        Assert.Equal(expectedPayload, payload);
+    }
+
+    [Fact]
+    public void TryEvaluateFinanceOrRatio_RejectsZeroDimension()
+    {
+        Assert.False(CommandPaletteEngine.TryEvaluateFinanceOrRatio("1920x0 ratio", out _, out _, out _, out _));
+    }
 }

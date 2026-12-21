@@ -5,7 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="Nectar Settings">
 
-    <Grid Background="#FF101216" Padding="24,20">
+    <Grid RequestedTheme="Dark" Background="#FF0B0E14" FontFamily="Segoe UI Variable" Padding="24,20" PreviewKeyDown="RootGrid_PreviewKeyDown">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
@@ -19,9 +19,9 @@
                 </StackPanel>
 
                 <!-- APPEARANCE -->
-                <Border Background="#12FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
+                <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
                     <StackPanel Spacing="12">
-                        <TextBlock Text="Appearance" FontSize="15" FontWeight="SemiBold" Foreground="#FFFFFFFF" />
+                        <TextBlock Text="Appearance" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
                         <ToggleSwitch x:Name="MatchAccentToggle"
                                       Header="Match Windows 11 DWM Accent Color"
                                       Toggled="MatchAccentToggle_Toggled" />
@@ -33,9 +33,9 @@
                 </Border>
 
                 <!-- SHELL & BEHAVIOR -->
-                <Border Background="#12FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
+                <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
                     <StackPanel Spacing="10">
-                        <TextBlock Text="Shell &amp; Behavior" FontSize="15" FontWeight="SemiBold" Foreground="#FFFFFFFF" />
+                        <TextBlock Text="Shell &amp; Behavior" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
                         <ToggleSwitch x:Name="HideTaskbarToggle"
                                       Header="Hide Native Windows Taskbar (Emergency Restore: Ctrl+Alt+Shift+T)"
                                       Toggled="HideTaskbarToggle_Toggled" />
@@ -94,9 +94,9 @@
                 </Border>
 
                 <!-- INTEGRATIONS -->
-                <Border Background="#12FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
+                <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
                     <StackPanel Spacing="12">
-                        <TextBlock Text="Integrations" FontSize="15" FontWeight="SemiBold" Foreground="#FFFFFFFF" />
+                        <TextBlock Text="Integrations" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
 
                         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
                             <StackPanel Grid.Column="0" VerticalAlignment="Center">
@@ -118,9 +118,9 @@
                 </Border>
 
                 <!-- LOCAL SOURCE BUILDER -->
-                <Border Background="#12FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
+                <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
                     <StackPanel Spacing="10">
-                        <TextBlock Text="Local Source Builder" FontSize="15" FontWeight="SemiBold" Foreground="#FFFFFFFF" />
+                        <TextBlock Text="Local Source Builder" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
                         <TextBox x:Name="RepoPathBox"
                                  Header="Local Nectar Repository Path"
                                  PlaceholderText="C:\path\to\Nectar" />
@@ -160,22 +160,22 @@
                             </ComboBox>
                         </StackPanel>
 
-                        <StackPanel Orientation="Horizontal" Spacing="16">
-                            <StackPanel Spacing="6">
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
+                            <StackPanel Grid.Column="0" Spacing="6">
                                 <TextBlock Text="AirDrop (Drop) Tab Style" FontSize="12" Foreground="#B3FFFFFF" />
-                                <ComboBox x:Name="DropTabStyleCombo" Width="240" SelectionChanged="DropTabStyleCombo_SelectionChanged">
+                                <ComboBox x:Name="DropTabStyleCombo" HorizontalAlignment="Stretch" SelectionChanged="DropTabStyleCombo_SelectionChanged">
                                     <ComboBoxItem Content="Borderless Shelf + Peer Avatars" />
                                     <ComboBoxItem Content="Minimalist Ripple + Floating Tray" />
                                 </ComboBox>
                             </StackPanel>
-                            <StackPanel Spacing="6">
+                            <StackPanel Grid.Column="1" Spacing="6">
                                 <TextBlock Text="Phone (iPhone Mirroring) Tab Style" FontSize="12" Foreground="#B3FFFFFF" />
-                                <ComboBox x:Name="PhoneTabStyleCombo" Width="240" SelectionChanged="PhoneTabStyleCombo_SelectionChanged">
+                                <ComboBox x:Name="PhoneTabStyleCombo" HorizontalAlignment="Stretch" SelectionChanged="PhoneTabStyleCombo_SelectionChanged">
                                     <ComboBoxItem Content="Lockscreen Preview + Quick Actions" />
                                     <ComboBoxItem Content="Ultra-Compact Continuity Bar" />
                                 </ComboBox>
                             </StackPanel>
-                        </StackPanel>
+                        </Grid>
 
                         <ToggleSwitch x:Name="SuppressToastsToggle"
                                       Header="Suppress Native Windows Toasts"
@@ -247,10 +247,10 @@
                             <ToggleSwitch x:Name="ClipSyncEnabledToggle" Header="Enable Clipboard Sync (dormant until enabled)" OffContent="Off" OnContent="On" />
                             <TextBox x:Name="ClipSyncPeerUrlBox" Header="Mac Peer URL (Tailscale / LAN)" PlaceholderText="http://100.75.x.x:52917" />
                             <TextBox x:Name="ClipSyncPortBox" Header="Windows Listen Port" PlaceholderText="52917" Width="160" HorizontalAlignment="Left" />
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <PasswordBox x:Name="ClipSyncSecretBox" Header="Shared Secret (HMAC-SHA256, DPAPI-encrypted)" Width="280" />
-                                <Button Content="Generate" Click="GenerateClipSyncSecret_Click" CornerRadius="8" VerticalAlignment="Bottom" />
-                            </StackPanel>
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <PasswordBox x:Name="ClipSyncSecretBox" Grid.Column="0" Header="Shared Secret (HMAC-SHA256, DPAPI-encrypted)" HorizontalAlignment="Stretch" />
+                                <Button Grid.Column="1" Content="Generate" Click="GenerateClipSyncSecret_Click" CornerRadius="8" VerticalAlignment="Bottom" />
+                            </Grid>
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Button Content="Save &amp; Apply" Click="SaveClipSync_Click" CornerRadius="8" />
                                 <Button Content="Test Connection" Click="TestClipSync_Click" CornerRadius="8" />

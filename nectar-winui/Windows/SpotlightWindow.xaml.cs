@@ -42,6 +42,7 @@ public sealed partial class SpotlightWindow : Window
     private int _selectedIndex;
     private bool _isVisible;
     private bool _isInitialized;
+    private bool _suppressTextChanged;
     private long _lastOpenedTick;
     private IntPtr _lastExternalHwnd;
 
@@ -164,7 +165,15 @@ public sealed partial class SpotlightWindow : Window
             _lastOpenedTick = Stopwatch.GetTimestamp();
             _selectedIndex = 0;
 
-            SearchBox.Text = initialQuery ?? string.Empty;
+            _suppressTextChanged = true;
+            try
+            {
+                SearchBox.Text = initialQuery ?? string.Empty;
+            }
+            finally
+            {
+                _suppressTextChanged = false;
+            }
             RefreshResults(SearchBox.Text);
             PositionCentered();
 
@@ -222,7 +231,7 @@ public sealed partial class SpotlightWindow : Window
     private void PositionCentered()
     {
         double scale = (Win32InteropHelper.GetDpiForWindow(_hwnd) is > 0 and var d ? d / 96.0 : 1.0);
-        var mon = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
+        var mon = Win32InteropHelper.GetPrimaryMonitorInfo(_lastExternalHwnd != IntPtr.Zero ? _lastExternalHwnd : _hwnd);
         int workW = mon.rcWork.Right - mon.rcWork.Left;
         int workH = mon.rcWork.Bottom - mon.rcWork.Top;
 
@@ -336,6 +345,10 @@ public sealed partial class SpotlightWindow : Window
         catalog.Add(new PaletteItem("act:snap_left", "Snap Window: Left Half", "Tile active window to left half of work area", "\uE737", PaletteItemKind.Action, "Snap", "snap:left"));
         catalog.Add(new PaletteItem("act:snap_right", "Snap Window: Right Half", "Tile active window to right half of work area", "\uE737", PaletteItemKind.Action, "Snap", "snap:right"));
         catalog.Add(new PaletteItem("act:snap_center", "Snap Window: Center Large", "Center active window at 76% × 84% of screen", "\uE737", PaletteItemKind.Action, "Snap", "snap:center"));
+        catalog.Add(new PaletteItem("act:snap_center70", "Snap Window: Center 70%", "Center active window at 70% × 80% of screen", "\uE737", PaletteItemKind.Action, "Snap", "snap:center70"));
+        catalog.Add(new PaletteItem("act:snap_third_l", "Snap Window: Left Third", "Tile active window to left third of work area", "\uE737", PaletteItemKind.Action, "Snap", "snap:third_l"));
+        catalog.Add(new PaletteItem("act:snap_third_c", "Snap Window: Center Third", "Tile active window to center third of work area", "\uE737", PaletteItemKind.Action, "Snap", "snap:third_c"));
+        catalog.Add(new PaletteItem("act:snap_third_r", "Snap Window: Right Third", "Tile active window to right third of work area", "\uE737", PaletteItemKind.Action, "Snap", "snap:third_r"));
         catalog.Add(new PaletteItem("act:snap_max", "Snap Window: Maximize", "Maximize active window cleanly", "\uE740", PaletteItemKind.Action, "Snap", "snap:max"));
         catalog.Add(new PaletteItem("act:snap_tl", "Snap Window: Top-Left Quarter", "Tile active window to top-left quadrant", "\uE737", PaletteItemKind.Action, "Snap", "snap:tl"));
         catalog.Add(new PaletteItem("act:snap_tr", "Snap Window: Top-Right Quarter", "Tile active window to top-right quadrant", "\uE737", PaletteItemKind.Action, "Snap", "snap:tr"));
@@ -344,6 +357,14 @@ public sealed partial class SpotlightWindow : Window
         catalog.Add(new PaletteItem("act:snap_nextmon", "Move Window: Next Monitor", "Move active window to next display", "\uE7F4", PaletteItemKind.Action, "Snap", "snap:nextmon"));
         catalog.Add(new PaletteItem("act:gaming", "Toggle Gaming Mode", "Suppress overlays & notifications during games", "\uE7FC", PaletteItemKind.Action, "System", "gaming"));
         catalog.Add(new PaletteItem("act:taskbar", "Toggle Windows Taskbar", "Hide or restore native Windows taskbar", "\uE75B", PaletteItemKind.Action, "System", "taskbar"));
+        catalog.Add(new PaletteItem("act:caffeine", $"Keep Awake: {(App.KeepAwake.IsActive ? "Turn Off" : "Turn On (Caffeine)")}", "Prevent Windows display and system sleep via SetThreadExecutionState", "\uEC32", PaletteItemKind.Action, App.KeepAwake.IsActive ? "Active" : "Power", "caffeine"));
+        catalog.Add(new PaletteItem("act:caffeine_1h", "Keep Awake: 1 Hour", "Keep display and system awake for 1 hour", "\uEC32", PaletteItemKind.Action, "Power", "caffeine:60"));
+        catalog.Add(new PaletteItem("act:copy_ip", "Copy Local IP Address", "Copy active LAN IPv4 address to clipboard", "\uE968", PaletteItemKind.Action, "Network", "copy_ip"));
+        catalog.Add(new PaletteItem("act:capture_privacy", $"Notch Capture Privacy: {(App.Settings.ExcludeNotchFromCapture ? "On" : "Off")}", "Hide or show Nectar Notch in screen recordings and screenshots", "\uE72E", PaletteItemKind.Action, "Privacy", "capture_privacy"));
+        catalog.Add(new PaletteItem("act:win_theme", "Toggle Windows Dark / Light Theme", "Switch Windows system and app color mode", "\uE793", PaletteItemKind.Action, "System", "win_theme"));
+        catalog.Add(new PaletteItem("act:task_manager", "Open Task Manager", "Launch Windows Task Manager", "\uE9D9", PaletteItemKind.Action, "System", "task_manager"));
+        catalog.Add(new PaletteItem("act:sound_settings", "Open Sound Settings", "Open Windows Sound & Output settings", "\uE767", PaletteItemKind.Action, "Audio", "sound_settings"));
+        catalog.Add(new PaletteItem("act:restart_explorer", "Restart Windows Explorer", "Restart explorer.exe shell cleanly", "\uE72C", PaletteItemKind.Action, "System", "restart_explorer"));
         catalog.Add(new PaletteItem("act:lock", "Lock PC", "Lock Windows workstation immediately", "\uE72E", PaletteItemKind.Action, "Power", "lock"));
         catalog.Add(new PaletteItem("act:empty_bin", "Empty Recycle Bin", "Permanently clear Windows Recycle Bin", "\uE74D", PaletteItemKind.Action, "System", "empty_bin"));
 
@@ -605,7 +626,7 @@ public sealed partial class SpotlightWindow : Window
 
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
     {
-        if (!_isInitialized) return;
+        if (!_isInitialized || _suppressTextChanged) return;
         _selectedIndex = 0;
         RefreshResults(SearchBox.Text);
     }
@@ -645,7 +666,8 @@ public sealed partial class SpotlightWindow : Window
 
     private void ExecuteItem(PaletteItem item)
     {
-        HidePalette();
+        _isVisible = false;
+        Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
         var app = Application.Current as App;
 
         try
@@ -696,8 +718,19 @@ public sealed partial class SpotlightWindow : Window
             return;
         }
 
+        if (payload.StartsWith("url:", StringComparison.Ordinal))
+        {
+            string url = payload[4..];
+            if (url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                using var _ = Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            }
+            return;
+        }
+
         if (payload.StartsWith("glass:", StringComparison.Ordinal) &&
-            int.TryParse(payload[6..], out int presetIdx))
+            int.TryParse(payload[6..], out int presetIdx) &&
+            Enum.IsDefined(typeof(GlassPresetId), presetIdx))
         {
             App.Settings.SelectPreset((GlassPresetId)presetIdx);
             return;
@@ -746,6 +779,10 @@ public sealed partial class SpotlightWindow : Window
             case "snap:left": WindowSnapService.SnapWindow(targetHwnd, SnapLayout.LeftHalf); break;
             case "snap:right": WindowSnapService.SnapWindow(targetHwnd, SnapLayout.RightHalf); break;
             case "snap:center": WindowSnapService.SnapWindow(targetHwnd, SnapLayout.CenterLarge); break;
+            case "snap:center70": WindowSnapService.SnapWindow(targetHwnd, SnapLayout.Center70); break;
+            case "snap:third_l": WindowSnapService.SnapWindow(targetHwnd, SnapLayout.LeftThird); break;
+            case "snap:third_c": WindowSnapService.SnapWindow(targetHwnd, SnapLayout.CenterThird); break;
+            case "snap:third_r": WindowSnapService.SnapWindow(targetHwnd, SnapLayout.RightThird); break;
             case "snap:max": WindowSnapService.SnapWindow(targetHwnd, SnapLayout.Maximize); break;
             case "snap:tl": WindowSnapService.SnapWindow(targetHwnd, SnapLayout.TopLeft); break;
             case "snap:tr": WindowSnapService.SnapWindow(targetHwnd, SnapLayout.TopRight); break;
@@ -775,6 +812,62 @@ public sealed partial class SpotlightWindow : Window
             {
                 if (App.Taskbar.HideTaskbar) App.Taskbar.Restore(); else App.Taskbar.Hide();
                 App.Settings.SaveToDisk();
+                break;
+            }
+            case "caffeine":
+            {
+                bool active = App.KeepAwake.Toggle();
+                app?.ShowNotchToast("Keep Awake", active ? "Active (Indefinite)" : "Off");
+                break;
+            }
+            case "caffeine:60":
+            {
+                App.KeepAwake.Enable(KeepAwakeDuration.Hours1);
+                app?.ShowNotchToast("Keep Awake", "Active for 1 hour");
+                break;
+            }
+            case "copy_ip":
+            {
+                string? ip = App.SystemControl.GetPrimaryLocalIpAddress();
+                if (!string.IsNullOrWhiteSpace(ip))
+                {
+                    var pkg = new DataPackage();
+                    pkg.SetText(ip);
+                    Clipboard.SetContent(pkg);
+                    app?.ShowNotchToast("Copied Local IP", ip);
+                }
+                else
+                {
+                    app?.ShowNotchToast("Local IP", "No active IPv4 adapter found");
+                }
+                break;
+            }
+            case "capture_privacy":
+            {
+                App.Settings.ExcludeNotchFromCapture = !App.Settings.ExcludeNotchFromCapture;
+                app?.ShowNotchToast("Notch Capture Privacy", App.Settings.ExcludeNotchFromCapture ? "Hidden from captures" : "Visible in captures");
+                break;
+            }
+            case "win_theme":
+            {
+                bool isLight = App.SystemControl.ToggleWindowsAppTheme();
+                app?.ShowNotchToast("Windows Theme", isLight ? "Switched to Light Mode" : "Switched to Dark Mode");
+                break;
+            }
+            case "task_manager":
+            {
+                using var _ = Process.Start(new ProcessStartInfo("taskmgr.exe") { UseShellExecute = true });
+                break;
+            }
+            case "sound_settings":
+            {
+                using var _ = Process.Start(new ProcessStartInfo("ms-settings:sound") { UseShellExecute = true });
+                break;
+            }
+            case "restart_explorer":
+            {
+                app?.ShowNotchToast("Explorer", "Restarting Windows Explorer...");
+                _ = Task.Run(() => App.SystemControl.RestartExplorer());
                 break;
             }
             case "lock":

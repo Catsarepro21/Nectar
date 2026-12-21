@@ -286,6 +286,7 @@ public sealed partial class DockPreviewWindow : Window
 
     private void RootGrid_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
+        if (!e.GetCurrentPoint(RootGrid).Properties.IsLeftButtonPressed) return;
         var item = _activeItem;
         HideImmediate();
         if (item is not null && item.Hwnd != IntPtr.Zero)

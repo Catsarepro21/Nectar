@@ -6,7 +6,9 @@
 
     <Grid
         x:Name="RootGrid"
+        RequestedTheme="Dark"
         Background="Transparent"
+        PreviewKeyDown="RootGrid_PreviewKeyDown"
         PointerEntered="RootGrid_PointerEntered"
         PointerExited="RootGrid_PointerExited"
         PointerWheelChanged="RootGrid_PointerWheelChanged">
@@ -56,6 +58,7 @@
                         Grid.Row="1"
                         Width="28"
                         Height="148"
+                        ToolTipService.ToolTip="Drag or scroll to adjust volume"
                         HorizontalAlignment="Center"
                         CornerRadius="14"
                         Background="#16FFFFFF"

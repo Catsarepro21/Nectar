@@ -1,6 +1,7 @@
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Nectar.WinUI.Interop;
 using Nectar.WinUI.Services;
@@ -429,12 +430,15 @@ public sealed partial class SettingsWindow : Window
                 FanProfilesBox.Text = string.Join(", ", App.Telemetry.FanProfiles);
                 FanControlStatusText.Text = App.Telemetry.IsFanControlDetected ? "Detected" : "Not detected";
                 BlueBubblesUrlBox.Text = App.BlueBubbles.ServerUrl;
+                BlueBubblesPasswordBox.Password = App.BlueBubbles.Password;
                 BlueBubblesPollBox.Text = App.BlueBubbles.PollSeconds.ToString();
                 BlueBubblesStatusText.Text = App.BlueBubbles.StatusMessage;
                 ClipSyncEnabledToggle.IsOn = App.ClipboardSync.Enabled;
                 ClipSyncPeerUrlBox.Text = App.ClipboardSync.PeerUrl;
                 ClipSyncPortBox.Text = App.ClipboardSync.ListenPort.ToString();
+                ClipSyncSecretBox.Password = App.ClipboardSync.SharedSecret;
                 ClipSyncStatusText.Text = App.ClipboardSync.StatusMessage;
+                ApplyWeatherStatus(App.Weather.Current);
                 SignalRgbPresetsBox.Text = string.Join(Environment.NewLine, App.SignalRgb.Presets.Select(p => $"{p.Name} | {p.Url}"));
                 IPhoneLinkPathBox.Text = App.IPhoneLink.CustomPath;
                 IPhoneLinkAutoMirrorToggle.IsOn = App.IPhoneLink.AutoClickStartMirroring;
@@ -447,6 +451,15 @@ public sealed partial class SettingsWindow : Window
         catch (Exception ex)
         {
             BackupStatusText.Text = $"Import failed: {ex.Message}";
+        }
+    }
+
+    private void RootGrid_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == global::Windows.System.VirtualKey.Escape)
+        {
+            Close();
+            e.Handled = true;
         }
     }
 

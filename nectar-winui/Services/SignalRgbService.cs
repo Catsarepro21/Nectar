@@ -48,7 +48,11 @@ public sealed class SignalRgbService
     {
         if (string.IsNullOrWhiteSpace(url)) return url;
         if (url.Contains("-silentlaunch-", StringComparison.OrdinalIgnoreCase)) return url;
-        return url.Contains('?') ? $"{url}&-silentlaunch-" : $"{url}?-silentlaunch-";
+        int hash = url.IndexOf('#');
+        string head = hash >= 0 ? url[..hash] : url;
+        string tail = hash >= 0 ? url[hash..] : string.Empty;
+        string joined = head.Contains('?') ? $"{head}&-silentlaunch-" : $"{head}?-silentlaunch-";
+        return joined + tail;
     }
 
     /// <summary>
@@ -65,7 +69,7 @@ public sealed class SignalRgbService
         try
         {
             string launchUrl = EnsureSilentLaunchUrl(preset.Url);
-            Process.Start(new ProcessStartInfo(launchUrl) { UseShellExecute = true });
+            using var _ = Process.Start(new ProcessStartInfo(launchUrl) { UseShellExecute = true });
             return SetStatus(true, $"SignalRGB: {preset.Name}");
         }
         catch (Exception ex)

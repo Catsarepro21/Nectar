@@ -681,6 +681,87 @@ public sealed class SystemControlService
         }
     }
 
+    public string? GetPrimaryLocalIpAddress()
+    {
+        try
+        {
+            string? fallback = null;
+            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (nic.OperationalStatus != OperationalStatus.Up) continue;
+                if (nic.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
+
+                var props = nic.GetIPProperties();
+                bool hasGateway = props.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork);
+                foreach (var uni in props.UnicastAddresses)
+                {
+                    if (uni.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                    string ip = uni.Address.ToString();
+                    if (ip.StartsWith("169.254.", StringComparison.Ordinal)) continue;
+                    if (hasGateway) return ip;
+                    fallback ??= ip;
+                }
+            }
+            return fallback;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public bool ToggleWindowsAppTheme()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(
+                @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", writable: true);
+            if (key is null) return false;
+            int current = Convert.ToInt32(key.GetValue("AppsUseLightTheme", 0));
+            int next = current == 0 ? 1 : 0;
+            key.SetValue("AppsUseLightTheme", next, Microsoft.Win32.RegistryValueKind.DWord);
+            key.SetValue("SystemUsesLightTheme", next, Microsoft.Win32.RegistryValueKind.DWord);
+            _ = SendMessageTimeoutW(new IntPtr(0xFFFF), 0x001A, IntPtr.Zero, "ImmersiveColorSet", 0x0002, 1000, out _);
+            return next == 1;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public void RestartExplorer()
+    {
+        try
+        {
+            var procs = Process.GetProcessesByName("explorer");
+            foreach (var p in procs)
+            {
+                try
+                {
+                    p.Kill();
+                    p.WaitForExit(3000);
+                }
+                catch { }
+                finally { p.Dispose(); }
+            }
+
+            Thread.Sleep(400);
+            var after = Process.GetProcessesByName("explorer");
+            bool running = after.Length > 0;
+            foreach (var p in after) p.Dispose();
+            if (!running)
+            {
+                using var _ = Process.Start(new ProcessStartInfo("explorer.exe") { UseShellExecute = true });
+            }
+        }
+        catch { }
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr SendMessageTimeoutW(
+        IntPtr hWnd, uint Msg, IntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out IntPtr lpdwResult);
+
     [ComImport]
     [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6")]
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

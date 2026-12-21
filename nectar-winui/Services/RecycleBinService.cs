@@ -121,9 +121,15 @@ public sealed class RecycleBinService
             try
             {
                 if (Win32InteropHelper.GetDIBits(hdc, hbm, 0, (uint)height, pixels, ref bmi, 0) == 0) return null;
+                bool anyAlpha = false;
+                for (int i = 3; i < pixels.Length; i += 4)
+                {
+                    if (pixels[i] != 0) { anyAlpha = true; break; }
+                }
                 for (int i = 0; i < pixels.Length; i += 4)
                 {
-                    byte a = pixels[i + 3];
+                    byte a = anyAlpha ? pixels[i + 3] : (byte)((pixels[i] | pixels[i + 1] | pixels[i + 2]) != 0 ? 255 : 0);
+                    pixels[i + 3] = a;
                     if (a == 0) { pixels[i] = 0; pixels[i + 1] = 0; pixels[i + 2] = 0; }
                     else if (a < 255)
                     {
