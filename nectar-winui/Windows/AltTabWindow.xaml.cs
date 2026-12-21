@@ -381,7 +381,7 @@ public sealed partial class AltTabWindow : Window
         double slotY = 172.0;
         try
         {
-            var t = PreviewFrame.TransformToVisual(OrbitCircleSurface).TransformPoint(new Windows.Foundation.Point(0, 0));
+            var t = PreviewFrame.TransformToVisual(OrbitCircleSurface).TransformPoint(new global::Windows.Foundation.Point(0, 0));
             if (t.X > 0 && t.Y > 0) { slotX = t.X; slotY = t.Y; }
         }
         catch { }

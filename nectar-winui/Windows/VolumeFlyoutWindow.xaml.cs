@@ -518,7 +518,7 @@ public sealed partial class VolumeFlyoutWindow : Window
 
     private void PopulateOutputDevices(IReadOnlyList<AudioOutputDevice> devices)
     {
-        if (OutputDeviceCombo?.IsDropDownOpen == true) return;
+        if (OutputDeviceCombo is null || OutputDeviceCombo.IsDropDownOpen) return;
         _suppressEvents = true;
         try
         {
