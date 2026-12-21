@@ -36,6 +36,18 @@ public static partial class CommandPaletteEngine
     [GeneratedRegex(@"^\s*(?:=\s*)?0x(?<hex>[0-9a-fA-F]{1,12})\s*$", RegexOptions.CultureInvariant)]
     private static partial Regex HexLiteralRegex();
 
+    [GeneratedRegex(@"^\s*#(?<hex>[0-9a-fA-F]{3}|[0-9a-fA-F]{6})\s*$", RegexOptions.CultureInvariant)]
+    private static partial Regex ColorHexRegex();
+
+    [GeneratedRegex(@"^\s*rgb\(\s*(?<r>\d{1,3})\s*,\s*(?<g>\d{1,3})\s*,\s*(?<b>\d{1,3})\s*\)\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ColorRgbRegex();
+
+    [GeneratedRegex(@"^\s*hsl\(\s*(?<h>\d{1,3})\s*,\s*(?<s>\d{1,3})%?\s*,\s*(?<l>\d{1,3})%?\s*\)\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ColorHslRegex();
+
+    [GeneratedRegex(@"^\s*(?:contrast|wcag)\s+(?<c1>#[0-9a-fA-F]{3,6}|rgb\([^\)]+\))\s+(?:on|vs|/)?\s*(?<c2>#[0-9a-fA-F]{3,6}|rgb\([^\)]+\))\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ContrastRegex();
+
     public static IReadOnlyList<PaletteItem> Search(
         string? rawQuery,
         IReadOnlyList<PaletteItem> catalog,
@@ -63,6 +75,19 @@ public static partial class CommandPaletteEngine
                 results.Add(item);
             }
             return results;
+        }
+
+        // 0. Live Color Converter & WCAG Contrast Ratio evaluator (Raycast-grade, zero disk I/O)
+        if (TryEvaluateColorOrContrast(query, out string colorTitle, out string colorDetail, out string colorPayload, out string colorBadge))
+        {
+            results.Add(new PaletteItem(
+                Id: "color:result",
+                Title: colorTitle,
+                Subtitle: $"{colorDetail} · Press Enter to copy",
+                Glyph: "\uE790",
+                Kind: PaletteItemKind.Calculator,
+                Badge: colorBadge,
+                Payload: colorPayload));
         }
 
         // 1. Live Calculator / Unit Conversion at top slot
@@ -177,6 +202,149 @@ public static partial class CommandPaletteEngine
 
         if (qi != q.Length) return 0;
         return 45 + (boundaryHits * 16) + (maxConsecutive * 8) - Math.Min(25, t.Length / 4);
+    }
+
+    public static bool TryEvaluateColorOrContrast(
+        string input,
+        out string title,
+        out string detail,
+        out string payload,
+        out string badge)
+    {
+        title = string.Empty;
+        detail = string.Empty;
+        payload = string.Empty;
+        badge = "Color";
+        if (string.IsNullOrWhiteSpace(input)) return false;
+
+        // 1. WCAG contrast ratio: "contrast #fff on #12F999"
+        var cMatch = ContrastRegex().Match(input);
+        if (cMatch.Success &&
+            TryParseColor(cMatch.Groups["c1"].Value, out byte r1, out byte g1, out byte b1) &&
+            TryParseColor(cMatch.Groups["c2"].Value, out byte r2, out byte g2, out byte b2))
+        {
+            double l1 = RelativeLuminance(r1, g1, b1);
+            double l2 = RelativeLuminance(r2, g2, b2);
+            double ratio = (Math.Max(l1, l2) + 0.05) / (Math.Min(l1, l2) + 0.05);
+            string grade = ratio >= 7.0 ? "AAA · AA"
+                         : ratio >= 4.5 ? "AA · Large AAA"
+                         : ratio >= 3.0 ? "Large AA only"
+                         : "Fail";
+            string ratioStr = $"{ratio:0.00}:1";
+            title = $"{ratioStr} · {grade}";
+            detail = $"#{r1:X2}{g1:X2}{b1:X2} on #{r2:X2}{g2:X2}{b2:X2}";
+            payload = ratioStr;
+            badge = "WCAG";
+            return true;
+        }
+
+        // 2. Single color conversion (#HEX, rgb(...), hsl(...))
+        if (TryParseColor(input, out byte r, out byte g, out byte b))
+        {
+            string hex = $"#{r:X2}{g:X2}{b:X2}";
+            var (h, s, l) = RgbToHsl(r, g, b);
+            string rgbStr = $"rgb({r}, {g}, {b})";
+            string hslStr = $"hsl({h}, {s}%, {l}%)";
+            bool startedAsHex = input.TrimStart().StartsWith('#');
+            title = startedAsHex ? $"{rgbStr} · {hslStr}" : $"{hex} · {hslStr}";
+            detail = startedAsHex ? $"{hex} color conversion" : $"{rgbStr} color conversion";
+            payload = startedAsHex ? rgbStr : hex;
+            badge = "Color";
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryParseColor(string raw, out byte r, out byte g, out byte b)
+    {
+        r = g = b = 0;
+        var hm = ColorHexRegex().Match(raw);
+        if (hm.Success)
+        {
+            string h = hm.Groups["hex"].Value;
+            if (h.Length == 3)
+            {
+                h = $"{h[0]}{h[0]}{h[1]}{h[1]}{h[2]}{h[2]}";
+            }
+            r = byte.Parse(h[0..2], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            g = byte.Parse(h[2..4], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            b = byte.Parse(h[4..6], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            return true;
+        }
+
+        var rm = ColorRgbRegex().Match(raw);
+        if (rm.Success &&
+            int.TryParse(rm.Groups["r"].Value, out int ri) && ri is >= 0 and <= 255 &&
+            int.TryParse(rm.Groups["g"].Value, out int gi) && gi is >= 0 and <= 255 &&
+            int.TryParse(rm.Groups["b"].Value, out int bi) && bi is >= 0 and <= 255)
+        {
+            r = (byte)ri;
+            g = (byte)gi;
+            b = (byte)bi;
+            return true;
+        }
+
+        var slm = ColorHslRegex().Match(raw);
+        if (slm.Success &&
+            int.TryParse(slm.Groups["h"].Value, out int hi) && hi is >= 0 and <= 360 &&
+            int.TryParse(slm.Groups["s"].Value, out int si) && si is >= 0 and <= 100 &&
+            int.TryParse(slm.Groups["l"].Value, out int li) && li is >= 0 and <= 100)
+        {
+            (r, g, b) = HslToRgb(hi % 360, si / 100.0, li / 100.0);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static double RelativeLuminance(byte r, byte g, byte b)
+    {
+        static double Linear(byte c)
+        {
+            double s = c / 255.0;
+            return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
+        }
+        return 0.2126 * Linear(r) + 0.7152 * Linear(g) + 0.0722 * Linear(b);
+    }
+
+    private static (int H, int S, int L) RgbToHsl(byte r, byte g, byte b)
+    {
+        double rd = r / 255.0, gd = g / 255.0, bd = b / 255.0;
+        double max = Math.Max(rd, Math.Max(gd, bd));
+        double min = Math.Min(rd, Math.Min(gd, bd));
+        double l = (max + min) / 2.0;
+        double h = 0, s = 0;
+        if (Math.Abs(max - min) > 1e-9)
+        {
+            double d = max - min;
+            s = l > 0.5 ? d / (2.0 - max - min) : d / (max + min);
+            if (Math.Abs(max - rd) < 1e-9) h = (gd - bd) / d + (gd < bd ? 6.0 : 0.0);
+            else if (Math.Abs(max - gd) < 1e-9) h = (bd - rd) / d + 2.0;
+            else h = (rd - gd) / d + 4.0;
+            h *= 60.0;
+        }
+        return ((int)Math.Round(h) % 360, (int)Math.Round(s * 100.0), (int)Math.Round(l * 100.0));
+    }
+
+    private static (byte R, byte G, byte B) HslToRgb(double h, double s, double l)
+    {
+        double c = (1.0 - Math.Abs(2.0 * l - 1.0)) * s;
+        double x = c * (1.0 - Math.Abs((h / 60.0) % 2.0 - 1.0));
+        double m = l - c / 2.0;
+        (double r1, double g1, double b1) = h switch
+        {
+            < 60 => (c, x, 0.0),
+            < 120 => (x, c, 0.0),
+            < 180 => (0.0, c, x),
+            < 240 => (0.0, x, c),
+            < 300 => (x, 0.0, c),
+            _ => (c, 0.0, x)
+        };
+        return (
+            (byte)Math.Clamp((int)Math.Round((r1 + m) * 255.0), 0, 255),
+            (byte)Math.Clamp((int)Math.Round((g1 + m) * 255.0), 0, 255),
+            (byte)Math.Clamp((int)Math.Round((b1 + m) * 255.0), 0, 255));
     }
 
     public static bool TryEvaluateMathOrUnit(string input, out string formattedResult, out string detail)

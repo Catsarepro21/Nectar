@@ -63,6 +63,7 @@ public sealed class NectarSettingsSnapshot
     public string DropTabStyle { get; set; } = nameof(Services.DropTabStyle.PeerAvatars);
     public string PhoneTabStyle { get; set; } = nameof(Services.PhoneTabStyle.LockscreenPreview);
     public bool SuppressNativeToasts { get; set; }
+    public bool ExcludeNotchFromCapture { get; set; }
     public bool GamingModeManualOverride { get; set; }
     public List<string> CalendarIcsUrls { get; set; } = [];
     public string FanControlPath { get; set; } = string.Empty;
@@ -95,6 +96,7 @@ public sealed class SettingsService
     private PhoneTabStyle _phoneTabStyle = PhoneTabStyle.LockscreenPreview;
     private bool _use24HourClock;
     private bool _useCelsius;
+    private bool _excludeNotchFromCapture;
 
     public static readonly IReadOnlyList<GlassPresetSpec> AllPresets =
     [
@@ -148,6 +150,18 @@ public sealed class SettingsService
     public event EventHandler<GlassPresetSpec>? PresetChanged;
     public event EventHandler<NotchVisibilityMode>? NotchVisibilityModeChanged;
     public event EventHandler? DisplayPreferencesChanged;
+
+    public bool ExcludeNotchFromCapture
+    {
+        get => _excludeNotchFromCapture;
+        set
+        {
+            if (_excludeNotchFromCapture == value) return;
+            _excludeNotchFromCapture = value;
+            DisplayPreferencesChanged?.Invoke(this, EventArgs.Empty);
+            SaveToDisk();
+        }
+    }
 
     public bool Use24HourClock
     {
@@ -316,6 +330,7 @@ public sealed class SettingsService
             DropTabStyle = _dropTabStyle.ToString(),
             PhoneTabStyle = _phoneTabStyle.ToString(),
             SuppressNativeToasts = App.Notifications.SuppressNativeToasts,
+            ExcludeNotchFromCapture = _excludeNotchFromCapture,
             GamingModeManualOverride = App.GamingMode.ManualOverride,
             CalendarIcsUrls = [.. App.Calendar.FeedUrls],
             FanControlPath = App.Telemetry.FanControlPath,
@@ -409,6 +424,7 @@ public sealed class SettingsService
             }
 
             App.Notifications.SetSuppressNativeToasts(snap.SuppressNativeToasts);
+            ExcludeNotchFromCapture = snap.ExcludeNotchFromCapture;
             App.GamingMode.ManualOverride = snap.GamingModeManualOverride;
             App.Calendar.SetFeedUrls(snap.CalendarIcsUrls ?? []);
             App.Telemetry.FanControlPath = snap.FanControlPath ?? string.Empty;

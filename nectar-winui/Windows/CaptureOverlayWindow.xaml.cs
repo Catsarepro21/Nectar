@@ -95,7 +95,12 @@ public sealed partial class CaptureOverlayWindow : Window
         }
     }
 
-    private void RootGrid_PointerPressed(object sender, PointerRoutedEventArgs e)
+    private void RootGrid_PointerCaptureLost(object sender, PointerRoutedEventArgs e)
+    {
+        _dragging = false;
+    }
+
+    private async void RootGrid_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
         var pt = e.GetCurrentPoint(RootGrid);
         if (pt.Properties.IsRightButtonPressed)
@@ -109,6 +114,7 @@ public sealed partial class CaptureOverlayWindow : Window
             int sx = _originScreenX + (int)Math.Round(pt.Position.X * _scale);
             int sy = _originScreenY + (int)Math.Round(pt.Position.Y * _scale);
             Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+            await Task.Delay(25);
             var col = ScreenCaptureService.SampleScreenPixel(sx, sy);
             string hex = $"#{col.R:X2}{col.G:X2}{col.B:X2}";
             CopyTextToClipboard(hex);
@@ -136,8 +142,10 @@ public sealed partial class CaptureOverlayWindow : Window
             ColorSwatch.Background = new SolidColorBrush(col);
             CursorPillText.Text = $"#{col.R:X2}{col.G:X2}{col.B:X2}";
             CursorPill.Visibility = Visibility.Visible;
-            Canvas.SetLeft(CursorPill, pt.X + 16);
-            Canvas.SetTop(CursorPill, Math.Max(8, pt.Y - 32));
+            double maxLeft = Math.Max(8, RootGrid.ActualWidth - 116);
+            double maxTop = Math.Max(8, RootGrid.ActualHeight - 36);
+            Canvas.SetLeft(CursorPill, Math.Clamp(pt.X + 16, 8, maxLeft));
+            Canvas.SetTop(CursorPill, Math.Clamp(pt.Y - 32, 8, maxTop));
             return;
         }
 
@@ -224,8 +232,10 @@ public sealed partial class CaptureOverlayWindow : Window
         int ph = (int)Math.Round(h * _scale);
         CursorPillText.Text = $"{pw} × {ph}";
         CursorPill.Visibility = Visibility.Visible;
-        Canvas.SetLeft(CursorPill, x + w + 8);
-        Canvas.SetTop(CursorPill, Math.Max(8, y));
+        double maxLeft = Math.Max(8, RootGrid.ActualWidth - 116);
+        double maxTop = Math.Max(8, RootGrid.ActualHeight - 36);
+        Canvas.SetLeft(CursorPill, Math.Clamp(x + w + 8, 8, maxLeft));
+        Canvas.SetTop(CursorPill, Math.Clamp(y, 8, maxTop));
     }
 
     private static void CopyTextToClipboard(string text)

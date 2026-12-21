@@ -44,7 +44,12 @@ func verifySignature(secret: String, ts: String?, sig: String?, body: Data) -> B
     let now = Int64(Date().timeIntervalSince1970)
     if abs(now - tsInt) > 90 { return false }
     let expected = hmacHex(secret: secret, timestamp: ts, body: body)
-    return expected == sig
+    let a = Array(expected.utf8)
+    let b = Array(sig.utf8)
+    guard a.count == b.count else { return false }
+    var diff: UInt8 = 0
+    for i in 0..<a.count { diff |= a[i] ^ b[i] }
+    return diff == 0
 }
 
 final class BridgeState {
@@ -76,7 +81,6 @@ func pushToWindows(type: String, payload: Data) {
         state.lock.unlock()
         return
     }
-    state.lastPushedHash = hash
     state.lock.unlock()
 
     let ts = String(Int64(Date().timeIntervalSince1970))
@@ -91,7 +95,13 @@ func pushToWindows(type: String, payload: Data) {
     req.setValue(hash, forHTTPHeaderField: "X-Nectar-Hash")
     req.httpBody = payload
 
-    URLSession.shared.dataTask(with: req) { _, _, _ in }.resume()
+    URLSession.shared.dataTask(with: req) { _, resp, _ in
+        if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) {
+            state.lock.lock()
+            state.lastPushedHash = hash
+            state.lock.unlock()
+        }
+    }.resume()
 }
 
 func applyFromWindows(type: String, payload: Data) {
@@ -102,7 +112,7 @@ func applyFromWindows(type: String, payload: Data) {
     state.lastRemoteAt = Date()
     state.lock.unlock()
 
-    DispatchQueue.main.async {
+    DispatchQueue.main.sync {
         let pb = NSPasteboard.general
         pb.clearContents()
         if type.hasPrefix("image/") {
@@ -162,7 +172,7 @@ func handleConnection(_ conn: NWConnection) {
                     }
                 }
                 let contentLength = Int(headers["content-length"] ?? "0") ?? 0
-                if contentLength > 10 * 1024 * 1024 {
+                if contentLength < 0 || contentLength > 10 * 1024 * 1024 {
                     sendResponse(conn: conn, status: "413 Payload Too Large", json: "{\"ok\":false}")
                     return
                 }
@@ -181,7 +191,9 @@ func handleConnection(_ conn: NWConnection) {
                 }
                 if method == "GET" && path == "/health" {
                     let host = Host.current().localizedName ?? "Mac"
-                    sendResponse(conn: conn, status: "200 OK", json: "{\"ok\":true,\"host\":\"\(host)\"}")
+                    let payloadObj: [String: Any] = ["ok": true, "host": host]
+                    let json = (try? JSONSerialization.data(withJSONObject: payloadObj)).flatMap { String(data: $0, encoding: .utf8) } ?? "{\"ok\":true}"
+                    sendResponse(conn: conn, status: "200 OK", json: json)
                     return
                 }
                 if method == "POST" && path == "/clip" {

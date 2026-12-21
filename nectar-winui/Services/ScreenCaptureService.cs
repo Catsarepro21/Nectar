@@ -85,6 +85,7 @@ public static class ScreenCaptureService
         try
         {
             uint pixel = GetPixel(hdc, screenX, screenY);
+            if (pixel == 0xFFFFFFFFu) return Color.FromArgb(255, 0, 0, 0);
             byte r = (byte)(pixel & 0xFF);
             byte g = (byte)((pixel >> 8) & 0xFF);
             byte b = (byte)((pixel >> 16) & 0xFF);
@@ -161,7 +162,7 @@ public static class ScreenCaptureService
 
         string dir = Path.Combine(Path.GetTempPath(), "NectarDrop");
         Directory.CreateDirectory(dir);
-        string outPath = Path.Combine(dir, $"snip_{DateTime.Now:yyyyMMdd_HHmmss}.png");
+        string outPath = Path.Combine(dir, $"snip_{DateTime.Now:yyyyMMdd_HHmmss_fff}.png");
 
         using var ras = new InMemoryRandomAccessStream();
         var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, ras);

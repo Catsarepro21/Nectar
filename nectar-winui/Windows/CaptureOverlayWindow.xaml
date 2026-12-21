@@ -10,6 +10,7 @@
           PointerPressed="RootGrid_PointerPressed"
           PointerMoved="RootGrid_PointerMoved"
           PointerReleased="RootGrid_PointerReleased"
+          PointerCaptureLost="RootGrid_PointerCaptureLost"
           KeyDown="RootGrid_KeyDown">
 
         <!-- Selection Canvas -->

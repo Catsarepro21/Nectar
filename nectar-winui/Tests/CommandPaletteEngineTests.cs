@@ -71,4 +71,25 @@ public sealed class CommandPaletteEngineTests
         Assert.Single(results);
         Assert.Equal(PaletteItemKind.Clipboard, results[0].Kind);
     }
+
+    [Theory]
+    [InlineData("#12F999", "rgb(18, 249, 153)", "Color")]
+    [InlineData("#fff", "rgb(255, 255, 255)", "Color")]
+    [InlineData("rgb(18, 249, 153)", "#12F999", "Color")]
+    [InlineData("hsl(0, 100%, 50%)", "#FF0000", "Color")]
+    public void TryEvaluateColorOrContrast_ConvertsHexRgbAndHsl(string input, string expectedPayload, string expectedBadge)
+    {
+        Assert.True(CommandPaletteEngine.TryEvaluateColorOrContrast(input, out _, out _, out string payload, out string badge));
+        Assert.Equal(expectedPayload, payload);
+        Assert.Equal(expectedBadge, badge);
+    }
+
+    [Fact]
+    public void TryEvaluateColorOrContrast_ComputesWcagContrastRatio()
+    {
+        Assert.True(CommandPaletteEngine.TryEvaluateColorOrContrast("contrast #ffffff on #000000", out string title, out _, out string payload, out string badge));
+        Assert.Equal("WCAG", badge);
+        Assert.Equal("21.00:1", payload);
+        Assert.Contains("AAA", title);
+    }
 }

@@ -183,6 +183,12 @@
                                       OnContent="On (Nectar Notch only)"
                                       Toggled="SuppressToastsToggle_Toggled" />
 
+                        <ToggleSwitch x:Name="ExcludeNotchFromCaptureToggle"
+                                      Header="Hide Notch from Screenshots &amp; Screen Sharing (Privacy Mode)"
+                                      OffContent="Visible in captures"
+                                      OnContent="Hidden from captures"
+                                      Toggled="ExcludeNotchFromCaptureToggle_Toggled" />
+
                         <ToggleSwitch x:Name="GamingModeToggle"
                                       Header="Gaming Mode Override (suppresses auto-hide &amp; Notch popups)"
                                       OffContent="Auto-detect D3D fullscreen"

@@ -36,6 +36,7 @@ public sealed partial class SpotlightWindow : Window
     private SystemBackdropConfiguration? _backdropConfig;
 
     private List<PaletteItem>? _cachedStartApps;
+    private List<PaletteItem>? _cachedCatalog;
     private IReadOnlyList<PaletteItem> _currentResults = Array.Empty<PaletteItem>();
     private readonly List<Border> _rowContainers = [];
     private int _selectedIndex;
@@ -158,6 +159,7 @@ public sealed partial class SpotlightWindow : Window
             IntPtr fg = Win32InteropHelper.GetForegroundWindow();
             if (fg != IntPtr.Zero && fg != _hwnd) _lastExternalHwnd = fg;
             EnsureStartMenuIndexed();
+            _cachedCatalog = BuildCatalog();
             _isVisible = true;
             _lastOpenedTick = Stopwatch.GetTimestamp();
             _selectedIndex = 0;
@@ -278,6 +280,7 @@ public sealed partial class SpotlightWindow : Window
                         Payload: lnk));
                     if (apps.Count >= 220) break;
                 }
+                if (apps.Count >= 220) break;
             }
             catch { }
         }
@@ -340,8 +343,8 @@ public sealed partial class SpotlightWindow : Window
         catalog.Add(new PaletteItem("act:lock", "Lock PC", "Lock Windows workstation immediately", "\uE72E", PaletteItemKind.Action, "Power", "lock"));
         catalog.Add(new PaletteItem("act:empty_bin", "Empty Recycle Bin", "Permanently clear Windows Recycle Bin", "\uE74D", PaletteItemKind.Action, "System", "empty_bin"));
 
-        catalog.Add(new PaletteItem("act:glass_frosted", "Glass: Frosted Obsidian", "Switch Nectar theme to Frosted Glass", "\uE790", PaletteItemKind.Action, "Theme", "glass:0"));
-        catalog.Add(new PaletteItem("act:glass_obsidian", "Glass: Deep Obsidian", "Switch Nectar theme to Deep Obsidian", "\uE790", PaletteItemKind.Action, "Theme", "glass:1"));
+        catalog.Add(new PaletteItem("act:glass_obsidian", "Glass: Deep Obsidian", "Switch Nectar theme to Deep Obsidian", "\uE790", PaletteItemKind.Action, "Theme", "glass:0"));
+        catalog.Add(new PaletteItem("act:glass_frosted", "Glass: Frosted Glass", "Switch Nectar theme to Frosted Glass", "\uE790", PaletteItemKind.Action, "Theme", "glass:1"));
         catalog.Add(new PaletteItem("act:glass_daylight", "Glass: Daylight Sea Glass", "Switch Nectar theme to Daylight light glass", "\uE706", PaletteItemKind.Action, "Theme", "glass:2"));
 
         // 2b. Live WASAPI Audio Output Devices (instant hot-switch)
@@ -400,7 +403,7 @@ public sealed partial class SpotlightWindow : Window
 
     private void RefreshResults(string query)
     {
-        var catalog = BuildCatalog();
+        var catalog = _cachedCatalog ??= BuildCatalog();
         _currentResults = CommandPaletteEngine.Search(query, catalog, MaxResults);
         _selectedIndex = Math.Clamp(_selectedIndex, 0, Math.Max(0, _currentResults.Count - 1));
         RenderResults();

@@ -944,6 +944,22 @@ internal static class Win32InteropHelper
         }
     }
 
+    public const uint WDA_NONE = 0x00000000;
+    public const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);
+
+    public static void SetExcludeFromCapture(IntPtr hwnd, bool exclude)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        try
+        {
+            SetWindowDisplayAffinity(hwnd, exclude ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE);
+        }
+        catch { }
+    }
+
     /// <summary>
     /// Decrypts a base64 DPAPI blob produced by ProtectSecret for the current Windows user.
     /// </summary>

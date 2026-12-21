@@ -41,6 +41,9 @@ public sealed partial class VolumeFlyoutWindow : Window
     private bool _isPointerInside;
     private bool _isScrubbingMaster;
     private int _currentVolume = 50;
+    private int _lastRgnW;
+    private int _lastRgnH;
+    private int _lastRgnRad;
     private bool _currentMuted;
 
     // CompositionTarget.Rendering smooth horizontal spring from left edge
@@ -386,8 +389,14 @@ public sealed partial class VolumeFlyoutWindow : Window
                 _hwnd, Win32InteropHelper.HWND_TOPMOST, x, y, wPx, hPx,
                 Win32InteropHelper.SWP_NOACTIVATE);
 
-            IntPtr rgn = Win32InteropHelper.CreateRoundRectRgn(0, 0, wPx + 1, hPx + 1, radPx * 2, radPx * 2);
-            Win32InteropHelper.ApplyWindowRegion(_hwnd, rgn, redraw: true);
+            if (wPx != _lastRgnW || hPx != _lastRgnH || radPx != _lastRgnRad)
+            {
+                _lastRgnW = wPx;
+                _lastRgnH = hPx;
+                _lastRgnRad = radPx;
+                IntPtr rgn = Win32InteropHelper.CreateRoundRectRgn(0, 0, wPx + 1, hPx + 1, radPx * 2, radPx * 2);
+                Win32InteropHelper.ApplyWindowRegion(_hwnd, rgn, redraw: true);
+            }
         }
         catch { }
     }

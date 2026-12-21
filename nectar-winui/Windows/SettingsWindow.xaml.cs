@@ -41,6 +41,7 @@ public sealed partial class SettingsWindow : Window
         DropTabStyleCombo.SelectedIndex = (int)App.Settings.DropTabStyle;
         PhoneTabStyleCombo.SelectedIndex = (int)App.Settings.PhoneTabStyle;
         SuppressToastsToggle.IsOn = App.Notifications.SuppressNativeToasts;
+        ExcludeNotchFromCaptureToggle.IsOn = App.Settings.ExcludeNotchFromCapture;
         GamingModeToggle.IsOn = App.GamingMode.ManualOverride;
         CalendarIcsUrlsBox.Text = string.Join(Environment.NewLine, App.Calendar.FeedUrls);
         FanControlPathBox.Text = App.Telemetry.FanControlPath;
@@ -71,6 +72,7 @@ public sealed partial class SettingsWindow : Window
         App.NekoDrop.SnapshotChanged += OnNekoDropChanged;
         App.Weather.WeatherChanged += OnWeatherChanged;
         App.Adaptive.StateChanged += OnAdaptiveSettingsStateChanged;
+        App.ClipboardSync.StatusChanged += OnClipboardSyncStatusChanged;
 
         Closed += (_, _) =>
         {
@@ -79,6 +81,7 @@ public sealed partial class SettingsWindow : Window
             App.NekoDrop.SnapshotChanged -= OnNekoDropChanged;
             App.Weather.WeatherChanged -= OnWeatherChanged;
             App.Adaptive.StateChanged -= OnAdaptiveSettingsStateChanged;
+            App.ClipboardSync.StatusChanged -= OnClipboardSyncStatusChanged;
         };
 
         _initializing = false;
@@ -409,11 +412,16 @@ public sealed partial class SettingsWindow : Window
                 MatchAccentToggle.IsOn = App.Accent.MatchWindowsAccent;
                 HideTaskbarToggle.IsOn = App.Taskbar.HideTaskbar;
                 AltTabToggle.IsOn = App.AltTabHook.IsEnabled;
+                NotchHotkeyCombo.SelectedIndex = (int)App.AltTabHook.NotchHotkeyPreset;
+                SpotlightHotkeyCombo.SelectedIndex = (int)App.AltTabHook.SpotlightHotkeyPreset;
+                Use24HourClockToggle.IsOn = App.Settings.Use24HourClock;
+                UseCelsiusToggle.IsOn = App.Settings.UseCelsius;
                 DockVisibilityCombo.SelectedIndex = (int)App.Dock.VisibilityMode;
-        DockPreviewsToggle.IsOn = App.Settings.ShowDockWindowPreviews;
-        WindowSnapHotkeysToggle.IsOn = App.Settings.EnableWindowSnapHotkeys;
+                DockPreviewsToggle.IsOn = App.Settings.ShowDockWindowPreviews;
+                WindowSnapHotkeysToggle.IsOn = App.Settings.EnableWindowSnapHotkeys;
                 NotchVisibilityCombo.SelectedIndex = (int)App.Settings.NotchVisibilityMode;
                 SuppressToastsToggle.IsOn = App.Notifications.SuppressNativeToasts;
+                ExcludeNotchFromCaptureToggle.IsOn = App.Settings.ExcludeNotchFromCapture;
                 GamingModeToggle.IsOn = App.GamingMode.ManualOverride;
                 CalendarIcsUrlsBox.Text = string.Join(Environment.NewLine, App.Calendar.FeedUrls);
                 FanControlPathBox.Text = App.Telemetry.FanControlPath;
@@ -601,14 +609,38 @@ public sealed partial class SettingsWindow : Window
         AdaptiveSettingsStatusText.Text = "Learned model reset";
     }
 
+    private void OnClipboardSyncStatusChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            ClipSyncStatusText.Text = App.ClipboardSync.StatusMessage;
+        });
+    }
+
+    private void ExcludeNotchFromCaptureToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        App.Settings.ExcludeNotchFromCapture = ExcludeNotchFromCaptureToggle.IsOn;
+    }
+
     private void GenerateClipSyncSecret_Click(object sender, RoutedEventArgs e)
     {
         string secret = ClipboardSyncProtocol.GenerateSharedSecret();
         ClipSyncSecretBox.Password = secret;
-        var pkg = new global::Windows.ApplicationModel.DataTransfer.DataPackage();
-        pkg.SetText(secret);
-        global::Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(pkg);
-        ClipSyncStatusText.Text = "Generated & copied secret to clipboard";
+        try
+        {
+            var pkg = new global::Windows.ApplicationModel.DataTransfer.DataPackage();
+            pkg.SetText(secret);
+            // Prevent the generated secret from leaking into Clipboard History or active Clipboard Sync
+            pkg.SetData("ExcludeClipboardContentFromMonitorProcessing", 1);
+            pkg.SetData("CanIncludeInClipboardHistory", 0);
+            global::Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(pkg);
+            ClipSyncStatusText.Text = "Secret generated & copied privately (paste into Mac LaunchAgent)";
+        }
+        catch
+        {
+            ClipSyncStatusText.Text = "Secret generated";
+        }
     }
 
     private void SaveClipSync_Click(object sender, RoutedEventArgs e)

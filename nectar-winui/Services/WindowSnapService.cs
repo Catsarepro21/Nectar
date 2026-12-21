@@ -87,7 +87,15 @@ public static class WindowSnapService
 
         // Restore first if maximized/minimized so SetWindowPos takes effect cleanly
         ShowWindowNative(hwnd, SW_RESTORE);
-        bool ok = SetWindowPosNative(hwnd, IntPtr.Zero, target.X, target.Y, target.Width, target.Height, SWP_NOZORDER | SWP_SHOWWINDOW);
+        var (inL, inT, inR, inB) = GetInvisibleBorderInsets(hwnd);
+        bool ok = SetWindowPosNative(
+            hwnd,
+            IntPtr.Zero,
+            target.X - inL,
+            target.Y - inT,
+            target.Width + inL + inR,
+            target.Height + inT + inB,
+            SWP_NOZORDER | SWP_SHOWWINDOW);
         SetForegroundWindowNative(hwnd);
         return ok;
     }
@@ -96,17 +104,15 @@ public static class WindowSnapService
     {
         if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) return false;
 
-        var monitors = new List<RECT>();
+        var monitors = new List<(IntPtr Handle, RECT Work)>();
         IntPtr currentMon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-        int currentIndex = -1;
 
         MonitorEnumProc callback = (IntPtr hMon, IntPtr hdc, ref RECT lprc, IntPtr data) =>
         {
             var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
             if (GetMonitorInfoW(hMon, ref info))
             {
-                if (hMon == currentMon) currentIndex = monitors.Count;
-                monitors.Add(info.rcWork);
+                monitors.Add((hMon, info.rcWork));
             }
             return true;
         };
@@ -114,10 +120,20 @@ public static class WindowSnapService
         EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, callback, IntPtr.Zero);
         GC.KeepAlive(callback);
 
-        if (monitors.Count < 2 || currentIndex < 0) return false;
+        if (monitors.Count < 2) return false;
 
-        var src = monitors[currentIndex];
-        var dst = monitors[(currentIndex + 1) % monitors.Count];
+        // Sort spatially left-to-right, then top-to-bottom for predictable multi-monitor cycling
+        monitors.Sort((a, b) =>
+        {
+            int cmp = a.Work.Left.CompareTo(b.Work.Left);
+            return cmp != 0 ? cmp : a.Work.Top.CompareTo(b.Work.Top);
+        });
+
+        int currentIndex = monitors.FindIndex(m => m.Handle == currentMon);
+        if (currentIndex < 0) return false;
+
+        var src = monitors[currentIndex].Work;
+        var dst = monitors[(currentIndex + 1) % monitors.Count].Work;
 
         if (!GetWindowRectNative(hwnd, out var winRect)) return false;
 
@@ -144,6 +160,27 @@ public static class WindowSnapService
     private const int SW_RESTORE = 9;
     private const uint SWP_NOZORDER = 0x0004;
     private const uint SWP_SHOWWINDOW = 0x0040;
+    private const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out RECT pvAttribute, int cbAttribute);
+
+    private static (int Left, int Top, int Right, int Bottom) GetInvisibleBorderInsets(IntPtr hwnd)
+    {
+        if (GetWindowRectNative(hwnd, out var wr) &&
+            DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, out var ext, Marshal.SizeOf<RECT>()) == 0)
+        {
+            int left = Math.Max(0, ext.Left - wr.Left);
+            int top = Math.Max(0, ext.Top - wr.Top);
+            int right = Math.Max(0, wr.Right - ext.Right);
+            int bottom = Math.Max(0, wr.Bottom - ext.Bottom);
+            if (left <= 24 && top <= 24 && right <= 24 && bottom <= 24)
+            {
+                return (left, top, right, bottom);
+            }
+        }
+        return (0, 0, 0, 0);
+    }
 
     private delegate bool MonitorEnumProc(IntPtr hMonitor, IntPtr hdcMonitor, ref RECT lprcMonitor, IntPtr dwData);
 

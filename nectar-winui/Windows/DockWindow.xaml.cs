@@ -140,9 +140,9 @@ public sealed partial class DockWindow : Window
         // Auto-hide polling timer (disabled completely when AlwaysVisible)
         _autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
         _autoHideTimer.Tick += (_, _) => EvaluateAutoHide();
-        UpdateAutoHideTimerState();
-
         _previewWindow = new DockPreviewWindow();
+
+        UpdateAutoHideTimerState();
         _previewHoverTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(260) };
         _previewHoverTimer.Tick += (_, _) =>
         {
@@ -263,7 +263,7 @@ public sealed partial class DockWindow : Window
         {
             _autoHideTimer.Stop();
             _previewHoverTimer.Stop();
-            _previewWindow.Close();
+            _previewWindow?.HideImmediate();
         }
         else if (!_autoHideTimer.IsEnabled)
         {
@@ -312,8 +312,8 @@ public sealed partial class DockWindow : Window
             {
                 if (_isAutoHidden) StartHwndSlide(hide: false);
                 _autoHideTimer.Stop();
-            _previewHoverTimer.Stop();
-            _previewWindow.Close();
+                _previewHoverTimer.Stop();
+                _previewWindow?.HideImmediate();
                 return;
             }
 
@@ -497,7 +497,6 @@ public sealed partial class DockWindow : Window
         DockItemsPanel.Children.Clear();
         _dockButtons.Clear();
 
-        var accentBrush = App.Accent.CreateSolidBrush(255);
         var runningBrush = new SolidColorBrush(Color.FromArgb(165, 255, 255, 255));
 
         for (int i = 0; i < items.Count; i++)

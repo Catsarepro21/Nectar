@@ -198,6 +198,7 @@ public sealed partial class IslandWindow : Window
         App.NekoDrop.SnapshotChanged += OnNekoDropChanged;
         App.Settings.TabStyleChanged += OnTabStyleChanged;
         ApplyTabStylePreferences();
+        Win32InteropHelper.SetExcludeFromCapture(_hwnd, App.Settings.ExcludeNotchFromCapture);
         App.Taskbar.HideTaskbarChanged += OnHideTaskbarChanged;
         App.Dock.VisibilityModeChanged += OnDockVisibilityChanged;
         App.ClipboardHistory.HistoryChanged += OnClipboardHistoryChanged;
@@ -356,6 +357,7 @@ public sealed partial class IslandWindow : Window
     {
         DispatcherQueue.TryEnqueue(() =>
         {
+            Win32InteropHelper.SetExcludeFromCapture(_hwnd, App.Settings.ExcludeNotchFromCapture);
             _lastClockMinute = string.Empty;
             UpdateClock();
             ApplyWeather(App.Weather.Current);
@@ -1687,14 +1689,17 @@ public sealed partial class IslandWindow : Window
 
         if (!ReferenceEquals(_lastThumbRef, s.Thumbnail))
         {
-            _lastThumbRef = s.Thumbnail;
-            if (s.Thumbnail is not null)
+            var expectedThumb = s.Thumbnail;
+            _lastThumbRef = expectedThumb;
+            if (expectedThumb is not null)
             {
                 try
                 {
-                    using var stream = await s.Thumbnail.OpenReadAsync();
+                    using var stream = await expectedThumb.OpenReadAsync();
                     var bmp = new BitmapImage();
                     await bmp.SetSourceAsync(stream);
+                    if (!ReferenceEquals(_lastThumbRef, expectedThumb)) return;
+
                     CompactAlbumArt.Source = bmp;
                     CompactAlbumArt.Visibility = Visibility.Visible;
                     CompactAlbumFallbackIcon.Visibility = Visibility.Collapsed;
@@ -1702,12 +1707,13 @@ public sealed partial class IslandWindow : Window
                     ExpandedAlbumArt.Visibility = Visibility.Visible;
                     ExpandedAlbumFallbackIcon.Visibility = Visibility.Collapsed;
 
-                    var dominant = await MediaService.SampleDominantColorAsync(s.Thumbnail);
+                    var dominant = await MediaService.SampleDominantColorAsync(expectedThumb);
+                    if (!ReferenceEquals(_lastThumbRef, expectedThumb)) return;
                     ApplyMediaAmbientBleed(dominant);
                 }
                 catch
                 {
-                    ClearAlbumArt();
+                    if (ReferenceEquals(_lastThumbRef, expectedThumb)) ClearAlbumArt();
                 }
             }
             else
@@ -4221,13 +4227,28 @@ public sealed partial class IslandWindow : Window
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
+            double minsUntil = (ev.StartLocal - now).TotalMinutes;
+            bool isLive = !ev.IsAllDay && ev.StartLocal <= now && ev.EndLocal >= now;
+            bool isSoon = !ev.IsAllDay && minsUntil > 0 && minsUntil <= 15;
+            string timeLabel = ev.IsAllDay
+                ? "All day"
+                : isLive
+                    ? "Now"
+                    : isSoon
+                        ? $"in {Math.Max(1, (int)Math.Ceiling(minsUntil))}m"
+                        : App.Settings.FormatTime(ev.StartLocal);
+
             var timeText = new TextBlock
             {
-                Text = ev.IsAllDay ? "All day" : App.Settings.FormatTime(ev.StartLocal),
+                Text = timeLabel,
                 FontFamily = new FontFamily("Segoe UI Variable"),
                 FontSize = 10.5,
                 FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                Foreground = new SolidColorBrush(Color.FromArgb(255, 147, 197, 253)),
+                Foreground = new SolidColorBrush(isLive
+                    ? Color.FromArgb(255, 52, 211, 153)
+                    : isSoon
+                        ? Color.FromArgb(255, 251, 191, 36)
+                        : Color.FromArgb(255, 147, 197, 253)),
                 VerticalAlignment = VerticalAlignment.Center
             };
             Grid.SetColumn(timeText, 0);
