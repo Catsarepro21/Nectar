@@ -122,7 +122,7 @@ public sealed partial class DockPreviewWindow : Window
         }
     }
 
-    public void ShowForItem(DockItem item, int anchorCenterScreenX, int dockTopScreenY)
+    public void ShowForItem(DockItem item, int anchorCenterScreenX, int dockTopScreenY, IntPtr anchorHwnd = default)
     {
         if (!item.IsRunning || item.Hwnd == IntPtr.Zero || item.Hwnd == _hwnd)
         {
@@ -134,14 +134,15 @@ public sealed partial class DockPreviewWindow : Window
         _activeItem = item;
         WindowTitleText.Text = item.Title;
 
-        uint dpi = Win32InteropHelper.GetDpiForWindow(_hwnd);
+        IntPtr refHwnd = anchorHwnd != IntPtr.Zero ? anchorHwnd : _hwnd;
+        uint dpi = Win32InteropHelper.GetDpiForWindow(refHwnd);
         double scale = dpi > 0 ? dpi / 96.0 : 1.0;
 
         int wPx = (int)Math.Round(CardWidthDip * scale);
         int hPx = (int)Math.Round(CardHeightDip * scale);
         int gapPx = (int)Math.Round(10.0 * scale);
 
-        var mon = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
+        var mon = Win32InteropHelper.GetPrimaryMonitorInfo(refHwnd);
         int xPx = Math.Clamp(anchorCenterScreenX - (wPx / 2), mon.rcMonitor.Left + 8, mon.rcMonitor.Right - wPx - 8);
         int yPx = Math.Max(mon.rcMonitor.Top + 8, dockTopScreenY - hPx - gapPx);
 
@@ -150,6 +151,9 @@ public sealed partial class DockPreviewWindow : Window
             Win32InteropHelper.HWND_TOPMOST,
             xPx, yPx, wPx, hPx,
             Win32InteropHelper.SWP_NOACTIVATE);
+
+        uint postDpi = Win32InteropHelper.GetDpiForWindow(_hwnd);
+        if (postDpi > 0) scale = postDpi / 96.0;
 
         bool wasVisible = _isVisible;
         _isVisible = true;
@@ -256,17 +260,11 @@ public sealed partial class DockPreviewWindow : Window
             var compositor = visual.Compositor;
             var ease = compositor.CreateCubicBezierEasingFunction(new Vector2(0.22f, 1f), new Vector2(0.36f, 1f));
 
-            var offsetAnim = compositor.CreateVector3KeyFrameAnimation();
-            offsetAnim.InsertKeyFrame(0f, new Vector3(0f, 8f, 0f));
-            offsetAnim.InsertKeyFrame(1f, Vector3.Zero, ease);
-            offsetAnim.Duration = TimeSpan.FromMilliseconds(140);
-
+            visual.Offset = Vector3.Zero;
             var opacityAnim = compositor.CreateScalarKeyFrameAnimation();
             opacityAnim.InsertKeyFrame(0f, 0f);
             opacityAnim.InsertKeyFrame(1f, 1f, ease);
             opacityAnim.Duration = TimeSpan.FromMilliseconds(120);
-
-            visual.StartAnimation("Offset", offsetAnim);
             visual.StartAnimation("Opacity", opacityAnim);
         }
         catch { }

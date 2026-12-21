@@ -75,17 +75,17 @@
               Height="32">
             <!-- Flush top-bezel hardware silhouette with concave shoulders -->
             <Path x:Name="NotchOutlinePath"
+                  Margin="0"
                   Fill="#EB07090D"
                   Stroke="#18FFFFFF"
                   StrokeThickness="0.75"
-                  Margin="0.5,0,0.5,0.5"
                   IsHitTestVisible="False" />
 
             <Border x:Name="PillSurface"
                     Background="Transparent"
                     BorderThickness="0"
-                    Margin="14,0,14,0"
-                    Padding="10,2">
+                    Margin="12,0,12,0"
+                    Padding="8,1,8,1">
             <Grid>
                 <!-- EPHEMERAL HARDWARE HUD (Bespoke Physical Keycap + Compact BLE Pill) -->
                 <Grid x:Name="HardwareHudView" Visibility="Collapsed" VerticalAlignment="Center" Padding="2,0">
@@ -183,10 +183,10 @@
                                     Height="24"
                                     Padding="9,0"
                                     CornerRadius="12"
-                                    Background="#2E3B82F6"
-                                    BorderBrush="#6660A5FA"
+                                    Background="#20FFFFFF"
+                                    BorderBrush="#3DFFFFFF"
                                     BorderThickness="1">
-                                <TextBlock x:Name="BannerOtpText" Text="Copy" FontFamily="Segoe UI Variable" FontSize="10.5" FontWeight="SemiBold" Foreground="#DBEAFE" />
+                                <TextBlock x:Name="BannerOtpText" Text="Copy" FontFamily="Segoe UI Variable" FontSize="10.5" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="#F5F7FA" />
                             </Button>
                             <Button Click="NotifBannerDismiss_Click" Width="26" Height="26" Padding="0" CornerRadius="13" Background="#18FFFFFF" BorderThickness="0" VerticalAlignment="Center" ToolTipService.ToolTip="Dismiss">
                                 <FontIcon Glyph="&#xE711;" FontSize="10" Foreground="#D0D7E2" />
@@ -459,7 +459,7 @@
                                            Text="Wed, Dec 16"
                                            FontFamily="Segoe UI Variable"
                                            FontSize="11"
-                                           Foreground="#8C96A8" />
+                                           Foreground="#B8C2D4" />
                             </StackPanel>
 
                             <StackPanel Spacing="3" Margin="0,2,0,2">
@@ -468,7 +468,7 @@
                                            FontSize="9.5"
                                            FontWeight="SemiBold"
                                            CharacterSpacing="70"
-                                           Foreground="#6E7787" />
+                                           Foreground="#A8B4C6" />
                                 <StackPanel x:Name="StatusUpNextPanel" Spacing="3" />
                             </StackPanel>
 
@@ -529,7 +529,7 @@
                                             BorderThickness="0"
                                             VerticalAlignment="Center"
                                             ToolTipService.ToolTip="Refresh Weather">
-                                        <FontIcon Glyph="&#xE72C;" FontSize="9.5" Foreground="#7A8496" />
+                                        <FontIcon Glyph="&#xE72C;" FontSize="9.5" Foreground="#A8B4C6" />
                                     </Button>
                                 </StackPanel>
                                 <TextBlock x:Name="StatusWeatherHighLowText"
@@ -537,7 +537,7 @@
                                            FontFamily="Segoe UI Variable"
                                            FontSize="10.5"
                                            Typography.NumeralAlignment="Tabular"
-                                           Foreground="#8C96A8"
+                                           Foreground="#B8C2D4"
                                            TextTrimming="CharacterEllipsis" />
                             </StackPanel>
 
@@ -549,7 +549,7 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="32" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="CPU" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#7A8496" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="0" Text="CPU" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#A8B4C6" VerticalAlignment="Center" />
                                     <Border x:Name="StatusCpuTrack" Grid.Column="1" Height="2" CornerRadius="1" Background="#16FFFFFF" VerticalAlignment="Center">
                                         <Border x:Name="StatusCpuFill" HorizontalAlignment="Left" Height="2" Width="18" CornerRadius="1" Background="#DCE4F0" />
                                     </Border>
@@ -561,7 +561,7 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="32" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="RAM" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#7A8496" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="0" Text="RAM" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#A8B4C6" VerticalAlignment="Center" />
                                     <Border x:Name="StatusRamTrack" Grid.Column="1" Height="2" CornerRadius="1" Background="#16FFFFFF" VerticalAlignment="Center">
                                         <Border x:Name="StatusRamFill" HorizontalAlignment="Left" Height="2" Width="64" CornerRadius="1" Background="#9AA6B8" />
                                     </Border>
@@ -572,7 +572,7 @@
                                            FontFamily="Segoe UI Variable"
                                            FontSize="10"
                                            Typography.NumeralAlignment="Tabular"
-                                           Foreground="#8C96A8"
+                                           Foreground="#B8C2D4"
                                            Visibility="Collapsed" />
                                 <Border x:Name="StatusBluetoothPill"
                                         Visibility="Collapsed"
@@ -708,7 +708,7 @@
 
                                     <Border Grid.Column="0" Width="56" Height="56" CornerRadius="12" Background="#14FFFFFF" BorderBrush="#16FFFFFF" BorderThickness="1">
                                         <Grid>
-                                            <FontIcon x:Name="ExpandedAlbumFallbackIcon" Glyph="&#xE8D6;" FontSize="22" Foreground="#8C96A8" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            <FontIcon x:Name="ExpandedAlbumFallbackIcon" Glyph="&#xE8D6;" FontSize="22" Foreground="#B8C2D4" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                             <Image x:Name="ExpandedAlbumArt" Stretch="UniformToFill" Visibility="Collapsed" />
                                         </Grid>
                                     </Border>
@@ -739,7 +739,7 @@
                                         <ColumnDefinition Width="34" />
                                     </Grid.ColumnDefinitions>
                                     <TextBlock x:Name="MediaPositionText" Grid.Column="0" Text="0:00" FontFamily="Segoe UI Variable" FontSize="10.5" Typography.NumeralAlignment="Tabular" Foreground="#9AA3B2" VerticalAlignment="Center" />
-                                    <Grid x:Name="MediaTimelineHit" Grid.Column="1" Height="20" Background="Transparent" VerticalAlignment="Center"
+                                    <Grid x:Name="MediaTimelineHit" ToolTipService.ToolTip="Click or drag to seek" Grid.Column="1" Height="20" Background="Transparent" VerticalAlignment="Center"
                                           PointerPressed="MediaTimeline_PointerPressed" PointerMoved="MediaTimeline_PointerMoved"
                                           PointerReleased="MediaTimeline_PointerReleased" PointerCaptureLost="MediaTimeline_PointerCaptureLost">
                                         <Border x:Name="MediaTimelineTrack" Height="6" CornerRadius="3" Background="#18FFFFFF" VerticalAlignment="Center">
@@ -798,7 +798,7 @@
                                                        TextTrimming="CharacterEllipsis"
                                                        MaxLines="1"
                                                        VerticalAlignment="Center" />
-                                            <FontIcon Grid.Column="2" Glyph="&#xE70D;" FontSize="9" Foreground="#8C96A8" VerticalAlignment="Center" />
+                                            <FontIcon Grid.Column="2" Glyph="&#xE70D;" FontSize="9" Foreground="#B8C2D4" VerticalAlignment="Center" />
                                         </Grid>
                                     </Button>
                                 </Grid>
@@ -932,7 +932,7 @@
                                         <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
                                             <FontIcon Glyph="&#xE722;" FontSize="11" Foreground="#93C5FD" />
                                             <TextBlock Text="Capture" FontFamily="Segoe UI Variable" FontSize="10.5" FontWeight="SemiBold" Foreground="#E6ECF5" />
-                                            <FontIcon Glyph="&#xE70D;" FontSize="8.5" Foreground="#7A8496" Margin="1,1,0,0" />
+                                            <FontIcon Glyph="&#xE70D;" FontSize="8.5" Foreground="#A8B4C6" Margin="1,1,0,0" />
                                         </StackPanel>
                                         <Button.Flyout>
                                             <MenuFlyout Placement="BottomEdgeAlignedLeft">
@@ -978,7 +978,7 @@
                                             ToolTipService.ToolTip="Fan profile, Glass style &amp; RGB preset">
                                         <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
                                             <TextBlock Text="Quick" FontFamily="Segoe UI Variable" FontSize="10.5" FontWeight="SemiBold" Foreground="#C8D0DE" />
-                                            <FontIcon Glyph="&#xE70D;" FontSize="8.5" Foreground="#7A8496" Margin="1,1,0,0" />
+                                            <FontIcon Glyph="&#xE70D;" FontSize="8.5" Foreground="#A8B4C6" Margin="1,1,0,0" />
                                         </StackPanel>
                                     </Button>
                                 </StackPanel>
@@ -1060,7 +1060,7 @@
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <FontIcon Grid.Column="0" Glyph="&#xE721;" FontSize="10" Foreground="#8C96A8" VerticalAlignment="Center" />
+                                    <FontIcon Grid.Column="0" Glyph="&#xE721;" FontSize="10" Foreground="#B8C2D4" VerticalAlignment="Center" />
                                     <TextBox x:Name="ClipsSearchBox"
                                              Grid.Column="1"
                                              PlaceholderText="Filter clips..."
@@ -1108,7 +1108,7 @@
                             <Canvas x:Name="FocusRingCanvas" Width="116" Height="116" />
                             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="1">
                                 <TextBlock x:Name="FocusCountdownText" Text="25:00" FontFamily="Segoe UI Variable" FontSize="23" FontWeight="Bold" Typography.NumeralAlignment="Tabular" Foreground="#F5F7FA" HorizontalAlignment="Center" />
-                                <TextBlock x:Name="FocusDndBadge" Text="DND OFF" FontFamily="Segoe UI Variable" FontSize="9.5" FontWeight="SemiBold" Foreground="#8C96A8" HorizontalAlignment="Center" />
+                                <TextBlock x:Name="FocusDndBadge" Text="DND OFF" FontFamily="Segoe UI Variable" FontSize="9.5" FontWeight="SemiBold" Foreground="#B8C2D4" HorizontalAlignment="Center" />
                             </StackPanel>
                         </Grid>
 
@@ -1116,6 +1116,7 @@
 
                         <StackPanel Grid.Column="2" Spacing="9" VerticalAlignment="Center">
                             <TextBox x:Name="FocusGoalBox"
+                                     Height="30"
                                      PlaceholderText="What are you focusing on?"
                                      FontFamily="Segoe UI Variable"
                                      FontSize="12"
@@ -1192,7 +1193,7 @@
                                 </StackPanel>
 
                                 <Button x:Name="DropClearBtn" Click="DropClearShelf_Click" HorizontalAlignment="Right" Background="Transparent" BorderThickness="0" Padding="4,2" Visibility="Collapsed">
-                                    <TextBlock Text="Clear" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#7A8496" />
+                                    <TextBlock Text="Clear" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#A8B4C6" />
                                 </Button>
                             </Grid>
                         </Grid>
@@ -1228,7 +1229,7 @@
                                             BorderThickness="1"
                                             Margin="0,0,0,16"
                                             VerticalAlignment="Center">
-                                        <TextBlock x:Name="DropSendBtnText" Text="Send" FontFamily="Segoe UI Variable" FontSize="11.5" FontWeight="SemiBold" Foreground="#7A8496" />
+                                        <TextBlock x:Name="DropSendBtnText" Text="Send" FontFamily="Segoe UI Variable" FontSize="11.5" FontWeight="SemiBold" Foreground="#A8B4C6" />
                                     </Button>
                                 </Grid>
 
@@ -1242,7 +1243,7 @@
                                                Text="Scanning nearby..."
                                                FontFamily="Segoe UI Variable"
                                                FontSize="10"
-                                               Foreground="#8C96A8"
+                                               Foreground="#B8C2D4"
                                                VerticalAlignment="Center"
                                                TextTrimming="CharacterEllipsis" />
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -1253,7 +1254,7 @@
                                             <TextBlock Text="Open" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#94A3B8" />
                                         </Button>
                                         <Button x:Name="DropRefreshBtn" Click="DropRefresh_Click" Background="Transparent" BorderThickness="0" Padding="2,1" ToolTipService.ToolTip="Refresh nearby devices">
-                                            <FontIcon Glyph="&#xE72C;" FontSize="10" Foreground="#7A8496" />
+                                            <FontIcon Glyph="&#xE72C;" FontSize="10" Foreground="#A8B4C6" />
                                         </Button>
                                     </StackPanel>
                                 </Grid>
@@ -1278,7 +1279,7 @@
                                                Text="Scanning nearby..."
                                                FontFamily="Segoe UI Variable"
                                                FontSize="10"
-                                               Foreground="#8C96A8"
+                                               Foreground="#B8C2D4"
                                                VerticalAlignment="Center"
                                                TextTrimming="CharacterEllipsis" />
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -1293,10 +1294,10 @@
                                             <TextBlock Text="Send" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#0A0C10" />
                                         </Button>
                                         <Button Click="DropOpenApp_Click" Background="Transparent" BorderThickness="0" Padding="2,1">
-                                            <TextBlock Text="Open" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#8C96A8" />
+                                            <TextBlock Text="Open" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#B8C2D4" />
                                         </Button>
                                         <Button Click="DropRefresh_Click" Background="Transparent" BorderThickness="0" Padding="2,1" ToolTipService.ToolTip="Refresh nearby devices">
-                                            <FontIcon Glyph="&#xE72C;" FontSize="10" Foreground="#7A8496" />
+                                            <FontIcon Glyph="&#xE72C;" FontSize="10" Foreground="#A8B4C6" />
                                         </Button>
                                     </StackPanel>
                                 </Grid>
@@ -1390,7 +1391,7 @@
                                                Text="Detecting iPhone Link..."
                                                FontFamily="Segoe UI Variable"
                                                FontSize="10"
-                                               Foreground="#8C96A8"
+                                               Foreground="#B8C2D4"
                                                TextWrapping="Wrap" />
                                 </StackPanel>
                             </Flyout>
@@ -1456,7 +1457,7 @@
                                                Text="USB · Ready"
                                                FontFamily="Segoe UI Variable"
                                                FontSize="11.5"
-                                               Foreground="#8C96A8"
+                                               Foreground="#B8C2D4"
                                                TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
 
@@ -1514,7 +1515,7 @@
                                                Text="USB · Ready"
                                                FontFamily="Segoe UI Variable"
                                                FontSize="11"
-                                               Foreground="#8C96A8"
+                                               Foreground="#B8C2D4"
                                                TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
                             </StackPanel>

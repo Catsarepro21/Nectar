@@ -104,6 +104,7 @@ internal static class Win32InteropHelper
     public const int VK_RIGHT = 0x27;
     public const int VK_UP = 0x26;
     public const int VK_DOWN = 0x28;
+    public const int VK_RETURN = 0x0D;
     public const int VK_C = 0x43;
 
     public const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
@@ -179,7 +180,7 @@ internal static class Win32InteropHelper
         public int cyBottomHeight;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
     public struct DWM_THUMBNAIL_PROPERTIES
     {
         public uint dwFlags;
@@ -702,7 +703,16 @@ internal static class Win32InteropHelper
     {
         try
         {
-            var pids = Process.GetProcessesByName(processNameWithoutExt).Select(p => (uint)p.Id).ToHashSet();
+            var pids = new HashSet<uint>();
+            Process[] procs = Process.GetProcessesByName(processNameWithoutExt);
+            try
+            {
+                foreach (var proc in procs) pids.Add((uint)proc.Id);
+            }
+            finally
+            {
+                foreach (var proc in procs) proc.Dispose();
+            }
             if (pids.Count == 0) return;
             int cloak = 1;
             EnumWindowsProc cb = (hwnd, lParam) =>
@@ -851,7 +861,7 @@ internal static class Win32InteropHelper
             pts.Add(new POINT { X = x1, Y = 0 });
         }
 
-        return CreatePolygonRgn(pts.ToArray(), pts.Count, 1); // ALTERNATE = 1
+        return CreatePolygonRgn(pts.ToArray(), pts.Count, 2); // WINDING = 2 (safe for quadratic bezier ear curves)
     }
 
     public static string? TryGetProcessPath(uint pid)

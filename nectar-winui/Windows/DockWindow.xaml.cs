@@ -497,6 +497,9 @@ public sealed partial class DockWindow : Window
 
     private void RebuildDockButtons(IReadOnlyList<DockItem> items)
     {
+        _pendingPreviewItem = null;
+        _pendingPreviewBtn = null;
+        _previewHoverTimer.Stop();
         DockItemsPanel.Children.Clear();
         _dockButtons.Clear();
 
@@ -542,14 +545,17 @@ public sealed partial class DockWindow : Window
                 Height = item.IsFocused ? 5 : 4,
                 CornerRadius = new CornerRadius(2.5),
                 HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
                 Background = item.IsFocused
                     ? new SolidColorBrush(Color.FromArgb(255, 245, 247, 250))
                     : new SolidColorBrush(Color.FromArgb(148, 226, 232, 240)),
                 Opacity = item.IsRunning ? 1.0 : 0.0
             };
+            var indicatorSlot = new Grid { Width = 10, Height = 5, HorizontalAlignment = HorizontalAlignment.Center };
+            indicatorSlot.Children.Add(indicator);
 
             container.Children.Add(iconVisual);
-            container.Children.Add(indicator);
+            container.Children.Add(indicatorSlot);
 
             var btn = new Button
             {
@@ -594,7 +600,7 @@ public sealed partial class DockWindow : Window
             btn.ContextFlyout = BuildItemContextMenu(captured);
             btn.PointerEntered += (_, _) =>
             {
-                if (!_dragActive)
+                if (!_dragActive && _openFlyoutCount == 0)
                 {
                     int idx = _dockButtons.IndexOf(btn);
                     if (idx >= 0) ApplyParabolicHover(idx);
@@ -669,7 +675,7 @@ public sealed partial class DockWindow : Window
 
             var ptDip = btn.TransformToVisual(RootGrid).TransformPoint(new global::Windows.Foundation.Point(btn.ActualWidth * 0.5, 0));
             int anchorX = dockRect.Left + (int)Math.Round(ptDip.X * scale);
-            _previewWindow.ShowForItem(item, anchorX, dockRect.Top);
+            _previewWindow.ShowForItem(item, anchorX, dockRect.Top, _hwnd);
         }
         catch { }
     }
@@ -677,7 +683,7 @@ public sealed partial class DockWindow : Window
     private void OnDockItemPointerPressed(Button btn, string itemKey, PointerRoutedEventArgs e)
     {
         var props = e.GetCurrentPoint(btn).Properties;
-        if (!props.IsLeftButtonPressed) return;
+        if (!props.IsLeftButtonPressed || _openFlyoutCount > 0) return;
 
         _dragButton = btn;
         _dragItemKey = itemKey;
@@ -707,7 +713,7 @@ public sealed partial class DockWindow : Window
             visual.Properties.InsertVector3("Translation", new Vector3(0f, -6f, 0f));
         }
 
-        int targetIdx = Math.Clamp((int)Math.Floor(x / 48.0), 0, Math.Max(0, _pinnedButtonCount - 1));
+        int targetIdx = Math.Clamp((int)Math.Floor((x + 2.0) / 48.0), 0, Math.Max(0, _pinnedButtonCount - 1));
         if (targetIdx != _dragCurrentIndex && _dragCurrentIndex >= 0 && targetIdx < _dockButtons.Count)
         {
             if (App.Dock.ReorderPinnedItem(_dragItemKey, targetIdx))
@@ -717,6 +723,7 @@ public sealed partial class DockWindow : Window
                 DockItemsPanel.Children.RemoveAt(_dragCurrentIndex);
                 DockItemsPanel.Children.Insert(targetIdx, btn);
                 _dragCurrentIndex = targetIdx;
+                try { btn.CapturePointer(e.Pointer); } catch { }
             }
         }
     }
@@ -742,6 +749,7 @@ public sealed partial class DockWindow : Window
         {
             App.Settings.SavePinnedDockOrder(App.Dock.GetPinnedOrder());
             _lastSignature = string.Empty;
+            RefreshDockItems();
         }
     }
 
@@ -761,7 +769,7 @@ public sealed partial class DockWindow : Window
             bounce.InsertKeyFrame(0.30f, new Vector3(0f, -13f, 0f), easeOut);
             bounce.InsertKeyFrame(0.56f, new Vector3(0f, 0f, 0f), easeIn);
             bounce.InsertKeyFrame(0.78f, new Vector3(0f, -5f, 0f), easeOut);
-            bounce.InsertKeyFrame(1.00f, new Vector3(0f, 0f, 0f), easeIn);
+            bounce.InsertKeyFrame(1.00f, new Vector3(0f, -3f, 0f), easeIn);
             visual.StartAnimation("Translation", bounce);
         }
         catch { }
@@ -883,8 +891,15 @@ public sealed partial class DockWindow : Window
 
     private async void RecycleBinEmpty_Click(object sender, RoutedEventArgs e)
     {
-        await App.RecycleBin.EmptyAsync();
-        RefreshRecycleBin(force: true);
+        try
+        {
+            await App.RecycleBin.EmptyAsync();
+            RefreshRecycleBin(force: true);
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"DockWindow.RecycleBinEmpty_Click error: {ex.Message}");
+        }
     }
 
     private async void TrayOverflowButton_Click(object sender, RoutedEventArgs e)
@@ -900,11 +915,18 @@ public sealed partial class DockWindow : Window
         }
         catch { }
 
-        bool opened = await App.Taskbar.ToggleWindowsTrayOverflowAsync(chevronScreenX, _dockTopPx);
-        if (!opened)
+        try
         {
-            // Clean fallback if Windows refuses to spawn overflow island
-            BuildNectarUtilityMenu().ShowAt(TrayOverflowButton);
+            bool opened = await App.Taskbar.ToggleWindowsTrayOverflowAsync(chevronScreenX, _dockTopPx);
+            if (!opened)
+            {
+                // Reuse existing ContextFlyout if available so flyout tracking stays accurate
+                (TrayOverflowButton.ContextFlyout as MenuFlyout ?? BuildNectarUtilityMenu()).ShowAt(TrayOverflowButton);
+            }
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"DockWindow.TrayOverflowButton_Click error: {ex.Message}");
         }
     }
 
@@ -1323,7 +1345,7 @@ public sealed partial class DockWindow : Window
             int x = monitor.rcMonitor.Left + (monitorWidthPx - widthPx) / 2;
             int y = monitor.rcMonitor.Bottom - heightPx;
 
-            bool sizeChanged = widthPx != _dockWidthPx || heightPx != _dockHeightPx || x != _dockLeftPx;
+            bool sizeChanged = widthPx != _dockWidthPx || heightPx != _dockHeightPx || x != _dockLeftPx || y != _dockTopPx || monitor.rcMonitor.Bottom != _monitorBottomPx;
             if (!force && !sizeChanged)
             {
                 return;

@@ -45,6 +45,8 @@
                              BorderThickness="0"
                              Padding="0,8,0,6"
                              VerticalAlignment="Center"
+                             IsSpellCheckEnabled="False"
+                             IsTextPredictionEnabled="False"
                              TextChanged="SearchBox_TextChanged">
                         <TextBox.Resources>
                             <SolidColorBrush x:Key="TextControlBackground" Color="Transparent" />
@@ -87,7 +89,7 @@
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="FooterStatusText"
                                Grid.Column="0"
-                               Text="↑↓ Navigate · ↵ Run · clip · math"
+                               Text="↑↓ / Tab · ↵ Run · Ctrl+C Copy · json · jwt · pw · base"
                                FontFamily="Segoe UI Variable"
                                FontSize="10.5"
                                Foreground="#7A869E"

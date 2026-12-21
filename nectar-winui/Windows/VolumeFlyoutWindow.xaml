@@ -83,6 +83,8 @@
                     <!-- Tabular Volume Readout -->
                     <TextBlock
                         x:Name="MasterVolumeText"
+                           MinWidth="26"
+                           TextAlignment="Center"
                         Grid.Row="2"
                         Text="50"
                         FontFamily="Segoe UI Variable"
@@ -147,6 +149,7 @@
 
                     <ComboBox
                         x:Name="OutputDeviceCombo"
+                              DropDownClosed="OutputDeviceCombo_DropDownClosed"
                         Grid.Row="1"
                         HorizontalAlignment="Stretch"
                         FontFamily="Segoe UI Variable"

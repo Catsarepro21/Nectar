@@ -40,6 +40,8 @@ public sealed partial class VolumeFlyoutWindow : Window
     private bool _isExpanded;
     private bool _isPointerInside;
     private bool _isScrubbingMaster;
+    private readonly object _audioWriteLock = new();
+    private int _masterWheelAccum;
     private int _currentVolume = 50;
     private int _lastRgnW;
     private int _lastRgnH;
@@ -443,7 +445,12 @@ public sealed partial class VolumeFlyoutWindow : Window
 
         double fillH = muted ? 0.0 : Math.Round((_currentVolume / 100.0) * (BarTrackHeightDip - 2.0));
         MasterBarFill.Height = Math.Clamp(fillH, 0.0, BarTrackHeightDip - 2.0);
-        MasterBarFill.Opacity = muted ? 0.25 : 1.0;
+        MasterBarFill.Opacity = muted ? 0.35 : 1.0;
+        MasterBarFill.CornerRadius = new CornerRadius(Math.Min(7.0, Math.Max(2.0, fillH * 0.5)));
+        if (muted)
+            MasterBarFill.Background = new SolidColorBrush(Color.FromArgb(255, 248, 113, 113));
+        else
+            MasterBarFill.Background = new SolidColorBrush(App.Accent.CurrentAccent);
     }
 
     private void UpdateMasterFromPointer(PointerRoutedEventArgs e)
@@ -457,8 +464,11 @@ public sealed partial class VolumeFlyoutWindow : Window
         ApplyMasterUi(nextVol, muted: false);
         _ = Task.Run(() =>
         {
-            App.SystemControl.SetMuted(false);
-            App.SystemControl.SetVolumePercent(nextVol);
+            lock (_audioWriteLock)
+            {
+                App.SystemControl.SetMuted(false);
+                App.SystemControl.SetVolumePercent(nextVol);
+            }
         });
     }
 
@@ -487,20 +497,28 @@ public sealed partial class VolumeFlyoutWindow : Window
     private void MasterBarTrack_PointerCaptureLost(object sender, PointerRoutedEventArgs e)
     {
         _isScrubbingMaster = false;
+        if (!_isPinned && !_isPointerInside && !(OutputDeviceCombo?.IsDropDownOpen ?? false))
+        {
+            _autoHideTimer.Start();
+        }
     }
 
     private void RootGrid_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
     {
         if (e.Handled) return;
-        int delta = e.GetCurrentPoint(RootGrid).Properties.MouseWheelDelta;
-        if (delta == 0) return;
-        int step = delta > 0 ? 2 : -2;
-        StepMasterVolume(step);
+        _masterWheelAccum += e.GetCurrentPoint(RootGrid).Properties.MouseWheelDelta;
+        if (Math.Abs(_masterWheelAccum) >= 120)
+        {
+            int step = _masterWheelAccum > 0 ? 2 : -2;
+            _masterWheelAccum %= 120;
+            StepMasterVolume(step);
+        }
         e.Handled = true;
     }
 
     private void PopulateOutputDevices(IReadOnlyList<AudioOutputDevice> devices)
     {
+        if (OutputDeviceCombo?.IsDropDownOpen == true) return;
         _suppressEvents = true;
         try
         {
@@ -698,12 +716,17 @@ public sealed partial class VolumeFlyoutWindow : Window
                 Padding = new Thickness(8, 6, 8, 7),
                 Child = row
             };
-            // Per-app mouse wheel steps that specific app by +/-4%
-            card.PointerWheelChanged += (_, args) =>
+            // Per-app mouse wheel on track steps that specific app by +/-4% (120-delta accumulated)
+            int appWheelAccum = 0;
+            track.PointerWheelChanged += (_, args) =>
             {
-                int delta = args.GetCurrentPoint(card).Properties.MouseWheelDelta;
-                if (delta == 0) return;
-                SetAppVol(appVol + (delta > 0 ? 4 : -4));
+                appWheelAccum += args.GetCurrentPoint(track).Properties.MouseWheelDelta;
+                if (Math.Abs(appWheelAccum) >= 120)
+                {
+                    int step = appWheelAccum > 0 ? 4 : -4;
+                    appWheelAccum %= 120;
+                    SetAppVol(appVol + step);
+                }
                 args.Handled = true;
             };
 
@@ -731,6 +754,14 @@ public sealed partial class VolumeFlyoutWindow : Window
         {
             _autoHideTimer.Stop();
             RefreshMasterAndMixerAsync();
+        }
+    }
+
+    private void OutputDeviceCombo_DropDownClosed(object sender, object e)
+    {
+        if (!_isPinned && _isVisible && !_isScrubbingMaster && !_isPointerInside)
+        {
+            _autoHideTimer.Start();
         }
     }
 

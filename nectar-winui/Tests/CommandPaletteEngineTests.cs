@@ -277,4 +277,132 @@ public sealed class CommandPaletteEngineTests
     {
         Assert.False(CommandPaletteEngine.TryEvaluateFinanceOrRatio("1920x0 ratio", out _, out _, out _, out _));
     }
+
+    [Theory]
+    [InlineData("0xFF to bin", "0b11111111")]
+    [InlineData("0b1010_0101 to dec", "165")]
+    [InlineData("0o755 to dec", "493")]
+    [InlineData("255 to hex", "0xFF")]
+    [InlineData("0b1111", "15")]
+    [InlineData("0o10", "8")]
+    public void TryEvaluateBaseConvert_ConvertsAllBases(string input, string expectedPayload)
+    {
+        Assert.True(CommandPaletteEngine.TryEvaluateBaseConvert(input, out _, out _, out string payload, out _));
+        Assert.Equal(expectedPayload, payload);
+    }
+
+    [Fact]
+    public void TryEvaluateJsonOrJwt_FormatsValidAndReportsInvalidLine()
+    {
+        Assert.True(CommandPaletteEngine.TryEvaluateJsonOrJwt("json {"a":1}", out _, out _, out string pretty, out string badge));
+        Assert.Equal("JSON", badge);
+        Assert.Contains("\n", pretty);
+
+        Assert.True(CommandPaletteEngine.TryEvaluateJsonOrJwt("jsonmin { "a" : 1 }", out _, out _, out string mini, out _));
+        Assert.Equal("{"a":1}", mini);
+
+        Assert.True(CommandPaletteEngine.TryEvaluateJsonOrJwt("json {bad}", out string errTitle, out _, out _, out _));
+        Assert.Contains("Invalid JSON", errTitle);
+    }
+
+    [Fact]
+    public void TryEvaluateJsonOrJwt_DecodesJwtPayloadAndExpiry()
+    {
+        // header: {"alg":"HS256","typ":"JWT"}, payload: {"sub":"u1","exp":1893456000} (2030-01-01)
+        const string jwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1MSIsImV4cCI6MTg5MzQ1NjAwMH0.sig";
+        var fixedNow = new DateTimeOffset(2026, 12, 21, 0, 0, 0, TimeSpan.Zero);
+        Assert.True(CommandPaletteEngine.TryEvaluateJsonOrJwt(jwt, out string title, out string detail, out string payload, out string badge, nowOverride: fixedNow));
+        Assert.Equal("JWT", badge);
+        Assert.Contains("HS256", title);
+        Assert.Contains("2030-01-01", title);
+        Assert.Contains("Unverified", detail);
+        Assert.Contains("u1", payload);
+    }
+
+    [Theory]
+    [InlineData("camel hello world", "helloWorld")]
+    [InlineData("pascal hello world", "HelloWorld")]
+    [InlineData("snake HelloWorld Test", "hello_world_test")]
+    [InlineData("kebab Hello World", "hello-world")]
+    [InlineData("slug Hello, World!", "hello-world")]
+    [InlineData("title hello WORLD", "Hello World")]
+    [InlineData("upper nectar", "NECTAR")]
+    [InlineData("lower NECTAR", "nectar")]
+    public void TryEvaluateTextTransform_ConvertsCases(string input, string expected)
+    {
+        Assert.True(CommandPaletteEngine.TryEvaluateTextTransform(input, out string title, out _, out string payload, out _));
+        Assert.Equal(expected, title);
+        Assert.Equal(expected, payload);
+    }
+
+    [Fact]
+    public void TryEvaluateTextTransform_InspectsStringStats()
+    {
+        Assert.True(CommandPaletteEngine.TryEvaluateTextTransform("wc hello nectar", out string title, out string detail, out _, out string badge));
+        Assert.Equal("Stats", badge);
+        Assert.Equal("2 words · 12 chars", title);
+        Assert.Contains("12 UTF-8 bytes", detail);
+    }
+
+    [Fact]
+    public void TryEvaluateSecretGen_GeneratesExpectedLengthsAndAlphabet()
+    {
+        Assert.True(CommandPaletteEngine.TryEvaluateSecretGen("pw 24 nosym", out _, out _, out string pw, out string b1));
+        Assert.Equal("PW", b1);
+        Assert.Equal(24, pw.Length);
+        Assert.All(pw, c => Assert.True(char.IsLetterOrDigit(c)));
+
+        Assert.True(CommandPaletteEngine.TryEvaluateSecretGen("pin 8", out _, out _, out string pin, out string b2));
+        Assert.Equal("PIN", b2);
+        Assert.Equal(8, pin.Length);
+        Assert.All(pin, c => Assert.True(char.IsDigit(c)));
+
+        Assert.True(CommandPaletteEngine.TryEvaluateSecretGen("token 16", out _, out _, out string tok, out string b3));
+        Assert.Equal("Token", b3);
+        Assert.Equal(32, tok.Length);
+    }
+
+    [Fact]
+    public void TryEvaluateHash_ComputesSha1AndSha512()
+    {
+        Assert.True(CommandPaletteEngine.TryEvaluateHash("sha1 nectar", out _, out _, out string sha1, out string b1));
+        Assert.Equal(40, sha1.Length);
+        Assert.Equal("SHA1", b1);
+
+        Assert.True(CommandPaletteEngine.TryEvaluateHash("sha512 nectar", out _, out _, out string sha512, out string b2));
+        Assert.Equal(128, sha512.Length);
+        Assert.Equal("SHA512", b2);
+    }
+
+    [Theory]
+    [InlineData("sqrt(144)", "12")]
+    [InlineData("pow(2, 10)", "1,024")]
+    [InlineData("log2(256)", "8")]
+    [InlineData("log10(1000)", "3")]
+    [InlineData("root(27, 3)", "3")]
+    [InlineData("2(3+4)", "14")]
+    [InlineData("2pi", "6.2832")]
+    [InlineData("max(4, 9)", "9")]
+    [InlineData("min(4, 9)", "4")]
+    [InlineData("ceil(3.2)", "4")]
+    [InlineData("floor(3.9)", "3")]
+    [InlineData("round(3.14159, 2)", "3.14")]
+    public void TryEvaluateMathOrUnit_ScientificAndImpliedMult(string input, string expected)
+    {
+        Assert.True(CommandPaletteEngine.TryEvaluateMathOrUnit(input, out string result, out _));
+        Assert.Equal(expected, result);
+    }
+
+    [Theory]
+    [InlineData("32px to rem", "2 rem")]
+    [InlineData("1.5rem to px", "24 px")]
+    [InlineData("100mbps to mb/s", "12.5 MB/s")]
+    [InlineData("2gib to mib", "2,048 MiB")]
+    [InlineData("100km/h to mph", "62.1371 mph")]
+    [InlineData("145 mins to timespan", "2h 25m")]
+    public void TryEvaluateMathOrUnit_ExtendedUnits(string input, string expected)
+    {
+        Assert.True(CommandPaletteEngine.TryEvaluateMathOrUnit(input, out string result, out _));
+        Assert.Equal(expected, result);
+    }
 }

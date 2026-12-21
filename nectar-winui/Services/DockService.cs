@@ -372,7 +372,7 @@ public sealed class DockService : IDisposable
         }
 
         int extraCount = 0;
-        foreach (var win in runningWindows)
+        foreach (var win in runningWindows.OrderByDescending(w => w.Hwnd == foreground))
         {
             if (consumedHwnds.Contains(win.Hwnd)) continue;
             if (extraCount >= 8) break;
@@ -401,6 +401,7 @@ public sealed class DockService : IDisposable
         string exeKey = Path.GetFileNameWithoutExtension(item.ExecutablePath).ToLowerInvariant();
         if (_pinnedApps.Any(p => string.Equals(p.ExeName, exeKey, StringComparison.OrdinalIgnoreCase))) return;
         _pinnedApps.Add(new PinnedAppEntry(exeKey, item.Title, exeKey, item.ExecutablePath, item.ExecutablePath, "\uE737"));
+        App.Settings.SavePinnedDockOrder(GetPinnedOrder());
     }
 
     private static bool MatchesPinnedApp(PinnedAppEntry pin, string winExeKey, string? winExePath)
@@ -416,12 +417,6 @@ public sealed class DockService : IDisposable
                 }
             }
             catch { }
-        }
-        if (winExeKey.Length >= 4 &&
-            (pin.ExeName.StartsWith(winExeKey, StringComparison.OrdinalIgnoreCase) ||
-             pin.Title.StartsWith(winExeKey, StringComparison.OrdinalIgnoreCase)))
-        {
-            return true;
         }
         return false;
     }
@@ -562,7 +557,7 @@ public sealed class DockService : IDisposable
             finally { if (shouldDestroy) _ = Win32InteropHelper.DestroyIcon(hIcon); }
         }
 
-        if (bitmap is not null || item.IsRunning) _iconCache[cacheKey] = bitmap;
+        if (bitmap is not null) _iconCache[cacheKey] = bitmap;
         return bitmap;
     }
 

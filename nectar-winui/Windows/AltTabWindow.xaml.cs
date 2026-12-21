@@ -32,6 +32,8 @@ public sealed partial class AltTabWindow : Window
     private IntPtr _activeThumb = IntPtr.Zero;
     private int _selectedIndex;
     private bool _isVisible;
+    private long _sessionId;
+    private int _wheelAccum;
     private bool _isInitialized;
 
     public AltTabWindow()
@@ -45,6 +47,18 @@ public sealed partial class AltTabWindow : Window
         App.Settings.PresetChanged += OnPresetChanged;
 
         Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+        OrbitCircleSurface.PointerWheelChanged += (_, we) =>
+        {
+            if (!_isVisible || _entries.Count <= 1) return;
+            _wheelAccum += we.GetCurrentPoint(OrbitCircleSurface).Properties.MouseWheelDelta;
+            if (Math.Abs(_wheelAccum) >= 120)
+            {
+                int step = _wheelAccum > 0 ? -1 : 1;
+                _wheelAccum %= 120;
+                CycleSelection(step);
+                we.Handled = true;
+            }
+        };
         _isInitialized = true;
 
         Activated += (_, _) => { if (_backdropConfig is not null) _backdropConfig.IsInputActive = true; };
@@ -124,19 +138,21 @@ public sealed partial class AltTabWindow : Window
         }
     }
 
-    public void ShowAndCycle(int delta)
+    public void ShowAndCycle(int delta, long sessionId = 0)
     {
         if (!_isInitialized) return;
         DispatcherQueue.TryEnqueue(() =>
         {
             try
             {
+                _sessionId = sessionId;
+                _wheelAccum = 0;
                 UnregisterActiveThumbnail();
 
                 var list = App.Dock.GetAltTabWindows().ToList();
                 if (list.Count == 0)
                 {
-                    App.AltTabHook.NotifyHidden();
+                    App.AltTabHook.NotifyHidden(sessionId);
                     return;
                 }
 
@@ -261,10 +277,13 @@ public sealed partial class AltTabWindow : Window
                     UpdateOrbitLayoutAndPreview(animate: true, Win32InteropHelper.GetScaleFactor(_hwnd));
                 }
             };
-            node.PointerPressed += (_, _) =>
+            node.PointerPressed += (_, pe) =>
             {
-                _selectedIndex = capturedIdx;
-                CommitAndHide();
+                if (pe.GetCurrentPoint(node).Properties.IsLeftButtonPressed)
+                {
+                    _selectedIndex = capturedIdx;
+                    CommitAndHide();
+                }
             };
 
             // Position via Composition Visual Offset from (0,0)
@@ -280,7 +299,12 @@ public sealed partial class AltTabWindow : Window
         int count = _nodeContainers.Count;
         if (count == 0) return;
 
-        int activeVisibleIdx = _selectedIndex % count;
+        bool inOverflow = _entries.Count > count && _selectedIndex >= count;
+        int activeVisibleIdx = inOverflow ? -1 : (_selectedIndex % count);
+        if (OverflowBadge is not null)
+        {
+            OverflowBadge.BorderBrush = inOverflow ? new SolidColorBrush(App.Accent.CurrentAccent) : new SolidColorBrush(Color.FromArgb(40, 255, 255, 255));
+        }
         var accent = App.Accent.CurrentAccent;
         var activeBorder = new SolidColorBrush(accent);
         var activeBg = new SolidColorBrush(Color.FromArgb(245, 28, 32, 44));
@@ -292,7 +316,7 @@ public sealed partial class AltTabWindow : Window
             var node = _nodeContainers[i];
             bool isApex = i == activeVisibleIdx;
 
-            double angleDeg = -90.0 + (i - activeVisibleIdx) * (360.0 / count);
+            double angleDeg = -90.0 + (i - Math.Max(0, activeVisibleIdx)) * (360.0 / count);
             double rad = angleDeg * Math.PI / 180.0;
 
             float x = (float)(CenterDip + OrbitRadiusDip * Math.Cos(rad) - NodeSlotDip / 2.0);
@@ -351,11 +375,16 @@ public sealed partial class AltTabWindow : Window
 
         _activeThumb = thumb;
 
-        // PreviewFrame is centered at (230, 230 + 24 - ~18) => top-left ~(125, 166) inside 460x460 circle
-        const double slotW = 202.0;
-        const double slotH = 124.0;
-        const double slotX = (OrbitSizeDip - slotW) / 2.0;
-        const double slotY = 172.0;
+        double slotW = PreviewFrame.ActualWidth > 40 ? PreviewFrame.ActualWidth : 202.0;
+        double slotH = PreviewFrame.ActualHeight > 40 ? PreviewFrame.ActualHeight : 124.0;
+        double slotX = (OrbitSizeDip - slotW) / 2.0;
+        double slotY = 172.0;
+        try
+        {
+            var t = PreviewFrame.TransformToVisual(OrbitCircleSurface).TransformPoint(new Windows.Foundation.Point(0, 0));
+            if (t.X > 0 && t.Y > 0) { slotX = t.X; slotY = t.Y; }
+        }
+        catch { }
 
         double drawX = slotX;
         double drawY = slotY;
@@ -404,7 +433,7 @@ public sealed partial class AltTabWindow : Window
         UnregisterActiveThumbnail();
         _isVisible = false;
         Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
-        App.AltTabHook.NotifyHidden();
+        App.AltTabHook.NotifyHidden(_sessionId);
     }
 
     private void UnregisterActiveThumbnail()

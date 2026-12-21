@@ -99,6 +99,7 @@ public sealed partial class IslandWindow : Window
     // Ephemeral HUD & Live Notification Banner state (strictly RAM-only)
     private readonly DispatcherTimer _hudDismissTimer;
     private readonly DispatcherTimer _bannerDismissTimer;
+    private readonly HashSet<string> _seenAlertIds = new(StringComparer.OrdinalIgnoreCase);
     private bool _showingHud;
     private bool _showingBanner;
     private ToastItem? _activeBannerToast;
@@ -280,6 +281,10 @@ public sealed partial class IslandWindow : Window
         _bannerDismissTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(4000) };
         _bannerDismissTimer.Tick += (_, _) =>
         {
+            if (BannerReplyBox is not null && BannerReplyBox.FocusState != FocusState.Unfocused)
+            {
+                return;
+            }
             _bannerDismissTimer.Stop();
             if (!_isPointerInside) DismissEphemeralOverlays();
         };
@@ -363,6 +368,7 @@ public sealed partial class IslandWindow : Window
 
     private void OnDisplayPreferencesChanged(object? sender, EventArgs e)
     {
+        DispatcherQueue.TryEnqueue(() => { if (_isExpanded && _activeTab == 6) RefreshAlertsView(); });
         DispatcherQueue.TryEnqueue(() =>
         {
             Win32InteropHelper.SetExcludeFromCapture(_hwnd, App.Settings.ExcludeNotchFromCapture);
@@ -1117,6 +1123,7 @@ public sealed partial class IslandWindow : Window
             ResizeAndPositionIsland();
 
             _bannerDismissTimer.Stop();
+            _bannerDismissTimer.Interval = TimeSpan.FromMilliseconds(4000);
             if (!_isPointerInside) _bannerDismissTimer.Start();
         });
     }
@@ -1180,6 +1187,7 @@ public sealed partial class IslandWindow : Window
 
     private void RootGrid_PointerExited(object sender, PointerRoutedEventArgs e)
     {
+        if (BannerReplyBox is not null && BannerReplyBox.FocusState != FocusState.Unfocused) return;
         _isPointerInside = false;
         _hoverExpandTimer.Stop();
         if (_showingBanner)
@@ -1917,7 +1925,7 @@ public sealed partial class IslandWindow : Window
     {
         if (CtrlVolumeFill is null || MediaVolumeFill is null || CtrlBrightnessRow is null) return;
 
-        double ctrlVolW = CtrlVolumeTrack.ActualWidth > 0 ? CtrlVolumeTrack.ActualWidth : 520.0;
+        double ctrlVolW = CtrlVolumeTrack.ActualWidth > 0 ? CtrlVolumeTrack.ActualWidth : 360.0;
         double mediaVolW = MediaVolumeTrack.ActualWidth > 0 ? MediaVolumeTrack.ActualWidth : 326.0;
         double briW = CtrlBrightnessRow.ActualWidth > 0 ? CtrlBrightnessRow.ActualWidth : 520.0;
 
@@ -1926,7 +1934,9 @@ public sealed partial class IslandWindow : Window
         MediaVolumeFill.Width = Math.Round(mediaVolW * (effVol / 100.0));
         CtrlVolumeText.Text = _cachedMuted ? "Muted" : $"{_cachedVolume}%";
         MediaVolumeLabel.Text = _cachedMuted ? "Mute" : $"{_cachedVolume}%";
-        CtrlMuteIcon.Glyph = _cachedMuted || _cachedVolume == 0 ? "\uE74F" : "\uE767";
+        string volGlyph = _cachedMuted || _cachedVolume == 0 ? "\uE74F" : "\uE767";
+        CtrlMuteIcon.Glyph = volGlyph;
+        if (MediaVolumeIcon is not null) MediaVolumeIcon.Glyph = volGlyph;
 
         // Dynamic high-contrast ink whenever bright capsule fill extends beneath left glyph (>=10%) or right % (>=82%)
         CtrlMuteIcon.Foreground = effVol >= 10 ? DarkInkBrush : LightInkBrush;
@@ -2046,14 +2056,14 @@ public sealed partial class IslandWindow : Window
     {
         _scrubbingCtrlVol = true;
         CtrlVolumeTrack.CapturePointer(e.Pointer);
-        double w = CtrlVolumeTrack.ActualWidth > 0 ? CtrlVolumeTrack.ActualWidth : 520.0;
+        double w = CtrlVolumeTrack.ActualWidth > 0 ? CtrlVolumeTrack.ActualWidth : 360.0;
         CommitVolumePercent((int)Math.Round(Math.Clamp(e.GetCurrentPoint(CtrlVolumeTrack).Position.X / w, 0, 1) * 100));
     }
 
     private void CtrlVolume_PointerMoved(object sender, PointerRoutedEventArgs e)
     {
         if (!_scrubbingCtrlVol) return;
-        double w = CtrlVolumeTrack.ActualWidth > 0 ? CtrlVolumeTrack.ActualWidth : 520.0;
+        double w = CtrlVolumeTrack.ActualWidth > 0 ? CtrlVolumeTrack.ActualWidth : 360.0;
         CommitVolumePercent((int)Math.Round(Math.Clamp(e.GetCurrentPoint(CtrlVolumeTrack).Position.X / w, 0, 1) * 100));
     }
 
@@ -2227,6 +2237,7 @@ public sealed partial class IslandWindow : Window
     // === CLIPS TAB (RAM-only 15-item history) ===
     private void OnClipboardHistoryChanged(object? sender, EventArgs e)
     {
+        DispatcherQueue.TryEnqueue(() => { if (_isExpanded && _activeTab == 3) ResizeAndPositionIsland(); });
         DispatcherQueue.TryEnqueue(() =>
         {
             if (_isExpanded && _activeTab == 3)
@@ -3821,6 +3832,7 @@ public sealed partial class IslandWindow : Window
             ResizeAndPositionIsland();
 
             _bannerDismissTimer.Stop();
+            _bannerDismissTimer.Interval = TimeSpan.FromMilliseconds(4000);
             if (!_isPointerInside) _bannerDismissTimer.Start();
         });
     }
@@ -3873,6 +3885,7 @@ public sealed partial class IslandWindow : Window
             ResizeAndPositionIsland();
 
             _bannerDismissTimer.Stop();
+            _bannerDismissTimer.Interval = TimeSpan.FromMilliseconds(4000);
             if (!_isPointerInside) _bannerDismissTimer.Start();
         });
     }
@@ -3897,6 +3910,9 @@ public sealed partial class IslandWindow : Window
         if (string.IsNullOrEmpty(_activeBannerOtp)) return;
         CopyTextToClipboard(_activeBannerOtp);
         if (BannerOtpText is not null) BannerOtpText.Text = "Copied";
+        _bannerDismissTimer.Stop();
+        _bannerDismissTimer.Interval = TimeSpan.FromMilliseconds(850);
+        _bannerDismissTimer.Start();
     }
 
     private static void CopyTextToClipboard(string text)
@@ -4257,7 +4273,12 @@ public sealed partial class IslandWindow : Window
 
         bool allowed = App.Notifications.IsSupported;
         var items = App.Notifications.Items;
-        AlertsUnreadDot.Visibility = allowed && items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_isExpanded && _activeTab == 6)
+        {
+            foreach (var it in items) _seenAlertIds.Add(it.Id.ToString());
+        }
+        bool hasUnseen = allowed && items.Any(it => !_seenAlertIds.Contains(it.Id.ToString()));
+        AlertsUnreadDot.Visibility = hasUnseen ? Visibility.Visible : Visibility.Collapsed;
         AlertsHeaderText.Text = allowed ? $"Notifications ({items.Count})" : "Notifications";
         AlertsSuppressText.Text = App.Notifications.SuppressNativeToasts ? "Native Toasts: Suppressed" : "Native Toasts: Shown";
 

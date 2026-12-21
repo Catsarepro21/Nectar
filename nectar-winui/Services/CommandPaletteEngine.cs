@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace Nectar.WinUI.Services;
@@ -29,8 +30,17 @@ public sealed record PaletteItem(
 /// </summary>
 public static partial class CommandPaletteEngine
 {
-    [GeneratedRegex(@"^\s*(?:=\s*)?(?<val>-?\d+(?:\.\d+)?)\s*(?<from>°?f|°?c|km|mi|miles?|m|ft|feet|cm|in|inches|kg|lbs?|pounds?|gb|mb)\s+(?:to|in)\s+(?<to>°?f|°?c|km|mi|miles?|m|ft|feet|cm|in|inches|kg|lbs?|pounds?|gb|mb)\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^\s*(?:=\s*)?(?<val>-?\d+(?:\.\d+)?)\s*(?<from>°?f|°?c|km/h|mph|m/s|kn|knots?|km|mi|miles?|m|ft|feet|cm|in|inches|kg|lbs?|pounds?|gbps|mbps|kbps|bps|gb/s|mb/s|kb/s|b/s|tib|gib|mib|kib|gb|mb|px|rem|em|pt|secs?|seconds?|mins?|minutes?|hrs?|hours?|days?)\s+(?:to|in)\s+(?<to>°?f|°?c|km/h|mph|m/s|kn|knots?|km|mi|miles?|m|ft|feet|cm|in|inches|kg|lbs?|pounds?|gbps|mbps|kbps|bps|gb/s|mb/s|kb/s|b/s|tib|gib|mib|kib|gb|mb|px|rem|em|pt|timespan|hms)\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex UnitConversionRegex();
+
+    [GeneratedRegex(@"^\s*(?:=\s*)?(?<num>0x[0-9a-fA-F_]+|0b[01_]+|0o[0-7_]+|-?\d+)\s+(?:to|in)\s+(?<base>bin|binary|oct|octal|dec|decimal|hex|hexadecimal)\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex BaseConvertRegex();
+
+    [GeneratedRegex(@"^\s*0b(?<bin>[01_]{1,64})\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex BinaryLiteralRegex();
+
+    [GeneratedRegex(@"^\s*0o(?<oct>[0-7_]{1,22})\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OctalLiteralRegex();
 
     [GeneratedRegex(@"^\s*(?:=\s*)?(?<pct>-?\d+(?:\.\d+)?)\s*%\s+of\s+(?<base>-?\d+(?:\.\d+)?)\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex PercentOfRegex();
@@ -202,6 +212,58 @@ public static partial class CommandPaletteEngine
                     Kind: PaletteItemKind.Calculator,
                     Badge: dateBadge,
                     Payload: datePayload));
+            }
+
+            // 0f2. Offline JSON Formatter / Validator & JWT Payload Decoder
+            if (TryEvaluateJsonOrJwt(query, out string jTitle, out string jDetail, out string jPayload, out string jBadge))
+            {
+                results.Add(new PaletteItem(
+                    Id: "jsonjwt:result",
+                    Title: jTitle,
+                    Subtitle: $"{jDetail} · Press Enter to copy",
+                    Glyph: "\uE943",
+                    Kind: PaletteItemKind.Calculator,
+                    Badge: jBadge,
+                    Payload: jPayload));
+            }
+
+            // 0f3. Number Base Converter (0xFF to bin, 0b1010 to dec, 255 to hex, 0o755 to dec)
+            if (TryEvaluateBaseConvert(query, out string bTitle, out string bDetail, out string bPayload, out string bBadge))
+            {
+                results.Add(new PaletteItem(
+                    Id: "base:result",
+                    Title: bTitle,
+                    Subtitle: $"{bDetail} · Press Enter to copy",
+                    Glyph: "\uE8EF",
+                    Kind: PaletteItemKind.Calculator,
+                    Badge: bBadge,
+                    Payload: bPayload));
+            }
+
+            // 0f4. Text Case Converter & String Inspector
+            if (TryEvaluateTextTransform(query, out string tTitle, out string tDetail, out string tPayload, out string tBadge))
+            {
+                results.Add(new PaletteItem(
+                    Id: "text:result",
+                    Title: tTitle,
+                    Subtitle: $"{tDetail} · Press Enter to copy",
+                    Glyph: "\uE8D2",
+                    Kind: PaletteItemKind.Calculator,
+                    Badge: tBadge,
+                    Payload: tPayload));
+            }
+
+            // 0f5. CSPRNG Password / PIN / Token Generator
+            if (TryEvaluateSecretGen(query, out string sTitle, out string sDetail, out string sPayload, out string sBadge))
+            {
+                results.Add(new PaletteItem(
+                    Id: "secret:result",
+                    Title: sTitle,
+                    Subtitle: $"{sDetail} · Press Enter to copy",
+                    Glyph: "\uE72E",
+                    Kind: PaletteItemKind.Calculator,
+                    Badge: sBadge,
+                    Payload: sPayload));
             }
 
             // 0g. Discount / Tip Math & Aspect Ratio
@@ -621,6 +683,30 @@ public static partial class CommandPaletteEngine
             return true;
         }
 
+        if (lower.StartsWith("sha1 ", StringComparison.Ordinal))
+        {
+            string raw = trimmed[5..];
+            if (raw.Length == 0) return false;
+            string hex = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(raw))).ToLowerInvariant();
+            title = hex;
+            detail = "SHA-1 hex (40 chars)";
+            payload = hex;
+            badge = "SHA1";
+            return true;
+        }
+
+        if (lower.StartsWith("sha512 ", StringComparison.Ordinal))
+        {
+            string raw = trimmed[7..];
+            if (raw.Length == 0) return false;
+            string hex = Convert.ToHexString(SHA512.HashData(Encoding.UTF8.GetBytes(raw))).ToLowerInvariant();
+            title = hex;
+            detail = "SHA-512 hex (128 chars)";
+            payload = hex;
+            badge = "SHA512";
+            return true;
+        }
+
         if (lower.StartsWith("md5 ", StringComparison.Ordinal))
         {
             string raw = trimmed[4..];
@@ -797,6 +883,345 @@ public static partial class CommandPaletteEngine
             {
                 return false;
             }
+        }
+
+        return false;
+    }
+
+    public static bool TryEvaluateBaseConvert(
+        string input,
+        out string title,
+        out string detail,
+        out string payload,
+        out string badge)
+    {
+        title = detail = payload = string.Empty;
+        badge = "Base";
+        if (string.IsNullOrWhiteSpace(input)) return false;
+
+        var m = BaseConvertRegex().Match(input);
+        if (m.Success)
+        {
+            string rawNum = m.Groups["num"].Value.Replace("_", string.Empty);
+            string target = m.Groups["base"].Value.ToLowerInvariant();
+            long value;
+            string srcLabel;
+            if (rawNum.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!long.TryParse(rawNum[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out value)) return false;
+                srcLabel = "HEX";
+            }
+            else if (rawNum.StartsWith("0b", StringComparison.OrdinalIgnoreCase))
+            {
+                try { value = Convert.ToInt64(rawNum[2..], 2); } catch { return false; }
+                srcLabel = "BIN";
+            }
+            else if (rawNum.StartsWith("0o", StringComparison.OrdinalIgnoreCase))
+            {
+                try { value = Convert.ToInt64(rawNum[2..], 8); } catch { return false; }
+                srcLabel = "OCT";
+            }
+            else
+            {
+                if (!long.TryParse(rawNum, NumberStyles.Integer, CultureInfo.InvariantCulture, out value)) return false;
+                srcLabel = "DEC";
+            }
+
+            (string outStr, string dstLabel) = target switch
+            {
+                "bin" or "binary" => ("0b" + Convert.ToString(value, 2), "BIN"),
+                "oct" or "octal" => ("0o" + Convert.ToString(value, 8), "OCT"),
+                "hex" or "hexadecimal" => ("0x" + value.ToString("X", CultureInfo.InvariantCulture), "HEX"),
+                _ => (value.ToString("N0", CultureInfo.InvariantCulture), "DEC")
+            };
+            title = outStr;
+            detail = $"{rawNum} ({srcLabel}) → {dstLabel}";
+            payload = target is "dec" or "decimal" ? value.ToString(CultureInfo.InvariantCulture) : outStr;
+            return true;
+        }
+
+        var bm = BinaryLiteralRegex().Match(input);
+        if (bm.Success)
+        {
+            string bits = bm.Groups["bin"].Value.Replace("_", string.Empty);
+            try
+            {
+                long val = Convert.ToInt64(bits, 2);
+                title = val.ToString("N0", CultureInfo.InvariantCulture);
+                detail = $"0b{bits} in decimal (0x{val:X})";
+                payload = val.ToString(CultureInfo.InvariantCulture);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        var om = OctalLiteralRegex().Match(input);
+        if (om.Success)
+        {
+            string oct = om.Groups["oct"].Value.Replace("_", string.Empty);
+            try
+            {
+                long val = Convert.ToInt64(oct, 8);
+                title = val.ToString("N0", CultureInfo.InvariantCulture);
+                detail = $"0o{oct} in decimal (0x{val:X})";
+                payload = val.ToString(CultureInfo.InvariantCulture);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        return false;
+    }
+
+    public static bool TryEvaluateJsonOrJwt(
+        string input,
+        out string title,
+        out string detail,
+        out string payload,
+        out string badge,
+        DateTimeOffset? nowOverride = null)
+    {
+        title = detail = payload = badge = string.Empty;
+        if (string.IsNullOrWhiteSpace(input)) return false;
+        string trimmed = input.Trim();
+        string lower = trimmed.ToLowerInvariant();
+
+        // JSON format / minify / validate
+        if (lower.StartsWith("json ", StringComparison.Ordinal) || lower.StartsWith("jsonmin ", StringComparison.Ordinal))
+        {
+            bool minify = lower.StartsWith("jsonmin ", StringComparison.Ordinal);
+            string rawJson = trimmed[(minify ? 8 : 5)..].Trim();
+            if (rawJson.Length == 0) return false;
+            badge = "JSON";
+            try
+            {
+                using var doc = JsonDocument.Parse(rawJson);
+                string formatted = JsonSerializer.Serialize(doc.RootElement, new JsonSerializerOptions { WriteIndented = !minify });
+                string compactPreview = JsonSerializer.Serialize(doc.RootElement);
+                title = compactPreview.Length > 72 ? compactPreview[..71] + "…" : compactPreview;
+                detail = minify ? $"Valid JSON minified ({formatted.Length} chars)" : $"Valid JSON pretty-printed ({formatted.Length} chars)";
+                payload = formatted;
+                return true;
+            }
+            catch (JsonException ex)
+            {
+                long line = (ex.LineNumber ?? 0) + 1;
+                long col = (ex.BytePositionInLine ?? 0) + 1;
+                title = $"Invalid JSON (line {line}, col {col})";
+                detail = ex.Message.Split('.')[0];
+                payload = title;
+                return true;
+            }
+        }
+
+        // JWT decode ("jwt eyJ..." or auto-detect 3-part base64url token starting with eyJ)
+        string? jwtCandidate = null;
+        if (lower.StartsWith("jwt ", StringComparison.Ordinal))
+        {
+            jwtCandidate = trimmed[4..].Trim();
+        }
+        else if (trimmed.StartsWith("eyJ", StringComparison.Ordinal) && trimmed.Count(c => c == '.') == 2)
+        {
+            jwtCandidate = trimmed;
+        }
+
+        if (!string.IsNullOrEmpty(jwtCandidate))
+        {
+            string[] parts = jwtCandidate.Split('.');
+            if (parts.Length < 2) return false;
+            try
+            {
+                string headerJson = DecodeBase64UrlToUtf8(parts[0]);
+                string payloadJson = DecodeBase64UrlToUtf8(parts[1]);
+                using var hDoc = JsonDocument.Parse(headerJson);
+                using var pDoc = JsonDocument.Parse(payloadJson);
+
+                string alg = hDoc.RootElement.TryGetProperty("alg", out var algEl) ? algEl.ToString() : "?";
+                string expNote = "no exp";
+                if (pDoc.RootElement.TryGetProperty("exp", out var expEl) && expEl.TryGetInt64(out long expSec))
+                {
+                    var now = nowOverride ?? DateTimeOffset.UtcNow;
+                    var expDt = DateTimeOffset.FromUnixTimeSeconds(expSec);
+                    expNote = expDt < now ? $"EXPIRED {expDt:yyyy-MM-dd HH:mm}Z" : $"exp {expDt:yyyy-MM-dd HH:mm}Z";
+                }
+
+                string prettyPayload = JsonSerializer.Serialize(pDoc.RootElement, new JsonSerializerOptions { WriteIndented = true });
+                title = $"JWT · alg={alg} · {expNote}";
+                detail = "Unverified signature · payload decoded";
+                payload = prettyPayload;
+                badge = "JWT";
+                return true;
+            }
+            catch { return false; }
+        }
+
+        return false;
+    }
+
+    private static string DecodeBase64UrlToUtf8(string segment)
+    {
+        string s = segment.Replace('-', '+').Replace('_', '/');
+        int mod = s.Length % 4;
+        if (mod == 2) s += "==";
+        else if (mod == 3) s += "=";
+        else if (mod == 1) throw new FormatException("Invalid base64url length");
+        return Encoding.UTF8.GetString(Convert.FromBase64String(s));
+    }
+
+    public static bool TryEvaluateTextTransform(
+        string input,
+        out string title,
+        out string detail,
+        out string payload,
+        out string badge)
+    {
+        title = detail = payload = string.Empty;
+        badge = "Text";
+        if (string.IsNullOrWhiteSpace(input)) return false;
+
+        string trimmed = input.Trim();
+        int sp = trimmed.IndexOf(' ');
+        if (sp <= 0 || sp >= trimmed.Length - 1) return false;
+
+        string cmd = trimmed[..sp].ToLowerInvariant();
+        string text = trimmed[(sp + 1)..];
+        if (string.IsNullOrEmpty(text)) return false;
+
+        switch (cmd)
+        {
+            case "upper":
+                payload = title = text.ToUpperInvariant();
+                detail = $"Uppercase ({text.Length} chars)";
+                return true;
+            case "lower":
+                payload = title = text.ToLowerInvariant();
+                detail = $"Lowercase ({text.Length} chars)";
+                return true;
+            case "title":
+                payload = title = CultureInfo.InvariantCulture.TextInfo.ToTitleCase(text.ToLowerInvariant());
+                detail = "Title Case";
+                return true;
+            case "snake":
+                payload = title = string.Join("_", SplitWords(text)).ToLowerInvariant();
+                detail = "snake_case";
+                return true;
+            case "kebab":
+                payload = title = string.Join("-", SplitWords(text)).ToLowerInvariant();
+                detail = "kebab-case";
+                return true;
+            case "slug":
+                payload = title = Regex.Replace(string.Join("-", SplitWords(text)).ToLowerInvariant(), @"[^a-z0-9-]+", string.Empty).Trim('-');
+                detail = "URL slug";
+                return true;
+            case "camel":
+            {
+                var words = SplitWords(text);
+                if (words.Count == 0) return false;
+                var sb = new StringBuilder(words[0].ToLowerInvariant());
+                for (int i = 1; i < words.Count; i++)
+                {
+                    sb.Append(char.ToUpperInvariant(words[i][0]));
+                    if (words[i].Length > 1) sb.Append(words[i][1..].ToLowerInvariant());
+                }
+                payload = title = sb.ToString();
+                detail = "camelCase";
+                return true;
+            }
+            case "pascal":
+            {
+                var words = SplitWords(text);
+                if (words.Count == 0) return false;
+                var sb = new StringBuilder();
+                foreach (var w in words)
+                {
+                    sb.Append(char.ToUpperInvariant(w[0]));
+                    if (w.Length > 1) sb.Append(w[1..].ToLowerInvariant());
+                }
+                payload = title = sb.ToString();
+                detail = "PascalCase";
+                return true;
+            }
+            case "wc" or "len" or "stats":
+            {
+                int chars = text.Length;
+                int noSpaces = text.Count(c => !char.IsWhiteSpace(c));
+                int words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
+                int bytes = Encoding.UTF8.GetByteCount(text);
+                title = $"{words} words · {chars} chars";
+                detail = $"{noSpaces} no-space · {bytes} UTF-8 bytes";
+                payload = $"{words} words, {chars} chars, {bytes} bytes";
+                badge = "Stats";
+                return true;
+            }
+            default:
+                return false;
+        }
+    }
+
+    private static List<string> SplitWords(string text)
+    {
+        var expanded = Regex.Replace(text, @"([a-z0-9])([A-Z])", "$1 $2");
+        return Regex.Matches(expanded, @"[A-Za-z0-9]+")
+            .Select(m => m.Value)
+            .ToList();
+    }
+
+    public static bool TryEvaluateSecretGen(
+        string input,
+        out string title,
+        out string detail,
+        out string payload,
+        out string badge)
+    {
+        title = detail = payload = string.Empty;
+        badge = "CSPRNG";
+        if (string.IsNullOrWhiteSpace(input)) return false;
+
+        string[] parts = input.Trim().ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0) return false;
+
+        if (parts[0] is "pw" or "pass" or "password")
+        {
+            int len = 20;
+            bool allowSymbols = true;
+            for (int i = 1; i < parts.Length; i++)
+            {
+                if (int.TryParse(parts[i], out int parsedLen)) len = Math.Clamp(parsedLen, 6, 128);
+                else if (parts[i] is "nosym" or "alpha" or "alnum") allowSymbols = false;
+            }
+            const string alpha = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+            const string symbols = "!@#$%^&*-_=+?";
+            string pool = allowSymbols ? alpha + symbols : alpha;
+            var chars = new char[len];
+            for (int i = 0; i < len; i++) chars[i] = pool[RandomNumberGenerator.GetInt32(pool.Length)];
+            payload = title = new string(chars);
+            detail = $"Password ({len} chars, {(allowSymbols ? "symbols" : "alphanumeric")})";
+            badge = "PW";
+            return true;
+        }
+
+        if (parts[0] is "pin")
+        {
+            int len = 6;
+            if (parts.Length >= 2 && int.TryParse(parts[1], out int parsedLen)) len = Math.Clamp(parsedLen, 4, 16);
+            var chars = new char[len];
+            for (int i = 0; i < len; i++) chars[i] = (char)('0' + RandomNumberGenerator.GetInt32(10));
+            payload = title = new string(chars);
+            detail = $"Numeric PIN ({len} digits)";
+            badge = "PIN";
+            return true;
+        }
+
+        if (parts[0] is "token" or "hexkey")
+        {
+            int byteCount = 32;
+            if (parts.Length >= 2 && int.TryParse(parts[1], out int parsedBytes)) byteCount = Math.Clamp(parsedBytes, 8, 64);
+            byte[] buf = new byte[byteCount];
+            RandomNumberGenerator.Fill(buf);
+            payload = title = Convert.ToHexString(buf).ToLowerInvariant();
+            detail = $"Random hex token ({byteCount} bytes / {byteCount * 2} chars)";
+            badge = "Token";
+            return true;
         }
 
         return false;
@@ -1101,6 +1526,19 @@ public static partial class CommandPaletteEngine
         {
             string from = NormalizeUnit(unitMatch.Groups["from"].Value);
             string to = NormalizeUnit(unitMatch.Groups["to"].Value);
+            if (to == "timespan" && from is "s" or "min" or "h" or "d")
+            {
+                double totalSec = from switch { "s" => uVal, "min" => uVal * 60, "h" => uVal * 3600, _ => uVal * 86400 };
+                var ts = TimeSpan.FromSeconds(Math.Abs(totalSec));
+                var parts = new List<string>();
+                if (ts.Days > 0) parts.Add($"{ts.Days}d");
+                if (ts.Hours > 0) parts.Add($"{ts.Hours}h");
+                if (ts.Minutes > 0) parts.Add($"{ts.Minutes}m");
+                if (ts.Seconds > 0 || parts.Count == 0) parts.Add($"{ts.Seconds}s");
+                formattedResult = (totalSec < 0 ? "-" : string.Empty) + string.Join(" ", parts);
+                detail = $"{FormatNumber(uVal)} {from} → timespan";
+                return true;
+            }
             if (TryConvertUnit(uVal, from, to, out double converted, out string outUnit))
             {
                 formattedResult = $"{FormatNumber(converted)} {outUnit}";
@@ -1116,19 +1554,44 @@ public static partial class CommandPaletteEngine
         if (string.IsNullOrEmpty(expr)) return false;
 
         // Allow thousands-separator commas inside arithmetic expressions (e.g. "1,200 * 1.15")
-        string cleanedExpr = expr.Replace(",", string.Empty);
+        string cleanedExpr = expr.Contains('(') ? expr : expr.Replace(",", string.Empty);
 
-        bool hasOperator = cleanedExpr.IndexOfAny(['+', '-', '*', '/', '^', '%']) >= 0;
-        if (!explicitEq && !hasOperator) return false;
+        bool hasOperator = cleanedExpr.IndexOfAny(['+', '-', '*', '/', '^', '%', '(']) >= 0;
+        string lowerExpr = cleanedExpr.ToLowerInvariant();
+        bool hasKnownIdent = lowerExpr is "pi" or "tau" || Regex.IsMatch(lowerExpr, @"(?:^|[\d+\-*/^()\s])(?:pi|tau)(?:$|[+\-*/^()\s])") ||
+            lowerExpr.Contains("sqrt(", StringComparison.Ordinal) ||
+            lowerExpr.Contains("abs(", StringComparison.Ordinal) ||
+            lowerExpr.Contains("round(", StringComparison.Ordinal) ||
+            lowerExpr.Contains("floor(", StringComparison.Ordinal) ||
+            lowerExpr.Contains("ceil(", StringComparison.Ordinal) ||
+            lowerExpr.Contains("ceiling(", StringComparison.Ordinal) ||
+            lowerExpr.Contains("ln(", StringComparison.Ordinal) ||
+            lowerExpr.Contains("log(", StringComparison.Ordinal) ||
+            lowerExpr.Contains("log10(", StringComparison.Ordinal) ||
+            lowerExpr.Contains("log2(", StringComparison.Ordinal) ||
+            lowerExpr.Contains("logn(", StringComparison.Ordinal) ||
+            lowerExpr.Contains("sin(", StringComparison.Ordinal) ||
+            lowerExpr.Contains("cos(", StringComparison.Ordinal) ||
+            lowerExpr.Contains("tan(", StringComparison.Ordinal) ||
+            lowerExpr.Contains("exp(", StringComparison.Ordinal) ||
+            lowerExpr.Contains("pow(", StringComparison.Ordinal) ||
+            lowerExpr.Contains("root(", StringComparison.Ordinal) ||
+            lowerExpr.Contains("min(", StringComparison.Ordinal) ||
+            lowerExpr.Contains("max(", StringComparison.Ordinal);
 
-        // Reject expressions with letters (so normal words like "wi-fi" don't evaluate)
+        if (!explicitEq && !hasOperator && !hasKnownIdent) return false;
+
+        // Reject expressions with unexpected characters (so normal words like "wi-fi" don't evaluate)
         foreach (char c in cleanedExpr)
         {
-            if (!(char.IsDigit(c) || c is '.' or '+' or '-' or '*' or '/' or '^' or '%' or '(' or ')' or ' '))
+            if (!(char.IsLetterOrDigit(c) || c is '.' or '+' or '-' or '*' or '/' or '^' or '%' or '(' or ')' or ',' or ' '))
             {
                 return false;
             }
         }
+        // Only strip arg-separator commas if inside parens; keep plain expressions clean
+        if (!expr.Contains('(')) cleanedExpr = expr.Replace(",", string.Empty);
+        else cleanedExpr = expr;
 
         expr = cleanedExpr;
 
@@ -1151,6 +1614,12 @@ public static partial class CommandPaletteEngine
             "feet" => "ft",
             "inches" => "in",
             "lb" or "lbs" or "pound" or "pounds" => "lb",
+            "knot" or "knots" => "kn",
+            "sec" or "secs" or "second" or "seconds" => "s",
+            "min" or "mins" or "minute" or "minutes" => "min",
+            "hr" or "hrs" or "hour" or "hours" => "h",
+            "day" or "days" => "d",
+            "hms" => "timespan",
             var u => u
         };
     }
@@ -1175,6 +1644,37 @@ public static partial class CommandPaletteEngine
             case ("lb", "kg"): converted = val * 0.45359237; outLabel = "kg"; return true;
             case ("gb", "mb"): converted = val * 1024.0; outLabel = "MB"; return true;
             case ("mb", "gb"): converted = val / 1024.0; outLabel = "GB"; return true;
+            // CSS units (16px root)
+            case ("px", "rem") or ("px", "em"): converted = val / 16.0; outLabel = to; return true;
+            case ("rem", "px") or ("em", "px"): converted = val * 16.0; outLabel = "px"; return true;
+            case ("px", "pt"): converted = val * 0.75; outLabel = "pt"; return true;
+            case ("pt", "px"): converted = val / 0.75; outLabel = "px"; return true;
+            // Speed
+            case ("km/h", "mph"): converted = val * 0.621371; outLabel = "mph"; return true;
+            case ("mph", "km/h"): converted = val * 1.609344; outLabel = "km/h"; return true;
+            case ("km/h", "m/s"): converted = val / 3.6; outLabel = "m/s"; return true;
+            case ("m/s", "km/h"): converted = val * 3.6; outLabel = "km/h"; return true;
+            case ("kn", "km/h"): converted = val * 1.852; outLabel = "km/h"; return true;
+            case ("km/h", "kn"): converted = val / 1.852; outLabel = "kn"; return true;
+            case ("kn", "mph"): converted = val * 1.15078; outLabel = "mph"; return true;
+            case ("mph", "kn"): converted = val / 1.15078; outLabel = "kn"; return true;
+            // Data rates (SI bits/s vs bytes/s)
+            case ("mbps", "mb/s"): converted = val / 8.0; outLabel = "MB/s"; return true;
+            case ("mb/s", "mbps"): converted = val * 8.0; outLabel = "Mbps"; return true;
+            case ("gbps", "mbps"): converted = val * 1000.0; outLabel = "Mbps"; return true;
+            case ("mbps", "gbps"): converted = val / 1000.0; outLabel = "Gbps"; return true;
+            case ("gbps", "mb/s"): converted = val * 125.0; outLabel = "MB/s"; return true;
+            case ("kbps", "kb/s"): converted = val / 8.0; outLabel = "KB/s"; return true;
+            case ("kb/s", "kbps"): converted = val * 8.0; outLabel = "Kbps"; return true;
+            case ("bps", "b/s"): converted = val / 8.0; outLabel = "B/s"; return true;
+            case ("b/s", "bps"): converted = val * 8.0; outLabel = "bps"; return true;
+            // IEC binary sizes
+            case ("tib", "gib"): converted = val * 1024.0; outLabel = "GiB"; return true;
+            case ("gib", "tib"): converted = val / 1024.0; outLabel = "TiB"; return true;
+            case ("gib", "mib"): converted = val * 1024.0; outLabel = "MiB"; return true;
+            case ("mib", "gib"): converted = val / 1024.0; outLabel = "GiB"; return true;
+            case ("mib", "kib"): converted = val * 1024.0; outLabel = "KiB"; return true;
+            case ("kib", "mib"): converted = val / 1024.0; outLabel = "MiB"; return true;
             default: return false;
         }
     }
@@ -1236,6 +1736,11 @@ public static partial class CommandPaletteEngine
                         _ => value % rhs
                     };
                 }
+                else if (_pos < _text.Length && (_text[_pos] == '(' || char.IsLetter(_text[_pos])))
+                {
+                    if (!TryParsePower(out double rhs)) return false;
+                    value *= rhs;
+                }
                 else break;
             }
             return true;
@@ -1286,6 +1791,64 @@ public static partial class CommandPaletteEngine
                 if (_pos >= _text.Length || _text[_pos] != ')') return false;
                 _pos++;
                 return true;
+            }
+
+            if (char.IsLetter(_text[_pos]))
+            {
+                int idStart = _pos;
+                while (_pos < _text.Length && char.IsLetterOrDigit(_text[_pos])) _pos++;
+                string ident = _text[idStart.._pos].ToLowerInvariant();
+                SkipWhitespace();
+
+                if (ident == "pi") { value = Math.PI; return true; }
+                if (ident == "e") { value = Math.E; return true; }
+                if (ident == "tau") { value = Math.Tau; return true; }
+
+                if (_pos >= _text.Length || _text[_pos] != '(') return false;
+                _pos++; // consume '('
+                if (!TryParseAddSub(out double arg1)) return false;
+                SkipWhitespace();
+                bool hasArg2 = false;
+                double arg2 = 0;
+                if (_pos < _text.Length && _text[_pos] == ',')
+                {
+                    _pos++;
+                    if (!TryParseAddSub(out arg2)) return false;
+                    hasArg2 = true;
+                    SkipWhitespace();
+                }
+                if (_pos >= _text.Length || _text[_pos] != ')') return false;
+                _pos++; // consume ')'
+
+                if (hasArg2)
+                {
+                    switch (ident)
+                    {
+                        case "pow": value = Math.Pow(arg1, arg2); return true;
+                        case "logn": if (arg1 <= 0 || arg2 <= 0 || Math.Abs(arg2 - 1) < 1e-12) return false; value = Math.Log(arg1, arg2); return true;
+                        case "root": if (Math.Abs(arg2) < 1e-12) return false; value = Math.Pow(arg1, 1.0 / arg2); return true;
+                        case "min": value = Math.Min(arg1, arg2); return true;
+                        case "max": value = Math.Max(arg1, arg2); return true;
+                        case "round": value = Math.Round(arg1, Math.Clamp((int)arg2, 0, 12)); return true;
+                        default: return false;
+                    }
+                }
+                switch (ident)
+                {
+                    case "sqrt": if (arg1 < 0) return false; value = Math.Sqrt(arg1); return true;
+                    case "abs": value = Math.Abs(arg1); return true;
+                    case "round": value = Math.Round(arg1); return true;
+                    case "floor": value = Math.Floor(arg1); return true;
+                    case "ceil" or "ceiling": value = Math.Ceiling(arg1); return true;
+                    case "ln": if (arg1 <= 0) return false; value = Math.Log(arg1); return true;
+                    case "log" or "log10": if (arg1 <= 0) return false; value = Math.Log10(arg1); return true;
+                    case "log2": if (arg1 <= 0) return false; value = Math.Log2(arg1); return true;
+                    case "sin": value = Math.Sin(arg1); return true;
+                    case "cos": value = Math.Cos(arg1); return true;
+                    case "tan": value = Math.Tan(arg1); return true;
+                    case "exp": value = Math.Exp(arg1); return true;
+                    default: return false;
+                }
             }
 
             int start = _pos;

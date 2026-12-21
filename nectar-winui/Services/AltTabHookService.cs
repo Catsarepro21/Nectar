@@ -29,7 +29,11 @@ public sealed class AltTabHookService : IDisposable
     private AltTabWindow? _window;
     private bool _isEnabled = true;
     private bool _switcherVisible;
+    private long _switcherSessionId;
     private bool _winKeyDownAlone;
+    private bool _winKeyHeld;
+    private long _lastNotchToggleTick;
+    private long _lastSpotlightToggleTick;
 
     public event EventHandler? BareWinKeyTapped;
     public event EventHandler<(string KeyName, bool IsOn)>? LockKeyToggled;
@@ -102,12 +106,15 @@ public sealed class AltTabHookService : IDisposable
         _proc = null;
         _switcherVisible = false;
         _winKeyDownAlone = false;
+        _winKeyHeld = false;
     }
 
     private IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
-        if (nCode >= 0)
+        try
         {
+            if (nCode >= 0)
+            {
             int msg = wParam.ToInt32();
             var info = Marshal.PtrToStructure<Win32InteropHelper.KBDLLHOOKSTRUCT>(lParam);
             int vk = (int)info.vkCode;
@@ -119,12 +126,20 @@ public sealed class AltTabHookService : IDisposable
             {
                 if (isKeyDown)
                 {
-                    _winKeyDownAlone = true;
+                    if (!_winKeyHeld)
+                    {
+                        _winKeyHeld = true;
+                        _winKeyDownAlone = true;
+                    }
                 }
-                else if (isKeyUp && _winKeyDownAlone)
+                else if (isKeyUp)
                 {
-                    _winKeyDownAlone = false;
-                    ThreadPool.QueueUserWorkItem(_ => BareWinKeyTapped?.Invoke(this, EventArgs.Empty));
+                    _winKeyHeld = false;
+                    if (_winKeyDownAlone)
+                    {
+                        _winKeyDownAlone = false;
+                        ThreadPool.QueueUserWorkItem(_ => BareWinKeyTapped?.Invoke(this, EventArgs.Empty));
+                    }
                 }
             }
             else if (isKeyDown && _winKeyDownAlone)
@@ -171,7 +186,12 @@ public sealed class AltTabHookService : IDisposable
 
                 if (matched)
                 {
-                    ThreadPool.QueueUserWorkItem(_ => NotchToggleHotkeyPressed?.Invoke(this, EventArgs.Empty));
+                    long now = Environment.TickCount64;
+                    if (now - Volatile.Read(ref _lastNotchToggleTick) >= 250)
+                    {
+                        Volatile.Write(ref _lastNotchToggleTick, now);
+                        ThreadPool.QueueUserWorkItem(_ => NotchToggleHotkeyPressed?.Invoke(this, EventArgs.Empty));
+                    }
                     return (IntPtr)1;
                 }
             }
@@ -193,7 +213,12 @@ public sealed class AltTabHookService : IDisposable
 
                 if (spotMatched)
                 {
-                    ThreadPool.QueueUserWorkItem(_ => SpotlightHotkeyPressed?.Invoke(this, EventArgs.Empty));
+                    long now = Environment.TickCount64;
+                    if (now - Volatile.Read(ref _lastSpotlightToggleTick) >= 250)
+                    {
+                        Volatile.Write(ref _lastSpotlightToggleTick, now);
+                        ThreadPool.QueueUserWorkItem(_ => SpotlightHotkeyPressed?.Invoke(this, EventArgs.Empty));
+                    }
                     return (IntPtr)1;
                 }
             }
@@ -233,15 +258,17 @@ public sealed class AltTabHookService : IDisposable
             if (_isEnabled && _window is not null)
             {
                 bool altDown = (info.flags & 0x20) != 0 || (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_MENU) & 0x8000) != 0;
+                bool ctrlDown = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_CONTROL) & 0x8000) != 0;
 
-                if (isKeyDown && vk == Win32InteropHelper.VK_TAB && altDown)
+                if (isKeyDown && vk == Win32InteropHelper.VK_TAB && altDown && !ctrlDown)
                 {
                     bool shiftDown = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_SHIFT) & 0x8000) != 0;
                     int delta = shiftDown ? -1 : 1;
                     if (!_switcherVisible)
                     {
                         _switcherVisible = true;
-                        _window.ShowAndCycle(delta);
+                        long sid = Interlocked.Increment(ref _switcherSessionId);
+                        _window.ShowAndCycle(delta, sid);
                     }
                     else
                     {
@@ -254,10 +281,15 @@ public sealed class AltTabHookService : IDisposable
                 {
                     if (isKeyUp && (vk == Win32InteropHelper.VK_MENU || vk == Win32InteropHelper.VK_LMENU || vk == Win32InteropHelper.VK_RMENU))
                     {
-                        _switcherVisible = false;
-                        _window.CommitAndHide();
+                        bool lAltDown = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_LMENU) & 0x8000) != 0;
+                        bool rAltDown = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_RMENU) & 0x8000) != 0;
+                        if (!lAltDown && !rAltDown)
+                        {
+                            _switcherVisible = false;
+                            _window.CommitAndHide();
+                        }
                     }
-                    else if (isKeyDown && (vk == Win32InteropHelper.VK_ESCAPE || vk == Win32InteropHelper.VK_LEFT || vk == Win32InteropHelper.VK_RIGHT))
+                    else if (isKeyDown)
                     {
                         if (!altDown)
                         {
@@ -271,12 +303,18 @@ public sealed class AltTabHookService : IDisposable
                             _window.CancelAndHide();
                             return (IntPtr)1;
                         }
-                        else if (vk == Win32InteropHelper.VK_LEFT)
+                        else if (vk == Win32InteropHelper.VK_RETURN)
+                        {
+                            _switcherVisible = false;
+                            _window.CommitAndHide();
+                            return (IntPtr)1;
+                        }
+                        else if (vk == Win32InteropHelper.VK_LEFT || vk == Win32InteropHelper.VK_UP)
                         {
                             _window.CycleSelection(-1);
                             return (IntPtr)1;
                         }
-                        else
+                        else if (vk == Win32InteropHelper.VK_RIGHT || vk == Win32InteropHelper.VK_DOWN)
                         {
                             _window.CycleSelection(1);
                             return (IntPtr)1;
@@ -286,10 +324,22 @@ public sealed class AltTabHookService : IDisposable
             }
         }
 
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"AltTabHookService.HookCallback error: {ex.Message}");
+        }
+
         return Win32InteropHelper.CallNextHookEx(_hookId, nCode, wParam, lParam);
     }
 
-    public void NotifyHidden() => _switcherVisible = false;
+    public void NotifyHidden(long sessionId = 0)
+    {
+        if (sessionId == 0 || sessionId == Volatile.Read(ref _switcherSessionId))
+        {
+            _switcherVisible = false;
+        }
+    }
 
     public void Dispose() => UninstallHook();
 }

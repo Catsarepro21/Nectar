@@ -30,6 +30,9 @@ public sealed partial class SpotlightWindow : Window
     private const double BaseHeightDip = 112.0;
     private const double RowHeightDip = 48.0;
     private const int MaxResults = 7;
+    private static readonly SolidColorBrush RowSelectedBgBrush = new(Color.FromArgb(28, 255, 255, 255));
+    private static readonly SolidColorBrush RowSelectedBorderBrush = new(Color.FromArgb(38, 255, 255, 255));
+    private static readonly SolidColorBrush TransparentBrush = new(Color.FromArgb(0, 0, 0, 0));
 
     private readonly IntPtr _hwnd;
     private DesktopAcrylicController? _acrylicController;
@@ -62,7 +65,7 @@ public sealed partial class SpotlightWindow : Window
         Activated += (_, e) =>
         {
             if (!_isInitialized) return;
-            if (_backdropConfig is not null) _backdropConfig.IsInputActive = true;
+            if (_backdropConfig is not null) _backdropConfig.IsInputActive = e.WindowActivationState != WindowActivationState.Deactivated;
 
             if (e.WindowActivationState == WindowActivationState.Deactivated && _isVisible)
             {
@@ -183,6 +186,10 @@ public sealed partial class SpotlightWindow : Window
 
             SearchBox.Focus(FocusState.Programmatic);
             SearchBox.Select(SearchBox.Text.Length, 0);
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                if (_isVisible) SearchBox.Focus(FocusState.Programmatic);
+            });
         });
     }
 
@@ -203,6 +210,9 @@ public sealed partial class SpotlightWindow : Window
             var visual = ElementCompositionPreview.GetElementVisual(PaletteSurface);
             var compositor = visual.Compositor;
             visual.CenterPoint = new Vector3((float)(PaletteWidthDip * 0.5), 0f, 0f);
+            visual.Scale = new Vector3(0.965f, 0.965f, 1f);
+            visual.Offset = new Vector3(0f, -10f, 0f);
+            visual.Opacity = 0f;
 
             var ease = compositor.CreateCubicBezierEasingFunction(new Vector2(0.22f, 1f), new Vector2(0.36f, 1f));
 
@@ -442,18 +452,33 @@ public sealed partial class SpotlightWindow : Window
 
         if (_currentResults.Count == 0)
         {
+            string qPreview = (SearchBox.Text ?? string.Empty).Trim();
+            if (qPreview.Length > 36) qPreview = qPreview[..35] + "…";
+            var emptyStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 2 };
+            emptyStack.Children.Add(new TextBlock
+            {
+                Text = string.IsNullOrEmpty(qPreview) ? "No matching apps, windows, or actions." : $"No matches for \"{qPreview}\"",
+                FontFamily = new FontFamily("Segoe UI Variable"),
+                FontSize = 12.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromArgb(220, 203, 213, 225)),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxLines = 1
+            });
+            emptyStack.Children.Add(new TextBlock
+            {
+                Text = "Try: sqrt(144) · 0xFF to bin · pw 24 · json {…} · clip · g <query>",
+                FontFamily = new FontFamily("Segoe UI Variable"),
+                FontSize = 11,
+                Foreground = new SolidColorBrush(Color.FromArgb(180, 148, 163, 184)),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxLines = 1
+            });
             ResultsPanel.Children.Add(new Border
             {
-                Height = RowHeightDip,
+                Height = RowHeightDip + 12,
                 Padding = new Thickness(12, 0, 12, 0),
-                Child = new TextBlock
-                {
-                    Text = "No matching apps, windows, or actions.",
-                    FontFamily = new FontFamily("Segoe UI Variable"),
-                    FontSize = 12.5,
-                    Foreground = new SolidColorBrush(Color.FromArgb(200, 148, 163, 184)),
-                    VerticalAlignment = VerticalAlignment.Center
-                }
+                Child = emptyStack
             });
             ResultCountText.Text = "0 results";
             return;
@@ -471,28 +496,28 @@ public sealed partial class SpotlightWindow : Window
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             UIElement leadingVisual;
-            if (CommandPaletteEngine.TryExtractSwatchColors(item, out var primaryColor, out var secondaryColor))
+            bool isColorSwatch = CommandPaletteEngine.TryExtractSwatchColors(item, out var primaryColor, out var secondaryColor);
+            if (isColorSwatch)
             {
                 if (secondaryColor is { } bgColor)
                 {
                     leadingVisual = new Border
                     {
-                        Width = 24,
-                        Height = 24,
-                        CornerRadius = new CornerRadius(12),
+                        Width = 28,
+                        Height = 28,
+                        CornerRadius = new CornerRadius(8),
                         Background = new SolidColorBrush(Color.FromArgb(255, bgColor.R, bgColor.G, bgColor.B)),
                         BorderBrush = new SolidColorBrush(Color.FromArgb(64, 255, 255, 255)),
                         BorderThickness = new Thickness(1),
                         HorizontalAlignment = HorizontalAlignment.Center,
                         VerticalAlignment = VerticalAlignment.Center,
-                        Child = new Border
+                        Child = new TextBlock
                         {
-                            Width = 10,
-                            Height = 10,
-                            CornerRadius = new CornerRadius(5),
-                            Background = new SolidColorBrush(Color.FromArgb(255, primaryColor.R, primaryColor.G, primaryColor.B)),
-                            BorderBrush = new SolidColorBrush(Color.FromArgb(51, 255, 255, 255)),
-                            BorderThickness = new Thickness(1),
+                            Text = "Aa",
+                            FontFamily = new FontFamily("Segoe UI Variable"),
+                            FontSize = 11.5,
+                            FontWeight = FontWeights.SemiBold,
+                            Foreground = new SolidColorBrush(Color.FromArgb(255, primaryColor.R, primaryColor.G, primaryColor.B)),
                             HorizontalAlignment = HorizontalAlignment.Center,
                             VerticalAlignment = VerticalAlignment.Center
                         }
@@ -502,11 +527,11 @@ public sealed partial class SpotlightWindow : Window
                 {
                     leadingVisual = new Border
                     {
-                        Width = 22,
-                        Height = 22,
-                        CornerRadius = new CornerRadius(11),
+                        Width = 24,
+                        Height = 24,
+                        CornerRadius = new CornerRadius(12),
                         Background = new SolidColorBrush(Color.FromArgb(255, primaryColor.R, primaryColor.G, primaryColor.B)),
-                        BorderBrush = new SolidColorBrush(Color.FromArgb(51, 255, 255, 255)),
+                        BorderBrush = new SolidColorBrush(Color.FromArgb(56, 255, 255, 255)),
                         BorderThickness = new Thickness(1),
                         HorizontalAlignment = HorizontalAlignment.Center,
                         VerticalAlignment = VerticalAlignment.Center
@@ -530,7 +555,7 @@ public sealed partial class SpotlightWindow : Window
                 Width = 28,
                 Height = 28,
                 CornerRadius = new CornerRadius(8),
-                Background = new SolidColorBrush(Color.FromArgb(20, 255, 255, 255)),
+                Background = isColorSwatch ? TransparentBrush : new SolidColorBrush(Color.FromArgb(20, 255, 255, 255)),
                 VerticalAlignment = VerticalAlignment.Center,
                 Child = leadingVisual
             };
@@ -541,8 +566,8 @@ public sealed partial class SpotlightWindow : Window
             textStack.Children.Add(new TextBlock
             {
                 Text = item.Title,
-                FontFamily = new FontFamily("Segoe UI Variable"),
-                FontSize = item.Kind == PaletteItemKind.Calculator ? 14.5 : 13,
+                FontFamily = new FontFamily(item.Badge is "SHA256" or "SHA1" or "SHA512" or "MD5" or "Token" or "PW" ? "Cascadia Mono, Consolas" : "Segoe UI Variable"),
+                FontSize = item.Badge is "SHA256" or "SHA1" or "SHA512" or "MD5" or "Token" ? 11.5 : (item.Kind == PaletteItemKind.Calculator ? 14.5 : 13),
                 FontWeight = FontWeights.SemiBold,
                 Foreground = new SolidColorBrush(Color.FromArgb(250, 245, 247, 250)),
                 TextTrimming = TextTrimming.CharacterEllipsis,
@@ -583,12 +608,8 @@ public sealed partial class SpotlightWindow : Window
                 Height = RowHeightDip - 3,
                 CornerRadius = new CornerRadius(10),
                 Padding = new Thickness(8, 0, 10, 0),
-                Background = new SolidColorBrush(selected
-                    ? Color.FromArgb(28, 255, 255, 255)
-                    : Color.FromArgb(0, 0, 0, 0)),
-                BorderBrush = new SolidColorBrush(selected
-                    ? Color.FromArgb(38, 255, 255, 255)
-                    : Color.FromArgb(0, 0, 0, 0)),
+                Background = selected ? RowSelectedBgBrush : TransparentBrush,
+                BorderBrush = selected ? RowSelectedBorderBrush : TransparentBrush,
                 BorderThickness = new Thickness(1),
                 Child = grid
             };
@@ -601,7 +622,13 @@ public sealed partial class SpotlightWindow : Window
                     UpdateSelectionHighlight();
                 }
             };
-            row.PointerPressed += (_, _) => ExecuteItem(item);
+            row.PointerPressed += (_, pe) =>
+            {
+                if (pe.GetCurrentPoint(row).Properties.IsLeftButtonPressed)
+                {
+                    ExecuteItem(item);
+                }
+            };
 
             _rowContainers.Add(row);
             ResultsPanel.Children.Add(row);
@@ -615,12 +642,8 @@ public sealed partial class SpotlightWindow : Window
         for (int i = 0; i < _rowContainers.Count; i++)
         {
             bool sel = i == _selectedIndex;
-            _rowContainers[i].Background = new SolidColorBrush(sel
-                ? Color.FromArgb(28, 255, 255, 255)
-                : Color.FromArgb(0, 0, 0, 0));
-            _rowContainers[i].BorderBrush = new SolidColorBrush(sel
-                ? Color.FromArgb(38, 255, 255, 255)
-                : Color.FromArgb(0, 0, 0, 0));
+            _rowContainers[i].Background = sel ? RowSelectedBgBrush : TransparentBrush;
+            _rowContainers[i].BorderBrush = sel ? RowSelectedBorderBrush : TransparentBrush;
         }
     }
 
@@ -640,7 +663,10 @@ public sealed partial class SpotlightWindow : Window
             return;
         }
 
-        if (e.Key == VirtualKey.Down && _currentResults.Count > 0)
+        bool shiftDown = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_SHIFT) & 0x8000) != 0;
+        bool ctrlDown = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_CONTROL) & 0x8000) != 0;
+
+        if ((e.Key == VirtualKey.Down || (e.Key == VirtualKey.Tab && !shiftDown)) && _currentResults.Count > 1)
         {
             _selectedIndex = (_selectedIndex + 1) % _currentResults.Count;
             UpdateSelectionHighlight();
@@ -648,7 +674,7 @@ public sealed partial class SpotlightWindow : Window
             return;
         }
 
-        if (e.Key == VirtualKey.Up && _currentResults.Count > 0)
+        if ((e.Key == VirtualKey.Up || (e.Key == VirtualKey.Tab && shiftDown)) && _currentResults.Count > 1)
         {
             _selectedIndex = (_selectedIndex - 1 + _currentResults.Count) % _currentResults.Count;
             UpdateSelectionHighlight();
@@ -656,10 +682,42 @@ public sealed partial class SpotlightWindow : Window
             return;
         }
 
-        if (e.Key == VirtualKey.Enter && _currentResults.Count > 0)
+        if (e.Key == VirtualKey.PageDown && _currentResults.Count > 1)
+        {
+            _selectedIndex = _currentResults.Count - 1;
+            UpdateSelectionHighlight();
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == VirtualKey.PageUp && _currentResults.Count > 1)
+        {
+            _selectedIndex = 0;
+            UpdateSelectionHighlight();
+            e.Handled = true;
+            return;
+        }
+
+        if (ctrlDown && e.Key == VirtualKey.C && SearchBox.SelectionLength == 0 && _currentResults.Count > 0)
         {
             int idx = Math.Clamp(_selectedIndex, 0, _currentResults.Count - 1);
-            ExecuteItem(_currentResults[idx]);
+            var selItem = _currentResults[idx];
+            var pkg = new DataPackage();
+            pkg.SetText(selItem.Payload);
+            Clipboard.SetContent(pkg);
+            (Application.Current as App)?.ShowNotchToast("Copied", selItem.Title);
+            HidePalette();
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == VirtualKey.Enter)
+        {
+            if (_currentResults.Count > 0)
+            {
+                int idx = Math.Clamp(_selectedIndex, 0, _currentResults.Count - 1);
+                ExecuteItem(_currentResults[idx]);
+            }
             e.Handled = true;
         }
     }

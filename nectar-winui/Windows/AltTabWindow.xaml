@@ -13,7 +13,7 @@
                 CornerRadius="230"
                 Background="Transparent"
                 BorderBrush="#30FFFFFF"
-                BorderThickness="1">
+                BorderThickness="1.25">
             <Grid>
                 <!-- Subtle inner orbital guide ring -->
                 <Ellipse Width="336"
