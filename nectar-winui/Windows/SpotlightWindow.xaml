@@ -45,7 +45,16 @@
                              BorderThickness="0"
                              Padding="0,8,0,6"
                              VerticalAlignment="Center"
-                             TextChanged="SearchBox_TextChanged" />
+                             TextChanged="SearchBox_TextChanged">
+                        <TextBox.Resources>
+                            <SolidColorBrush x:Key="TextControlBackground" Color="Transparent" />
+                            <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent" />
+                            <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent" />
+                            <SolidColorBrush x:Key="TextControlBorderBrush" Color="Transparent" />
+                            <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="Transparent" />
+                            <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="Transparent" />
+                        </TextBox.Resources>
+                    </TextBox>
                     <Border Grid.Column="2"
                             CornerRadius="7"
                             Background="#16FFFFFF"

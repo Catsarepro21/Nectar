@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Nectar.WinUI.Services;
@@ -48,6 +49,12 @@ public static partial class CommandPaletteEngine
     [GeneratedRegex(@"^\s*(?:contrast|wcag)\s+(?<c1>#[0-9a-fA-F]{3,6}|rgb\([^\)]+\))\s+(?:on|vs|/)?\s*(?<c2>#[0-9a-fA-F]{3,6}|rgb\([^\)]+\))\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ContrastRegex();
 
+    [GeneratedRegex(@"#(?<hex>[0-9a-fA-F]{6})", RegexOptions.CultureInvariant)]
+    private static partial Regex HexExtractRegex();
+
+    [GeneratedRegex(@"^\s*(?<ts>\d{10}|\d{13})\s*$", RegexOptions.CultureInvariant)]
+    private static partial Regex UnixTimestampRegex();
+
     public static IReadOnlyList<PaletteItem> Search(
         string? rawQuery,
         IReadOnlyList<PaletteItem> catalog,
@@ -88,6 +95,19 @@ public static partial class CommandPaletteEngine
                 Kind: PaletteItemKind.Calculator,
                 Badge: colorBadge,
                 Payload: colorPayload));
+        }
+
+        // 0b. Pure-C# Developer Utilities (UUID, Unix Epoch, Base64)
+        if (TryEvaluateUtility(query, out string utilTitle, out string utilDetail, out string utilPayload, out string utilBadge))
+        {
+            results.Add(new PaletteItem(
+                Id: "util:result",
+                Title: utilTitle,
+                Subtitle: $"{utilDetail} · Press Enter to copy",
+                Glyph: "\uE943",
+                Kind: PaletteItemKind.Calculator,
+                Badge: utilBadge,
+                Payload: utilPayload));
         }
 
         // 1. Live Calculator / Unit Conversion at top slot
@@ -347,6 +367,202 @@ public static partial class CommandPaletteEngine
             (byte)Math.Clamp((int)Math.Round((b1 + m) * 255.0), 0, 255));
     }
 
+    public static bool TryEvaluateUtility(
+        string input,
+        out string title,
+        out string detail,
+        out string payload,
+        out string badge,
+        DateTimeOffset? nowOverride = null,
+        Func<string>? guidFactory = null)
+    {
+        title = string.Empty;
+        detail = string.Empty;
+        payload = string.Empty;
+        badge = "Util";
+        if (string.IsNullOrWhiteSpace(input)) return false;
+
+        string trimmed = input.Trim();
+        string lower = trimmed.ToLowerInvariant();
+
+        // 1. UUID / GUID generator
+        if (lower is "uuid" or "guid" or "uuid upper" or "guid upper" or "uuid short" or "guid short")
+        {
+            string rawGuid = guidFactory is not null ? guidFactory() : Guid.NewGuid().ToString("D");
+            if (lower.EndsWith("short", StringComparison.Ordinal))
+            {
+                string compact = rawGuid.Replace("-", string.Empty);
+                payload = compact.Length >= 8 ? compact[..8] : compact;
+                title = payload;
+                detail = "Short UUID (8-char hex)";
+            }
+            else if (lower.EndsWith("upper", StringComparison.Ordinal))
+            {
+                payload = rawGuid.ToUpperInvariant();
+                title = payload;
+                detail = "Random UUID v4 (UPPERCASE)";
+            }
+            else
+            {
+                payload = rawGuid.ToLowerInvariant();
+                title = payload;
+                detail = "Random UUID v4";
+            }
+            badge = "UUID";
+            return true;
+        }
+
+        // 2. Current Unix timestamp ("now", "unix", "epoch")
+        if (lower is "now" or "unix" or "epoch")
+        {
+            var now = nowOverride ?? DateTimeOffset.UtcNow;
+            long unixSec = now.ToUnixTimeSeconds();
+            payload = unixSec.ToString(CultureInfo.InvariantCulture);
+            title = payload;
+            detail = $"Unix Epoch · {now.ToUniversalTime():yyyy-MM-dd HH:mm:ss} UTC";
+            badge = "Epoch";
+            return true;
+        }
+
+        // 3. Decode 10-digit (seconds) or 13-digit (milliseconds) Unix timestamp
+        var tsMatch = UnixTimestampRegex().Match(trimmed);
+        if (tsMatch.Success && long.TryParse(tsMatch.Groups["ts"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out long rawTs))
+        {
+            try
+            {
+                bool isMs = tsMatch.Groups["ts"].Value.Length == 13;
+                DateTimeOffset dto = isMs
+                    ? DateTimeOffset.FromUnixTimeMilliseconds(rawTs)
+                    : DateTimeOffset.FromUnixTimeSeconds(rawTs);
+                string utcStr = dto.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture);
+                title = utcStr;
+                detail = $"{(isMs ? "Unix ms" : "Unix sec")} · ISO {dto.ToUniversalTime():O}";
+                payload = dto.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
+                badge = "Epoch";
+                return true;
+            }
+            catch { return false; }
+        }
+
+        // 4. Base64 encode ("b64 <text>" / "base64 <text>")
+        if (lower.StartsWith("b64 ", StringComparison.Ordinal) || lower.StartsWith("base64 ", StringComparison.Ordinal))
+        {
+            int sp = trimmed.IndexOf(' ');
+            string rawText = sp >= 0 ? trimmed[(sp + 1)..] : string.Empty;
+            if (rawText.Length == 0) return false;
+            string encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(rawText));
+            title = encoded;
+            detail = $"Base64 encoded ({rawText.Length} chars)";
+            payload = encoded;
+            badge = "Base64";
+            return true;
+        }
+
+        // 5. Base64 decode ("unb64 <text>" / "b64d <text>")
+        if (lower.StartsWith("unb64 ", StringComparison.Ordinal) || lower.StartsWith("b64d ", StringComparison.Ordinal))
+        {
+            int sp = trimmed.IndexOf(' ');
+            string rawB64 = sp >= 0 ? trimmed[(sp + 1)..].Trim() : string.Empty;
+            if (rawB64.Length == 0) return false;
+            try
+            {
+                byte[] bytes = Convert.FromBase64String(rawB64);
+                string decoded = Encoding.UTF8.GetString(bytes);
+                title = decoded;
+                detail = $"Base64 decoded ({bytes.Length} bytes)";
+                payload = decoded;
+                badge = "Base64";
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    public static bool TryExtractSwatchColors(
+        PaletteItem item,
+        out (byte R, byte G, byte B) primary,
+        out (byte R, byte G, byte B)? secondary)
+    {
+        primary = (0, 0, 0);
+        secondary = null;
+        if (item is null) return false;
+
+        if (string.Equals(item.Badge, "WCAG", StringComparison.OrdinalIgnoreCase))
+        {
+            var matches = HexExtractRegex().Matches(item.Subtitle ?? string.Empty);
+            if (matches.Count >= 2 &&
+                TryParseColor("#" + matches[0].Groups["hex"].Value, out byte r1, out byte g1, out byte b1) &&
+                TryParseColor("#" + matches[1].Groups["hex"].Value, out byte r2, out byte g2, out byte b2))
+            {
+                primary = (r1, g1, b1);
+                secondary = (r2, g2, b2);
+                return true;
+            }
+            return false;
+        }
+
+        if (string.Equals(item.Badge, "Color", StringComparison.OrdinalIgnoreCase))
+        {
+            string searchSpace = $"{item.Payload} {item.Title} {item.Subtitle}";
+            var m = HexExtractRegex().Match(searchSpace);
+            if (m.Success && TryParseColor("#" + m.Groups["hex"].Value, out byte r, out byte g, out byte b))
+            {
+                primary = (r, g, b);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static string ShortenAudioDeviceName(string? rawName)
+    {
+        if (string.IsNullOrWhiteSpace(rawName)) return "Output device";
+        string trimmed = rawName.Trim();
+
+        int open = trimmed.IndexOf('(');
+        int close = trimmed.LastIndexOf(')');
+        if (open > 0 && close > open)
+        {
+            string prefix = trimmed[..open].Trim();
+            string inside = trimmed[(open + 1)..close].Trim();
+            inside = inside.Replace("(R)", string.Empty, StringComparison.OrdinalIgnoreCase)
+                           .Replace("High Definition Audio", "HD Audio", StringComparison.OrdinalIgnoreCase)
+                           .Replace("Hands-Free AG Audio", "Hands-Free", StringComparison.OrdinalIgnoreCase)
+                           .Trim();
+
+            if (prefix.Equals("Headphones", StringComparison.OrdinalIgnoreCase) ||
+                prefix.Equals("Headset", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!string.IsNullOrWhiteSpace(inside)) trimmed = inside;
+            }
+            else if (!string.IsNullOrWhiteSpace(inside))
+            {
+                trimmed = $"{prefix} · {inside}";
+            }
+        }
+
+        return trimmed.Length > 26 ? trimmed[..25].TrimEnd() + "…" : trimmed;
+    }
+
+    public static bool MatchesClipboardQuery(string previewText, string fullContent, string kind, bool isPinned, string? rawQuery)
+    {
+        if (string.IsNullOrWhiteSpace(rawQuery)) return true;
+        string q = rawQuery.Trim();
+        if (q.Equals("pinned", StringComparison.OrdinalIgnoreCase) || q.Equals("pin", StringComparison.OrdinalIgnoreCase))
+        {
+            return isPinned;
+        }
+        return (previewText?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false) ||
+               (fullContent?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false) ||
+               (kind?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false);
+    }
+
     public static bool TryEvaluateMathOrUnit(string input, out string formattedResult, out string detail)
     {
         formattedResult = string.Empty;
@@ -396,17 +612,22 @@ public static partial class CommandPaletteEngine
         if (explicitEq) expr = expr[1..].Trim();
         if (string.IsNullOrEmpty(expr)) return false;
 
-        bool hasOperator = expr.IndexOfAny(['+', '-', '*', '/', '^', '%']) >= 0;
+        // Allow thousands-separator commas inside arithmetic expressions (e.g. "1,200 * 1.15")
+        string cleanedExpr = expr.Replace(",", string.Empty);
+
+        bool hasOperator = cleanedExpr.IndexOfAny(['+', '-', '*', '/', '^', '%']) >= 0;
         if (!explicitEq && !hasOperator) return false;
 
         // Reject expressions with letters (so normal words like "wi-fi" don't evaluate)
-        foreach (char c in expr)
+        foreach (char c in cleanedExpr)
         {
             if (!(char.IsDigit(c) || c is '.' or '+' or '-' or '*' or '/' or '^' or '%' or '(' or ')' or ' '))
             {
                 return false;
             }
         }
+
+        expr = cleanedExpr;
 
         var parser = new ExprParser(expr);
         if (parser.TryParse(out double result) && !double.IsNaN(result) && !double.IsInfinity(result))

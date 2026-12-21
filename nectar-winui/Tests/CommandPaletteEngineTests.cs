@@ -92,4 +92,92 @@ public sealed class CommandPaletteEngineTests
         Assert.Equal("21.00:1", payload);
         Assert.Contains("AAA", title);
     }
+
+    [Fact]
+    public void TryEvaluateUtility_GeneratesUuidVariants()
+    {
+        const string fixedGuid = "12345678-9abc-def0-1234-56789abcdef0";
+        Assert.True(CommandPaletteEngine.TryEvaluateUtility("uuid", out _, out _, out string p1, out string b1, guidFactory: () => fixedGuid));
+        Assert.Equal(fixedGuid, p1);
+        Assert.Equal("UUID", b1);
+
+        Assert.True(CommandPaletteEngine.TryEvaluateUtility("uuid upper", out _, out _, out string p2, out _, guidFactory: () => fixedGuid));
+        Assert.Equal(fixedGuid.ToUpperInvariant(), p2);
+
+        Assert.True(CommandPaletteEngine.TryEvaluateUtility("uuid short", out _, out _, out string p3, out _, guidFactory: () => fixedGuid));
+        Assert.Equal("12345678", p3);
+    }
+
+    [Fact]
+    public void TryEvaluateUtility_HandlesEpochNowAndDecoding()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
+        Assert.True(CommandPaletteEngine.TryEvaluateUtility("unix", out string nowTitle, out _, out string nowPayload, out string badge, nowOverride: fixedNow));
+        Assert.Equal(fixedNow.ToUnixTimeSeconds().ToString(), nowTitle);
+        Assert.Equal(nowTitle, nowPayload);
+        Assert.Equal("Epoch", badge);
+
+        Assert.True(CommandPaletteEngine.TryEvaluateUtility("1700000000", out string decTitle, out _, out _, out string decBadge));
+        Assert.Equal("2023-11-14 22:13:20 UTC", decTitle);
+        Assert.Equal("Epoch", decBadge);
+
+        Assert.True(CommandPaletteEngine.TryEvaluateUtility("1700000000000", out string decMsTitle, out _, out _, out _));
+        Assert.Equal("2023-11-14 22:13:20 UTC", decMsTitle);
+    }
+
+    [Fact]
+    public void TryEvaluateUtility_EncodesAndDecodesBase64()
+    {
+        Assert.True(CommandPaletteEngine.TryEvaluateUtility("b64 hello nectar", out string encoded, out _, out string encPayload, out string badge));
+        Assert.Equal("aGVsbG8gbmVjdGFy", encoded);
+        Assert.Equal(encoded, encPayload);
+        Assert.Equal("Base64", badge);
+
+        Assert.True(CommandPaletteEngine.TryEvaluateUtility("unb64 aGVsbG8gbmVjdGFy", out string decoded, out _, out string decPayload, out _));
+        Assert.Equal("hello nectar", decoded);
+        Assert.Equal("hello nectar", decPayload);
+
+        Assert.False(CommandPaletteEngine.TryEvaluateUtility("unb64 !!!not-valid!!!", out _, out _, out _, out _));
+    }
+
+    [Fact]
+    public void TryExtractSwatchColors_ExtractsSingleAndDualWcagColors()
+    {
+        var colorResults = CommandPaletteEngine.Search("#12F999", Array.Empty<PaletteItem>());
+        Assert.Single(colorResults);
+        Assert.True(CommandPaletteEngine.TryExtractSwatchColors(colorResults[0], out var c1, out var c2));
+        Assert.Equal(((byte)18, (byte)249, (byte)153), c1);
+        Assert.Null(c2);
+
+        var wcagResults = CommandPaletteEngine.Search("contrast #FFFFFF on #12F999", Array.Empty<PaletteItem>());
+        Assert.Single(wcagResults);
+        Assert.True(CommandPaletteEngine.TryExtractSwatchColors(wcagResults[0], out var fg, out var bg));
+        Assert.Equal(((byte)255, (byte)255, (byte)255), fg);
+        Assert.Equal(((byte)18, (byte)249, (byte)153), bg);
+    }
+
+    [Fact]
+    public void TryEvaluateMathOrUnit_SupportsThousandsCommas()
+    {
+        Assert.True(CommandPaletteEngine.TryEvaluateMathOrUnit("1,200 * 1.15", out string result, out _));
+        Assert.Equal("1,380", result);
+    }
+
+    [Theory]
+    [InlineData("Headphones (AirPods Pro)", "AirPods Pro")]
+    [InlineData("Speakers (Realtek(R) Audio)", "Speakers · Realtek Audio")]
+    [InlineData("", "Output device")]
+    public void ShortenAudioDeviceName_FormatsCleanly(string raw, string expected)
+    {
+        Assert.Equal(expected, CommandPaletteEngine.ShortenAudioDeviceName(raw));
+    }
+
+    [Fact]
+    public void MatchesClipboardQuery_FiltersByTextKindAndPinned()
+    {
+        Assert.True(CommandPaletteEngine.MatchesClipboardQuery("https://github.com/Nectar", "https://github.com/Nectar", "Link", false, "github"));
+        Assert.True(CommandPaletteEngine.MatchesClipboardQuery("snippet", "full secret body", "Text", false, "secret"));
+        Assert.True(CommandPaletteEngine.MatchesClipboardQuery("pinned note", "pinned note", "Text", true, "pinned"));
+        Assert.False(CommandPaletteEngine.MatchesClipboardQuery("normal note", "normal note", "Text", false, "pinned"));
+    }
 }

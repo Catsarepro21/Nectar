@@ -230,7 +230,14 @@ public sealed class SystemControlService
             }
             Guid iid = IidIAudioEndpointVolume;
             int hr = device.Activate(ref iid, 23, IntPtr.Zero, out object obj);
-            return hr == 0 ? obj as IAudioEndpointVolume : null;
+            if (hr != 0)
+            {
+                if (obj is not null && Marshal.IsComObject(obj)) Marshal.ReleaseComObject(obj);
+                return null;
+            }
+            if (obj is IAudioEndpointVolume endpoint) return endpoint;
+            if (obj is not null && Marshal.IsComObject(obj)) Marshal.ReleaseComObject(obj);
+            return null;
         }
         catch { return null; }
         finally
@@ -654,11 +661,17 @@ public sealed class SystemControlService
             if (type is null) return null;
             enumerator = Activator.CreateInstance(type) as IMMDeviceEnumerator;
             if (enumerator is null) return null;
-            enumerator.GetDefaultAudioEndpoint(0, 1, out device);
-            if (device is null) return null;
+            if (enumerator.GetDefaultAudioEndpoint(0, 1, out device) != 0 || device is null) return null;
             Guid iid = IidIAudioEndpointVolume;
-            device.Activate(ref iid, 23, IntPtr.Zero, out object obj);
-            return obj as IAudioEndpointVolume;
+            int hr = device.Activate(ref iid, 23, IntPtr.Zero, out object obj);
+            if (hr != 0)
+            {
+                if (obj is not null && Marshal.IsComObject(obj)) Marshal.ReleaseComObject(obj);
+                return null;
+            }
+            if (obj is IAudioEndpointVolume endpoint) return endpoint;
+            if (obj is not null && Marshal.IsComObject(obj)) Marshal.ReleaseComObject(obj);
+            return null;
         }
         catch { return null; }
         finally

@@ -70,13 +70,14 @@
         <Grid x:Name="NotchHost"
               HorizontalAlignment="Center"
               VerticalAlignment="Top"
-              Width="160"
-              Height="30">
+              Width="172"
+              Height="32">
             <!-- Flush top-bezel hardware silhouette with concave shoulders -->
             <Path x:Name="NotchOutlinePath"
                   Fill="#EB07090D"
                   Stroke="#18FFFFFF"
                   StrokeThickness="0.75"
+                  Margin="0.5,0,0.5,0.5"
                   IsHitTestVisible="False" />
 
             <Border x:Name="PillSurface"
@@ -230,11 +231,12 @@
                         <StackPanel Orientation="Horizontal"
                                     HorizontalAlignment="Center"
                                     VerticalAlignment="Center"
-                                    Spacing="7">
+                                    Margin="0,0,0,1"
+                                    Spacing="8">
                             <TextBlock x:Name="CompactClockText"
                                        Text="12:00 PM"
                                        FontFamily="Segoe UI Variable"
-                                       FontSize="12"
+                                       FontSize="11.5"
                                        FontWeight="SemiBold"
                                        Typography.NumeralAlignment="Tabular"
                                        Foreground="#F5F7FA"
@@ -250,7 +252,7 @@
                                 <TextBlock x:Name="CompactTempText"
                                            Text="--°"
                                            FontFamily="Segoe UI Variable"
-                                           FontSize="12"
+                                           FontSize="11.5"
                                            FontWeight="SemiBold"
                                            Typography.NumeralAlignment="Tabular"
                                            Foreground="#E6ECF5"
@@ -688,7 +690,7 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
 
-                                    <Border Grid.Column="0" Width="56" Height="56" CornerRadius="12" Background="#14FFFFFF">
+                                    <Border Grid.Column="0" Width="56" Height="56" CornerRadius="12" Background="#14FFFFFF" BorderBrush="#16FFFFFF" BorderThickness="1">
                                         <Grid>
                                             <FontIcon x:Name="ExpandedAlbumFallbackIcon" Glyph="&#xE8D6;" FontSize="22" Foreground="#8C96A8" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                             <Image x:Name="ExpandedAlbumArt" Stretch="UniformToFill" Visibility="Collapsed" />
@@ -704,8 +706,8 @@
                                         <Button Click="MediaPrev_Click" Width="32" Height="32" Padding="0" CornerRadius="16" Background="#12FFFFFF" BorderThickness="0">
                                             <FontIcon Glyph="&#xE892;" FontSize="12" Foreground="#E6ECF5" />
                                         </Button>
-                                        <Button x:Name="MediaPlayPauseButton" Click="MediaPlayPause_Click" Width="36" Height="36" Padding="0" CornerRadius="18" Background="#24FFFFFF" BorderThickness="0">
-                                            <FontIcon x:Name="MediaPlayPauseIcon" Glyph="&#xE768;" FontSize="14" Foreground="#F5F7FA" />
+                                        <Button x:Name="MediaPlayPauseButton" Click="MediaPlayPause_Click" Width="36" Height="36" Padding="0" CornerRadius="18" Background="#F5F7FA" BorderThickness="0">
+                                            <FontIcon x:Name="MediaPlayPauseIcon" Glyph="&#xE768;" FontSize="14" Foreground="#0B0E14" />
                                         </Button>
                                         <Button Click="MediaNext_Click" Width="32" Height="32" Padding="0" CornerRadius="16" Background="#12FFFFFF" BorderThickness="0">
                                             <FontIcon Glyph="&#xE893;" FontSize="12" Foreground="#E6ECF5" />
@@ -739,7 +741,7 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="178" />
                                     </Grid.ColumnDefinitions>
-                                    <Border x:Name="MediaVolumeTrack" Grid.Column="0" Height="26" CornerRadius="9" Background="#14FFFFFF"
+                                    <Border x:Name="MediaVolumeTrack" Grid.Column="0" Height="28" CornerRadius="10" Background="#14FFFFFF" BorderBrush="#1AFFFFFF" BorderThickness="1"
                                             PointerPressed="MediaVolume_PointerPressed" PointerMoved="MediaVolume_PointerMoved"
                                             PointerReleased="MediaVolume_PointerReleased" PointerCaptureLost="MediaVolume_PointerCaptureLost"
                                             PointerWheelChanged="VolumeCapsule_PointerWheelChanged">
@@ -751,7 +753,38 @@
                                             </Grid>
                                         </Grid>
                                     </Border>
-                                    <ComboBox x:Name="MediaOutputDeviceCombo" Grid.Column="1" HorizontalAlignment="Stretch" Height="28" FontFamily="Segoe UI Variable" FontSize="11" CornerRadius="8" Background="#0DFFFFFF" BorderBrush="#1AFFFFFF" Foreground="#F5F7FA" PlaceholderText="Output device" SelectionChanged="MediaOutputDeviceCombo_SelectionChanged" />
+                                    <Button x:Name="MediaOutputPillBtn"
+                                            Grid.Column="1"
+                                            HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Stretch"
+                                            Height="28"
+                                            Padding="9,0,8,0"
+                                            CornerRadius="10"
+                                            Background="#10FFFFFF"
+                                            BorderBrush="#1AFFFFFF"
+                                            BorderThickness="1">
+                                        <Button.Flyout>
+                                            <MenuFlyout x:Name="MediaOutputFlyout" Opening="MediaOutputFlyout_Opening" Placement="BottomEdgeAlignedRight" />
+                                        </Button.Flyout>
+                                        <Grid ColumnSpacing="6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <FontIcon Grid.Column="0" Glyph="&#xE7F5;" FontSize="11" Foreground="#C8D0DE" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="MediaOutputDeviceText"
+                                                       Grid.Column="1"
+                                                       Text="Output device"
+                                                       FontFamily="Segoe UI Variable"
+                                                       FontSize="11"
+                                                       Foreground="#E6ECF5"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       MaxLines="1"
+                                                       VerticalAlignment="Center" />
+                                            <FontIcon Grid.Column="2" Glyph="&#xE70D;" FontSize="9" Foreground="#8C96A8" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </Button>
                                 </Grid>
                             </StackPanel>
                         </Border>
@@ -998,9 +1031,44 @@
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
-                        <Grid Grid.Row="0" Margin="0,0,0,6">
-                            <TextBlock x:Name="ClipsHeaderText" Text="Clipboard History (0 / 15)" FontFamily="Segoe UI Variable" FontSize="11.5" FontWeight="SemiBold" Foreground="#C8D0DE" VerticalAlignment="Center" />
-                            <Button Click="ClipsClear_Click" HorizontalAlignment="Right" Background="#0DFFFFFF" BorderThickness="0" CornerRadius="8" Padding="8,3">
+                        <Grid Grid.Row="0" Margin="0,0,0,6" ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="ClipsHeaderText" Grid.Column="0" Text="Clipboard History (0 / 15)" FontFamily="Segoe UI Variable" FontSize="11.5" FontWeight="SemiBold" Foreground="#C8D0DE" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            <Border Grid.Column="1" CornerRadius="8" Background="#0EFFFFFF" BorderBrush="#18FFFFFF" BorderThickness="1" Height="24" Width="168" Padding="7,0">
+                                <Grid ColumnSpacing="5">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon Grid.Column="0" Glyph="&#xE721;" FontSize="10" Foreground="#8C96A8" VerticalAlignment="Center" />
+                                    <TextBox x:Name="ClipsSearchBox"
+                                             Grid.Column="1"
+                                             PlaceholderText="Filter clips..."
+                                             FontFamily="Segoe UI Variable"
+                                             FontSize="10.5"
+                                             Foreground="#E6ECF5"
+                                             Background="Transparent"
+                                             BorderThickness="0"
+                                             MinHeight="0"
+                                             Padding="0,3,0,2"
+                                             VerticalAlignment="Center"
+                                             TextChanged="ClipsSearchBox_TextChanged">
+                                        <TextBox.Resources>
+                                            <SolidColorBrush x:Key="TextControlBackground" Color="Transparent" />
+                                            <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent" />
+                                            <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent" />
+                                            <SolidColorBrush x:Key="TextControlBorderBrush" Color="Transparent" />
+                                            <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="Transparent" />
+                                            <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="Transparent" />
+                                        </TextBox.Resources>
+                                    </TextBox>
+                                </Grid>
+                            </Border>
+                            <Button x:Name="ClipsClearBtn" Grid.Column="2" Click="ClipsClear_Click" HorizontalAlignment="Right" Background="#0DFFFFFF" BorderThickness="0" CornerRadius="8" Padding="8,3">
                                 <TextBlock Text="Clear Unpinned" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#9AA3B2" />
                             </Button>
                         </Grid>
@@ -1058,7 +1126,7 @@
                     </Grid>
 
                     <!-- TAB 5: DROP (Borderless AirDrop Shelf + Peer Avatars / Minimalist Ripple) -->
-                    <Grid x:Name="PanelDrop" Grid.Row="1" Visibility="Collapsed" Padding="4,2">
+                    <Grid x:Name="PanelDrop" Grid.Row="1" Visibility="Collapsed" Padding="4,4,4,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="1.05*" />
                             <ColumnDefinition Width="Auto" />
@@ -1133,6 +1201,7 @@
                                             Background="#1AFFFFFF"
                                             BorderBrush="#24FFFFFF"
                                             BorderThickness="1"
+                                            Margin="0,0,0,16"
                                             VerticalAlignment="Center">
                                         <TextBlock x:Name="DropSendBtnText" Text="Send" FontFamily="Segoe UI Variable" FontSize="11.5" FontWeight="SemiBold" Foreground="#7A8496" />
                                     </Button>
@@ -1148,7 +1217,7 @@
                                                Text="Scanning nearby..."
                                                FontFamily="Segoe UI Variable"
                                                FontSize="10"
-                                               Foreground="#6E788A"
+                                               Foreground="#8C96A8"
                                                VerticalAlignment="Center"
                                                TextTrimming="CharacterEllipsis" />
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -1184,7 +1253,7 @@
                                                Text="Scanning nearby..."
                                                FontFamily="Segoe UI Variable"
                                                FontSize="10"
-                                               Foreground="#6E788A"
+                                               Foreground="#8C96A8"
                                                VerticalAlignment="Center"
                                                TextTrimming="CharacterEllipsis" />
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -1305,7 +1374,7 @@
                         <!-- STYLE B (Default): Cropped Titanium Lockscreen Preview + Quick Actions -->
                         <Grid x:Name="PhoneLockscreenView" Visibility="Visible" ColumnSpacing="20">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="124" />
+                                <ColumnDefinition Width="134" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
 
@@ -1315,7 +1384,7 @@
                                     Height="122"
                                     VerticalAlignment="Bottom"
                                     HorizontalAlignment="Center"
-                                    Margin="0,4,0,-14"
+                                    Margin="0,4,0,-12"
                                     CornerRadius="22,22,0,0"
                                     Background="#FF090B10"
                                     BorderThickness="2,2,2,0">
@@ -1331,7 +1400,7 @@
                                         <LinearGradientBrush StartPoint="0.15,0" EndPoint="0.85,1">
                                             <GradientStop Color="#FF222734" Offset="0" />
                                             <GradientStop Color="#FF11141C" Offset="0.55" />
-                                            <GradientStop Color="#FF080A0F" Offset="1" />
+                                            <GradientStop Color="#FF05070B" Offset="1" />
                                         </LinearGradientBrush>
                                     </Border.Background>
                                     <Grid>
@@ -1382,7 +1451,7 @@
                                             Padding="0"
                                             CornerRadius="17"
                                             Background="#14FFFFFF"
-                                            BorderBrush="#22FFFFFF"
+                                            BorderBrush="#18FFFFFF"
                                             BorderThickness="1"
                                             ToolTipService.ToolTip="Refresh iPhone status">
                                         <FontIcon Glyph="&#xE72C;" FontSize="12" Foreground="#CBD5E1" />
@@ -1393,7 +1462,7 @@
                                             Padding="0"
                                             CornerRadius="17"
                                             Background="#14FFFFFF"
-                                            BorderBrush="#22FFFFFF"
+                                            BorderBrush="#18FFFFFF"
                                             BorderThickness="1"
                                             ToolTipService.ToolTip="Configure iPhone Link path">
                                         <FontIcon Glyph="&#xE713;" FontSize="12" Foreground="#CBD5E1" />

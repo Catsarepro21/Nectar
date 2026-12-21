@@ -27,6 +27,15 @@ public sealed class ClipboardHistoryService : IDisposable
         get { lock (_sync) return [.. _entries]; }
     }
 
+    public static IReadOnlyList<ClipboardEntry> Filter(IReadOnlyList<ClipboardEntry> entries, string? rawQuery)
+    {
+        if (entries is null || entries.Count == 0) return Array.Empty<ClipboardEntry>();
+        if (string.IsNullOrWhiteSpace(rawQuery)) return entries;
+        return entries
+            .Where(e => CommandPaletteEngine.MatchesClipboardQuery(e.PreviewText, e.FullContent, e.Kind, e.IsPinned, rawQuery))
+            .ToList();
+    }
+
     public event EventHandler? HistoryChanged;
 
     public void Initialize()

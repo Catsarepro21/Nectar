@@ -188,8 +188,12 @@ public sealed class PrivacyIndicatorService : IDisposable
         if (_disposed) return;
         _disposed = true;
         try { _stopEvent.Set(); } catch { }
-        try { _watchThread?.Join(500); } catch { }
-        _stopEvent.Dispose();
+        bool exited = true;
+        try { exited = _watchThread is null || _watchThread.Join(500); } catch { exited = false; }
+        if (exited)
+        {
+            _stopEvent.Dispose();
+        }
     }
 
     private static readonly IntPtr HKEY_CURRENT_USER = new(unchecked((int)0x80000001));

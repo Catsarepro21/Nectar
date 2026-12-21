@@ -116,7 +116,7 @@ public sealed class NotificationService : IDisposable
     {
         try
         {
-            Process.Start(new ProcessStartInfo("ms-settings:privacy-notifications") { UseShellExecute = true });
+            using var _ = Process.Start(new ProcessStartInfo("ms-settings:privacy-notifications") { UseShellExecute = true });
         }
         catch { }
     }
@@ -125,11 +125,13 @@ public sealed class NotificationService : IDisposable
     {
         if (_listener is null || _listenerWired) return;
         _listenerWired = true;
-        _listener.NotificationChanged += (_, _) =>
-        {
-            if (_suppressNativeToasts) CloakExistingNativeToasts();
-            _ = RefreshAsync(raisePopupsForNew: true);
-        };
+        _listener.NotificationChanged += OnNotificationChanged;
+    }
+
+    private void OnNotificationChanged(UserNotificationListener sender, UserNotificationChangedEventArgs args)
+    {
+        if (_suppressNativeToasts) CloakExistingNativeToasts();
+        _ = RefreshAsync(raisePopupsForNew: true);
     }
 
     public async Task RefreshAsync(bool raisePopupsForNew = false)
@@ -154,6 +156,7 @@ public sealed class NotificationService : IDisposable
 
                 lock (_sync)
                 {
+                    if (_seenIds.Count >= 512) _seenIds.Clear();
                     if (_seenIds.Add(n.Id) && raisePopupsForNew && newestArrived is null)
                     {
                         newestArrived = item;
@@ -395,8 +398,20 @@ public sealed class NotificationService : IDisposable
                 Win32InteropHelper.EVENT_OBJECT_SHOW,
                 IntPtr.Zero, _toastShowProc, 0, 0,
                 Win32InteropHelper.WINEVENT_OUTOFCONTEXT | Win32InteropHelper.WINEVENT_SKIPOWNPROCESS);
+            if (_toastShowHook == IntPtr.Zero && _toastShowPin.IsAllocated)
+            {
+                _toastShowPin.Free();
+                _toastShowProc = null;
+            }
         }
-        catch { }
+        catch
+        {
+            if (_toastShowHook == IntPtr.Zero && _toastShowPin.IsAllocated)
+            {
+                _toastShowPin.Free();
+                _toastShowProc = null;
+            }
+        }
     }
 
     private void UninstallToastCloakHook()
@@ -504,6 +519,11 @@ public sealed class NotificationService : IDisposable
     public void Dispose()
     {
         _suppressNativeToasts = false;
+        if (_listener is not null && _listenerWired)
+        {
+            try { _listener.NotificationChanged -= OnNotificationChanged; } catch { }
+            _listenerWired = false;
+        }
         UninstallToastCloakHook();
         UncloakNativeToasts();
         ApplyRegistryToastSuppression(false);

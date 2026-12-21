@@ -27,7 +27,7 @@ namespace Nectar.WinUI.Windows;
 public sealed partial class SpotlightWindow : Window
 {
     private const double PaletteWidthDip = 640.0;
-    private const double BaseHeightDip = 104.0;
+    private const double BaseHeightDip = 112.0;
     private const double RowHeightDip = 48.0;
     private const int MaxResults = 7;
 
@@ -239,6 +239,10 @@ public sealed partial class SpotlightWindow : Window
             Win32InteropHelper.HWND_TOPMOST,
             xPx, yPx, wPx, hPx,
             Win32InteropHelper.SWP_NOACTIVATE);
+
+        int rPx = (int)Math.Round(36.0 * scale);
+        IntPtr rgn = Win32InteropHelper.CreateRoundRectRgn(0, 0, wPx + 1, hPx + 1, rPx, rPx);
+        Win32InteropHelper.ApplyWindowRegion(_hwnd, rgn, true);
     }
 
     private void EnsureStartMenuIndexed()
@@ -445,23 +449,69 @@ public sealed partial class SpotlightWindow : Window
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
+            UIElement leadingVisual;
+            if (CommandPaletteEngine.TryExtractSwatchColors(item, out var primaryColor, out var secondaryColor))
+            {
+                if (secondaryColor is { } bgColor)
+                {
+                    leadingVisual = new Border
+                    {
+                        Width = 24,
+                        Height = 24,
+                        CornerRadius = new CornerRadius(12),
+                        Background = new SolidColorBrush(Color.FromArgb(255, bgColor.R, bgColor.G, bgColor.B)),
+                        BorderBrush = new SolidColorBrush(Color.FromArgb(64, 255, 255, 255)),
+                        BorderThickness = new Thickness(1),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Child = new Border
+                        {
+                            Width = 10,
+                            Height = 10,
+                            CornerRadius = new CornerRadius(5),
+                            Background = new SolidColorBrush(Color.FromArgb(255, primaryColor.R, primaryColor.G, primaryColor.B)),
+                            BorderBrush = new SolidColorBrush(Color.FromArgb(51, 255, 255, 255)),
+                            BorderThickness = new Thickness(1),
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            VerticalAlignment = VerticalAlignment.Center
+                        }
+                    };
+                }
+                else
+                {
+                    leadingVisual = new Border
+                    {
+                        Width = 22,
+                        Height = 22,
+                        CornerRadius = new CornerRadius(11),
+                        Background = new SolidColorBrush(Color.FromArgb(255, primaryColor.R, primaryColor.G, primaryColor.B)),
+                        BorderBrush = new SolidColorBrush(Color.FromArgb(51, 255, 255, 255)),
+                        BorderThickness = new Thickness(1),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                }
+            }
+            else
+            {
+                leadingVisual = new FontIcon
+                {
+                    Glyph = item.Glyph,
+                    FontSize = 13,
+                    Foreground = new SolidColorBrush(item.Kind == PaletteItemKind.Calculator
+                        ? Color.FromArgb(255, 245, 247, 250)
+                        : Color.FromArgb(235, 226, 232, 240))
+                };
+            }
+
             var iconBox = new Border
             {
                 Width = 28,
                 Height = 28,
                 CornerRadius = new CornerRadius(8),
-                Background = new SolidColorBrush(item.Kind == PaletteItemKind.Calculator
-                    ? Color.FromArgb(46, 59, 130, 246)
-                    : Color.FromArgb(20, 255, 255, 255)),
+                Background = new SolidColorBrush(Color.FromArgb(20, 255, 255, 255)),
                 VerticalAlignment = VerticalAlignment.Center,
-                Child = new FontIcon
-                {
-                    Glyph = item.Glyph,
-                    FontSize = 13,
-                    Foreground = new SolidColorBrush(item.Kind == PaletteItemKind.Calculator
-                        ? Color.FromArgb(255, 147, 197, 253)
-                        : Color.FromArgb(235, 226, 232, 240))
-                }
+                Child = leadingVisual
             };
             Grid.SetColumn(iconBox, 0);
             grid.Children.Add(iconBox);
@@ -513,10 +563,10 @@ public sealed partial class SpotlightWindow : Window
                 CornerRadius = new CornerRadius(10),
                 Padding = new Thickness(8, 0, 10, 0),
                 Background = new SolidColorBrush(selected
-                    ? Color.FromArgb(46, 59, 130, 246)
+                    ? Color.FromArgb(28, 255, 255, 255)
                     : Color.FromArgb(0, 0, 0, 0)),
                 BorderBrush = new SolidColorBrush(selected
-                    ? Color.FromArgb(95, 96, 165, 250)
+                    ? Color.FromArgb(38, 255, 255, 255)
                     : Color.FromArgb(0, 0, 0, 0)),
                 BorderThickness = new Thickness(1),
                 Child = grid
@@ -545,10 +595,10 @@ public sealed partial class SpotlightWindow : Window
         {
             bool sel = i == _selectedIndex;
             _rowContainers[i].Background = new SolidColorBrush(sel
-                ? Color.FromArgb(46, 59, 130, 246)
+                ? Color.FromArgb(28, 255, 255, 255)
                 : Color.FromArgb(0, 0, 0, 0));
             _rowContainers[i].BorderBrush = new SolidColorBrush(sel
-                ? Color.FromArgb(95, 96, 165, 250)
+                ? Color.FromArgb(38, 255, 255, 255)
                 : Color.FromArgb(0, 0, 0, 0));
         }
     }

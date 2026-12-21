@@ -14,10 +14,12 @@ public sealed record MediaSnapshot(
     TimeSpan Duration,
     IRandomAccessStreamReference? Thumbnail);
 
-public sealed class MediaService
+public sealed class MediaService : IDisposable
 {
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
     private GlobalSystemMediaTransportControlsSession? _currentSession;
+    private long _refreshGeneration;
+    private bool _disposed;
 
     public MediaSnapshot Current { get; private set; } = new(false, false, string.Empty, string.Empty, TimeSpan.Zero, TimeSpan.Zero, null);
 
@@ -152,7 +154,10 @@ public sealed class MediaService
 
     private async Task RefreshSnapshotAsync()
     {
-        if (_currentSession is null)
+        if (_disposed) return;
+        long gen = Interlocked.Increment(ref _refreshGeneration);
+        var session = _currentSession;
+        if (session is null)
         {
             Current = new MediaSnapshot(false, false, string.Empty, string.Empty, TimeSpan.Zero, TimeSpan.Zero, null);
             MediaChanged?.Invoke(this, Current);
@@ -161,10 +166,12 @@ public sealed class MediaService
 
         try
         {
-            var playback = _currentSession.GetPlaybackInfo();
+            var playback = session.GetPlaybackInfo();
             bool isPlaying = playback.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
-            var props = await _currentSession.TryGetMediaPropertiesAsync();
-            var tl = _currentSession.GetTimelineProperties();
+            var props = await session.TryGetMediaPropertiesAsync();
+            if (_disposed || Volatile.Read(ref _refreshGeneration) != gen) return;
+
+            var tl = session.GetTimelineProperties();
             TimeSpan duration = tl.EndTime > tl.StartTime ? tl.EndTime - tl.StartTime : TimeSpan.Zero;
             TimeSpan position = tl.Position > tl.StartTime ? tl.Position - tl.StartTime : TimeSpan.Zero;
 
@@ -180,5 +187,17 @@ public sealed class MediaService
             MediaChanged?.Invoke(this, Current);
         }
         catch { }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        if (_manager is not null)
+        {
+            try { _manager.CurrentSessionChanged -= OnCurrentSessionChanged; } catch { }
+            _manager = null;
+        }
+        AttachSession(null);
     }
 }

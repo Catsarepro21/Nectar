@@ -298,12 +298,15 @@ public sealed class TelemetryService
             };
             using var proc = Process.Start(psi);
             if (proc is null) return (null, null);
-            string output = proc.StandardOutput.ReadToEnd();
+            var stdoutTask = proc.StandardOutput.ReadToEndAsync();
+            var stderrTask = proc.StandardError.ReadToEndAsync();
             if (!proc.WaitForExit(1500))
             {
-                try { proc.Kill(); } catch { }
+                try { proc.Kill(entireProcessTree: true); } catch { }
                 return (null, null);
             }
+            string output = stdoutTask.Wait(250) ? stdoutTask.Result : string.Empty;
+            _ = stderrTask.Wait(100);
 
             var firstLine = output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
             if (string.IsNullOrWhiteSpace(firstLine)) return (null, null);
@@ -341,12 +344,15 @@ public sealed class TelemetryService
             };
             using var proc = Process.Start(psi);
             if (proc is null) return (null, null);
-            string output = proc.StandardOutput.ReadToEnd().Trim();
+            var stdoutTask = proc.StandardOutput.ReadToEndAsync();
+            var stderrTask = proc.StandardError.ReadToEndAsync();
             if (!proc.WaitForExit(2200))
             {
-                try { proc.Kill(); } catch { }
+                try { proc.Kill(entireProcessTree: true); } catch { }
                 return (null, null);
             }
+            string output = (stdoutTask.Wait(250) ? stdoutTask.Result : string.Empty).Trim();
+            _ = stderrTask.Wait(100);
 
             var parts = output.Split('|');
             if (parts.Length < 2) return (null, null);

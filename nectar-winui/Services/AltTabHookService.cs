@@ -158,7 +158,8 @@ public sealed class AltTabHookService : IDisposable
             {
                 bool ctrlDown = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_CONTROL) & 0x8000) != 0;
                 bool shiftDown = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_SHIFT) & 0x8000) != 0;
-                bool altHeld = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_MENU) & 0x8000) != 0;
+                bool altHeld = ((info.flags & 0x20) != 0) ||
+                    ((Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_MENU) & 0x8000) != 0);
 
                 bool matched = NotchHotkeyPreset switch
                 {
@@ -256,21 +257,30 @@ public sealed class AltTabHookService : IDisposable
                         _switcherVisible = false;
                         _window.CommitAndHide();
                     }
-                    else if (isKeyDown && vk == Win32InteropHelper.VK_ESCAPE)
+                    else if (isKeyDown && (vk == Win32InteropHelper.VK_ESCAPE || vk == Win32InteropHelper.VK_LEFT || vk == Win32InteropHelper.VK_RIGHT))
                     {
-                        _switcherVisible = false;
-                        _window.CancelAndHide();
-                        return (IntPtr)1;
-                    }
-                    else if (isKeyDown && vk == Win32InteropHelper.VK_LEFT)
-                    {
-                        _window.CycleSelection(-1);
-                        return (IntPtr)1;
-                    }
-                    else if (isKeyDown && vk == Win32InteropHelper.VK_RIGHT)
-                    {
-                        _window.CycleSelection(1);
-                        return (IntPtr)1;
+                        if (!altDown)
+                        {
+                            // Alt keyup was lost (e.g. UAC / elevated window); recover cleanly without swallowing user keys
+                            _switcherVisible = false;
+                            _window.CommitAndHide();
+                        }
+                        else if (vk == Win32InteropHelper.VK_ESCAPE)
+                        {
+                            _switcherVisible = false;
+                            _window.CancelAndHide();
+                            return (IntPtr)1;
+                        }
+                        else if (vk == Win32InteropHelper.VK_LEFT)
+                        {
+                            _window.CycleSelection(-1);
+                            return (IntPtr)1;
+                        }
+                        else
+                        {
+                            _window.CycleSelection(1);
+                            return (IntPtr)1;
+                        }
                     }
                 }
             }

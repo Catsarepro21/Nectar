@@ -92,29 +92,36 @@ public sealed partial class AltTabWindow : Window
 
     private void ConfigureObsidianAcrylic()
     {
-        if (!DesktopAcrylicController.IsSupported())
+        try
+        {
+            if (!DesktopAcrylicController.IsSupported())
+            {
+                OrbitCircleSurface.Background = new SolidColorBrush(Color.FromArgb(242, 9, 11, 16));
+                return;
+            }
+
+            _backdropConfig = new SystemBackdropConfiguration
+            {
+                IsInputActive = true,
+                Theme = SystemBackdropTheme.Dark
+            };
+
+            _acrylicController = new DesktopAcrylicController
+            {
+                Kind = DesktopAcrylicKind.Thin,
+                TintColor = Color.FromArgb(255, 10, 13, 20),
+                TintOpacity = 0.14f,
+                LuminosityOpacity = 0.22f,
+                FallbackColor = Color.FromArgb(200, 10, 13, 20)
+            };
+
+            _acrylicController.AddSystemBackdropTarget(this.As<ICompositionSupportsSystemBackdrop>());
+            _acrylicController.SetSystemBackdropConfiguration(_backdropConfig);
+        }
+        catch
         {
             OrbitCircleSurface.Background = new SolidColorBrush(Color.FromArgb(242, 9, 11, 16));
-            return;
         }
-
-        _backdropConfig = new SystemBackdropConfiguration
-        {
-            IsInputActive = true,
-            Theme = SystemBackdropTheme.Dark
-        };
-
-        _acrylicController = new DesktopAcrylicController
-        {
-            Kind = DesktopAcrylicKind.Thin,
-            TintColor = Color.FromArgb(255, 10, 13, 20),
-            TintOpacity = 0.14f,
-            LuminosityOpacity = 0.22f,
-            FallbackColor = Color.FromArgb(200, 10, 13, 20)
-        };
-
-        _acrylicController.AddSystemBackdropTarget(this.As<ICompositionSupportsSystemBackdrop>());
-        _acrylicController.SetSystemBackdropConfiguration(_backdropConfig);
     }
 
     public void ShowAndCycle(int delta)

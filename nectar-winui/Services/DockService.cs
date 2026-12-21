@@ -70,9 +70,19 @@ public sealed class DockService : IDisposable
                 Win32InteropHelper.EVENT_OBJECT_CREATE,
                 Win32InteropHelper.EVENT_OBJECT_NAMECHANGE,
                 IntPtr.Zero, _winEventProc, 0, 0, flags);
+            if (_fgEventHook == IntPtr.Zero && _objEventHook == IntPtr.Zero && _winEventPin.IsAllocated)
+            {
+                _winEventPin.Free();
+                _winEventProc = null;
+            }
         }
         catch (Exception ex)
         {
+            if (_fgEventHook == IntPtr.Zero && _objEventHook == IntPtr.Zero && _winEventPin.IsAllocated)
+            {
+                _winEventPin.Free();
+                _winEventProc = null;
+            }
             Win32InteropHelper.Log($"DockService.InstallWinEventHooks warning: {ex.Message}");
         }
     }
@@ -396,10 +406,16 @@ public sealed class DockService : IDisposable
     private static bool MatchesPinnedApp(PinnedAppEntry pin, string winExeKey, string? winExePath)
     {
         if (string.Equals(winExeKey, pin.ExeName, StringComparison.OrdinalIgnoreCase)) return true;
-        if (!string.IsNullOrWhiteSpace(winExePath) && !string.IsNullOrWhiteSpace(pin.IconPath) &&
-            string.Equals(Path.GetFullPath(winExePath), Path.GetFullPath(pin.IconPath), StringComparison.OrdinalIgnoreCase))
+        if (!string.IsNullOrWhiteSpace(winExePath) && !string.IsNullOrWhiteSpace(pin.IconPath))
         {
-            return true;
+            try
+            {
+                if (string.Equals(Path.GetFullPath(winExePath), Path.GetFullPath(pin.IconPath), StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+            catch { }
         }
         if (winExeKey.Length >= 4 &&
             (pin.ExeName.StartsWith(winExeKey, StringComparison.OrdinalIgnoreCase) ||

@@ -136,6 +136,7 @@ public partial class App : Application
         Privacy.Dispose();
         ClipboardSync.Dispose();
         IPhoneLink.Dispose();
+        Media.Dispose();
         Taskbar.Dispose();
     }
 }

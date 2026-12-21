@@ -27,9 +27,9 @@ namespace Nectar.WinUI.Windows;
 
 public sealed partial class IslandWindow : Window
 {
-    private const double CollapsedIdleWidth = 160.0;   // tight matte obsidian idle notch (includes concave ears)
+    private const double CollapsedIdleWidth = 172.0;   // tight matte obsidian idle notch (includes concave ears)
     private const double CollapsedMediaWidth = 276.0;  // compact active media ticker
-    private const double CollapsedHeight = 30.0;
+    private const double CollapsedHeight = 32.0;
     private const double ExpandedWidth = 580.0;
     private const double FixedHwndWidthDip = 612.0;   // +16 DIP per side for Apple-style spring overshoot
     private const double FixedHwndHeightDip = 404.0;  // +24 DIP vertical overshoot headroom
@@ -59,7 +59,6 @@ public sealed partial class IslandWindow : Window
     private List<AudioOutputDevice> _audioDevices = [];
 
     private bool _isInitialized;
-    private bool _suppressDeviceEvents = true;
     private bool _isExpanded;
     private bool _openedExternally;
     private long _externalOpenTick;
@@ -135,7 +134,6 @@ public sealed partial class IslandWindow : Window
 
     public IslandWindow()
     {
-        _suppressDeviceEvents = true;
         InitializeComponent();
         _hwnd = WindowNative.GetWindowHandle(this);
 
@@ -493,11 +491,11 @@ public sealed partial class IslandWindow : Window
     private double GetExpandedHeightForTab(int tab) => tab switch
     {
         0 => (AdaptiveSuggestionBar?.Visibility == Visibility.Visible ? 226.0 : 194.0), // Status
-        1 => 246.0, // Media
+        1 => 206.0, // Media
         2 => _cachedBrightnessSupported ? 248.0 : 210.0, // Controls (clean 3-row layout, auto-tightens if Brightness hidden)
-        3 => 274.0, // Clips
+        3 => App.ClipboardHistory.Entries.Count == 0 ? 196.0 : 274.0, // Clips
         4 => 188.0, // Focus
-        5 => App.Settings.DropTabStyle == DropTabStyle.MinimalistRipple ? 196.0 : 180.0, // Drop
+        5 => App.Settings.DropTabStyle == DropTabStyle.MinimalistRipple ? 196.0 : 188.0, // Drop
         6 => 264.0, // Alerts Inbox
         7 => 268.0, // Calendar Agenda
         8 => App.Settings.PhoneTabStyle == PhoneTabStyle.CompactBar ? 136.0 : 186.0, // Phone
@@ -1232,10 +1230,6 @@ public sealed partial class IslandWindow : Window
         {
             return true;
         }
-        if (MediaOutputDeviceCombo is not null && MediaOutputDeviceCombo.IsDropDownOpen)
-        {
-            return true;
-        }
         try
         {
             if (RootGrid?.XamlRoot is not null &&
@@ -1246,6 +1240,7 @@ public sealed partial class IslandWindow : Window
         }
         catch { }
         if ((FocusGoalBox is not null && FocusGoalBox.FocusState != FocusState.Unfocused) ||
+            (ClipsSearchBox is not null && ClipsSearchBox.FocusState != FocusState.Unfocused) ||
             (BannerReplyBox is not null && BannerReplyBox.FocusState != FocusState.Unfocused))
         {
             return true;
@@ -1827,23 +1822,11 @@ public sealed partial class IslandWindow : Window
                 var devices = App.SystemControl.GetAudioOutputDevices().ToList();
                 DispatcherQueue.TryEnqueue(() =>
                 {
-                    _suppressDeviceEvents = true;
-                    try
+                    _audioDevices = devices;
+                    var current = _audioDevices.FirstOrDefault(d => d.IsDefault) ?? _audioDevices.FirstOrDefault();
+                    if (MediaOutputDeviceText is not null)
                     {
-                        _audioDevices = devices;
-                        MediaOutputDeviceCombo.Items.Clear();
-                        int defaultIdx = -1;
-                        for (int i = 0; i < _audioDevices.Count; i++)
-                        {
-                            MediaOutputDeviceCombo.Items.Add(_audioDevices[i].Name);
-                            if (_audioDevices[i].IsDefault) defaultIdx = i;
-                        }
-                        if (defaultIdx >= 0) MediaOutputDeviceCombo.SelectedIndex = defaultIdx;
-                        else if (MediaOutputDeviceCombo.Items.Count > 0) MediaOutputDeviceCombo.SelectedIndex = 0;
-                    }
-                    finally
-                    {
-                        _suppressDeviceEvents = false;
+                        MediaOutputDeviceText.Text = CommandPaletteEngine.ShortenAudioDeviceName(current?.Name);
                     }
                 });
             }
@@ -1855,14 +1838,38 @@ public sealed partial class IslandWindow : Window
         });
     }
 
-    private void MediaOutputDeviceCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void MediaOutputFlyout_Opening(object? sender, object e)
     {
-        if (!_isInitialized || _suppressDeviceEvents) return;
-        int idx = MediaOutputDeviceCombo.SelectedIndex;
-        if (idx >= 0 && idx < _audioDevices.Count)
+        if (MediaOutputFlyout is null) return;
+        MediaOutputFlyout.Items.Clear();
+        if (_audioDevices.Count == 0)
         {
-            string targetId = _audioDevices[idx].Id;
-            _ = Task.Run(() => App.SystemControl.SetDefaultAudioOutputDevice(targetId));
+            MediaOutputFlyout.Items.Add(new MenuFlyoutItem { Text = "No audio output devices", IsEnabled = false });
+            RefreshAudioOutputDevicesAsync();
+            return;
+        }
+
+        foreach (var dev in _audioDevices)
+        {
+            var captured = dev;
+            var item = new ToggleMenuFlyoutItem
+            {
+                Text = CommandPaletteEngine.ShortenAudioDeviceName(captured.Name),
+                IsChecked = captured.IsDefault
+            };
+            item.Click += (_, _) =>
+            {
+                if (MediaOutputDeviceText is not null)
+                {
+                    MediaOutputDeviceText.Text = CommandPaletteEngine.ShortenAudioDeviceName(captured.Name);
+                }
+                _ = Task.Run(() =>
+                {
+                    App.SystemControl.SetDefaultAudioOutputDevice(captured.Id);
+                    RefreshAudioOutputDevicesAsync();
+                });
+            };
+            MediaOutputFlyout.Items.Add(item);
         }
     }
 
@@ -2183,31 +2190,51 @@ public sealed partial class IslandWindow : Window
         });
     }
 
+    private void ClipsSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!_isInitialized) return;
+        RefreshClipsList();
+    }
+
     private void RefreshClipsList()
     {
         if (ClipsListPanel is null || ClipsHeaderText is null) return;
         ClipsListPanel.Children.Clear();
         var entries = App.ClipboardHistory.Entries;
-        ClipsHeaderText.Text = $"Clipboard History ({entries.Count} / 15)";
+        string filterQuery = ClipsSearchBox?.Text ?? string.Empty;
+        var filtered = ClipboardHistoryService.Filter(entries, filterQuery);
 
-        if (entries.Count == 0)
+        ClipsHeaderText.Text = string.IsNullOrWhiteSpace(filterQuery)
+            ? $"Clipboard ({entries.Count} / 15)"
+            : $"Clipboard ({filtered.Count} / {entries.Count})";
+
+        if (ClipsClearBtn is not null)
         {
+            bool hasUnpinned = entries.Any(e => !e.IsPinned);
+            ClipsClearBtn.IsEnabled = hasUnpinned;
+            ClipsClearBtn.Opacity = hasUnpinned ? 1.0 : 0.4;
+        }
+
+        if (filtered.Count == 0)
+        {
+            bool isFiltering = !string.IsNullOrWhiteSpace(filterQuery) && entries.Count > 0;
             var emptyStack = new StackPanel
             {
                 Spacing = 5,
                 HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 22, 0, 0)
             };
             emptyStack.Children.Add(new FontIcon
             {
-                Glyph = "\uE8C8",
-                FontSize = 20,
-                Foreground = new SolidColorBrush(Color.FromArgb(180, 148, 163, 184)),
+                Glyph = isFiltering ? "\uE721" : "\uE8C8",
+                FontSize = 18,
+                Foreground = new SolidColorBrush(Color.FromArgb(170, 148, 163, 184)),
                 HorizontalAlignment = HorizontalAlignment.Center
             });
             emptyStack.Children.Add(new TextBlock
             {
-                Text = "Clipboard is empty",
+                Text = isFiltering ? "No matching clips" : "Clipboard is empty",
                 FontFamily = new FontFamily("Segoe UI Variable"),
                 FontSize = 12.5,
                 FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
@@ -2216,7 +2243,9 @@ public sealed partial class IslandWindow : Window
             });
             emptyStack.Children.Add(new TextBlock
             {
-                Text = "Copy text, links, or files anywhere on Windows. Password-manager items are skipped automatically.",
+                Text = isFiltering
+                    ? "Try a different keyword or type 'pinned' to view pinned items."
+                    : "Copy text, links, or files anywhere on Windows. Password-manager items are skipped automatically.",
                 FontFamily = new FontFamily("Segoe UI Variable"),
                 FontSize = 11.0,
                 Foreground = new SolidColorBrush(Color.FromArgb(215, 134, 146, 166)),
@@ -2225,20 +2254,11 @@ public sealed partial class IslandWindow : Window
                 MaxWidth = 380,
                 HorizontalAlignment = HorizontalAlignment.Center
             });
-            ClipsListPanel.Children.Add(new Border
-            {
-                CornerRadius = new CornerRadius(12),
-                Background = new SolidColorBrush(Color.FromArgb(14, 255, 255, 255)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(20, 255, 255, 255)),
-                BorderThickness = new Thickness(1),
-                Padding = new Thickness(18, 22, 18, 22),
-                Margin = new Thickness(0, 18, 0, 0),
-                Child = emptyStack
-            });
+            ClipsListPanel.Children.Add(emptyStack);
             return;
         }
 
-        foreach (var entry in entries)
+        foreach (var entry in filtered)
         {
             var row = new Grid
             {
@@ -2251,7 +2271,7 @@ public sealed partial class IslandWindow : Window
 
             var badge = new Border
             {
-                Background = new SolidColorBrush(Color.FromArgb(255, 26, 30, 42)),
+                Background = new SolidColorBrush(Color.FromArgb(18, 255, 255, 255)),
                 CornerRadius = new CornerRadius(6),
                 Padding = new Thickness(6, 2, 6, 2),
                 VerticalAlignment = VerticalAlignment.Center,
@@ -2261,7 +2281,7 @@ public sealed partial class IslandWindow : Window
                     FontFamily = new FontFamily("Segoe UI Variable"),
                     FontSize = 10,
                     FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                    Foreground = new SolidColorBrush(Color.FromArgb(255, 147, 197, 253))
+                    Foreground = new SolidColorBrush(Color.FromArgb(235, 200, 212, 232))
                 }
             };
             Grid.SetColumn(badge, 0);
@@ -2278,28 +2298,37 @@ public sealed partial class IslandWindow : Window
             });
             textStack.Children.Add(new TextBlock
             {
-                Text = App.Settings.FormatTime(entry.CapturedAt.LocalDateTime),
+                Text = $"{App.Settings.FormatTime(entry.CapturedAt.LocalDateTime)} · Click to paste",
                 FontFamily = new FontFamily("Segoe UI Variable"),
                 FontSize = 9.5,
-                Foreground = new SolidColorBrush(Color.FromArgb(255, 122, 132, 150))
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 134, 146, 166))
             });
             Grid.SetColumn(textStack, 1);
 
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
             var captured = entry;
 
+            var copyIcon = new FontIcon { Glyph = "\uE8C8", FontSize = 11, Foreground = new SolidColorBrush(Color.FromArgb(235, 230, 236, 245)) };
             var copyBtn = new Button
             {
                 Width = 26,
                 Height = 26,
                 Padding = new Thickness(0),
                 CornerRadius = new CornerRadius(8),
-                Background = new SolidColorBrush(Color.FromArgb(255, 26, 30, 42)),
+                Background = new SolidColorBrush(Color.FromArgb(20, 255, 255, 255)),
                 BorderThickness = new Thickness(0),
-                Content = new FontIcon { Glyph = "\uE8C8", FontSize = 11, Foreground = new SolidColorBrush(Colors.White) }
+                Content = copyIcon
             };
-            ToolTipService.SetToolTip(copyBtn, "Copy");
-            copyBtn.Click += (_, _) => App.ClipboardHistory.CopyBack(captured);
+            ToolTipService.SetToolTip(copyBtn, "Copy without pasting");
+            copyBtn.Click += async (_, _) =>
+            {
+                App.ClipboardHistory.CopyBack(captured);
+                copyIcon.Glyph = "\uE73E";
+                copyIcon.Foreground = new SolidColorBrush(Color.FromArgb(255, 52, 211, 153));
+                await Task.Delay(900);
+                copyIcon.Glyph = "\uE8C8";
+                copyIcon.Foreground = new SolidColorBrush(Color.FromArgb(235, 230, 236, 245));
+            };
 
             var pinBtn = new Button
             {
@@ -2307,7 +2336,7 @@ public sealed partial class IslandWindow : Window
                 Height = 26,
                 Padding = new Thickness(0),
                 CornerRadius = new CornerRadius(8),
-                Background = new SolidColorBrush(captured.IsPinned ? Color.FromArgb(255, 59, 130, 246) : Color.FromArgb(255, 26, 30, 42)),
+                Background = new SolidColorBrush(captured.IsPinned ? Color.FromArgb(255, 59, 130, 246) : Color.FromArgb(20, 255, 255, 255)),
                 BorderThickness = new Thickness(0),
                 Content = new FontIcon { Glyph = "\uE718", FontSize = 11, Foreground = new SolidColorBrush(Colors.White) }
             };
@@ -2324,13 +2353,61 @@ public sealed partial class IslandWindow : Window
 
             var card = new Border
             {
-                Background = new SolidColorBrush(Color.FromArgb(13, 255, 255, 255)),
+                Background = new SolidColorBrush(Color.FromArgb(14, 255, 255, 255)),
                 BorderThickness = new Thickness(0),
                 CornerRadius = new CornerRadius(10),
                 Child = row
             };
+            card.PointerPressed += (_, e) =>
+            {
+                if (e.OriginalSource is DependencyObject src && IsInsideButton(src)) return;
+                e.Handled = true;
+                App.ClipboardHistory.CopyBack(captured);
+                SetExpanded(false);
+                _ = SendCtrlVAsync();
+            };
             ClipsListPanel.Children.Add(card);
         }
+    }
+
+    private static bool IsInsideButton(DependencyObject? obj)
+    {
+        while (obj is not null)
+        {
+            if (obj is Button) return true;
+            obj = VisualTreeHelper.GetParent(obj);
+        }
+        return false;
+    }
+
+    private static async Task SendCtrlVAsync()
+    {
+        try
+        {
+            await Task.Delay(60);
+            const uint INPUT_KEYBOARD = 1;
+            const uint KEYEVENTF_KEYUP = 0x0002;
+            const ushort VK_CONTROL = 0x11;
+            const ushort VK_V = 0x56;
+
+            var inputs = new Win32InteropHelper.INPUT[4];
+            inputs[0].type = INPUT_KEYBOARD;
+            inputs[0].u.ki.wVk = VK_CONTROL;
+            inputs[1].type = INPUT_KEYBOARD;
+            inputs[1].u.ki.wVk = VK_V;
+            inputs[2].type = INPUT_KEYBOARD;
+            inputs[2].u.ki.wVk = VK_V;
+            inputs[2].u.ki.dwFlags = KEYEVENTF_KEYUP;
+            inputs[3].type = INPUT_KEYBOARD;
+            inputs[3].u.ki.wVk = VK_CONTROL;
+            inputs[3].u.ki.dwFlags = KEYEVENTF_KEYUP;
+
+            _ = Win32InteropHelper.SendInput(
+                (uint)inputs.Length,
+                inputs,
+                System.Runtime.InteropServices.Marshal.SizeOf<Win32InteropHelper.INPUT>());
+        }
+        catch { }
     }
 
     private void ClipsClear_Click(object sender, RoutedEventArgs e)
@@ -2777,7 +2854,7 @@ public sealed partial class IslandWindow : Window
                 Foreground = new SolidColorBrush(Color.FromArgb(255, 180, 190, 204))
             });
 
-            var dropHost = new Grid { Height = 64 };
+            var dropHost = new Grid { Height = 76 };
             if (!rippleMode)
             {
                 dropHost.Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle
@@ -3740,7 +3817,11 @@ public sealed partial class IslandWindow : Window
 
             if (PhoneDeviceTitleText is not null) PhoneDeviceTitleText.Text = snap.DeviceName;
             if (PhoneCompactTitleText is not null) PhoneCompactTitleText.Text = snap.DeviceName;
-            if (PhoneStatusDot is not null) PhoneStatusDot.Fill = new SolidColorBrush(dotColor);
+            if (PhoneStatusDot is not null)
+            {
+                PhoneStatusDot.Visibility = snap.ExecutableFound ? Visibility.Visible : Visibility.Collapsed;
+                PhoneStatusDot.Fill = new SolidColorBrush(dotColor);
+            }
             if (PhoneCompactStatusDot is not null) PhoneCompactStatusDot.Fill = new SolidColorBrush(dotColor);
             if (PhoneStatusDetailText is not null) PhoneStatusDetailText.Text = subtitle;
             if (PhoneCompactSubtitleText is not null) PhoneCompactSubtitleText.Text = subtitle;
