@@ -5,7 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="Nectar Settings">
 
-    <Grid RequestedTheme="Dark" Background="#FF0B0E14" Padding="24,20" PreviewKeyDown="RootGrid_PreviewKeyDown">
+    <Grid RequestedTheme="Dark" FontFamily="Segoe UI Variable" Background="#FF0B0E14" Padding="24,20" PreviewKeyDown="RootGrid_PreviewKeyDown">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
@@ -15,11 +15,11 @@
             <StackPanel Spacing="18" MaxWidth="680" HorizontalAlignment="Stretch">
                 <StackPanel Spacing="2">
                     <TextBlock Text="Nectar Shell Settings" FontSize="24" FontWeight="Bold" Foreground="#FFFFFFFF" />
-                    <TextBlock Text="Native WinUI 3 Dynamic Island, Curved Dock, Alt+Tab Switcher &amp; Local Builder" FontSize="12.5" Foreground="#99FFFFFF" />
+                    <TextBlock Text="Native WinUI 3 Dynamic Island, Curved Dock, Alt+Tab Switcher &amp; Local Builder" FontSize="12.5" Foreground="#B3FFFFFF" />
                 </StackPanel>
 
                 <!-- APPEARANCE -->
-                <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
+                <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="18,16">
                     <StackPanel Spacing="12">
                         <TextBlock Text="Appearance" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
                         <ToggleSwitch x:Name="MatchAccentToggle"
@@ -33,7 +33,7 @@
                 </Border>
 
                 <!-- SHELL & BEHAVIOR -->
-                <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
+                <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="18,16">
                     <StackPanel Spacing="10">
                         <TextBlock Text="Shell &amp; Behavior" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
                         <ToggleSwitch x:Name="HideTaskbarToggle"
@@ -94,14 +94,14 @@
                 </Border>
 
                 <!-- INTEGRATIONS -->
-                <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
+                <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="18,16">
                     <StackPanel Spacing="12">
                         <TextBlock Text="Integrations" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
 
                         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
                             <StackPanel Grid.Column="0" VerticalAlignment="Center">
                                 <TextBlock Text="NekoDrop Companion (\\.\pipe\nekodrop-nectar-v1)" FontSize="13" FontWeight="SemiBold" Foreground="#FFFFFFFF" />
-                                <TextBlock x:Name="SettingsNekoStatusText" Text="Checking..." FontSize="11.5" Foreground="#99FFFFFF" />
+                                <TextBlock x:Name="SettingsNekoStatusText" Text="Checking..." FontSize="11.5" Foreground="#B3FFFFFF" />
                             </StackPanel>
                             <Button Grid.Column="1" Content="Launch" Click="LaunchNekoDrop_Click" CornerRadius="8" />
                             <Button Grid.Column="2" Content="Refresh" Click="RefreshNekoDrop_Click" CornerRadius="8" />
@@ -110,7 +110,7 @@
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                             <StackPanel Grid.Column="0" VerticalAlignment="Center">
                                 <TextBlock Text="Live Weather (Open-Meteo)" FontSize="13" FontWeight="SemiBold" Foreground="#FFFFFFFF" />
-                                <TextBlock x:Name="SettingsWeatherStatusText" Text="Loading..." FontSize="11.5" Foreground="#99FFFFFF" />
+                                <TextBlock x:Name="SettingsWeatherStatusText" Text="Loading..." FontSize="11.5" Foreground="#B3FFFFFF" />
                             </StackPanel>
                             <Button Grid.Column="1" Content="Refresh" Click="RefreshWeather_Click" CornerRadius="8" />
                         </Grid>
@@ -118,7 +118,7 @@
                 </Border>
 
                 <!-- LOCAL SOURCE BUILDER -->
-                <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
+                <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="18,16">
                     <StackPanel Spacing="10">
                         <TextBlock Text="Local Source Builder" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
                         <TextBox x:Name="RepoPathBox"
@@ -147,7 +147,7 @@
                     </StackPanel>
                 </Border>
                 <!-- GLASS PRESETS, GAMING MODE, NOTIFICATIONS, CALENDAR & BACKUP -->
-                <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
+                <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="18,16">
                     <StackPanel Spacing="12">
                         <TextBlock Text="Shell Material, Focus &amp; Feeds" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
 
@@ -215,7 +215,7 @@
                                      PlaceholderText="https://calendar.google.com/calendar/ical/.../basic.ics" />
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Button Content="Apply Calendar Feeds" Click="ApplyCalendarFeeds_Click" CornerRadius="8" />
-                                <TextBlock x:Name="CalendarSettingsStatusText" Text="" FontSize="12" Foreground="#93C5FD" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                <TextBlock x:Name="CalendarSettingsStatusText" Text="" FontSize="12" Foreground="{StaticResource StatusMonochromeBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
                             </StackPanel>
                         </StackPanel>
 
@@ -228,7 +228,7 @@
                 </Border>
 
                 <!-- WAVE 2: FANCONTROL, BLUEBUBBLES & SIGNALRGB -->
-                <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
+                <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="18,16">
                     <StackPanel Spacing="12">
                         <TextBlock Text="Integrations (Dormant Until Configured)" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
 
@@ -239,7 +239,7 @@
                             <TextBox x:Name="FanProfilesBox" Header="Profiles (comma-separated)" PlaceholderText="Quiet, Balanced, Performance" />
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Button Content="Save FanControl" Click="SaveFanControl_Click" CornerRadius="8" />
-                                <TextBlock x:Name="FanControlStatusText" Text="" FontSize="12" Foreground="#93C5FD" VerticalAlignment="Center" />
+                                <TextBlock x:Name="FanControlStatusText" Text="" FontSize="12" Foreground="{StaticResource StatusMonochromeBrush}" VerticalAlignment="Center" />
                             </StackPanel>
                         </StackPanel>
 
@@ -250,7 +250,7 @@
                             <TextBox x:Name="BlueBubblesPollBox" Header="Poll Interval in Seconds (0 = manual on-demand only)" PlaceholderText="0" Width="220" HorizontalAlignment="Left" />
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Button Content="Apply BlueBubbles" Click="ApplyBlueBubbles_Click" CornerRadius="8" />
-                                <TextBlock x:Name="BlueBubblesStatusText" Text="" FontSize="12" Foreground="#93C5FD" VerticalAlignment="Center" />
+                                <TextBlock x:Name="BlueBubblesStatusText" Text="" FontSize="12" Foreground="{StaticResource StatusMonochromeBrush}" VerticalAlignment="Center" />
                             </StackPanel>
                         </StackPanel>
 
@@ -266,7 +266,7 @@
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Button Content="Save &amp; Apply" Click="SaveClipSync_Click" CornerRadius="8" />
                                 <Button Content="Test Connection" Click="TestClipSync_Click" CornerRadius="8" />
-                                <TextBlock x:Name="ClipSyncStatusText" Text="" FontSize="12" Foreground="#93C5FD" VerticalAlignment="Center" />
+                                <TextBlock x:Name="ClipSyncStatusText" Text="" FontSize="12" Foreground="{StaticResource StatusMonochromeBrush}" VerticalAlignment="Center" />
                             </StackPanel>
                         </StackPanel>
 
@@ -279,7 +279,7 @@
                                      PlaceholderText="Solid Obsidian | signalrgb://effect/apply/Solid%20Color" />
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Button Content="Save SignalRGB Presets" Click="SaveSignalRgb_Click" CornerRadius="8" />
-                                <TextBlock x:Name="SignalRgbStatusText" Text="" FontSize="12" Foreground="#93C5FD" VerticalAlignment="Center" />
+                                <TextBlock x:Name="SignalRgbStatusText" Text="" FontSize="12" Foreground="{StaticResource StatusMonochromeBrush}" VerticalAlignment="Center" />
                             </StackPanel>
                         </StackPanel>
 
@@ -294,7 +294,7 @@
                                           OnContent="Auto-click" />
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Button Content="Save iPhone Link" Click="SaveIPhoneLink_Click" CornerRadius="8" />
-                                <TextBlock x:Name="IPhoneLinkStatusText" Text="" FontSize="12" Foreground="#93C5FD" VerticalAlignment="Center" />
+                                <TextBlock x:Name="IPhoneLinkStatusText" Text="" FontSize="12" Foreground="{StaticResource StatusMonochromeBrush}" VerticalAlignment="Center" />
                             </StackPanel>
                         </StackPanel>
                     </StackPanel>
@@ -302,13 +302,13 @@
 
 
                 <!-- APP INTEGRATIONS & POWER TOOLS (WAVE 11–13) -->
-                <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
+                <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="18,16">
                     <StackPanel Spacing="12">
                         <Grid>
                             <TextBlock Text="App Integrations &amp; Power Tools" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" VerticalAlignment="Center" />
                             <Button Content="Refresh Status" Click="RefreshIntegrationsHealth_Click" CornerRadius="8" HorizontalAlignment="Right" />
                         </Grid>
-                        <TextBlock Text="All Spotlight integrations are strictly lazy on demand (0 B/s idle disk I/O, zero background daemons)." FontSize="11.5" Foreground="#9AA3B2" TextWrapping="Wrap" />
+                        <TextBlock Text="All Spotlight integrations are strictly lazy on demand (0 B/s idle disk I/O, zero background daemons)." FontSize="11.5" Foreground="#B3FFFFFF" TextWrapping="Wrap" />
 
                         <StackPanel x:Name="IntegrationsHealthPanel" Spacing="6" />
 
@@ -320,7 +320,7 @@
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Button Content="Save Ignored Apps" Click="SaveMediaBlockedApps_Click" CornerRadius="8" />
                                 <Button Content="Clear All" Click="ClearMediaBlockedApps_Click" CornerRadius="8" />
-                                <TextBlock x:Name="MediaBlockedStatusText" Text="" FontSize="12" Foreground="#93C5FD" VerticalAlignment="Center" />
+                                <TextBlock x:Name="MediaBlockedStatusText" Text="" FontSize="12" Foreground="{StaticResource StatusMonochromeBrush}" VerticalAlignment="Center" />
                             </StackPanel>
                         </StackPanel>
 
@@ -331,7 +331,7 @@
                                      PlaceholderText="C:\Users\...\AppData\Roaming\Playnite\library" />
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Button Content="Save Playnite" Click="SavePlaynite_Click" CornerRadius="8" />
-                                <TextBlock x:Name="PlayniteStatusText" Text="" FontSize="12" Foreground="#93C5FD" VerticalAlignment="Center" />
+                                <TextBlock x:Name="PlayniteStatusText" Text="" FontSize="12" Foreground="{StaticResource StatusMonochromeBrush}" VerticalAlignment="Center" />
                             </StackPanel>
                         </StackPanel>
 
@@ -350,7 +350,7 @@
                                 <Button Content="Pause 5m" Click="PauseAdGuard5m_Click" CornerRadius="8" />
                                 <Button Content="Resume" Click="ResumeAdGuard_Click" CornerRadius="8" />
                             </StackPanel>
-                            <TextBlock x:Name="AdGuardStatusText" Text="" FontSize="12" Foreground="#93C5FD" TextWrapping="Wrap" />
+                            <TextBlock x:Name="AdGuardStatusText" Text="" FontSize="12" Foreground="{StaticResource StatusMonochromeBrush}" TextWrapping="Wrap" />
                         </StackPanel>
 
                         <StackPanel Spacing="6">
@@ -360,7 +360,7 @@
                                      PlaceholderText="https://localhost:47990" />
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Button Content="Save Sunshine" Click="SaveSunshine_Click" CornerRadius="8" />
-                                <TextBlock x:Name="SunshineStatusText" Text="" FontSize="12" Foreground="#93C5FD" VerticalAlignment="Center" />
+                                <TextBlock x:Name="SunshineStatusText" Text="" FontSize="12" Foreground="{StaticResource StatusMonochromeBrush}" VerticalAlignment="Center" />
                             </StackPanel>
                         </StackPanel>
 
@@ -373,30 +373,30 @@
                                      PlaceholderText="ARC Team | https://discord.com/channels/123456/789012" />
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Button Content="Save Discord Links" Click="SaveDiscordLinks_Click" CornerRadius="8" />
-                                <TextBlock x:Name="DiscordLinksStatusText" Text="" FontSize="12" Foreground="#93C5FD" VerticalAlignment="Center" />
+                                <TextBlock x:Name="DiscordLinksStatusText" Text="" FontSize="12" Foreground="{StaticResource StatusMonochromeBrush}" VerticalAlignment="Center" />
                             </StackPanel>
                         </StackPanel>
 
                         <StackPanel Spacing="6">
                             <TextBlock Text="Scripts, Snippets, Quicklinks &amp; AI Coding Agent Pipe" FontSize="12" FontWeight="SemiBold" Foreground="#DCE3EE" />
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button Content="Open Scripts Folder" Click="OpenScriptsFolder_Click" CornerRadius="8" />
-                                <Button Content="Open Snippets JSON" Click="OpenSnippetsFile_Click" CornerRadius="8" />
+                                <Button Content="Open Scripts Folder…" Click="OpenScriptsFolder_Click" CornerRadius="8" />
+                                <Button Content="Open Snippets JSON…" Click="OpenSnippetsFile_Click" CornerRadius="8" />
                                 <Button Content="Copy Codex / Claude Hook JSON" Click="CopyAgentHookSnippet_Click" CornerRadius="8" />
                             </StackPanel>
-                            <TextBlock x:Name="PowerToolsStatusText" Text="Named Pipe: \\.\pipe\Nectar.AgentHook.v1 (event-driven, 0% idle CPU)" FontSize="11.5" Foreground="#9AA3B2" TextWrapping="Wrap" />
+                            <TextBlock x:Name="PowerToolsStatusText" Text="Named Pipe: \\.\pipe\Nectar.AgentHook.v1 (event-driven, 0% idle CPU)" FontSize="11.5" Foreground="#B3FFFFFF" TextWrapping="Wrap" />
                         </StackPanel>
                     </StackPanel>
                 </Border>
 
                 <!-- ADAPTIVE ENGINE (BOUNDED ONLINE LEARNER) -->
-                <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
+                <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="18,16">
                     <StackPanel Spacing="12">
                         <Grid>
                             <TextBlock Text="Adaptive Engine (Bounded On-Device Learner)" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" VerticalAlignment="Center" />
-                            <TextBlock x:Name="AdaptiveSampleSummaryText" Text="0 samples" FontSize="12" Foreground="#93C5FD" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                            <TextBlock x:Name="AdaptiveSampleSummaryText" Text="0 samples" FontSize="12" Foreground="{StaticResource StatusMonochromeBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
                         </Grid>
-                        <TextBlock Text="Learns coarse activity patterns only from explicit confirmations (zero background polling, zero idle disk writes)." FontSize="11.5" Foreground="#9AA3B2" TextWrapping="Wrap" />
+                        <TextBlock Text="Learns coarse activity patterns only from explicit confirmations (zero background polling, zero idle disk writes)." FontSize="11.5" Foreground="#B3FFFFFF" TextWrapping="Wrap" />
 
                         <ToggleSwitch x:Name="AdaptiveEnabledToggle"
                                       Header="Enable Adaptive Suggestions"
@@ -425,7 +425,7 @@
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <Button Content="Save Adaptive Settings" Click="SaveAdaptive_Click" CornerRadius="8" />
                             <Button Content="Reset Learned Model" Click="ResetAdaptiveModel_Click" CornerRadius="8" />
-                            <TextBlock x:Name="AdaptiveSettingsStatusText" Text="" FontSize="12" Foreground="#93C5FD" VerticalAlignment="Center" />
+                            <TextBlock x:Name="AdaptiveSettingsStatusText" Text="" FontSize="12" Foreground="{StaticResource StatusMonochromeBrush}" VerticalAlignment="Center" />
                         </StackPanel>
                     </StackPanel>
                 </Border>
@@ -438,7 +438,7 @@
             <TextBlock x:Name="BuildWatermarkText"
                        Text="Build: local"
                        FontSize="11"
-                       Foreground="#99FFFFFF"
+                       Foreground="#B3FFFFFF"
                        HorizontalAlignment="Right" />
         </Grid>
     </Grid>

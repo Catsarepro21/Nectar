@@ -9,10 +9,38 @@
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
-            <SolidColorBrush x:Key="ObsidianSurfaceBrush" Color="#CC0E0F14" />
-            <SolidColorBrush x:Key="ObsidianTileBrush" Color="#33181A22" />
+
+            <!-- Legacy Aliases (Preserved for Backwards Compatibility) -->
+            <SolidColorBrush x:Key="ObsidianSurfaceBrush" Color="#CC0B0D12" />
+            <SolidColorBrush x:Key="ObsidianTileBrush" Color="#14FFFFFF" />
             <SolidColorBrush x:Key="SpecularRimBrush" Color="#24FFFFFF" />
-            <SolidColorBrush x:Key="MutedLabelBrush" Color="#99FFFFFF" />
+            <SolidColorBrush x:Key="MutedLabelBrush" Color="#B8FFFFFF" />
+
+            <!-- Monochrome Obsidian Glass Surfaces -->
+            <SolidColorBrush x:Key="SurfaceShellRegular" Color="#CC0B0D12" />
+            <SolidColorBrush x:Key="SurfaceShellClear" Color="#B00B0D12" />
+            <SolidColorBrush x:Key="SurfaceFillSubtle" Color="#0FFFFFFF" />
+            <SolidColorBrush x:Key="SurfaceFillDefault" Color="#14FFFFFF" />
+            <SolidColorBrush x:Key="SurfaceFillElevated" Color="#1FFFFFFF" />
+            <SolidColorBrush x:Key="SurfaceFillActive" Color="#2EFFFFFF" />
+            <SolidColorBrush x:Key="SurfaceFillInverse" Color="#EAEFF5" />
+
+            <!-- Hairline Borders & Directional Liquid Glass Specular Rim -->
+            <SolidColorBrush x:Key="BorderDivider" Color="#14FFFFFF" />
+            <SolidColorBrush x:Key="BorderSubtle" Color="#1AFFFFFF" />
+            <SolidColorBrush x:Key="BorderStrong" Color="#28FFFFFF" />
+            <LinearGradientBrush x:Key="RimSpecularBrush" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#36FFFFFF" Offset="0" />
+                <GradientStop Color="#14FFFFFF" Offset="0.48" />
+                <GradientStop Color="#20FFFFFF" Offset="1" />
+            </LinearGradientBrush>
+
+            <!-- Monochrome Luminance Text Hierarchy (All >= 4.5:1 on #CC0B0D12) -->
+            <SolidColorBrush x:Key="TextPrimary" Color="#F2FFFFFF" />
+            <SolidColorBrush x:Key="TextSecondary" Color="#B8FFFFFF" />
+            <SolidColorBrush x:Key="TextTertiary" Color="#94FFFFFF" />
+            <SolidColorBrush x:Key="TextOnInverse" Color="#0B0D12" />
+            <SolidColorBrush x:Key="StatusMonochromeBrush" Color="#DCE3EE" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>

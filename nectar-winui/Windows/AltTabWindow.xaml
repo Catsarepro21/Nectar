@@ -12,8 +12,8 @@
                 Height="460"
                 CornerRadius="230"
                 Background="Transparent"
-                BorderBrush="#30FFFFFF"
-                BorderThickness="1.25">
+                BorderBrush="{StaticResource RimSpecularBrush}"
+                BorderThickness="1">
             <Grid>
                 <!-- Subtle inner orbital guide ring -->
                 <Ellipse Width="336"

@@ -11,8 +11,8 @@
           PointerPressed="RootGrid_PointerPressed">
         <Border x:Name="PreviewSurface"
                 CornerRadius="14"
-                Background="#EA0D1119"
-                BorderBrush="#2EFFFFFF"
+                Background="{StaticResource SurfaceShellRegular}"
+                BorderBrush="{StaticResource RimSpecularBrush}"
                 BorderThickness="1"
                 Padding="10,8,10,10">
             <Grid RowSpacing="6">
@@ -40,14 +40,14 @@
                     <Button x:Name="CloseWindowBtn"
                             Grid.Column="1"
                             Click="CloseWindowBtn_Click"
-                            Width="22"
-                            Height="22"
+                            Width="24"
+                            Height="24"
                             Padding="0"
                             CornerRadius="11"
                             Background="#16FFFFFF"
                             BorderThickness="0"
                             ToolTipService.ToolTip="Close window">
-                        <FontIcon Glyph="&#xE711;" FontSize="9" Foreground="#CBD5E1" />
+                        <FontIcon Glyph="&#xE711;" FontSize="10" Foreground="#CBD5E1" />
                     </Button>
                 </Grid>
 

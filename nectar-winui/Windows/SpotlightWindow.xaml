@@ -9,8 +9,8 @@
           PreviewKeyDown="RootGrid_PreviewKeyDown">
         <Border x:Name="PaletteSurface"
                 CornerRadius="18"
-                Background="#E80D1119"
-                BorderBrush="#2EFFFFFF"
+                Background="{StaticResource SurfaceShellRegular}"
+                BorderBrush="{StaticResource RimSpecularBrush}"
                 BorderThickness="1"
                 Padding="14,12,14,10"
                 VerticalAlignment="Top">
@@ -94,7 +94,7 @@
                                FontSize="10.5"
                                Foreground="#7A869E"
                                VerticalAlignment="Center" />
-                    <TextBlock x:Name="ResultCountText"
+                    <TextBlock x:Name="ResultCountText" Typography.NumeralAlignment="Tabular"
                                Grid.Column="1"
                                Text=""
                                FontFamily="Segoe UI Variable"

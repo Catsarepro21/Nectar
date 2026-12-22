@@ -2012,7 +2012,7 @@ public sealed partial class IslandWindow : Window
     }
 
     private static SolidColorBrush SquircleBrush(bool active) =>
-        new(active ? Color.FromArgb(58, 59, 130, 246) : Color.FromArgb(13, 255, 255, 255));
+        new(active ? Color.FromArgb(56, 255, 255, 255) : Color.FromArgb(14, 255, 255, 255));
 
     private async Task RefreshRadioTilesAsync()
     {
@@ -2196,7 +2196,7 @@ public sealed partial class IslandWindow : Window
         };
         FocusDndBadge.Text = _dndEnabled ? $"{focusPhaseTag} · DND" : focusPhaseTag;
         FocusDndToggleBtn.Background = _dndEnabled
-            ? new SolidColorBrush(Color.FromArgb(255, 59, 130, 246))
+            ? new SolidColorBrush(Color.FromArgb(228, 234, 239, 245))
             : new SolidColorBrush(Color.FromArgb(255, 26, 30, 42));
     }
 
@@ -2410,7 +2410,7 @@ public sealed partial class IslandWindow : Window
                 Height = 26,
                 Padding = new Thickness(0),
                 CornerRadius = new CornerRadius(8),
-                Background = new SolidColorBrush(captured.IsPinned ? Color.FromArgb(255, 59, 130, 246) : Color.FromArgb(20, 255, 255, 255)),
+                Background = new SolidColorBrush(captured.IsPinned ? Color.FromArgb(228, 234, 239, 245) : Color.FromArgb(20, 255, 255, 255)),
                 BorderThickness = new Thickness(0),
                 Content = new FontIcon { Glyph = "\uE718", FontSize = 11, Foreground = new SolidColorBrush(Colors.White) }
             };
@@ -3706,7 +3706,7 @@ public sealed partial class IslandWindow : Window
                 bool hasPct = ev.Subtitle.Contains('%');
                 Color pillBg = hasPct
                     ? Color.FromArgb(255, 52, 211, 153)
-                    : (isConnected ? Color.FromArgb(255, 96, 165, 250) : Color.FromArgb(30, 255, 255, 255));
+                    : (isConnected ? Color.FromArgb(220, 226, 232, 240) : Color.FromArgb(30, 255, 255, 255));
                 HudStatusPill.Background = new SolidColorBrush(pillBg);
                 HudSubtitleText.Foreground = isConnected ? DarkInkBrush : new SolidColorBrush(Color.FromArgb(255, 148, 163, 184));
             }
@@ -4144,7 +4144,7 @@ public sealed partial class IslandWindow : Window
             if (AdaptivePillDot is not null)
             {
                 AdaptivePillDot.Fill = new SolidColorBrush(hasPending
-                    ? Color.FromArgb(255, 96, 165, 250)
+                    ? Color.FromArgb(220, 226, 232, 240)
                     : Color.FromArgb(255, 110, 119, 135));
             }
 
@@ -4469,8 +4469,8 @@ public sealed partial class IslandWindow : Window
                     Height = 22,
                     Padding = new Thickness(8, 0, 8, 0),
                     CornerRadius = new CornerRadius(11),
-                    Background = new SolidColorBrush(Color.FromArgb(46, 59, 130, 246)),
-                    BorderBrush = new SolidColorBrush(Color.FromArgb(102, 96, 165, 250)),
+                    Background = new SolidColorBrush(Color.FromArgb(36, 255, 255, 255)),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(90, 255, 255, 255)),
                     BorderThickness = new Thickness(1),
                     Content = otpLabel
                 };
@@ -4630,7 +4630,7 @@ public sealed partial class IslandWindow : Window
                     FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
                     Padding = new Thickness(7, 2, 7, 2),
                     CornerRadius = new CornerRadius(6),
-                    Background = new SolidColorBrush(Color.FromArgb(46, 59, 130, 246)),
+                    Background = new SolidColorBrush(Color.FromArgb(36, 255, 255, 255)),
                     Foreground = new SolidColorBrush(Color.FromArgb(255, 191, 219, 254)),
                     BorderThickness = new Thickness(0),
                     VerticalAlignment = VerticalAlignment.Center
@@ -4711,7 +4711,7 @@ public sealed partial class IslandWindow : Window
                         {
                             Width = 4,
                             Height = 4,
-                            Fill = new SolidColorBrush(hasEvent ? Color.FromArgb(255, 96, 165, 250) : Colors.Transparent),
+                            Fill = new SolidColorBrush(hasEvent ? Color.FromArgb(220, 226, 232, 240) : Colors.Transparent),
                             HorizontalAlignment = HorizontalAlignment.Center
                         }
                     }
@@ -4780,7 +4780,7 @@ public sealed partial class IslandWindow : Window
                     Height = 24,
                     Padding = new Thickness(10, 0, 10, 0),
                     CornerRadius = new CornerRadius(8),
-                    Background = new SolidColorBrush(Color.FromArgb(46, 59, 130, 246)),
+                    Background = new SolidColorBrush(Color.FromArgb(36, 255, 255, 255)),
                     BorderThickness = new Thickness(0),
                     VerticalAlignment = VerticalAlignment.Center,
                     Content = new TextBlock

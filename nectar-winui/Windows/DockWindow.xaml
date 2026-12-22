@@ -13,8 +13,8 @@
         <!-- Exact 66px Curved-Ear Silhouette & 1.25px Top-Lit Gradient Rim (Zero Headroom Slab) -->
         <Path x:Name="DockOutlinePath"
               IsHitTestVisible="False"
-              StrokeThickness="1.25"
-              Fill="#68090B10">
+              StrokeThickness="1"
+              Fill="{StaticResource SurfaceShellClear}">
             <Path.Stroke>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                     <GradientStop Color="#42FFFFFF" Offset="0" />

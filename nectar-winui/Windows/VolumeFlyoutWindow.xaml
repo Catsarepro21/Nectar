@@ -15,10 +15,10 @@
 
         <Border
             x:Name="FlyoutCard"
-            Background="#660C0F16"
-            BorderBrush="#2EFFFFFF"
+            Background="{StaticResource SurfaceShellRegular}"
+            BorderBrush="{StaticResource RimSpecularBrush}"
             BorderThickness="1"
-            CornerRadius="22"
+            CornerRadius="20"
             Padding="0,10,0,10">
 
             <Grid>
@@ -143,7 +143,7 @@
                             BorderThickness="0"
                             Click="CloseFlyout_Click"
                             ToolTipService.ToolTip="Close">
-                            <FontIcon Glyph="&#xE711;" FontSize="9" Foreground="#C8D0DC" />
+                            <FontIcon Glyph="&#xE711;" FontSize="10" Foreground="#C8D0DE" />
                         </Button>
                     </Grid>
 
