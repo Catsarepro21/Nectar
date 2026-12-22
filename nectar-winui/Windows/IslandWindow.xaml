@@ -520,7 +520,9 @@
                                     <FontIcon x:Name="StatusWeatherIcon" Glyph="&#xE706;" FontSize="16" Foreground="#F5F7FA" />
                                     <TextBlock x:Name="StatusTempText" Text="--°F" FontFamily="Segoe UI Variable" FontSize="20" FontWeight="Bold" Typography.NumeralAlignment="Tabular" Foreground="#F5F7FA" />
                                     <TextBlock x:Name="StatusConditionText" Text="Loading" FontFamily="Segoe UI Variable" FontSize="11.5" FontWeight="SemiBold" Foreground="#C8D0DE" VerticalAlignment="Center" Margin="1,1,0,0" />
-                                    T"
+                                    <Button Click="RefreshWeather_Click"
+                                            Width="24"
+                                            Height="24"
                                             Padding="0"
                                             CornerRadius="6"
                                             Background="Transparent"
@@ -657,27 +659,35 @@
                                                    VerticalAlignment="Center" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                                        <Button T"
-                                                Padding="7,0"
+                                        <Button x:Name="AdaptiveApplyBtn"
+                                                Click="AdaptiveApply_Click"
+                                                Visibility="Collapsed"
+                                                Height="24"
+                                                Padding="8,0"
                                                 CornerRadius="6"
                                                 Background="#EAEFF5"
                                                 BorderThickness="0">
-                                            <TextBlock Text="Apply" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#F5F7FA" />
+                                            <TextBlock Text="Apply" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#0B0D12" />
                                         </Button>
-                                        <Button T"
-                                                Padding="6,0"
+                                        <Button x:Name="AdaptiveDismissBtn"
+                                                Click="AdaptiveDismiss_Click"
+                                                Visibility="Collapsed"
+                                                Height="24"
+                                                Padding="7,0"
                                                 CornerRadius="6"
                                                 Background="#14FFFFFF"
                                                 BorderThickness="0">
-                                            <TextBlock Text="Dismiss" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#A0AABA" />
+                                            <TextBlock Text="Dismiss" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#B8FFFFFF" />
                                         </Button>
-                                        <Button T"
-                                                Padding="6,0"
+                                        <Button x:Name="AdaptivePickActivityBtn"
+                                                Click="AdaptivePickActivity_Click"
+                                                Height="24"
+                                                Padding="7,0"
                                                 CornerRadius="6"
                                                 Background="#14FFFFFF"
                                                 BorderThickness="0"
                                                 ToolTipService.ToolTip="Confirm current activity to train Adaptive Engine">
-                                            <TextBlock Text="Set" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#B8FFFFFF" />
+                                            <TextBlock Text="Set" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#DCE3EE" />
                                         </Button>
                                     </StackPanel>
                                 </Grid>
