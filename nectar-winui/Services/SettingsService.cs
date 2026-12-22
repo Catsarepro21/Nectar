@@ -180,6 +180,8 @@ public sealed class SettingsService
 
     public bool ShowDockWindowPreviews { get; set; } = true;
     public bool EnableWindowSnapHotkeys { get; set; } = true;
+    public string ObsidianVaultPath { get; set; } = string.Empty;
+    public List<string> DiscordQuickLinks { get; set; } = [];
     public DropTabStyle DropTabStyle => _dropTabStyle;
     public PhoneTabStyle PhoneTabStyle => _phoneTabStyle;
     public event EventHandler? TabStyleChanged;
