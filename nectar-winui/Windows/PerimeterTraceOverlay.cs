@@ -41,12 +41,15 @@ public sealed class PerimeterTraceOverlay : IDisposable
     private readonly float _startCy;
     private readonly float _startW;
     private readonly float _startH;
-    private readonly float _startR;
     private readonly float _endCx;
     private readonly float _endCy;
     private readonly float _endW;
     private readonly float _endH;
     private readonly float _endR;
+    private readonly float _diCx;
+    private readonly float _diCy;
+    private readonly float _diW;
+    private readonly float _diH;
     private readonly float _scale;
 
     private readonly byte[] _pixels;
@@ -58,7 +61,7 @@ public sealed class PerimeterTraceOverlay : IDisposable
     private IntPtr _dibBits;
 
     private readonly CancellationTokenSource _cts = new();
-    private volatile int _phase; // 0 = obsidian reveal & breathe, 1 = smooth handoff crossfade, 2 = abort fade
+    private volatile int _phase; // 0 = notch blob -> Dynamic Island + perimeter trace, 1 = smooth handoff, 2 = abort fade
     private long _phaseStartTick;
     private Task? _renderLoopTask;
     private bool _disposed;
@@ -79,7 +82,12 @@ public sealed class PerimeterTraceOverlay : IDisposable
 
         _startW = Math.Clamp(164f * _scale, 96f, _endW * 0.85f);
         _startH = Math.Clamp(28f * _scale, 20f, _endH * 0.25f);
-        _startR = _startH * 0.5f;
+
+        // Target iPhone Dynamic Island geometry seated at top-center inside the phone bezel
+        _diW = Math.Clamp(_endW * 0.27f, 54f, 96f * _scale);
+        _diH = Math.Clamp(20f * _scale, 16f, 26f * _scale);
+        float diWorldX = targetLeft + _endW * 0.5f;
+        float diWorldY = targetTop + Math.Clamp(26f * _scale, 18f, _endH * 0.12f);
 
         float startLeft = notchAnchorX - _startW * 0.5f;
         float startTop = notchAnchorY;
@@ -97,6 +105,8 @@ public sealed class PerimeterTraceOverlay : IDisposable
         _startCy = notchAnchorY + _startH * 0.5f - _winY;
         _endCx = targetLeft + _endW * 0.5f - _winX;
         _endCy = targetTop + _endH * 0.5f - _winY;
+        _diCx = diWorldX - _winX;
+        _diCy = diWorldY - _winY;
         _pixels = new byte[_winW * _winH * 4];
     }
 
@@ -205,26 +215,38 @@ public sealed class PerimeterTraceOverlay : IDisposable
 
                 if (mode == 0)
                 {
-                    // Fluid 480ms Dynamic-Island morph out of the top Nectar Notch into the phone frame
-                    float rawT = (float)Math.Clamp(elapsedMs / 480.0, 0.0, 1.0);
-                    float posT = EaseOutQuint(rawT);
-                    float wT = EaseOutQuint(Math.Clamp(rawT / 0.88f, 0f, 1f));
-                    float hT = EaseOutQuart(Math.Clamp((rawT - 0.06f) / 0.94f, 0f, 1f));
+                    // Stage 1 (0..460ms): Glassmorphic blob detaches from Notch and glides along arc into iPhone's Dynamic Island
+                    float moveRaw = (float)Math.Clamp(elapsedMs / 460.0, 0.0, 1.0);
+                    float moveT = EaseInOutQuint(moveRaw);
+                    (float bx, float by, float tx, float ty) = EvalBlobArc(moveT);
+                    float flightPulse = MathF.Sin(moveT * MathF.PI); // peaks mid-flight for liquid metaball tail
 
-                    float cx = Lerp(_startCx, _endCx, posT);
-                    float cy = Lerp(_startCy, _endCy, posT);
-                    float w = Lerp(_startW, _endW, wT);
-                    float h = Lerp(_startH, _endH, hT);
-                    float r = Lerp(_startR, _endR, hT);
+                    float blobW = Lerp(_startW, _diW, EaseOutQuart(moveRaw)) + 16f * _scale * flightPulse;
+                    float blobH = Lerp(_startH, _diH, EaseOutQuart(moveRaw)) - 3f * _scale * flightPulse;
+                    float tailStrength = flightPulse * (1f - Math.Clamp((moveRaw - 0.72f) / 0.28f, 0f, 1f));
+                    float blobAlpha = 0.88f;
 
-                    // Start dense obsidian like the notch pill (0.86) and relax into frosted glass (0.30)
-                    float fillAlpha = Lerp(0.86f, 0.30f, EaseOutCubic(rawT));
-                    float breathe = elapsedMs <= 480.0
-                        ? 0.32f + 0.68f * posT
-                        : 0.78f + 0.22f * MathF.Sin((float)((elapsedMs - 480.0) * 0.0032));
-                    float shimmerPhase = elapsedMs <= 480.0 ? -1f : (float)(((elapsedMs - 480.0) % 2200.0) / 2200.0);
+                    // Stage 2 (300..780ms): Dual symmetrical platinum perimeter trace radiates out from above Dynamic Island
+                    float traceRaw = (float)Math.Clamp((elapsedMs - 300.0) / 480.0, 0.0, 1.0);
+                    float traceProgress = EaseOutQuart(traceRaw);
+                    float fillProgress = EaseOutCubic((float)Math.Clamp((elapsedMs - 360.0) / 420.0, 0.0, 1.0));
 
-                    RenderObsidianFrame(cx, cy, w, h, r, fillAlpha, rimAlpha: 0.46f * breathe, shimmerPhase);
+                    float breathe = elapsedMs <= 780.0
+                        ? 1f
+                        : 0.78f + 0.22f * MathF.Sin((float)((elapsedMs - 780.0) * 0.0032));
+                    float shimmerPhase = elapsedMs <= 780.0 ? -1f : (float)(((elapsedMs - 780.0) % 2200.0) / 2200.0);
+
+                    if (traceProgress > 0.001f)
+                    {
+                        RenderPerimeterFrame(
+                            _endCx, _endCy, _endW, _endH, _endR,
+                            traceProgress,
+                            fillAlpha: 0.28f * fillProgress,
+                            rimAlpha: 0.52f * breathe,
+                            shimmerPhase);
+                    }
+
+                    RenderGlassBlob(bx, by, blobW, blobH, tx, ty, tailStrength, blobAlpha, rimAlpha: 0.62f * breathe);
                 }
                 else if (mode == 1)
                 {
@@ -236,7 +258,13 @@ public sealed class PerimeterTraceOverlay : IDisposable
                     float t = EaseOutCubic((float)Math.Clamp(phaseMs / 240.0, 0.0, 1.0));
                     float fade = 1f - t;
                     float settle = 1f + 0.005f * t;
-                    RenderObsidianFrame(_endCx, _endCy, _endW * settle, _endH * settle, _endR * settle, fillAlpha: 0.26f * fade, rimAlpha: 0.52f * fade, shimmerPhase: -1f);
+                    RenderPerimeterFrame(
+                        _endCx, _endCy, _endW * settle, _endH * settle, _endR * settle,
+                        traceProgress: 1f,
+                        fillAlpha: 0.24f * fade,
+                        rimAlpha: 0.54f * fade,
+                        shimmerPhase: -1f);
+                    RenderGlassBlob(_diCx, _diCy, _diW, _diH, 1f, 0f, 0f, blobAlpha: 0.85f * fade, rimAlpha: 0.50f * fade);
                 }
                 else
                 {
@@ -245,11 +273,9 @@ public sealed class PerimeterTraceOverlay : IDisposable
                         PresentFrame();
                         break;
                     }
-                    float t = EaseOutCubic((float)Math.Clamp(phaseMs / 180.0, 0.0, 1.0));
-                    float fade = 1f - t;
-                    float cx = Lerp(_endCx, _startCx, t * 0.35f);
-                    float cy = Lerp(_endCy, _startCy, t * 0.35f);
-                    RenderObsidianFrame(cx, cy, _endW * (1f - 0.08f * t), _endH * (1f - 0.08f * t), _endR, fillAlpha: 0.26f * fade, rimAlpha: 0.38f * fade, shimmerPhase: -1f);
+                    float fade = 1f - EaseOutCubic((float)Math.Clamp(phaseMs / 180.0, 0.0, 1.0));
+                    RenderPerimeterFrame(_endCx, _endCy, _endW, _endH, _endR, 1f, 0.22f * fade, 0.36f * fade, -1f);
+                    RenderGlassBlob(_diCx, _diCy, _diW, _diH, 1f, 0f, 0f, 0.72f * fade, 0.36f * fade);
                 }
 
                 PresentFrame();
@@ -261,10 +287,151 @@ public sealed class PerimeterTraceOverlay : IDisposable
     }
 
     /// <summary>
-    /// Renders an anti-aliased monochrome obsidian rounded-rectangle veil with a whisper-thin
-    /// top-lit platinum specular border using signed distance field (SDF) evaluation.
+    /// Evaluates a smooth cubic Bezier glide from the top Nectar Notch to the iPhone Dynamic Island,
+    /// returning position (x, y) and normalized travel tangent (tx, ty).
     /// </summary>
-    private void RenderObsidianFrame(float cx, float cy, float width, float height, float cornerRadius, float fillAlpha, float rimAlpha, float shimmerPhase)
+    private (float X, float Y, float Tx, float Ty) EvalBlobArc(float t)
+    {
+        float p0x = _startCx, p0y = _startCy;
+        float p3x = _diCx, p3y = _diCy;
+        float dx = p3x - p0x;
+        float dy = p3y - p0y;
+        float p1x = p0x + dx * 0.42f;
+        float p1y = p0y + MathF.Max(18f * _scale, dy * 0.12f);
+        float p2x = p0x + dx * 0.88f;
+        float p2y = p3y - MathF.Min(26f * _scale, MathF.Abs(dy) * 0.25f);
+
+        float u = 1f - t;
+        float uu = u * u;
+        float tt = t * t;
+        float x = uu * u * p0x + 3f * uu * t * p1x + 3f * u * tt * p2x + tt * t * p3x;
+        float y = uu * u * p0y + 3f * uu * t * p1y + 3f * u * tt * p2y + tt * t * p3y;
+
+        float dtx = 3f * uu * (p1x - p0x) + 6f * u * t * (p2x - p1x) + 3f * tt * (p3x - p2x);
+        float dty = 3f * uu * (p1y - p0y) + 6f * u * t * (p2y - p1y) + 3f * tt * (p3y - p2y);
+        float len = MathF.Sqrt(dtx * dtx + dty * dty);
+        if (len < 0.001f) return (x, y, 1f, 0f);
+        return (x, y, dtx / len, dty / len);
+    }
+
+    /// <summary>
+    /// Renders a liquid monochrome glassmorphic blob (smooth-min capsule + trailing droplet)
+    /// that transforms seamlessly into the iPhone's Dynamic Island pill.
+    /// </summary>
+    private void RenderGlassBlob(
+        float cx,
+        float cy,
+        float width,
+        float height,
+        float tx,
+        float ty,
+        float tailStrength,
+        float blobAlpha,
+        float rimAlpha)
+    {
+        if (blobAlpha <= 0.002f && rimAlpha <= 0.002f) return;
+
+        float hw = width * 0.5f;
+        float hh = height * 0.5f;
+        float r = hh;
+        float tailDist = (16f * _scale + hw * 0.45f) * tailStrength;
+        float tailR = hh * 0.72f * tailStrength;
+        float tailX = cx - tx * tailDist;
+        float tailY = cy - ty * tailDist;
+        float smoothK = 14f * _scale * tailStrength;
+
+        float borderW = 1.25f * _scale;
+        float glowSpread = 7f * _scale;
+
+        float padX = hw + tailDist + glowSpread + 4f;
+        float padY = hh + tailDist + glowSpread + 4f;
+        int minX = Math.Max(0, (int)MathF.Floor(cx - padX));
+        int maxX = Math.Min(_winW - 1, (int)MathF.Ceiling(cx + padX));
+        int minY = Math.Max(0, (int)MathF.Floor(cy - padY));
+        int maxY = Math.Min(_winH - 1, (int)MathF.Ceiling(cy + padY));
+
+        float bx = MathF.Max(0f, hw - r);
+
+        for (int y = minY; y <= maxY; y++)
+        {
+            float py = y - cy;
+            float ay = MathF.Abs(py);
+            int rowOffset = y * _winW * 4;
+
+            for (int x = minX; x <= maxX; x++)
+            {
+                float px = x - cx;
+                float ax = MathF.Abs(px) - bx;
+                float ox = MathF.Max(ax, 0f);
+                float dPill = MathF.Sqrt(ox * ox + ay * ay) + MathF.Min(MathF.Max(ax, ay - r), 0f) - r;
+
+                float sdf = dPill;
+                if (tailStrength > 0.02f && tailR > 1f)
+                {
+                    float dtx = x - tailX;
+                    float dty = y - tailY;
+                    float dTail = MathF.Sqrt(dtx * dtx + dty * dty) - tailR;
+                    sdf = SmoothMin(dPill, dTail, smoothK);
+                }
+
+                if (sdf > glowSpread) continue;
+
+                float a = 0f;
+                float cr = 0f, cg = 0f, cb = 0f;
+
+                if (sdf < 0.5f)
+                {
+                    float cov = Math.Clamp(0.5f - sdf, 0f, 1f);
+                    // Frosted obsidian glass core with subtle upper specular sheen
+                    float sheen = Math.Clamp(1f - (py + hh) / MathF.Max(1f, height * 0.7f), 0f, 1f);
+                    float glassBoost = 16f * sheen * sheen * (0.35f + 0.65f * tailStrength);
+                    float fa = blobAlpha * cov;
+                    cr = (11f + glassBoost) * fa;
+                    cg = (13f + glassBoost) * fa;
+                    cb = (18f + glassBoost * 1.1f) * fa;
+                    a = fa;
+                }
+                else
+                {
+                    float st = 1f - sdf / glowSpread;
+                    a = st * st * 0.22f * blobAlpha;
+                }
+
+                float rimDist = MathF.Abs(sdf + borderW * 0.5f);
+                if (rimDist < borderW)
+                {
+                    float rimCov = 1f - rimDist / borderW;
+                    float topLit = Math.Clamp(0.45f + 0.55f * (1f - (py + hh) / MathF.Max(1f, height)), 0f, 1f);
+                    float ra = Math.Clamp(rimAlpha * topLit * rimCov, 0f, 0.94f);
+                    float invRa = 1f - ra;
+                    cr = 240f * ra + cr * invRa;
+                    cg = 243f * ra + cg * invRa;
+                    cb = 248f * ra + cb * invRa;
+                    a = ra + a * invRa;
+                }
+
+                if (a <= 0.002f) continue;
+
+                int idx = rowOffset + x * 4;
+                BlendPixelOver(idx, cr, cg, cb, a);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Renders the progressive dual-arc platinum perimeter trace + translucent obsidian glass veil
+    /// radiating symmetrically from top-center around the iPhone frame.
+    /// </summary>
+    private void RenderPerimeterFrame(
+        float cx,
+        float cy,
+        float width,
+        float height,
+        float cornerRadius,
+        float traceProgress,
+        float fillAlpha,
+        float rimAlpha,
+        float shimmerPhase)
     {
         float hw = width * 0.5f;
         float hh = height * 0.5f;
@@ -280,6 +447,12 @@ public sealed class PerimeterTraceOverlay : IDisposable
 
         float bx = hw - r;
         float by = hh - r;
+        float l1 = bx;
+        float l2 = 0.5f * MathF.PI * r;
+        float l3 = 2f * by;
+        float l4 = l2;
+        float lTotal = MathF.Max(1f, l1 + l2 + l3 + l4 + l1);
+
         float shimmerX = shimmerPhase >= 0f ? (cx - hw) + width * shimmerPhase : -9999f;
         float shimmerHalfW = Math.Max(28f * _scale, hw * 0.45f);
 
@@ -293,7 +466,8 @@ public sealed class PerimeterTraceOverlay : IDisposable
             for (int x = minX; x <= maxX; x++)
             {
                 float px = x - cx;
-                float ax = MathF.Abs(px) - bx;
+                float absX = MathF.Abs(px);
+                float ax = absX - bx;
 
                 float ox = MathF.Max(ax, 0f);
                 float oy = MathF.Max(ay, 0f);
@@ -306,9 +480,8 @@ public sealed class PerimeterTraceOverlay : IDisposable
                 float a = 0f;
                 float cr = 0f, cg = 0f, cb = 0f;
 
-                if (sdf < 0.5f)
+                if (sdf < 0.5f && fillAlpha > 0.002f)
                 {
-                    // Soft translucent obsidian glass fill inside the rounded phone frame
                     float innerCov = Math.Clamp(0.5f - sdf, 0f, 1f);
                     float fa = fillAlpha * innerCov;
                     cr = 10f * fa;
@@ -316,52 +489,87 @@ public sealed class PerimeterTraceOverlay : IDisposable
                     cb = 16f * fa;
                     a = fa;
                 }
-                else
+                else if (sdf >= 0.5f && fillAlpha > 0.002f)
                 {
-                    // Subtle soft drop shadow outside frame
                     float st = 1f - sdf / shadowSpread;
-                    float sa = st * st * 0.18f * (fillAlpha / 0.26f);
-                    a = sa;
+                    a = st * st * 0.18f * Math.Clamp(fillAlpha / 0.26f, 0f, 1f);
                 }
 
-                // Whisper-thin 1.25px platinum-white specular hairline on perimeter
                 float rimDist = MathF.Abs(sdf + borderWidth * 0.5f);
                 if (rimDist < borderWidth)
                 {
-                    float rimCov = 1f - rimDist / borderWidth;
-                    float topLit = 0.55f + 0.45f * topFactor;
-
-                    // Subtle travelling monochrome specular glint across the top rim only
-                    float glint = 0f;
-                    if (shimmerPhase >= 0f && py < -hh * 0.65f)
+                    // Symmetric perimeter arc coordinate u in [0=top-center .. 1=bottom-center]
+                    float s;
+                    if (py < -by)
                     {
-                        float dx = MathF.Abs(x - shimmerX);
-                        if (dx < shimmerHalfW)
-                        {
-                            float gt = 1f - dx / shimmerHalfW;
-                            glint = gt * gt * 0.42f;
-                        }
+                        s = absX <= bx
+                            ? absX
+                            : l1 + MathF.Atan2(absX - bx, -(py + by)) * r;
                     }
+                    else if (py <= by)
+                    {
+                        s = l1 + l2 + (py + by);
+                    }
+                    else
+                    {
+                        s = absX > bx
+                            ? l1 + l2 + l3 + MathF.Atan2(py - by, absX - bx) * r
+                            : l1 + l2 + l3 + l4 + (bx - absX);
+                    }
+                    float u = s / lTotal;
 
-                    float ra = Math.Clamp((rimAlpha * topLit + glint) * rimCov, 0f, 0.92f);
-                    // Premultiplied platinum-silver (238, 241, 246) blended over fill
-                    float invRa = 1f - ra;
-                    cr = 238f * ra + cr * invRa;
-                    cg = 241f * ra + cg * invRa;
-                    cb = 246f * ra + cb * invRa;
-                    a = ra + a * invRa;
+                    if (u <= traceProgress + 0.025f)
+                    {
+                        float rimCov = 1f - rimDist / borderWidth;
+                        float traceMask = traceProgress >= 0.999f
+                            ? 1f
+                            : Math.Clamp((traceProgress + 0.025f - u) / 0.025f, 0f, 1f);
+                        float tipDist = MathF.Abs(u - traceProgress);
+                        float tipGlow = traceProgress < 0.98f ? MathF.Exp(-(tipDist * tipDist) / 0.0025f) * 0.55f : 0f;
+                        float topLit = 0.55f + 0.45f * topFactor;
+
+                        float glint = 0f;
+                        if (shimmerPhase >= 0f && py < -hh * 0.65f)
+                        {
+                            float dx = MathF.Abs(x - shimmerX);
+                            if (dx < shimmerHalfW)
+                            {
+                                float gt = 1f - dx / shimmerHalfW;
+                                glint = gt * gt * 0.42f;
+                            }
+                        }
+
+                        float ra = Math.Clamp((rimAlpha * topLit + glint + tipGlow) * rimCov * traceMask, 0f, 0.96f);
+                        float invRa = 1f - ra;
+                        cr = 238f * ra + cr * invRa;
+                        cg = 241f * ra + cg * invRa;
+                        cb = 246f * ra + cb * invRa;
+                        a = ra + a * invRa;
+                    }
                 }
 
                 if (a <= 0.002f) continue;
 
                 int idx = rowOffset + x * 4;
-                byte ba = (byte)Math.Clamp((int)MathF.Round(a * 255f), 0, 255);
-                _pixels[idx + 0] = (byte)Math.Clamp((int)MathF.Round(cb), 0, ba);
-                _pixels[idx + 1] = (byte)Math.Clamp((int)MathF.Round(cg), 0, ba);
-                _pixels[idx + 2] = (byte)Math.Clamp((int)MathF.Round(cr), 0, ba);
-                _pixels[idx + 3] = ba;
+                BlendPixelOver(idx, cr, cg, cb, a);
             }
         }
+    }
+
+    private void BlendPixelOver(int idx, float srcR, float srcG, float srcB, float srcA)
+    {
+        float dstB = _pixels[idx + 0];
+        float dstG = _pixels[idx + 1];
+        float dstR = _pixels[idx + 2];
+        float dstA = _pixels[idx + 3] / 255f;
+
+        float invA = 1f - srcA;
+        float outA = Math.Clamp(srcA + dstA * invA, 0f, 1f);
+        byte ba = (byte)Math.Clamp((int)MathF.Round(outA * 255f), 0, 255);
+        _pixels[idx + 0] = (byte)Math.Clamp((int)MathF.Round(srcB + dstB * invA), 0, ba);
+        _pixels[idx + 1] = (byte)Math.Clamp((int)MathF.Round(srcG + dstG * invA), 0, ba);
+        _pixels[idx + 2] = (byte)Math.Clamp((int)MathF.Round(srcR + dstR * invA), 0, ba);
+        _pixels[idx + 3] = ba;
     }
 
     private void PresentFrame()
@@ -384,10 +592,21 @@ public sealed class PerimeterTraceOverlay : IDisposable
         UpdateLayeredWindow(_hwnd, _screenDc, ref dstPos, ref size, _memDc, ref srcPos, 0, ref blend, ULW_ALPHA);
     }
 
+    private static float SmoothMin(float a, float b, float k)
+    {
+        if (k <= 0.001f) return MathF.Min(a, b);
+        float h = Math.Clamp(0.5f + 0.5f * (b - a) / k, 0f, 1f);
+        return Lerp(b, a, h) - k * h * (1f - h);
+    }
+
     private static float Lerp(float a, float b, float t) => a + (b - a) * t;
     private static float EaseOutCubic(float t) => 1f - MathF.Pow(1f - Math.Clamp(t, 0f, 1f), 3f);
     private static float EaseOutQuart(float t) => 1f - MathF.Pow(1f - Math.Clamp(t, 0f, 1f), 4f);
-    private static float EaseOutQuint(float t) => 1f - MathF.Pow(1f - Math.Clamp(t, 0f, 1f), 5f);
+    private static float EaseInOutQuint(float t)
+    {
+        t = Math.Clamp(t, 0f, 1f);
+        return t < 0.5f ? 16f * t * t * t * t * t : 1f - MathF.Pow(-2f * t + 2f, 5f) * 0.5f;
+    }
 
     private static void EnsureWindowClassRegistered()
     {
