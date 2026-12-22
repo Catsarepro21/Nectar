@@ -651,6 +651,50 @@ public sealed class SystemControlService
     private static readonly Guid PowerSchemeHighPerf = new("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c");
     private static readonly Guid PowerSchemePowerSaver = new("a1841308-3541-4fab-bc81-f71556f20b4a");
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CURSOR_POINT { public int X; public int Y; }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out CURSOR_POINT lpPoint);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetDC(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+
+    [DllImport("gdi32.dll")]
+    private static extern uint GetPixel(IntPtr hdc, int nXPos, int nYPos);
+
+    public (bool Ok, string Hex, string Message) SampleCursorColorHex()
+    {
+        IntPtr hdc = IntPtr.Zero;
+        try
+        {
+            if (!GetCursorPos(out var pt))
+                return (false, string.Empty, "Could not read cursor position");
+            hdc = GetDC(IntPtr.Zero);
+            if (hdc == IntPtr.Zero)
+                return (false, string.Empty, "Could not acquire desktop DC");
+            uint pixel = GetPixel(hdc, pt.X, pt.Y);
+            if (pixel == 0xFFFFFFFF)
+                return (false, string.Empty, "Pixel outside display bounds");
+            byte r = (byte)(pixel & 0xFF);
+            byte g = (byte)((pixel >> 8) & 0xFF);
+            byte b = (byte)((pixel >> 16) & 0xFF);
+            string hex = $"#{r:X2}{g:X2}{b:X2}";
+            return (true, hex, $"{hex} · rgb({r}, {g}, {b}) at ({pt.X}, {pt.Y})");
+        }
+        catch (Exception ex)
+        {
+            return (false, string.Empty, $"Color picker failed: {ex.Message}");
+        }
+        finally
+        {
+            if (hdc != IntPtr.Zero) ReleaseDC(IntPtr.Zero, hdc);
+        }
+    }
+
     public (bool Ok, string Message) SetPowerPlan(string plan)
     {
         try

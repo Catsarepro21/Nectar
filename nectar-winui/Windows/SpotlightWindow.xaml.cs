@@ -384,6 +384,7 @@ public sealed partial class SpotlightWindow : Window
         catalog.Add(new PaletteItem("act:open_scripts", "Open Nectar Scripts Folder", "Drop .ps1, .py, or .bat files with @name headers", "", PaletteItemKind.Action, "Scripts", "open_scripts"));
         catalog.Add(new PaletteItem("act:media_block", "Media: Ignore Current App", "Stop the active media app from hijacking Dynamic Island", "", PaletteItemKind.Action, "Media", "media_block_current"));
         catalog.Add(new PaletteItem("act:media_unblock", "Media: Clear Ignored Apps", "Restore all blocked SMTC media sources", "", PaletteItemKind.Action, "Media", "media_clear_blocked"));
+        catalog.Add(new PaletteItem("act:pick_color", "Pick Color Under Cursor", "Sample screen pixel under mouse and copy HEX", "\uEF3C", PaletteItemKind.Action, "Color", "pick_color"));
 
         foreach (var sc in App.ScriptsAndSnippets.GetScripts())
         {
@@ -549,6 +550,115 @@ public sealed partial class SpotlightWindow : Window
                         "Quicklink",
                         $"url:{resolved}");
                 })
+                .ToList();
+        }
+
+        if (trimmed.Equals("bm", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("bm ", StringComparison.OrdinalIgnoreCase))
+        {
+            string filter = trimmed.Length > 2 ? trimmed[2..].Trim() : string.Empty;
+            return BrowserBookmarkService.Search(filter, MaxResults)
+                .Select(b => new PaletteItem(
+                    $"bm:{b.Url}",
+                    b.Title,
+                    string.IsNullOrWhiteSpace(b.Folder) ? b.Url : $"{b.Folder} · {b.Url}",
+                    "\uE728",
+                    PaletteItemKind.Action,
+                    b.Browser,
+                    $"url:{b.Url}"))
+                .ToList();
+        }
+
+        if (trimmed.Equals("repo", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("repo ", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("pr", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("pr ", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("actions", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("actions ", StringComparison.OrdinalIgnoreCase))
+        {
+            string[] split = trimmed.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+            string cmd = split[0].ToLowerInvariant();
+            string filter = split.Length > 1 ? split[1].Trim() : string.Empty;
+            return GitHubIntegrationService.DiscoverLocalRepos(filter, MaxResults)
+                .Select(r =>
+                {
+                    string targetUrl = cmd switch
+                    {
+                        "pr" => r.PullsUrl,
+                        "actions" => r.ActionsUrl,
+                        _ => r.WebUrl
+                    };
+                    string badge = cmd switch
+                    {
+                        "pr" => "GitHub PRs",
+                        "actions" => "GH Actions",
+                        _ => "GitHub"
+                    };
+                    return new PaletteItem(
+                        $"gh:{cmd}:{r.FullName}",
+                        r.FullName,
+                        targetUrl,
+                        "\uE774",
+                        PaletteItemKind.Action,
+                        badge,
+                        $"url:{targetUrl}");
+                })
+                .ToList();
+        }
+
+        if (trimmed.Equals("ts", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("ts ", StringComparison.OrdinalIgnoreCase))
+        {
+            string filter = trimmed.Length > 2 ? trimmed[2..].Trim() : string.Empty;
+            return TailscaleService.GetPeers(filter, MaxResults)
+                .Select(p => new PaletteItem(
+                    $"ts:{p.HostName}",
+                    $"{(p.Online ? "● " : "○ ")}{p.HostName}{(p.IsSelf ? " (This PC)" : "")}",
+                    $"{p.IpAddress} · {p.Os} · Enter copies IP",
+                    "\uE968",
+                    PaletteItemKind.Action,
+                    p.Online ? "Tailscale" : "Offline",
+                    $"copy:{p.IpAddress}"))
+                .ToList();
+        }
+
+        if (trimmed.Equals("wt", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("wt ", StringComparison.OrdinalIgnoreCase))
+        {
+            string filter = trimmed.Length > 2 ? trimmed[2..].Trim() : string.Empty;
+            return TerminalProfileService.LoadLocalProfiles(filter, MaxResults)
+                .Select(p => new PaletteItem(
+                    $"wt:{p.Name}",
+                    p.Name,
+                    string.IsNullOrWhiteSpace(p.CommandLine) ? (string.IsNullOrWhiteSpace(p.Source) ? "Windows Terminal profile" : p.Source) : p.CommandLine,
+                    "\uE756",
+                    PaletteItemKind.Action,
+                    "Terminal",
+                    $"wt_profile:{p.Name}"))
+                .ToList();
+        }
+
+        if (trimmed.Equals("port", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("port ", StringComparison.OrdinalIgnoreCase))
+        {
+            string filter = trimmed.Length > 4 ? trimmed[4..].Trim() : string.Empty;
+            return PortProcessService.GetListeningPorts(filter, MaxResults)
+                .Select(e => new PaletteItem(
+                    $"port:{e.Port}:{e.Pid}",
+                    $":{e.Port} · {e.ProcessName}",
+                    $"{e.LocalAddress} · PID {e.Pid} · Enter terminates process",
+                    "\uE703",
+                    PaletteItemKind.Action,
+                    "TCP Port",
+                    $"kill_pid:{e.Pid}"))
+                .ToList();
+        }
+
+        if (trimmed.Equals("kill", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("kill ", StringComparison.OrdinalIgnoreCase))
+        {
+            string filter = trimmed.Length > 4 ? trimmed[4..].Trim() : string.Empty;
+            return PortProcessService.SearchProcesses(filter, MaxResults)
+                .Select(p => new PaletteItem(
+                    $"kill:{p.Pid}",
+                    $"{p.ProcessName} (PID {p.Pid})",
+                    $"{p.WorkingSetMb:0.0} MB RAM · Press Enter to terminate",
+                    "\uE711",
+                    PaletteItemKind.Action,
+                    "Kill",
+                    $"kill_pid:{p.Pid}"))
                 .ToList();
         }
 
@@ -1070,6 +1180,18 @@ public sealed partial class SpotlightWindow : Window
                 using var _ = Process.Start(new ProcessStartInfo(ScriptAndSnippetService.ScriptsDirectory) { UseShellExecute = true });
                 break;
             }
+            case "pick_color":
+            {
+                var (ok, hex, msg) = App.SystemControl.SampleCursorColorHex();
+                if (ok && !string.IsNullOrEmpty(hex))
+                {
+                    var pkg = new DataPackage();
+                    pkg.SetText(hex);
+                    Clipboard.SetContent(pkg);
+                }
+                app?.ShowNotchToast(ok ? $"Color {hex}" : "Color Picker", msg);
+                break;
+            }
             case "media_block_current":
             {
                 string srcApp = App.Media.Current.SourceAppId;
@@ -1125,6 +1247,31 @@ public sealed partial class SpotlightWindow : Window
                     pkg.SetText(expanded);
                     Clipboard.SetContent(pkg);
                     app?.ShowNotchToast("Snippet Copied", expanded.Length > 48 ? expanded[..47] + "…" : expanded);
+                }
+                else if (payload.StartsWith("copy:", StringComparison.Ordinal))
+                {
+                    string val = payload["copy:".Length..];
+                    var pkg = new DataPackage();
+                    pkg.SetText(val);
+                    Clipboard.SetContent(pkg);
+                    app?.ShowNotchToast("Copied", val);
+                }
+                else if (payload.StartsWith("wt_profile:", StringComparison.Ordinal))
+                {
+                    string profileName = payload["wt_profile:".Length..];
+                    using var _ = Process.Start(new ProcessStartInfo("wt.exe")
+                    {
+                        UseShellExecute = true,
+                        ArgumentList = { "-p", profileName }
+                    });
+                }
+                else if (payload.StartsWith("kill_pid:", StringComparison.Ordinal))
+                {
+                    if (int.TryParse(payload["kill_pid:".Length..], out int pid))
+                    {
+                        var (_, msg) = PortProcessService.TerminateProcess(pid);
+                        app?.ShowNotchToast("Process", msg);
+                    }
                 }
                 else if (payload.StartsWith("script:", StringComparison.Ordinal))
                 {
