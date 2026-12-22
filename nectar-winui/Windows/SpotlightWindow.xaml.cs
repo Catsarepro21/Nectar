@@ -517,8 +517,7 @@ public sealed partial class SpotlightWindow : Window
                 .Select(s => new PaletteItem(
                     $"snip:{s.Keyword}",
                     $"{s.Title} ({s.Keyword})",
-                    s.Template.Replace("
-", " "),
+                    s.Template.Replace("\n", " "),
                     "",
                     PaletteItemKind.Action,
                     "Snippet",
