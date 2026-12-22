@@ -37,11 +37,16 @@ public sealed class PerimeterTraceOverlay : IDisposable
     private readonly int _winY;
     private readonly int _winW;
     private readonly int _winH;
-    private readonly float _rectX;
-    private readonly float _rectY;
-    private readonly float _rectW;
-    private readonly float _rectH;
-    private readonly float _cornerRadiusPx;
+    private readonly float _startCx;
+    private readonly float _startCy;
+    private readonly float _startW;
+    private readonly float _startH;
+    private readonly float _startR;
+    private readonly float _endCx;
+    private readonly float _endCy;
+    private readonly float _endW;
+    private readonly float _endH;
+    private readonly float _endR;
     private readonly float _scale;
 
     private readonly byte[] _pixels;
@@ -67,19 +72,31 @@ public sealed class PerimeterTraceOverlay : IDisposable
         int targetHeight,
         double dpiScale)
     {
-        _ = notchAnchorX;
-        _ = notchAnchorY;
         _scale = (float)Math.Clamp(dpiScale, 1.0, 3.0);
-        _cornerRadiusPx = Math.Min(targetWidth * 0.14f, 34f * _scale);
+        _endW = Math.Max(32f, targetWidth);
+        _endH = Math.Max(32f, targetHeight);
+        _endR = Math.Min(_endW * 0.14f, 34f * _scale);
 
-        _winX = targetLeft - MarginPx;
-        _winY = targetTop - MarginPx;
-        _winW = Math.Clamp(targetWidth + MarginPx * 2, 64, 2400);
-        _winH = Math.Clamp(targetHeight + MarginPx * 2, 64, 1800);
-        _rectX = MarginPx;
-        _rectY = MarginPx;
-        _rectW = Math.Max(32f, targetWidth);
-        _rectH = Math.Max(32f, targetHeight);
+        _startW = Math.Clamp(164f * _scale, 96f, _endW * 0.85f);
+        _startH = Math.Clamp(28f * _scale, 20f, _endH * 0.25f);
+        _startR = _startH * 0.5f;
+
+        float startLeft = notchAnchorX - _startW * 0.5f;
+        float startTop = notchAnchorY;
+        float minLeft = MathF.Min(startLeft, targetLeft) - MarginPx;
+        float minTop = MathF.Min(startTop, targetTop) - MarginPx;
+        float maxRight = MathF.Max(startLeft + _startW, targetLeft + _endW) + MarginPx;
+        float maxBottom = MathF.Max(startTop + _startH, targetTop + _endH) + MarginPx;
+
+        _winX = (int)MathF.Floor(minLeft);
+        _winY = (int)MathF.Floor(minTop);
+        _winW = Math.Clamp((int)MathF.Ceiling(maxRight - minLeft), 64, 2400);
+        _winH = Math.Clamp((int)MathF.Ceiling(maxBottom - minTop), 64, 1800);
+
+        _startCx = notchAnchorX - _winX;
+        _startCy = notchAnchorY + _startH * 0.5f - _winY;
+        _endCx = targetLeft + _endW * 0.5f - _winX;
+        _endCy = targetTop + _endH * 0.5f - _winY;
         _pixels = new byte[_winW * _winH * 4];
     }
 
@@ -188,38 +205,51 @@ public sealed class PerimeterTraceOverlay : IDisposable
 
                 if (mode == 0)
                 {
-                    // Critically-damped EaseOutQuint settle (0.955 -> 1.0 in 280ms) + subtle monochrome breathe
-                    float enterT = EaseOutQuint((float)Math.Clamp(elapsedMs / 280.0, 0.0, 1.0));
-                    float scale = 0.955f + 0.045f * enterT;
-                    float yOffset = -8f * _scale * (1f - enterT);
-                    float breathe = elapsedMs <= 280.0
-                        ? enterT
-                        : 0.78f + 0.22f * MathF.Sin((float)((elapsedMs - 280.0) * 0.0032));
-                    float shimmerPhase = (float)((elapsedMs % 2200.0) / 2200.0);
+                    // Fluid 480ms Dynamic-Island morph out of the top Nectar Notch into the phone frame
+                    float rawT = (float)Math.Clamp(elapsedMs / 480.0, 0.0, 1.0);
+                    float posT = EaseOutQuint(rawT);
+                    float wT = EaseOutQuint(Math.Clamp(rawT / 0.88f, 0f, 1f));
+                    float hT = EaseOutQuart(Math.Clamp((rawT - 0.06f) / 0.94f, 0f, 1f));
 
-                    RenderObsidianFrame(scale, yOffset, fillAlpha: 0.26f * enterT, rimAlpha: 0.44f * breathe, shimmerPhase);
+                    float cx = Lerp(_startCx, _endCx, posT);
+                    float cy = Lerp(_startCy, _endCy, posT);
+                    float w = Lerp(_startW, _endW, wT);
+                    float h = Lerp(_startH, _endH, hT);
+                    float r = Lerp(_startR, _endR, hT);
+
+                    // Start dense obsidian like the notch pill (0.86) and relax into frosted glass (0.30)
+                    float fillAlpha = Lerp(0.86f, 0.30f, EaseOutCubic(rawT));
+                    float breathe = elapsedMs <= 480.0
+                        ? 0.32f + 0.68f * posT
+                        : 0.78f + 0.22f * MathF.Sin((float)((elapsedMs - 480.0) * 0.0032));
+                    float shimmerPhase = elapsedMs <= 480.0 ? -1f : (float)(((elapsedMs - 480.0) % 2200.0) / 2200.0);
+
+                    RenderObsidianFrame(cx, cy, w, h, r, fillAlpha, rimAlpha: 0.46f * breathe, shimmerPhase);
                 }
                 else if (mode == 1)
                 {
-                    if (phaseMs >= 210.0)
+                    if (phaseMs >= 240.0)
                     {
                         PresentFrame();
                         break;
                     }
-                    float t = EaseOutCubic((float)Math.Clamp(phaseMs / 210.0, 0.0, 1.0));
+                    float t = EaseOutCubic((float)Math.Clamp(phaseMs / 240.0, 0.0, 1.0));
                     float fade = 1f - t;
-                    // Gentle dissolve into live window (zero harsh cyan flash)
-                    RenderObsidianFrame(1f + 0.006f * t, 0f, fillAlpha: 0.20f * fade, rimAlpha: 0.52f * fade, shimmerPhase: -1f);
+                    float settle = 1f + 0.005f * t;
+                    RenderObsidianFrame(_endCx, _endCy, _endW * settle, _endH * settle, _endR * settle, fillAlpha: 0.26f * fade, rimAlpha: 0.52f * fade, shimmerPhase: -1f);
                 }
                 else
                 {
-                    if (phaseMs >= 160.0)
+                    if (phaseMs >= 180.0)
                     {
                         PresentFrame();
                         break;
                     }
-                    float fade = 1f - EaseOutCubic((float)Math.Clamp(phaseMs / 160.0, 0.0, 1.0));
-                    RenderObsidianFrame(1f, 0f, fillAlpha: 0.22f * fade, rimAlpha: 0.36f * fade, shimmerPhase: -1f);
+                    float t = EaseOutCubic((float)Math.Clamp(phaseMs / 180.0, 0.0, 1.0));
+                    float fade = 1f - t;
+                    float cx = Lerp(_endCx, _startCx, t * 0.35f);
+                    float cy = Lerp(_endCy, _startCy, t * 0.35f);
+                    RenderObsidianFrame(cx, cy, _endW * (1f - 0.08f * t), _endH * (1f - 0.08f * t), _endR, fillAlpha: 0.26f * fade, rimAlpha: 0.38f * fade, shimmerPhase: -1f);
                 }
 
                 PresentFrame();
@@ -234,13 +264,11 @@ public sealed class PerimeterTraceOverlay : IDisposable
     /// Renders an anti-aliased monochrome obsidian rounded-rectangle veil with a whisper-thin
     /// top-lit platinum specular border using signed distance field (SDF) evaluation.
     /// </summary>
-    private void RenderObsidianFrame(float scale, float yOffset, float fillAlpha, float rimAlpha, float shimmerPhase)
+    private void RenderObsidianFrame(float cx, float cy, float width, float height, float cornerRadius, float fillAlpha, float rimAlpha, float shimmerPhase)
     {
-        float cx = _rectX + _rectW * 0.5f;
-        float cy = _rectY + _rectH * 0.5f + yOffset;
-        float hw = _rectW * 0.5f * scale;
-        float hh = _rectH * 0.5f * scale;
-        float r = Math.Clamp(_cornerRadiusPx * scale, 6f, Math.Min(hw, hh) * 0.9f);
+        float hw = width * 0.5f;
+        float hh = height * 0.5f;
+        float r = Math.Clamp(cornerRadius, 6f, Math.Min(hw, hh));
 
         float borderWidth = 1.25f * _scale;
         float shadowSpread = 6.0f * _scale;
@@ -252,7 +280,7 @@ public sealed class PerimeterTraceOverlay : IDisposable
 
         float bx = hw - r;
         float by = hh - r;
-        float shimmerX = shimmerPhase >= 0f ? (cx - hw) + (_rectW * scale) * shimmerPhase : -9999f;
+        float shimmerX = shimmerPhase >= 0f ? (cx - hw) + width * shimmerPhase : -9999f;
         float shimmerHalfW = Math.Max(28f * _scale, hw * 0.45f);
 
         for (int y = minY; y <= maxY; y++)
@@ -356,7 +384,9 @@ public sealed class PerimeterTraceOverlay : IDisposable
         UpdateLayeredWindow(_hwnd, _screenDc, ref dstPos, ref size, _memDc, ref srcPos, 0, ref blend, ULW_ALPHA);
     }
 
+    private static float Lerp(float a, float b, float t) => a + (b - a) * t;
     private static float EaseOutCubic(float t) => 1f - MathF.Pow(1f - Math.Clamp(t, 0f, 1f), 3f);
+    private static float EaseOutQuart(float t) => 1f - MathF.Pow(1f - Math.Clamp(t, 0f, 1f), 4f);
     private static float EaseOutQuint(float t) => 1f - MathF.Pow(1f - Math.Clamp(t, 0f, 1f), 5f);
 
     private static void EnsureWindowClassRegistered()
