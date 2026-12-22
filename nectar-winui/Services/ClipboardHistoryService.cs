@@ -10,7 +10,8 @@ public sealed record ClipboardEntry(
     string PreviewText,
     string FullContent,
     bool IsPinned,
-    DateTimeOffset CapturedAt);
+    DateTimeOffset CapturedAt,
+    byte[]? ImageBytes = null);
 
 public sealed class ClipboardHistoryService : IDisposable
 {
@@ -109,6 +110,7 @@ public sealed class ClipboardHistoryService : IDisposable
 
             string? kind = null;
             string? full = null;
+            byte[]? capturedImageBytes = null;
 
             if (view.Contains(StandardDataFormats.Text))
             {
@@ -130,6 +132,25 @@ public sealed class ClipboardHistoryService : IDisposable
                     full = uri.ToString();
                 }
             }
+            else if (view.Contains(StandardDataFormats.Bitmap))
+            {
+                var bmpRef = await view.GetBitmapAsync();
+                if (bmpRef is not null)
+                {
+                    using var stream = await bmpRef.OpenReadAsync();
+                    if (stream.Size > 0 && stream.Size <= 4 * 1024 * 1024)
+                    {
+                        using var reader = new DataReader(stream);
+                        uint size = (uint)stream.Size;
+                        await reader.LoadAsync(size);
+                        var bytes = new byte[size];
+                        reader.ReadBytes(bytes);
+                        kind = "Image";
+                        full = $"image:{bytes.Length}:{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))[..16]}";
+                        capturedImageBytes = bytes;
+                    }
+                }
+            }
             else if (view.Contains(StandardDataFormats.StorageItems))
             {
                 var items = await view.GetStorageItemsAsync();
@@ -149,14 +170,16 @@ public sealed class ClipboardHistoryService : IDisposable
                 if (sig == _lastCapturedSignature) return;
                 _lastCapturedSignature = sig;
 
-                string preview = full.Replace("\r", " ").Replace("\n", " ");
+                string preview = kind == "Image" && capturedImageBytes is not null
+                    ? $"Screenshot / Image ({Math.Max(1, capturedImageBytes.Length / 1024)} KB)"
+                    : full.Replace("\r", " ").Replace("\n", " ");
                 if (preview.Length > 84) preview = preview[..81] + "...";
 
                 var existingPinned = _entries.FirstOrDefault(x => x.FullContent == full && x.IsPinned);
                 _entries.RemoveAll(x => x.FullContent == full && !x.IsPinned);
                 if (existingPinned is null)
                 {
-                    _entries.Insert(0, new ClipboardEntry(Guid.NewGuid().ToString("N"), kind, preview, full, false, DateTimeOffset.Now));
+                    _entries.Insert(0, new ClipboardEntry(Guid.NewGuid().ToString("N"), kind, preview, full, false, DateTimeOffset.Now, capturedImageBytes));
                 }
 
                 TrimToLimitLocked();
@@ -176,7 +199,18 @@ public sealed class ClipboardHistoryService : IDisposable
         try
         {
             var pkg = new DataPackage();
-            if (entry.Kind == "Link" && Uri.TryCreate(entry.FullContent, UriKind.Absolute, out var uri)
+            if (entry.Kind == "Image" && entry.ImageBytes is { Length: > 0 })
+            {
+                var ras = new InMemoryRandomAccessStream();
+                using (var writer = new DataWriter(ras.GetOutputStreamAt(0)))
+                {
+                    writer.WriteBytes(entry.ImageBytes);
+                    writer.StoreAsync().AsTask().GetAwaiter().GetResult();
+                    writer.DetachStream();
+                }
+                pkg.SetBitmap(RandomAccessStreamReference.CreateFromStream(ras));
+            }
+            else if (entry.Kind == "Link" && Uri.TryCreate(entry.FullContent, UriKind.Absolute, out var uri)
                 && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
             {
                 pkg.SetWebLink(uri);

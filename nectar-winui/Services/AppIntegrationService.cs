@@ -11,6 +11,17 @@ public sealed record IntegrationHealthItem(string Name, string Prefix, bool Dete
 /// </summary>
 public static class AppIntegrationService
 {
+    public static string BuildBlueBubblesReplyPayload(string chatGuid, string replyText, bool usePrivateApi = true)
+    {
+        return System.Text.Json.JsonSerializer.Serialize(new
+        {
+            chatGuid,
+            message = (replyText ?? string.Empty).Trim(),
+            method = usePrivateApi ? "private-api" : "apple-script",
+            tempGuid = $"nectar-{Guid.NewGuid():N}"
+        });
+    }
+
     public static string NormalizeSunshineUrl(string? rawUrl)
     {
         string trimmed = (rawUrl ?? string.Empty).Trim();

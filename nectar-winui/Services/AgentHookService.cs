@@ -24,6 +24,22 @@ public sealed class AgentHookService : IDisposable
     private Task? _listenerTask;
     private bool _disposed;
 
+    private volatile int _activeTaskCount;
+
+    public bool IsTaskRunning => _activeTaskCount > 0;
+
+    public static bool IsRunningEvent(AgentHookEvent ev)
+    {
+        if (ev.RequiresApproval) return true;
+        string s = (ev.Status ?? string.Empty).Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(s)) return false;
+        if (s is "done" or "complete" or "completed" or "error" or "failed" or "idle" or "cancelled" or "canceled" or "stop" or "stopped")
+            return false;
+        return s.Contains("run") || s.Contains("work") || s.Contains("think") ||
+               s.Contains("build") || s.Contains("wait") || s.Contains("approv") ||
+               s.Contains("progress") || s.Contains("busy");
+    }
+
     public event EventHandler<AgentHookEvent>? AgentEventReceived;
 
     public static AgentHookEvent? ParseAgentEvent(string json)
@@ -84,6 +100,10 @@ public sealed class AgentHookService : IDisposable
                     var ev = ParseAgentEvent(line);
                     if (ev is not null)
                     {
+                        if (IsRunningEvent(ev))
+                            Interlocked.Exchange(ref _activeTaskCount, 1);
+                        else
+                            Interlocked.Exchange(ref _activeTaskCount, 0);
                         AgentEventReceived?.Invoke(this, ev);
                         byte[] ack = Encoding.UTF8.GetBytes("{\"ok\":true}\n");
                         await server.WriteAsync(ack, ct);

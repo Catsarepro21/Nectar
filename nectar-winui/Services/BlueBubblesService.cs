@@ -302,21 +302,29 @@ public sealed class BlueBubblesService : IDisposable
         try
         {
             string endpoint = $"{url}/api/v1/message/text?password={Uri.EscapeDataString(pwd)}";
-            var payload = new
-            {
-                chatGuid,
-                message = replyText.Trim(),
-                method = "apple-script",
-                tempGuid = $"nectar-{Guid.NewGuid():N}"
-            };
-            using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
-            using var resp = await Http.PostAsync(endpoint, content);
-            if (resp.IsSuccessStatusCode)
+            using var privContent = new StringContent(
+                AppIntegrationService.BuildBlueBubblesReplyPayload(chatGuid, replyText, usePrivateApi: true),
+                Encoding.UTF8,
+                "application/json");
+            using var privResp = await Http.PostAsync(endpoint, privContent);
+            if (privResp.IsSuccessStatusCode)
             {
                 SetStatus("Reply sent.");
                 return (true, "Sent");
             }
-            return (false, $"HTTP {(int)resp.StatusCode}");
+
+            // Fallback to apple-script if Private API isn't enabled for this chat
+            using var fbContent = new StringContent(
+                AppIntegrationService.BuildBlueBubblesReplyPayload(chatGuid, replyText, usePrivateApi: false),
+                Encoding.UTF8,
+                "application/json");
+            using var fbResp = await Http.PostAsync(endpoint, fbContent);
+            if (fbResp.IsSuccessStatusCode)
+            {
+                SetStatus("Reply sent.");
+                return (true, "Sent");
+            }
+            return (false, $"HTTP {(int)fbResp.StatusCode}");
         }
         catch (Exception ex)
         {

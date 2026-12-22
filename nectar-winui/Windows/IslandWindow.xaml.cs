@@ -261,7 +261,7 @@ public sealed partial class IslandWindow : Window
         _collapseDelayTimer.Tick += (_, _) =>
         {
             _collapseDelayTimer.Stop();
-            if (!IsInteractingWithExpandedNotch() && _isExpanded && !_openedExternally && !_focusRunning)
+            if (!IsInteractingWithExpandedNotch() && _isExpanded && !_openedExternally && !ShouldHoldExpandedForBackgroundTask())
             {
                 SetExpanded(false);
             }
@@ -1209,7 +1209,7 @@ public sealed partial class IslandWindow : Window
         {
             _bannerDismissTimer.Start();
         }
-        else if (_isExpanded && !_openedExternally && !_focusRunning && !IsInteractingWithExpandedNotch())
+        else if (_isExpanded && !_openedExternally && !ShouldHoldExpandedForBackgroundTask() && !IsInteractingWithExpandedNotch())
         {
             _collapseDelayTimer.Start();
         }
@@ -3353,16 +3353,54 @@ public sealed partial class IslandWindow : Window
     private async void DropZone_Drop(object sender, DragEventArgs e)
     {
         ApplyDragHighlight(false);
+        bool changed = false;
         if (e.DataView.Contains(StandardDataFormats.StorageItems))
         {
             var items = await e.DataView.GetStorageItemsAsync();
             foreach (var item in items)
             {
-                if (item is StorageFile file && !_queuedDropFiles.Contains(file.Path))
+                if ((item is StorageFile or StorageFolder) && !string.IsNullOrWhiteSpace(item.Path) && !_queuedDropFiles.Contains(item.Path))
                 {
-                    _queuedDropFiles.Add(file.Path);
+                    _queuedDropFiles.Add(item.Path);
+                    changed = true;
                 }
             }
+        }
+        else if (e.DataView.Contains(StandardDataFormats.Bitmap))
+        {
+            try
+            {
+                var bmpRef = await e.DataView.GetBitmapAsync();
+                using var src = await bmpRef.OpenReadAsync();
+                if (src.Size > 0 && src.Size <= 10 * 1024 * 1024)
+                {
+                    string tempDir = Path.Combine(Path.GetTempPath(), "NectarDropShelf");
+                    Directory.CreateDirectory(tempDir);
+                    string outPath = Path.Combine(tempDir, $"drop-{DateTime.Now:yyyyMMdd-HHmmss-fff}.png");
+                    using var dst = File.Create(outPath);
+                    using var netSrc = src.AsStreamForRead();
+                    await netSrc.CopyToAsync(dst);
+                    _queuedDropFiles.Add(outPath);
+                    changed = true;
+                }
+            }
+            catch { }
+        }
+        else if (e.DataView.Contains(StandardDataFormats.WebLink))
+        {
+            try
+            {
+                var uri = await e.DataView.GetWebLinkAsync();
+                if (uri is not null && !_queuedDropFiles.Contains(uri.ToString()))
+                {
+                    _queuedDropFiles.Add(uri.ToString());
+                    changed = true;
+                }
+            }
+            catch { }
+        }
+        if (changed)
+        {
             RenderDropShelf();
         }
     }
@@ -3858,7 +3896,7 @@ public sealed partial class IslandWindow : Window
             ResizeAndPositionIsland();
 
             _bannerDismissTimer.Stop();
-            _bannerDismissTimer.Interval = TimeSpan.FromMilliseconds(4000);
+            _bannerDismissTimer.Interval = TimeSpan.FromMilliseconds(10000);
             if (!_isPointerInside) _bannerDismissTimer.Start();
         });
     }
