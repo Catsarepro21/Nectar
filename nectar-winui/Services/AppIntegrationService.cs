@@ -74,7 +74,7 @@ public static class AppIntegrationService
         string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
 
-        bool hasEverything = !string.IsNullOrEmpty(WorkspaceJumpService.FindEverythingCli());
+        bool hasEverything = IsExeOnPath("es.exe") || File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Everything", "es.exe"));
         bool hasTailscale = IsExeOnPath("tailscale.exe") ||
                             File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Tailscale", "tailscale.exe"));
         bool hasTerminal = TerminalProfileService.LoadLocalProfiles(maxResults: 1).Count > 0 || IsExeOnPath("wt.exe");
