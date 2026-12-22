@@ -378,6 +378,17 @@ public sealed partial class SpotlightWindow : Window
         catalog.Add(new PaletteItem("act:restart_explorer", "Restart Windows Explorer", "Restart explorer.exe shell cleanly", "\uE72C", PaletteItemKind.Action, "System", "restart_explorer"));
         catalog.Add(new PaletteItem("act:lock", "Lock PC", "Lock Windows workstation immediately", "\uE72E", PaletteItemKind.Action, "Power", "lock"));
         catalog.Add(new PaletteItem("act:empty_bin", "Empty Recycle Bin", "Permanently clear Windows Recycle Bin", "\uE74D", PaletteItemKind.Action, "System", "empty_bin"));
+        catalog.Add(new PaletteItem("act:power_balanced", "Power Plan: Balanced", "Switch Windows power scheme to Balanced", "", PaletteItemKind.Action, "Power", "power:balanced"));
+        catalog.Add(new PaletteItem("act:power_high", "Power Plan: High Performance", "Switch Windows power scheme to High Performance", "", PaletteItemKind.Action, "Power", "power:high"));
+        catalog.Add(new PaletteItem("act:power_saver", "Power Plan: Power Saver", "Switch Windows power scheme to Power Saver", "", PaletteItemKind.Action, "Power", "power:saver"));
+        catalog.Add(new PaletteItem("act:open_scripts", "Open Nectar Scripts Folder", "Drop .ps1, .py, or .bat files with @name headers", "", PaletteItemKind.Action, "Scripts", "open_scripts"));
+        catalog.Add(new PaletteItem("act:media_block", "Media: Ignore Current App", "Stop the active media app from hijacking Dynamic Island", "", PaletteItemKind.Action, "Media", "media_block_current"));
+        catalog.Add(new PaletteItem("act:media_unblock", "Media: Clear Ignored Apps", "Restore all blocked SMTC media sources", "", PaletteItemKind.Action, "Media", "media_clear_blocked"));
+
+        foreach (var sc in App.ScriptsAndSnippets.GetScripts())
+        {
+            catalog.Add(new PaletteItem($"script:{sc.FilePath}", sc.Name, sc.Description, "", PaletteItemKind.Action, "Script", $"script:{sc.FilePath}"));
+        }
 
         catalog.Add(new PaletteItem("act:glass_obsidian", "Glass: Deep Obsidian", "Switch Nectar theme to Deep Obsidian", "\uE790", PaletteItemKind.Action, "Theme", "glass:0"));
         catalog.Add(new PaletteItem("act:glass_frosted", "Glass: Frosted Glass", "Switch Nectar theme to Frosted Glass", "\uE790", PaletteItemKind.Action, "Theme", "glass:1"));
@@ -437,10 +448,119 @@ public sealed partial class SpotlightWindow : Window
         return catalog;
     }
 
+    private static List<PaletteItem>? TryBuildPrefixResults(string query)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return null;
+        string trimmed = query.Trim();
+
+        if (trimmed.StartsWith("f ", StringComparison.OrdinalIgnoreCase))
+        {
+            string term = trimmed[2..].Trim();
+            var files = WorkspaceJumpService.SearchEverythingFiles(term, MaxResults);
+            return files.Select((p, idx) => new PaletteItem(
+                $"file:{idx}",
+                Path.GetFileName(p),
+                p,
+                "",
+                PaletteItemKind.Action,
+                "File",
+                $"openpath:{p}")).ToList();
+        }
+
+        if (trimmed.Equals("ssh", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("ssh ", StringComparison.OrdinalIgnoreCase))
+        {
+            string filter = trimmed.Length > 3 ? trimmed[3..].Trim() : string.Empty;
+            var hosts = WorkspaceJumpService.LoadLocalSshHosts()
+                .Where(h => string.IsNullOrEmpty(filter) ||
+                            h.Alias.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
+                            (h.HostName?.Contains(filter, StringComparison.OrdinalIgnoreCase) ?? false))
+                .Take(MaxResults)
+                .ToList();
+            return hosts.Select(h => new PaletteItem(
+                $"ssh:{h.Alias}",
+                $"SSH · {h.Alias}",
+                string.IsNullOrWhiteSpace(h.HostName) ? "Open SSH session" : $"{(string.IsNullOrWhiteSpace(h.User) ? "" : h.User + "@")}{h.HostName}",
+                "",
+                PaletteItemKind.Action,
+                "SSH",
+                $"ssh:{h.Alias}")).ToList();
+        }
+
+        if (trimmed.Equals("code", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("code ", StringComparison.OrdinalIgnoreCase))
+        {
+            string filter = trimmed.Length > 4 ? trimmed[4..].Trim() : string.Empty;
+            var spaces = WorkspaceJumpService.LoadVsCodeWorkspaces()
+                .Where(w => string.IsNullOrEmpty(filter) ||
+                            w.Name.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
+                            w.FullPath.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                .Take(MaxResults)
+                .ToList();
+            return spaces.Select(w => new PaletteItem(
+                $"code:{w.FullPath}",
+                w.Name,
+                w.FullPath,
+                "",
+                PaletteItemKind.Action,
+                "VS Code",
+                $"vscode:{w.FullPath}")).ToList();
+        }
+
+        if (trimmed.Equals("snip", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("snip ", StringComparison.OrdinalIgnoreCase))
+        {
+            string filter = trimmed.Length > 4 ? trimmed[4..].Trim() : string.Empty;
+            var (snips, _) = App.ScriptsAndSnippets.GetSnippetsAndQuicklinks();
+            return snips
+                .Where(s => string.IsNullOrEmpty(filter) ||
+                            s.Keyword.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
+                            s.Title.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                .Take(MaxResults)
+                .Select(s => new PaletteItem(
+                    $"snip:{s.Keyword}",
+                    $"{s.Title} ({s.Keyword})",
+                    s.Template.Replace("
+", " "),
+                    "",
+                    PaletteItemKind.Action,
+                    "Snippet",
+                    $"snippet:{s.Template}"))
+                .ToList();
+        }
+
+        if (trimmed.Equals("ql", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("ql ", StringComparison.OrdinalIgnoreCase))
+        {
+            string rest = trimmed.Length > 2 ? trimmed[2..].Trim() : string.Empty;
+            string[] parts = rest.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+            string keyFilter = parts.Length > 0 ? parts[0] : string.Empty;
+            string arg = parts.Length > 1 ? parts[1] : string.Empty;
+            var (_, links) = App.ScriptsAndSnippets.GetSnippetsAndQuicklinks();
+            return links
+                .Where(q => string.IsNullOrEmpty(keyFilter) ||
+                            q.Keyword.Contains(keyFilter, StringComparison.OrdinalIgnoreCase) ||
+                            q.Title.Contains(keyFilter, StringComparison.OrdinalIgnoreCase))
+                .Take(MaxResults)
+                .Select(q =>
+                {
+                    string resolved = ScriptAndSnippetService.BuildQuicklinkUrl(q.UrlTemplate, arg);
+                    return new PaletteItem(
+                        $"ql:{q.Keyword}",
+                        $"{q.Title} ({q.Keyword})",
+                        resolved,
+                        "",
+                        PaletteItemKind.Action,
+                        "Quicklink",
+                        $"url:{resolved}");
+                })
+                .ToList();
+        }
+
+        return null;
+    }
+
     private void RefreshResults(string query)
     {
         var catalog = _cachedCatalog ??= BuildCatalog();
-        _currentResults = CommandPaletteEngine.Search(query, catalog, MaxResults);
+        var dynamicResults = TryBuildPrefixResults(query);
+        _currentResults = dynamicResults ?? CommandPaletteEngine.Search(query, catalog, MaxResults);
         _selectedIndex = Math.Clamp(_selectedIndex, 0, Math.Max(0, _currentResults.Count - 1));
         RenderResults();
         PositionCentered();
@@ -936,6 +1056,89 @@ public sealed partial class SpotlightWindow : Window
                 _ = App.RecycleBin.EmptyAsync();
                 app?.ShowNotchToast("Recycle Bin", "Emptied");
                 break;
+            case "power:balanced":
+            case "power:high":
+            case "power:saver":
+            {
+                string plan = payload["power:".Length..];
+                var (_, msg) = App.SystemControl.SetPowerPlan(plan);
+                app?.ShowNotchToast("Power Plan", msg);
+                break;
+            }
+            case "open_scripts":
+            {
+                Directory.CreateDirectory(ScriptAndSnippetService.ScriptsDirectory);
+                using var _ = Process.Start(new ProcessStartInfo(ScriptAndSnippetService.ScriptsDirectory) { UseShellExecute = true });
+                break;
+            }
+            case "media_block_current":
+            {
+                string srcApp = App.Media.Current.SourceAppId;
+                if (!string.IsNullOrWhiteSpace(srcApp))
+                {
+                    var next = App.Media.BlockedApps.ToList();
+                    if (!next.Contains(srcApp, StringComparer.OrdinalIgnoreCase)) next.Add(srcApp);
+                    App.Media.SetBlockedApps(next);
+                    app?.ShowNotchToast("Media Filter", $"Ignored {srcApp}");
+                }
+                else
+                {
+                    app?.ShowNotchToast("Media Filter", "No active media app to ignore");
+                }
+                break;
+            }
+            case "media_clear_blocked":
+            {
+                App.Media.SetBlockedApps([]);
+                app?.ShowNotchToast("Media Filter", "Cleared ignored media apps");
+                break;
+            }
+            default:
+            {
+                if (payload.StartsWith("openpath:", StringComparison.Ordinal))
+                {
+                    string p = payload["openpath:".Length..];
+                    using var _ = Process.Start(new ProcessStartInfo(p) { UseShellExecute = true });
+                }
+                else if (payload.StartsWith("ssh:", StringComparison.Ordinal))
+                {
+                    string alias = payload["ssh:".Length..];
+                    try
+                    {
+                        using var _ = Process.Start(new ProcessStartInfo("wt.exe") { UseShellExecute = true, ArgumentList = { "ssh", alias } });
+                    }
+                    catch
+                    {
+                        using var _ = Process.Start(new ProcessStartInfo("ssh.exe") { UseShellExecute = true, ArgumentList = { alias } });
+                    }
+                }
+                else if (payload.StartsWith("vscode:", StringComparison.Ordinal))
+                {
+                    string folder = payload["vscode:".Length..];
+                    using var _ = Process.Start(new ProcessStartInfo("code") { UseShellExecute = true, ArgumentList = { folder } });
+                }
+                else if (payload.StartsWith("snippet:", StringComparison.Ordinal))
+                {
+                    string tpl = payload["snippet:".Length..];
+                    string clip = App.ClipboardHistory.Items.FirstOrDefault()?.FullText ?? string.Empty;
+                    string expanded = ScriptAndSnippetService.ExpandSnippetTemplate(tpl, clip);
+                    var pkg = new DataPackage();
+                    pkg.SetText(expanded);
+                    Clipboard.SetContent(pkg);
+                    app?.ShowNotchToast("Snippet Copied", expanded.Length > 48 ? expanded[..47] + "…" : expanded);
+                }
+                else if (payload.StartsWith("script:", StringComparison.Ordinal))
+                {
+                    string scriptPath = payload["script:".Length..];
+                    var script = App.ScriptsAndSnippets.GetScripts().FirstOrDefault(s => s.FilePath.Equals(scriptPath, StringComparison.OrdinalIgnoreCase));
+                    if (script is not null)
+                    {
+                        var (_, msg) = ScriptAndSnippetService.ExecuteScript(script);
+                        app?.ShowNotchToast("Script", msg);
+                    }
+                }
+                break;
+            }
         }
     }
 }

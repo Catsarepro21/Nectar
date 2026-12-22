@@ -24,5 +24,8 @@
     <Compile Include="..\Services\IcsParser.cs" Link="IcsParser.cs" />
     <Compile Include="..\Services\WeatherService.cs" Link="WeatherService.cs" />
     <Compile Include="..\Services\SignalRgbService.cs" Link="SignalRgbService.cs" />
+    <Compile Include="..\Services\ScriptAndSnippetService.cs" Link="ScriptAndSnippetService.cs" />
+    <Compile Include="..\Services\WorkspaceJumpService.cs" Link="WorkspaceJumpService.cs" />
+    <Compile Include="..\Services\AgentHookService.cs" Link="AgentHookService.cs" />
   </ItemGroup>
 </Project>

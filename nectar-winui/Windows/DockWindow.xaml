@@ -46,6 +46,21 @@
                         Background="#1FFFFFFF"
                         VerticalAlignment="Center" />
 
+                <!-- Lazy-Loaded Downloads Folder Stack (0 B/s idle disk I/O — enumerates strictly on click) -->
+                <Button x:Name="DownloadsStackButton"
+                        Click="DownloadsStackButton_Click"
+                        Width="44"
+                        Height="44"
+                        Padding="0"
+                        CornerRadius="10"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        ToolTipService.ToolTip="Downloads Stack (Click for recent files)">
+                    <FontIcon Glyph="&#xE896;"
+                              FontSize="19"
+                              Foreground="#E6ECF5" />
+                </Button>
+
                 <!-- Live Recycle Bin -->
                 <Button x:Name="RecycleBinButton"
                         Click="RecycleBinButton_Click"

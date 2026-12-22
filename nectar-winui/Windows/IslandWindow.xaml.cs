@@ -813,22 +813,22 @@ public sealed partial class IslandWindow : Window
             var visual = ElementCompositionPreview.GetElementVisual(panel);
             var compositor = visual.Compositor;
 
-            float startX = direction == 0 ? 0f : (direction > 0 ? 16f : -16f);
-            float startY = direction == 0 ? 8f : 2f;
+            float startX = direction == 0 ? 0f : (direction > 0 ? 11f : -11f);
+            float startY = direction == 0 ? 6f : 1.5f;
             visual.Properties.InsertVector3("Translation", new Vector3(startX, startY, 0f));
             visual.CenterPoint = new Vector3((float)Math.Max(1.0, panel.ActualWidth / 2.0), (float)Math.Max(1.0, panel.ActualHeight / 2.0), 0f);
-            visual.Scale = new Vector3(0.978f, 0.978f, 1f);
+            visual.Scale = new Vector3(0.986f, 0.986f, 1f);
             visual.Opacity = 0f;
 
             var transAnim = compositor.CreateSpringVector3Animation();
-            transAnim.DampingRatio = 0.80f;
-            transAnim.Period = TimeSpan.FromMilliseconds(36);
+            transAnim.DampingRatio = 0.94f;
+            transAnim.Period = TimeSpan.FromMilliseconds(32);
             transAnim.FinalValue = Vector3.Zero;
             visual.StartAnimation("Translation", transAnim);
 
             var scaleAnim = compositor.CreateSpringVector3Animation();
-            scaleAnim.DampingRatio = 0.82f;
-            scaleAnim.Period = TimeSpan.FromMilliseconds(36);
+            scaleAnim.DampingRatio = 0.95f;
+            scaleAnim.Period = TimeSpan.FromMilliseconds(32);
             scaleAnim.FinalValue = Vector3.One;
             visual.StartAnimation(nameof(visual.Scale), scaleAnim);
 

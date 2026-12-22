@@ -647,6 +647,53 @@ public sealed class SystemControlService
         public string szPhysicalMonitorDescription;
     }
 
+    private static readonly Guid PowerSchemeBalanced = new("381b4222-f694-41f0-9685-ff5bb260df2e");
+    private static readonly Guid PowerSchemeHighPerf = new("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c");
+    private static readonly Guid PowerSchemePowerSaver = new("a1841308-3541-4fab-bc81-f71556f20b4a");
+
+    [DllImport("powrprof.dll")]
+    private static extern uint PowerSetActiveScheme(IntPtr UserRootPowerKey, ref Guid SchemeGuid);
+
+    public (bool Ok, string Message) SetPowerPlan(string plan)
+    {
+        try
+        {
+            (Guid guid, string label) = (plan ?? string.Empty).Trim().ToLowerInvariant() switch
+            {
+                "high" or "performance" or "high performance" => (PowerSchemeHighPerf, "High Performance"),
+                "saver" or "power saver" or "eco" => (PowerSchemePowerSaver, "Power Saver"),
+                _ => (PowerSchemeBalanced, "Balanced")
+            };
+            uint res = PowerSetActiveScheme(IntPtr.Zero, ref guid);
+            return res == 0
+                ? (true, $"Power Plan: {label}")
+                : (false, $"Power plan unavailable (0x{res:X})");
+        }
+        catch (Exception ex)
+        {
+            return (false, $"Power plan failed: {ex.Message}");
+        }
+    }
+
+    public (bool Ok, bool IsDark) ToggleWindowsDarkMode()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+                @"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize", writable: true);
+            if (key is null) return (false, true);
+            int cur = key.GetValue("AppsUseLightTheme") is int v ? v : 0;
+            int next = cur == 0 ? 1 : 0;
+            key.SetValue("AppsUseLightTheme", next, Microsoft.Win32.RegistryValueKind.DWord);
+            key.SetValue("SystemUsesLightTheme", next, Microsoft.Win32.RegistryValueKind.DWord);
+            return (true, next == 0);
+        }
+        catch
+        {
+            return (false, true);
+        }
+    }
+
     [DllImport("user32.dll")]
     private static extern IntPtr MonitorFromPoint(Win32InteropHelper.POINT pt, uint dwFlags);
 

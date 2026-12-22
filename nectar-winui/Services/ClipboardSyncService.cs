@@ -328,7 +328,7 @@ public sealed class ClipboardSyncService : IDisposable
                 }
 
                 // Bounded replay cache for mutating /clip requests within the ±90s HMAC skew window
-                if (method == "POST" && path == "/clip" && !string.IsNullOrEmpty(ts) && !string.IsNullOrEmpty(sig))
+                if (method == "POST" && (path == "/clip" || path.StartsWith("/remote/", StringComparison.Ordinal)) && !string.IsNullOrEmpty(ts) && !string.IsNullOrEmpty(sig))
                 {
                     string replayKey = $"{ts}:{sig.ToLowerInvariant()}";
                     bool isReplay = false;
@@ -369,6 +369,37 @@ public sealed class ClipboardSyncService : IDisposable
                     clipType = string.IsNullOrWhiteSpace(clipType) ? "text/plain" : clipType.Trim().ToLowerInvariant();
                     await ApplyRemoteClipboardAsync(clipType, body);
                     await WriteHttpResponseAsync(stream, 200, "OK", "{\"ok\":true}", ct);
+                    return;
+                }
+
+                // Authenticated Tailscale Remote Control endpoints (zero UDP broadcast, survives Windows Sleep/Resume)
+                if (method == "POST" && path == "/remote/media")
+                {
+                    string action = Encoding.UTF8.GetString(body).Trim().ToLowerInvariant();
+                    if (action is "next") _ = App.Media.SkipNextAsync();
+                    else if (action is "prev" or "previous") _ = App.Media.SkipPreviousAsync();
+                    else _ = App.Media.TogglePlayPauseAsync();
+                    await WriteHttpResponseAsync(stream, 200, "OK", "{\"ok\":true,\"action\":\"media\"}", ct);
+                    return;
+                }
+
+                if (method == "POST" && path == "/remote/lock")
+                {
+                    Win32InteropHelper.LockWorkStation();
+                    await WriteHttpResponseAsync(stream, 200, "OK", "{\"ok\":true,\"action\":\"lock\"}", ct);
+                    return;
+                }
+
+                if (method == "POST" && path == "/remote/keepawake")
+                {
+                    string mode = Encoding.UTF8.GetString(body).Trim().ToLowerInvariant();
+                    if (mode is "off" or "0") App.KeepAwake.Disable();
+                    else if (mode is "30") App.KeepAwake.Enable(KeepAwakeDuration.Minutes30);
+                    else if (mode is "60" or "1h") App.KeepAwake.Enable(KeepAwakeDuration.Hours1);
+                    else if (mode is "120" or "2h") App.KeepAwake.Enable(KeepAwakeDuration.Hours2);
+                    else if (mode is "240" or "4h") App.KeepAwake.Enable(KeepAwakeDuration.Hours4);
+                    else App.KeepAwake.Enable(KeepAwakeDuration.Indefinite);
+                    await WriteHttpResponseAsync(stream, 200, "OK", "{\"ok\":true,\"action\":\"keepawake\"}", ct);
                     return;
                 }
 

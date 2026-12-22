@@ -12,7 +12,8 @@ public sealed record MediaSnapshot(
     string Artist,
     TimeSpan Position,
     TimeSpan Duration,
-    IRandomAccessStreamReference? Thumbnail);
+    IRandomAccessStreamReference? Thumbnail,
+    string SourceAppId = "");
 
 public sealed class MediaService : IDisposable
 {
@@ -20,10 +21,76 @@ public sealed class MediaService : IDisposable
     private GlobalSystemMediaTransportControlsSession? _currentSession;
     private long _refreshGeneration;
     private bool _disposed;
+    private readonly object _filterSync = new();
+    private readonly HashSet<string> _blockedApps = new(StringComparer.OrdinalIgnoreCase);
+    private string _lastTrackKey = string.Empty;
 
     public MediaSnapshot Current { get; private set; } = new(false, false, string.Empty, string.Empty, TimeSpan.Zero, TimeSpan.Zero, null);
 
     public event EventHandler<MediaSnapshot>? MediaChanged;
+    public event EventHandler<MediaSnapshot>? TrackChanged;
+
+    public IReadOnlyList<string> BlockedApps
+    {
+        get { lock (_filterSync) return [.. _blockedApps]; }
+    }
+
+    public void SetBlockedApps(IEnumerable<string> apps)
+    {
+        lock (_filterSync)
+        {
+            _blockedApps.Clear();
+            foreach (string a in apps)
+            {
+                if (!string.IsNullOrWhiteSpace(a)) _blockedApps.Add(a.Trim());
+            }
+        }
+        if (_manager is not null)
+        {
+            AttachSession(SelectBestSession(_manager));
+            _ = RefreshSnapshotAsync();
+        }
+    }
+
+    public bool IsBlockedApp(string? sourceAppId)
+    {
+        if (string.IsNullOrWhiteSpace(sourceAppId)) return false;
+        lock (_filterSync)
+        {
+            foreach (string b in _blockedApps)
+            {
+                if (sourceAppId.Contains(b, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+        }
+        return false;
+    }
+
+    private GlobalSystemMediaTransportControlsSession? SelectBestSession(GlobalSystemMediaTransportControlsSessionManager manager)
+    {
+        var primary = manager.GetCurrentSession();
+        if (primary is not null && !IsBlockedApp(primary.SourceAppUserModelId)) return primary;
+        try
+        {
+            var sessions = manager.GetSessions();
+            GlobalSystemMediaTransportControlsSession? fallback = null;
+            foreach (var s in sessions)
+            {
+                if (IsBlockedApp(s.SourceAppUserModelId)) continue;
+                try
+                {
+                    if (s.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
+                        return s;
+                }
+                catch { }
+                fallback ??= s;
+            }
+            return fallback;
+        }
+        catch
+        {
+            return primary is not null && !IsBlockedApp(primary.SourceAppUserModelId) ? primary : null;
+        }
+    }
 
     public async Task InitializeAsync()
     {
@@ -31,7 +98,7 @@ public sealed class MediaService : IDisposable
         {
             _manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
             _manager.CurrentSessionChanged += OnCurrentSessionChanged;
-            AttachSession(_manager.GetCurrentSession());
+            AttachSession(SelectBestSession(_manager));
             await RefreshSnapshotAsync();
         }
         catch
@@ -125,7 +192,7 @@ public sealed class MediaService : IDisposable
 
     private void OnCurrentSessionChanged(GlobalSystemMediaTransportControlsSessionManager sender, CurrentSessionChangedEventArgs args)
     {
-        AttachSession(sender.GetCurrentSession());
+        AttachSession(SelectBestSession(sender));
         _ = RefreshSnapshotAsync();
     }
 
@@ -175,16 +242,38 @@ public sealed class MediaService : IDisposable
             TimeSpan duration = tl.EndTime > tl.StartTime ? tl.EndTime - tl.StartTime : TimeSpan.Zero;
             TimeSpan position = tl.Position > tl.StartTime ? tl.Position - tl.StartTime : TimeSpan.Zero;
 
+            string sourceApp = session.SourceAppUserModelId ?? string.Empty;
+            if (IsBlockedApp(sourceApp))
+            {
+                Current = new MediaSnapshot(false, false, string.Empty, string.Empty, TimeSpan.Zero, TimeSpan.Zero, null);
+                MediaChanged?.Invoke(this, Current);
+                return;
+            }
+
+            string title = props?.Title ?? string.Empty;
+            string artist = props?.Artist ?? string.Empty;
             Current = new MediaSnapshot(
                 HasSession: true,
                 IsPlaying: isPlaying,
-                Title: props?.Title ?? string.Empty,
-                Artist: props?.Artist ?? string.Empty,
+                Title: title,
+                Artist: artist,
                 Position: position,
                 Duration: duration,
-                Thumbnail: props?.Thumbnail);
+                Thumbnail: props?.Thumbnail,
+                SourceAppId: sourceApp);
 
             MediaChanged?.Invoke(this, Current);
+
+            string trackKey = $"{title}|{artist}";
+            if (isPlaying && !string.IsNullOrWhiteSpace(title) && !string.Equals(trackKey, _lastTrackKey, StringComparison.Ordinal))
+            {
+                bool hadPrior = !string.IsNullOrEmpty(_lastTrackKey);
+                _lastTrackKey = trackKey;
+                if (hadPrior)
+                {
+                    TrackChanged?.Invoke(this, Current);
+                }
+            }
         }
         catch { }
     }

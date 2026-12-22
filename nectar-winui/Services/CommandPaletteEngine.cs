@@ -227,6 +227,19 @@ public static partial class CommandPaletteEngine
                     Payload: jPayload));
             }
 
+            // 0f2b. Windows HRESULT / NTSTATUS Hex Error Decoder (e.g. 0x80070005, 0xC0000005)
+            if (TryEvaluateWindowsErrorCode(query, out string errTitle, out string errDetail, out string errPayload, out string errBadge))
+            {
+                results.Add(new PaletteItem(
+                    Id: "winerr:result",
+                    Title: errTitle,
+                    Subtitle: $"{errDetail} · Press Enter to copy",
+                    Glyph: "",
+                    Kind: PaletteItemKind.Calculator,
+                    Badge: errBadge,
+                    Payload: errPayload));
+            }
+
             // 0f3. Number Base Converter (0xFF to bin, 0b1010 to dec, 255 to hex, 0o755 to dec)
             if (TryEvaluateBaseConvert(query, out string bTitle, out string bDetail, out string bPayload, out string bBadge))
             {
@@ -607,6 +620,7 @@ public static partial class CommandPaletteEngine
             "wiki" => ("Wikipedia", $"https://en.wikipedia.org/wiki/Special:Search?search={esc}"),
             "npm" => ("npm", $"https://www.npmjs.com/search?q={esc}"),
             "nuget" => ("NuGet", $"https://www.nuget.org/packages?q={esc}"),
+            "winget" => ("WinGet", $"https://winget.run/search?query={esc}"),
             _ => null
         };
 
@@ -1876,5 +1890,53 @@ public static partial class CommandPaletteEngine
         {
             while (_pos < _text.Length && char.IsWhiteSpace(_text[_pos])) _pos++;
         }
+    }
+
+    private static readonly Dictionary<uint, (string Symbol, string Description)> KnownWinErrors = new()
+    {
+        [0x80004001] = ("E_NOTIMPL", "Not implemented"),
+        [0x80004002] = ("E_NOINTERFACE", "No such interface supported"),
+        [0x80004003] = ("E_POINTER", "Invalid pointer"),
+        [0x80004004] = ("E_ABORT", "Operation aborted"),
+        [0x80004005] = ("E_FAIL", "Unspecified COM/Win32 failure"),
+        [0x8000FFFF] = ("E_UNEXPECTED", "Catastrophic failure"),
+        [0x80040154] = ("REGDB_E_CLASSNOTREG", "COM class not registered"),
+        [0x80070002] = ("ERROR_FILE_NOT_FOUND", "The system cannot find the file specified"),
+        [0x80070003] = ("ERROR_PATH_NOT_FOUND", "The system cannot find the path specified"),
+        [0x80070005] = ("E_ACCESSDENIED", "General access denied error"),
+        [0x80070006] = ("E_HANDLE", "Invalid handle"),
+        [0x8007000E] = ("E_OUTOFMEMORY", "Ran out of memory"),
+        [0x80070020] = ("ERROR_SHARING_VIOLATION", "File is in use by another process"),
+        [0x80070057] = ("E_INVALIDARG", "One or more arguments are invalid"),
+        [0x80070490] = ("ERROR_NOT_FOUND", "Element not found"),
+        [0x800705B4] = ("ERROR_TIMEOUT", "Operation returned because the timeout period expired"),
+        [0xC0000005] = ("STATUS_ACCESS_VIOLATION", "Memory access violation (segfault)"),
+        [0xC000001D] = ("STATUS_ILLEGAL_INSTRUCTION", "Illegal CPU instruction"),
+        [0xC00000FD] = ("STATUS_STACK_OVERFLOW", "Thread stack overflow"),
+        [0xC0000135] = ("STATUS_DLL_NOT_FOUND", "Required DLL could not be found"),
+        [0xC0000409] = ("STATUS_STACK_BUFFER_OVERRUN", "Fast-fail / security check failure"),
+    };
+
+    public static bool TryEvaluateWindowsErrorCode(
+        string query,
+        out string title,
+        out string detail,
+        out string payload,
+        out string badge)
+    {
+        title = detail = payload = badge = string.Empty;
+        string q = query.Trim();
+        if (!q.StartsWith("0x", StringComparison.OrdinalIgnoreCase) || q.Length != 10) return false;
+        if (!uint.TryParse(q[2..], System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out uint code))
+            return false;
+
+        if (!KnownWinErrors.TryGetValue(code, out var info)) return false;
+
+        bool isNt = (code & 0xF0000000u) == 0xC0000000u;
+        badge = isNt ? "NTSTATUS" : "HRESULT";
+        title = $"{info.Symbol} (0x{code:X8})";
+        detail = info.Description;
+        payload = $"{info.Symbol} (0x{code:X8}): {info.Description}";
+        return true;
     }
 }

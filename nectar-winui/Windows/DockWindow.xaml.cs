@@ -896,6 +896,66 @@ public sealed partial class DockWindow : Window
         return $"{mb / 1024.0:0.##} GB";
     }
 
+    private void DownloadsStackButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            string downloadsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+            var flyout = new MenuFlyout();
+            flyout.Opening += TrackedFlyout_Opening;
+            flyout.Closed += TrackedFlyout_Closed;
+
+            if (Directory.Exists(downloadsDir))
+            {
+                var recentFiles = new DirectoryInfo(downloadsDir)
+                    .EnumerateFileSystemInfos()
+                    .OrderByDescending(f => f.LastWriteTimeUtc)
+                    .Take(12)
+                    .ToList();
+
+                if (recentFiles.Count == 0)
+                {
+                    flyout.Items.Add(new MenuFlyoutItem { Text = "Downloads is empty", IsEnabled = false });
+                }
+                else
+                {
+                    foreach (var entry in recentFiles)
+                    {
+                        string fullPath = entry.FullName;
+                        string label = entry.Name.Length > 38 ? entry.Name[..37] + "…" : entry.Name;
+                        var item = new MenuFlyoutItem
+                        {
+                            Text = label,
+                            Icon = new FontIcon { Glyph = entry is DirectoryInfo ? "" : "" }
+                        };
+                        item.Click += (_, _) =>
+                        {
+                            try { using var _ = Process.Start(new ProcessStartInfo(fullPath) { UseShellExecute = true }); } catch { }
+                        };
+                        flyout.Items.Add(item);
+                    }
+                }
+            }
+
+            flyout.Items.Add(new MenuFlyoutSeparator());
+            var openFolder = new MenuFlyoutItem
+            {
+                Text = "Open Downloads Folder",
+                Icon = new FontIcon { Glyph = "" }
+            };
+            openFolder.Click += (_, _) =>
+            {
+                try { using var _ = Process.Start(new ProcessStartInfo(downloadsDir) { UseShellExecute = true }); } catch { }
+            };
+            flyout.Items.Add(openFolder);
+            flyout.ShowAt(DownloadsStackButton);
+        }
+        catch (Exception ex)
+        {
+            Win32InteropHelper.Log($"DockWindow.DownloadsStackButton_Click error: {ex.Message}");
+        }
+    }
+
     private void RecycleBinButton_Click(object sender, RoutedEventArgs e)
     {
         App.RecycleBin.OpenRecycleBin();

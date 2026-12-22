@@ -33,6 +33,8 @@ public partial class App : Application
     public static ClipboardSyncService ClipboardSync { get; } = new();
     public static BluetoothBatteryService BluetoothBattery { get; } = new();
     public static KeepAwakeService KeepAwake { get; } = new();
+    public static ScriptAndSnippetService ScriptsAndSnippets { get; } = new();
+    public static AgentHookService AgentHook { get; } = new();
 
     private IslandWindow? _islandWindow;
     private DockWindow? _dockWindow;
@@ -87,6 +89,9 @@ public partial class App : Application
         ClipboardHistory.Initialize();
         ClipboardSync.RemoteClipboardApplied += (_, msg) => _islandWindow?.ShowTransientToast("Universal Clipboard", msg, "Synced via Mac");
         ClipboardSync.Initialize(_islandWindow.DispatcherQueue);
+        Media.TrackChanged += (_, snap) => _islandWindow?.ShowTransientToast("Now Playing", snap.Title, snap.Artist);
+        AgentHook.AgentEventReceived += (_, ev) => _islandWindow?.ShowTransientToast(ev.Agent, ev.Status, ev.Detail);
+        AgentHook.Start();
     }
 
     public void OpenIslandTab(int tabIndex) => _islandWindow?.OpenExpandedTab(tabIndex, openedExternally: true);
@@ -139,6 +144,7 @@ public partial class App : Application
         ClipboardSync.Dispose();
         IPhoneLink.Dispose();
         Media.Dispose();
+        AgentHook.Dispose();
         KeepAwake.Dispose();
         Taskbar.Dispose();
     }
