@@ -1263,6 +1263,9 @@ public sealed partial class IslandWindow : Window
         return false;
     }
 
+    private bool ShouldHoldExpandedForBackgroundTask() =>
+        _focusRunning || _queuedDropFiles.Count > 0 || App.AgentHook.IsTaskRunning || _bannerReplyInFlight;
+
     private bool IsInteractingWithExpandedNotch()
     {
         if (_scrubbingCtrlVol || _scrubbingMediaVol || _scrubbingBrightness || _scrubbingTimeline)
@@ -3374,9 +3377,9 @@ public sealed partial class IslandWindow : Window
                 using var src = await bmpRef.OpenReadAsync();
                 if (src.Size > 0 && src.Size <= 10 * 1024 * 1024)
                 {
-                    string tempDir = Path.Combine(Path.GetTempPath(), "NectarDropShelf");
+                    string tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "NectarDropShelf");
                     Directory.CreateDirectory(tempDir);
-                    string outPath = Path.Combine(tempDir, $"drop-{DateTime.Now:yyyyMMdd-HHmmss-fff}.png");
+                    string outPath = System.IO.Path.Combine(tempDir, $"drop-{DateTime.Now:yyyyMMdd-HHmmss-fff}.png");
                     using var dst = File.Create(outPath);
                     using var netSrc = src.AsStreamForRead();
                     await netSrc.CopyToAsync(dst);
