@@ -1344,7 +1344,7 @@ public sealed partial class SpotlightWindow : Window
                             "pause:30" => await AdGuardHomeService.SetProtectionAsync(App.Settings.AdGuardHomeUrl, App.Settings.AdGuardHomeUsername, pwd, enabled: false, pauseMinutes: 30),
                             _ => await AdGuardHomeService.SetProtectionAsync(App.Settings.AdGuardHomeUrl, App.Settings.AdGuardHomeUsername, pwd, enabled: true)
                         };
-                        DispatcherQueue.TryEnqueue(() => app?.ShowNotchToast("AdGuard Home", msg));
+                        app?.ShowNotchToast("AdGuard Home", msg);
                     });
                 }
                 else if (payload.StartsWith("kill_pid:", StringComparison.Ordinal))

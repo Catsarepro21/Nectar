@@ -214,7 +214,7 @@ public sealed class SettingsService
                 if (File.Exists(AdGuardSecretPath)) File.Delete(AdGuardSecretPath);
                 return;
             }
-            string enc = Win32InteropHelper.ProtectSecret(password);
+            string? enc = Win32InteropHelper.ProtectSecret(password);
             if (!string.IsNullOrEmpty(enc)) File.WriteAllText(AdGuardSecretPath, enc);
         }
         catch { }
