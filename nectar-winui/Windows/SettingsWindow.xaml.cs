@@ -74,6 +74,7 @@ public sealed partial class SettingsWindow : Window
         IPhoneLinkAutoMirrorToggle.IsOn = App.IPhoneLink.AutoClickStartMirroring;
         IPhoneLinkStatusText.Text = App.IPhoneLink.FindExecutable() is not null ? "Detected" : "Not found";
         LoadAdaptiveSettingsUi();
+        LoadWave13IntegrationsUi();
 
         BuildAccentSwatches();
         ApplyNekoStatus(App.NekoDrop.Current);
@@ -790,5 +791,144 @@ public sealed partial class SettingsWindow : Window
         ClipSyncStatusText.Text = "Testing connection...";
         var (_, msg) = await App.ClipboardSync.TestConnectionAsync();
         ClipSyncStatusText.Text = msg;
+    }
+
+    private void LoadWave13IntegrationsUi()
+    {
+        MediaBlockedAppsBox.Text = string.Join(", ", App.Media.BlockedApps);
+        MediaBlockedStatusText.Text = App.Media.BlockedApps.Count == 0 ? "None ignored" : $"{App.Media.BlockedApps.Count} ignored";
+        ObsidianVaultPathBox.Text = App.Settings.ObsidianVaultPath;
+        var vaults = ObsidianService.DiscoverVaults(App.Settings.ObsidianVaultPath);
+        ObsidianVaultStatusText.Text = vaults.Count > 0 ? $"{vaults.Count} vault(s) ready" : "No vaults detected";
+        DiscordQuickLinksBox.Text = string.Join(Environment.NewLine, App.Settings.DiscordQuickLinks);
+        DiscordLinksStatusText.Text = $"{AppIntegrationService.ParseDiscordQuickLinks(App.Settings.DiscordQuickLinks).Count} channel(s)";
+        RenderIntegrationsHealth();
+    }
+
+    private void RenderIntegrationsHealth()
+    {
+        IntegrationsHealthPanel.Children.Clear();
+        foreach (var item in AppIntegrationService.DetectInstalledIntegrations(App.Settings.ObsidianVaultPath))
+        {
+            var row = new Grid { ColumnSpacing = 10 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var nameBlock = new TextBlock
+            {
+                Text = $"{item.Name}  ({item.Prefix})",
+                FontSize = 12.5,
+                Foreground = new SolidColorBrush(Color.FromArgb(235, 238, 241, 246)),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(nameBlock, 0);
+
+            var detailBlock = new TextBlock
+            {
+                Text = item.Detail,
+                FontSize = 11.5,
+                Foreground = new SolidColorBrush(item.Detected
+                    ? Color.FromArgb(255, 134, 239, 172)
+                    : Color.FromArgb(165, 148, 163, 184)),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(detailBlock, 1);
+
+            row.Children.Add(nameBlock);
+            row.Children.Add(detailBlock);
+            IntegrationsHealthPanel.Children.Add(row);
+        }
+    }
+
+    private void RefreshIntegrationsHealth_Click(object sender, RoutedEventArgs e)
+    {
+        RenderIntegrationsHealth();
+    }
+
+    private void SaveMediaBlockedApps_Click(object sender, RoutedEventArgs e)
+    {
+        var items = (MediaBlockedAppsBox.Text ?? string.Empty)
+            .Split([',', ';', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(x => x.Trim())
+            .Where(x => x.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        App.Media.SetBlockedApps(items);
+        App.Settings.SaveToDisk();
+        MediaBlockedAppsBox.Text = string.Join(", ", App.Media.BlockedApps);
+        MediaBlockedStatusText.Text = items.Count == 0 ? "Saved (none ignored)" : $"Saved ({items.Count} ignored)";
+    }
+
+    private void ClearMediaBlockedApps_Click(object sender, RoutedEventArgs e)
+    {
+        App.Media.SetBlockedApps([]);
+        App.Settings.SaveToDisk();
+        MediaBlockedAppsBox.Text = string.Empty;
+        MediaBlockedStatusText.Text = "Cleared all ignored apps";
+    }
+
+    private void SaveObsidianVault_Click(object sender, RoutedEventArgs e)
+    {
+        App.Settings.ObsidianVaultPath = (ObsidianVaultPathBox.Text ?? string.Empty).Trim();
+        App.Settings.SaveToDisk();
+        var vaults = ObsidianService.DiscoverVaults(App.Settings.ObsidianVaultPath);
+        ObsidianVaultStatusText.Text = vaults.Count > 0 ? $"Saved · {vaults.Count} vault(s) ready" : "Saved · no vault found at path";
+        RenderIntegrationsHealth();
+    }
+
+    private void SaveDiscordLinks_Click(object sender, RoutedEventArgs e)
+    {
+        var lines = (DiscordQuickLinksBox.Text ?? string.Empty)
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(x => x.Trim())
+            .Where(x => x.Length > 0)
+            .ToList();
+        App.Settings.DiscordQuickLinks = lines;
+        App.Settings.SaveToDisk();
+        int parsed = AppIntegrationService.ParseDiscordQuickLinks(lines).Count;
+        DiscordLinksStatusText.Text = $"Saved {parsed} Discord channel link(s)";
+    }
+
+    private void OpenScriptsFolder_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Directory.CreateDirectory(ScriptAndSnippetService.ScriptsDirectory);
+            using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(ScriptAndSnippetService.ScriptsDirectory) { UseShellExecute = true });
+            PowerToolsStatusText.Text = $"Opened {ScriptAndSnippetService.ScriptsDirectory}";
+        }
+        catch (Exception ex)
+        {
+            PowerToolsStatusText.Text = $"Could not open Scripts folder: {ex.Message}";
+        }
+    }
+
+    private void OpenSnippetsFile_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _ = App.ScriptsAndSnippets.GetSnippetsAndQuicklinks();
+            using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(ScriptAndSnippetService.SnippetsFilePath) { UseShellExecute = true });
+            PowerToolsStatusText.Text = $"Opened {ScriptAndSnippetService.SnippetsFilePath}";
+        }
+        catch (Exception ex)
+        {
+            PowerToolsStatusText.Text = $"Could not open Snippets file: {ex.Message}";
+        }
+    }
+
+    private void CopyAgentHookSnippet_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var pkg = new Windows.ApplicationModel.DataTransfer.DataPackage();
+            pkg.SetText(AppIntegrationService.BuildClaudeCodeHookSnippet());
+            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(pkg);
+            PowerToolsStatusText.Text = "Copied Claude Code Stop hook JSON to clipboard (paste into ~/.claude/settings.json).";
+        }
+        catch (Exception ex)
+        {
+            PowerToolsStatusText.Text = $"Clipboard copy failed: {ex.Message}";
+        }
     }
 }

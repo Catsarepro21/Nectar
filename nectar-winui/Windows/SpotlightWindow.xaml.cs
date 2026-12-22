@@ -662,6 +662,91 @@ public sealed partial class SpotlightWindow : Window
                 .ToList();
         }
 
+        if (trimmed.Equals("obs", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("obs ", StringComparison.OrdinalIgnoreCase))
+        {
+            string rest = trimmed.Length > 3 ? trimmed[3..].Trim() : string.Empty;
+            if (rest.StartsWith("new ", StringComparison.OrdinalIgnoreCase))
+            {
+                string title = rest[4..].Trim();
+                string vaultName = ObsidianService.DiscoverVaults(App.Settings.ObsidianVaultPath).FirstOrDefault()?.Name ?? "Vault";
+                string uri = ObsidianService.BuildNewNoteUri(vaultName, title);
+                return
+                [
+                    new PaletteItem(
+                        "obs:new",
+                        $"New Obsidian Note: {(string.IsNullOrWhiteSpace(title) ? "Untitled" : title)}",
+                        $"Create in vault \"{vaultName}\"",
+                        "\uE70F",
+                        PaletteItemKind.Action,
+                        "Obsidian",
+                        $"url:{uri}")
+                ];
+            }
+
+            return ObsidianService.SearchNotes(App.Settings.ObsidianVaultPath, rest, MaxResults)
+                .Select(n => new PaletteItem(
+                    $"obs:{n.FullPath}",
+                    n.Title,
+                    $"{n.VaultName} · {n.RelativePath}",
+                    "\uE8A5",
+                    PaletteItemKind.Action,
+                    "Obsidian",
+                    $"url:{n.OpenUri}"))
+                .ToList();
+        }
+
+        if (trimmed.Equals("sp", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("sp ", StringComparison.OrdinalIgnoreCase))
+        {
+            string q = trimmed.Length > 2 ? trimmed[2..].Trim() : string.Empty;
+            string searchUri = AppIntegrationService.BuildSpotifySearchUri(q);
+            var list = new List<PaletteItem>
+            {
+                new(
+                    "sp:search",
+                    string.IsNullOrEmpty(q) ? "Open Spotify Desktop" : $"Spotify Search: {q}",
+                    searchUri,
+                    "\uE8D6",
+                    PaletteItemKind.Action,
+                    "Spotify",
+                    $"url:{searchUri}"),
+                new(
+                    "sp:liked",
+                    "Spotify · Liked Songs",
+                    "spotify:collection:tracks",
+                    "\uEB51",
+                    PaletteItemKind.Action,
+                    "Spotify",
+                    "url:spotify:collection:tracks")
+            };
+            return list;
+        }
+
+        if (trimmed.Equals("dc", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("dc ", StringComparison.OrdinalIgnoreCase))
+        {
+            string filter = trimmed.Length > 2 ? trimmed[2..].Trim() : string.Empty;
+            var list = AppIntegrationService.ParseDiscordQuickLinks(App.Settings.DiscordQuickLinks)
+                .Where(d => string.IsNullOrEmpty(filter) || d.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                .Take(MaxResults - 1)
+                .Select(d => new PaletteItem(
+                    $"dc:{d.Name}",
+                    $"Discord · {d.Name}",
+                    d.Uri,
+                    "\uE8BD",
+                    PaletteItemKind.Action,
+                    "Discord",
+                    $"url:{d.Uri}"))
+                .ToList();
+            list.Add(new PaletteItem(
+                "dc:dms",
+                "Discord · Direct Messages",
+                "discord://-/channels/@me",
+                "\uE8BD",
+                PaletteItemKind.Action,
+                "Discord",
+                "url:discord://-/channels/@me"));
+            return list;
+        }
+
         return null;
     }
 

@@ -301,6 +301,65 @@
                 </Border>
 
 
+                <!-- APP INTEGRATIONS & POWER TOOLS (WAVE 11–13) -->
+                <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
+                    <StackPanel Spacing="12">
+                        <Grid>
+                            <TextBlock Text="App Integrations &amp; Power Tools" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" VerticalAlignment="Center" />
+                            <Button Content="Refresh Status" Click="RefreshIntegrationsHealth_Click" CornerRadius="8" HorizontalAlignment="Right" />
+                        </Grid>
+                        <TextBlock Text="All Spotlight integrations are strictly lazy on demand (0 B/s idle disk I/O, zero background daemons)." FontSize="11.5" Foreground="#9AA3B2" TextWrapping="Wrap" />
+
+                        <StackPanel x:Name="IntegrationsHealthPanel" Spacing="6" />
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="SMTC Ignored Media Apps (prevent browsers or noisy apps from hijacking Dynamic Island)" FontSize="12" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                            <TextBox x:Name="MediaBlockedAppsBox"
+                                     Header="Comma-separated process/app IDs (e.g. chrome.exe, msedge.exe, firefox.exe)"
+                                     PlaceholderText="chrome.exe, msedge.exe" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="Save Ignored Apps" Click="SaveMediaBlockedApps_Click" CornerRadius="8" />
+                                <Button Content="Clear All" Click="ClearMediaBlockedApps_Click" CornerRadius="8" />
+                                <TextBlock x:Name="MediaBlockedStatusText" Text="" FontSize="12" Foreground="#93C5FD" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Obsidian Vaults (Spotlight: obs &lt;note&gt; · obs new &lt;title&gt;)" FontSize="12" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                            <TextBox x:Name="ObsidianVaultPathBox"
+                                     Header="Custom Vault Folder (optional — auto-detects from obsidian.json if blank)"
+                                     PlaceholderText="C:\Users\...\Documents\ObsidianVault" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="Save Vault Path" Click="SaveObsidianVault_Click" CornerRadius="8" />
+                                <TextBlock x:Name="ObsidianVaultStatusText" Text="" FontSize="12" Foreground="#93C5FD" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Discord Quick Channels (Spotlight: dc &lt;channel&gt;)" FontSize="12" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                            <TextBox x:Name="DiscordQuickLinksBox"
+                                     Header="One per line: Name | discord://-/channels/... (or https://discord.com/channels/...)"
+                                     AcceptsReturn="True"
+                                     Height="68"
+                                     PlaceholderText="ARC Team | https://discord.com/channels/123456/789012" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="Save Discord Links" Click="SaveDiscordLinks_Click" CornerRadius="8" />
+                                <TextBlock x:Name="DiscordLinksStatusText" Text="" FontSize="12" Foreground="#93C5FD" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Scripts, Snippets, Quicklinks &amp; AI Coding Agent Pipe" FontSize="12" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="Open Scripts Folder" Click="OpenScriptsFolder_Click" CornerRadius="8" />
+                                <Button Content="Open Snippets JSON" Click="OpenSnippetsFile_Click" CornerRadius="8" />
+                                <Button Content="Copy Claude Code Hook JSON" Click="CopyAgentHookSnippet_Click" CornerRadius="8" />
+                            </StackPanel>
+                            <TextBlock x:Name="PowerToolsStatusText" Text="Named Pipe: \\.\pipe\Nectar.AgentHook.v1 (event-driven, 0% idle CPU)" FontSize="11.5" Foreground="#9AA3B2" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
                 <!-- ADAPTIVE ENGINE (BOUNDED ONLINE LEARNER) -->
                 <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="14" Padding="16">
                     <StackPanel Spacing="12">

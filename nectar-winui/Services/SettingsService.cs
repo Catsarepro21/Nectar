@@ -84,6 +84,9 @@ public sealed class NectarSettingsSnapshot
     public bool ClipboardSyncEnabled { get; set; }
     public string ClipboardSyncPeerUrl { get; set; } = string.Empty;
     public int ClipboardSyncListenPort { get; set; } = ClipboardSyncProtocol.DefaultListenPort;
+    public List<string> MediaBlockedApps { get; set; } = [];
+    public string ObsidianVaultPath { get; set; } = string.Empty;
+    public List<string> DiscordQuickLinks { get; set; } = [];
 }
 
 public sealed class SettingsService
@@ -362,7 +365,10 @@ public sealed class SettingsService
             PinnedDockOrder = [.. App.Dock.GetPinnedOrder()],
             ClipboardSyncEnabled = App.ClipboardSync.Enabled,
             ClipboardSyncPeerUrl = App.ClipboardSync.PeerUrl,
-            ClipboardSyncListenPort = App.ClipboardSync.ListenPort
+            ClipboardSyncListenPort = App.ClipboardSync.ListenPort,
+            MediaBlockedApps = [.. App.Media.BlockedApps],
+            ObsidianVaultPath = ObsidianVaultPath,
+            DiscordQuickLinks = [.. DiscordQuickLinks]
         };
 
         return JsonSerializer.Serialize(snapshot, IndentedJson);
@@ -459,6 +465,12 @@ public sealed class SettingsService
             }
             App.IPhoneLink.CustomPath = snap.IPhoneLinkPath ?? string.Empty;
             App.IPhoneLink.AutoClickStartMirroring = snap.IPhoneLinkAutoClickMirror;
+            if (snap.MediaBlockedApps is { Count: > 0 })
+            {
+                App.Media.SetBlockedApps(snap.MediaBlockedApps);
+            }
+            ObsidianVaultPath = snap.ObsidianVaultPath ?? string.Empty;
+            DiscordQuickLinks = snap.DiscordQuickLinks is { Count: > 0 } ? [.. snap.DiscordQuickLinks] : [];
 
             // On startup, AdaptiveEngineService loads its own persisted config + trained model during Adaptive.Initialize().
             if (!isStartupLoad)
