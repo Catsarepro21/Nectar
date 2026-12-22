@@ -325,13 +325,42 @@
                         </StackPanel>
 
                         <StackPanel Spacing="6">
-                            <TextBlock Text="Obsidian Vaults (Spotlight: obs &lt;note&gt; · obs new &lt;title&gt;)" FontSize="12" FontWeight="SemiBold" Foreground="#DCE3EE" />
-                            <TextBox x:Name="ObsidianVaultPathBox"
-                                     Header="Custom Vault Folder (optional — auto-detects from obsidian.json if blank)"
-                                     PlaceholderText="C:\Users\...\Documents\ObsidianVault" />
+                            <TextBlock Text="Playnite Game Library (Spotlight: game &lt;title&gt;)" FontSize="12" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                            <TextBox x:Name="PlayniteLibraryPathBox"
+                                     Header="Custom Playnite Library Folder (optional — auto-detects %APPDATA%\Playnite\library if blank)"
+                                     PlaceholderText="C:\Users\...\AppData\Roaming\Playnite\library" />
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button Content="Save Vault Path" Click="SaveObsidianVault_Click" CornerRadius="8" />
-                                <TextBlock x:Name="ObsidianVaultStatusText" Text="" FontSize="12" Foreground="#93C5FD" VerticalAlignment="Center" />
+                                <Button Content="Save Playnite" Click="SavePlaynite_Click" CornerRadius="8" />
+                                <TextBlock x:Name="PlayniteStatusText" Text="" FontSize="12" Foreground="#93C5FD" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="AdGuard Home DNS (Pi / Tailscale — Spotlight: adguard / dns)" FontSize="12" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                            <TextBox x:Name="AdGuardUrlBox"
+                                     Header="AdGuard Home Web UI URL"
+                                     PlaceholderText="http://100.80.92.18:8104" />
+                            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                                <TextBox x:Name="AdGuardUserBox" Grid.Column="0" Header="Username (optional)" PlaceholderText="admin" />
+                                <PasswordBox x:Name="AdGuardPassBox" Grid.Column="1" Header="Password (DPAPI-encrypted)" />
+                            </Grid>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="Save AdGuard" Click="SaveAdGuard_Click" CornerRadius="8" />
+                                <Button Content="Test Status" Click="TestAdGuard_Click" CornerRadius="8" />
+                                <Button Content="Pause 5m" Click="PauseAdGuard5m_Click" CornerRadius="8" />
+                                <Button Content="Resume" Click="ResumeAdGuard_Click" CornerRadius="8" />
+                            </StackPanel>
+                            <TextBlock x:Name="AdGuardStatusText" Text="" FontSize="12" Foreground="#93C5FD" TextWrapping="Wrap" />
+                        </StackPanel>
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Sunshine Game Streaming (Spotlight: sunshine)" FontSize="12" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                            <TextBox x:Name="SunshineUrlBox"
+                                     Header="Sunshine Web UI URL (optional — defaults to https://localhost:47990)"
+                                     PlaceholderText="https://localhost:47990" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="Save Sunshine" Click="SaveSunshine_Click" CornerRadius="8" />
+                                <TextBlock x:Name="SunshineStatusText" Text="" FontSize="12" Foreground="#93C5FD" VerticalAlignment="Center" />
                             </StackPanel>
                         </StackPanel>
 
@@ -353,7 +382,7 @@
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Button Content="Open Scripts Folder" Click="OpenScriptsFolder_Click" CornerRadius="8" />
                                 <Button Content="Open Snippets JSON" Click="OpenSnippetsFile_Click" CornerRadius="8" />
-                                <Button Content="Copy Claude Code Hook JSON" Click="CopyAgentHookSnippet_Click" CornerRadius="8" />
+                                <Button Content="Copy Codex / Claude Hook JSON" Click="CopyAgentHookSnippet_Click" CornerRadius="8" />
                             </StackPanel>
                             <TextBlock x:Name="PowerToolsStatusText" Text="Named Pipe: \\.\pipe\Nectar.AgentHook.v1 (event-driven, 0% idle CPU)" FontSize="11.5" Foreground="#9AA3B2" TextWrapping="Wrap" />
                         </StackPanel>

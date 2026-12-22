@@ -85,7 +85,10 @@ public sealed class NectarSettingsSnapshot
     public string ClipboardSyncPeerUrl { get; set; } = string.Empty;
     public int ClipboardSyncListenPort { get; set; } = ClipboardSyncProtocol.DefaultListenPort;
     public List<string> MediaBlockedApps { get; set; } = [];
-    public string ObsidianVaultPath { get; set; } = string.Empty;
+    public string PlayniteLibraryPath { get; set; } = string.Empty;
+    public string AdGuardHomeUrl { get; set; } = string.Empty;
+    public string AdGuardHomeUsername { get; set; } = string.Empty;
+    public string SunshineUrl { get; set; } = string.Empty;
     public List<string> DiscordQuickLinks { get; set; } = [];
 }
 
@@ -180,8 +183,43 @@ public sealed class SettingsService
 
     public bool ShowDockWindowPreviews { get; set; } = true;
     public bool EnableWindowSnapHotkeys { get; set; } = true;
-    public string ObsidianVaultPath { get; set; } = string.Empty;
+    public string PlayniteLibraryPath { get; set; } = string.Empty;
+    public string AdGuardHomeUrl { get; set; } = string.Empty;
+    public string AdGuardHomeUsername { get; set; } = string.Empty;
+    public string SunshineUrl { get; set; } = string.Empty;
     public List<string> DiscordQuickLinks { get; set; } = [];
+    private static string AdGuardSecretPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "Nectar",
+        "adguard.key");
+
+    public static string LoadAdGuardPassword()
+    {
+        try
+        {
+            if (!File.Exists(AdGuardSecretPath)) return string.Empty;
+            return Win32InteropHelper.UnprotectSecret(File.ReadAllText(AdGuardSecretPath)) ?? string.Empty;
+        }
+        catch { return string.Empty; }
+    }
+
+    public static void SaveAdGuardPassword(string? password)
+    {
+        try
+        {
+            string? dir = Path.GetDirectoryName(AdGuardSecretPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            if (string.IsNullOrEmpty(password))
+            {
+                if (File.Exists(AdGuardSecretPath)) File.Delete(AdGuardSecretPath);
+                return;
+            }
+            string enc = Win32InteropHelper.ProtectSecret(password);
+            if (!string.IsNullOrEmpty(enc)) File.WriteAllText(AdGuardSecretPath, enc);
+        }
+        catch { }
+    }
+
     public DropTabStyle DropTabStyle => _dropTabStyle;
     public PhoneTabStyle PhoneTabStyle => _phoneTabStyle;
     public event EventHandler? TabStyleChanged;
@@ -369,7 +407,10 @@ public sealed class SettingsService
             ClipboardSyncPeerUrl = App.ClipboardSync.PeerUrl,
             ClipboardSyncListenPort = App.ClipboardSync.ListenPort,
             MediaBlockedApps = [.. App.Media.BlockedApps],
-            ObsidianVaultPath = ObsidianVaultPath,
+            PlayniteLibraryPath = PlayniteLibraryPath,
+            AdGuardHomeUrl = AdGuardHomeUrl,
+            AdGuardHomeUsername = AdGuardHomeUsername,
+            SunshineUrl = SunshineUrl,
             DiscordQuickLinks = [.. DiscordQuickLinks]
         };
 
@@ -471,7 +512,10 @@ public sealed class SettingsService
             {
                 App.Media.SetBlockedApps(snap.MediaBlockedApps);
             }
-            ObsidianVaultPath = snap.ObsidianVaultPath ?? string.Empty;
+            PlayniteLibraryPath = snap.PlayniteLibraryPath ?? string.Empty;
+            AdGuardHomeUrl = snap.AdGuardHomeUrl ?? string.Empty;
+            AdGuardHomeUsername = snap.AdGuardHomeUsername ?? string.Empty;
+            SunshineUrl = snap.SunshineUrl ?? string.Empty;
             DiscordQuickLinks = snap.DiscordQuickLinks is { Count: > 0 } ? [.. snap.DiscordQuickLinks] : [];
 
             // On startup, AdaptiveEngineService loads its own persisted config + trained model during Adaptive.Initialize().

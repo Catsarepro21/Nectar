@@ -662,63 +662,45 @@ public sealed partial class SpotlightWindow : Window
                 .ToList();
         }
 
-        if (trimmed.Equals("obs", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("obs ", StringComparison.OrdinalIgnoreCase))
+        if (trimmed.Equals("game", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("game ", StringComparison.OrdinalIgnoreCase))
         {
-            string rest = trimmed.Length > 3 ? trimmed[3..].Trim() : string.Empty;
-            if (rest.StartsWith("new ", StringComparison.OrdinalIgnoreCase))
-            {
-                string title = rest[4..].Trim();
-                string vaultName = ObsidianService.DiscoverVaults(App.Settings.ObsidianVaultPath).FirstOrDefault()?.Name ?? "Vault";
-                string uri = ObsidianService.BuildNewNoteUri(vaultName, title);
-                return
-                [
-                    new PaletteItem(
-                        "obs:new",
-                        $"New Obsidian Note: {(string.IsNullOrWhiteSpace(title) ? "Untitled" : title)}",
-                        $"Create in vault \"{vaultName}\"",
-                        "\uE70F",
-                        PaletteItemKind.Action,
-                        "Obsidian",
-                        $"url:{uri}")
-                ];
-            }
-
-            return ObsidianService.SearchNotes(App.Settings.ObsidianVaultPath, rest, MaxResults)
-                .Select(n => new PaletteItem(
-                    $"obs:{n.FullPath}",
-                    n.Title,
-                    $"{n.VaultName} · {n.RelativePath}",
-                    "\uE8A5",
+            string filter = trimmed.Length > 4 ? trimmed[4..].Trim() : string.Empty;
+            return PlayniteService.SearchGames(App.Settings.PlayniteLibraryPath, filter, MaxResults)
+                .Select(g => new PaletteItem(
+                    $"game:{g.Id}",
+                    g.Name,
+                    g.IsInstalled ? "Installed · Launch via Playnite" : "Not installed · Open in Playnite",
+                    "\uE7FC",
                     PaletteItemKind.Action,
-                    "Obsidian",
-                    $"url:{n.OpenUri}"))
+                    g.IsInstalled ? "Playnite" : "Library",
+                    $"url:{g.LaunchUri}"))
                 .ToList();
         }
 
-        if (trimmed.Equals("sp", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("sp ", StringComparison.OrdinalIgnoreCase))
+        if (trimmed.Equals("adguard", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("adguard ", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("dns", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("dns ", StringComparison.OrdinalIgnoreCase))
         {
-            string q = trimmed.Length > 2 ? trimmed[2..].Trim() : string.Empty;
-            string searchUri = AppIntegrationService.BuildSpotifySearchUri(q);
+            string baseUrl = AdGuardHomeService.NormalizeBaseUrl(App.Settings.AdGuardHomeUrl);
             var list = new List<PaletteItem>
             {
-                new(
-                    "sp:search",
-                    string.IsNullOrEmpty(q) ? "Open Spotify Desktop" : $"Spotify Search: {q}",
-                    searchUri,
-                    "\uE8D6",
-                    PaletteItemKind.Action,
-                    "Spotify",
-                    $"url:{searchUri}"),
-                new(
-                    "sp:liked",
-                    "Spotify · Liked Songs",
-                    "spotify:collection:tracks",
-                    "\uEB51",
-                    PaletteItemKind.Action,
-                    "Spotify",
-                    "url:spotify:collection:tracks")
+                new("ag:pause5", "AdGuard Home · Pause 5 Minutes", string.IsNullOrEmpty(baseUrl) ? "Configure URL in Settings first" : baseUrl, "\uE769", PaletteItemKind.Action, "AdGuard", "adguard:pause:5"),
+                new("ag:pause30", "AdGuard Home · Pause 30 Minutes", string.IsNullOrEmpty(baseUrl) ? "Configure URL in Settings first" : baseUrl, "\uE769", PaletteItemKind.Action, "AdGuard", "adguard:pause:30"),
+                new("ag:resume", "AdGuard Home · Enable Protection", string.IsNullOrEmpty(baseUrl) ? "Configure URL in Settings first" : baseUrl, "\uE768", PaletteItemKind.Action, "AdGuard", "adguard:resume"),
             };
+            if (!string.IsNullOrEmpty(baseUrl))
+            {
+                list.Add(new("ag:open", "AdGuard Home · Open Web UI", baseUrl, "\uE774", PaletteItemKind.Action, "AdGuard", $"url:{baseUrl}"));
+            }
             return list;
+        }
+
+        if (trimmed.Equals("sunshine", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("sunshine ", StringComparison.OrdinalIgnoreCase))
+        {
+            string url = AppIntegrationService.NormalizeSunshineUrl(App.Settings.SunshineUrl);
+            return
+            [
+                new PaletteItem("sun:ui", "Open Sunshine Web UI", url, "\uE7F4", PaletteItemKind.Action, "Sunshine", $"url:{url}")
+            ];
         }
 
         if (trimmed.Equals("dc", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("dc ", StringComparison.OrdinalIgnoreCase))
@@ -1348,6 +1330,21 @@ public sealed partial class SpotlightWindow : Window
                     {
                         UseShellExecute = true,
                         ArgumentList = { "-p", profileName }
+                    });
+                }
+                else if (payload.StartsWith("adguard:", StringComparison.Ordinal))
+                {
+                    string action = payload["adguard:".Length..];
+                    _ = Task.Run(async () =>
+                    {
+                        string pwd = SettingsService.LoadAdGuardPassword();
+                        var (_, msg) = action switch
+                        {
+                            "pause:5" => await AdGuardHomeService.SetProtectionAsync(App.Settings.AdGuardHomeUrl, App.Settings.AdGuardHomeUsername, pwd, enabled: false, pauseMinutes: 5),
+                            "pause:30" => await AdGuardHomeService.SetProtectionAsync(App.Settings.AdGuardHomeUrl, App.Settings.AdGuardHomeUsername, pwd, enabled: false, pauseMinutes: 30),
+                            _ => await AdGuardHomeService.SetProtectionAsync(App.Settings.AdGuardHomeUrl, App.Settings.AdGuardHomeUsername, pwd, enabled: true)
+                        };
+                        DispatcherQueue.TryEnqueue(() => app?.ShowNotchToast("AdGuard Home", msg));
                     });
                 }
                 else if (payload.StartsWith("kill_pid:", StringComparison.Ordinal))

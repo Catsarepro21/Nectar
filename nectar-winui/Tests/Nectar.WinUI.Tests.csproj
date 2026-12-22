@@ -32,7 +32,8 @@
     <Compile Include="..\Services\TailscaleService.cs" Link="TailscaleService.cs" />
     <Compile Include="..\Services\TerminalProfileService.cs" Link="TerminalProfileService.cs" />
     <Compile Include="..\Services\PortProcessService.cs" Link="PortProcessService.cs" />
-    <Compile Include="..\Services\ObsidianService.cs" Link="ObsidianService.cs" />
+    <Compile Include="..\Services\PlayniteService.cs" Link="PlayniteService.cs" />
+    <Compile Include="..\Services\AdGuardHomeService.cs" Link="AdGuardHomeService.cs" />
     <Compile Include="..\Services\AppIntegrationService.cs" Link="AppIntegrationService.cs" />
   </ItemGroup>
 </Project>

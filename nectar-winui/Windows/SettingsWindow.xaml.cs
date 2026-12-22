@@ -797,9 +797,14 @@ public sealed partial class SettingsWindow : Window
     {
         MediaBlockedAppsBox.Text = string.Join(", ", App.Media.BlockedApps);
         MediaBlockedStatusText.Text = App.Media.BlockedApps.Count == 0 ? "None ignored" : $"{App.Media.BlockedApps.Count} ignored";
-        ObsidianVaultPathBox.Text = App.Settings.ObsidianVaultPath;
-        var vaults = ObsidianService.DiscoverVaults(App.Settings.ObsidianVaultPath);
-        ObsidianVaultStatusText.Text = vaults.Count > 0 ? $"{vaults.Count} vault(s) ready" : "No vaults detected";
+        PlayniteLibraryPathBox.Text = App.Settings.PlayniteLibraryPath;
+        PlayniteStatusText.Text = PlayniteService.IsDetected(App.Settings.PlayniteLibraryPath) ? "Library detected" : "Not detected";
+        AdGuardUrlBox.Text = App.Settings.AdGuardHomeUrl;
+        AdGuardUserBox.Text = App.Settings.AdGuardHomeUsername;
+        AdGuardPassBox.Password = SettingsService.LoadAdGuardPassword();
+        AdGuardStatusText.Text = string.IsNullOrWhiteSpace(App.Settings.AdGuardHomeUrl) ? "Dormant until URL set" : "Configured (on-demand)";
+        SunshineUrlBox.Text = App.Settings.SunshineUrl;
+        SunshineStatusText.Text = AppIntegrationService.NormalizeSunshineUrl(App.Settings.SunshineUrl);
         DiscordQuickLinksBox.Text = string.Join(Environment.NewLine, App.Settings.DiscordQuickLinks);
         DiscordLinksStatusText.Text = $"{AppIntegrationService.ParseDiscordQuickLinks(App.Settings.DiscordQuickLinks).Count} channel(s)";
         RenderIntegrationsHealth();
@@ -808,7 +813,7 @@ public sealed partial class SettingsWindow : Window
     private void RenderIntegrationsHealth()
     {
         IntegrationsHealthPanel.Children.Clear();
-        foreach (var item in AppIntegrationService.DetectInstalledIntegrations(App.Settings.ObsidianVaultPath))
+        foreach (var item in AppIntegrationService.DetectInstalledIntegrations(App.Settings.PlayniteLibraryPath, App.Settings.AdGuardHomeUrl, App.Settings.SunshineUrl))
         {
             var row = new Grid { ColumnSpacing = 10 };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -867,12 +872,51 @@ public sealed partial class SettingsWindow : Window
         MediaBlockedStatusText.Text = "Cleared all ignored apps";
     }
 
-    private void SaveObsidianVault_Click(object sender, RoutedEventArgs e)
+    private void SavePlaynite_Click(object sender, RoutedEventArgs e)
     {
-        App.Settings.ObsidianVaultPath = (ObsidianVaultPathBox.Text ?? string.Empty).Trim();
+        App.Settings.PlayniteLibraryPath = (PlayniteLibraryPathBox.Text ?? string.Empty).Trim();
         App.Settings.SaveToDisk();
-        var vaults = ObsidianService.DiscoverVaults(App.Settings.ObsidianVaultPath);
-        ObsidianVaultStatusText.Text = vaults.Count > 0 ? $"Saved · {vaults.Count} vault(s) ready" : "Saved · no vault found at path";
+        PlayniteStatusText.Text = PlayniteService.IsDetected(App.Settings.PlayniteLibraryPath) ? "Saved · Playnite ready" : "Saved · library not found";
+        RenderIntegrationsHealth();
+    }
+
+    private void SaveAdGuard_Click(object sender, RoutedEventArgs e)
+    {
+        App.Settings.AdGuardHomeUrl = AdGuardHomeService.NormalizeBaseUrl(AdGuardUrlBox.Text);
+        App.Settings.AdGuardHomeUsername = (AdGuardUserBox.Text ?? string.Empty).Trim();
+        SettingsService.SaveAdGuardPassword(AdGuardPassBox.Password);
+        App.Settings.SaveToDisk();
+        AdGuardUrlBox.Text = App.Settings.AdGuardHomeUrl;
+        AdGuardStatusText.Text = string.IsNullOrEmpty(App.Settings.AdGuardHomeUrl) ? "Cleared AdGuard config" : "Saved (DPAPI-encrypted)";
+        RenderIntegrationsHealth();
+    }
+
+    private async void TestAdGuard_Click(object sender, RoutedEventArgs e)
+    {
+        AdGuardStatusText.Text = "Checking AdGuard Home...";
+        var (_, _, msg) = await AdGuardHomeService.GetStatusAsync(AdGuardUrlBox.Text, AdGuardUserBox.Text, AdGuardPassBox.Password);
+        AdGuardStatusText.Text = msg;
+    }
+
+    private async void PauseAdGuard5m_Click(object sender, RoutedEventArgs e)
+    {
+        AdGuardStatusText.Text = "Pausing AdGuard for 5 minutes...";
+        var (_, msg) = await AdGuardHomeService.SetProtectionAsync(AdGuardUrlBox.Text, AdGuardUserBox.Text, AdGuardPassBox.Password, enabled: false, pauseMinutes: 5);
+        AdGuardStatusText.Text = msg;
+    }
+
+    private async void ResumeAdGuard_Click(object sender, RoutedEventArgs e)
+    {
+        AdGuardStatusText.Text = "Re-enabling AdGuard protection...";
+        var (_, msg) = await AdGuardHomeService.SetProtectionAsync(AdGuardUrlBox.Text, AdGuardUserBox.Text, AdGuardPassBox.Password, enabled: true);
+        AdGuardStatusText.Text = msg;
+    }
+
+    private void SaveSunshine_Click(object sender, RoutedEventArgs e)
+    {
+        App.Settings.SunshineUrl = (SunshineUrlBox.Text ?? string.Empty).Trim();
+        App.Settings.SaveToDisk();
+        SunshineStatusText.Text = $"Saved · {AppIntegrationService.NormalizeSunshineUrl(App.Settings.SunshineUrl)}";
         RenderIntegrationsHealth();
     }
 
@@ -922,7 +966,7 @@ public sealed partial class SettingsWindow : Window
         try
         {
             var pkg = new global::Windows.ApplicationModel.DataTransfer.DataPackage();
-            pkg.SetText(AppIntegrationService.BuildClaudeCodeHookSnippet());
+            pkg.SetText(AppIntegrationService.BuildAgentHookSnippet());
             global::Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(pkg);
             PowerToolsStatusText.Text = "Copied Claude Code Stop hook JSON to clipboard (paste into ~/.claude/settings.json).";
         }

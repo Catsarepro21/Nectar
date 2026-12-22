@@ -50,9 +50,9 @@ public static class BrowserBookmarkService
         string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var sources = new (string Browser, string Path)[]
         {
+            ("Brave", Path.Combine(localAppData, "BraveSoftware", "Brave-Browser", "User Data", "Default", "Bookmarks")),
             ("Chrome", Path.Combine(localAppData, "Google", "Chrome", "User Data", "Default", "Bookmarks")),
-            ("Edge", Path.Combine(localAppData, "Microsoft", "Edge", "User Data", "Default", "Bookmarks")),
-            ("Brave", Path.Combine(localAppData, "BraveSoftware", "Brave-Browser", "User Data", "Default", "Bookmarks"))
+            ("Edge", Path.Combine(localAppData, "Microsoft", "Edge", "User Data", "Default", "Bookmarks"))
         };
 
         var results = new List<BrowserBookmark>(64);
