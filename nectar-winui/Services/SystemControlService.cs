@@ -651,9 +651,6 @@ public sealed class SystemControlService
     private static readonly Guid PowerSchemeHighPerf = new("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c");
     private static readonly Guid PowerSchemePowerSaver = new("a1841308-3541-4fab-bc81-f71556f20b4a");
 
-    [DllImport("powrprof.dll")]
-    private static extern uint PowerSetActiveScheme(IntPtr UserRootPowerKey, ref Guid SchemeGuid);
-
     public (bool Ok, string Message) SetPowerPlan(string plan)
     {
         try
