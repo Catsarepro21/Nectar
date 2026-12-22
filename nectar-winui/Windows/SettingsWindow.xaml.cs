@@ -908,7 +908,7 @@ public sealed partial class SettingsWindow : Window
         try
         {
             _ = App.ScriptsAndSnippets.GetSnippetsAndQuicklinks();
-            using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(ScriptAndSnippetService.SnippetsFilePath) { UseShellExecute = true });
+            using var proc = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(ScriptAndSnippetService.SnippetsFilePath) { UseShellExecute = true });
             PowerToolsStatusText.Text = $"Opened {ScriptAndSnippetService.SnippetsFilePath}";
         }
         catch (Exception ex)
@@ -921,9 +921,9 @@ public sealed partial class SettingsWindow : Window
     {
         try
         {
-            var pkg = new Windows.ApplicationModel.DataTransfer.DataPackage();
+            var pkg = new global::Windows.ApplicationModel.DataTransfer.DataPackage();
             pkg.SetText(AppIntegrationService.BuildClaudeCodeHookSnippet());
-            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(pkg);
+            global::Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(pkg);
             PowerToolsStatusText.Text = "Copied Claude Code Stop hook JSON to clipboard (paste into ~/.claude/settings.json).";
         }
         catch (Exception ex)
