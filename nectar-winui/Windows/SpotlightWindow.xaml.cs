@@ -1119,7 +1119,7 @@ public sealed partial class SpotlightWindow : Window
                 else if (payload.StartsWith("snippet:", StringComparison.Ordinal))
                 {
                     string tpl = payload["snippet:".Length..];
-                    string clip = App.ClipboardHistory.Items.FirstOrDefault()?.FullText ?? string.Empty;
+                    string clip = App.ClipboardHistory.Entries.FirstOrDefault()?.FullContent ?? string.Empty;
                     string expanded = ScriptAndSnippetService.ExpandSnippetTemplate(tpl, clip);
                     var pkg = new DataPackage();
                     pkg.SetText(expanded);

@@ -661,7 +661,7 @@ public sealed class SystemControlService
                 "saver" or "power saver" or "eco" => (PowerSchemePowerSaver, "Power Saver"),
                 _ => (PowerSchemeBalanced, "Balanced")
             };
-            uint res = PowerSetActiveScheme(IntPtr.Zero, ref guid);
+            int res = PowerSetActiveScheme(IntPtr.Zero, ref guid);
             return res == 0
                 ? (true, $"Power Plan: {label}")
                 : (false, $"Power plan unavailable (0x{res:X})");
