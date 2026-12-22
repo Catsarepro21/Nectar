@@ -40,7 +40,7 @@ public sealed class Wave14PersonalIntegrationsTests
     public void AdGuardHomeService_NormalizesUrlAndParsesStatusAndPayload()
     {
         Assert.Equal("http://100.80.92.18:8104", AdGuardHomeService.NormalizeBaseUrl("100.80.92.18:8104/"));
-        Assert.Equal("https://adguard.local:443", AdGuardHomeService.NormalizeBaseUrl("https://adguard.local:443/control"));
+        Assert.Equal("https://adguard.local", AdGuardHomeService.NormalizeBaseUrl("https://adguard.local:443/control"));
 
         const string statusJson = """
         {
