@@ -28,6 +28,8 @@ public sealed class NotificationService : IDisposable
 
     private readonly object _sync = new();
     private readonly HashSet<uint> _seenIds = [];
+    private readonly Queue<uint> _seenOrder = new();
+    private int _refreshInFlight;
     private readonly List<IntPtr> _cloakedToastHwnds = [];
     private UserNotificationListener? _listener;
     private bool _listenerWired;
@@ -137,6 +139,7 @@ public sealed class NotificationService : IDisposable
     public async Task RefreshAsync(bool raisePopupsForNew = false)
     {
         if (_listener is null || !IsSupported) return;
+        if (Interlocked.Exchange(ref _refreshInFlight, 1) != 0) return;
         try
         {
             var raw = await _listener.GetNotificationsAsync(NotificationKinds.Toast);
@@ -156,10 +159,17 @@ public sealed class NotificationService : IDisposable
 
                 lock (_sync)
                 {
-                    if (_seenIds.Count >= 512) _seenIds.Clear();
-                    if (_seenIds.Add(n.Id) && raisePopupsForNew && newestArrived is null)
+                    if (_seenIds.Add(n.Id))
                     {
-                        newestArrived = item;
+                        _seenOrder.Enqueue(n.Id);
+                        while (_seenOrder.Count > 512)
+                        {
+                            _seenIds.Remove(_seenOrder.Dequeue());
+                        }
+                        if (raisePopupsForNew && newestArrived is null)
+                        {
+                            newestArrived = item;
+                        }
                     }
                 }
             }
@@ -173,6 +183,10 @@ public sealed class NotificationService : IDisposable
             }
         }
         catch { }
+        finally
+        {
+            Interlocked.Exchange(ref _refreshInFlight, 0);
+        }
     }
 
     public void Dismiss(uint id)
@@ -298,7 +312,7 @@ public sealed class NotificationService : IDisposable
                     try
                     {
                         Marshal.StructureToPtr(cds, cdsPtr, false);
-                        _ = Win32InteropHelper.SendMessageTimeoutW(
+                        IntPtr sent = Win32InteropHelper.SendMessageTimeoutW(
                             bbHwnd,
                             Win32InteropHelper.WM_COPYDATA,
                             IntPtr.Zero,
@@ -306,6 +320,7 @@ public sealed class NotificationService : IDisposable
                             Win32InteropHelper.SMTO_ABORTIFHUNG,
                             3000,
                             out _);
+                        if (sent == IntPtr.Zero) return false;
                     }
                     finally
                     {

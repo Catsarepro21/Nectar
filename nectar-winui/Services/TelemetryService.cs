@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.Management;
 using System.Net.Http;
 
 namespace Nectar.WinUI.Services;
@@ -21,6 +22,8 @@ public sealed class TelemetryService
     private DateTimeOffset _lastThermalSample = DateTimeOffset.MinValue;
     private string? _nvidiaSmiPath;
     private bool _nvidiaSmiChecked;
+    private DateTimeOffset _lhmRetryAfterUtc = DateTimeOffset.MinValue;
+    private DateTimeOffset _acpiRetryAfterUtc = DateTimeOffset.MinValue;
     private string _fanControlPath = string.Empty;
     private string _fanControlApiUrl = string.Empty;
     private string _lastFanStatus = string.Empty;
@@ -280,21 +283,26 @@ public sealed class TelemetryService
     {
         try
         {
-            if (!_nvidiaSmiChecked)
+            string? smiPath;
+            lock (_sync)
             {
-                _nvidiaSmiChecked = true;
-                string pfPath = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-                    "NVIDIA Corporation", "NVSMI", "nvidia-smi.exe");
-                string sysPath = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.System),
-                    "nvidia-smi.exe");
-                _nvidiaSmiPath = File.Exists(sysPath) ? sysPath : (File.Exists(pfPath) ? pfPath : null);
+                if (!_nvidiaSmiChecked)
+                {
+                    _nvidiaSmiChecked = true;
+                    string pfPath = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                        "NVIDIA Corporation", "NVSMI", "nvidia-smi.exe");
+                    string sysPath = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.System),
+                        "nvidia-smi.exe");
+                    _nvidiaSmiPath = File.Exists(sysPath) ? sysPath : (File.Exists(pfPath) ? pfPath : null);
+                }
+                smiPath = _nvidiaSmiPath;
             }
 
-            if (_nvidiaSmiPath is null) return (null, null);
+            if (smiPath is null) return (null, null);
 
-            var psi = new ProcessStartInfo(_nvidiaSmiPath, "--query-gpu=temperature.gpu,utilization.gpu --format=csv,noheader,nounits")
+            var psi = new ProcessStartInfo(smiPath, "--query-gpu=temperature.gpu,utilization.gpu --format=csv,noheader,nounits")
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,
@@ -326,48 +334,86 @@ public sealed class TelemetryService
         }
     }
 
-    private static (int? CpuTempC, int? GpuTempC) TrySampleWmiThermals()
+    private (int? CpuTempC, int? GpuTempC) TrySampleWmiThermals()
     {
-        try
-        {
-            const string script =
-                "$c=$null;$g=$null;" +
-                "try{$s=Get-CimInstance -Namespace root/LibreHardwareMonitor -ClassName Sensor -Filter \"SensorType='Temperature'\" -ErrorAction Stop;" +
-                "$cpu=$s|Where-Object{$_.Name -match 'CPU Package|Core \\(Tctl|Tdie|CPU'}|Select-Object -First 1;" +
-                "$gpu=$s|Where-Object{$_.Name -match 'GPU Core|GPU Temp'}|Select-Object -First 1;" +
-                "if($cpu){$c=[int][Math]::Round($cpu.Value)};if($gpu){$g=[int][Math]::Round($gpu.Value)}}catch{};" +
-                "if($c -eq $null){try{$tz=Get-CimInstance -Namespace root/WMI -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction Stop|Select-Object -First 1;" +
-                "if($tz -and $tz.CurrentTemperature -gt 2732){$c=[int][Math]::Round(($tz.CurrentTemperature/10.0)-273.15)}}catch{}};" +
-                "Write-Output \"$c|$g\"";
+        int? cpu = null;
+        int? gpu = null;
+        var now = DateTimeOffset.UtcNow;
 
-            var psi = new ProcessStartInfo("powershell.exe", $"-NoProfile -NonInteractive -WindowStyle Hidden -Command \"{script}\"")
+        // 1. In-process LibreHardwareMonitor WMI (zero powershell.exe spawn; 2m backoff if absent)
+        if (now >= _lhmRetryAfterUtc)
+        {
+            try
             {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true
-            };
-            using var proc = Process.Start(psi);
-            if (proc is null) return (null, null);
-            var stdoutTask = proc.StandardOutput.ReadToEndAsync();
-            var stderrTask = proc.StandardError.ReadToEndAsync();
-            if (!proc.WaitForExit(2200))
-            {
-                try { proc.Kill(entireProcessTree: true); } catch { }
-                return (null, null);
+                using var searcher = new ManagementObjectSearcher(
+                    @"root\LibreHardwareMonitor",
+                    "SELECT Name, Value FROM Sensor WHERE SensorType='Temperature'");
+                using var results = searcher.Get();
+                foreach (ManagementObject obj in results)
+                {
+                    using (obj)
+                    {
+                        string name = obj["Name"]?.ToString() ?? string.Empty;
+                        if (obj["Value"] is null) continue;
+                        int val = (int)Math.Round(Convert.ToDouble(obj["Value"], CultureInfo.InvariantCulture));
+                        if (val is <= 5 or >= 125) continue;
+
+                        if (cpu is null &&
+                            (name.Contains("CPU Package", StringComparison.OrdinalIgnoreCase) ||
+                             name.Contains("Core (Tctl", StringComparison.OrdinalIgnoreCase) ||
+                             name.Contains("Tdie", StringComparison.OrdinalIgnoreCase) ||
+                             name.Contains("CPU", StringComparison.OrdinalIgnoreCase)))
+                        {
+                            cpu = val;
+                        }
+                        else if (gpu is null &&
+                                 (name.Contains("GPU Core", StringComparison.OrdinalIgnoreCase) ||
+                                  name.Contains("GPU Temp", StringComparison.OrdinalIgnoreCase)))
+                        {
+                            gpu = val;
+                        }
+                    }
+                }
             }
-            string output = (stdoutTask.Wait(250) ? stdoutTask.Result : string.Empty).Trim();
-            _ = stderrTask.Wait(100);
+            catch
+            {
+                _lhmRetryAfterUtc = now.AddMinutes(2);
+            }
+        }
 
-            var parts = output.Split('|');
-            if (parts.Length < 2) return (null, null);
-            int? cpu = int.TryParse(parts[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int cv) && cv is > 5 and < 125 ? cv : null;
-            int? gpu = int.TryParse(parts[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int gv) && gv is > 5 and < 125 ? gv : null;
-            return (cpu, gpu);
-        }
-        catch
+        // 2. Fallback to in-process ACPI Thermal Zone (2m backoff if access-denied/unsupported)
+        if (cpu is null && now >= _acpiRetryAfterUtc)
         {
-            return (null, null);
+            try
+            {
+                using var searcher = new ManagementObjectSearcher(
+                    @"root\WMI",
+                    "SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature");
+                using var results = searcher.Get();
+                foreach (ManagementObject obj in results)
+                {
+                    using (obj)
+                    {
+                        if (obj["CurrentTemperature"] is null) continue;
+                        double raw = Convert.ToDouble(obj["CurrentTemperature"], CultureInfo.InvariantCulture);
+                        if (raw > 2732)
+                        {
+                            int c = (int)Math.Round((raw / 10.0) - 273.15);
+                            if (c is > 5 and < 125)
+                            {
+                                cpu = c;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                _acpiRetryAfterUtc = now.AddMinutes(2);
+            }
         }
+
+        return (cpu, gpu);
     }
 }

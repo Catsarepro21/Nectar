@@ -240,8 +240,9 @@ public sealed partial class SpotlightWindow : Window
 
     private void PositionCentered()
     {
-        double scale = (Win32InteropHelper.GetDpiForWindow(_hwnd) is > 0 and var d ? d / 96.0 : 1.0);
-        var mon = Win32InteropHelper.GetPrimaryMonitorInfo(_lastExternalHwnd != IntPtr.Zero ? _lastExternalHwnd : _hwnd);
+        IntPtr targetHwnd = _lastExternalHwnd != IntPtr.Zero ? _lastExternalHwnd : _hwnd;
+        double scale = (Win32InteropHelper.GetDpiForWindow(targetHwnd) is > 0 and var d ? d / 96.0 : 1.0);
+        var mon = Win32InteropHelper.GetPrimaryMonitorInfo(targetHwnd);
         int workW = mon.rcWork.Right - mon.rcWork.Left;
         int workH = mon.rcWork.Bottom - mon.rcWork.Top;
 

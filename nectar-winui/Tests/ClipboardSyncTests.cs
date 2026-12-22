@@ -39,6 +39,42 @@ public sealed class ClipboardSyncTests
     }
 
     [Fact]
+    public void HmacEnforcesExactSkewWindowBoundaryAndRejectsInvalidTimestamps()
+    {
+        const string secret = "nectar-test-secret-key";
+        var now = DateTimeOffset.FromUnixTimeSeconds(1_760_000_000);
+        byte[] payload = Encoding.UTF8.GetBytes("boundary-clip");
+
+        string exactPast = (now.ToUnixTimeSeconds() - ClipboardSyncProtocol.MaxTimestampSkewSeconds).ToString();
+        string exactPastSig = ClipboardSyncProtocol.ComputeHmacSignature(secret, exactPast, payload);
+        Assert.True(ClipboardSyncProtocol.VerifyHmacSignature(secret, exactPast, exactPastSig, payload, now));
+
+        string exactFuture = (now.ToUnixTimeSeconds() + ClipboardSyncProtocol.MaxTimestampSkewSeconds).ToString();
+        string exactFutureSig = ClipboardSyncProtocol.ComputeHmacSignature(secret, exactFuture, payload);
+        Assert.True(ClipboardSyncProtocol.VerifyHmacSignature(secret, exactFuture, exactFutureSig, payload, now));
+
+        string justExpired = (now.ToUnixTimeSeconds() - ClipboardSyncProtocol.MaxTimestampSkewSeconds - 1).ToString();
+        string justExpiredSig = ClipboardSyncProtocol.ComputeHmacSignature(secret, justExpired, payload);
+        Assert.False(ClipboardSyncProtocol.VerifyHmacSignature(secret, justExpired, justExpiredSig, payload, now));
+
+        string justTooFuture = (now.ToUnixTimeSeconds() + ClipboardSyncProtocol.MaxTimestampSkewSeconds + 1).ToString();
+        string justTooFutureSig = ClipboardSyncProtocol.ComputeHmacSignature(secret, justTooFuture, payload);
+        Assert.False(ClipboardSyncProtocol.VerifyHmacSignature(secret, justTooFuture, justTooFutureSig, payload, now));
+
+        Assert.False(ClipboardSyncProtocol.VerifyHmacSignature(secret, "not-a-timestamp", exactPastSig, payload, now));
+        Assert.False(ClipboardSyncProtocol.VerifyHmacSignature(secret, exactPast, "", payload, now));
+    }
+
+    [Fact]
+    public void ComputePayloadHashMatchesKnownSha256Vector()
+    {
+        // Standard SHA-256("abc")
+        byte[] payload = Encoding.UTF8.GetBytes("abc");
+        string hash = ClipboardSyncProtocol.ComputePayloadHash(payload);
+        Assert.Equal("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", hash);
+    }
+
+    [Fact]
     public void NormalizePeerUrlAddsSchemeAndTrimsTrailingSlash()
     {
         Assert.Equal("http://100.75.1.10:52917", ClipboardSyncProtocol.NormalizePeerUrl("100.75.1.10:52917/"));

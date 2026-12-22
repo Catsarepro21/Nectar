@@ -1016,4 +1016,75 @@ internal static class Win32InteropHelper
             Marshal.FreeHGlobal(inPtr);
         }
     }
+
+    public const uint WM_QUIT = 0x0012;
+    public const uint WM_SETTINGCHANGE = 0x001A;
+    public const uint WM_DISPLAYCHANGE = 0x007E;
+    public const uint WM_DPICHANGED = 0x02E0;
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool PostThreadMessageW(uint idThread, uint Msg, IntPtr wParam, IntPtr lParam);
+
+    private delegate IntPtr SubclassProc(IntPtr hWnd, uint uMsg, IntPtr wParam, IntPtr lParam, UIntPtr uIdSubclass, UIntPtr dwRefData);
+
+    [DllImport("comctl32.dll", SetLastError = true)]
+    private static extern bool SetWindowSubclass(IntPtr hWnd, SubclassProc pfnSubclass, UIntPtr uIdSubclass, UIntPtr dwRefData);
+
+    [DllImport("comctl32.dll", SetLastError = true)]
+    private static extern bool RemoveWindowSubclass(IntPtr hWnd, SubclassProc pfnSubclass, UIntPtr uIdSubclass);
+
+    [DllImport("comctl32.dll")]
+    private static extern IntPtr DefSubclassProc(IntPtr hWnd, uint uMsg, IntPtr wParam, IntPtr lParam);
+
+    /// <summary>
+    /// Pinned ComCtl32 window subclass listener for WM_DISPLAYCHANGE, WM_DPICHANGED, and WM_SETTINGCHANGE.
+    /// Zero background timers; disposes cleanly on Window.Closed.
+    /// </summary>
+    public sealed class DisplayChangeWatcher : IDisposable
+    {
+        private readonly IntPtr _hwnd;
+        private readonly UIntPtr _id;
+        private readonly Action _onDisplayOrDpiChanged;
+        private SubclassProc? _proc;
+        private GCHandle _pin;
+        private bool _attached;
+
+        public DisplayChangeWatcher(IntPtr hwnd, uint subclassId, Action onDisplayOrDpiChanged)
+        {
+            _hwnd = hwnd;
+            _id = new UIntPtr(subclassId);
+            _onDisplayOrDpiChanged = onDisplayOrDpiChanged;
+
+            if (_hwnd == IntPtr.Zero) return;
+            _proc = OnMessage;
+            _pin = GCHandle.Alloc(_proc);
+            _attached = SetWindowSubclass(_hwnd, _proc, _id, UIntPtr.Zero);
+            if (!_attached && _pin.IsAllocated)
+            {
+                _pin.Free();
+                _proc = null;
+            }
+        }
+
+        private IntPtr OnMessage(IntPtr hWnd, uint uMsg, IntPtr wParam, IntPtr lParam, UIntPtr uIdSubclass, UIntPtr dwRefData)
+        {
+            IntPtr res = DefSubclassProc(hWnd, uMsg, wParam, lParam);
+            if (uMsg == WM_DISPLAYCHANGE || uMsg == WM_DPICHANGED || uMsg == WM_SETTINGCHANGE)
+            {
+                try { _onDisplayOrDpiChanged(); } catch { }
+            }
+            return res;
+        }
+
+        public void Dispose()
+        {
+            if (_attached && _proc is not null && _hwnd != IntPtr.Zero)
+            {
+                try { _ = RemoveWindowSubclass(_hwnd, _proc, _id); } catch { }
+                _attached = false;
+            }
+            if (_pin.IsAllocated) _pin.Free();
+            _proc = null;
+        }
+    }
 }

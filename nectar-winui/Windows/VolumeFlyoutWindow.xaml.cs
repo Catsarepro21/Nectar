@@ -90,8 +90,19 @@ public sealed partial class VolumeFlyoutWindow : Window
             if (_backdropConfig is not null) _backdropConfig.IsInputActive = true;
         };
 
+        var displayWatcher = new Win32InteropHelper.DisplayChangeWatcher(_hwnd, 104, () =>
+        {
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (!_isInitialized) return;
+                _lastRgnW = 0;
+                PositionAtCurrentSlide();
+            });
+        });
+
         Closed += (_, _) =>
         {
+            displayWatcher.Dispose();
             StopSlideAnimation();
             _autoHideTimer.Stop();
             _edgePollTimer.Stop();

@@ -130,6 +130,7 @@ public partial class App : Application
         Notifications.Dispose();
         BlueBubbles.Dispose();
         Calendar.Dispose();
+        Weather.Dispose();
         Dock.Dispose();
         NekoDrop.Dispose();
         ClipboardHistory.Dispose();

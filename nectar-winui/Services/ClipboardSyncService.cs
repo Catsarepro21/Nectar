@@ -32,6 +32,7 @@ public sealed class ClipboardSyncService : IDisposable
 
 
     private readonly object _sync = new();
+    private readonly Dictionary<string, DateTimeOffset> _seenReplaySigs = new(StringComparer.Ordinal);
     private CancellationTokenSource? _listenerCts;
     private TcpListener? _listener;
     private DispatcherQueue? _uiDispatcher;
@@ -268,10 +269,20 @@ public sealed class ClipboardSyncService : IDisposable
                     }
                 }
 
+                if (headers.ContainsKey("Transfer-Encoding"))
+                {
+                    await WriteHttpResponseAsync(stream, 501, "Not Implemented", "{\"ok\":false,\"error\":\"chunked_unsupported\"}", ct);
+                    return;
+                }
+
                 int contentLength = 0;
                 if (headers.TryGetValue("Content-Length", out string? clStr))
                 {
-                    int.TryParse(clStr, out contentLength);
+                    if (!int.TryParse(clStr, out contentLength))
+                    {
+                        await WriteHttpResponseAsync(stream, 400, "Bad Request", "{\"ok\":false,\"error\":\"invalid_content_length\"}", ct);
+                        return;
+                    }
                 }
 
                 if (contentLength < 0 || contentLength > MaxPayloadBytes)
@@ -297,16 +308,52 @@ public sealed class ClipboardSyncService : IDisposable
                     bodyOffset += n;
                 }
 
+                if (bodyOffset < contentLength)
+                {
+                    await WriteHttpResponseAsync(stream, 400, "Bad Request", "{\"ok\":false,\"error\":\"truncated_body\"}", ct);
+                    return;
+                }
+
                 string secret;
                 lock (_sync) secret = SharedSecret;
 
                 headers.TryGetValue("X-Nectar-Ts", out string? ts);
                 headers.TryGetValue("X-Nectar-Sig", out string? sig);
 
-                if (!VerifyHmacSignature(secret, ts, sig, body, DateTimeOffset.UtcNow))
+                var nowUtc = DateTimeOffset.UtcNow;
+                if (!VerifyHmacSignature(secret, ts, sig, body, nowUtc))
                 {
                     await WriteHttpResponseAsync(stream, 401, "Unauthorized", "{\"ok\":false,\"error\":\"invalid_signature\"}", ct);
                     return;
+                }
+
+                // Bounded replay cache for mutating /clip requests within the ±90s HMAC skew window
+                if (method == "POST" && path == "/clip" && !string.IsNullOrEmpty(ts) && !string.IsNullOrEmpty(sig))
+                {
+                    string replayKey = $"{ts}:{sig.ToLowerInvariant()}";
+                    bool isReplay = false;
+                    lock (_sync)
+                    {
+                        var cutoff = nowUtc.AddSeconds(-(ClipboardSyncProtocol.MaxTimestampSkewSeconds * 2));
+                        if (_seenReplaySigs.Count > 64)
+                        {
+                            var expired = _seenReplaySigs.Where(kv => kv.Value < cutoff).Select(kv => kv.Key).ToList();
+                            foreach (var k in expired) _seenReplaySigs.Remove(k);
+                        }
+                        if (_seenReplaySigs.ContainsKey(replayKey))
+                        {
+                            isReplay = true;
+                        }
+                        else
+                        {
+                            _seenReplaySigs[replayKey] = nowUtc;
+                        }
+                    }
+                    if (isReplay)
+                    {
+                        await WriteHttpResponseAsync(stream, 200, "OK", "{\"ok\":true,\"replayed\":true}", ct);
+                        return;
+                    }
                 }
 
                 if (method == "GET" && path == "/health")

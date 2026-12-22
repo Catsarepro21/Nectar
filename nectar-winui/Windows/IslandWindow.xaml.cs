@@ -83,6 +83,7 @@ public sealed partial class IslandWindow : Window
 
     // Fixed-HWND footprint & zero-hitch critically damped spring state (0% idle CPU)
     private bool _fixedHwndApplied;
+    private Win32InteropHelper.DisplayChangeWatcher? _displayWatcher;
     private int _lastAppliedWidthPx;
     private int _lastAppliedHeightPx;
     private int _lastAppliedRadPx;
@@ -344,9 +345,22 @@ public sealed partial class IslandWindow : Window
             App.SignalRgb.PresetsChanged -= OnControlsWave2DataChanged;
             App.Telemetry.FanProfilesChanged -= OnControlsWave2DataChanged;
             App.KeepAwake.StateChanged -= OnKeepAwakeStateChanged;
+            _displayWatcher?.Dispose();
+            _displayWatcher = null;
             _acrylicController?.Dispose();
             _acrylicController = null;
         };
+
+        _displayWatcher = new Win32InteropHelper.DisplayChangeWatcher(_hwnd, 101, () =>
+        {
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (!_isInitialized) return;
+                _fixedHwndApplied = false;
+                EnsureFixedHwndFootprint();
+                ResizeAndPositionIsland(immediate: true);
+            });
+        });
     }
 
     public void ToggleNotchFromHotkey()

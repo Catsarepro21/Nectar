@@ -78,6 +78,7 @@ public sealed partial class DockWindow : Window
     private readonly Stopwatch _slideWatch = new();
     private double _slideDurationMs = AutoHideHideMs;
     private bool _isSlideRendering;
+    private Win32InteropHelper.DisplayChangeWatcher? _displayWatcher;
 
     public DockWindow()
     {
@@ -150,6 +151,14 @@ public sealed partial class DockWindow : Window
         _autoHideTimer.Tick += (_, _) => EvaluateAutoHide();
 
         UpdateAutoHideTimerState();
+        _displayWatcher = new Win32InteropHelper.DisplayChangeWatcher(_hwnd, 102, () =>
+        {
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (!_isInitialized) return;
+                PositionAndClipDock(force: true);
+            });
+        });
 
         Activated += (_, _) =>
         {
@@ -165,6 +174,8 @@ public sealed partial class DockWindow : Window
             _clockTimer.Stop();
             _autoHideTimer.Stop();
             _previewHoverTimer.Stop();
+            _displayWatcher?.Dispose();
+            _displayWatcher = null;
             _previewWindow.Close();
             StopHwndSlideRendering();
             App.Accent.AccentChanged -= OnAccentChanged;

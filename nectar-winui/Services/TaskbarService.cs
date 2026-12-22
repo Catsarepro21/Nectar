@@ -404,6 +404,8 @@ public sealed class TaskbarService : IDisposable
         }
     }
 
+    private uint _hotkeyThreadId;
+
     private void StartEmergencyHotkeyListener()
     {
         if (_hotkeyStarted) return;
@@ -411,6 +413,7 @@ public sealed class TaskbarService : IDisposable
 
         var thread = new Thread(() =>
         {
+            _hotkeyThreadId = Win32InteropHelper.GetCurrentThreadId();
             uint modifiers = Win32InteropHelper.MOD_CONTROL | Win32InteropHelper.MOD_ALT | Win32InteropHelper.MOD_SHIFT;
             if (!Win32InteropHelper.RegisterHotKey(IntPtr.Zero, EmergencyHotkeyId, modifiers, VkT))
             {
@@ -441,6 +444,12 @@ public sealed class TaskbarService : IDisposable
 
     public void Dispose()
     {
+        uint tid = _hotkeyThreadId;
+        if (tid != 0)
+        {
+            _ = Win32InteropHelper.PostThreadMessageW(tid, Win32InteropHelper.WM_QUIT, IntPtr.Zero, IntPtr.Zero);
+            _hotkeyThreadId = 0;
+        }
         Restore();
     }
 

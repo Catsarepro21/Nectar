@@ -22,5 +22,7 @@
     <Compile Include="..\Services\WindowSnapService.cs" Link="WindowSnapService.cs" />
     <Compile Include="..\Services\ClipboardSyncProtocol.cs" Link="ClipboardSyncProtocol.cs" />
     <Compile Include="..\Services\IcsParser.cs" Link="IcsParser.cs" />
+    <Compile Include="..\Services\WeatherService.cs" Link="WeatherService.cs" />
+    <Compile Include="..\Services\SignalRgbService.cs" Link="SignalRgbService.cs" />
   </ItemGroup>
 </Project>

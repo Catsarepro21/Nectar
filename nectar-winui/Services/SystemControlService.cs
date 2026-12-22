@@ -21,7 +21,15 @@ public sealed class SystemControlService
     private static readonly Guid ClsidMMDeviceEnumerator = new("BCDE0395-E52F-467C-8E3D-C4579291692E");
     private static readonly Guid IidIAudioEndpointVolume = new("5CDF2C82-841E-4546-9722-0CF74078229A");
 
-    public bool IsBrightnessSupported { get; private set; } = true;
+    private volatile bool _isBrightnessSupported = true;
+    private volatile bool _wmiBacklightUnsupported;
+    private readonly object _cpuSync = new();
+
+    public bool IsBrightnessSupported
+    {
+        get => _isBrightnessSupported;
+        private set => _isBrightnessSupported = value;
+    }
 
     public bool IsNetworkAvailable() => NetworkInterface.GetIsNetworkAvailable();
 
@@ -318,21 +326,28 @@ public sealed class SystemControlService
 
     public int GetBrightnessPercent()
     {
-        // 1. Try laptop WMI backlight first
-        try
+        // 1. Try laptop WMI backlight first (cached skip on desktops where WMI backlight is unsupported)
+        if (!_wmiBacklightUnsupported)
         {
-            using var searcher = new ManagementObjectSearcher(@"root\WMI", "SELECT CurrentBrightness FROM WmiMonitorBrightness");
-            using var results = searcher.Get();
-            foreach (ManagementObject obj in results)
+            try
             {
-                using (obj)
+                using var searcher = new ManagementObjectSearcher(@"root\WMI", "SELECT CurrentBrightness FROM WmiMonitorBrightness");
+                using var results = searcher.Get();
+                foreach (ManagementObject obj in results)
                 {
-                    IsBrightnessSupported = true;
-                    return Convert.ToInt32(obj["CurrentBrightness"]);
+                    using (obj)
+                    {
+                        IsBrightnessSupported = true;
+                        return Convert.ToInt32(obj["CurrentBrightness"]);
+                    }
                 }
+                _wmiBacklightUnsupported = true;
+            }
+            catch
+            {
+                _wmiBacklightUnsupported = true;
             }
         }
-        catch { }
 
         // 2. Fall back to desktop monitor DDC/CI (dxva2.dll)
         if (TryGetDdcBrightness(out int ddcPercent))
@@ -371,21 +386,24 @@ public sealed class SystemControlService
                 ulong i = idle.ToUInt64();
                 ulong k = kernel.ToUInt64();
                 ulong u = user.ToUInt64();
-                if (_hasPrevTimes)
+                lock (_cpuSync)
                 {
-                    ulong di = i - _prevIdleTime;
-                    ulong dk = k - _prevKernelTime;
-                    ulong du = u - _prevUserTime;
-                    ulong total = dk + du;
-                    if (total > 0 && total >= di)
+                    if (_hasPrevTimes && i >= _prevIdleTime && k >= _prevKernelTime && u >= _prevUserTime)
                     {
-                        cpu = (int)Math.Clamp(Math.Round(((total - di) * 100.0) / total), 0, 100);
+                        ulong di = i - _prevIdleTime;
+                        ulong dk = k - _prevKernelTime;
+                        ulong du = u - _prevUserTime;
+                        ulong total = dk + du;
+                        if (total > 0 && total >= di)
+                        {
+                            cpu = (int)Math.Clamp(Math.Round(((total - di) * 100.0) / total), 0, 100);
+                        }
                     }
+                    _prevIdleTime = i;
+                    _prevKernelTime = k;
+                    _prevUserTime = u;
+                    _hasPrevTimes = true;
                 }
-                _prevIdleTime = i;
-                _prevKernelTime = k;
-                _prevUserTime = u;
-                _hasPrevTimes = true;
             }
         }
         catch { }

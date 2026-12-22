@@ -53,6 +53,7 @@ public sealed partial class SettingsWindow : Window
         PhoneTabStyleCombo.SelectedIndex = (int)App.Settings.PhoneTabStyle;
         SuppressToastsToggle.IsOn = App.Notifications.SuppressNativeToasts;
         ExcludeNotchFromCaptureToggle.IsOn = App.Settings.ExcludeNotchFromCapture;
+        SyncKeepAwakeCombo();
         GamingModeToggle.IsOn = App.GamingMode.ManualOverride;
         CalendarIcsUrlsBox.Text = string.Join(Environment.NewLine, App.Calendar.FeedUrls);
         FanControlPathBox.Text = App.Telemetry.FanControlPath;
@@ -84,6 +85,11 @@ public sealed partial class SettingsWindow : Window
         App.Weather.WeatherChanged += OnWeatherChanged;
         App.Adaptive.StateChanged += OnAdaptiveSettingsStateChanged;
         App.ClipboardSync.StatusChanged += OnClipboardSyncStatusChanged;
+        App.Settings.PresetChanged += OnSettingsPresetChanged;
+        App.Settings.DisplayPreferencesChanged += OnSettingsDisplayChanged;
+        App.Settings.NotchVisibilityModeChanged += OnNotchVisibilityChanged;
+        App.Settings.TabStyleChanged += OnSettingsTabStyleChanged;
+        App.KeepAwake.StateChanged += OnKeepAwakeStateChanged;
 
         Closed += (_, _) =>
         {
@@ -93,6 +99,11 @@ public sealed partial class SettingsWindow : Window
             App.Weather.WeatherChanged -= OnWeatherChanged;
             App.Adaptive.StateChanged -= OnAdaptiveSettingsStateChanged;
             App.ClipboardSync.StatusChanged -= OnClipboardSyncStatusChanged;
+            App.Settings.PresetChanged -= OnSettingsPresetChanged;
+            App.Settings.DisplayPreferencesChanged -= OnSettingsDisplayChanged;
+            App.Settings.NotchVisibilityModeChanged -= OnNotchVisibilityChanged;
+            App.Settings.TabStyleChanged -= OnSettingsTabStyleChanged;
+            App.KeepAwake.StateChanged -= OnKeepAwakeStateChanged;
         };
 
         _initializing = false;
@@ -488,12 +499,102 @@ public sealed partial class SettingsWindow : Window
             : "Saved (FanControl exe/API not detected)";
     }
 
+    private void SyncKeepAwakeCombo()
+    {
+        KeepAwakeCombo.SelectedIndex = App.KeepAwake.ActiveDuration switch
+        {
+            KeepAwakeDuration.Indefinite => 1,
+            KeepAwakeDuration.Minutes30 => 2,
+            KeepAwakeDuration.Hours1 => 3,
+            KeepAwakeDuration.Hours2 => 4,
+            KeepAwakeDuration.Hours4 => 5,
+            _ => 0
+        };
+    }
+
+    private void KeepAwakeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_initializing) return;
+        KeepAwakeDuration dur = KeepAwakeCombo.SelectedIndex switch
+        {
+            1 => KeepAwakeDuration.Indefinite,
+            2 => KeepAwakeDuration.Minutes30,
+            3 => KeepAwakeDuration.Hours1,
+            4 => KeepAwakeDuration.Hours2,
+            5 => KeepAwakeDuration.Hours4,
+            _ => KeepAwakeDuration.Off
+        };
+        if (dur == KeepAwakeDuration.Off) App.KeepAwake.Disable();
+        else App.KeepAwake.Enable(dur);
+    }
+
+    private void OnKeepAwakeStateChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _initializing = true;
+            SyncKeepAwakeCombo();
+            _initializing = false;
+        });
+    }
+
+    private void OnSettingsPresetChanged(object? sender, GlassPresetSpec spec)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _initializing = true;
+            GlassPresetCombo.SelectedIndex = (int)App.Settings.ActivePresetId;
+            _initializing = false;
+        });
+    }
+
+    private void OnSettingsDisplayChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _initializing = true;
+            Use24HourClockToggle.IsOn = App.Settings.Use24HourClock;
+            UseCelsiusToggle.IsOn = App.Settings.UseCelsius;
+            ExcludeNotchFromCaptureToggle.IsOn = App.Settings.ExcludeNotchFromCapture;
+            _initializing = false;
+        });
+    }
+
+    private void OnNotchVisibilityChanged(object? sender, NotchVisibilityMode mode)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _initializing = true;
+            NotchVisibilityCombo.SelectedIndex = (int)mode;
+            _initializing = false;
+        });
+    }
+
+    private void OnSettingsTabStyleChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _initializing = true;
+            DropTabStyleCombo.SelectedIndex = (int)App.Settings.DropTabStyle;
+            PhoneTabStyleCombo.SelectedIndex = (int)App.Settings.PhoneTabStyle;
+            _initializing = false;
+        });
+    }
+
     private void ApplyBlueBubbles_Click(object sender, RoutedEventArgs e)
     {
-        string url = BlueBubblesUrlBox.Text ?? string.Empty;
+        string url = (BlueBubblesUrlBox.Text ?? string.Empty).Trim();
+        if (!string.IsNullOrEmpty(url) &&
+            (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)))
+        {
+            BlueBubblesStatusText.Text = "Invalid URL (use http:// or https://)";
+            return;
+        }
         string pwd = BlueBubblesPasswordBox.Password ?? string.Empty;
         int pollSec = int.TryParse((BlueBubblesPollBox.Text ?? "0").Trim(), out int p) ? p : 0;
         App.BlueBubbles.Configure(url, pwd, pollSec);
+        BlueBubblesPollBox.Text = App.BlueBubbles.PollSeconds.ToString();
         App.Settings.SaveToDisk();
         BlueBubblesStatusText.Text = App.BlueBubbles.StatusMessage;
     }
@@ -668,13 +769,18 @@ public sealed partial class SettingsWindow : Window
 
     private void SaveClipSync_Click(object sender, RoutedEventArgs e)
     {
-        int port = int.TryParse(ClipSyncPortBox.Text?.Trim(), out int p) ? p : ClipboardSyncProtocol.DefaultListenPort;
+        if (!int.TryParse(ClipSyncPortBox.Text?.Trim(), out int port) || port is < 1024 or > 65535)
+        {
+            ClipSyncStatusText.Text = "Port must be between 1024 and 65535";
+            return;
+        }
         App.ClipboardSync.Configure(
             ClipSyncEnabledToggle.IsOn,
             ClipSyncPeerUrlBox.Text,
             port,
             ClipSyncSecretBox.Password,
             persistSecret: true);
+        ClipSyncPortBox.Text = App.ClipboardSync.ListenPort.ToString();
         App.Settings.SaveToDisk();
         ClipSyncStatusText.Text = App.ClipboardSync.StatusMessage;
     }

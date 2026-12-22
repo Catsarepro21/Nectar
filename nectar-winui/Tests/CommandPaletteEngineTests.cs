@@ -405,4 +405,20 @@ public sealed class CommandPaletteEngineTests
         Assert.True(CommandPaletteEngine.TryEvaluateMathOrUnit(input, out string result, out _));
         Assert.Equal(expected, result);
     }
+
+    [Fact]
+    public void ScoreMatch_RanksExactOverPrefixOverSubstringOverSubsequence()
+    {
+        int exact = CommandPaletteEngine.ScoreMatch("settings", "Settings", "Open preferences");
+        int prefix = CommandPaletteEngine.ScoreMatch("set", "Settings", "Open preferences");
+        int substring = CommandPaletteEngine.ScoreMatch("tting", "Settings", "Open preferences");
+        int subseq = CommandPaletteEngine.ScoreMatch("stgs", "Settings", "Open preferences");
+        int miss = CommandPaletteEngine.ScoreMatch("zzzz", "Settings", "Open preferences");
+
+        Assert.True(exact > prefix);
+        Assert.True(prefix > substring);
+        Assert.True(substring > subseq);
+        Assert.True(subseq > 0);
+        Assert.Equal(0, miss);
+    }
 }

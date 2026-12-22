@@ -18,15 +18,26 @@ public sealed record WeatherSnapshot(
     string Sunrise = "",
     string Sunset = "");
 
-public sealed class WeatherService
+public sealed class WeatherService : IDisposable
 {
     private static readonly HttpClient Http = new(new SocketsHttpHandler
     {
         PooledConnectionLifetime = TimeSpan.FromMinutes(10)
     }) { Timeout = TimeSpan.FromSeconds(6) };
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
+    private readonly Timer _autoRefreshTimer;
     private DateTimeOffset _lastUpdated = DateTimeOffset.MinValue;
     private (double Lat, double Lon, string City, DateTimeOffset ResolvedAtUtc)? _cachedCoords;
+
+    public WeatherService()
+    {
+        // RAM-only lazy 30-minute auto-refresh (retries in 2m if initial boot was offline; zero disk I/O)
+        _autoRefreshTimer = new Timer(
+            _ => _ = RefreshAsync(force: false),
+            null,
+            TimeSpan.FromMinutes(2),
+            TimeSpan.FromMinutes(30));
+    }
 
     public WeatherSnapshot Current { get; private set; } = new(false, 0, 0, 0, 0, "Loading...", "Local Weather", "\uE706");
 
@@ -192,4 +203,9 @@ public sealed class WeatherService
         95 or 96 or 99 => ("Thunderstorm", "\uE9C6"),
         _ => ("Fair", isDay ? "\uE706" : "\uE708"),
     };
+
+    public void Dispose()
+    {
+        _autoRefreshTimer.Dispose();
+    }
 }
