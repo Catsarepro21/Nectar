@@ -42,6 +42,7 @@ public sealed partial class SettingsWindow : Window
         MatchAccentToggle.IsOn = App.Accent.MatchWindowsAccent;
         HideTaskbarToggle.IsOn = App.Taskbar.HideTaskbar;
         AltTabToggle.IsOn = App.AltTabHook.IsEnabled;
+        ReplaceWinKeyToggle.IsOn = App.AltTabHook.ReplaceWinKeyWithSpotlight;
         StartupToggle.IsOn = App.SystemControl.GetLaunchOnStartup();
         NotchHotkeyCombo.SelectedIndex = (int)App.AltTabHook.NotchHotkeyPreset;
         SpotlightHotkeyCombo.SelectedIndex = (int)App.AltTabHook.SpotlightHotkeyPreset;
@@ -998,10 +999,19 @@ public sealed partial class SettingsWindow : Window
             : string.Empty;
     }
 
+    private void ReplaceWinKeyToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        App.AltTabHook.ReplaceWinKeyWithSpotlight = ReplaceWinKeyToggle.IsOn;
+        App.Settings.SaveToDisk();
+    }
+
     private void UpdateChannelCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_initializing) return;
         App.Updater.Channel = UpdateChannelCombo.SelectedIndex == 1 ? UpdateChannel.Prerelease : UpdateChannel.Stable;
+        App.Settings.SaveToDisk();
+        RefreshConsumerUpdaterUi();
     }
 
     private async void ConsumerCheckUpdate_Click(object sender, RoutedEventArgs e)
@@ -1046,8 +1056,9 @@ public sealed partial class SettingsWindow : Window
     private void RefreshDiagnosticsUi()
     {
         var s = App.Diagnostics.CaptureSnapshot();
+        string cpuDisplay = s.CpuSampleReady ? $"{s.CpuPercent:0.##}%" : "Sampling... (click Refresh)";
         DiagnosticsMetricsText.Text =
-            $"CPU: {s.CpuPercent:0.##}%  |  Working Set: {s.WorkingSetMb:0.#} MB (Private: {s.PrivateMemoryMb:0.#} MB, Managed: {s.ManagedHeapMb:0.#} MB)\n" +
+            $"CPU: {cpuDisplay}  |  Working Set: {s.WorkingSetMb:0.#} MB (Private: {s.PrivateMemoryMb:0.#} MB, Managed: {s.ManagedHeapMb:0.#} MB)\n" +
             $"Handles: {s.HandleCount}  |  Threads: {s.ThreadCount}  |  Uptime: {s.Uptime:hh\\:mm\\:ss}  |  Gaming Mode: {(s.GamingModeActive ? "Active" : "Off")}\n" +
             $"BlueBubbles: {s.BlueBubblesStatus} (Unread: {s.BlueBubblesUnreadCount})\n" +
             $"Clipboard Sync: {s.ClipboardSyncStatus}  |  NekoDrop: {s.NekoDropStatus}  |  Weather: {s.WeatherStatus}";
@@ -1055,10 +1066,10 @@ public sealed partial class SettingsWindow : Window
 
     private void RefreshDiagnostics_Click(object sender, RoutedEventArgs e) => RefreshDiagnosticsUi();
 
-    private void RestartIntegrations_Click(object sender, RoutedEventArgs e)
+    private void ReconnectServices_Click(object sender, RoutedEventArgs e)
     {
-        App.Diagnostics.RestartIntegrations();
-        DiagnosticsExportStatusText.Text = "Restarted Taskbar guard, BlueBubbles sync, NekoDrop, and Weather.";
+        App.Diagnostics.ReconnectServices();
+        DiagnosticsExportStatusText.Text = "Reconnected Taskbar guard, BlueBubbles sync, NekoDrop, and Weather.";
         RefreshDiagnosticsUi();
     }
 

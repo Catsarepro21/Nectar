@@ -39,6 +39,7 @@ public partial class App : Application
     public static DiagnosticsService Diagnostics { get; } = new();
 
     private static Mutex? _singleInstanceMutex;
+    private static bool _ownsSingleInstance;
 
     private IslandWindow? _islandWindow;
     private DockWindow? _dockWindow;
@@ -72,6 +73,7 @@ public partial class App : Application
             Exit();
             return;
         }
+        _ownsSingleInstance = true;
 
         Telemetry.RefreshDiscoveredFanProfiles();
         Settings.LoadFromDisk();
@@ -105,12 +107,9 @@ public partial class App : Application
         Media.TrackChanged += (_, snap) => _islandWindow?.ShowTransientToast("Now Playing", snap.Title, snap.Artist);
         AgentHook.AgentEventReceived += (_, ev) => _islandWindow?.ShowTransientToast(ev.Agent, ev.Status, ev.Detail);
         AgentHook.Start();
-        Updater.DownloadProgressChanged += (_, prog) =>
+        Updater.UpdateVerifiedReady += (_, rel) =>
         {
-            if (prog.Progress >= 1.0)
-            {
-                _islandWindow?.ShowTransientToast("Nectar Update", prog.Label, "Open Settings to restart & install");
-            }
+            _islandWindow?.ShowTransientToast("Nectar Update Verified", $"{rel.TagName} ready to install", "Open Settings to restart & install");
         };
         Updater.StartBackgroundChecks();
     }
@@ -151,6 +150,8 @@ public partial class App : Application
 
     public static void CleanupGlobalHooks()
     {
+        if (!_ownsSingleInstance) return;
+        _ownsSingleInstance = false;
         AltTabHook.Dispose();
         HardwareHud.Dispose();
         Notifications.Dispose();

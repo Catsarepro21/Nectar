@@ -433,7 +433,11 @@ public sealed partial class IslandWindow : Window
     }
 
     public void OpenCalendarAgenda(bool openedExternally = false) => OpenExpandedTab(7, openedExternally);
-    public void OpenAlertsInbox(bool openedExternally = false) => OpenExpandedTab(6, openedExternally);
+    public void OpenAlertsInbox(bool openedExternally = false)
+    {
+        App.BlueBubbles.ClearUnreadCount();
+        OpenExpandedTab(6, openedExternally);
+    }
     public void OpenPhoneTab(bool openedExternally = false) => OpenExpandedTab(8, openedExternally);
 
     public void CollapseForCapture()
@@ -3972,6 +3976,7 @@ public sealed partial class IslandWindow : Window
             var (ok, err) = await App.BlueBubbles.SendQuickReplyAsync(msg.ChatGuid, text);
             if (ok)
             {
+                App.BlueBubbles.ClearUnreadCount();
                 DismissEphemeralOverlays();
             }
             else

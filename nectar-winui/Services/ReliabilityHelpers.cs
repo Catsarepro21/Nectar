@@ -12,7 +12,15 @@ public sealed record ReleaseUpdateInfo(
     string AssetName,
     string AssetDownloadUrl,
     string? Sha256SumsUrl,
+    string? ManifestUrl,
     string HtmlUrl);
+
+public sealed record WinUiUpdateManifest(
+    string Shell,
+    string Arch,
+    string Version,
+    string AssetName,
+    string Sha256);
 
 /// <summary>
 /// Platform-neutral reliability, credential-safety, notification-tracking,
@@ -22,15 +30,11 @@ public sealed record ReleaseUpdateInfo(
 public static partial class ReliabilityHelpers
 {
     public const int DefaultBlueBubblesMaxSeen = 256;
+    public const string ExpectedShellId = "winui3";
+    public const string ExpectedArchId = "x64";
 
     private sealed record ServerBoundSecretEnvelope(string ServerUrl, string ProtectedPassword);
 
-    /// <summary>
-    /// Determines whether an imported settings snapshot may reuse the saved DPAPI
-    /// BlueBubbles password. Reuses on startup load or when the normalized server URL
-    /// matches the currently configured server; requires fresh credentials if an
-    /// imported snapshot changes the server address.
-    /// </summary>
     public static bool ShouldReuseSavedBlueBubblesPassword(
         bool isStartupLoad,
         string? currentServerUrl,
@@ -49,21 +53,12 @@ public static partial class ReliabilityHelpers
     public static string NormalizeServerUrl(string? url) =>
         (url ?? string.Empty).Trim().TrimEnd('/');
 
-    /// <summary>
-    /// Serializes a DPAPI-protected BlueBubbles password bound to its originating server URL
-    /// so it can never be replayed against a different server after a settings import or restart.
-    /// </summary>
     public static string SerializeServerBoundSecret(string serverUrl, string protectedBase64)
     {
         var envelope = new ServerBoundSecretEnvelope(NormalizeServerUrl(serverUrl), protectedBase64);
         return JsonSerializer.Serialize(envelope);
     }
 
-    /// <summary>
-    /// Extracts a DPAPI-protected password only if it is bound to <paramref name="expectedServerUrl"/>.
-    /// Legacy raw-base64 credential files (pre-Wave 18) are accepted only when
-    /// <paramref name="allowLegacyUnbound"/> is true (for one-time startup migration).
-    /// </summary>
     public static bool TryExtractServerBoundSecret(
         string? rawContent,
         string? expectedServerUrl,
@@ -101,11 +96,6 @@ public static partial class ReliabilityHelpers
         return true;
     }
 
-    /// <summary>
-    /// Records newly arrived incoming messages in the bounded seen-GUID tracker and
-    /// returns all newly seen messages in chronological order (oldest first) when
-    /// <paramref name="emitNew"/> is true.
-    /// </summary>
     public static List<T> ExtractNewIncomingMessages<T>(
         IEnumerable<T> fetchedDesc,
         Func<T, string> getGuid,
@@ -139,7 +129,6 @@ public static partial class ReliabilityHelpers
             }
         }
 
-        // API returns DESC (newest first); reverse so banners display oldest-to-newest.
         newlySeen.Reverse();
         return newlySeen;
     }
@@ -147,8 +136,9 @@ public static partial class ReliabilityHelpers
     /// <summary>
     /// Builds the hardened transactional PowerShell swap script used by Local Builder
     /// and portable consumer updates: backs up the existing install directory before copying,
-    /// retries on locked files, removes partially installed new files on rollback,
-    /// preserves the recovery backup if rollback fails, and never relaunches a broken swap.
+    /// retries on locked files, removes ONLY files belonging to the attempted update on rollback
+    /// (never deleting unrelated files in the destination), preserves the recovery backup if
+    /// rollback fails, and never relaunches a broken swap.
     /// </summary>
     public static string BuildLocalBuilderSwapScript(
         string sourceDir,
@@ -207,16 +197,24 @@ public static partial class ReliabilityHelpers
                     if (-not $copied) {
                         Write-SwapLog "Swap failed after retries; rolling back from $backup"
                         try {
-                            # Remove any partially installed new files not present in the backup
+                            # Remove ONLY partially installed files that came from the attempted update ($src)
+                            # and did not exist in $backup — never touch unrelated files in $dst.
                             $backupSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
                             Get-ChildItem -LiteralPath $backup -Recurse -Force -File -ErrorAction SilentlyContinue | ForEach-Object {
                                 $rel = $_.FullName.Substring($backup.Length).TrimStart('\')
                                 [void]$backupSet.Add($rel)
                             }
-                            Get-ChildItem -LiteralPath $dst -Recurse -Force -File -ErrorAction SilentlyContinue | ForEach-Object {
-                                $rel = $_.FullName.Substring($dstNorm.Length).TrimStart('\')
+                            $attemptedSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+                            Get-ChildItem -LiteralPath $srcNorm -Recurse -Force -File -ErrorAction SilentlyContinue | ForEach-Object {
+                                $rel = $_.FullName.Substring($srcNorm.Length).TrimStart('\')
+                                [void]$attemptedSet.Add($rel)
+                            }
+                            foreach ($rel in $attemptedSet) {
                                 if (-not $backupSet.Contains($rel)) {
-                                    Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
+                                    $candidate = Join-Path $dstNorm $rel
+                                    if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+                                        Remove-Item -LiteralPath $candidate -Force -ErrorAction SilentlyContinue
+                                    }
                                 }
                             }
                             Copy-Item -Path (Join-Path $backup '*') -Destination $dst -Recurse -Force -ErrorAction Stop
@@ -249,6 +247,10 @@ public static partial class ReliabilityHelpers
             """;
     }
 
+    /// <summary>
+    /// Proper SemVer 2.0 comparison including numeric prerelease identifier ordering
+    /// (e.g., 2.0.0-beta.10 > 2.0.0-beta.2, 2.0.0 > 2.0.0-rc.1).
+    /// </summary>
     public static int CompareSemVer(string? a, string? b)
     {
         var pa = ParseSemVer(a);
@@ -259,16 +261,38 @@ public static partial class ReliabilityHelpers
         if (c != 0) return c;
         c = pa.Patch.CompareTo(pb.Patch);
         if (c != 0) return c;
-        // Stable release (empty prerelease) > prerelease of same version
-        if (string.IsNullOrEmpty(pa.Pre) && !string.IsNullOrEmpty(pb.Pre)) return 1;
-        if (!string.IsNullOrEmpty(pa.Pre) && string.IsNullOrEmpty(pb.Pre)) return -1;
-        return string.Compare(pa.Pre, pb.Pre, StringComparison.OrdinalIgnoreCase);
+
+        bool aHasPre = !string.IsNullOrEmpty(pa.Pre);
+        bool bHasPre = !string.IsNullOrEmpty(pb.Pre);
+        if (!aHasPre && !bHasPre) return 0;
+        if (!aHasPre && bHasPre) return 1;
+        if (aHasPre && !bHasPre) return -1;
+
+        string[] aParts = pa.Pre.Split('.');
+        string[] bParts = pb.Pre.Split('.');
+        int len = Math.Min(aParts.Length, bParts.Length);
+        for (int i = 0; i < len; i++)
+        {
+            bool aNum = int.TryParse(aParts[i], out int ai);
+            bool bNum = int.TryParse(bParts[i], out int bi);
+            int cmp = (aNum, bNum) switch
+            {
+                (true, true) => ai.CompareTo(bi),
+                (true, false) => -1, // SemVer 2.0: numeric identifiers always have lower precedence than non-numeric
+                (false, true) => 1,
+                _ => string.Compare(aParts[i], bParts[i], StringComparison.OrdinalIgnoreCase)
+            };
+            if (cmp != 0) return cmp;
+        }
+        return aParts.Length.CompareTo(bParts.Length);
     }
 
     private static (int Major, int Minor, int Patch, string Pre) ParseSemVer(string? v)
     {
         if (string.IsNullOrWhiteSpace(v)) return (0, 0, 0, string.Empty);
         string clean = v.Trim().TrimStart('v', 'V');
+        int plus = clean.IndexOf('+');
+        if (plus >= 0) clean = clean[..plus];
         string pre = string.Empty;
         int dash = clean.IndexOf('-');
         if (dash >= 0)
@@ -284,7 +308,79 @@ public static partial class ReliabilityHelpers
     }
 
     /// <summary>
-    /// Selects the newest eligible GitHub release newer than <paramref name="currentVersion"/>.
+    /// Strict asset guard preventing cross-framework (Tauri -> WinUI) or wrong-arch installs.
+    /// Asset name MUST explicitly identify both WinUI and x64.
+    /// </summary>
+    public static bool IsEligibleWinUiX64Asset(string? assetName)
+    {
+        if (string.IsNullOrWhiteSpace(assetName)) return false;
+        string lower = assetName.Trim().ToLowerInvariant();
+        if (!lower.EndsWith(".exe") && !lower.EndsWith(".zip")) return false;
+        if (lower.Contains("tauri")) return false;
+        bool hasWinUi = lower.Contains("winui");
+        bool hasX64 = lower.Contains("x64") || lower.Contains("win-x64");
+        return hasWinUi && hasX64;
+    }
+
+    public static bool TryValidateWinUiManifest(
+        string? manifestJson,
+        string expectedAssetName,
+        out WinUiUpdateManifest? manifest,
+        out string error)
+    {
+        manifest = null;
+        error = string.Empty;
+        if (string.IsNullOrWhiteSpace(manifestJson))
+        {
+            error = "Missing WinUI update manifest.";
+            return false;
+        }
+        try
+        {
+            var parsed = JsonSerializer.Deserialize<WinUiUpdateManifest>(
+                manifestJson,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            if (parsed is null)
+            {
+                error = "Invalid WinUI update manifest JSON.";
+                return false;
+            }
+            if (!ExpectedShellId.Equals(parsed.Shell?.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                error = $"Manifest shell mismatch (expected {ExpectedShellId}, got {parsed.Shell}).";
+                return false;
+            }
+            if (!ExpectedArchId.Equals(parsed.Arch?.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                error = $"Manifest architecture mismatch (expected {ExpectedArchId}, got {parsed.Arch}).";
+                return false;
+            }
+            if (!expectedAssetName.Equals(parsed.AssetName?.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                error = $"Manifest asset mismatch (expected {expectedAssetName}, got {parsed.AssetName}).";
+                return false;
+            }
+            if (string.IsNullOrWhiteSpace(parsed.Sha256) || parsed.Sha256.Trim().Length != 64)
+            {
+                error = "Manifest is missing a valid 64-char SHA-256 digest.";
+                return false;
+            }
+            manifest = parsed;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = $"Manifest parse error: {ex.Message}";
+            return false;
+        }
+    }
+
+    public static bool IsTrustedAuthenticodeStatus(string? status) =>
+        "Valid".Equals(status?.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Selects the newest eligible WinUI 3 x64 GitHub release newer than <paramref name="currentVersion"/>.
+    /// Explicitly rejects legacy Tauri releases and non-WinUI/non-x64 artifacts.
     /// </summary>
     public static ReleaseUpdateInfo? SelectBestRelease(
         string releasesJson,
@@ -317,6 +413,7 @@ public static partial class ReliabilityHelpers
                 string assetName = string.Empty;
                 string assetUrl = string.Empty;
                 string? sumsUrl = null;
+                string? manifestUrl = null;
 
                 if (rel.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
                 {
@@ -326,11 +423,18 @@ public static partial class ReliabilityHelpers
                         string url = a.TryGetProperty("browser_download_url", out var du) ? du.GetString() ?? string.Empty : string.Empty;
                         if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(url)) continue;
 
+                        if (name.Equals("nectar-winui-manifest.json", StringComparison.OrdinalIgnoreCase))
+                        {
+                            manifestUrl = url;
+                            continue;
+                        }
                         if (name.Contains("SHA256", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
                         {
                             sumsUrl = url;
                             continue;
                         }
+
+                        if (!IsEligibleWinUiX64Asset(name)) continue;
 
                         bool isZip = name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
                         bool isExe = name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
@@ -361,6 +465,7 @@ public static partial class ReliabilityHelpers
                     assetName,
                     assetUrl,
                     sumsUrl,
+                    manifestUrl,
                     htmlUrl);
             }
 

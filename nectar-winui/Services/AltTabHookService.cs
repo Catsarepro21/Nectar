@@ -43,6 +43,7 @@ public sealed class AltTabHookService : IDisposable
 
     public NotchHotkeyPreset NotchHotkeyPreset { get; set; } = NotchHotkeyPreset.AltShiftN;
     public SpotlightHotkeyPreset SpotlightHotkeyPreset { get; set; } = SpotlightHotkeyPreset.AltSpace;
+    public bool ReplaceWinKeyWithSpotlight { get; set; }
 
     public bool IsEnabled
     {
@@ -65,6 +66,22 @@ public sealed class AltTabHookService : IDisposable
         _window = window;
         _isEnabled = enabledByDefault;
         InstallHook();
+    }
+
+    /// <summary>
+    /// Emergency recovery: completely unregisters Nectar's global WH_KEYBOARD_LL hook
+    /// and disables all global keyboard interception so native Windows behavior is restored.
+    /// </summary>
+    public void EmergencyDisableAllHooks()
+    {
+        _isEnabled = false;
+        ReplaceWinKeyWithSpotlight = false;
+        if (_switcherVisible)
+        {
+            _switcherVisible = false;
+            _window?.CancelAndHide();
+        }
+        UninstallHook();
     }
 
     private void InstallHook()
@@ -143,6 +160,11 @@ public sealed class AltTabHookService : IDisposable
                     if (_winKeyDownAlone)
                     {
                         _winKeyDownAlone = false;
+                        if (ReplaceWinKeyWithSpotlight && !App.GamingMode.IsActive)
+                        {
+                            ThreadPool.QueueUserWorkItem(_ => SpotlightHotkeyPressed?.Invoke(this, EventArgs.Empty));
+                            return (IntPtr)1;
+                        }
                         ThreadPool.QueueUserWorkItem(_ => BareWinKeyTapped?.Invoke(this, EventArgs.Empty));
                     }
                 }

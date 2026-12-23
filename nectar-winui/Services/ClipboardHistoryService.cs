@@ -114,10 +114,11 @@ public sealed class ClipboardHistoryService : IDisposable
 
             if (view.Contains(StandardDataFormats.Text))
             {
-                string txt = (await view.GetTextAsync()).Trim();
+                string txt = await view.GetTextAsync();
                 if (!string.IsNullOrWhiteSpace(txt))
                 {
-                    bool isWebUrl = Uri.TryCreate(txt, UriKind.Absolute, out var parsedUri)
+                    string trimmedForUrl = txt.Trim();
+                    bool isWebUrl = Uri.TryCreate(trimmedForUrl, UriKind.Absolute, out var parsedUri)
                                     && (parsedUri.Scheme == Uri.UriSchemeHttp || parsedUri.Scheme == Uri.UriSchemeHttps);
                     kind = isWebUrl ? "Link" : "Text";
                     full = txt;

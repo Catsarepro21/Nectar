@@ -15,7 +15,7 @@ public enum UpdateChannel
 
 public sealed class UpdateService : IDisposable
 {
-    private const string ReleasesApiUrl = "https://api.github.com/repos/Catsarepro21/Nectar/releases?per_page=10";
+    private const string ReleasesApiUrl = "https://api.github.com/repos/Catsarepro21/Nectar/releases?per_page=15";
 
     private static readonly HttpClient Http = CreateHttpClient();
 
@@ -26,7 +26,7 @@ public sealed class UpdateService : IDisposable
             PooledConnectionLifetime = TimeSpan.FromMinutes(10)
         })
         { Timeout = TimeSpan.FromSeconds(30) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("Nectar-WinUI-Updater/1.0");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("Nectar-WinUI-Updater/2.0");
         client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         return client;
     }
@@ -39,18 +39,26 @@ public sealed class UpdateService : IDisposable
     private int _checkIntervalHours = 6; // 0 = manual only
     private ReleaseUpdateInfo? _availableUpdate;
     private string? _downloadedFilePath;
-    private string _status = "Up to date (manual check ready)";
+    private string _status = "Up to date (WinUI 3 release channel)";
     private double _downloadProgress; // 0..1
 
     public event EventHandler? StateChanged;
     public event EventHandler<(double Progress, string Label)>? DownloadProgressChanged;
+    public event EventHandler<ReleaseUpdateInfo>? UpdateVerifiedReady;
 
     public string CurrentVersion
     {
         get
         {
+            var infoAttr = Assembly.GetExecutingAssembly()
+                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+            if (!string.IsNullOrWhiteSpace(infoAttr))
+            {
+                int plus = infoAttr.IndexOf('+');
+                return plus >= 0 ? infoAttr[..plus] : infoAttr;
+            }
             var ver = Assembly.GetExecutingAssembly().GetName().Version;
-            return ver is null ? "1.14.1" : $"{ver.Major}.{ver.Minor}.{Math.Max(0, ver.Build)}";
+            return ver is null ? "2.0.0-winui.1" : $"{ver.Major}.{ver.Minor}.{Math.Max(0, ver.Build)}";
         }
     }
 
@@ -62,8 +70,21 @@ public sealed class UpdateService : IDisposable
         get { lock (_sync) return _channel; }
         set
         {
-            lock (_sync) _channel = value;
-            StateChanged?.Invoke(this, EventArgs.Empty);
+            bool changed;
+            lock (_sync)
+            {
+                changed = _channel != value;
+                if (changed)
+                {
+                    _channel = value;
+                    // Invalidate any previously discovered or downloaded update from the other channel
+                    _availableUpdate = null;
+                    _downloadedFilePath = null;
+                    _downloadProgress = 0.0;
+                    _status = $"Channel set to {value} — click Check for Updates.";
+                }
+            }
+            if (changed) StateChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -113,7 +134,6 @@ public sealed class UpdateService : IDisposable
         _checkTimer = null;
         if (_checkIntervalHours <= 0) return;
 
-        // First check after 3 minutes so startup stays < 2s and quiet
         _checkTimer = new Timer(_ =>
         {
             if (!App.GamingMode.IsActive)
@@ -129,7 +149,7 @@ public sealed class UpdateService : IDisposable
 
         try
         {
-            if (userInitiated) SetStatus("Checking for Nectar updates...");
+            if (userInitiated) SetStatus("Checking for signed WinUI 3 updates...");
             using var resp = await Http.GetAsync(ReleasesApiUrl);
             if (!resp.IsSuccessStatusCode)
             {
@@ -145,8 +165,10 @@ public sealed class UpdateService : IDisposable
             {
                 _consecutiveFailures = 0;
                 _availableUpdate = found;
+                _downloadedFilePath = null;
+                _downloadProgress = 0.0;
                 _status = found is not null
-                    ? $"Update available: {found.TagName} ({found.AssetName})"
+                    ? $"WinUI update available: {found.TagName} ({found.AssetName})"
                     : $"Up to date (v{CurrentVersion})";
             }
             StateChanged?.Invoke(this, EventArgs.Empty);
@@ -171,7 +193,6 @@ public sealed class UpdateService : IDisposable
             _status = msg;
             if (_checkTimer is not null && _checkIntervalHours > 0)
             {
-                // Exponential backoff up to 24h when offline
                 double backoffHours = Math.Min(24, _checkIntervalHours * Math.Pow(2, _consecutiveFailures - 1));
                 _checkTimer.Change(TimeSpan.FromHours(backoffHours), TimeSpan.FromHours(_checkIntervalHours));
             }
@@ -184,16 +205,49 @@ public sealed class UpdateService : IDisposable
         var update = AvailableUpdate;
         if (update is null)
         {
-            return (false, "No update available to download.");
+            return (false, "No WinUI update available to download.");
         }
+
+        if (!ReliabilityHelpers.IsEligibleWinUiX64Asset(update.AssetName))
+        {
+            SetStatus("Update rejected: asset is not a verified WinUI 3 x64 package.");
+            return (false, StatusMessage);
+        }
+
+        string updateDir = Path.Combine(Path.GetTempPath(), "NectarUpdates");
+        Directory.CreateDirectory(updateDir);
+        string destPath = Path.Combine(updateDir, update.AssetName);
+        string tmpPath = destPath + ".part";
 
         try
         {
-            string updateDir = Path.Combine(Path.GetTempPath(), "NectarUpdates");
-            Directory.CreateDirectory(updateDir);
-            string destPath = Path.Combine(updateDir, update.AssetName);
-            string tmpPath = destPath + ".part";
+            // 1. Resolve mandatory expected SHA-256 digest from WinUI manifest or SHA256SUMS.txt BEFORE downloading
+            string? expectedHash = null;
+            if (!string.IsNullOrWhiteSpace(update.ManifestUrl))
+            {
+                SetStatus("Verifying WinUI release manifest...");
+                string manifestJson = await Http.GetStringAsync(update.ManifestUrl, ct);
+                if (!ReliabilityHelpers.TryValidateWinUiManifest(manifestJson, update.AssetName, out var manifest, out string err))
+                {
+                    SetStatus($"Update rejected: {err}");
+                    return (false, StatusMessage);
+                }
+                expectedHash = manifest!.Sha256.Trim().ToLowerInvariant();
+            }
+            else if (!string.IsNullOrWhiteSpace(update.Sha256SumsUrl))
+            {
+                SetStatus("Fetching release SHA-256 checksums...");
+                string sumsText = await Http.GetStringAsync(update.Sha256SumsUrl, ct);
+                expectedHash = ReliabilityHelpers.ParseSha256Sums(sumsText, update.AssetName);
+            }
 
+            if (string.IsNullOrWhiteSpace(expectedHash))
+            {
+                SetStatus("Update rejected: release is missing a verified SHA-256 checksum.");
+                return (false, StatusMessage);
+            }
+
+            // 2. Stream download to temp .part file
             SetStatus($"Downloading {update.TagName}...");
             using var resp = await Http.GetAsync(update.AssetDownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct);
             resp.EnsureSuccessStatusCode();
@@ -212,58 +266,84 @@ public sealed class UpdateService : IDisposable
                     downloaded += read;
                     if (totalBytes > 0)
                     {
-                        double prog = Math.Clamp((double)downloaded / totalBytes, 0, 1);
+                        double prog = Math.Clamp((double)downloaded / totalBytes, 0, 0.99);
                         int pct = (int)(prog * 100);
                         if (pct != lastPct)
                         {
                             lastPct = pct;
                             lock (_sync) _downloadProgress = prog;
-                            DownloadProgressChanged?.Invoke(this, (prog, $"Nectar {update.TagName} ({pct}%)"));
+                            DownloadProgressChanged?.Invoke(this, (prog, $"Downloading Nectar {update.TagName} ({pct}%)"));
                         }
                     }
                 }
             }
 
-            // Optional SHA-256 verification against release SHA256SUMS.txt when published
-            if (!string.IsNullOrWhiteSpace(update.Sha256SumsUrl))
+            // 3. Mandatory SHA-256 verification
+            SetStatus("Verifying SHA-256 checksum...");
+            string actualHash = await ComputeSha256Async(tmpPath, ct);
+            if (!actualHash.Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
             {
-                SetStatus("Verifying SHA-256 checksum...");
-                string sumsText = await Http.GetStringAsync(update.Sha256SumsUrl, ct);
-                string? expectedHash = ReliabilityHelpers.ParseSha256Sums(sumsText, update.AssetName);
-                if (!string.IsNullOrWhiteSpace(expectedHash))
+                SafeDeleteFile(tmpPath);
+                SetStatus("Update rejected: SHA-256 checksum mismatch.");
+                return (false, StatusMessage);
+            }
+
+            // 4. Mandatory Authenticode signature verification (both .exe installers and Nectar.exe inside portable .zip)
+            SetStatus("Verifying Authenticode digital signature...");
+            if (update.AssetName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            {
+                string sigStatus = CheckAuthenticodeStatus(tmpPath);
+                if (!ReliabilityHelpers.IsTrustedAuthenticodeStatus(sigStatus))
                 {
-                    string actualHash = await ComputeSha256Async(tmpPath, ct);
-                    if (!actualHash.Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
+                    SafeDeleteFile(tmpPath);
+                    SetStatus($"Update rejected: untrusted installer signature ({sigStatus}).");
+                    return (false, StatusMessage);
+                }
+            }
+            else if (update.AssetName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            {
+                string verifyDir = Path.Combine(updateDir, "verify-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    ZipFile.ExtractToDirectory(tmpPath, verifyDir, overwriteFiles: true);
+                    string extractedExe = Path.Combine(verifyDir, "Nectar.exe");
+                    if (!File.Exists(extractedExe))
                     {
-                        try { File.Delete(tmpPath); } catch { }
-                        SetStatus("Update rejected: SHA-256 checksum mismatch.");
-                        return (false, "SHA-256 verification failed.");
+                        SafeDeleteFile(tmpPath);
+                        SetStatus("Update rejected: portable archive does not contain Nectar.exe.");
+                        return (false, StatusMessage);
                     }
+                    string sigStatus = CheckAuthenticodeStatus(extractedExe);
+                    if (!ReliabilityHelpers.IsTrustedAuthenticodeStatus(sigStatus))
+                    {
+                        SafeDeleteFile(tmpPath);
+                        SetStatus($"Update rejected: untrusted portable binary signature ({sigStatus}).");
+                        return (false, StatusMessage);
+                    }
+                }
+                finally
+                {
+                    try { if (Directory.Exists(verifyDir)) Directory.Delete(verifyDir, recursive: true); } catch { }
                 }
             }
 
             File.Move(tmpPath, destPath, overwrite: true);
 
-            // Authenticode signature check for .exe installers
-            string sigNote = string.Empty;
-            if (destPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-            {
-                string sigStatus = CheckAuthenticodeStatus(destPath);
-                sigNote = $" (signature: {sigStatus})";
-            }
-
+            // 5. Only mark ready and notify AFTER all cryptographic & signature checks succeed
             lock (_sync)
             {
                 _downloadedFilePath = destPath;
                 _downloadProgress = 1.0;
-                _status = $"Ready to install {update.TagName}{sigNote}";
+                _status = $"Verified & ready to install {update.TagName} (SHA-256 + Valid signature)";
             }
-            DownloadProgressChanged?.Invoke(this, (1.0, $"Ready: Nectar {update.TagName}"));
+            DownloadProgressChanged?.Invoke(this, (1.0, $"Verified: Nectar {update.TagName}"));
+            UpdateVerifiedReady?.Invoke(this, update);
             StateChanged?.Invoke(this, EventArgs.Empty);
             return (true, _status);
         }
         catch (Exception ex)
         {
+            SafeDeleteFile(tmpPath);
             SetStatus($"Download failed: {ReliabilityHelpers.RedactDiagnosticsText(ex.Message)}");
             return (false, StatusMessage);
         }
@@ -274,17 +354,23 @@ public sealed class UpdateService : IDisposable
         string? file = DownloadedFilePath;
         if (string.IsNullOrWhiteSpace(file) || !File.Exists(file))
         {
-            return (false, "No downloaded update file ready.");
+            return (false, "No verified update file ready.");
         }
 
         try
         {
             if (file.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
             {
-                // Portable transactional swap with automatic backup & rollback
                 string extractDir = Path.Combine(Path.GetTempPath(), "NectarUpdates", "extracted-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(extractDir);
                 ZipFile.ExtractToDirectory(file, extractDir, overwriteFiles: true);
+
+                string extractedExe = Path.Combine(extractDir, "Nectar.exe");
+                if (!File.Exists(extractedExe) || !ReliabilityHelpers.IsTrustedAuthenticodeStatus(CheckAuthenticodeStatus(extractedExe)))
+                {
+                    try { Directory.Delete(extractDir, recursive: true); } catch { }
+                    return (false, "Update rejected: extracted portable binary failed signature verification.");
+                }
 
                 string logDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Nectar");
                 Directory.CreateDirectory(logDir);
@@ -301,22 +387,31 @@ public sealed class UpdateService : IDisposable
                     CreateNoWindow = true,
                     WindowStyle = ProcessWindowStyle.Hidden
                 });
-                return (true, "Applying portable update with automatic rollback protection...");
+                return (true, "Applying verified portable update with rollback protection...");
             }
 
-            // Signed / standard installer executable
+            if (!ReliabilityHelpers.IsTrustedAuthenticodeStatus(CheckAuthenticodeStatus(file)))
+            {
+                return (false, "Update rejected: installer signature is no longer valid.");
+            }
+
             Process.Start(new ProcessStartInfo
             {
                 FileName = file,
                 UseShellExecute = true
             });
-            return (true, "Launched Nectar installer. Closing current session...");
+            return (true, "Launched verified Nectar installer. Closing current session...");
         }
         catch (Exception ex)
         {
             SetStatus($"Install launch failed: {ex.Message}");
             return (false, StatusMessage);
         }
+    }
+
+    private static void SafeDeleteFile(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); } catch { }
     }
 
     private static async Task<string> ComputeSha256Async(string filePath, CancellationToken ct)

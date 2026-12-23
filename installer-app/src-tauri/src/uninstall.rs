@@ -74,9 +74,7 @@ $relEntries = @(); \
 if (Test-Path -LiteralPath $manifestPath) { \
   $relEntries = @(Get-Content -LiteralPath $manifestPath -ErrorAction SilentlyContinue | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.Contains('..') -and -not [IO.Path]::IsPathRooted($_) }); \
 }; \
-if (-not $relEntries.Count) { $relEntries = $fallbackRel } else { \
-  foreach ($f in $fallbackRel) { if ($relEntries -notcontains $f) { $relEntries += $f } } \
-}; \
+if (-not $relEntries.Count) { $relEntries = $fallbackRel }; \
 $targetFiles = @(); \
 $targetDirs = @(); \
 foreach ($rel in $relEntries) { \

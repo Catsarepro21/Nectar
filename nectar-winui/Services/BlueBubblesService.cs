@@ -29,6 +29,8 @@ public sealed class BlueBubblesService : IDisposable
     private readonly Queue<string> _seenOrder = new();
     private readonly HashSet<string> _seenGuids = new(StringComparer.Ordinal);
     private bool _initialFetchDone;
+    private bool _hasPersistedHistory;
+    private long _lastSyncTimestampMs;
     private bool _gamingModeSubscribed;
     private long _configGeneration;
     private int _unreadCount;
@@ -98,12 +100,14 @@ public sealed class BlueBubblesService : IDisposable
     private static string SeenGuidsFilePath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Nectar", "bluebubbles-seen.json");
 
-    private sealed record SeenGuidsState(string ServerUrl, List<string> Guids);
+    private sealed record SeenGuidsState(string ServerUrl, List<string> Guids, long LastSyncTimestampMs = 0);
 
     private void LoadPersistedSeenGuidsLocked(string serverUrl)
     {
         _seenGuids.Clear();
         _seenOrder.Clear();
+        _hasPersistedHistory = false;
+        _lastSyncTimestampMs = 0;
         if (string.IsNullOrWhiteSpace(serverUrl)) return;
         try
         {
@@ -115,6 +119,7 @@ public sealed class BlueBubblesService : IDisposable
             {
                 return;
             }
+            _lastSyncTimestampMs = state.LastSyncTimestampMs;
             if (state.Guids is null) return;
             foreach (var guid in state.Guids.TakeLast(ReliabilityHelpers.DefaultBlueBubblesMaxSeen))
             {
@@ -123,11 +128,12 @@ public sealed class BlueBubblesService : IDisposable
                     _seenOrder.Enqueue(guid);
                 }
             }
+            _hasPersistedHistory = _seenGuids.Count > 0;
         }
         catch { }
     }
 
-    private static void PersistSeenGuids(string serverUrl, List<string> orderedGuids)
+    private static void PersistSeenGuids(string serverUrl, List<string> orderedGuids, long lastSyncMs)
     {
         try
         {
@@ -135,7 +141,7 @@ public sealed class BlueBubblesService : IDisposable
             string? dir = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             string tmp = path + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(new SeenGuidsState(serverUrl, orderedGuids)));
+            File.WriteAllText(tmp, JsonSerializer.Serialize(new SeenGuidsState(serverUrl, orderedGuids, lastSyncMs)));
             File.Move(tmp, path, overwrite: true);
         }
         catch { }
@@ -258,7 +264,9 @@ public sealed class BlueBubblesService : IDisposable
         MessagesChanged?.Invoke(this, EventArgs.Empty);
         if (shouldFetch)
         {
-            _ = FetchRecentMessagesAsync(raiseBannerForNew: false);
+            bool notifyFromPersisted;
+            lock (_sync) notifyFromPersisted = _hasPersistedHistory;
+            _ = FetchRecentMessagesAsync(raiseBannerForNew: notifyFromPersisted);
         }
     }
 
@@ -268,13 +276,15 @@ public sealed class BlueBubblesService : IDisposable
         string url;
         string pwd;
         HashSet<string> knownGuidsSnapshot;
-        bool initialDoneSnapshot;
+        bool canPaginate;
+        long afterCursorMs;
         lock (_sync)
         {
             url = _serverUrl;
             pwd = _password;
             knownGuidsSnapshot = new HashSet<string>(_seenGuids, StringComparer.Ordinal);
-            initialDoneSnapshot = _initialFetchDone;
+            canPaginate = _initialFetchDone || _hasPersistedHistory;
+            afterCursorMs = _lastSyncTimestampMs > 60_000 ? _lastSyncTimestampMs - 60_000 : 0;
         }
         if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(pwd)) return false;
         if (Interlocked.Exchange(ref _fetchInFlight, 1) != 0) return false;
@@ -283,20 +293,16 @@ public sealed class BlueBubblesService : IDisposable
         {
             string endpoint = $"{url}/api/v1/message/query?password={Uri.EscapeDataString(pwd)}";
             const int pageSize = 25;
-            const int maxPages = 4; // Up to 100 messages on catch-up pagination
+            const int maxPages = 10; // Up to 250 messages per catch-up sync using saved cursor
             var parsed = new List<BlueBubblesMessage>();
 
             for (int page = 0; page < maxPages; page++)
             {
                 if (gen != Volatile.Read(ref _configGeneration)) return false;
 
-                var payload = new
-                {
-                    limit = pageSize,
-                    offset = page * pageSize,
-                    sort = "DESC",
-                    with = new[] { "chat" }
-                };
+                object payload = canPaginate && afterCursorMs > 0
+                    ? new { limit = pageSize, offset = page * pageSize, sort = "DESC", after = afterCursorMs, with = new[] { "chat" } }
+                    : new { limit = pageSize, offset = page * pageSize, sort = "DESC", with = new[] { "chat" } };
                 using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
                 using var resp = await Http.PostAsync(endpoint, content);
                 if (gen != Volatile.Read(ref _configGeneration)) return false;
@@ -367,8 +373,8 @@ public sealed class BlueBubblesService : IDisposable
                     }
                 }
 
-                // Stop paginating if initial seed, partial page, or we caught up to already-seen messages
-                if (!initialDoneSnapshot || pageCount < pageSize || hitKnownGuid)
+                // Stop paginating if cold-start seed, partial page, or we caught up to already-seen messages
+                if (!canPaginate || pageCount < pageSize || hitKnownGuid)
                 {
                     break;
                 }
@@ -378,6 +384,7 @@ public sealed class BlueBubblesService : IDisposable
 
             List<BlueBubblesMessage> newlyArrived;
             List<string>? seenSnapshotToPersist = null;
+            long persistTimestampMs = 0;
             lock (_sync)
             {
                 if (gen != Volatile.Read(ref _configGeneration)) return false;
@@ -385,7 +392,7 @@ public sealed class BlueBubblesService : IDisposable
                 _status = $"Connected ({parsed.Count} synced)";
                 int beforeSeenCount = _seenGuids.Count;
                 string? beforeTail = _seenOrder.Count > 0 ? _seenOrder.Last() : null;
-                bool shouldEmit = _initialFetchDone && raiseBannerForNew;
+                bool shouldEmit = (_initialFetchDone || _hasPersistedHistory) && raiseBannerForNew;
                 newlyArrived = ReliabilityHelpers.ExtractNewIncomingMessages(
                     parsed,
                     m => m.MessageGuid,
@@ -394,6 +401,9 @@ public sealed class BlueBubblesService : IDisposable
                     _seenOrder,
                     emitNew: shouldEmit);
                 _initialFetchDone = true;
+                _hasPersistedHistory = _seenGuids.Count > 0;
+                long newestMs = parsed.Count > 0 ? parsed.Max(m => m.DateCreated.ToUnixTimeMilliseconds()) : _lastSyncTimestampMs;
+                if (newestMs > _lastSyncTimestampMs) _lastSyncTimestampMs = newestMs;
                 if (newlyArrived.Count > 0)
                 {
                     Interlocked.Add(ref _unreadCount, newlyArrived.Count);
@@ -402,12 +412,13 @@ public sealed class BlueBubblesService : IDisposable
                 if (_seenGuids.Count != beforeSeenCount || !string.Equals(beforeTail, afterTail, StringComparison.Ordinal))
                 {
                     seenSnapshotToPersist = [.. _seenOrder];
+                    persistTimestampMs = _lastSyncTimestampMs;
                 }
             }
 
             if (seenSnapshotToPersist is not null)
             {
-                PersistSeenGuids(url, seenSnapshotToPersist);
+                PersistSeenGuids(url, seenSnapshotToPersist, persistTimestampMs);
             }
 
             MessagesChanged?.Invoke(this, EventArgs.Empty);

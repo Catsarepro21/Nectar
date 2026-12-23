@@ -119,7 +119,7 @@ public class Wave17ReliabilityTests
 
         Assert.Contains("nectar-swap-backup-", script);
         Assert.Contains("rolling back from $backup", script);
-        Assert.Contains("Remove any partially installed new files", script);
+        Assert.Contains("$attemptedSet", script);
         Assert.Contains("Preserving recovery backup at $backup", script);
         Assert.Contains("if (($copied -or $rolledBack) -and (Test-Path -LiteralPath $exe))", script);
     }
@@ -145,8 +145,8 @@ public class Wave17ReliabilityTests
             "body": "Beta notes",
             "html_url": "https://github.com/Catsarepro21/Nectar/releases/tag/v1.16.0-beta.1",
             "assets": [
-              { "name": "Nectar-Setup-1.16.0-beta.1.exe", "browser_download_url": "https://example.com/beta.exe" },
-              { "name": "Nectar-Portable-1.16.0-beta.1.zip", "browser_download_url": "https://example.com/beta.zip" }
+              { "name": "Nectar-WinUI-x64-1.16.0-beta.1.exe", "browser_download_url": "https://example.com/beta.exe" },
+              { "name": "Nectar-WinUI-x64-1.16.0-beta.1.zip", "browser_download_url": "https://example.com/beta.zip" }
             ]
           },
           {
@@ -156,7 +156,7 @@ public class Wave17ReliabilityTests
             "body": "Stable notes",
             "html_url": "https://github.com/Catsarepro21/Nectar/releases/tag/v1.15.0",
             "assets": [
-              { "name": "Nectar-Setup-1.15.0.exe", "browser_download_url": "https://example.com/stable.exe" },
+              { "name": "Nectar-WinUI-x64-1.15.0.exe", "browser_download_url": "https://example.com/stable.exe" },
               { "name": "SHA256SUMS.txt", "browser_download_url": "https://example.com/SHA256SUMS.txt" }
             ]
           }
@@ -166,13 +166,13 @@ public class Wave17ReliabilityTests
         var stable = ReliabilityHelpers.SelectBestRelease(json, "1.14.1", includePrerelease: false, preferPortableZip: false);
         Assert.NotNull(stable);
         Assert.Equal("v1.15.0", stable!.TagName);
-        Assert.Equal("Nectar-Setup-1.15.0.exe", stable.AssetName);
+        Assert.Equal("Nectar-WinUI-x64-1.15.0.exe", stable.AssetName);
         Assert.Equal("https://example.com/SHA256SUMS.txt", stable.Sha256SumsUrl);
 
         var prePortable = ReliabilityHelpers.SelectBestRelease(json, "1.14.1", includePrerelease: true, preferPortableZip: true);
         Assert.NotNull(prePortable);
         Assert.Equal("v1.16.0-beta.1", prePortable!.TagName);
-        Assert.Equal("Nectar-Portable-1.16.0-beta.1.zip", prePortable.AssetName);
+        Assert.Equal("Nectar-WinUI-x64-1.16.0-beta.1.zip", prePortable.AssetName);
     }
 
     [Fact]

@@ -82,6 +82,9 @@ public sealed class NectarSettingsSnapshot
     public Dictionary<string, AdaptiveActivityMapping>? AdaptiveMappings { get; set; }
     public List<string> PinnedDockOrder { get; set; } = [];
     public bool ClipboardSyncEnabled { get; set; }
+    public int UpdateChannel { get; set; }
+    public int UpdateCheckIntervalHours { get; set; } = 6;
+    public bool ReplaceWinKeyWithSpotlight { get; set; }
     public string ClipboardSyncPeerUrl { get; set; } = string.Empty;
     public int ClipboardSyncListenPort { get; set; } = ClipboardSyncProtocol.DefaultListenPort;
     public List<string> MediaBlockedApps { get; set; } = [];
@@ -404,6 +407,9 @@ public sealed class SettingsService
             AdaptiveMappings = App.Adaptive.ExportMappings(),
             PinnedDockOrder = [.. App.Dock.GetPinnedOrder()],
             ClipboardSyncEnabled = App.ClipboardSync.Enabled,
+            UpdateChannel = (int)App.Updater.Channel,
+            UpdateCheckIntervalHours = App.Updater.CheckIntervalHours,
+            ReplaceWinKeyWithSpotlight = App.AltTabHook.ReplaceWinKeyWithSpotlight,
             ClipboardSyncPeerUrl = App.ClipboardSync.PeerUrl,
             ClipboardSyncListenPort = App.ClipboardSync.ListenPort,
             MediaBlockedApps = [.. App.Media.BlockedApps],
@@ -534,6 +540,10 @@ public sealed class SettingsService
                 App.Adaptive.ImportMappings(snap.AdaptiveMappings);
                 App.Adaptive.SaveConfiguration();
             }
+
+            App.Updater.Channel = snap.UpdateChannel == 1 ? UpdateChannel.Prerelease : UpdateChannel.Stable;
+            App.Updater.CheckIntervalHours = snap.UpdateCheckIntervalHours;
+            App.AltTabHook.ReplaceWinKeyWithSpotlight = snap.ReplaceWinKeyWithSpotlight;
 
             App.ClipboardSync.Configure(
                 snap.ClipboardSyncEnabled,

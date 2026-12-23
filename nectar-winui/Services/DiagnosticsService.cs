@@ -6,6 +6,7 @@ namespace Nectar.WinUI.Services;
 public sealed record DiagnosticsSnapshot(
     DateTimeOffset CapturedAt,
     TimeSpan Uptime,
+    bool CpuSampleReady,
     double CpuPercent,
     double WorkingSetMb,
     double PrivateMemoryMb,
@@ -38,6 +39,7 @@ public sealed class DiagnosticsService
 
         DateTimeOffset now = DateTimeOffset.UtcNow;
         TimeSpan cpuNow = proc.TotalProcessorTime;
+        bool cpuReady = false;
         double cpuPct = 0.0;
         if (_lastCpuSampleAt != default)
         {
@@ -46,6 +48,7 @@ public sealed class DiagnosticsService
             {
                 double cpuMs = (cpuNow - _lastCpuTime).TotalMilliseconds;
                 cpuPct = Math.Clamp((cpuMs / (wallMs * Environment.ProcessorCount)) * 100.0, 0.0, 100.0);
+                cpuReady = true;
             }
         }
         _lastCpuTime = cpuNow;
@@ -54,6 +57,7 @@ public sealed class DiagnosticsService
         return new DiagnosticsSnapshot(
             CapturedAt: now,
             Uptime: now - _startedAt,
+            CpuSampleReady: cpuReady,
             CpuPercent: Math.Round(cpuPct, 2),
             WorkingSetMb: Math.Round(proc.WorkingSet64 / (1024.0 * 1024.0), 1),
             PrivateMemoryMb: Math.Round(proc.PrivateMemorySize64 / (1024.0 * 1024.0), 1),
@@ -81,7 +85,7 @@ public sealed class DiagnosticsService
         return outPath;
     }
 
-    public void RestartIntegrations()
+    public void ReconnectServices()
     {
         App.Taskbar.EnsureTrayGuardHealthy();
         App.BlueBubbles.TriggerCatchUpSync();
