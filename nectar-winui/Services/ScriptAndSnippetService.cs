@@ -49,7 +49,6 @@ public sealed class ScriptAndSnippetService
 
     private static readonly IReadOnlyList<QuicklinkItem> DefaultQuicklinks =
     [
-        new("ghrepo", "Open GitHub Repo", "https://github.com/{arg}"),
         new("rfc", "Look up IETF RFC", "https://datatracker.ietf.org/doc/html/rfc{arg}"),
         new("caniuse", "Can I Use Feature", "https://caniuse.com/?search={arg}")
     ];

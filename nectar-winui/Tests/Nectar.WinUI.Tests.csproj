@@ -28,7 +28,6 @@
     <Compile Include="..\Services\WorkspaceJumpService.cs" Link="WorkspaceJumpService.cs" />
     <Compile Include="..\Services\AgentHookService.cs" Link="AgentHookService.cs" />
     <Compile Include="..\Services\BrowserBookmarkService.cs" Link="BrowserBookmarkService.cs" />
-    <Compile Include="..\Services\GitHubIntegrationService.cs" Link="GitHubIntegrationService.cs" />
     <Compile Include="..\Services\TailscaleService.cs" Link="TailscaleService.cs" />
     <Compile Include="..\Services\TerminalProfileService.cs" Link="TerminalProfileService.cs" />
     <Compile Include="..\Services\PortProcessService.cs" Link="PortProcessService.cs" />

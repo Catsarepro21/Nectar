@@ -568,40 +568,6 @@ public sealed partial class SpotlightWindow : Window
                 .ToList();
         }
 
-        if (trimmed.Equals("repo", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("repo ", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Equals("pr", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("pr ", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Equals("actions", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("actions ", StringComparison.OrdinalIgnoreCase))
-        {
-            string[] split = trimmed.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
-            string cmd = split[0].ToLowerInvariant();
-            string filter = split.Length > 1 ? split[1].Trim() : string.Empty;
-            return GitHubIntegrationService.DiscoverLocalRepos(filter, MaxResults)
-                .Select(r =>
-                {
-                    string targetUrl = cmd switch
-                    {
-                        "pr" => r.PullsUrl,
-                        "actions" => r.ActionsUrl,
-                        _ => r.WebUrl
-                    };
-                    string badge = cmd switch
-                    {
-                        "pr" => "GitHub PRs",
-                        "actions" => "GH Actions",
-                        _ => "GitHub"
-                    };
-                    return new PaletteItem(
-                        $"gh:{cmd}:{r.FullName}",
-                        r.FullName,
-                        targetUrl,
-                        "\uE774",
-                        PaletteItemKind.Action,
-                        badge,
-                        $"url:{targetUrl}");
-                })
-                .ToList();
-        }
-
         if (trimmed.Equals("ts", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("ts ", StringComparison.OrdinalIgnoreCase))
         {
             string filter = trimmed.Length > 2 ? trimmed[2..].Trim() : string.Empty;

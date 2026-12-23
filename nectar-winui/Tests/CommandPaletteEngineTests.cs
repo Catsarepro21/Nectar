@@ -183,7 +183,6 @@ public sealed class CommandPaletteEngineTests
 
     [Theory]
     [InlineData("g dotnet winui", "url:https://www.google.com/search?q=dotnet%20winui", "Google")]
-    [InlineData("gh Catsarepro21/Nectar", "url:https://github.com/search?q=Catsarepro21%2FNectar", "GitHub")]
     [InlineData("yt lofi beats", "url:https://www.youtube.com/results?search_query=lofi%20beats", "YouTube")]
     [InlineData("mdn grid-template", "url:https://developer.mozilla.org/en-US/search?q=grid-template", "MDN")]
     [InlineData("wiki Amman", "url:https://en.wikipedia.org/wiki/Special:Search?search=Amman", "Wikipedia")]
@@ -198,7 +197,7 @@ public sealed class CommandPaletteEngineTests
 
     [Theory]
     [InlineData("g")]
-    [InlineData("gh   ")]
+    [InlineData("yt   ")]
     public void TryEvaluateWebBang_RejectsEmptyQuery(string input)
     {
         Assert.False(CommandPaletteEngine.TryEvaluateWebBang(input, out _, out _, out _, out _));

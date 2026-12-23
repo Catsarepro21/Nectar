@@ -508,7 +508,7 @@ public sealed class SettingsService
                 string pwd = reusePwd
                     ? (!string.IsNullOrWhiteSpace(App.BlueBubbles.Password)
                         ? App.BlueBubbles.Password
-                        : BlueBubblesService.LoadProtectedPassword())
+                        : BlueBubblesService.LoadProtectedPassword(snap.BlueBubblesServerUrl, allowLegacyUnbound: isStartupLoad))
                     : string.Empty;
                 App.BlueBubbles.Configure(snap.BlueBubblesServerUrl, pwd, snap.BlueBubblesPollSeconds, persistPassword: false);
             }

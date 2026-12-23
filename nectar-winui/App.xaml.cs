@@ -35,6 +35,10 @@ public partial class App : Application
     public static KeepAwakeService KeepAwake { get; } = new();
     public static ScriptAndSnippetService ScriptsAndSnippets { get; } = new();
     public static AgentHookService AgentHook { get; } = new();
+    public static UpdateService Updater { get; } = new();
+    public static DiagnosticsService Diagnostics { get; } = new();
+
+    private static Mutex? _singleInstanceMutex;
 
     private IslandWindow? _islandWindow;
     private DockWindow? _dockWindow;
@@ -60,6 +64,15 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        _singleInstanceMutex = new Mutex(initiallyOwned: true, @"Local\Nectar.WinUI.SingleInstance", out bool createdNew);
+        if (!createdNew)
+        {
+            _singleInstanceMutex.Dispose();
+            _singleInstanceMutex = null;
+            Exit();
+            return;
+        }
+
         Telemetry.RefreshDiscoveredFanProfiles();
         Settings.LoadFromDisk();
         Accent.RefreshFromWindows();
@@ -92,6 +105,14 @@ public partial class App : Application
         Media.TrackChanged += (_, snap) => _islandWindow?.ShowTransientToast("Now Playing", snap.Title, snap.Artist);
         AgentHook.AgentEventReceived += (_, ev) => _islandWindow?.ShowTransientToast(ev.Agent, ev.Status, ev.Detail);
         AgentHook.Start();
+        Updater.DownloadProgressChanged += (_, prog) =>
+        {
+            if (prog.Progress >= 1.0)
+            {
+                _islandWindow?.ShowTransientToast("Nectar Update", prog.Label, "Open Settings to restart & install");
+            }
+        };
+        Updater.StartBackgroundChecks();
     }
 
     public void OpenIslandTab(int tabIndex) => _islandWindow?.OpenExpandedTab(tabIndex, openedExternally: true);
@@ -146,6 +167,10 @@ public partial class App : Application
         Media.Dispose();
         AgentHook.Dispose();
         KeepAwake.Dispose();
+        Updater.Dispose();
         Taskbar.Dispose();
+        try { _singleInstanceMutex?.ReleaseMutex(); } catch { }
+        _singleInstanceMutex?.Dispose();
+        _singleInstanceMutex = null;
     }
 }

@@ -351,16 +351,33 @@ public sealed partial class IslandWindow : Window
             _acrylicController = null;
         };
 
-        _displayWatcher = new Win32InteropHelper.DisplayChangeWatcher(_hwnd, 101, () =>
-        {
-            DispatcherQueue.TryEnqueue(() =>
+        _displayWatcher = new Win32InteropHelper.DisplayChangeWatcher(
+            _hwnd,
+            101,
+            onDisplayOrDpiChanged: () =>
             {
-                if (!_isInitialized) return;
-                _fixedHwndApplied = false;
-                EnsureFixedHwndFootprint();
-                ResizeAndPositionIsland(immediate: true);
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (!_isInitialized) return;
+                    _fixedHwndApplied = false;
+                    EnsureFixedHwndFootprint();
+                    ResizeAndPositionIsland(immediate: true);
+                });
+            },
+            onSystemResume: () =>
+            {
+                App.Taskbar.EnsureTrayGuardHealthy();
+                App.BlueBubbles.TriggerCatchUpSync();
+                App.Accent.RefreshFromWindows();
+                _ = App.Weather.RefreshAsync();
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (!_isInitialized) return;
+                    _fixedHwndApplied = false;
+                    EnsureFixedHwndFootprint();
+                    ResizeAndPositionIsland(immediate: true);
+                });
             });
-        });
     }
 
     public void ToggleNotchFromHotkey()
@@ -3596,6 +3613,7 @@ public sealed partial class IslandWindow : Window
                 _hoverExpandTimer.Stop();
                 if (_edgePollTimer.IsEnabled) _edgePollTimer.Stop();
                 _pendingBlueBubblesBanners.Clear();
+                _overflowBlueBubblesCount = 0;
                 DismissEphemeralOverlays();
                 if (_mediaTickTimer.IsEnabled) _mediaTickTimer.Stop();
             }
@@ -3875,6 +3893,7 @@ public sealed partial class IslandWindow : Window
     }
 
     private readonly Queue<BlueBubblesMessage> _pendingBlueBubblesBanners = new();
+    private int _overflowBlueBubblesCount;
 
     private void OnBlueBubblesMessageArrived(object? sender, BlueBubblesMessage msg)
     {
@@ -3884,9 +3903,13 @@ public sealed partial class IslandWindow : Window
             if (_dndEnabled && string.IsNullOrEmpty(OtpCodeExtractor.TryExtract($"{msg.SenderName} {msg.Text}"))) return;
             if (_showingBanner)
             {
-                if (_pendingBlueBubblesBanners.Count < 10)
+                if (_pendingBlueBubblesBanners.Count < 3)
                 {
                     _pendingBlueBubblesBanners.Enqueue(msg);
+                }
+                else
+                {
+                    _overflowBlueBubblesCount++;
                 }
                 return;
             }
@@ -4350,6 +4373,13 @@ public sealed partial class IslandWindow : Window
         if (!_isExpanded && !App.GamingMode.IsActive && _pendingBlueBubblesBanners.Count > 0)
         {
             ShowBlueBubblesBanner(_pendingBlueBubblesBanners.Dequeue());
+            return;
+        }
+        if (!_isExpanded && !App.GamingMode.IsActive && _overflowBlueBubblesCount > 0)
+        {
+            int extra = _overflowBlueBubblesCount;
+            _overflowBlueBubblesCount = 0;
+            ShowTransientToast("iMessage · BlueBubbles", $"+{extra} more messages", "Open Alerts tab to view backlog");
             return;
         }
         if (!_isExpanded)

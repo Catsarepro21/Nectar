@@ -118,7 +118,7 @@ public static class AppIntegrationService
             new("Brave / Browser Bookmarks", "bm", hasBookmarks, hasBookmarks ? "Bookmarks ready" : "No bookmarks"),
             new("Everything IPC", "f", hasEverything, hasEverything ? "es.exe detected" : "Install es.exe"),
             new("Windows Terminal", "wt", hasTerminal, hasTerminal ? "Profiles ready" : "Not detected"),
-            new("VS Code / GitHub Repos", "code / repo", hasVsCode, hasVsCode ? "Workspaces ready" : "Not detected")
+            new("VS Code Workspaces", "code", hasVsCode, hasVsCode ? "Workspaces ready" : "Not detected")
         ];
     }
 

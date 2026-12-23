@@ -37,36 +37,6 @@ public sealed class Wave12IntegrationsTests
         Assert.Equal("Bookmarks Bar/Dev", list[1].Folder);
     }
 
-    [Theory]
-    [InlineData("https://github.com/Catsarepro21/Nectar.git", "Catsarepro21", "Nectar")]
-    [InlineData("git@github.com:Catsarepro21/Nectar.git", "Catsarepro21", "Nectar")]
-    [InlineData("https://github.com/microsoft/PowerToys", "microsoft", "PowerToys")]
-    public void GitHubIntegrationService_ParsesHttpsAndSshRemotes(string url, string expectedOwner, string expectedRepo)
-    {
-        Assert.True(GitHubIntegrationService.TryParseGitHubRemoteUrl(url, out string owner, out string repo, out string webUrl));
-        Assert.Equal(expectedOwner, owner);
-        Assert.Equal(expectedRepo, repo);
-        Assert.Equal($"https://github.com/{expectedOwner}/{expectedRepo}", webUrl);
-    }
-
-    [Fact]
-    public void GitHubIntegrationService_PrefersOriginInGitConfig()
-    {
-        const string config = """
-        [core]
-            repositoryformatversion = 0
-        [remote "upstream"]
-            url = https://github.com/other/repo.git
-        [remote "origin"]
-            url = git@github.com:Catsarepro21/Nectar.git
-        """;
-
-        Assert.True(GitHubIntegrationService.TryParseGitConfig(config, out string owner, out string repo, out string webUrl));
-        Assert.Equal("Catsarepro21", owner);
-        Assert.Equal("Nectar", repo);
-        Assert.Equal("https://github.com/Catsarepro21/Nectar", webUrl);
-    }
-
     [Fact]
     public void TailscaleService_ParsesSelfAndPeersFromStatusJson()
     {

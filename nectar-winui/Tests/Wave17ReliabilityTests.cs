@@ -44,12 +44,26 @@ public class Wave17ReliabilityTests
     }
 
     [Fact]
+    public void ServerBoundSecret_RejectsDifferentServerUrlEvenOnStartup()
+    {
+        string serialized = ReliabilityHelpers.SerializeServerBoundSecret("https://my-mac.ts.net/", "ENCRYPTED_B64");
+
+        Assert.True(ReliabilityHelpers.TryExtractServerBoundSecret(
+            serialized, "HTTPS://MY-MAC.TS.NET", allowLegacyUnbound: true, out string okPwd));
+        Assert.Equal("ENCRYPTED_B64", okPwd);
+
+        // Even with allowLegacyUnbound: true (startup load), a mismatched server URL MUST be rejected
+        Assert.False(ReliabilityHelpers.TryExtractServerBoundSecret(
+            serialized, "https://attacker.example.net", allowLegacyUnbound: true, out string badPwd));
+        Assert.Equal(string.Empty, badPwd);
+    }
+
+    [Fact]
     public void ExtractNewIncomingMessages_ReturnsAllNewMessagesInChronologicalOrder()
     {
         var seenGuids = new HashSet<string>(StringComparer.Ordinal);
         var seenOrder = new Queue<string>();
 
-        // Cold-start seed (emitNew: false)
         var initial = new[]
         {
             new FakeMsg("m2", "older", false),
@@ -61,7 +75,6 @@ public class Wave17ReliabilityTests
         Assert.Empty(initialOut);
         Assert.Equal(2, seenGuids.Count);
 
-        // Next poll receives 3 new messages in DESC order + 1 outgoing + 1 already-seen
         var poll = new[]
         {
             new FakeMsg("m6", "third new", false),
@@ -96,7 +109,7 @@ public class Wave17ReliabilityTests
     }
 
     [Fact]
-    public void BuildLocalBuilderSwapScript_IncludesBackupRollbackAndGuardedRelaunch()
+    public void BuildLocalBuilderSwapScript_IncludesRollbackCleanupAndBackupPreservation()
     {
         string script = ReliabilityHelpers.BuildLocalBuilderSwapScript(
             @"C:\src\Nectar",
@@ -106,7 +119,80 @@ public class Wave17ReliabilityTests
 
         Assert.Contains("nectar-swap-backup-", script);
         Assert.Contains("rolling back from $backup", script);
+        Assert.Contains("Remove any partially installed new files", script);
+        Assert.Contains("Preserving recovery backup at $backup", script);
         Assert.Contains("if (($copied -or $rolledBack) -and (Test-Path -LiteralPath $exe))", script);
-        Assert.Contains("Skipping relaunch", script);
+    }
+
+    [Fact]
+    public void CompareSemVer_OrdersStableAndPrereleaseCorrectly()
+    {
+        Assert.True(ReliabilityHelpers.CompareSemVer("v1.15.0", "1.14.1") > 0);
+        Assert.True(ReliabilityHelpers.CompareSemVer("1.15.0", "1.15.0-beta.1") > 0);
+        Assert.True(ReliabilityHelpers.CompareSemVer("1.15.0-beta.2", "1.15.0-beta.1") > 0);
+        Assert.Equal(0, ReliabilityHelpers.CompareSemVer("v1.14.1", "1.14.1"));
+    }
+
+    [Fact]
+    public void SelectBestRelease_RespectsChannelAndPortablePreference()
+    {
+        const string json = """
+        [
+          {
+            "tag_name": "v1.16.0-beta.1",
+            "draft": false,
+            "prerelease": true,
+            "body": "Beta notes",
+            "html_url": "https://github.com/Catsarepro21/Nectar/releases/tag/v1.16.0-beta.1",
+            "assets": [
+              { "name": "Nectar-Setup-1.16.0-beta.1.exe", "browser_download_url": "https://example.com/beta.exe" },
+              { "name": "Nectar-Portable-1.16.0-beta.1.zip", "browser_download_url": "https://example.com/beta.zip" }
+            ]
+          },
+          {
+            "tag_name": "v1.15.0",
+            "draft": false,
+            "prerelease": false,
+            "body": "Stable notes",
+            "html_url": "https://github.com/Catsarepro21/Nectar/releases/tag/v1.15.0",
+            "assets": [
+              { "name": "Nectar-Setup-1.15.0.exe", "browser_download_url": "https://example.com/stable.exe" },
+              { "name": "SHA256SUMS.txt", "browser_download_url": "https://example.com/SHA256SUMS.txt" }
+            ]
+          }
+        ]
+        """;
+
+        var stable = ReliabilityHelpers.SelectBestRelease(json, "1.14.1", includePrerelease: false, preferPortableZip: false);
+        Assert.NotNull(stable);
+        Assert.Equal("v1.15.0", stable!.TagName);
+        Assert.Equal("Nectar-Setup-1.15.0.exe", stable.AssetName);
+        Assert.Equal("https://example.com/SHA256SUMS.txt", stable.Sha256SumsUrl);
+
+        var prePortable = ReliabilityHelpers.SelectBestRelease(json, "1.14.1", includePrerelease: true, preferPortableZip: true);
+        Assert.NotNull(prePortable);
+        Assert.Equal("v1.16.0-beta.1", prePortable!.TagName);
+        Assert.Equal("Nectar-Portable-1.16.0-beta.1.zip", prePortable.AssetName);
+    }
+
+    [Fact]
+    public void ParseSha256Sums_ExtractsMatchingHash()
+    {
+        string hash = new string('a', 64);
+        string sums = $"{hash}  Nectar-Setup-1.15.0.exe\n{new string('b', 64)} *other.zip\n";
+        Assert.Equal(hash, ReliabilityHelpers.ParseSha256Sums(sums, "Nectar-Setup-1.15.0.exe"));
+        Assert.Null(ReliabilityHelpers.ParseSha256Sums(sums, "missing.exe"));
+    }
+
+    [Fact]
+    public void RedactDiagnosticsText_StripsSecretsAndUserPaths()
+    {
+        string raw = @"Failed https://mac.ts.net/api?password=topsecret Bearer eyJhbGciOi in C:\Users\Rehan\AppData\Local";
+        string redacted = ReliabilityHelpers.RedactDiagnosticsText(raw);
+        Assert.DoesNotContain("topsecret", redacted);
+        Assert.DoesNotContain("eyJhbGciOi", redacted);
+        Assert.DoesNotContain("Rehan", redacted);
+        Assert.Contains("password=***", redacted);
+        Assert.Contains(@"C:\Users\<redacted>", redacted);
     }
 }

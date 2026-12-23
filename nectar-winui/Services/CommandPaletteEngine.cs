@@ -614,7 +614,6 @@ public static partial class CommandPaletteEngine
         (string engine, string url)? match = prefix switch
         {
             "g" => ("Google", $"https://www.google.com/search?q={esc}"),
-            "gh" => ("GitHub", $"https://github.com/search?q={esc}"),
             "yt" => ("YouTube", $"https://www.youtube.com/results?search_query={esc}"),
             "mdn" => ("MDN", $"https://developer.mozilla.org/en-US/search?q={esc}"),
             "wiki" => ("Wikipedia", $"https://en.wikipedia.org/wiki/Special:Search?search={esc}"),

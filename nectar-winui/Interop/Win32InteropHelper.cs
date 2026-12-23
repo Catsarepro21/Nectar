@@ -1042,18 +1042,24 @@ internal static class Win32InteropHelper
     /// </summary>
     public sealed class DisplayChangeWatcher : IDisposable
     {
+        private const uint WM_POWERBROADCAST = 0x0218;
+        private const int PBT_APMRESUMESUSPEND = 0x0007;
+        private const int PBT_APMRESUMEAUTOMATIC = 0x0012;
+
         private readonly IntPtr _hwnd;
         private readonly UIntPtr _id;
         private readonly Action _onDisplayOrDpiChanged;
+        private readonly Action? _onSystemResume;
         private SubclassProc? _proc;
         private GCHandle _pin;
         private bool _attached;
 
-        public DisplayChangeWatcher(IntPtr hwnd, uint subclassId, Action onDisplayOrDpiChanged)
+        public DisplayChangeWatcher(IntPtr hwnd, uint subclassId, Action onDisplayOrDpiChanged, Action? onSystemResume = null)
         {
             _hwnd = hwnd;
             _id = new UIntPtr(subclassId);
             _onDisplayOrDpiChanged = onDisplayOrDpiChanged;
+            _onSystemResume = onSystemResume;
 
             if (_hwnd == IntPtr.Zero) return;
             _proc = OnMessage;
@@ -1072,6 +1078,14 @@ internal static class Win32InteropHelper
             if (uMsg == WM_DISPLAYCHANGE || uMsg == WM_DPICHANGED || uMsg == WM_SETTINGCHANGE)
             {
                 try { _onDisplayOrDpiChanged(); } catch { }
+            }
+            else if (uMsg == WM_POWERBROADCAST && _onSystemResume is not null)
+            {
+                int wp = wParam.ToInt32();
+                if (wp == PBT_APMRESUMEAUTOMATIC || wp == PBT_APMRESUMESUSPEND)
+                {
+                    try { _onSystemResume(); } catch { }
+                }
             }
             return res;
         }

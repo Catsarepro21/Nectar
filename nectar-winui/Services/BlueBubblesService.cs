@@ -30,6 +30,8 @@ public sealed class BlueBubblesService : IDisposable
     private readonly HashSet<string> _seenGuids = new(StringComparer.Ordinal);
     private bool _initialFetchDone;
     private bool _gamingModeSubscribed;
+    private long _configGeneration;
+    private int _unreadCount;
     private string _status = "Dormant (configure server URL & password in Settings)";
     private List<BlueBubblesMessage> _recentMessages = [];
 
@@ -70,6 +72,24 @@ public sealed class BlueBubblesService : IDisposable
     public IReadOnlyList<BlueBubblesMessage> RecentMessages
     {
         get { lock (_sync) return [.. _recentMessages]; }
+    }
+
+    public int UnreadCount => Volatile.Read(ref _unreadCount);
+
+    public void ClearUnreadCount()
+    {
+        if (Interlocked.Exchange(ref _unreadCount, 0) != 0)
+        {
+            MessagesChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    public void TriggerCatchUpSync()
+    {
+        if (IsConfigured && !App.GamingMode.IsActive)
+        {
+            _ = FetchRecentMessagesAsync(raiseBannerForNew: true);
+        }
     }
 
     private static string ProtectedPasswordFilePath =>
@@ -129,14 +149,24 @@ public sealed class BlueBubblesService : IDisposable
         }
     }
 
-    public static string LoadProtectedPassword()
+    public static string LoadProtectedPassword(string? expectedServerUrl = null, bool allowLegacyUnbound = false)
     {
         try
         {
             string path = ProtectedPasswordFilePath;
             if (!File.Exists(path)) return string.Empty;
-            string b64 = File.ReadAllText(path);
-            return Win32InteropHelper.UnprotectSecret(b64) ?? string.Empty;
+            string raw = File.ReadAllText(path);
+            if (!ReliabilityHelpers.TryExtractServerBoundSecret(raw, expectedServerUrl, allowLegacyUnbound, out string b64))
+            {
+                return string.Empty;
+            }
+            string decrypted = Win32InteropHelper.UnprotectSecret(b64) ?? string.Empty;
+            // Upgrade legacy unbound credential file to server-bound format on first successful startup load
+            if (!string.IsNullOrWhiteSpace(decrypted) && !raw.TrimStart().StartsWith('{') && !string.IsNullOrWhiteSpace(expectedServerUrl))
+            {
+                PersistProtectedPassword(expectedServerUrl, decrypted);
+            }
+            return decrypted;
         }
         catch
         {
@@ -144,12 +174,12 @@ public sealed class BlueBubblesService : IDisposable
         }
     }
 
-    private static void PersistProtectedPassword(string password)
+    private static void PersistProtectedPassword(string serverUrl, string password)
     {
         try
         {
             string path = ProtectedPasswordFilePath;
-            if (string.IsNullOrWhiteSpace(password))
+            if (string.IsNullOrWhiteSpace(serverUrl) || string.IsNullOrWhiteSpace(password))
             {
                 if (File.Exists(path)) File.Delete(path);
                 return;
@@ -159,7 +189,7 @@ public sealed class BlueBubblesService : IDisposable
             string? dir = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             string tmp = path + ".tmp";
-            File.WriteAllText(tmp, protectedB64);
+            File.WriteAllText(tmp, ReliabilityHelpers.SerializeServerBoundSecret(serverUrl, protectedB64));
             File.Move(tmp, path, overwrite: true);
         }
         catch { }
@@ -173,11 +203,13 @@ public sealed class BlueBubblesService : IDisposable
 
         if (persistPassword)
         {
-            PersistProtectedPassword(string.IsNullOrWhiteSpace(cleanUrl) ? string.Empty : cleanPwd);
+            PersistProtectedPassword(cleanUrl, cleanPwd);
         }
 
         bool shouldFetch = false;
         bool subscribeGamingMode = false;
+        Interlocked.Increment(ref _configGeneration);
+        Interlocked.Exchange(ref _unreadCount, 0);
         lock (_sync)
         {
             _serverUrl = cleanUrl;
@@ -232,12 +264,17 @@ public sealed class BlueBubblesService : IDisposable
 
     public async Task<bool> FetchRecentMessagesAsync(bool raiseBannerForNew = false)
     {
+        long gen = Volatile.Read(ref _configGeneration);
         string url;
         string pwd;
+        HashSet<string> knownGuidsSnapshot;
+        bool initialDoneSnapshot;
         lock (_sync)
         {
             url = _serverUrl;
             pwd = _password;
+            knownGuidsSnapshot = new HashSet<string>(_seenGuids, StringComparer.Ordinal);
+            initialDoneSnapshot = _initialFetchDone;
         }
         if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(pwd)) return false;
         if (Interlocked.Exchange(ref _fetchInFlight, 1) != 0) return false;
@@ -245,73 +282,107 @@ public sealed class BlueBubblesService : IDisposable
         try
         {
             string endpoint = $"{url}/api/v1/message/query?password={Uri.EscapeDataString(pwd)}";
-            var payload = new
-            {
-                limit = 25,
-                offset = 0,
-                sort = "DESC",
-                with = new[] { "chat" }
-            };
-            using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
-            using var resp = await Http.PostAsync(endpoint, content);
-            if (!resp.IsSuccessStatusCode)
-            {
-                SetStatus($"BlueBubbles HTTP {(int)resp.StatusCode}");
-                return false;
-            }
-
-            string json = await resp.Content.ReadAsStringAsync();
-            using var doc = JsonDocument.Parse(json);
-            if (!doc.RootElement.TryGetProperty("data", out var dataElem) || dataElem.ValueKind != JsonValueKind.Array)
-            {
-                SetStatus("Connected (no messages returned)");
-                return true;
-            }
-
+            const int pageSize = 25;
+            const int maxPages = 4; // Up to 100 messages on catch-up pagination
             var parsed = new List<BlueBubblesMessage>();
-            foreach (var item in dataElem.EnumerateArray())
+
+            for (int page = 0; page < maxPages; page++)
             {
-                string msgGuid = item.TryGetProperty("guid", out var mg) ? mg.GetString() ?? string.Empty : string.Empty;
-                string text = item.TryGetProperty("text", out var tx) && tx.ValueKind == JsonValueKind.String ? tx.GetString() ?? string.Empty : string.Empty;
-                bool isFromMe = item.TryGetProperty("isFromMe", out var fm) && fm.ValueKind == JsonValueKind.True;
-                long ms = item.TryGetProperty("dateCreated", out var dc) && dc.ValueKind == JsonValueKind.Number ? dc.GetInt64() : 0;
-                var dt = ms > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(ms).ToLocalTime() : DateTimeOffset.Now;
+                if (gen != Volatile.Read(ref _configGeneration)) return false;
 
-                string chatGuid = string.Empty;
-                string senderName = "iMessage";
-                if (item.TryGetProperty("chats", out var chats) && chats.ValueKind == JsonValueKind.Array && chats.GetArrayLength() > 0)
+                var payload = new
                 {
-                    var c0 = chats[0];
-                    if (c0.TryGetProperty("guid", out var cg)) chatGuid = cg.GetString() ?? string.Empty;
-                    if (c0.TryGetProperty("displayName", out var dn) && dn.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(dn.GetString()))
-                    {
-                        senderName = dn.GetString()!;
-                    }
-                    else if (c0.TryGetProperty("chatIdentifier", out var ci) && ci.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(ci.GetString()))
-                    {
-                        senderName = ci.GetString()!;
-                    }
-                }
-                if (senderName == "iMessage" && item.TryGetProperty("handle", out var handle) && handle.ValueKind == JsonValueKind.Object)
+                    limit = pageSize,
+                    offset = page * pageSize,
+                    sort = "DESC",
+                    with = new[] { "chat" }
+                };
+                using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+                using var resp = await Http.PostAsync(endpoint, content);
+                if (gen != Volatile.Read(ref _configGeneration)) return false;
+
+                if (!resp.IsSuccessStatusCode)
                 {
-                    if (handle.TryGetProperty("address", out var addr) && addr.ValueKind == JsonValueKind.String)
+                    if (page == 0)
                     {
-                        senderName = addr.GetString() ?? "iMessage";
+                        SetStatus($"BlueBubbles HTTP {(int)resp.StatusCode}");
+                        return false;
                     }
+                    break;
                 }
 
-                if (!string.IsNullOrWhiteSpace(msgGuid))
+                string json = await resp.Content.ReadAsStringAsync();
+                using var doc = JsonDocument.Parse(json);
+                if (!doc.RootElement.TryGetProperty("data", out var dataElem) || dataElem.ValueKind != JsonValueKind.Array)
                 {
-                    parsed.Add(new BlueBubblesMessage(msgGuid, chatGuid, senderName, text, dt, isFromMe));
+                    if (page == 0)
+                    {
+                        SetStatus("Connected (no messages returned)");
+                        return true;
+                    }
+                    break;
+                }
+
+                int pageCount = 0;
+                bool hitKnownGuid = false;
+                foreach (var item in dataElem.EnumerateArray())
+                {
+                    pageCount++;
+                    string msgGuid = item.TryGetProperty("guid", out var mg) ? mg.GetString() ?? string.Empty : string.Empty;
+                    string text = item.TryGetProperty("text", out var tx) && tx.ValueKind == JsonValueKind.String ? tx.GetString() ?? string.Empty : string.Empty;
+                    bool isFromMe = item.TryGetProperty("isFromMe", out var fm) && fm.ValueKind == JsonValueKind.True;
+                    long ms = item.TryGetProperty("dateCreated", out var dc) && dc.ValueKind == JsonValueKind.Number ? dc.GetInt64() : 0;
+                    var dt = ms > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(ms).ToLocalTime() : DateTimeOffset.Now;
+
+                    string chatGuid = string.Empty;
+                    string senderName = "iMessage";
+                    if (item.TryGetProperty("chats", out var chats) && chats.ValueKind == JsonValueKind.Array && chats.GetArrayLength() > 0)
+                    {
+                        var c0 = chats[0];
+                        if (c0.TryGetProperty("guid", out var cg)) chatGuid = cg.GetString() ?? string.Empty;
+                        if (c0.TryGetProperty("displayName", out var dn) && dn.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(dn.GetString()))
+                        {
+                            senderName = dn.GetString()!;
+                        }
+                        else if (c0.TryGetProperty("chatIdentifier", out var ci) && ci.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(ci.GetString()))
+                        {
+                            senderName = ci.GetString()!;
+                        }
+                    }
+                    if (senderName == "iMessage" && item.TryGetProperty("handle", out var handle) && handle.ValueKind == JsonValueKind.Object)
+                    {
+                        if (handle.TryGetProperty("address", out var addr) && addr.ValueKind == JsonValueKind.String)
+                        {
+                            senderName = addr.GetString() ?? "iMessage";
+                        }
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(msgGuid))
+                    {
+                        if (!isFromMe && knownGuidsSnapshot.Contains(msgGuid))
+                        {
+                            hitKnownGuid = true;
+                        }
+                        parsed.Add(new BlueBubblesMessage(msgGuid, chatGuid, senderName, text, dt, isFromMe));
+                    }
+                }
+
+                // Stop paginating if initial seed, partial page, or we caught up to already-seen messages
+                if (!initialDoneSnapshot || pageCount < pageSize || hitKnownGuid)
+                {
+                    break;
                 }
             }
+
+            if (gen != Volatile.Read(ref _configGeneration)) return false;
 
             List<BlueBubblesMessage> newlyArrived;
             List<string>? seenSnapshotToPersist = null;
             lock (_sync)
             {
-                _recentMessages = parsed;
-                _status = $"Connected ({parsed.Count} recent)";
+                if (gen != Volatile.Read(ref _configGeneration)) return false;
+                _recentMessages = parsed.Take(25).ToList();
+                _status = $"Connected ({parsed.Count} synced)";
                 int beforeSeenCount = _seenGuids.Count;
                 string? beforeTail = _seenOrder.Count > 0 ? _seenOrder.Last() : null;
                 bool shouldEmit = _initialFetchDone && raiseBannerForNew;
@@ -323,6 +394,10 @@ public sealed class BlueBubblesService : IDisposable
                     _seenOrder,
                     emitNew: shouldEmit);
                 _initialFetchDone = true;
+                if (newlyArrived.Count > 0)
+                {
+                    Interlocked.Add(ref _unreadCount, newlyArrived.Count);
+                }
                 string? afterTail = _seenOrder.Count > 0 ? _seenOrder.Last() : null;
                 if (_seenGuids.Count != beforeSeenCount || !string.Equals(beforeTail, afterTail, StringComparison.Ordinal))
                 {
@@ -344,7 +419,10 @@ public sealed class BlueBubblesService : IDisposable
         }
         catch (Exception ex)
         {
-            SetStatus($"BlueBubbles error: {RedactSecrets(ex.Message)}");
+            if (gen == Volatile.Read(ref _configGeneration))
+            {
+                SetStatus($"BlueBubbles error: {RedactSecrets(ex.Message)}");
+            }
             return false;
         }
         finally

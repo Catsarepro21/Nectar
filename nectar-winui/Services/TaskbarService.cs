@@ -103,6 +103,7 @@ public sealed class TaskbarService : IDisposable
     public void EmergencyRestore()
     {
         _hideTaskbar = false;
+        App.AltTabHook.IsEnabled = false;
         Restore();
         HideTaskbarChanged?.Invoke(this, false);
     }

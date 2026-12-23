@@ -35,6 +35,9 @@ public sealed partial class SettingsWindow : Window
 
         BuildWatermarkText.Text = App.LocalBuilder.GetBuildWatermark();
         RepoPathBox.Text = App.LocalBuilder.DetectRepoPath();
+        UpdateChannelCombo.SelectedIndex = (int)App.Updater.Channel;
+        RefreshConsumerUpdaterUi();
+        RefreshDiagnosticsUi();
 
         MatchAccentToggle.IsOn = App.Accent.MatchWindowsAccent;
         HideTaskbarToggle.IsOn = App.Taskbar.HideTaskbar;
@@ -91,6 +94,7 @@ public sealed partial class SettingsWindow : Window
         App.Settings.NotchVisibilityModeChanged += OnNotchVisibilityChanged;
         App.Settings.TabStyleChanged += OnSettingsTabStyleChanged;
         App.KeepAwake.StateChanged += OnKeepAwakeStateChanged;
+        App.Updater.StateChanged += OnUpdaterStateChanged;
 
         Closed += (_, _) =>
         {
@@ -105,6 +109,7 @@ public sealed partial class SettingsWindow : Window
             App.Settings.NotchVisibilityModeChanged -= OnNotchVisibilityChanged;
             App.Settings.TabStyleChanged -= OnSettingsTabStyleChanged;
             App.KeepAwake.StateChanged -= OnKeepAwakeStateChanged;
+            App.Updater.StateChanged -= OnUpdaterStateChanged;
         };
 
         _initializing = false;
@@ -973,6 +978,100 @@ public sealed partial class SettingsWindow : Window
         catch (Exception ex)
         {
             PowerToolsStatusText.Text = $"Clipboard copy failed: {ex.Message}";
+        }
+    }
+
+    // === WAVE 18: CONSUMER UPDATER & PERFORMANCE INSPECTOR ===
+    private void OnUpdaterStateChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(RefreshConsumerUpdaterUi);
+    }
+
+    private void RefreshConsumerUpdaterUi()
+    {
+        ConsumerUpdateStatusText.Text = App.Updater.StatusMessage;
+        var avail = App.Updater.AvailableUpdate;
+        ConsumerDownloadUpdateBtn.IsEnabled = avail is not null;
+        ConsumerInstallUpdateBtn.IsEnabled = !string.IsNullOrWhiteSpace(App.Updater.DownloadedFilePath);
+        ConsumerReleaseNotesBox.Text = avail is not null
+            ? $"{avail.TagName}{(avail.IsPrerelease ? " (Prerelease)" : "")}\n{avail.ReleaseNotes}"
+            : string.Empty;
+    }
+
+    private void UpdateChannelCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_initializing) return;
+        App.Updater.Channel = UpdateChannelCombo.SelectedIndex == 1 ? UpdateChannel.Prerelease : UpdateChannel.Stable;
+    }
+
+    private async void ConsumerCheckUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        ConsumerCheckUpdateBtn.IsEnabled = false;
+        try
+        {
+            await App.Updater.CheckForUpdatesAsync(userInitiated: true);
+            RefreshConsumerUpdaterUi();
+        }
+        finally
+        {
+            ConsumerCheckUpdateBtn.IsEnabled = true;
+        }
+    }
+
+    private async void ConsumerDownloadUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        ConsumerDownloadUpdateBtn.IsEnabled = false;
+        try
+        {
+            var (_, msg) = await App.Updater.DownloadAvailableUpdateAsync();
+            ConsumerUpdateStatusText.Text = msg;
+            RefreshConsumerUpdaterUi();
+        }
+        finally
+        {
+            ConsumerDownloadUpdateBtn.IsEnabled = App.Updater.AvailableUpdate is not null;
+        }
+    }
+
+    private void ConsumerInstallUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        var (ok, msg) = App.Updater.InstallDownloadedUpdateAndRestart();
+        ConsumerUpdateStatusText.Text = msg;
+        if (ok)
+        {
+            Application.Current.Exit();
+        }
+    }
+
+    private void RefreshDiagnosticsUi()
+    {
+        var s = App.Diagnostics.CaptureSnapshot();
+        DiagnosticsMetricsText.Text =
+            $"CPU: {s.CpuPercent:0.##}%  |  Working Set: {s.WorkingSetMb:0.#} MB (Private: {s.PrivateMemoryMb:0.#} MB, Managed: {s.ManagedHeapMb:0.#} MB)\n" +
+            $"Handles: {s.HandleCount}  |  Threads: {s.ThreadCount}  |  Uptime: {s.Uptime:hh\\:mm\\:ss}  |  Gaming Mode: {(s.GamingModeActive ? "Active" : "Off")}\n" +
+            $"BlueBubbles: {s.BlueBubblesStatus} (Unread: {s.BlueBubblesUnreadCount})\n" +
+            $"Clipboard Sync: {s.ClipboardSyncStatus}  |  NekoDrop: {s.NekoDropStatus}  |  Weather: {s.WeatherStatus}";
+    }
+
+    private void RefreshDiagnostics_Click(object sender, RoutedEventArgs e) => RefreshDiagnosticsUi();
+
+    private void RestartIntegrations_Click(object sender, RoutedEventArgs e)
+    {
+        App.Diagnostics.RestartIntegrations();
+        DiagnosticsExportStatusText.Text = "Restarted Taskbar guard, BlueBubbles sync, NekoDrop, and Weather.";
+        RefreshDiagnosticsUi();
+    }
+
+    private void ExportDiagnostics_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            string path = App.Diagnostics.ExportSanitizedReport();
+            DiagnosticsExportStatusText.Text = $"Sanitized report saved to: {path}";
+        }
+        catch (Exception ex)
+        {
+            DiagnosticsExportStatusText.Text = $"Export failed: {ex.Message}";
         }
     }
 }
