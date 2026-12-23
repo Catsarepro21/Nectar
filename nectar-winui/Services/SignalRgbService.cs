@@ -237,6 +237,9 @@ public sealed class SignalRgbService
         catch { }
     }
 
+    public (bool Ok, string Message) TriggerPreset(SignalRgbPreset preset) =>
+        TriggerPreset(preset?.Url ?? string.Empty);
+
     public (bool Ok, string Message) TriggerPreset(string url)
     {
         if (string.IsNullOrWhiteSpace(url) || !url.Trim().StartsWith("signalrgb://", StringComparison.OrdinalIgnoreCase))
