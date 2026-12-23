@@ -333,17 +333,17 @@ public static partial class ReliabilityHelpers
                             }
                             foreach ($rel in $attemptedSet) {
                                 $candidate = Join-Path $dstNorm $rel
-                                if ($backupSet.Contains($rel)) {
+                                if (-not $backupSet.Contains($rel)) {
+                                    if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+                                        Remove-Item -LiteralPath $candidate -Force -ErrorAction SilentlyContinue
+                                    }
+                                } else {
                                     $backupFile = Join-Path $backup $rel
                                     $parentDir = Split-Path -Path $candidate -Parent
                                     if ($parentDir -and -not (Test-Path -LiteralPath $parentDir)) {
                                         New-Item -ItemType Directory -Path $parentDir -Force -ErrorAction Stop | Out-Null
                                     }
                                     Copy-Item -LiteralPath $backupFile -Destination $candidate -Force -ErrorAction Stop
-                                } else {
-                                    if (Test-Path -LiteralPath $candidate -PathType Leaf) {
-                                        Remove-Item -LiteralPath $candidate -Force -ErrorAction SilentlyContinue
-                                    }
                                 }
                             }
                             $rolledBack = $true
