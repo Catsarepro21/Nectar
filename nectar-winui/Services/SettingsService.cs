@@ -73,6 +73,7 @@ public sealed class NectarSettingsSnapshot
     public string BlueBubblesServerUrl { get; set; } = string.Empty;
     public int BlueBubblesPollSeconds { get; set; }
     public List<SignalRgbPreset> SignalRgbPresets { get; set; } = [];
+    public SignalRgbUdpConfig? SignalRgbUdp { get; set; }
     public string IPhoneLinkPath { get; set; } = string.Empty;
     public bool IPhoneLinkAutoClickMirror { get; set; } = true;
     public bool AdaptiveEnabled { get; set; } = true;
@@ -398,6 +399,7 @@ public sealed class SettingsService
             BlueBubblesServerUrl = App.BlueBubbles.ServerUrl,
             BlueBubblesPollSeconds = App.BlueBubbles.PollSeconds,
             SignalRgbPresets = [.. App.SignalRgb.Presets],
+            SignalRgbUdp = App.SignalRgb.UdpConfig,
             IPhoneLinkPath = App.IPhoneLink.CustomPath,
             IPhoneLinkAutoClickMirror = App.IPhoneLink.AutoClickStartMirroring,
             AdaptiveEnabled = App.Adaptive.Enabled,
@@ -560,6 +562,10 @@ public sealed class SettingsService
             if (snap.SignalRgbPresets is { Count: > 0 })
             {
                 App.SignalRgb.SetPresets(snap.SignalRgbPresets);
+            }
+            if (snap.SignalRgbUdp is not null)
+            {
+                App.SignalRgb.ConfigureUdp(snap.SignalRgbUdp);
             }
 
             imported = true;

@@ -200,6 +200,7 @@ public sealed partial class IslandWindow : Window
         App.Notifications.NotificationsChanged += OnNotificationsChanged;
         App.Notifications.NewToastArrived += OnNewToastArrived;
         App.BlueBubbles.NewMessageArrived += OnBlueBubblesMessageArrived;
+        App.BlueBubbles.MessagesChanged += OnBlueBubblesMessagesChanged;
         App.Notifications.SuppressNativeToastsChanged += OnSuppressToastsChanged;
         App.Calendar.CalendarChanged += OnCalendarChanged;
         App.NekoDrop.SnapshotChanged += OnNekoDropChanged;
@@ -335,6 +336,7 @@ public sealed partial class IslandWindow : Window
             App.Notifications.NotificationsChanged -= OnNotificationsChanged;
             App.Notifications.NewToastArrived -= OnNewToastArrived;
             App.BlueBubbles.NewMessageArrived -= OnBlueBubblesMessageArrived;
+            App.BlueBubbles.MessagesChanged -= OnBlueBubblesMessagesChanged;
             App.Notifications.SuppressNativeToastsChanged -= OnSuppressToastsChanged;
             App.Calendar.CalendarChanged -= OnCalendarChanged;
             App.NekoDrop.SnapshotChanged -= OnNekoDropChanged;
@@ -3976,7 +3978,7 @@ public sealed partial class IslandWindow : Window
             var (ok, err) = await App.BlueBubbles.SendQuickReplyAsync(msg.ChatGuid, text);
             if (ok)
             {
-                App.BlueBubbles.ClearUnreadCount();
+                App.BlueBubbles.ClearUnreadForChat(msg.ChatGuid);
                 DismissEphemeralOverlays();
             }
             else
@@ -4413,22 +4415,38 @@ public sealed partial class IslandWindow : Window
         });
     }
 
+    private void OnBlueBubblesMessagesChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(RefreshAlertsView);
+    }
+
     private void RefreshAlertsView()
     {
         if (AlertsListPanel is null || AlertsPermissionPanel is null) return;
 
         bool allowed = App.Notifications.IsSupported;
         var items = App.Notifications.Items;
+        var bbIncoming = App.BlueBubbles.RecentMessages
+            .Where(m => !m.IsFromMe && (!string.IsNullOrWhiteSpace(m.Text) || m.HasAttachments))
+            .Take(8)
+            .ToList();
+
         if (_isExpanded && _activeTab == 6)
         {
             foreach (var it in items) _seenAlertIds.Add(it.Id.ToString());
+            if (App.BlueBubbles.UnreadCount > 0)
+            {
+                App.BlueBubbles.ClearUnreadCount();
+            }
         }
-        bool hasUnseen = allowed && items.Any(it => !_seenAlertIds.Contains(it.Id.ToString()));
-        AlertsUnreadDot.Visibility = hasUnseen ? Visibility.Visible : Visibility.Collapsed;
-        AlertsHeaderText.Text = allowed ? $"Notifications ({items.Count})" : "Notifications";
+        bool hasUnseenWin = allowed && items.Any(it => !_seenAlertIds.Contains(it.Id.ToString()));
+        bool hasUnseenBb = App.BlueBubbles.UnreadCount > 0;
+        AlertsUnreadDot.Visibility = (hasUnseenWin || hasUnseenBb) ? Visibility.Visible : Visibility.Collapsed;
+        int totalVisible = (allowed ? items.Count : 0) + bbIncoming.Count;
+        AlertsHeaderText.Text = totalVisible > 0 ? $"Notifications ({totalVisible})" : "Notifications";
         AlertsSuppressText.Text = App.Notifications.SuppressNativeToasts ? "Native Toasts: Suppressed" : "Native Toasts: Shown";
 
-        if (!allowed)
+        if (!allowed && bbIncoming.Count == 0)
         {
             AlertsPermissionStatusText.Text = App.Notifications.StatusMessage;
             AlertsPermissionPanel.Visibility = Visibility.Visible;
@@ -4440,7 +4458,55 @@ public sealed partial class IslandWindow : Window
         AlertsScrollViewer.Visibility = Visibility.Visible;
         AlertsListPanel.Children.Clear();
 
-        if (items.Count == 0)
+        foreach (var bb in bbIncoming)
+        {
+            var capturedBb = bb;
+            var bbRow = new Grid { ColumnSpacing = 8, Padding = new Thickness(10, 7, 8, 7) };
+            bbRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            bbRow.Children.Add(new StackPanel
+            {
+                Spacing = 1,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = $"iMessage · {App.Settings.FormatTime(capturedBb.DateCreated.LocalDateTime)}",
+                        FontFamily = new FontFamily("Segoe UI Variable"),
+                        FontSize = 9.5,
+                        Foreground = new SolidColorBrush(Color.FromArgb(255, 134, 239, 172))
+                    },
+                    new TextBlock
+                    {
+                        Text = capturedBb.SenderName,
+                        FontFamily = new FontFamily("Segoe UI Variable"),
+                        FontSize = 11.5,
+                        FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                        Foreground = new SolidColorBrush(Color.FromArgb(255, 245, 247, 250)),
+                        TextTrimming = TextTrimming.CharacterEllipsis,
+                        MaxLines = 1
+                    },
+                    new TextBlock
+                    {
+                        Text = capturedBb.Text,
+                        FontFamily = new FontFamily("Segoe UI Variable"),
+                        FontSize = 10.5,
+                        Foreground = new SolidColorBrush(Color.FromArgb(255, 160, 170, 186)),
+                        TextTrimming = TextTrimming.CharacterEllipsis,
+                        MaxLines = 1
+                    }
+                }
+            });
+            AlertsListPanel.Children.Add(new Border
+            {
+                CornerRadius = new CornerRadius(10),
+                Background = new SolidColorBrush(Color.FromArgb(30, 255, 255, 255)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255)),
+                BorderThickness = new Thickness(1),
+                Child = bbRow
+            });
+        }
+
+        if (items.Count == 0 && bbIncoming.Count == 0)
         {
             AlertsListPanel.Children.Add(new TextBlock
             {

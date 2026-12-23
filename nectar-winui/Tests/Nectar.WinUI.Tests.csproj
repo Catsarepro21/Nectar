@@ -35,5 +35,7 @@
     <Compile Include="..\Services\AdGuardHomeService.cs" Link="AdGuardHomeService.cs" />
     <Compile Include="..\Services\AppIntegrationService.cs" Link="AppIntegrationService.cs" />
     <Compile Include="..\Services\ReliabilityHelpers.cs" Link="ReliabilityHelpers.cs" />
+    <Compile Include="..\Services\FindMyProtocol.cs" Link="FindMyProtocol.cs" />
+    <Compile Include="..\Services\StreamingModeEvaluator.cs" Link="StreamingModeEvaluator.cs" />
   </ItemGroup>
 </Project>

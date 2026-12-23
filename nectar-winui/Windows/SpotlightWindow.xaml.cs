@@ -346,6 +346,7 @@ public sealed partial class SpotlightWindow : Window
         catalog.Add(new PaletteItem("act:notch_phone", "Notch: Phone Mirroring", "Open iPhone Link tab", "\uE8EA", PaletteItemKind.Action, "Notch", "tab:6"));
 
         catalog.Add(new PaletteItem("act:settings", "Nectar Settings", "Configure hotkeys, glass, integrations & dock", "\uE713", PaletteItemKind.Action, "Action", "settings"));
+        catalog.Add(new PaletteItem("act:findmy", "Find My", "Locate Apple devices & AirTags via Mac BlueBubbles server", "\uE707", PaletteItemKind.Action, "Action", "findmy"));
         catalog.Add(new PaletteItem("act:volume", "Volume Flyout & App Mixer", "Toggle left-edge audio capsule", "\uE767", PaletteItemKind.Action, "Action", "volume"));
         catalog.Add(new PaletteItem("act:mute", "Toggle System Mute", "Mute or unmute default audio output", "\uE74F", PaletteItemKind.Action, "System", "mute"));
         catalog.Add(new PaletteItem("act:mic_mute", "Toggle Microphone Mute", "Hardware mute/unmute default capture mic", "\uE720", PaletteItemKind.Action, "Audio", "mic_mute"));
@@ -1081,6 +1082,7 @@ public sealed partial class SpotlightWindow : Window
         switch (payload)
         {
             case "settings": app?.OpenSettings(); break;
+            case "findmy": app?.OpenFindMy(); break;
             case "volume": app?.ToggleVolumeFlyout(); break;
             case "capture_snip": app?.LaunchScreenCapture(ScreenCaptureMode.SnipToDrop); break;
             case "capture_ocr": app?.LaunchScreenCapture(ScreenCaptureMode.Ocr); break;

@@ -94,6 +94,9 @@ internal static class Win32InteropHelper
     public const int VK_CONTROL = 0x11;
     public const int VK_N = 0x4E;
     public const int VK_P = 0x50;
+    public const int VK_NONAME = 0xFC;
+    public const uint INPUT_KEYBOARD = 1;
+    public const uint KEYEVENTF_KEYUP = 0x0002;
     public const uint MB_ICONASTERISK = 0x00000040;
     private const uint CRYPTPROTECT_UI_FORBIDDEN = 0x01;
     public const int VK_MENU = 0x12;
@@ -591,6 +594,21 @@ internal static class Win32InteropHelper
 
     [DllImport("user32.dll", SetLastError = true)]
     public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+
+    /// <summary>
+    /// Injects a harmless synthetic VK_NONAME (0xFC) down+up keystroke so Windows cancels
+    /// Start Menu activation on bare Win-key release while allowing the real Win key-up
+    /// to pass through cleanly without ever leaving the Win modifier stuck.
+    /// </summary>
+    public static void SendMaskKeyToCancelStart()
+    {
+        var inputs = new INPUT[2];
+        inputs[0].type = INPUT_KEYBOARD;
+        inputs[0].u.ki = new KEYBDINPUT { wVk = VK_NONAME, dwFlags = 0 };
+        inputs[1].type = INPUT_KEYBOARD;
+        inputs[1].u.ki = new KEYBDINPUT { wVk = VK_NONAME, dwFlags = KEYEVENTF_KEYUP };
+        _ = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
+    }
 
     [DllImport("user32.dll", SetLastError = true)]
     public static extern IntPtr SetWindowsHookExW(int idHook, LowLevelKeyboardProc lpfn, IntPtr hMod, uint dwThreadId);

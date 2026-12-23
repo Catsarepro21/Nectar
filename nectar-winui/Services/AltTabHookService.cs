@@ -143,8 +143,12 @@ public sealed class AltTabHookService : IDisposable
             bool isKeyDown = msg == Win32InteropHelper.WM_KEYDOWN || msg == Win32InteropHelper.WM_SYSKEYDOWN;
             bool isKeyUp = msg == Win32InteropHelper.WM_KEYUP || msg == Win32InteropHelper.WM_SYSKEYUP;
 
-            // 1. Bare Win key tap detection (reveals Dock when Start opens)
-            if (vk == Win32InteropHelper.VK_LWIN || vk == Win32InteropHelper.VK_RWIN)
+            // 1. Bare Win key tap detection (reveals Dock or opens Spotlight without stuck Win modifier)
+            if (vk == Win32InteropHelper.VK_NONAME)
+            {
+                // Harmless synthetic mask key used to cancel Start Menu cleanly — never alter Win-key tracking
+            }
+            else if (vk == Win32InteropHelper.VK_LWIN || vk == Win32InteropHelper.VK_RWIN)
             {
                 if (isKeyDown)
                 {
@@ -162,10 +166,15 @@ public sealed class AltTabHookService : IDisposable
                         _winKeyDownAlone = false;
                         if (ReplaceWinKeyWithSpotlight && !App.GamingMode.IsActive)
                         {
+                            // Inject synthetic VK_NONAME mask key BEFORE letting real Win key-up pass through.
+                            // This cancels the Start Menu cleanly while ensuring Windows releases the Win modifier.
+                            Win32InteropHelper.SendMaskKeyToCancelStart();
                             ThreadPool.QueueUserWorkItem(_ => SpotlightHotkeyPressed?.Invoke(this, EventArgs.Empty));
-                            return (IntPtr)1;
                         }
-                        ThreadPool.QueueUserWorkItem(_ => BareWinKeyTapped?.Invoke(this, EventArgs.Empty));
+                        else
+                        {
+                            ThreadPool.QueueUserWorkItem(_ => BareWinKeyTapped?.Invoke(this, EventArgs.Empty));
+                        }
                     }
                 }
             }

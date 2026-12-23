@@ -37,6 +37,8 @@ public partial class App : Application
     public static AgentHookService AgentHook { get; } = new();
     public static UpdateService Updater { get; } = new();
     public static DiagnosticsService Diagnostics { get; } = new();
+    public static FindMyService FindMy { get; } = new();
+    public static StreamingModeService StreamingMode { get; } = new();
 
     private static Mutex? _singleInstanceMutex;
     private static bool _ownsSingleInstance;
@@ -47,6 +49,7 @@ public partial class App : Application
     private VolumeFlyoutWindow? _volumeFlyoutWindow;
     private SpotlightWindow? _spotlightWindow;
     private SettingsWindow? _settingsWindow;
+    private FindMyWindow? _findMyWindow;
 
     public App()
     {
@@ -112,6 +115,19 @@ public partial class App : Application
             _islandWindow?.ShowTransientToast("Nectar Update Verified", $"{rel.TagName} ready to install", "Open Settings to restart & install");
         };
         Updater.StartBackgroundChecks();
+        GamingMode.GamingModeChanged += (_, gamingActive) =>
+        {
+            if (StreamingMode.IsActive) return;
+            if (gamingActive) SignalRgb.TransitionToMode(SignalRgbMode.Gaming);
+            else SignalRgb.RestorePreviousMode();
+        };
+        StreamingMode.StreamingModeChanged += (_, streamingActive) =>
+        {
+            GamingMode.SetStreamingSuppression(streamingActive);
+            if (streamingActive) SignalRgb.TransitionToMode(SignalRgbMode.Streaming);
+            else SignalRgb.RestorePreviousMode();
+        };
+        StreamingMode.Initialize();
     }
 
     public void OpenIslandTab(int tabIndex) => _islandWindow?.OpenExpandedTab(tabIndex, openedExternally: true);
@@ -148,6 +164,20 @@ public partial class App : Application
         _settingsWindow.BringToFront();
     }
 
+    public void OpenFindMy()
+    {
+        if (_findMyWindow is not null)
+        {
+            _findMyWindow.BringToFront();
+            return;
+        }
+
+        _findMyWindow = new FindMyWindow();
+        _findMyWindow.Closed += (_, _) => _findMyWindow = null;
+        _findMyWindow.Activate();
+        _findMyWindow.BringToFront();
+    }
+
     public static void CleanupGlobalHooks()
     {
         if (!_ownsSingleInstance) return;
@@ -169,6 +199,7 @@ public partial class App : Application
         AgentHook.Dispose();
         KeepAwake.Dispose();
         Updater.Dispose();
+        StreamingMode.Dispose();
         Taskbar.Dispose();
         try { _singleInstanceMutex?.ReleaseMutex(); } catch { }
         _singleInstanceMutex?.Dispose();

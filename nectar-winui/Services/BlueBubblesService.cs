@@ -11,7 +11,8 @@ public sealed record BlueBubblesMessage(
     string SenderName,
     string Text,
     DateTimeOffset DateCreated,
-    bool IsFromMe);
+    bool IsFromMe,
+    bool HasAttachments = false);
 
 public sealed class BlueBubblesService : IDisposable
 {
@@ -33,7 +34,7 @@ public sealed class BlueBubblesService : IDisposable
     private long _lastSyncTimestampMs;
     private bool _gamingModeSubscribed;
     private long _configGeneration;
-    private int _unreadCount;
+    private readonly ReliabilityHelpers.PerConversationUnreadTracker _unreadTracker = new();
     private string _status = "Dormant (configure server URL & password in Settings)";
     private List<BlueBubblesMessage> _recentMessages = [];
 
@@ -76,11 +77,36 @@ public sealed class BlueBubblesService : IDisposable
         get { lock (_sync) return [.. _recentMessages]; }
     }
 
-    public int UnreadCount => Volatile.Read(ref _unreadCount);
+    public int UnreadCount
+    {
+        get { lock (_sync) return _unreadTracker.TotalUnread; }
+    }
+
+    public int GetUnreadCountForChat(string chatGuid)
+    {
+        lock (_sync) return _unreadTracker.GetForChat(chatGuid);
+    }
+
+    public IReadOnlyDictionary<string, int> UnreadByChat
+    {
+        get { lock (_sync) return _unreadTracker.Snapshot(); }
+    }
+
+    public void ClearUnreadForChat(string chatGuid)
+    {
+        bool changed;
+        lock (_sync) changed = _unreadTracker.ClearChat(chatGuid);
+        if (changed)
+        {
+            MessagesChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
 
     public void ClearUnreadCount()
     {
-        if (Interlocked.Exchange(ref _unreadCount, 0) != 0)
+        bool changed;
+        lock (_sync) changed = _unreadTracker.ClearAll();
+        if (changed)
         {
             MessagesChanged?.Invoke(this, EventArgs.Empty);
         }
@@ -215,9 +241,9 @@ public sealed class BlueBubblesService : IDisposable
         bool shouldFetch = false;
         bool subscribeGamingMode = false;
         Interlocked.Increment(ref _configGeneration);
-        Interlocked.Exchange(ref _unreadCount, 0);
         lock (_sync)
         {
+            _unreadTracker.ClearAll();
             _serverUrl = cleanUrl;
             _password = cleanPwd;
             _pollSeconds = clampedPoll;
@@ -295,14 +321,18 @@ public sealed class BlueBubblesService : IDisposable
             const int pageSize = 25;
             const int maxPages = 10; // Up to 250 messages per catch-up sync using saved cursor
             var parsed = new List<BlueBubblesMessage>();
+            bool paginationComplete = true;
+            bool hitKnownGuidAny = false;
+            int pagesFetched = 0;
+            int lastPageCount = 0;
 
             for (int page = 0; page < maxPages; page++)
             {
                 if (gen != Volatile.Read(ref _configGeneration)) return false;
 
                 object payload = canPaginate && afterCursorMs > 0
-                    ? new { limit = pageSize, offset = page * pageSize, sort = "DESC", after = afterCursorMs, with = new[] { "chat" } }
-                    : new { limit = pageSize, offset = page * pageSize, sort = "DESC", with = new[] { "chat" } };
+                    ? new { limit = pageSize, offset = page * pageSize, sort = "DESC", after = afterCursorMs, with = new[] { "chat", "attachment" } }
+                    : new { limit = pageSize, offset = page * pageSize, sort = "DESC", with = new[] { "chat", "attachment" } };
                 using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
                 using var resp = await Http.PostAsync(endpoint, content);
                 if (gen != Volatile.Read(ref _configGeneration)) return false;
@@ -314,6 +344,7 @@ public sealed class BlueBubblesService : IDisposable
                         SetStatus($"BlueBubbles HTTP {(int)resp.StatusCode}");
                         return false;
                     }
+                    paginationComplete = false;
                     break;
                 }
 
@@ -326,16 +357,19 @@ public sealed class BlueBubblesService : IDisposable
                         SetStatus("Connected (no messages returned)");
                         return true;
                     }
+                    paginationComplete = false;
                     break;
                 }
 
+                pagesFetched++;
                 int pageCount = 0;
                 bool hitKnownGuid = false;
                 foreach (var item in dataElem.EnumerateArray())
                 {
                     pageCount++;
                     string msgGuid = item.TryGetProperty("guid", out var mg) ? mg.GetString() ?? string.Empty : string.Empty;
-                    string text = item.TryGetProperty("text", out var tx) && tx.ValueKind == JsonValueKind.String ? tx.GetString() ?? string.Empty : string.Empty;
+                    string rawText = item.TryGetProperty("text", out var tx) && tx.ValueKind == JsonValueKind.String ? tx.GetString() ?? string.Empty : string.Empty;
+                    var (displayText, hasAttachments) = ReliabilityHelpers.ResolveBlueBubblesMessageContent(rawText, item);
                     bool isFromMe = item.TryGetProperty("isFromMe", out var fm) && fm.ValueKind == JsonValueKind.True;
                     long ms = item.TryGetProperty("dateCreated", out var dc) && dc.ValueKind == JsonValueKind.Number ? dc.GetInt64() : 0;
                     var dt = ms > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(ms).ToLocalTime() : DateTimeOffset.Now;
@@ -368,11 +402,13 @@ public sealed class BlueBubblesService : IDisposable
                         if (!isFromMe && knownGuidsSnapshot.Contains(msgGuid))
                         {
                             hitKnownGuid = true;
+                            hitKnownGuidAny = true;
                         }
-                        parsed.Add(new BlueBubblesMessage(msgGuid, chatGuid, senderName, text, dt, isFromMe));
+                        parsed.Add(new BlueBubblesMessage(msgGuid, chatGuid, senderName, displayText, dt, isFromMe, hasAttachments));
                     }
                 }
 
+                lastPageCount = pageCount;
                 // Stop paginating if cold-start seed, partial page, or we caught up to already-seen messages
                 if (!canPaginate || pageCount < pageSize || hitKnownGuid)
                 {
@@ -389,24 +425,38 @@ public sealed class BlueBubblesService : IDisposable
             {
                 if (gen != Volatile.Read(ref _configGeneration)) return false;
                 _recentMessages = parsed.Take(25).ToList();
-                _status = $"Connected ({parsed.Count} synced)";
+                _status = paginationComplete
+                    ? $"Connected ({parsed.Count} synced)"
+                    : $"Connected ({parsed.Count} synced — partial backlog)";
                 int beforeSeenCount = _seenGuids.Count;
                 string? beforeTail = _seenOrder.Count > 0 ? _seenOrder.Last() : null;
-                bool shouldEmit = (_initialFetchDone || _hasPersistedHistory) && raiseBannerForNew;
+                bool isColdStart = !_initialFetchDone && !_hasPersistedHistory;
+                bool shouldEmit = !isColdStart && raiseBannerForNew;
                 newlyArrived = ReliabilityHelpers.ExtractNewIncomingMessages(
                     parsed,
                     m => m.MessageGuid,
-                    m => !m.IsFromMe && !string.IsNullOrWhiteSpace(m.Text),
+                    m => !m.IsFromMe && (!string.IsNullOrWhiteSpace(m.Text) || m.HasAttachments),
                     _seenGuids,
                     _seenOrder,
                     emitNew: shouldEmit);
                 _initialFetchDone = true;
                 _hasPersistedHistory = _seenGuids.Count > 0;
-                long newestMs = parsed.Count > 0 ? parsed.Max(m => m.DateCreated.ToUnixTimeMilliseconds()) : _lastSyncTimestampMs;
-                if (newestMs > _lastSyncTimestampMs) _lastSyncTimestampMs = newestMs;
-                if (newlyArrived.Count > 0)
+                bool canAdvanceCursor = ReliabilityHelpers.ShouldAdvanceSyncCursor(
+                    paginationComplete,
+                    hitKnownGuidAny,
+                    isColdStart,
+                    pagesFetched,
+                    maxPages,
+                    lastPageCount,
+                    pageSize);
+                if (canAdvanceCursor && parsed.Count > 0)
                 {
-                    Interlocked.Add(ref _unreadCount, newlyArrived.Count);
+                    long newestMs = parsed.Max(m => m.DateCreated.ToUnixTimeMilliseconds());
+                    if (newestMs > _lastSyncTimestampMs) _lastSyncTimestampMs = newestMs;
+                }
+                foreach (var arrived in newlyArrived)
+                {
+                    _unreadTracker.Increment(arrived.ChatGuid);
                 }
                 string? afterTail = _seenOrder.Count > 0 ? _seenOrder.Last() : null;
                 if (_seenGuids.Count != beforeSeenCount || !string.Equals(beforeTail, afterTail, StringComparison.Ordinal))

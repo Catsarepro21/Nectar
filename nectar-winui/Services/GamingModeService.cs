@@ -36,6 +36,7 @@ public sealed class GamingModeService
 
     private bool _autoActive;
     private bool _manualOverride;
+    private bool _streamingActive;
     private bool _startOrSearchOpen;
 
     public event EventHandler<bool>? GamingModeChanged;
@@ -44,7 +45,15 @@ public sealed class GamingModeService
 
     public bool IsAutoActive => _autoActive;
     public bool IsStartOrSearchOpen => _startOrSearchOpen;
-    public bool IsActive => _manualOverride || _autoActive;
+    public bool IsActive => _manualOverride || _streamingActive || _autoActive;
+
+    public void SetStreamingSuppression(bool streamingActive)
+    {
+        bool prev = IsActive;
+        _streamingActive = streamingActive;
+        bool next = IsActive;
+        if (prev != next) GamingModeChanged?.Invoke(this, next);
+    }
 
     public bool ManualOverride
     {

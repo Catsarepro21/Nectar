@@ -1,0 +1,238 @@
+<Window
+    x:Class="Nectar.WinUI.Windows.FindMyWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Find My — Nectar">
+
+    <Grid Background="#0B0D12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="44" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Minimal monochrome obsidian title bar -->
+        <Grid Grid.Row="0" Background="#0F1219" BorderBrush="#1C222E" BorderThickness="0,0,0,1" Padding="16,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Ellipse Width="8" Height="8" Fill="#E5E7EB" />
+                <TextBlock Text="Find My"
+                           FontFamily="Segoe UI Variable"
+                           FontSize="13.5"
+                           FontWeight="SemiBold"
+                           Foreground="#F5F7FA" />
+                <TextBlock x:Name="StatusBadgeText"
+                           Text="Ready"
+                           FontFamily="Segoe UI Variable"
+                           FontSize="11.5"
+                           Foreground="#8A94A6"
+                           VerticalAlignment="Center"
+                           Margin="6,0,0,0" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <ProgressRing x:Name="RefreshSpinner"
+                              Width="16"
+                              Height="16"
+                              IsActive="False"
+                              Visibility="Collapsed" />
+                <Button x:Name="RefreshButton"
+                        Click="RefreshButton_Click"
+                        Background="#1A202C"
+                        Foreground="#F5F7FA"
+                        BorderBrush="#2A3242"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="12,5"
+                        FontFamily="Segoe UI Variable"
+                        FontSize="11.5">
+                    Refresh (45s)
+                </Button>
+                <Button Click="OpenICloudFallback_Click"
+                        Background="Transparent"
+                        Foreground="#CBD5E1"
+                        BorderBrush="#2A3242"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="10,5"
+                        FontFamily="Segoe UI Variable"
+                        FontSize="11.5">
+                    iCloud Web
+                </Button>
+            </StackPanel>
+        </Grid>
+
+        <!-- Main split: Sidebar (Devices/Items) + Obsidian Coordinate Map Canvas -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="310" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Left Sidebar -->
+            <Border Grid.Column="0" Background="#0E1118" BorderBrush="#1C222E" BorderThickness="0,0,1,0">
+                <Grid Padding="14" RowSpacing="12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Segmented Devices / Items tabs -->
+                    <Border Grid.Row="0" Background="#141822" CornerRadius="10" Padding="3" BorderBrush="#202736" BorderThickness="1">
+                        <Grid ColumnSpacing="4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="DevicesTabButton"
+                                    Grid.Column="0"
+                                    Click="DevicesTab_Click"
+                                    HorizontalAlignment="Stretch"
+                                    Background="#232A38"
+                                    Foreground="#F5F7FA"
+                                    BorderThickness="0"
+                                    CornerRadius="7"
+                                    Padding="8,6"
+                                    FontFamily="Segoe UI Variable"
+                                    FontSize="12"
+                                    FontWeight="SemiBold"
+                                    Content="Devices (0)" />
+                            <Button x:Name="ItemsTabButton"
+                                    Grid.Column="1"
+                                    Click="ItemsTab_Click"
+                                    HorizontalAlignment="Stretch"
+                                    Background="Transparent"
+                                    Foreground="#8A94A6"
+                                    BorderThickness="0"
+                                    CornerRadius="7"
+                                    Padding="8,6"
+                                    FontFamily="Segoe UI Variable"
+                                    FontSize="12"
+                                    Content="Items (0)" />
+                        </Grid>
+                    </Border>
+
+                    <!-- Device / Item list -->
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <StackPanel x:Name="DeviceListPanel" Spacing="8" />
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+
+            <!-- Right Map & Detail Surface -->
+            <Grid Grid.Column="1" Background="#080A0F">
+                <!-- Obsidian Coordinate Map Canvas -->
+                <Canvas x:Name="MapCanvas" SizeChanged="MapCanvas_SizeChanged" />
+
+                <!-- Capability / Empty State Overlay -->
+                <Border x:Name="CapabilityOverlay"
+                        Visibility="Collapsed"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        MaxWidth="420"
+                        Background="#121620"
+                        BorderBrush="#252D3D"
+                        BorderThickness="1"
+                        CornerRadius="14"
+                        Padding="22">
+                    <StackPanel Spacing="10">
+                        <TextBlock x:Name="CapabilityTitleText"
+                                   Text="Find My Unavailable"
+                                   FontFamily="Segoe UI Variable"
+                                   FontSize="15"
+                                   FontWeight="SemiBold"
+                                   Foreground="#F5F7FA" />
+                        <TextBlock x:Name="CapabilityBodyText"
+                                   Text=""
+                                   FontFamily="Segoe UI Variable"
+                                   FontSize="12.5"
+                                   Foreground="#94A3B8"
+                                   TextWrapping="Wrap" />
+                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,6,0,0">
+                            <Button Click="OpenICloudFallback_Click"
+                                    Background="#F5F7FA"
+                                    Foreground="#0B0D12"
+                                    CornerRadius="8"
+                                    Padding="12,6"
+                                    FontFamily="Segoe UI Variable"
+                                    FontSize="12"
+                                    FontWeight="SemiBold">
+                                Open iCloud Find My
+                            </Button>
+                            <Button Click="OpenSettings_Click"
+                                    Background="#1B2130"
+                                    Foreground="#E2E8F0"
+                                    BorderBrush="#2C3548"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="12,6"
+                                    FontFamily="Segoe UI Variable"
+                                    FontSize="12">
+                                BlueBubbles Settings
+                            </Button>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Selected Device Detail HUD Card -->
+                <Border x:Name="DetailHudCard"
+                        Visibility="Collapsed"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Bottom"
+                        Margin="18"
+                        MinWidth="300"
+                        MaxWidth="420"
+                        Background="#E610141E"
+                        BorderBrush="#2A3244"
+                        BorderThickness="1"
+                        CornerRadius="14"
+                        Padding="16">
+                    <StackPanel Spacing="6">
+                        <TextBlock x:Name="DetailNameText"
+                                   FontFamily="Segoe UI Variable"
+                                   FontSize="15"
+                                   FontWeight="SemiBold"
+                                   Foreground="#F5F7FA" />
+                        <TextBlock x:Name="DetailMetaText"
+                                   FontFamily="Segoe UI Variable"
+                                   FontSize="11.5"
+                                   Foreground="#94A3B8"
+                                   TextWrapping="Wrap" />
+                        <TextBlock x:Name="DetailCoordsText"
+                                   FontFamily="Consolas"
+                                   FontSize="11"
+                                   Foreground="#64748B" />
+                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,6,0,0">
+                            <Button x:Name="OpenInMapsButton"
+                                    Click="OpenInMaps_Click"
+                                    Background="#F5F7FA"
+                                    Foreground="#0B0D12"
+                                    CornerRadius="8"
+                                    Padding="11,5"
+                                    FontFamily="Segoe UI Variable"
+                                    FontSize="11.5"
+                                    FontWeight="SemiBold">
+                                Open in Maps
+                            </Button>
+                            <Button Click="OpenICloudFallback_Click"
+                                    Background="#1B2130"
+                                    Foreground="#E2E8F0"
+                                    BorderBrush="#2C3548"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="11,5"
+                                    FontFamily="Segoe UI Variable"
+                                    FontSize="11.5">
+                                iCloud Find My
+                            </Button>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>

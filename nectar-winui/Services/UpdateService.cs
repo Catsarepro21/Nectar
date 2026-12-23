@@ -36,6 +36,7 @@ public sealed class UpdateService : IDisposable
     private int _checkInFlight;
     private int _consecutiveFailures;
     private UpdateChannel _channel = UpdateChannel.Stable;
+    private long _channelGeneration;
     private int _checkIntervalHours = 6; // 0 = manual only
     private ReleaseUpdateInfo? _availableUpdate;
     private string? _downloadedFilePath;
@@ -77,6 +78,7 @@ public sealed class UpdateService : IDisposable
                 if (changed)
                 {
                     _channel = value;
+                    Interlocked.Increment(ref _channelGeneration);
                     // Invalidate any previously discovered or downloaded update from the other channel
                     _availableUpdate = null;
                     _downloadedFilePath = null;
@@ -146,11 +148,13 @@ public sealed class UpdateService : IDisposable
     public async Task<ReleaseUpdateInfo?> CheckForUpdatesAsync(bool userInitiated = false)
     {
         if (Interlocked.Exchange(ref _checkInFlight, 1) != 0) return AvailableUpdate;
+        long channelGen = Volatile.Read(ref _channelGeneration);
 
         try
         {
             if (userInitiated) SetStatus("Checking for signed WinUI 3 updates...");
             using var resp = await Http.GetAsync(ReleasesApiUrl);
+            if (channelGen != Volatile.Read(ref _channelGeneration)) return null;
             if (!resp.IsSuccessStatusCode)
             {
                 RecordFailure($"Update check HTTP {(int)resp.StatusCode}");
@@ -158,11 +162,13 @@ public sealed class UpdateService : IDisposable
             }
 
             string json = await resp.Content.ReadAsStringAsync();
+            if (channelGen != Volatile.Read(ref _channelGeneration)) return null;
             bool includePre = Channel == UpdateChannel.Prerelease;
             var found = ReliabilityHelpers.SelectBestRelease(json, CurrentVersion, includePre, IsPortableInstall);
 
             lock (_sync)
             {
+                if (channelGen != Volatile.Read(ref _channelGeneration)) return null;
                 _consecutiveFailures = 0;
                 _availableUpdate = found;
                 _downloadedFilePath = null;
@@ -202,6 +208,7 @@ public sealed class UpdateService : IDisposable
 
     public async Task<(bool Ok, string Message)> DownloadAvailableUpdateAsync(CancellationToken ct = default)
     {
+        long channelGen = Volatile.Read(ref _channelGeneration);
         var update = AvailableUpdate;
         if (update is null)
         {
@@ -214,6 +221,12 @@ public sealed class UpdateService : IDisposable
             return (false, StatusMessage);
         }
 
+        if (string.IsNullOrWhiteSpace(update.ManifestUrl))
+        {
+            SetStatus("Update rejected: release is missing the mandatory nectar-winui-manifest.json.");
+            return (false, StatusMessage);
+        }
+
         string updateDir = Path.Combine(Path.GetTempPath(), "NectarUpdates");
         Directory.CreateDirectory(updateDir);
         string destPath = Path.Combine(updateDir, update.AssetName);
@@ -221,31 +234,19 @@ public sealed class UpdateService : IDisposable
 
         try
         {
-            // 1. Resolve mandatory expected SHA-256 digest from WinUI manifest or SHA256SUMS.txt BEFORE downloading
-            string? expectedHash = null;
-            if (!string.IsNullOrWhiteSpace(update.ManifestUrl))
+            // 1. Mandatory WinUI 3 multi-asset manifest validation BEFORE downloading
+            SetStatus("Verifying WinUI release manifest...");
+            string manifestJson = await Http.GetStringAsync(update.ManifestUrl, ct);
+            if (channelGen != Volatile.Read(ref _channelGeneration))
             {
-                SetStatus("Verifying WinUI release manifest...");
-                string manifestJson = await Http.GetStringAsync(update.ManifestUrl, ct);
-                if (!ReliabilityHelpers.TryValidateWinUiManifest(manifestJson, update.AssetName, out var manifest, out string err))
-                {
-                    SetStatus($"Update rejected: {err}");
-                    return (false, StatusMessage);
-                }
-                expectedHash = manifest!.Sha256.Trim().ToLowerInvariant();
+                return (false, "Update canceled because the update channel changed.");
             }
-            else if (!string.IsNullOrWhiteSpace(update.Sha256SumsUrl))
+            if (!ReliabilityHelpers.TryValidateWinUiManifest(manifestJson, update.AssetName, update.Version, out var manifest, out string err))
             {
-                SetStatus("Fetching release SHA-256 checksums...");
-                string sumsText = await Http.GetStringAsync(update.Sha256SumsUrl, ct);
-                expectedHash = ReliabilityHelpers.ParseSha256Sums(sumsText, update.AssetName);
-            }
-
-            if (string.IsNullOrWhiteSpace(expectedHash))
-            {
-                SetStatus("Update rejected: release is missing a verified SHA-256 checksum.");
+                SetStatus($"Update rejected: {err}");
                 return (false, StatusMessage);
             }
+            string expectedHash = manifest!.Sha256!.Trim().ToLowerInvariant();
 
             // 2. Stream download to temp .part file
             SetStatus($"Downloading {update.TagName}...");
@@ -262,6 +263,12 @@ public sealed class UpdateService : IDisposable
                 int read;
                 while ((read = await stream.ReadAsync(buffer, ct)) > 0)
                 {
+                    if (channelGen != Volatile.Read(ref _channelGeneration))
+                    {
+                        fs.Close();
+                        SafeDeleteFile(tmpPath);
+                        return (false, "Update canceled because the update channel changed.");
+                    }
                     await fs.WriteAsync(buffer.AsMemory(0, read), ct);
                     downloaded += read;
                     if (totalBytes > 0)
@@ -288,12 +295,12 @@ public sealed class UpdateService : IDisposable
                 return (false, StatusMessage);
             }
 
-            // 4. Mandatory Authenticode signature verification (both .exe installers and Nectar.exe inside portable .zip)
-            SetStatus("Verifying Authenticode digital signature...");
+            // 4. Mandatory Authenticode signature + publisher verification (both .exe installers and Nectar.exe inside portable .zip)
+            SetStatus("Verifying Authenticode digital signature & publisher...");
             if (update.AssetName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
             {
-                string sigStatus = CheckAuthenticodeStatus(tmpPath);
-                if (!ReliabilityHelpers.IsTrustedAuthenticodeStatus(sigStatus))
+                var (sigStatus, sigSubject) = CheckAuthenticodeSignature(tmpPath);
+                if (!ReliabilityHelpers.IsTrustedAuthenticodeSignature(sigStatus, sigSubject))
                 {
                     SafeDeleteFile(tmpPath);
                     SetStatus($"Update rejected: untrusted installer signature ({sigStatus}).");
@@ -313,8 +320,8 @@ public sealed class UpdateService : IDisposable
                         SetStatus("Update rejected: portable archive does not contain Nectar.exe.");
                         return (false, StatusMessage);
                     }
-                    string sigStatus = CheckAuthenticodeStatus(extractedExe);
-                    if (!ReliabilityHelpers.IsTrustedAuthenticodeStatus(sigStatus))
+                    var (sigStatus, sigSubject) = CheckAuthenticodeSignature(extractedExe);
+                    if (!ReliabilityHelpers.IsTrustedAuthenticodeSignature(sigStatus, sigSubject))
                     {
                         SafeDeleteFile(tmpPath);
                         SetStatus($"Update rejected: untrusted portable binary signature ({sigStatus}).");
@@ -327,14 +334,25 @@ public sealed class UpdateService : IDisposable
                 }
             }
 
+            if (channelGen != Volatile.Read(ref _channelGeneration))
+            {
+                SafeDeleteFile(tmpPath);
+                return (false, "Update canceled because the update channel changed.");
+            }
+
             File.Move(tmpPath, destPath, overwrite: true);
 
             // 5. Only mark ready and notify AFTER all cryptographic & signature checks succeed
             lock (_sync)
             {
+                if (channelGen != Volatile.Read(ref _channelGeneration))
+                {
+                    SafeDeleteFile(destPath);
+                    return (false, "Update canceled because the update channel changed.");
+                }
                 _downloadedFilePath = destPath;
                 _downloadProgress = 1.0;
-                _status = $"Verified & ready to install {update.TagName} (SHA-256 + Valid signature)";
+                _status = $"Verified & ready to install {update.TagName} (SHA-256 + Valid publisher signature)";
             }
             DownloadProgressChanged?.Invoke(this, (1.0, $"Verified: Nectar {update.TagName}"));
             UpdateVerifiedReady?.Invoke(this, update);
@@ -366,10 +384,11 @@ public sealed class UpdateService : IDisposable
                 ZipFile.ExtractToDirectory(file, extractDir, overwriteFiles: true);
 
                 string extractedExe = Path.Combine(extractDir, "Nectar.exe");
-                if (!File.Exists(extractedExe) || !ReliabilityHelpers.IsTrustedAuthenticodeStatus(CheckAuthenticodeStatus(extractedExe)))
+                var (zStatus, zSubject) = File.Exists(extractedExe) ? CheckAuthenticodeSignature(extractedExe) : ("Missing", string.Empty);
+                if (!File.Exists(extractedExe) || !ReliabilityHelpers.IsTrustedAuthenticodeSignature(zStatus, zSubject))
                 {
                     try { Directory.Delete(extractDir, recursive: true); } catch { }
-                    return (false, "Update rejected: extracted portable binary failed signature verification.");
+                    return (false, "Update rejected: extracted portable binary failed signature & publisher verification.");
                 }
 
                 string logDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Nectar");
@@ -390,9 +409,10 @@ public sealed class UpdateService : IDisposable
                 return (true, "Applying verified portable update with rollback protection...");
             }
 
-            if (!ReliabilityHelpers.IsTrustedAuthenticodeStatus(CheckAuthenticodeStatus(file)))
+            var (exeStatus, exeSubject) = CheckAuthenticodeSignature(file);
+            if (!ReliabilityHelpers.IsTrustedAuthenticodeSignature(exeStatus, exeSubject))
             {
-                return (false, "Update rejected: installer signature is no longer valid.");
+                return (false, "Update rejected: installer signature or publisher is no longer valid.");
             }
 
             Process.Start(new ProcessStartInfo
@@ -421,7 +441,7 @@ public sealed class UpdateService : IDisposable
         return Convert.ToHexString(hash).ToLowerInvariant();
     }
 
-    private static string CheckAuthenticodeStatus(string exePath)
+    private static (string Status, string Subject) CheckAuthenticodeSignature(string exePath)
     {
         try
         {
@@ -429,20 +449,22 @@ public sealed class UpdateService : IDisposable
             using var p = Process.Start(new ProcessStartInfo
             {
                 FileName = "powershell.exe",
-                Arguments = $"-NoProfile -NonInteractive -WindowStyle Hidden -Command \"(Get-AuthenticodeSignature -LiteralPath '{escaped}').Status\"",
+                Arguments = $"-NoProfile -NonInteractive -WindowStyle Hidden -Command \"$s = Get-AuthenticodeSignature -LiteralPath '{escaped}'; Write-Output ($s.Status.ToString() + '|' + ($s.SignerCertificate.Subject -replace '[\r\n]', ' '))\"",
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
                 WindowStyle = ProcessWindowStyle.Hidden
             });
-            if (p is null) return "Unknown";
+            if (p is null) return ("Unknown", string.Empty);
             string output = p.StandardOutput.ReadToEnd().Trim();
             p.WaitForExit(4000);
-            return string.IsNullOrWhiteSpace(output) ? "Unknown" : output;
+            int sep = output.IndexOf('|');
+            if (sep < 0) return (string.IsNullOrWhiteSpace(output) ? "Unknown" : output, string.Empty);
+            return (output[..sep].Trim(), output[(sep + 1)..].Trim());
         }
         catch
         {
-            return "Unknown";
+            return ("Unknown", string.Empty);
         }
     }
 

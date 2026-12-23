@@ -15,12 +15,18 @@ public sealed record ReleaseUpdateInfo(
     string? ManifestUrl,
     string HtmlUrl);
 
+public sealed record WinUiManifestAsset(
+    string AssetName,
+    string Sha256,
+    string? Kind = null);
+
 public sealed record WinUiUpdateManifest(
     string Shell,
     string Arch,
     string Version,
-    string AssetName,
-    string Sha256);
+    string? AssetName = null,
+    string? Sha256 = null,
+    List<WinUiManifestAsset>? Assets = null);
 
 /// <summary>
 /// Platform-neutral reliability, credential-safety, notification-tracking,
@@ -32,6 +38,122 @@ public static partial class ReliabilityHelpers
     public const int DefaultBlueBubblesMaxSeen = 256;
     public const string ExpectedShellId = "winui3";
     public const string ExpectedArchId = "x64";
+    public const string DefaultExpectedPublisher = "Nectar";
+
+    /// <summary>
+    /// Determines whether BlueBubbles should advance its persisted synchronization cursor.
+    /// Never advances when pagination was truncated at maxPages or terminated by an intermediate failure.
+    /// </summary>
+    public static bool ShouldAdvanceSyncCursor(
+        bool paginationComplete,
+        bool hitKnownGuid,
+        bool isColdStart,
+        int pagesFetched,
+        int maxPages,
+        int lastPageCount,
+        int pageSize)
+    {
+        if (isColdStart) return pagesFetched > 0;
+        if (!paginationComplete) return false;
+        if (hitKnownGuid) return true;
+        if (pagesFetched >= maxPages && lastPageCount >= pageSize) return false;
+        return true;
+    }
+
+    /// <summary>
+    /// Formats a clean display text for BlueBubbles messages, preserving attachment-only
+    /// messages (photos, videos, audio, files) instead of dropping them when text is empty.
+    /// </summary>
+    public static (string DisplayText, bool HasAttachments) ResolveBlueBubblesMessageContent(
+        string? rawText,
+        JsonElement itemElement)
+    {
+        string text = (rawText ?? string.Empty).Trim();
+        int attachmentCount = 0;
+        string? firstMime = null;
+        string? firstName = null;
+
+        if (itemElement.TryGetProperty("attachments", out var atts) && atts.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var att in atts.EnumerateArray())
+            {
+                attachmentCount++;
+                if (firstMime is null && att.TryGetProperty("mimeType", out var mt) && mt.ValueKind == JsonValueKind.String)
+                {
+                    firstMime = mt.GetString();
+                }
+                if (firstName is null && att.TryGetProperty("transferName", out var tn) && tn.ValueKind == JsonValueKind.String)
+                {
+                    firstName = tn.GetString();
+                }
+            }
+        }
+        else if (itemElement.TryGetProperty("hasAttachments", out var ha) && ha.ValueKind == JsonValueKind.True)
+        {
+            attachmentCount = 1;
+        }
+
+        bool hasAttachments = attachmentCount > 0;
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            return (text, hasAttachments);
+        }
+
+        if (!hasAttachments)
+        {
+            return (string.Empty, false);
+        }
+
+        string label = firstMime?.ToLowerInvariant() switch
+        {
+            string m when m.StartsWith("image/", StringComparison.Ordinal) => "Photo",
+            string m when m.StartsWith("video/", StringComparison.Ordinal) => "Video",
+            string m when m.StartsWith("audio/", StringComparison.Ordinal) => "Audio",
+            _ => !string.IsNullOrWhiteSpace(firstName) ? firstName.Trim() : "Attachment"
+        };
+
+        string summary = attachmentCount > 1 ? $"[{attachmentCount} Attachments]" : $"[{label}]";
+        return (summary, true);
+    }
+
+    public sealed class PerConversationUnreadTracker
+    {
+        private readonly Dictionary<string, int> _byChat = new(StringComparer.OrdinalIgnoreCase);
+
+        public int TotalUnread => _byChat.Values.Sum();
+
+        public int GetForChat(string? chatGuid)
+        {
+            string key = NormalizeChatKey(chatGuid);
+            return _byChat.TryGetValue(key, out int count) ? count : 0;
+        }
+
+        public IReadOnlyDictionary<string, int> Snapshot() =>
+            new Dictionary<string, int>(_byChat, StringComparer.OrdinalIgnoreCase);
+
+        public void Increment(string? chatGuid, int delta = 1)
+        {
+            if (delta <= 0) return;
+            string key = NormalizeChatKey(chatGuid);
+            _byChat[key] = _byChat.TryGetValue(key, out int cur) ? cur + delta : delta;
+        }
+
+        public bool ClearChat(string? chatGuid)
+        {
+            string key = NormalizeChatKey(chatGuid);
+            return _byChat.Remove(key);
+        }
+
+        public bool ClearAll()
+        {
+            if (_byChat.Count == 0) return false;
+            _byChat.Clear();
+            return true;
+        }
+
+        private static string NormalizeChatKey(string? chatGuid) =>
+            string.IsNullOrWhiteSpace(chatGuid) ? "_unknown" : chatGuid.Trim();
+    }
 
     private sealed record ServerBoundSecretEnvelope(string ServerUrl, string ProtectedPassword);
 
@@ -210,14 +332,20 @@ public static partial class ReliabilityHelpers
                                 [void]$attemptedSet.Add($rel)
                             }
                             foreach ($rel in $attemptedSet) {
-                                if (-not $backupSet.Contains($rel)) {
-                                    $candidate = Join-Path $dstNorm $rel
+                                $candidate = Join-Path $dstNorm $rel
+                                if ($backupSet.Contains($rel)) {
+                                    $backupFile = Join-Path $backup $rel
+                                    $parentDir = Split-Path -Path $candidate -Parent
+                                    if ($parentDir -and -not (Test-Path -LiteralPath $parentDir)) {
+                                        New-Item -ItemType Directory -Path $parentDir -Force -ErrorAction Stop | Out-Null
+                                    }
+                                    Copy-Item -LiteralPath $backupFile -Destination $candidate -Force -ErrorAction Stop
+                                } else {
                                     if (Test-Path -LiteralPath $candidate -PathType Leaf) {
                                         Remove-Item -LiteralPath $candidate -Force -ErrorAction SilentlyContinue
                                     }
                                 }
                             }
-                            Copy-Item -Path (Join-Path $backup '*') -Destination $dst -Recurse -Force -ErrorAction Stop
                             $rolledBack = $true
                             Write-SwapLog "Rollback succeeded."
                         } catch {
@@ -326,6 +454,14 @@ public static partial class ReliabilityHelpers
         string? manifestJson,
         string expectedAssetName,
         out WinUiUpdateManifest? manifest,
+        out string error) =>
+        TryValidateWinUiManifest(manifestJson, expectedAssetName, expectedVersion: null, out manifest, out error);
+
+    public static bool TryValidateWinUiManifest(
+        string? manifestJson,
+        string expectedAssetName,
+        string? expectedVersion,
+        out WinUiUpdateManifest? manifest,
         out string error)
     {
         manifest = null;
@@ -355,17 +491,46 @@ public static partial class ReliabilityHelpers
                 error = $"Manifest architecture mismatch (expected {ExpectedArchId}, got {parsed.Arch}).";
                 return false;
             }
-            if (!expectedAssetName.Equals(parsed.AssetName?.Trim(), StringComparison.OrdinalIgnoreCase))
+            if (!string.IsNullOrWhiteSpace(expectedVersion))
             {
-                error = $"Manifest asset mismatch (expected {expectedAssetName}, got {parsed.AssetName}).";
+                string normExpected = expectedVersion.Trim().TrimStart('v', 'V');
+                string normManifest = (parsed.Version ?? string.Empty).Trim().TrimStart('v', 'V');
+                if (!normExpected.Equals(normManifest, StringComparison.OrdinalIgnoreCase))
+                {
+                    error = $"Manifest version mismatch (expected {normExpected}, got {parsed.Version}).";
+                    return false;
+                }
+            }
+
+            string? matchedAssetName = null;
+            string? matchedSha = null;
+            if (parsed.Assets is { Count: > 0 })
+            {
+                var entry = parsed.Assets.FirstOrDefault(a =>
+                    expectedAssetName.Equals(a.AssetName?.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (entry is not null)
+                {
+                    matchedAssetName = entry.AssetName.Trim();
+                    matchedSha = entry.Sha256?.Trim();
+                }
+            }
+            else if (expectedAssetName.Equals(parsed.AssetName?.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                matchedAssetName = parsed.AssetName!.Trim();
+                matchedSha = parsed.Sha256?.Trim();
+            }
+
+            if (string.IsNullOrWhiteSpace(matchedAssetName))
+            {
+                error = $"Manifest does not list asset {expectedAssetName}.";
                 return false;
             }
-            if (string.IsNullOrWhiteSpace(parsed.Sha256) || parsed.Sha256.Trim().Length != 64)
+            if (string.IsNullOrWhiteSpace(matchedSha) || matchedSha.Length != 64 || !IsHexString(matchedSha))
             {
                 error = "Manifest is missing a valid 64-char SHA-256 digest.";
                 return false;
             }
-            manifest = parsed;
+            manifest = parsed with { AssetName = matchedAssetName, Sha256 = matchedSha.ToLowerInvariant() };
             return true;
         }
         catch (Exception ex)
@@ -375,8 +540,34 @@ public static partial class ReliabilityHelpers
         }
     }
 
+    private static bool IsHexString(string value)
+    {
+        foreach (char c in value)
+        {
+            bool isHex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+            if (!isHex) return false;
+        }
+        return true;
+    }
+
     public static bool IsTrustedAuthenticodeStatus(string? status) =>
         "Valid".Equals(status?.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsTrustedAuthenticodeSignature(
+        string? status,
+        string? signerSubject,
+        string? expectedPublisher = null)
+    {
+        if (!IsTrustedAuthenticodeStatus(status)) return false;
+        if (string.IsNullOrWhiteSpace(signerSubject)) return false;
+        string subject = signerSubject.Trim();
+        if (!string.IsNullOrWhiteSpace(expectedPublisher))
+        {
+            return subject.Contains(expectedPublisher.Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+        return subject.Contains(DefaultExpectedPublisher, StringComparison.OrdinalIgnoreCase)
+            || subject.Contains("Catsarepro21", StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>
     /// Selects the newest eligible WinUI 3 x64 GitHub release newer than <paramref name="currentVersion"/>.
