@@ -174,47 +174,8 @@ public sealed class LocalBuilderService
         string scriptPath = Path.Combine(Path.GetTempPath(), "nectar-winui-swap.ps1");
         string logDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Nectar");
         Directory.CreateDirectory(logDir);
-        string logPath = Path.Combine(logDir, "swap.log").Replace("'", "''");
-        string escapedSource = sourceDir.Replace("'", "''");
-        string escapedTarget = targetDir.TrimEnd('\\').Replace("'", "''");
-
-        string script = $$"""
-            $ErrorActionPreference = 'Continue'
-            $log = '{{logPath}}'
-            function Write-SwapLog($m) { Add-Content -Path $log -Value ("[" + (Get-Date -Format 'u') + "] " + $m) }
-            Write-SwapLog "Swap started for PID {{currentPid}}"
-            try { Wait-Process -Id {{currentPid}} -Timeout 30 -ErrorAction SilentlyContinue } catch {}
-            Start-Sleep -Milliseconds 400
-            $src = '{{escapedSource}}'
-            $dst = '{{escapedTarget}}'
-            $srcNorm = [System.IO.Path]::GetFullPath($src).TrimEnd('\')
-            $dstNorm = [System.IO.Path]::GetFullPath($dst).TrimEnd('\')
-            $copied = $false
-            if ($srcNorm.Equals($dstNorm, [System.StringComparison]::OrdinalIgnoreCase)) {
-                $copied = $true
-                Write-SwapLog "Source and target directories match ($dstNorm); skipping self-copy."
-            } else {
-                for ($attempt = 1; $attempt -le 15; $attempt++) {
-                    try {
-                        Copy-Item -Path (Join-Path $src '*') -Destination $dst -Recurse -Force -ErrorAction Stop
-                        $copied = $true
-                        Write-SwapLog "Copied binaries on attempt $attempt"
-                        break
-                    } catch {
-                        Write-SwapLog "Attempt $attempt locked: $($_.Exception.Message)"
-                        Start-Sleep -Milliseconds 400
-                    }
-                }
-            }
-            $exe = Join-Path $dst 'Nectar.exe'
-            if (Test-Path $exe) {
-                Write-SwapLog "Relaunching $exe (copied=$copied)"
-                Start-Process -FilePath $exe -WorkingDirectory $dst
-            } else {
-                Write-SwapLog "ERROR: $exe not found"
-            }
-            Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue
-            """;
+        string logPath = Path.Combine(logDir, "swap.log");
+        string script = ReliabilityHelpers.BuildLocalBuilderSwapScript(sourceDir, targetDir, currentPid, logPath);
 
         File.WriteAllText(scriptPath, script, Encoding.UTF8);
 

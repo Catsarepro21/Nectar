@@ -19,6 +19,8 @@ public sealed class TaskbarService : IDisposable
     private IntPtr _trayShowHook = IntPtr.Zero;
     private IntPtr _trayUncloakHook = IntPtr.Zero;
     private IntPtr _primaryTrayHwnd = IntPtr.Zero;
+    private uint _hookedExplorerPid;
+    private bool _explorerRecoverySubscribed;
 
     public event EventHandler<bool>? HideTaskbarChanged;
 
@@ -38,11 +40,46 @@ public sealed class TaskbarService : IDisposable
     public void Initialize(bool hideByDefault = true)
     {
         StartEmergencyHotkeyListener();
+        if (!_explorerRecoverySubscribed)
+        {
+            _explorerRecoverySubscribed = true;
+            App.GamingMode.ForegroundWindowChanged += OnForegroundWindowChanged;
+        }
         _hideTaskbar = hideByDefault;
         if (_hideTaskbar)
         {
             Hide();
         }
+    }
+
+    private void OnForegroundWindowChanged(object? sender, IntPtr _) => EnsureTrayGuardHealthy();
+
+    /// <summary>
+    /// Event-driven recovery after explorer.exe restarts: if Shell_TrayWnd has a new HWND
+    /// or explorer PID, re-installs the WinEvent hooks and re-hides the taskbar.
+    /// </summary>
+    public void EnsureTrayGuardHealthy()
+    {
+        if (!_hideTaskbar || Volatile.Read(ref _suppressTaskbarRehide) != 0) return;
+        IntPtr currentTray = Win32InteropHelper.FindWindowW("Shell_TrayWnd", null);
+        if (currentTray == IntPtr.Zero) return;
+        _ = Win32InteropHelper.GetWindowThreadProcessId(currentTray, out uint currentPid);
+        if (currentPid == 0) return;
+
+        bool needsRehook;
+        lock (_sync)
+        {
+            needsRehook = currentTray != _primaryTrayHwnd
+                || currentPid != _hookedExplorerPid
+                || _trayShowHook == IntPtr.Zero
+                || !Win32InteropHelper.IsWindow(_primaryTrayHwnd);
+            if (!needsRehook) return;
+
+            UninstallTrayVisibilityGuard();
+            SetTaskbarsVisible(false);
+            InstallTrayVisibilityGuard();
+        }
+        Win32InteropHelper.Log($"TaskbarService recovered tray visibility guard after Explorer restart (PID {currentPid}).");
     }
 
     public void Hide()
@@ -80,6 +117,7 @@ public sealed class TaskbarService : IDisposable
             _primaryTrayHwnd = primary;
             _ = Win32InteropHelper.GetWindowThreadProcessId(primary, out uint explorerPid);
             if (explorerPid == 0) return;
+            _hookedExplorerPid = explorerPid;
 
             _trayEventProc = OnExplorerTrayEvent;
             if (!_trayEventPin.IsAllocated)
@@ -134,6 +172,7 @@ public sealed class TaskbarService : IDisposable
             _trayEventPin.Free();
         }
         _trayEventProc = null;
+        _hookedExplorerPid = 0;
     }
 
     private void OnExplorerTrayEvent(
@@ -444,6 +483,11 @@ public sealed class TaskbarService : IDisposable
 
     public void Dispose()
     {
+        if (_explorerRecoverySubscribed)
+        {
+            _explorerRecoverySubscribed = false;
+            App.GamingMode.ForegroundWindowChanged -= OnForegroundWindowChanged;
+        }
         uint tid = _hotkeyThreadId;
         if (tid != 0)
         {

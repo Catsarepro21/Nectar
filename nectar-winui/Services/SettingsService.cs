@@ -501,9 +501,15 @@ public sealed class SettingsService
 
             if (!string.IsNullOrWhiteSpace(snap.BlueBubblesServerUrl))
             {
-                string pwd = !string.IsNullOrWhiteSpace(App.BlueBubbles.Password)
-                    ? App.BlueBubbles.Password
-                    : BlueBubblesService.LoadProtectedPassword();
+                bool reusePwd = ReliabilityHelpers.ShouldReuseSavedBlueBubblesPassword(
+                    isStartupLoad,
+                    App.BlueBubbles.ServerUrl,
+                    snap.BlueBubblesServerUrl);
+                string pwd = reusePwd
+                    ? (!string.IsNullOrWhiteSpace(App.BlueBubbles.Password)
+                        ? App.BlueBubbles.Password
+                        : BlueBubblesService.LoadProtectedPassword())
+                    : string.Empty;
                 App.BlueBubbles.Configure(snap.BlueBubblesServerUrl, pwd, snap.BlueBubblesPollSeconds, persistPassword: false);
             }
             App.IPhoneLink.CustomPath = snap.IPhoneLinkPath ?? string.Empty;

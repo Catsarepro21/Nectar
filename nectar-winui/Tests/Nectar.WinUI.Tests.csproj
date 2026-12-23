@@ -35,5 +35,6 @@
     <Compile Include="..\Services\PlayniteService.cs" Link="PlayniteService.cs" />
     <Compile Include="..\Services\AdGuardHomeService.cs" Link="AdGuardHomeService.cs" />
     <Compile Include="..\Services\AppIntegrationService.cs" Link="AppIntegrationService.cs" />
+    <Compile Include="..\Services\ReliabilityHelpers.cs" Link="ReliabilityHelpers.cs" />
   </ItemGroup>
 </Project>

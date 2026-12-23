@@ -29,6 +29,7 @@ public sealed class BlueBubblesService : IDisposable
     private readonly Queue<string> _seenOrder = new();
     private readonly HashSet<string> _seenGuids = new(StringComparer.Ordinal);
     private bool _initialFetchDone;
+    private bool _gamingModeSubscribed;
     private string _status = "Dormant (configure server URL & password in Settings)";
     private List<BlueBubblesMessage> _recentMessages = [];
 
@@ -73,6 +74,60 @@ public sealed class BlueBubblesService : IDisposable
 
     private static string ProtectedPasswordFilePath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Nectar", "bluebubbles.cred");
+
+    private static string SeenGuidsFilePath =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Nectar", "bluebubbles-seen.json");
+
+    private sealed record SeenGuidsState(string ServerUrl, List<string> Guids);
+
+    private void LoadPersistedSeenGuidsLocked(string serverUrl)
+    {
+        _seenGuids.Clear();
+        _seenOrder.Clear();
+        if (string.IsNullOrWhiteSpace(serverUrl)) return;
+        try
+        {
+            string path = SeenGuidsFilePath;
+            if (!File.Exists(path)) return;
+            var state = JsonSerializer.Deserialize<SeenGuidsState>(File.ReadAllText(path));
+            if (state is null || !ReliabilityHelpers.NormalizeServerUrl(state.ServerUrl)
+                .Equals(ReliabilityHelpers.NormalizeServerUrl(serverUrl), StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+            if (state.Guids is null) return;
+            foreach (var guid in state.Guids.TakeLast(ReliabilityHelpers.DefaultBlueBubblesMaxSeen))
+            {
+                if (!string.IsNullOrWhiteSpace(guid) && _seenGuids.Add(guid))
+                {
+                    _seenOrder.Enqueue(guid);
+                }
+            }
+        }
+        catch { }
+    }
+
+    private static void PersistSeenGuids(string serverUrl, List<string> orderedGuids)
+    {
+        try
+        {
+            string path = SeenGuidsFilePath;
+            string? dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            string tmp = path + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(new SeenGuidsState(serverUrl, orderedGuids)));
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch { }
+    }
+
+    private void OnGamingModeChanged(object? sender, bool isActive)
+    {
+        if (!isActive && IsConfigured)
+        {
+            _ = FetchRecentMessagesAsync(raiseBannerForNew: true);
+        }
+    }
 
     public static string LoadProtectedPassword()
     {
@@ -122,6 +177,7 @@ public sealed class BlueBubblesService : IDisposable
         }
 
         bool shouldFetch = false;
+        bool subscribeGamingMode = false;
         lock (_sync)
         {
             _serverUrl = cleanUrl;
@@ -136,10 +192,13 @@ public sealed class BlueBubblesService : IDisposable
                 _recentMessages = [];
                 _seenGuids.Clear();
                 _seenOrder.Clear();
-                _status = "Dormant (configure server URL & password in Settings)";
+                _status = string.IsNullOrWhiteSpace(_serverUrl)
+                    ? "Dormant (configure server URL & password in Settings)"
+                    : "Credentials required (re-enter BlueBubbles password in Settings)";
             }
             else
             {
+                LoadPersistedSeenGuidsLocked(_serverUrl);
                 _status = clampedPoll > 0 ? $"Configured (poll {clampedPoll}s)" : "Configured (on-demand only)";
                 if (clampedPoll > 0)
                 {
@@ -151,8 +210,17 @@ public sealed class BlueBubblesService : IDisposable
                         }
                     }, null, TimeSpan.FromSeconds(clampedPoll), TimeSpan.FromSeconds(clampedPoll));
                 }
+                if (!_gamingModeSubscribed)
+                {
+                    _gamingModeSubscribed = true;
+                    subscribeGamingMode = true;
+                }
                 shouldFetch = true;
             }
+        }
+        if (subscribeGamingMode)
+        {
+            App.GamingMode.GamingModeChanged += OnGamingModeChanged;
         }
 
         MessagesChanged?.Invoke(this, EventArgs.Empty);
@@ -179,7 +247,7 @@ public sealed class BlueBubblesService : IDisposable
             string endpoint = $"{url}/api/v1/message/query?password={Uri.EscapeDataString(pwd)}";
             var payload = new
             {
-                limit = 6,
+                limit = 25,
                 offset = 0,
                 sort = "DESC",
                 with = new[] { "chat" }
@@ -238,34 +306,39 @@ public sealed class BlueBubblesService : IDisposable
                 }
             }
 
-            BlueBubblesMessage? newestIncoming = null;
+            List<BlueBubblesMessage> newlyArrived;
+            List<string>? seenSnapshotToPersist = null;
             lock (_sync)
             {
                 _recentMessages = parsed;
                 _status = $"Connected ({parsed.Count} recent)";
-                foreach (var msg in parsed.Where(m => !m.IsFromMe && !string.IsNullOrWhiteSpace(m.Text)))
-                {
-                    bool isNew = _seenGuids.Add(msg.MessageGuid);
-                    if (isNew)
-                    {
-                        _seenOrder.Enqueue(msg.MessageGuid);
-                        while (_seenOrder.Count > 32)
-                        {
-                            _seenGuids.Remove(_seenOrder.Dequeue());
-                        }
-                        if (_initialFetchDone && raiseBannerForNew && newestIncoming is null)
-                        {
-                            newestIncoming = msg;
-                        }
-                    }
-                }
+                int beforeSeenCount = _seenGuids.Count;
+                string? beforeTail = _seenOrder.Count > 0 ? _seenOrder.Last() : null;
+                bool shouldEmit = _initialFetchDone && raiseBannerForNew;
+                newlyArrived = ReliabilityHelpers.ExtractNewIncomingMessages(
+                    parsed,
+                    m => m.MessageGuid,
+                    m => !m.IsFromMe && !string.IsNullOrWhiteSpace(m.Text),
+                    _seenGuids,
+                    _seenOrder,
+                    emitNew: shouldEmit);
                 _initialFetchDone = true;
+                string? afterTail = _seenOrder.Count > 0 ? _seenOrder.Last() : null;
+                if (_seenGuids.Count != beforeSeenCount || !string.Equals(beforeTail, afterTail, StringComparison.Ordinal))
+                {
+                    seenSnapshotToPersist = [.. _seenOrder];
+                }
+            }
+
+            if (seenSnapshotToPersist is not null)
+            {
+                PersistSeenGuids(url, seenSnapshotToPersist);
             }
 
             MessagesChanged?.Invoke(this, EventArgs.Empty);
-            if (newestIncoming is not null)
+            foreach (var msg in newlyArrived)
             {
-                NewMessageArrived?.Invoke(this, newestIncoming);
+                NewMessageArrived?.Invoke(this, msg);
             }
             return true;
         }
@@ -347,10 +420,20 @@ public sealed class BlueBubblesService : IDisposable
 
     public void Dispose()
     {
+        bool unsub = false;
         lock (_sync)
         {
             _pollTimer?.Dispose();
             _pollTimer = null;
+            if (_gamingModeSubscribed)
+            {
+                _gamingModeSubscribed = false;
+                unsub = true;
+            }
+        }
+        if (unsub)
+        {
+            App.GamingMode.GamingModeChanged -= OnGamingModeChanged;
         }
     }
 }

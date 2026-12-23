@@ -3594,12 +3594,18 @@ public sealed partial class IslandWindow : Window
             if (active)
             {
                 _hoverExpandTimer.Stop();
+                if (_edgePollTimer.IsEnabled) _edgePollTimer.Stop();
+                _pendingBlueBubblesBanners.Clear();
                 DismissEphemeralOverlays();
                 if (_mediaTickTimer.IsEnabled) _mediaTickTimer.Stop();
             }
-            else if (App.Media.Current.IsPlaying && !_mediaTickTimer.IsEnabled)
+            else
             {
-                _mediaTickTimer.Start();
+                if (!_edgePollTimer.IsEnabled) _edgePollTimer.Start();
+                if (App.Media.Current.IsPlaying && !_mediaTickTimer.IsEnabled)
+                {
+                    _mediaTickTimer.Start();
+                }
             }
             UpdateRetractedState();
         });
@@ -3868,40 +3874,53 @@ public sealed partial class IslandWindow : Window
         }
     }
 
+    private readonly Queue<BlueBubblesMessage> _pendingBlueBubblesBanners = new();
+
     private void OnBlueBubblesMessageArrived(object? sender, BlueBubblesMessage msg)
     {
         DispatcherQueue.TryEnqueue(() =>
         {
             if (_isExpanded || App.GamingMode.IsActive) return;
             if (_dndEnabled && string.IsNullOrEmpty(OtpCodeExtractor.TryExtract($"{msg.SenderName} {msg.Text}"))) return;
-            EnsureNotchVisible();
-            _showingHud = false;
-            _hudDismissTimer.Stop();
-            HardwareHudView.Visibility = Visibility.Collapsed;
-
-            _activeBannerToast = null;
-        _activeBlueBubblesMessage = null;
-        if (BannerQuickReplyRow is not null) BannerQuickReplyRow.Visibility = Visibility.Collapsed;
-            _activeBlueBubblesMessage = msg;
-            _showingBanner = true;
-
-            BannerAppNameText.Text = "iMessage · BlueBubbles";
-            BannerTitleText.Text = msg.SenderName;
-            BannerBodyText.Text = msg.Text;
-            BannerBodyText.Visibility = string.IsNullOrWhiteSpace(msg.Text) ? Visibility.Collapsed : Visibility.Visible;
-            UpdateBannerOtpPill($"{msg.SenderName} {msg.Text}");
-            if (BannerQuickReplyRow is not null) BannerQuickReplyRow.Visibility = Visibility.Visible;
-            if (BannerReplyBox is not null) BannerReplyBox.Text = string.Empty;
-
-            CollapsedView.Visibility = Visibility.Collapsed;
-            NotificationBannerView.Visibility = Visibility.Visible;
-            ApplyNotchSurfaceVisual();
-            ResizeAndPositionIsland();
-
-            _bannerDismissTimer.Stop();
-            _bannerDismissTimer.Interval = TimeSpan.FromMilliseconds(10000);
-            if (!_isPointerInside) _bannerDismissTimer.Start();
+            if (_showingBanner)
+            {
+                if (_pendingBlueBubblesBanners.Count < 10)
+                {
+                    _pendingBlueBubblesBanners.Enqueue(msg);
+                }
+                return;
+            }
+            ShowBlueBubblesBanner(msg);
         });
+    }
+
+    private void ShowBlueBubblesBanner(BlueBubblesMessage msg)
+    {
+        EnsureNotchVisible();
+        _showingHud = false;
+        _hudDismissTimer.Stop();
+        HardwareHudView.Visibility = Visibility.Collapsed;
+
+        _activeBannerToast = null;
+        _activeBlueBubblesMessage = msg;
+        _showingBanner = true;
+
+        BannerAppNameText.Text = "iMessage · BlueBubbles";
+        BannerTitleText.Text = msg.SenderName;
+        BannerBodyText.Text = msg.Text;
+        BannerBodyText.Visibility = string.IsNullOrWhiteSpace(msg.Text) ? Visibility.Collapsed : Visibility.Visible;
+        UpdateBannerOtpPill($"{msg.SenderName} {msg.Text}");
+        if (BannerQuickReplyRow is not null) BannerQuickReplyRow.Visibility = Visibility.Visible;
+        if (BannerReplyBox is not null) BannerReplyBox.Text = string.Empty;
+
+        CollapsedView.Visibility = Visibility.Collapsed;
+        NotificationBannerView.Visibility = Visibility.Visible;
+        ApplyNotchSurfaceVisual();
+        ResizeAndPositionIsland();
+
+        _bannerDismissTimer.Stop();
+        _bannerDismissTimer.Interval = TimeSpan.FromMilliseconds(10000);
+        if (!_isPointerInside) _bannerDismissTimer.Start();
     }
 
     private void BannerReplyBox_KeyDown(object sender, KeyRoutedEventArgs e)
@@ -4328,6 +4347,11 @@ public sealed partial class IslandWindow : Window
         _bannerDismissTimer.Stop();
         HardwareHudView.Visibility = Visibility.Collapsed;
         NotificationBannerView.Visibility = Visibility.Collapsed;
+        if (!_isExpanded && !App.GamingMode.IsActive && _pendingBlueBubblesBanners.Count > 0)
+        {
+            ShowBlueBubblesBanner(_pendingBlueBubblesBanners.Dequeue());
+            return;
+        }
         if (!_isExpanded)
         {
             CollapsedView.Visibility = Visibility.Visible;

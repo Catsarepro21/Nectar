@@ -121,6 +121,7 @@ public sealed partial class DockWindow : Window
         App.Dock.WindowsChanged += OnWindowsChanged;
         App.Settings.PresetChanged += OnPresetChanged;
         App.Settings.DisplayPreferencesChanged += OnDisplayPreferencesChanged;
+        App.GamingMode.GamingModeChanged += OnGamingModeChanged;
         App.GamingMode.StartOrSearchForegroundChanged += OnStartOrSearchChanged;
         App.AltTabHook.BareWinKeyTapped += OnBareWinKeyTapped;
 
@@ -183,6 +184,7 @@ public sealed partial class DockWindow : Window
             App.Dock.WindowsChanged -= OnWindowsChanged;
             App.Settings.PresetChanged -= OnPresetChanged;
             App.Settings.DisplayPreferencesChanged -= OnDisplayPreferencesChanged;
+            App.GamingMode.GamingModeChanged -= OnGamingModeChanged;
             App.GamingMode.StartOrSearchForegroundChanged -= OnStartOrSearchChanged;
             App.AltTabHook.BareWinKeyTapped -= OnBareWinKeyTapped;
             _acrylicController?.Dispose();
@@ -269,9 +271,29 @@ public sealed partial class DockWindow : Window
         });
     }
 
+    private void OnGamingModeChanged(object? sender, bool active)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!_isInitialized) return;
+            if (active)
+            {
+                if (App.Dock.VisibilityMode != DockVisibilityMode.AlwaysVisible && !_isAutoHidden && !_isPointerInside)
+                {
+                    StartHwndSlide(hide: true);
+                }
+                _autoHideTimer.Stop();
+            }
+            else
+            {
+                UpdateAutoHideTimerState();
+            }
+        });
+    }
+
     private void UpdateAutoHideTimerState()
     {
-        if (App.Dock.VisibilityMode == DockVisibilityMode.AlwaysVisible)
+        if (App.Dock.VisibilityMode == DockVisibilityMode.AlwaysVisible || App.GamingMode.IsActive)
         {
             _autoHideTimer.Stop();
         }

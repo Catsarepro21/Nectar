@@ -82,6 +82,7 @@ public sealed partial class VolumeFlyoutWindow : Window
         _edgePollTimer.Start();
 
         App.Settings.PresetChanged += OnPresetChanged;
+        App.GamingMode.GamingModeChanged += OnGamingModeChanged;
         App.AltTabHook.HardwareVolumeKeyPressed += OnHardwareVolumeKeyPressed;
 
         Activated += (_, _) =>
@@ -107,6 +108,7 @@ public sealed partial class VolumeFlyoutWindow : Window
             _autoHideTimer.Stop();
             _edgePollTimer.Stop();
             App.Settings.PresetChanged -= OnPresetChanged;
+            App.GamingMode.GamingModeChanged -= OnGamingModeChanged;
             App.AltTabHook.HardwareVolumeKeyPressed -= OnHardwareVolumeKeyPressed;
             _acrylicController?.Dispose();
             _acrylicController = null;
@@ -251,6 +253,24 @@ public sealed partial class VolumeFlyoutWindow : Window
             AppMixerPanel.Visibility = Visibility.Collapsed;
             ShowFlyout();
         }
+    }
+
+    private void OnGamingModeChanged(object? sender, bool active)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!_isInitialized) return;
+            if (active)
+            {
+                _leftEdgeEnterTick = 0;
+                if (_edgePollTimer.IsEnabled) _edgePollTimer.Stop();
+                if (_isVisible && !_isPinned) HideFlyout();
+            }
+            else
+            {
+                if (!_edgePollTimer.IsEnabled) _edgePollTimer.Start();
+            }
+        });
     }
 
     private void EvaluateLeftEdgeHover()
