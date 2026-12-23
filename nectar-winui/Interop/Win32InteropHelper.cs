@@ -95,8 +95,6 @@ internal static class Win32InteropHelper
     public const int VK_N = 0x4E;
     public const int VK_P = 0x50;
     public const int VK_NONAME = 0xFC;
-    public const uint INPUT_KEYBOARD = 1;
-    public const uint KEYEVENTF_KEYUP = 0x0002;
     public const uint MB_ICONASTERISK = 0x00000040;
     private const uint CRYPTPROTECT_UI_FORBIDDEN = 0x01;
     public const int VK_MENU = 0x12;
