@@ -64,9 +64,9 @@ public sealed class DiagnosticsService
             BlueBubblesUnreadCount: App.BlueBubbles.UnreadCount,
             BlueBubblesStatus: ReliabilityHelpers.RedactDiagnosticsText(App.BlueBubbles.StatusMessage),
             ClipboardSyncStatus: ReliabilityHelpers.RedactDiagnosticsText(App.ClipboardSync.StatusMessage),
-            NekoDropStatus: App.NekoDrop.Current.IsConnected ? "Connected" : "Idle / Disconnected",
+            NekoDropStatus: App.NekoDrop.Current.Connected ? "Connected" : "Idle / Disconnected",
             UpdaterStatus: ReliabilityHelpers.RedactDiagnosticsText(App.Updater.StatusMessage),
-            WeatherStatus: App.Weather.Current.HasData ? $"{App.Weather.Current.TemperatureC:0.#}°C" : "No data");
+            WeatherStatus: App.Weather.Current.IsLoaded ? $"{App.Weather.Current.TempFahrenheit}°F ({App.Weather.Current.Condition})" : "No data");
     }
 
     public string ExportSanitizedReport()
