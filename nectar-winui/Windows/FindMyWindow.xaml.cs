@@ -96,7 +96,7 @@ public sealed partial class FindMyWindow : Window
                 }
                 catch { }
             };
-            MapWebView.NavigationCompleted += (_, e) =>
+            MapWebView.NavigationCompleted += (sender, e) =>
             {
                 if (e.IsSuccess)
                 {
