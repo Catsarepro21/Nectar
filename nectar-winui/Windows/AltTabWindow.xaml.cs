@@ -120,14 +120,13 @@ public sealed partial class AltTabWindow : Window
                 Theme = SystemBackdropTheme.Dark
             };
 
-            _acrylicController = new DesktopAcrylicController
-            {
-                Kind = DesktopAcrylicKind.Thin,
-                TintColor = Color.FromArgb(255, 10, 13, 20),
-                TintOpacity = 0.14f,
-                LuminosityOpacity = 0.22f,
-                FallbackColor = Color.FromArgb(200, 10, 13, 20)
-            };
+            _acrylicController = new DesktopAcrylicController();
+            DisplayMotionHelper.ApplyLiquidGlassMaterial(
+                _acrylicController,
+                _backdropConfig,
+                App.Settings.CurrentPreset,
+                useDockSurface: false,
+                lightweightMode: App.GamingMode.IsActive || App.StreamingMode.IsActive);
 
             _acrylicController.AddSystemBackdropTarget(this.As<ICompositionSupportsSystemBackdrop>());
             _acrylicController.SetSystemBackdropConfiguration(_backdropConfig);

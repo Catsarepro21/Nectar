@@ -413,6 +413,20 @@
                             <TextBox x:Name="SunshineUrlBox"
                                      Header="Sunshine Web UI URL (optional — defaults to https://localhost:47990)"
                                      PlaceholderText="https://localhost:47990" />
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="150" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="SunshineRtspPortBox" Grid.Column="0" Header="RTSP Port" PlaceholderText="48010" />
+                                <TextBox x:Name="SunshineDebounceBox" Grid.Column="1" Header="Disconnect Debounce" PlaceholderText="2" />
+                                <TextBox x:Name="SunshineLogPathBox" Grid.Column="2" Header="Sunshine Log Path" PlaceholderText="C:\Program Files\Sunshine\config\sunshine.log" />
+                            </Grid>
+                            <ToggleSwitch x:Name="SunshineUseFlagToggle"
+                                          Header="Use optional sunshine-session.flag prep command signal"
+                                          OffContent="Disabled"
+                                          OnContent="Enabled" />
                             <ToggleSwitch x:Name="StreamingManualOverrideToggle"
                                           Header="Manual Streaming Mode Override (hides overlays &amp; switches RGB)"
                                           OffContent="Auto"
@@ -509,6 +523,7 @@
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <Button x:Name="QuickSelfTestBtn" Content="Run Quick Self-Test" Click="RunQuickSelfTest_Click" CornerRadius="8" />
                             <Button x:Name="ExtendedSelfTestBtn" Content="Run Extended Self-Test (3s)" Click="RunExtendedSelfTest_Click" CornerRadius="8" />
+                            <Button x:Name="CopySelfTestBtn" Content="Copy Report Summary" Click="CopySelfTestSummary_Click" CornerRadius="8" />
                         </StackPanel>
                         <TextBlock x:Name="SelfTestResultsText"
                                    Text=""

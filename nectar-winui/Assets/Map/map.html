@@ -97,6 +97,7 @@
 
       let tileErrors = 0;
       let tilesLoaded = 0;
+      let tileFailureNotified = false;
       let hasInitialViewport = false;
       let userMovedMap = false;
 
@@ -112,14 +113,25 @@
       tileLayer.on('tileload', function () {
         tilesLoaded++;
         tileErrors = 0;
+        if (tileFailureNotified) {
+          tileFailureNotified = false;
+          postToHost({ type: 'tilerecovered', tilesLoaded: tilesLoaded });
+        }
       });
 
       tileLayer.on('tileerror', function () {
         tileErrors++;
-        if (tileErrors >= 4 && tilesLoaded === 0) {
-          postToHost({ type: 'tileerror', count: tileErrors });
+        if (tileErrors >= 4 && !tileFailureNotified) {
+          tileFailureNotified = true;
+          postToHost({ type: 'tileerror', count: tileErrors, hadPriorTiles: tilesLoaded > 0 });
         }
       });
+
+      window.retryTiles = function () {
+        tileErrors = 0;
+        tileFailureNotified = false;
+        tileLayer.redraw();
+      };
 
       tileLayer.addTo(map);
       const layerGroup = L.layerGroup().addTo(map);

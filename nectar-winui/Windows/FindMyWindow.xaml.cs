@@ -57,6 +57,9 @@ public sealed partial class FindMyWindow : Window
             _ = LoadSnapshotAsync(liveRefresh: false);
         };
 
+        _privacyOfflineMode = App.Settings.FindMyOfflinePrivacyMode;
+        PrivacyMapButton.Content = _privacyOfflineMode ? "Map: Offline" : "Map: Live";
+
         Closed += OnWindowClosed;
         _ = InitializeGeographicMapAsync();
         _autoRefreshTimer.Start();
@@ -122,9 +125,19 @@ public sealed partial class FindMyWindow : Window
                         }
                         else if (msgType == "initerror" || msgType == "tileerror")
                         {
+                            bool hadPrior = doc.RootElement.TryGetProperty("hadPriorTiles", out var hp) && hp.ValueKind == JsonValueKind.True;
                             ActivateOfflineCoordinateFallback(msgType == "tileerror"
-                                ? "Map tiles unreachable — switched to offline coordinate canvas"
+                                ? (hadPrior
+                                    ? "Map tile connection lost — switched to offline coordinate canvas"
+                                    : "Map tiles unreachable — switched to offline coordinate canvas")
                                 : "Map renderer unavailable — switched to offline coordinate canvas");
+                        }
+                        else if (msgType == "tilerecovered" && !_privacyOfflineMode)
+                        {
+                            _webMapReady = true;
+                            MapWebView.Visibility = Visibility.Visible;
+                            MapCanvas.Visibility = Visibility.Collapsed;
+                            StatusBadgeText.Text = "Map tiles reconnected";
                         }
                         else if (msgType == "ready" && !_privacyOfflineMode)
                         {
@@ -139,6 +152,11 @@ public sealed partial class FindMyWindow : Window
                 };
             }
 
+            if (_privacyOfflineMode)
+            {
+                ActivateOfflineCoordinateFallback("Privacy mode active (external map tiles disabled)");
+                return;
+            }
             MapWebView.Source = new Uri("https://nectar-map.example/map.html");
         }
         catch
@@ -162,6 +180,7 @@ public sealed partial class FindMyWindow : Window
     private void TogglePrivacyMap_Click(object sender, RoutedEventArgs e)
     {
         _privacyOfflineMode = !_privacyOfflineMode;
+        App.Settings.FindMyOfflinePrivacyMode = _privacyOfflineMode;
         PrivacyMapButton.Content = _privacyOfflineMode ? "Map: Offline" : "Map: Live";
         if (_privacyOfflineMode)
         {

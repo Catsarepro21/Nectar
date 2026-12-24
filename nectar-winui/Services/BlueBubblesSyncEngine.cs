@@ -40,7 +40,9 @@ public sealed record BlueBubblesSyncCycleOutcome(
     IReadOnlyList<BlueBubblesSyncMessage> NewlyArrivedIncoming,
     IReadOnlyList<BlueBubblesSyncMessage> RecentWindow,
     BlueBubblesSyncCheckpoint Checkpoint,
-    string StatusMessage);
+    string StatusMessage,
+    bool StateChanged = false,
+    bool RecentWindowChanged = false);
 
 /// <summary>
 /// Platform-neutral, fixed-snapshot offset pagination engine for BlueBubbles
@@ -266,6 +268,17 @@ public sealed class BlueBubblesSyncEngine
             }
         }
 
+        var prevCheckpoint = _checkpoint;
+        bool anyNewSeenGuid = false;
+        foreach (var msg in fetchedThisCycle)
+        {
+            if (!_seenGuids.Contains(msg.MessageGuid))
+            {
+                anyNewSeenGuid = true;
+                break;
+            }
+        }
+
         bool shouldEmit = !isColdStart && raiseBannerForNew;
         var newlyArrived = ReliabilityHelpers.ExtractNewIncomingMessages(
             fetchedThisCycle,
@@ -281,6 +294,7 @@ public sealed class BlueBubblesSyncEngine
         {
             if (_seenGuids.Add(msg.MessageGuid))
             {
+                anyNewSeenGuid = true;
                 _seenOrder.Enqueue(msg.MessageGuid);
                 while (_seenOrder.Count > _maxSeenCapacity)
                 {
@@ -291,7 +305,7 @@ public sealed class BlueBubblesSyncEngine
         }
 
         // Merge recent messages so fetching older historical pages never evicts newer messages
-        MergeRecentMessages(fetchedThisCycle);
+        bool recentWindowChanged = MergeRecentMessages(fetchedThisCycle);
         _hasPersistedOrInitialHistory = _seenGuids.Count > 0 || highWaterMs > 0;
 
         if (paginationComplete && !backlogRemaining)
@@ -316,6 +330,9 @@ public sealed class BlueBubblesSyncEngine
                 BacklogInProgress: true);
         }
 
+        bool checkpointChanged = _checkpoint != prevCheckpoint;
+        bool stateChanged = anyNewSeenGuid || checkpointChanged;
+
         string status = backlogRemaining
             ? $"Connected ({fetchedThisCycle.Count} synced — resuming backlog at offset {currentOffset})"
             : $"Connected ({fetchedThisCycle.Count} synced)";
@@ -330,10 +347,12 @@ public sealed class BlueBubblesSyncEngine
             NewlyArrivedIncoming: newlyArrived,
             RecentWindow: [.. _recentCache],
             Checkpoint: _checkpoint,
-            StatusMessage: status);
+            StatusMessage: status,
+            StateChanged: stateChanged,
+            RecentWindowChanged: recentWindowChanged);
     }
 
-    private void MergeRecentMessages(IEnumerable<BlueBubblesSyncMessage> incoming)
+    private bool MergeRecentMessages(IEnumerable<BlueBubblesSyncMessage> incoming)
     {
         var byGuid = new Dictionary<string, BlueBubblesSyncMessage>(StringComparer.Ordinal);
         foreach (var existing in _recentCache)
@@ -348,7 +367,25 @@ public sealed class BlueBubblesSyncEngine
             .OrderByDescending(m => m.DateCreatedMs)
             .Take(25)
             .ToList();
-        _recentCache.Clear();
-        _recentCache.AddRange(merged);
+
+        bool changed = merged.Count != _recentCache.Count;
+        if (!changed)
+        {
+            for (int i = 0; i < merged.Count; i++)
+            {
+                if (merged[i] != _recentCache[i])
+                {
+                    changed = true;
+                    break;
+                }
+            }
+        }
+
+        if (changed)
+        {
+            _recentCache.Clear();
+            _recentCache.AddRange(merged);
+        }
+        return changed;
     }
 }

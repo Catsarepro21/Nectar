@@ -463,7 +463,7 @@ public sealed class AdaptiveEngineService : IDisposable
                 string.Equals(p.Name, map.SignalRgbPresetName, StringComparison.OrdinalIgnoreCase));
             if (preset is not null)
             {
-                var (ok, msg) = App.SignalRgb.TriggerPreset(preset);
+                var (ok, msg) = App.SignalRgb.SetAdaptivePreset(preset);
                 parts.Add(ok ? $"RGB: {preset.Name}" : msg);
             }
         }

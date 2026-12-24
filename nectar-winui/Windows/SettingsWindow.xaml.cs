@@ -924,6 +924,10 @@ public sealed partial class SettingsWindow : Window
         AdGuardPassBox.Password = SettingsService.LoadAdGuardPassword();
         AdGuardStatusText.Text = string.IsNullOrWhiteSpace(App.Settings.AdGuardHomeUrl) ? "Dormant until URL set" : "Configured (on-demand)";
         SunshineUrlBox.Text = App.Settings.SunshineUrl;
+        SunshineRtspPortBox.Text = App.StreamingMode.RtspPort.ToString();
+        SunshineDebounceBox.Text = App.StreamingMode.DisconnectDebouncePolls.ToString();
+        SunshineLogPathBox.Text = App.StreamingMode.SunshineLogPath;
+        SunshineUseFlagToggle.IsOn = App.StreamingMode.UseSessionFlag;
         SunshineStatusText.Text = AppIntegrationService.NormalizeSunshineUrl(App.Settings.SunshineUrl);
         DiscordQuickLinksBox.Text = string.Join(Environment.NewLine, App.Settings.DiscordQuickLinks);
         DiscordLinksStatusText.Text = $"{AppIntegrationService.ParseDiscordQuickLinks(App.Settings.DiscordQuickLinks).Count} channel(s)";
@@ -1035,8 +1039,18 @@ public sealed partial class SettingsWindow : Window
     private void SaveSunshine_Click(object sender, RoutedEventArgs e)
     {
         App.Settings.SunshineUrl = (SunshineUrlBox.Text ?? string.Empty).Trim();
+        if (int.TryParse((SunshineRtspPortBox.Text ?? string.Empty).Trim(), out int port) && port is >= 1 and <= 65535)
+        {
+            App.StreamingMode.RtspPort = port;
+        }
+        if (int.TryParse((SunshineDebounceBox.Text ?? string.Empty).Trim(), out int deb) && deb is >= 1 and <= 10)
+        {
+            App.StreamingMode.DisconnectDebouncePolls = deb;
+        }
+        App.StreamingMode.SunshineLogPath = (SunshineLogPathBox.Text ?? string.Empty).Trim();
+        App.StreamingMode.UseSessionFlag = SunshineUseFlagToggle.IsOn;
         App.Settings.SaveToDisk();
-        SunshineStatusText.Text = $"Saved · {AppIntegrationService.NormalizeSunshineUrl(App.Settings.SunshineUrl)}";
+        SunshineStatusText.Text = $"Saved · RTSP {App.StreamingMode.RtspPort}, debounce {App.StreamingMode.DisconnectDebouncePolls}, {AppIntegrationService.NormalizeSunshineUrl(App.Settings.SunshineUrl)}";
         RenderIntegrationsHealth();
     }
 
@@ -1229,6 +1243,27 @@ public sealed partial class SettingsWindow : Window
         {
             QuickSelfTestBtn.IsEnabled = true;
             ExtendedSelfTestBtn.IsEnabled = true;
+        }
+    }
+
+    private void CopySelfTestSummary_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var report = App.Diagnostics.LastSelfTestReport;
+            if (report is null)
+            {
+                DiagnosticsExportStatusText.Text = "Run Quick or Extended Self-Test first before copying.";
+                return;
+            }
+            var dp = new global::Windows.ApplicationModel.DataTransfer.DataPackage();
+            dp.SetText(SelfTestReportBuilder.FormatClipboardSummary(report));
+            global::Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
+            DiagnosticsExportStatusText.Text = "Copied sanitized self-test summary to clipboard.";
+        }
+        catch (Exception ex)
+        {
+            DiagnosticsExportStatusText.Text = $"Copy failed: {ex.Message}";
         }
     }
 }

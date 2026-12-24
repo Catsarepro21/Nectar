@@ -56,6 +56,7 @@ public sealed class SignalRgbService : IDisposable
     private bool _coordinatorStreamingActive;
     private bool _coordinatorGamingActive;
     private SignalRgbMode? _coordinatorAdaptiveMode;
+    private string? _coordinatorAdaptivePresetUrl;
     private SignalRgbMode _baselineMode = SignalRgbMode.Idle;
     private string? _baselineCustomPresetUrl;
     private string? _lastAppliedSignature;
@@ -438,7 +439,10 @@ public sealed class SignalRgbService : IDisposable
         }
         if (_coordinatorStreamingActive) return (SignalRgbMode.Streaming, null);
         if (_coordinatorGamingActive) return (SignalRgbMode.Gaming, null);
-        if (_coordinatorAdaptiveMode.HasValue) return (_coordinatorAdaptiveMode.Value, null);
+        if (_coordinatorAdaptiveMode.HasValue)
+        {
+            return (_coordinatorAdaptiveMode.Value, _coordinatorAdaptiveMode.Value == SignalRgbMode.Custom ? _coordinatorAdaptivePresetUrl : null);
+        }
         if (_baselineMode == SignalRgbMode.Custom && !string.IsNullOrWhiteSpace(_baselineCustomPresetUrl))
         {
             return (SignalRgbMode.Custom, _baselineCustomPresetUrl);
@@ -466,15 +470,65 @@ public sealed class SignalRgbService : IDisposable
         return ApplyCoordinatedState(udpSink, allowUriLaunch);
     }
 
+    public bool HasManualOverride
+    {
+        get { lock (_sync) return _manualOverrideMode.HasValue; }
+    }
+
     public bool SetAdaptiveMode(SignalRgbMode? mode, Action<byte[]>? udpSink = null, bool allowUriLaunch = true)
     {
         lock (_sync)
         {
-            if (_coordinatorAdaptiveMode == mode) return false;
+            if (_coordinatorAdaptiveMode == mode && _coordinatorAdaptivePresetUrl is null) return false;
             _coordinatorAdaptiveMode = mode;
+            _coordinatorAdaptivePresetUrl = null;
         }
         return ApplyCoordinatedState(udpSink, allowUriLaunch);
     }
+
+    public (bool Ok, string Message) SetAdaptivePreset(SignalRgbPreset? preset, Action<byte[]>? udpSink = null, bool allowUriLaunch = true)
+    {
+        if (preset is null || string.IsNullOrWhiteSpace(preset.Url))
+        {
+            SetAdaptiveMode(null, udpSink, allowUriLaunch);
+            return (true, "Adaptive RGB cleared");
+        }
+        string trimmed = preset.Url.Trim();
+        if (!trimmed.StartsWith("signalrgb://", StringComparison.OrdinalIgnoreCase))
+        {
+            return (false, "URL must start with signalrgb://");
+        }
+
+        lock (_sync)
+        {
+            _coordinatorAdaptiveMode = SignalRgbMode.Custom;
+            _coordinatorAdaptivePresetUrl = trimmed;
+        }
+
+        var (resolvedMode, resolvedUrl) = ResolveCoordinatedTarget();
+        if (resolvedMode != SignalRgbMode.Custom || !string.Equals(resolvedUrl, trimmed, StringComparison.Ordinal))
+        {
+            return (true, $"Deferred ({resolvedMode} priority active)");
+        }
+
+        ApplyCoordinatedState(udpSink, allowUriLaunch);
+        return (true, $"Adaptive RGB: {preset.Name}");
+    }
+
+    public (bool Ok, string Message) SelectManualPreset(SignalRgbPreset preset, Action<byte[]>? udpSink = null, bool allowUriLaunch = true)
+    {
+        if (preset is null || string.IsNullOrWhiteSpace(preset.Url) || !preset.Url.Trim().StartsWith("signalrgb://", StringComparison.OrdinalIgnoreCase))
+        {
+            return (false, "URL must start with signalrgb://");
+        }
+        string trimmed = preset.Url.Trim();
+        SetBaselineCustomPreset(trimmed);
+        SetManualOverride(SignalRgbMode.Custom, trimmed, udpSink, allowUriLaunch);
+        return (true, $"Manual RGB override: {preset.Name}");
+    }
+
+    public bool ClearManualOverride(Action<byte[]>? udpSink = null, bool allowUriLaunch = true) =>
+        SetManualOverride(null, null, udpSink, allowUriLaunch);
 
     public bool SetManualOverride(SignalRgbMode? mode, string? customPresetUrl = null, Action<byte[]>? udpSink = null, bool allowUriLaunch = true)
     {

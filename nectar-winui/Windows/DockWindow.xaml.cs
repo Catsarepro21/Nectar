@@ -222,14 +222,13 @@ public sealed partial class DockWindow : Window
             Theme = SystemBackdropTheme.Dark
         };
 
-        _acrylicController = new DesktopAcrylicController
-        {
-            Kind = DesktopAcrylicKind.Thin,
-            TintColor = Color.FromArgb(255, 11, 14, 20),
-            TintOpacity = 0.56f,
-            LuminosityOpacity = 0.68f,
-            FallbackColor = Color.FromArgb(240, 9, 11, 16)
-        };
+        _acrylicController = new DesktopAcrylicController();
+        DisplayMotionHelper.ApplyLiquidGlassMaterial(
+            _acrylicController,
+            _backdropConfig,
+            App.Settings.CurrentPreset,
+            useDockSurface: true,
+            lightweightMode: App.GamingMode.IsActive || App.StreamingMode.IsActive);
 
         _acrylicController.AddSystemBackdropTarget(this.As<ICompositionSupportsSystemBackdrop>());
         _acrylicController.SetSystemBackdropConfiguration(_backdropConfig);
@@ -1069,10 +1068,12 @@ public sealed partial class DockWindow : Window
         DockOutlinePath.Stroke = new SolidColorBrush(spec.SpecularBorder);
         if (_acrylicController is not null)
         {
-            _acrylicController.TintColor = spec.TintColor;
-            _acrylicController.TintOpacity = spec.DockTintOpacity;
-            _acrylicController.LuminosityOpacity = spec.DockLuminosityOpacity;
-            _acrylicController.FallbackColor = spec.FallbackColor;
+            DisplayMotionHelper.ApplyLiquidGlassMaterial(
+                _acrylicController,
+                _backdropConfig,
+                spec,
+                useDockSurface: true,
+                lightweightMode: App.GamingMode.IsActive || App.StreamingMode.IsActive);
         }
     }
 

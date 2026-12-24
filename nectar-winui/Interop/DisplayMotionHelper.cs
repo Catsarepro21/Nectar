@@ -1,7 +1,9 @@
 using System.Runtime.InteropServices;
-using Microsoft.UI;
+using Microsoft.UI.Composition;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Hosting;
+using Nectar.WinUI.Services;
 using Windows.UI;
 
 namespace Nectar.WinUI.Interop;
@@ -20,9 +22,11 @@ public sealed record DisplayTimingSnapshot(
     bool IsHighRefresh);
 
 /// <summary>
-/// Queries actual DWM display composition timing (60/120/144/180 Hz) via
+/// Queries actual DWM display composition timing (60/90/120/144/165/180/240 Hz) via
 /// DwmGetCompositionTimingInfo(NULL, ...) and Windows reduced-motion preferences,
-/// plus provides calibrated Liquid Glass Light/Dark/Adaptive DesktopAcrylic presets.
+/// provides calibrated Liquid Glass Light/Dark/Adaptive DesktopAcrylic presets,
+/// and drives compositor-native WinUI Composition animations that automatically
+/// synchronize to the active monitor's VSync without fixed UI-thread timers.
 /// </summary>
 public static class DisplayMotionHelper
 {
@@ -62,8 +66,40 @@ public static class DisplayMotionHelper
     }
 
     /// <summary>
+    /// Computes an accessible, refresh-aware transition duration.
+    /// Returns TimeSpan.Zero when Windows Reduced Motion is active; otherwise tightens
+    /// durations slightly on high-refresh displays (120–240 Hz) for crisp feel without
+    /// ever creating a fixed polling loop.
+    /// </summary>
+    public static TimeSpan ComputeTransitionDuration(TimeSpan baseDuration, DisplayTimingSnapshot? timing = null)
+    {
+        var snap = timing ?? QueryPrimaryDisplayTiming();
+        if (snap.ReducedMotionEnabled || baseDuration <= TimeSpan.Zero)
+        {
+            return TimeSpan.Zero;
+        }
+
+        double scale = snap.RefreshRateHz switch
+        {
+            >= 175.0 => 0.85,
+            >= 119.0 => 0.92,
+            _ => 1.0
+        };
+        return TimeSpan.FromMilliseconds(Math.Max(16.0, baseDuration.TotalMilliseconds * scale));
+    }
+
+    /// <summary>
+    /// Determines whether a GlassPresetSpec represents a light surface based on luminance.
+    /// </summary>
+    public static ElementTheme ResolveEffectiveTheme(GlassPresetSpec spec)
+    {
+        double luminance = (0.2126 * spec.TintColor.R + 0.7152 * spec.TintColor.G + 0.0722 * spec.TintColor.B) / 255.0;
+        return luminance >= 0.55 ? ElementTheme.Light : ElementTheme.Dark;
+    }
+
+    /// <summary>
     /// Applies calibrated Light Glass or Dark Glass material parameters to a DesktopAcrylicController.
-    /// Explicitly re-applies all four properties on every theme switch so WinUI 3's custom-tint
+    /// Explicitly re-applies all properties on every theme switch so WinUI 3's custom-tint
     /// lock behavior never leaves stale Light/Dark colors behind.
     /// </summary>
     public static void ApplyLiquidGlassMaterial(
@@ -87,6 +123,69 @@ public static class DisplayMotionHelper
             controller.FallbackColor = Color.FromArgb(255, 11, 13, 18);
             controller.TintOpacity = lightweightMode ? 0.86f : 0.56f;
             controller.LuminosityOpacity = lightweightMode ? 0.92f : 0.78f;
+        }
+    }
+
+    /// <summary>
+    /// Applies a Nectar GlassPresetSpec to a DesktopAcrylicController and its SystemBackdropConfiguration,
+    /// keeping Light/Dark theme flags synchronized and downgrading to DesktopAcrylicKind.Base when
+    /// lightweightMode (Gaming/Streaming) is active.
+    /// </summary>
+    public static void ApplyLiquidGlassMaterial(
+        DesktopAcrylicController controller,
+        SystemBackdropConfiguration? backdropConfig,
+        GlassPresetSpec spec,
+        bool useDockSurface = false,
+        bool lightweightMode = false)
+    {
+        ElementTheme effectiveTheme = ResolveEffectiveTheme(spec);
+        if (backdropConfig is not null)
+        {
+            backdropConfig.Theme = effectiveTheme == ElementTheme.Light
+                ? SystemBackdropTheme.Light
+                : SystemBackdropTheme.Dark;
+        }
+
+        controller.Kind = lightweightMode ? DesktopAcrylicKind.Base : DesktopAcrylicKind.Thin;
+        controller.TintColor = spec.TintColor;
+        controller.FallbackColor = spec.FallbackColor;
+        controller.TintOpacity = lightweightMode
+            ? Math.Max(0.82f, useDockSurface ? spec.DockTintOpacity : spec.NotchTintOpacity)
+            : (useDockSurface ? spec.DockTintOpacity : spec.NotchTintOpacity);
+        controller.LuminosityOpacity = lightweightMode
+            ? Math.Max(0.90f, useDockSurface ? spec.DockLuminosityOpacity : spec.NotchLuminosityOpacity)
+            : (useDockSurface ? spec.DockLuminosityOpacity : spec.NotchLuminosityOpacity);
+    }
+
+    /// <summary>
+    /// Runs a GPU compositor-driven opacity transition on any UIElement at native display
+    /// refresh rate (60–240 Hz), snapping immediately when Reduced Motion is enabled.
+    /// </summary>
+    public static void AnimateElementOpacity(UIElement element, float targetOpacity, TimeSpan baseDuration)
+    {
+        try
+        {
+            var visual = ElementCompositionPreview.GetElementVisual(element);
+            var duration = ComputeTransitionDuration(baseDuration);
+            if (duration <= TimeSpan.Zero)
+            {
+                visual.StopAnimation("Opacity");
+                visual.Opacity = targetOpacity;
+                return;
+            }
+
+            var compositor = visual.Compositor;
+            var easing = compositor.CreateCubicBezierEasingFunction(
+                new System.Numerics.Vector2(0.22f, 1.0f),
+                new System.Numerics.Vector2(0.36f, 1.0f));
+            var anim = compositor.CreateScalarKeyFrameAnimation();
+            anim.Duration = duration;
+            anim.InsertKeyFrame(1.0f, targetOpacity, easing);
+            visual.StartAnimation("Opacity", anim);
+        }
+        catch
+        {
+            element.Opacity = targetOpacity;
         }
     }
 

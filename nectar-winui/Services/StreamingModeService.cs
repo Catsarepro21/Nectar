@@ -17,13 +17,15 @@ public sealed class StreamingModeService : IDisposable
     public const string DefaultSunshineLogPath = @"C:\Program Files\Sunshine\config\sunshine.log";
 
     private readonly object _sync = new();
-    private readonly StreamingModeStateMachine _machine = new(disconnectDebouncePolls: 2);
+    private StreamingModeStateMachine _machine = new(disconnectDebouncePolls: 2);
     private readonly SunshineLogSessionTracker _logTracker = new();
     private Timer? _pollTimer;
     private StreamingSessionEvaluation _lastEval = new(false, false, false, false, "Idle");
     private bool _manualOverride;
     private int _rtspPort = DefaultRtspPort;
     private string _sunshineLogPath = DefaultSunshineLogPath;
+    private int _disconnectDebouncePolls = 2;
+    private bool _useSessionFlag = true;
 
     public int RtspPort
     {
@@ -48,8 +50,28 @@ public sealed class StreamingModeService : IDisposable
         }
     }
 
-    public static string GetOptionalPrepCommandSnippet() =>
-        """[{"do":"powershell -NoProfile -Command \"Set-Content -Path '$env:LOCALAPPDATA\\Nectar\\sunshine-session.flag' -Value 'active'\"","undo":"powershell -NoProfile -Command \"Remove-Item -Path '$env:LOCALAPPDATA\\Nectar\\sunshine-session.flag' -ErrorAction SilentlyContinue\""}]""";
+    public int DisconnectDebouncePolls
+    {
+        get { lock (_sync) return _disconnectDebouncePolls; }
+        set
+        {
+            int clamped = Math.Clamp(value, 1, 10);
+            lock (_sync)
+            {
+                if (_disconnectDebouncePolls == clamped) return;
+                _disconnectDebouncePolls = clamped;
+                _machine = new StreamingModeStateMachine(disconnectDebouncePolls: clamped);
+            }
+        }
+    }
+
+    public bool UseSessionFlag
+    {
+        get { lock (_sync) return _useSessionFlag; }
+        set { lock (_sync) _useSessionFlag = value; }
+    }
+
+    public static string GetOptionalPrepCommandSnippet() => StreamingModeEvaluator.GetOptionalPrepCommandSnippet();
 
     public event EventHandler<bool>? StreamingModeChanged;
 
@@ -100,19 +122,22 @@ public sealed class StreamingModeService : IDisposable
             bool sunshine = IsAnyProcessRunning("sunshine", "sunshinesvc");
             int rtspPort;
             string logPath;
+            bool useFlag;
             lock (_sync)
             {
                 rtspPort = _rtspPort;
                 logPath = _sunshineLogPath;
+                useFlag = _useSessionFlag;
             }
             if (!sunshine)
             {
                 lock (_sync) _logTracker.Reset();
+                TryCleanStalePrepFlag();
             }
             bool rtspEstablished = sunshine && HasActiveRemoteRtspConnection(rtspPort);
             bool logConnected;
             lock (_sync) logConnected = sunshine && _logTracker.PollFile(logPath);
-            bool prepFlagActive = sunshine && IsOptionalPrepFlagActive();
+            bool prepFlagActive = sunshine && useFlag && IsOptionalPrepFlagActive();
             bool activeSession = sunshine && (rtspEstablished || logConnected || prepFlagActive);
             IReadOnlyList<DisplayModeSnapshot> displays = activeSession ? EnumerateActiveDisplays() : [];
             var eval = StreamingModeEvaluator.Evaluate(sunshine, activeSession, displays);
@@ -151,6 +176,19 @@ public sealed class StreamingModeService : IDisposable
         }
         catch { }
         return false;
+    }
+
+    private static void TryCleanStalePrepFlag()
+    {
+        try
+        {
+            string flagPath = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Nectar",
+                "sunshine-session.flag");
+            if (File.Exists(flagPath)) File.Delete(flagPath);
+        }
+        catch { }
     }
 
     private static bool IsOptionalPrepFlagActive()

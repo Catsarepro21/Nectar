@@ -489,14 +489,13 @@ public sealed partial class IslandWindow : Window
             Theme = SystemBackdropTheme.Dark
         };
 
-        _acrylicController = new DesktopAcrylicController
-        {
-            Kind = DesktopAcrylicKind.Thin,
-            TintColor = Color.FromArgb(255, 11, 13, 18),
-            TintOpacity = 0.62f,
-            LuminosityOpacity = 0.72f,
-            FallbackColor = Color.FromArgb(230, 11, 13, 18)
-        };
+        _acrylicController = new DesktopAcrylicController();
+        DisplayMotionHelper.ApplyLiquidGlassMaterial(
+            _acrylicController,
+            _backdropConfig,
+            App.Settings.CurrentPreset,
+            useDockSurface: false,
+            lightweightMode: App.GamingMode.IsActive || App.StreamingMode.IsActive);
 
         _acrylicController.AddSystemBackdropTarget(this.As<ICompositionSupportsSystemBackdrop>());
         _acrylicController.SetSystemBackdropConfiguration(_backdropConfig);
@@ -3584,10 +3583,12 @@ public sealed partial class IslandWindow : Window
         ApplyNotchSurfaceVisual();
         if (_acrylicController is not null)
         {
-            _acrylicController.TintColor = spec.TintColor;
-            _acrylicController.TintOpacity = spec.NotchTintOpacity;
-            _acrylicController.LuminosityOpacity = spec.NotchLuminosityOpacity;
-            _acrylicController.FallbackColor = spec.FallbackColor;
+            DisplayMotionHelper.ApplyLiquidGlassMaterial(
+                _acrylicController,
+                _backdropConfig,
+                spec,
+                useDockSurface: false,
+                lightweightMode: App.GamingMode.IsActive || App.StreamingMode.IsActive);
         }
     }
 
@@ -3834,21 +3835,28 @@ public sealed partial class IslandWindow : Window
         }
         flyout.Items.Add(glassSub);
 
-        // SignalRGB Preset submenu (if available)
+        // SignalRGB Preset submenu routed through centralized priority coordinator
         var rgbPresets = App.SignalRgb.Presets;
         if (rgbPresets.Count > 0)
         {
             if (_signalRgbCycleIndex >= rgbPresets.Count) _signalRgbCycleIndex = 0;
-            var rgbSub = new MenuFlyoutSubItem { Text = $"RGB: {rgbPresets[_signalRgbCycleIndex].Name}", Icon = new FontIcon { Glyph = "\uE706" } };
+            string rgbLabel = App.SignalRgb.HasManualOverride
+                ? $"RGB: {rgbPresets[_signalRgbCycleIndex].Name} (Manual)"
+                : $"RGB: {App.SignalRgb.CurrentMode}";
+            var rgbSub = new MenuFlyoutSubItem { Text = rgbLabel, Icon = new FontIcon { Glyph = "\uE706" } };
+            var autoItem = new ToggleMenuFlyoutItem { Text = "Auto (Priority Coordinator)", IsChecked = !App.SignalRgb.HasManualOverride };
+            autoItem.Click += (_, _) => App.SignalRgb.ClearManualOverride();
+            rgbSub.Items.Add(autoItem);
+            rgbSub.Items.Add(new MenuFlyoutSeparator());
             for (int i = 0; i < rgbPresets.Count; i++)
             {
                 int idx = i;
                 var preset = rgbPresets[i];
-                var item = new ToggleMenuFlyoutItem { Text = preset.Name, IsChecked = idx == _signalRgbCycleIndex };
+                var item = new ToggleMenuFlyoutItem { Text = preset.Name, IsChecked = App.SignalRgb.HasManualOverride && idx == _signalRgbCycleIndex };
                 item.Click += (_, _) =>
                 {
                     _signalRgbCycleIndex = idx;
-                    App.SignalRgb.TriggerPreset(preset);
+                    App.SignalRgb.SelectManualPreset(preset);
                 };
                 rgbSub.Items.Add(item);
             }
@@ -4445,6 +4453,12 @@ public sealed partial class IslandWindow : Window
         int totalVisible = (allowed ? items.Count : 0) + bbIncoming.Count;
         AlertsHeaderText.Text = totalVisible > 0 ? $"Notifications ({totalVisible})" : "Notifications";
         AlertsSuppressText.Text = App.Notifications.SuppressNativeToasts ? "Native Toasts: Suppressed" : "Native Toasts: Shown";
+
+        // Performance: skip rebuilding hidden Alerts UI tree when collapsed or on another tab
+        if (!_isExpanded || _activeTab != (int)IslandTab.Alerts)
+        {
+            return;
+        }
 
         if (!allowed && bbIncoming.Count == 0)
         {

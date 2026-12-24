@@ -24,6 +24,9 @@ public sealed record StreamingSessionEvaluation(
 /// </summary>
 public static class StreamingModeEvaluator
 {
+    public static string GetOptionalPrepCommandSnippet() =>
+        """[{"do":"powershell -NoProfile -Command \"$d = Join-Path $env:LOCALAPPDATA 'Nectar'; New-Item -ItemType Directory -Force -Path $d | Out-Null; Set-Content -Path (Join-Path $d 'sunshine-session.flag') -Value 'active'\"","undo":"powershell -NoProfile -Command \"Remove-Item -Path (Join-Path $env:LOCALAPPDATA 'Nectar\\sunshine-session.flag') -ErrorAction SilentlyContinue\""}]""";
+
     private static readonly string[] VirtualDisplayTokens =
     [
         "IddSampleDriver",

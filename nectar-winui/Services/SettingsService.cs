@@ -89,6 +89,12 @@ public sealed class NectarSettingsSnapshot
     public string ClipboardSyncPeerUrl { get; set; } = string.Empty;
     public int ClipboardSyncListenPort { get; set; } = ClipboardSyncProtocol.DefaultListenPort;
     public List<string> MediaBlockedApps { get; set; } = [];
+    public bool FindMyOfflinePrivacyMode { get; set; }
+    public int SunshineRtspPort { get; set; } = StreamingModeService.DefaultRtspPort;
+    public string SunshineLogPath { get; set; } = StreamingModeService.DefaultSunshineLogPath;
+    public int SunshineDisconnectDebouncePolls { get; set; } = 2;
+    public bool SunshineUseSessionFlag { get; set; } = true;
+    public bool SunshineManualOverride { get; set; }
     public string PlayniteLibraryPath { get; set; } = string.Empty;
     public string AdGuardHomeUrl { get; set; } = string.Empty;
     public string AdGuardHomeUsername { get; set; } = string.Empty;
@@ -107,6 +113,7 @@ public sealed class SettingsService
     private bool _use24HourClock;
     private bool _useCelsius;
     private bool _excludeNotchFromCapture;
+    private bool _findMyOfflinePrivacyMode;
 
     public static readonly IReadOnlyList<GlassPresetSpec> AllPresets =
     [
@@ -169,6 +176,17 @@ public sealed class SettingsService
             if (_excludeNotchFromCapture == value) return;
             _excludeNotchFromCapture = value;
             DisplayPreferencesChanged?.Invoke(this, EventArgs.Empty);
+            SaveToDisk();
+        }
+    }
+
+    public bool FindMyOfflinePrivacyMode
+    {
+        get => _findMyOfflinePrivacyMode;
+        set
+        {
+            if (_findMyOfflinePrivacyMode == value) return;
+            _findMyOfflinePrivacyMode = value;
             SaveToDisk();
         }
     }
@@ -412,6 +430,12 @@ public sealed class SettingsService
             UpdateChannel = (int)App.Updater.Channel,
             UpdateCheckIntervalHours = App.Updater.CheckIntervalHours,
             ReplaceWinKeyWithSpotlight = App.AltTabHook.ReplaceWinKeyWithSpotlight,
+            FindMyOfflinePrivacyMode = _findMyOfflinePrivacyMode,
+            SunshineRtspPort = App.StreamingMode.RtspPort,
+            SunshineLogPath = App.StreamingMode.SunshineLogPath,
+            SunshineDisconnectDebouncePolls = App.StreamingMode.DisconnectDebouncePolls,
+            SunshineUseSessionFlag = App.StreamingMode.UseSessionFlag,
+            SunshineManualOverride = App.StreamingMode.ManualOverride,
             ClipboardSyncPeerUrl = App.ClipboardSync.PeerUrl,
             ClipboardSyncListenPort = App.ClipboardSync.ListenPort,
             MediaBlockedApps = [.. App.Media.BlockedApps],
@@ -567,6 +591,12 @@ public sealed class SettingsService
             {
                 App.SignalRgb.ConfigureUdp(snap.SignalRgbUdp);
             }
+            _findMyOfflinePrivacyMode = snap.FindMyOfflinePrivacyMode;
+            if (snap.SunshineRtspPort is >= 1 and <= 65535) App.StreamingMode.RtspPort = snap.SunshineRtspPort;
+            if (!string.IsNullOrWhiteSpace(snap.SunshineLogPath)) App.StreamingMode.SunshineLogPath = snap.SunshineLogPath;
+            if (snap.SunshineDisconnectDebouncePolls is >= 1 and <= 10) App.StreamingMode.DisconnectDebouncePolls = snap.SunshineDisconnectDebouncePolls;
+            App.StreamingMode.UseSessionFlag = snap.SunshineUseSessionFlag;
+            App.StreamingMode.SetManualOverride(snap.SunshineManualOverride);
 
             imported = true;
             statusMessage = "Imported settings successfully.";

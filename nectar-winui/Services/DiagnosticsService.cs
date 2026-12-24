@@ -36,6 +36,8 @@ public sealed record DiagnosticsSnapshot(
 /// </summary>
 public sealed class DiagnosticsService
 {
+    public SelfTestReport? LastSelfTestReport { get; private set; }
+
     private readonly DateTimeOffset _startedAt = DateTimeOffset.UtcNow;
     private TimeSpan _lastCpuTime;
     private DateTimeOffset _lastCpuSampleAt;
@@ -125,68 +127,116 @@ public sealed class DiagnosticsService
             dockItems.Count > 0 ? SelfTestStatus.Pass : SelfTestStatus.Warning,
             $"{dockItems.Count} dock items ({dockItems.Count(d => d.IsPinned)} pinned, {dockItems.Count(d => d.IsRunning)} running)"));
 
-        // 4. Clipboard & Notifications
+        // 4. Clipboard History & Sync (separate local history from peer sync)
+        int clipCount = App.ClipboardHistory.Entries.Count;
         checks.Add(new SelfTestCheckResult(
-            "shell.clipboard",
+            "shell.clipboard_history",
             "Shell",
-            "Clipboard History & Sync",
-            SelfTestStatus.Pass,
-            $"History active ({App.ClipboardHistory.Entries.Count} entries), Sync: {snap.ClipboardSyncStatus}"));
+            "Clipboard History Capture",
+            clipCount > 0 ? SelfTestStatus.Pass : SelfTestStatus.NotTested,
+            clipCount > 0
+                ? $"Captured {clipCount} clipboard entry/entries"
+                : "Listener initialized; copy any item to verify live capture",
+            Remediation: clipCount > 0 ? null : "Copy text to confirm clipboard capture works."));
 
+        bool clipSyncEnabled = App.ClipboardSync.Enabled;
+        checks.Add(new SelfTestCheckResult(
+            "shell.clipboard_sync",
+            "Shell",
+            "Clipboard Peer Sync",
+            !clipSyncEnabled
+                ? SelfTestStatus.Disabled
+                : (snap.ClipboardSyncStatus.Contains("Connected", StringComparison.OrdinalIgnoreCase) || snap.ClipboardSyncStatus.Contains("Listening", StringComparison.OrdinalIgnoreCase)
+                    ? SelfTestStatus.RequiresHardware
+                    : SelfTestStatus.Warning),
+            clipSyncEnabled
+                ? $"{snap.ClipboardSyncStatus} (peer delivery requires live partner device)"
+                : "Disabled in Settings",
+            Remediation: clipSyncEnabled ? null : "Enable Clipboard Sync in Settings and pair a Tailscale/LAN peer."));
+
+        // 5. Native Notification Access (only Pass when Windows actually grants listener permission)
         checks.Add(new SelfTestCheckResult(
             "shell.notifications",
             "Shell",
             "Native Notification Access",
-            SelfTestStatus.Pass,
-            $"Notification service initialized ({App.Notifications.Items.Count} buffered)"));
+            App.Notifications.IsSupported ? SelfTestStatus.Pass : SelfTestStatus.Unavailable,
+            App.Notifications.IsSupported
+                ? $"Windows Notification Listener granted ({App.Notifications.Items.Count} buffered)"
+                : $"Notification Listener not granted ({App.Notifications.AccessStatus})",
+            Remediation: App.Notifications.IsSupported ? null : "Grant notification access in Windows Settings → Privacy & security → Notifications."));
 
-        // 5. BlueBubbles Connectivity (read-only metadata)
+        // 6. BlueBubbles Server (separate configuration from verified live connectivity)
+        bool bbConfigured = App.BlueBubbles.IsConfigured;
+        bool bbConnected = bbConfigured && snap.BlueBubblesStatus.StartsWith("Connected", StringComparison.OrdinalIgnoreCase);
         checks.Add(new SelfTestCheckResult(
             "apple.bluebubbles",
             "Apple Ecosystem",
-            "BlueBubbles Server",
-            App.BlueBubbles.IsConfigured ? SelfTestStatus.Pass : SelfTestStatus.Unavailable,
-            App.BlueBubbles.IsConfigured ? snap.BlueBubblesStatus : "Not configured in Settings"));
+            "BlueBubbles Server Connectivity",
+            !bbConfigured
+                ? SelfTestStatus.Disabled
+                : (bbConnected ? SelfTestStatus.Pass : SelfTestStatus.Warning),
+            !bbConfigured
+                ? "Not configured in Settings"
+                : snap.BlueBubblesStatus,
+            Remediation: bbConnected ? null : "Verify Tailscale is connected and BlueBubbles server URL/password are valid."));
 
-        // 6. Find My Local Map Bundle & Capability
+        // 7. Find My Local Map Bundle vs Live Device Feed (never equate bundled files with live Find My)
         string mapHtml = Path.Combine(AppContext.BaseDirectory, "Assets", "Map", "map.html");
         string leafletJs = Path.Combine(AppContext.BaseDirectory, "Assets", "Map", "leaflet.js");
         bool localMapOk = File.Exists(mapHtml) && File.Exists(leafletJs);
         checks.Add(new SelfTestCheckResult(
-            "apple.findmy",
+            "apple.findmy_bundle",
             "Apple Ecosystem",
-            "Find My Local Map & Endpoint",
-            localMapOk ? (App.BlueBubbles.IsConfigured ? SelfTestStatus.Pass : SelfTestStatus.Warning) : SelfTestStatus.Fail,
+            "Find My Local Leaflet 1.9.4 Bundle",
+            localMapOk ? SelfTestStatus.Pass : SelfTestStatus.Fail,
             localMapOk
-                ? (App.BlueBubbles.IsConfigured ? "Local Leaflet 1.9.4 bundle ready; BlueBubbles configured" : "Local Leaflet 1.9.4 bundle ready; configure BlueBubbles for live devices")
-                : "Local Leaflet 1.9.4 bundle missing from Assets/Map"));
+                ? $"Local Leaflet bundle present (Offline Privacy Mode: {(App.Settings.FindMyOfflinePrivacyMode ? "On" : "Off")})"
+                : "Local Leaflet 1.9.4 bundle missing from Assets/Map",
+            Remediation: localMapOk ? null : "Rebuild or reinstall Nectar so Assets/Map/map.html and leaflet.js are present."));
 
-        // 7. NekoDrop Companion
+        checks.Add(new SelfTestCheckResult(
+            "apple.findmy_live",
+            "Apple Ecosystem",
+            "Find My Live Mac Endpoint",
+            !bbConfigured ? SelfTestStatus.Disabled : SelfTestStatus.RequiresHardware,
+            !bbConfigured
+                ? "BlueBubbles not configured"
+                : "Open standalone Find My to verify macOS Sonoma Devices.data/Items.data response on your Mac",
+            Remediation: !bbConfigured ? "Configure BlueBubbles first." : "Ensure Find My is open on the Mac and BlueBubbles has Full Disk Access."));
+
+        // 8. NekoDrop Companion
         checks.Add(new SelfTestCheckResult(
             "apple.nekodrop",
             "Apple Ecosystem",
             "NekoDrop Companion Bridge",
             App.NekoDrop.Current.Connected ? SelfTestStatus.Pass : SelfTestStatus.Unavailable,
-            snap.NekoDropStatus));
+            snap.NekoDropStatus,
+            Remediation: App.NekoDrop.Current.Connected ? null : "Start the NekoDrop companion app on this PC."));
 
-        // 8. SignalRGB Free
+        // 9. SignalRGB Free + Nollie ARGB (UDP is fire-and-forget — never unconditional Pass)
+        bool rgbConfigured = App.SignalRgb.UdpConfig.Enabled || App.SignalRgb.Presets.Count > 0;
         checks.Add(new SelfTestCheckResult(
             "hw.signalrgb",
             "Hardware",
-            "SignalRGB Free Coordinator",
-            SelfTestStatus.Pass,
-            $"Mode: {App.SignalRgb.CurrentMode} | {snap.SignalRgbStatus}"));
+            "SignalRGB Free + Nollie Coordinator",
+            rgbConfigured ? SelfTestStatus.RequiresHardware : SelfTestStatus.Disabled,
+            rgbConfigured
+                ? $"Mode: {App.SignalRgb.CurrentMode} | {snap.SignalRgbStatus} (UDP is fire-and-forget; physical LED response requires visual confirmation)"
+                : "No SignalRGB presets or WLED UDP target configured",
+            Remediation: rgbConfigured ? "Use 'Test UDP Packet' in Settings and confirm LED response visually on hardware." : "Enable WLED UDP or add signalrgb:// presets in Settings."));
 
-        // 9. FanControl Profiles
+        // 10. FanControl Profiles
         int fanCount = App.Telemetry.FanProfiles.Count;
+        bool fanReady = App.Telemetry.IsFanControlDetected && fanCount > 0;
         checks.Add(new SelfTestCheckResult(
             "hw.fancontrol",
             "Hardware",
             "FanControl Profile Discovery",
-            fanCount > 0 ? SelfTestStatus.Pass : SelfTestStatus.Unavailable,
-            fanCount > 0 ? $"Discovered {fanCount} FanControl profile(s)" : "No FanControl profiles discovered"));
+            fanReady ? SelfTestStatus.Pass : SelfTestStatus.Unavailable,
+            fanReady ? $"Discovered {fanCount} FanControl profile(s)" : "FanControl executable or profiles not detected",
+            Remediation: fanReady ? null : "Set your FanControl path or API URL in Settings."));
 
-        // 10. Sunshine Streaming Mode
+        // 11. Sunshine Streaming Mode (running process != active stream)
         App.StreamingMode.RefreshNow();
         var sunEval = App.StreamingMode.LastEvaluation;
         bool sunLogExists = File.Exists(App.StreamingMode.SunshineLogPath);
@@ -194,45 +244,55 @@ public sealed class DiagnosticsService
             "gaming.sunshine",
             "Gaming & Streaming",
             "Sunshine Session Detection",
-            sunEval.SunshineRunning ? SelfTestStatus.Pass : SelfTestStatus.Unavailable,
-            $"{sunEval.Reason} | RTSP port {App.StreamingMode.RtspPort} | Log {(sunLogExists ? "present" : "not found")}"));
+            sunEval.IsStreaming
+                ? SelfTestStatus.Pass
+                : (sunEval.SunshineRunning ? SelfTestStatus.RequiresHardware : SelfTestStatus.Unavailable),
+            $"{sunEval.Reason} | RTSP port {App.StreamingMode.RtspPort} | Log {(sunLogExists ? "present" : "not found")}",
+            Remediation: sunEval.SunshineRunning
+                ? (sunEval.IsStreaming ? null : "Connect Moonlight from your iPhone to verify live streaming transition.")
+                : "Start Sunshine service to enable streaming detection."));
 
-        // 11. Hardware Monitoring
+        // 12. Hardware Telemetry Sensors
         checks.Add(new SelfTestCheckResult(
             "hw.telemetry",
             "Hardware",
             "Hardware HUD Telemetry",
-            SelfTestStatus.Pass,
-            $"Hardware HUD initialized (Gaming Mode: {(snap.GamingModeActive ? "Active" : "Idle")})"));
+            SelfTestStatus.RequiresHardware,
+            $"Gaming Mode: {(snap.GamingModeActive ? "Active" : "Idle")} | Live GPU/CPU sensor overlay requires physical hardware session"));
 
-        // 12. Resource Budget & Optional Extended Idle Sampling
+        // 13. Resource Budget & Optional Extended Idle Sampling (never Pass if CPU sample unavailable)
         if (extended)
         {
             double wsStart = snap.WorkingSetMb;
             await Task.Delay(TimeSpan.FromSeconds(3), ct);
             snap = CaptureSnapshot();
             double deltaMb = Math.Round(snap.WorkingSetMb - wsStart, 2);
-            bool cpuOk = !snap.CpuSampleReady || snap.CpuPercent <= 1.5;
-            bool memOk = snap.WorkingSetMb <= 200.0;
+            SelfTestStatus perfStatus = !snap.CpuSampleReady
+                ? SelfTestStatus.NotTested
+                : (snap.CpuPercent <= 1.5 && snap.WorkingSetMb <= 200.0 ? SelfTestStatus.Pass : SelfTestStatus.Warning);
             checks.Add(new SelfTestCheckResult(
                 "perf.extended",
                 "Performance",
-                "Extended Idle Resource Sample (3s)",
-                cpuOk && memOk ? SelfTestStatus.Pass : SelfTestStatus.Warning,
-                $"CPU {(snap.CpuSampleReady ? $"{snap.CpuPercent:F2}%" : "warming")}, WS {snap.WorkingSetMb:F1} MB (Δ {deltaMb:+0.00;-0.00;0.00} MB), Handles {snap.HandleCount}, Threads {snap.ThreadCount}"));
+                "Extended Resource Sample (3s)",
+                perfStatus,
+                $"CPU {(snap.CpuSampleReady ? $"{snap.CpuPercent:F2}%" : "unavailable")}, WS {snap.WorkingSetMb:F1} MB (Δ {deltaMb:+0.00;-0.00;0.00} MB), Handles {snap.HandleCount}, Threads {snap.ThreadCount}",
+                Remediation: perfStatus == SelfTestStatus.Pass ? null : "Close Settings and measure warm idle with the standalone perf harness."));
         }
         else
         {
-            bool memOk = snap.WorkingSetMb <= 180.0;
+            SelfTestStatus perfStatus = !snap.CpuSampleReady
+                ? SelfTestStatus.NotTested
+                : (snap.WorkingSetMb <= 180.0 && snap.CpuPercent <= 2.0 ? SelfTestStatus.Pass : SelfTestStatus.Warning);
             checks.Add(new SelfTestCheckResult(
                 "perf.budget",
                 "Performance",
-                "Working Set & Handle Budget",
-                memOk ? SelfTestStatus.Pass : SelfTestStatus.Warning,
-                $"WS {snap.WorkingSetMb:F1} MB, Private {snap.PrivateMemoryMb:F1} MB, Heap {snap.ManagedHeapMb:F1} MB, Handles {snap.HandleCount}, Threads {snap.ThreadCount}"));
+                "Working Set & CPU Sample",
+                perfStatus,
+                $"CPU {(snap.CpuSampleReady ? $"{snap.CpuPercent:F2}%" : "not yet sampled (run Extended)")}, WS {snap.WorkingSetMb:F1} MB, Private {snap.PrivateMemoryMb:F1} MB, Heap {snap.ManagedHeapMb:F1} MB, Handles {snap.HandleCount}, Threads {snap.ThreadCount}",
+                Remediation: snap.CpuSampleReady ? null : "Run Extended Self-Test (3s) to measure CPU delta."));
         }
 
-        return SelfTestReportBuilder.Build(
+        var report = SelfTestReportBuilder.Build(
             mode: extended ? "Extended" : "Quick",
             osDescription: RuntimeInformation.OSDescription,
             architecture: RuntimeInformation.ProcessArchitecture.ToString(),
@@ -244,7 +304,10 @@ public sealed class DiagnosticsService
             managedHeapMb: snap.ManagedHeapMb,
             threadCount: snap.ThreadCount,
             handleCount: snap.HandleCount,
-            checks: checks);
+            checks: checks,
+            appVersion: App.Updater.CurrentVersion);
+        LastSelfTestReport = report;
+        return report;
     }
 
     public string ExportSelfTestReport(SelfTestReport report)

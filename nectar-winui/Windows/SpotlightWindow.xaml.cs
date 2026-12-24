@@ -112,10 +112,13 @@ public sealed partial class SpotlightWindow : Window
                 IsInputActive = true,
                 Theme = SystemBackdropTheme.Dark
             };
-            _acrylicController = new DesktopAcrylicController
-            {
-                Kind = DesktopAcrylicKind.Thin
-            };
+            _acrylicController = new DesktopAcrylicController();
+            DisplayMotionHelper.ApplyLiquidGlassMaterial(
+                _acrylicController,
+                _backdropConfig,
+                App.Settings.CurrentPreset,
+                useDockSurface: false,
+                lightweightMode: App.GamingMode.IsActive || App.StreamingMode.IsActive);
             _acrylicController.AddSystemBackdropTarget(this.As<ICompositionSupportsSystemBackdrop>());
             _acrylicController.SetSystemBackdropConfiguration(_backdropConfig);
         }
@@ -134,10 +137,12 @@ public sealed partial class SpotlightWindow : Window
     {
         if (_acrylicController is not null)
         {
-            _acrylicController.TintColor = spec.TintColor;
-            _acrylicController.TintOpacity = spec.NotchTintOpacity;
-            _acrylicController.LuminosityOpacity = spec.NotchLuminosityOpacity;
-            _acrylicController.FallbackColor = spec.FallbackColor;
+            DisplayMotionHelper.ApplyLiquidGlassMaterial(
+                _acrylicController,
+                _backdropConfig,
+                spec,
+                useDockSurface: false,
+                lightweightMode: App.GamingMode.IsActive || App.StreamingMode.IsActive);
         }
 
         if (PaletteSurface is not null)

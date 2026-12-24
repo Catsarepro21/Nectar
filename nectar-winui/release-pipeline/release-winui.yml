@@ -1,7 +1,9 @@
 # Proposed dedicated WinUI 3 release workflow for Nectar.
-# NOTE: Because the current OAuth token lacks GitHub `workflow` scope, this file is staged
-# under nectar-winui/release-pipeline/release-winui.yml. Copy it to .github/workflows/release-winui.yml
-# once reviewed. It never auto-publishes a public release (draft-only when explicitly requested).
+# NOTE: Staged under nectar-winui/release-pipeline/release-winui.yml because the current
+# GitHub token lacks `workflow` scope. Copy to .github/workflows/release-winui.yml once reviewed.
+# Production releases (stable / prerelease) REQUIRE valid Authenticode signing secrets;
+# unsigned dev builds are strictly separated into dev-unsigned workflow artifacts and cannot
+# create a GitHub Release.
 
 name: Release Nectar WinUI 3 (x64)
 
@@ -13,15 +15,16 @@ on:
         required: true
         type: string
       channel:
-        description: "Release channel"
+        description: "Release channel (stable/prerelease require signing; dev-unsigned is artifact-only)"
         required: true
-        default: "prerelease"
+        default: "dev-unsigned"
         type: choice
         options:
-          - stable
+          - dev-unsigned
           - prerelease
+          - stable
       create_draft_release:
-        description: "Create a DRAFT GitHub Release (never auto-publishes)"
+        description: "Create a DRAFT GitHub Release (blocked for dev-unsigned; never auto-publishes)"
         required: false
         default: false
         type: boolean
@@ -36,7 +39,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Validate semantic version and channel
+      - name: Validate semantic version, channel, and signing gate
         shell: pwsh
         run: |
           $ver = "${{ inputs.version }}".Trim()
@@ -46,6 +49,9 @@ jobs:
           if ("${{ inputs.channel }}" -eq "stable" -and $ver.Contains("-")) {
             throw "Stable channel cannot use a prerelease suffix ('$ver')."
           }
+          if ("${{ inputs.channel }}" -eq "dev-unsigned" -and "${{ inputs.create_draft_release }}" -eq "true") {
+            throw "Unsigned development artifacts cannot be published as a GitHub Release."
+          }
           echo "RELEASE_VERSION=$ver" >> $env:GITHUB_ENV
 
       - name: Setup .NET 8
@@ -53,7 +59,7 @@ jobs:
         with:
           dotnet-version: "8.0.x"
 
-      - name: Run full WinUI xUnit test suite
+      - name: Run full WinUI xUnit test suite (includes manifest contract test)
         shell: pwsh
         run: |
           dotnet test nectar-winui/Tests/Nectar.WinUI.Tests.csproj -c Release --verbosity normal
@@ -64,36 +70,47 @@ jobs:
           dotnet restore nectar-winui/Nectar.WinUI.csproj -r win-x64
           dotnet build nectar-winui/Nectar.WinUI.csproj -c Release -p:Platform=x64 -p:Version=$env:RELEASE_VERSION -p:InformationalVersion=$env:RELEASE_VERSION --no-restore
 
-      - name: Package portable ZIP, optional Authenticode signing, SHA-256 & nectar-winui-manifest.json
+      - name: Package portable ZIP, Authenticode signing, SHA-256 & nectar-winui-manifest.json
         shell: pwsh
         env:
           WINUI_SIGN_CERT_BASE64: ${{ secrets.WINUI_SIGN_CERT_BASE64 }}
           WINUI_SIGN_CERT_PASSWORD: ${{ secrets.WINUI_SIGN_CERT_PASSWORD }}
           WINUI_TIMESTAMP_URL: ${{ secrets.WINUI_TIMESTAMP_URL }}
         run: |
+          $extraArgs = @()
+          if ("${{ inputs.channel }}" -eq "dev-unsigned") {
+            $extraArgs += "-AllowUnsignedDev"
+          }
           ./nectar-winui/release-pipeline/build-winui-release.ps1 `
             -Version "$env:RELEASE_VERSION" `
             -Channel "${{ inputs.channel }}" `
             -BuildDir "nectar-winui/bin/x64/Release/net8.0-windows10.0.22621.0/win-x64" `
-            -OutDir "release-out"
+            -OutDir "release-out" `
+            -CommitSha "${{ github.sha }}" `
+            @extraArgs
 
-      - name: Upload verified WinUI release artifacts
+      - name: Upload verified WinUI artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: nectar-winui-release-x64
+          name: nectar-winui-${{ inputs.channel }}-x64
           path: release-out/*
           if-no-files-found: error
 
-      - name: Create DRAFT GitHub Release (only when explicitly requested)
-        if: ${{ inputs.create_draft_release == true }}
+      - name: Create DRAFT GitHub Release (signed production channels only)
+        if: ${{ inputs.create_draft_release == true && inputs.channel != 'dev-unsigned' }}
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
+          $manifest = Get-Content "release-out/nectar-winui-manifest.json" -Raw | ConvertFrom-Json
+          if (-not $manifest.Signed) {
+            throw "Refusing to create GitHub Release: manifest.Signed is false."
+          }
           $tag = "v$env:RELEASE_VERSION"
           $prereleaseFlag = if ("${{ inputs.channel }}" -eq "prerelease") { "--prerelease" } else { "" }
           gh release create $tag release-out/* `
+            --target "${{ github.sha }}" `
             --draft `
             $prereleaseFlag `
             --title "Nectar WinUI 3 $tag" `
-            --notes "Draft WinUI 3 x64 release packaged with strict nectar-winui-manifest.json and SHA-256 verification."
+            --notes "Draft WinUI 3 x64 release packaged with verified Authenticode signature, SHA-256 checksums, and nectar-winui-manifest.json."

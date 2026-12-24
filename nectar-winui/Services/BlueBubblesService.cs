@@ -317,14 +317,23 @@ public sealed class BlueBubblesService : IDisposable
                 }
 
                 string json = await resp.Content.ReadAsStringAsync(ct);
-                using var doc = JsonDocument.Parse(json);
-                if (!doc.RootElement.TryGetProperty("data", out var dataElem) || dataElem.ValueKind != JsonValueKind.Array)
+                JsonDocument doc;
+                try
                 {
-                    return new BlueBubblesQueryPage(true, 200, [], 0);
+                    doc = JsonDocument.Parse(json);
+                }
+                catch (JsonException)
+                {
+                    return new BlueBubblesQueryPage(false, 200, [], null, "BlueBubbles response malformed (invalid JSON)");
+                }
+                using var ownedDoc = doc;
+                if (!ownedDoc.RootElement.TryGetProperty("data", out var dataElem) || dataElem.ValueKind != JsonValueKind.Array)
+                {
+                    return new BlueBubblesQueryPage(false, 200, [], null, "BlueBubbles response malformed (data array missing or null)");
                 }
 
                 int? totalCount = null;
-                if (doc.RootElement.TryGetProperty("metadata", out var meta) && meta.ValueKind == JsonValueKind.Object
+                if (ownedDoc.RootElement.TryGetProperty("metadata", out var meta) && meta.ValueKind == JsonValueKind.Object
                     && meta.TryGetProperty("total", out var tot) && tot.ValueKind == JsonValueKind.Number)
                 {
                     totalCount = tot.GetInt32();
@@ -389,25 +398,40 @@ public sealed class BlueBubblesService : IDisposable
             }
 
             List<BlueBubblesMessage> newlyArrived;
-            List<string> seenToPersist;
+            List<string>? seenToPersist = null;
             BlueBubblesSyncCheckpoint checkpointToPersist;
+            bool shouldNotifyUi;
 
             lock (_sync)
             {
                 if (gen != Volatile.Read(ref _configGeneration)) return false;
-                _recentMessages = outcome.RecentWindow.Select(ToUiMessage).ToList();
+                bool statusTransitioned = !string.Equals(_status, outcome.StatusMessage, StringComparison.Ordinal);
                 _status = outcome.StatusMessage;
+                if (outcome.RecentWindowChanged || _recentMessages.Count == 0 && outcome.RecentWindow.Count > 0)
+                {
+                    _recentMessages = outcome.RecentWindow.Select(ToUiMessage).ToList();
+                }
                 newlyArrived = outcome.NewlyArrivedIncoming.Select(ToUiMessage).ToList();
                 foreach (var arrived in newlyArrived)
                 {
                     _unreadTracker.Increment(arrived.ChatGuid);
                 }
-                seenToPersist = [.. _syncEngine.OrderedSeenGuids];
+                if (outcome.StateChanged)
+                {
+                    seenToPersist = [.. _syncEngine.OrderedSeenGuids];
+                }
                 checkpointToPersist = outcome.Checkpoint;
+                shouldNotifyUi = outcome.RecentWindowChanged || newlyArrived.Count > 0 || statusTransitioned;
             }
 
-            PersistSeenGuids(url, seenToPersist, checkpointToPersist);
-            MessagesChanged?.Invoke(this, EventArgs.Empty);
+            if (seenToPersist is not null)
+            {
+                PersistSeenGuids(url, seenToPersist, checkpointToPersist);
+            }
+            if (shouldNotifyUi)
+            {
+                MessagesChanged?.Invoke(this, EventArgs.Empty);
+            }
             foreach (var msg in newlyArrived)
             {
                 NewMessageArrived?.Invoke(this, msg);
