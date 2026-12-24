@@ -589,11 +589,15 @@ public sealed class SignalRgbService : IDisposable
         var (targetMode, customUrl) = ResolveCoordinatedTarget();
         if (targetMode == SignalRgbMode.Custom && !string.IsNullOrWhiteSpace(customUrl))
         {
-            string normalized = EnsureSilentLaunchUrl(customUrl.Trim());
+            string trimmed = customUrl.Trim();
+            string normalized = EnsureSilentLaunchUrl(trimmed);
             lock (_sync)
             {
+                string? appliedNorm = string.IsNullOrWhiteSpace(_lastCustomPresetUrl)
+                    ? null
+                    : EnsureSilentLaunchUrl(_lastCustomPresetUrl);
                 if (_currentMode == SignalRgbMode.Custom
-                    && string.Equals(_lastCustomPresetUrl, normalized, StringComparison.OrdinalIgnoreCase))
+                    && string.Equals(appliedNorm, normalized, StringComparison.OrdinalIgnoreCase))
                 {
                     return (false, true, "Preset already active");
                 }
@@ -613,7 +617,7 @@ public sealed class SignalRgbService : IDisposable
             {
                 StopKeepaliveLocked();
                 _currentMode = SignalRgbMode.Custom;
-                _lastCustomPresetUrl = normalized;
+                _lastCustomPresetUrl = trimmed;
                 _lastAppliedSignature = $"Custom|{normalized}";
                 _status = "Applied custom SignalRGB preset";
             }
