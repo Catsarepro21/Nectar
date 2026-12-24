@@ -72,21 +72,23 @@ if (-not $isDevUnsigned) {
         if (-not $signtoolPath) { throw "signtool.exe not found on runner." }
 
         $tsUrl = if ($env:WINUI_TIMESTAMP_URL) { $env:WINUI_TIMESTAMP_URL } else { "http://timestamp.digicert.com" }
-        $exePath = Join-Path $stageDir "Nectar.exe"
-        & $signtoolPath sign /fd SHA256 /f $certPath /p $env:WINUI_SIGN_CERT_PASSWORD /tr $tsUrl /td SHA256 $exePath
-        if ($LASTEXITCODE -ne 0) { throw "Authenticode signing failed with exit code $LASTEXITCODE" }
+        foreach ($binary in @("Restore-Taskbar.exe", "Nectar.exe")) {
+            $exePath = Join-Path $stageDir $binary
+            & $signtoolPath sign /fd SHA256 /f $certPath /p $env:WINUI_SIGN_CERT_PASSWORD /tr $tsUrl /td SHA256 $exePath
+            if ($LASTEXITCODE -ne 0) { throw "Authenticode signing failed with exit code $LASTEXITCODE" }
 
-        & $signtoolPath verify /pa /v $exePath | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw "Authenticode signature verification failed with exit code $LASTEXITCODE" }
+            & $signtoolPath verify /pa /v $exePath | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "Authenticode signature verification failed with exit code $LASTEXITCODE" }
 
-        $sigInfo = Get-AuthenticodeSignature -FilePath $exePath
-        if ($sigInfo.Status -ne "Valid") {
-            throw "Authenticode signature status is '$($sigInfo.Status)', expected 'Valid'."
-        }
-        $publisherSubject = $sigInfo.SignerCertificate.Subject
-        $rdnPattern = "(^|,\s*)(CN|O)=`"?" + [Regex]::Escape($ExpectedPublisher) + "`"?(\s*,|$)"
-        if ($publisherSubject -notmatch $rdnPattern) {
-            throw "Signing certificate publisher '$publisherSubject' does not match required updater publisher '$ExpectedPublisher'."
+            $sigInfo = Get-AuthenticodeSignature -FilePath $exePath
+            if ($sigInfo.Status -ne "Valid") {
+                throw "Authenticode signature status is '$($sigInfo.Status)', expected 'Valid'."
+            }
+            $publisherSubject = $sigInfo.SignerCertificate.Subject
+            $rdnPattern = "(^|,\s*)(CN|O)=`"?" + [Regex]::Escape($ExpectedPublisher) + "`"?(\s*,|$)"
+            if ($publisherSubject -notmatch $rdnPattern) {
+                throw "Signing certificate publisher '$publisherSubject' does not match required updater publisher '$ExpectedPublisher'."
+            }
         }
         $signed = $true
     }

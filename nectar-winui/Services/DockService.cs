@@ -150,7 +150,7 @@ public sealed class DockService : IDisposable
                     string title = Path.GetFileNameWithoutExtension(lnk);
                     var (resolvedTarget, shortcutArgs, customIconPath, shortcutAumid) = TryResolveShortcutMetadata(lnk);
                     string exeGuess = NormalizeExeKey(resolvedTarget, title);
-                    string pinKey = ReliabilityHelpers.BuildProfileAwareDockKey(exeGuess, shortcutArgs, title);
+                    string pinKey = ReliabilityHelpers.BuildProfileAwareDockKey(exeGuess, shortcutArgs, title, shortcutAumid);
                     string? iconSource = !string.IsNullOrWhiteSpace(customIconPath) && File.Exists(customIconPath)
                         ? customIconPath
                         : (resolvedTarget ?? lnk);
@@ -207,7 +207,7 @@ public sealed class DockService : IDisposable
                 return stem switch
                 {
                     "wt" => "windowsterminal",
-                    _ => stem
+                    _ => DockProfileMatcher.NormalizeBrowserExe(stem)
                 };
             }
         }

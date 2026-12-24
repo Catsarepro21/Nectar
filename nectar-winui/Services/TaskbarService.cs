@@ -13,6 +13,8 @@ public sealed class TaskbarService : IDisposable
     private volatile bool _hideTaskbar;
     private volatile bool _recoveryAvailable;
     private int _overflowActive;
+    private EventWaitHandle? _recoveryStop;
+    private System.Diagnostics.Process? _watcher;
     private Microsoft.UI.Dispatching.DispatcherQueue? _dispatcher;
     private bool _hotkeyStarted;
     private int _suppressTaskbarRehide;
@@ -89,10 +91,61 @@ public sealed class TaskbarService : IDisposable
         Win32InteropHelper.Log($"TaskbarService recovered tray visibility guard after Explorer restart (PID {currentPid}).");
     }
 
-    public void Hide()
+    // Only run the small, event-driven helper while Nectar owns taskbar visibility.
+    private bool StartRecovery()
+    {
+        if (_watcher is { HasExited: false }) return true;
+        StopRecovery();
+        try
+        {
+            string id = Guid.NewGuid().ToString("N");
+            string name = @"Local\Nectar.Recovery." + id;
+            _recoveryStop = new EventWaitHandle(false, EventResetMode.ManualReset, name);
+            using var ready = new EventWaitHandle(false, EventResetMode.ManualReset, name + ".Ready");
+            var start = new System.Diagnostics.ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "Restore-Taskbar.exe"))
+            {
+                UseShellExecute = false,
+                Arguments = $"{Environment.ProcessId} {id}"
+            };
+            _watcher = System.Diagnostics.Process.Start(start);
+            if (_watcher != null && ready.WaitOne(1500) && !_watcher.HasExited)
+            {
+                _watcher.Exited += OnRecoveryExited;
+                _watcher.EnableRaisingEvents = true;
+                return true;
+            }
+        }
+        catch (Exception ex) { Win32InteropHelper.Log($"Taskbar recovery unavailable: {ex.Message}"); }
+        StopRecovery();
+        return false;
+    }
+
+    private void OnRecoveryExited(object? sender, EventArgs args) =>
+        _dispatcher?.TryEnqueue(() =>
+        {
+            if (ReferenceEquals(sender, _watcher) && _hideTaskbar) HideTaskbar = false;
+        });
+
+    private void StopRecovery()
+    {
+        if (_watcher is not null) _watcher.Exited -= OnRecoveryExited;
+        _recoveryStop?.Set();
+        _recoveryStop?.Dispose();
+        _recoveryStop = null;
+        _watcher?.Dispose();
+        _watcher = null;
+    }
+
+    private void Hide()
     {
         lock (_sync)
         {
+            if (!_hideTaskbar || !_recoveryAvailable || !StartRecovery())
+            {
+                _hideTaskbar = false;
+                Restore();
+                return;
+            }
             SetTaskbarsVisible(false);
             InstallTrayVisibilityGuard();
         }
@@ -104,6 +157,7 @@ public sealed class TaskbarService : IDisposable
         {
             UninstallTrayVisibilityGuard();
             SetTaskbarsVisible(true);
+            StopRecovery();
         }
     }
 
@@ -210,9 +264,7 @@ public sealed class TaskbarService : IDisposable
 
     /// <summary>
     /// Opens or closes Windows' real system tray overflow popup (Discord, Steam, background tray icons)
-    /// by temporarily cloaking Shell_TrayWnd (invisible to user), showing it so Win11 allows spawning
-    /// TopLevelWindowForOverflowXamlIsland, invoking the chevron, positioning the popup above Nectar's ^,
-    /// and immediately re-hiding + uncloaking Shell_TrayWnd.
+    /// by temporarily showing Shell_TrayWnd and invoking the chevron without cloaking Explorer.
     /// Returns true if Windows' overflow was shown/dismissed, false if fallback flyout should open.
     /// </summary>
     public async Task<bool> ToggleWindowsTrayOverflowAsync(int chevronScreenX, int dockTopPx)

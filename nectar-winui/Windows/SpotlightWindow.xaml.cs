@@ -393,7 +393,6 @@ public sealed partial class SpotlightWindow : Window
         catalog.Add(new PaletteItem("act:open_scripts", "Open Nectar Scripts Folder", "Drop .ps1, .py, or .bat files with @name headers", "", PaletteItemKind.Action, "Scripts", "open_scripts"));
         catalog.Add(new PaletteItem("act:media_block", "Media: Ignore Current App", "Stop the active media app from hijacking Dynamic Island", "", PaletteItemKind.Action, "Media", "media_block_current"));
         catalog.Add(new PaletteItem("act:media_unblock", "Media: Clear Ignored Apps", "Restore all blocked SMTC media sources", "", PaletteItemKind.Action, "Media", "media_clear_blocked"));
-        catalog.Add(new PaletteItem("act:pick_color", "Pick Color Under Cursor", "Sample screen pixel under mouse and copy HEX", "\uEF3C", PaletteItemKind.Action, "Color", "pick_color"));
 
         foreach (var sc in App.ScriptsAndSnippets.GetScripts())
         {
@@ -1222,18 +1221,6 @@ public sealed partial class SpotlightWindow : Window
             {
                 Directory.CreateDirectory(ScriptAndSnippetService.ScriptsDirectory);
                 using var _ = Process.Start(new ProcessStartInfo(ScriptAndSnippetService.ScriptsDirectory) { UseShellExecute = true });
-                break;
-            }
-            case "pick_color":
-            {
-                var (ok, hex, msg) = App.SystemControl.SampleCursorColorHex();
-                if (ok && !string.IsNullOrEmpty(hex))
-                {
-                    var pkg = new DataPackage();
-                    pkg.SetText(hex);
-                    Clipboard.SetContent(pkg);
-                }
-                app?.ShowNotchToast(ok ? $"Color {hex}" : "Color Picker", msg);
                 break;
             }
             case "media_block_current":

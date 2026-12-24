@@ -48,8 +48,16 @@ public static partial class DockProfileMatcher
     [GeneratedRegex(@"_crx_([a-z0-9]+)", RegexOptions.IgnoreCase)]
     private static partial Regex CrxAumidRegex();
 
+    public static string NormalizeBrowserExe(string? value)
+    {
+        string key = (value ?? "").Trim().ToLowerInvariant();
+        if (key.EndsWith(".exe", StringComparison.Ordinal)) key = key[..^4];
+        return key.EndsWith("_proxy", StringComparison.Ordinal) && ChromiumBrowsers.Contains(key[..^6])
+            ? key[..^6] : key;
+    }
+
     public static bool IsChromiumBrowserExe(string? exeKey) =>
-        !string.IsNullOrWhiteSpace(exeKey) && ChromiumBrowsers.Contains(exeKey.Trim());
+        ChromiumBrowsers.Contains(NormalizeBrowserExe(exeKey));
 
     public static string? ExtractProfileDirectory(string? argsOrCommand)
     {
@@ -137,6 +145,7 @@ public static partial class DockProfileMatcher
         // Precompute normalized metadata for pins and windows
         var pinMeta = pins.Select(p =>
         {
+            p = p with { ExeName = NormalizeBrowserExe(p.ExeName) };
             string? appId = ExtractWebAppId(p.Arguments, p.ShortcutAumid);
             string? rawProfile = ExtractProfileDirectory(p.Arguments) ?? ExtractProfileFromAumid(p.ShortcutAumid);
             string? normProfile = rawProfile is not null ? NormalizeProfileToken(rawProfile) : null;
@@ -146,6 +155,7 @@ public static partial class DockProfileMatcher
 
         var winMeta = runningWindows.Select(w =>
         {
+            w = w with { ExeKey = NormalizeBrowserExe(w.ExeKey) };
             string? appId = ExtractWebAppId(w.RelaunchCommand, w.WindowAumid);
             string? rawProfile = ExtractProfileDirectory(w.RelaunchCommand) ?? ExtractProfileFromAumid(w.WindowAumid);
             string? normProfile = rawProfile is not null ? NormalizeProfileToken(rawProfile) : null;
@@ -177,7 +187,8 @@ public static partial class DockProfileMatcher
             {
                 if (consumed.Contains(wm.Win.Hwnd)) continue;
                 if (string.Equals(wm.Win.ExeKey, pm.Pin.ExeName, StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(wm.AppId, pm.AppId, StringComparison.OrdinalIgnoreCase))
+                    && string.Equals(wm.AppId, pm.AppId, StringComparison.OrdinalIgnoreCase)
+                    && (pm.NormProfile is null || wm.NormProfile is null || pm.NormProfile == wm.NormProfile))
                 {
                     matched[pm.Pin.Key].Add(wm.Win);
                     consumed.Add(wm.Win.Hwnd);

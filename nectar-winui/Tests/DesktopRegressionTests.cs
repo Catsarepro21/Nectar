@@ -91,4 +91,63 @@ public sealed class DesktopRegressionTests
         Assert.Equal(saved, engine.Checkpoint);
         Assert.Equal(saved, result.Checkpoint);
     }
+
+    [Theory]
+    [InlineData("{\"data\":{\"private_api\":true,\"helper_connected\":true}}", true)]
+    [InlineData("{\"data\":{\"private_api\":true,\"helper_connected\":false}}", false)]
+    [InlineData("{\"data\":{\"private_api\":false,\"helper_connected\":true}}", false)]
+    [InlineData("{\"data\":null}", false)]
+    [InlineData("bad", false)]
+    public void ReplyRequiresConnectedHelperForPrivateApi(string metadata, bool expected) =>
+        Assert.Equal(expected, ReliabilityHelpers.HasBlueBubblesHelper(metadata));
+
+    [Theory]
+    [InlineData("0.0.0.0", false)]
+    [InlineData("127.0.0.1", true)]
+    [InlineData("100.63.255.255", false)]
+    [InlineData("100.64.0.1", true)]
+    [InlineData("100.128.0.0", false)]
+    [InlineData("192.168.0.50", true)]
+    [InlineData("172.32.0.2", false)]
+    [InlineData("fd7a:115c:a1e0::1", true)]
+    [InlineData("::1", true)]
+    public void ListenerRejectsPublicOrWildcardAddresses(string ip, bool allowed) =>
+        Assert.Equal(allowed, ClipboardSyncProtocol.IsPrivatePeer(System.Net.IPAddress.Parse(ip)));
+
+    [Fact]
+    public void InvalidTimestampNeverOverflows()
+    {
+        Assert.False(ClipboardSyncProtocol.VerifyHmacSignature("test", long.MinValue.ToString(), "bad", [], DateTimeOffset.UnixEpoch));
+    }
+
+    [Theory]
+    [InlineData("brave")]
+    [InlineData("chrome")]
+    [InlineData("msedge")]
+    public void WebAppPinsPreserveApplicationAndProfile(string browser)
+    {
+        string proxy = browser + "_proxy.exe";
+        string Key(string app, string profile) => ReliabilityHelpers.BuildProfileAwareDockKey(
+            proxy, $"--profile-directory={profile} --app-id={app}", "web");
+        Assert.Equal(browser, DockProfileMatcher.NormalizeBrowserExe(proxy));
+        Assert.NotEqual(Key("first", "Default"), Key("second", "Default"));
+        Assert.NotEqual(Key("first", "Default"), Key("first", "Profile1"));
+        var pins = new PinnedAppIdentity[] {
+            new("first", "App", proxy, "--profile-directory=Default --app-id=first"),
+            new("second", "App", proxy, "--profile-directory=Profile1 --app-id=first")
+        };
+        var result = DockProfileMatcher.MatchWindowsToPins(pins, [
+            new((IntPtr)123, "App", browser, RelaunchCommand: "--profile-directory=Profile1 --app-id=first")]);
+        Assert.Empty(result.MatchedByPinKey["first"]);
+        Assert.Single(result.MatchedByPinKey["second"]);
+    }
+
+    [Theory]
+    [InlineData(-45, 48, 0)]
+    [InlineData(178, 48, 3)]
+    [InlineData(178, 60, 2)]
+    [InlineData(800, 60, 4)]
+    [InlineData(10, 0, -1)]
+    public void DragUsesMeasuredSlotPitch(double x, double pitch, int expected) =>
+        Assert.Equal(expected, ReliabilityHelpers.DockDropIndex(x, pitch, 5));
 }

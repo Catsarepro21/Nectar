@@ -13,6 +13,17 @@ public static class ClipboardSyncProtocol
     public const int MaxPayloadBytes = 10 * 1024 * 1024;
     public const long MaxTimestampSkewSeconds = 90;
 
+    // Pair only with a local address or a device on the configured private network.
+    public static bool IsPrivatePeer(System.Net.IPAddress address)
+    {
+        if (System.Net.IPAddress.IsLoopback(address)) return true;
+        byte[] ip = address.GetAddressBytes();
+        if (ip.Length == 16) return ip[0] == 0xfd && ip[1] == 0x7a && ip[2] == 0x11
+            && ip[3] == 0x5c && ip[4] == 0xa1 && ip[5] == 0xe0;
+        return ip[0] == 10 || (ip[0] == 172 && ip[1] is >= 16 and <= 31)
+            || (ip[0] == 192 && ip[1] == 168) || (ip[0] == 100 && ip[1] is >= 64 and <= 127);
+    }
+
     public static string GenerateSharedSecret()
     {
         byte[] bytes = RandomNumberGenerator.GetBytes(24);
@@ -65,7 +76,7 @@ public static class ClipboardSyncProtocol
         }
 
         long nowUnix = nowUtc.ToUnixTimeSeconds();
-        if (Math.Abs(nowUnix - ts) > MaxTimestampSkewSeconds)
+        if (ts < nowUnix - MaxTimestampSkewSeconds || ts > nowUnix + MaxTimestampSkewSeconds)
         {
             return false;
         }

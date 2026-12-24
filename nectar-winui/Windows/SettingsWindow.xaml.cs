@@ -216,6 +216,7 @@ public sealed partial class SettingsWindow : Window
     {
         if (_initializing || HideTaskbarToggle is null) return;
         App.Taskbar.HideTaskbar = HideTaskbarToggle.IsOn;
+        HideTaskbarToggle.IsOn = App.Taskbar.HideTaskbar;
         App.Settings.SaveToDisk();
     }
 

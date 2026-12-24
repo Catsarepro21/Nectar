@@ -32,8 +32,25 @@
 
   <ItemGroup>
     <Content Include="Assets\Map\**" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="scripts\*.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="scripts\measure-nectar-perf.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Remove="Restore-Taskbar.cs" />
+    <Content Include="$(BaseIntermediateOutputPath)recovery\$(Configuration)\Restore-Taskbar.exe" Link="Restore-Taskbar.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+
+  <Target Name="BuildTaskbarRecovery" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'"
+          Inputs="Restore-Taskbar.cs" Outputs="$(BaseIntermediateOutputPath)recovery\$(Configuration)\Restore-Taskbar.exe">
+    <MakeDir Directories="$(BaseIntermediateOutputPath)recovery\$(Configuration)" />
+    <Csc Sources="Restore-Taskbar.cs" OutputAssembly="$(BaseIntermediateOutputPath)recovery\$(Configuration)\Restore-Taskbar.exe"
+         TargetType="winexe" NoStandardLib="true" NoConfig="true" Optimize="true"
+         References="$(SystemRoot)\Microsoft.NET\Framework64\v4.0.30319\mscorlib.dll;$(SystemRoot)\Microsoft.NET\Framework64\v4.0.30319\System.dll" />
+  </Target>
+
+  <Target Name="CheckDesktopPayload" AfterTargets="Build" Condition="'$(Configuration)' == 'Release' and '$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <RequiredPayload Include="Nectar.exe;Nectar.dll;Nectar.deps.json;Nectar.runtimeconfig.json;hostfxr.dll;coreclr.dll;Microsoft.ui.xaml.dll;WebView2Loader.dll;Restore-Taskbar.exe;Assets\Map\map.html;Assets\Map\leaflet.js;Assets\Map\leaflet.css" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(TargetDir)%(RequiredPayload.Identity)')" Text="Missing release file %(RequiredPayload.Identity)" />
+  </Target>
 
   <Target Name="GenerateBuildWatermark" BeforeTargets="CoreCompile">
     <Exec Command="git rev-parse --short HEAD" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="Low">

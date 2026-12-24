@@ -478,8 +478,10 @@ public sealed class BlueBubblesService : IDisposable
 
         string url;
         string pwd;
+        long generation;
         lock (_sync)
         {
+            generation = Volatile.Read(ref _configGeneration);
             url = _serverUrl;
             pwd = _password;
         }
@@ -491,9 +493,22 @@ public sealed class BlueBubblesService : IDisposable
         try
         {
             string endpoint = $"{url}/api/v1/message/text?password={Uri.EscapeDataString(pwd)}";
+            bool usePrivateApi = false;
+            try
+            {
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+                string metadata = await Http.GetStringAsync($"{url}/api/v1/server/info?password={Uri.EscapeDataString(pwd)}", deadline.Token);
+                usePrivateApi = ReliabilityHelpers.HasBlueBubblesHelper(metadata);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+            {
+                // Older servers may not supply metadata. Use the standard transport.
+            }
+            if (generation != Volatile.Read(ref _configGeneration))
+                return (false, "Account changed. Reopen the chat before sending.");
             // Send exactly once. A timeout or an error response is not proof of non-delivery.
             using var content = new StringContent(
-                AppIntegrationService.BuildBlueBubblesReplyPayload(chatGuid, replyText, usePrivateApi: false),
+                AppIntegrationService.BuildBlueBubblesReplyPayload(chatGuid, replyText, usePrivateApi),
                 Encoding.UTF8,
                 "application/json");
             using var response = await ReplyHttp.PostAsync(endpoint, content);

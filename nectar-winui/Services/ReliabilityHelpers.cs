@@ -50,6 +50,25 @@ public static partial class ReliabilityHelpers
 {
     public const int DefaultBlueBubblesMaxSeen = 4096;
 
+    public static int DockDropIndex(double x, double pitch, int count)
+    {
+        if (count <= 0 || pitch <= 0 || !double.IsFinite(x) || !double.IsFinite(pitch)) return -1;
+        return (int)Math.Clamp(Math.Floor(x / pitch), 0, count - 1);
+    }
+
+    public static bool HasBlueBubblesHelper(string metadata)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(metadata);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object
+                && data.TryGetProperty("private_api", out var api) && api.ValueKind == JsonValueKind.True
+                && data.TryGetProperty("helper_connected", out var helper) && helper.ValueKind == JsonValueKind.True;
+        }
+        catch (System.Text.Json.JsonException) { return false; }
+    }
+
     public static bool IsAllowedSpotlightUrl(string value)
     {
         if (string.IsNullOrWhiteSpace(value) || value.Any(char.IsControl) || value.Contains('\\')
@@ -678,10 +697,18 @@ public static partial class ReliabilityHelpers
     /// (e.g. --profile-directory="Profile 2" -> "brave:profile2") so multiple browser
     /// profiles remain distinct pins with their own icons.
     /// </summary>
-    public static string BuildProfileAwareDockKey(string baseExeKey, string? shortcutArguments, string? shortcutTitle)
+    public static string BuildProfileAwareDockKey(string baseExeKey, string? shortcutArguments, string? shortcutTitle, string? shortcutAumid = null)
     {
-        string cleanBase = (baseExeKey ?? string.Empty).Trim().ToLowerInvariant();
-        if (cleanBase is not ("brave" or "chrome" or "msedge")) return cleanBase;
+        string cleanBase = DockProfileMatcher.NormalizeBrowserExe(baseExeKey);
+        if (!DockProfileMatcher.IsChromiumBrowserExe(cleanBase)) return cleanBase;
+
+        var appId = DockProfileMatcher.ExtractWebAppId(shortcutArguments, shortcutAumid);
+        if (!string.IsNullOrEmpty(appId))
+        {
+            var profile = DockProfileMatcher.ExtractProfileDirectory(shortcutArguments)
+                ?? DockProfileMatcher.ExtractProfileFromAumid(shortcutAumid) ?? "Default";
+            return $"{cleanBase}:{DockProfileMatcher.NormalizeProfileToken(profile)}:app:{appId}";
+        }
 
         string args = shortcutArguments ?? string.Empty;
         var match = Regex.Match(args, @"--profile-directory=(?:""([^""]+)""|(\S+))", RegexOptions.IgnoreCase);

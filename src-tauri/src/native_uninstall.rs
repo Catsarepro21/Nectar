@@ -228,6 +228,29 @@ mod tests {
     use std::ffi::OsStr;
 
     #[test]
+    fn cleanup_preserves_user_files_in_nectar_named_folder() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("Nectar [portable] & data {nonce}"));
+        std::fs::create_dir(&root).unwrap();
+        let keep = root.join("personal.txt");
+        std::fs::write(&keep, b"keep").unwrap();
+        for file in APP_FILES {
+            std::fs::write(root.join(file), b"payload").unwrap();
+        }
+        let result = build_cleanup_command(&root, "", CREATE_NO_WINDOW)
+            .env("NECTAR_PID", "2147483647")
+            .status().expect("run cleanup on temporary payload");
+        assert!(result.success());
+        assert_eq!(std::fs::read(&keep).unwrap(), b"keep");
+        for file in APP_FILES {
+            assert!(!root.join(file).exists());
+        }
+        std::fs::remove_file(keep).unwrap();
+        std::fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
     fn shared_folder_cleanup_only_targets_app_files() {
         let script = REMOVE_APP_FILES_SCRIPT;
         for file in APP_FILES {
@@ -248,27 +271,25 @@ mod tests {
         let run_once = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce";
 
         for path in paths_with_punctuation {
-            {
-                let cmd = build_cleanup_command(path, run_once, CREATE_NO_WINDOW);
-                let args: Vec<String> = cmd
-                    .get_args()
-                    .map(|a| a.to_string_lossy().into_owned())
-                    .collect();
-                let script = args.last().expect("powershell -Command script");
+            let cmd = build_cleanup_command(path, run_once, CREATE_NO_WINDOW);
+            let args: Vec<String> = cmd
+                .get_args()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            let script = args.last().expect("powershell -Command script");
 
-                assert_eq!(script, REMOVE_APP_FILES_SCRIPT);
-                assert!(!script.contains(&path.to_string_lossy().into_owned()));
-                assert!(!script.contains("cmd /c"));
-                assert!(script.contains("$env:NECTAR_INSTALL_DIR"));
-                assert!(script.contains("$env:NECTAR_RUN_ONCE"));
-                assert!(script.contains("$env:NECTAR_PID"));
-                assert!(script.contains("MoveFileExW"));
+            assert_eq!(script, REMOVE_APP_FILES_SCRIPT);
+            assert!(!script.contains(&path.to_string_lossy().into_owned()));
+            assert!(!script.contains("cmd /c"));
+            assert!(script.contains("$env:NECTAR_INSTALL_DIR"));
+            assert!(script.contains("$env:NECTAR_RUN_ONCE"));
+            assert!(script.contains("$env:NECTAR_PID"));
+            assert!(script.contains("MoveFileExW"));
 
-                let envs: Vec<(&OsStr, Option<&OsStr>)> = cmd.get_envs().collect();
-                assert!(envs.contains(&(OsStr::new("NECTAR_INSTALL_DIR"), Some(path.as_os_str()))));
-                assert!(envs.contains(&(OsStr::new("NECTAR_RUN_ONCE"), Some(OsStr::new(run_once)))));
-                assert!(envs.iter().any(|(k, v)| *k == OsStr::new("NECTAR_PID") && v.is_some()));
-            }
+            let envs: Vec<(&OsStr, Option<&OsStr>)> = cmd.get_envs().collect();
+            assert!(envs.contains(&(OsStr::new("NECTAR_INSTALL_DIR"), Some(path.as_os_str()))));
+            assert!(envs.contains(&(OsStr::new("NECTAR_RUN_ONCE"), Some(OsStr::new(run_once)))));
+            assert!(envs.iter().any(|(k, v)| *k == OsStr::new("NECTAR_PID") && v.is_some()));
         }
     }
 }

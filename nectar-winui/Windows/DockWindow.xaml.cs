@@ -69,6 +69,7 @@ public sealed partial class DockWindow : Window
     private int _monitorLeftPx;
     private int _monitorRightPx;
     private int _monitorBottomPx;
+    private int _physicalBottomPx;
     private long _bottomEdgeEnterTick;
 
     // HWND slide animation state
@@ -122,6 +123,7 @@ public sealed partial class DockWindow : Window
         App.Settings.PresetChanged += OnPresetChanged;
         App.Settings.DisplayPreferencesChanged += OnDisplayPreferencesChanged;
         App.GamingMode.GamingModeChanged += OnGamingModeChanged;
+        App.Taskbar.HideTaskbarChanged += OnTaskbarVisibilityChanged;
         App.GamingMode.StartOrSearchForegroundChanged += OnStartOrSearchChanged;
         App.AltTabHook.BareWinKeyTapped += OnBareWinKeyTapped;
 
@@ -185,6 +187,7 @@ public sealed partial class DockWindow : Window
             App.Settings.PresetChanged -= OnPresetChanged;
             App.Settings.DisplayPreferencesChanged -= OnDisplayPreferencesChanged;
             App.GamingMode.GamingModeChanged -= OnGamingModeChanged;
+            App.Taskbar.HideTaskbarChanged -= OnTaskbarVisibilityChanged;
             App.GamingMode.StartOrSearchForegroundChanged -= OnStartOrSearchChanged;
             App.AltTabHook.BareWinKeyTapped -= OnBareWinKeyTapped;
             _acrylicController?.Dispose();
@@ -269,6 +272,9 @@ public sealed partial class DockWindow : Window
             }
         });
     }
+
+    private void OnTaskbarVisibilityChanged(object? sender, bool hidden) =>
+        DispatcherQueue.TryEnqueue(() => PositionAndClipDock(force: true));
 
     private void OnGamingModeChanged(object? sender, bool active)
     {
@@ -371,7 +377,7 @@ public sealed partial class DockWindow : Window
                 int edgeLeft = _monitorRightPx > _monitorLeftPx ? _monitorLeftPx + 24 : _dockLeftPx;
                 int edgeRight = _monitorRightPx > _monitorLeftPx ? _monitorRightPx - 24 : _dockRightPx;
                 bool atBottomEdge = _monitorBottomPx > 0
-                    && pt.Y >= _monitorBottomPx - 4
+                    && pt.Y >= _monitorBottomPx - 4 && pt.Y < _monitorBottomPx
                     && pt.X >= edgeLeft
                     && pt.X <= edgeRight;
 
@@ -433,7 +439,7 @@ public sealed partial class DockWindow : Window
         _slideDurationMs = hide ? AutoHideHideMs : AutoHideShowMs;
 
         int visibleY = _monitorBottomPx - _dockHeightPx;
-        int hiddenY = _monitorBottomPx + 4;
+        int hiddenY = _physicalBottomPx + 4;
 
         var rootVisual = ElementCompositionPreview.GetElementVisual(RootGrid);
         rootVisual.CenterPoint = new Vector3((float)(_currentWidthDip * 0.5), (float)DockHeightDip, 0f);
@@ -513,6 +519,7 @@ public sealed partial class DockWindow : Window
 
     private void RefreshDockItems()
     {
+        if (_dragActive) return;
         try
         {
             var items = App.Dock.GetSnapshot();
@@ -680,9 +687,9 @@ public sealed partial class DockWindow : Window
             if (item.IsPinned)
             {
                 btn.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((s, e) => OnDockItemPointerMoved(btn, e)), true);
-                btn.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((s, e) => FinishDockDrag(btn, e)), true);
-                btn.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler((s, e) => FinishDockDrag(btn, e)), true);
-                btn.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler((s, e) => FinishDockDrag(btn, e)), true);
+                btn.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((s, e) => FinishDockDrag(btn, e, commit: true)), true);
+                btn.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler((s, e) => FinishDockDrag(btn, e, commit: false)), true);
+                btn.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler((s, e) => FinishDockDrag(btn, e, commit: false)), true);
             }
 
             // Enable Translation property so hover animation NEVER overwrites StackPanel's layout Offset.X
@@ -751,26 +758,24 @@ public sealed partial class DockWindow : Window
             visual.Properties.InsertVector3("Translation", new Vector3(0f, -6f, 0f));
         }
 
-        int targetIdx = Math.Clamp((int)Math.Floor((x + 2.0) / 48.0), 0, Math.Max(0, _pinnedButtonCount - 1));
-        if (targetIdx != _dragCurrentIndex && _dragCurrentIndex >= 0 && targetIdx < _dockButtons.Count)
-        {
-            if (App.Dock.ReorderPinnedItem(_dragItemKey, targetIdx))
-            {
-                _dockButtons.RemoveAt(_dragCurrentIndex);
-                _dockButtons.Insert(targetIdx, btn);
-                DockItemsPanel.Children.RemoveAt(_dragCurrentIndex);
-                DockItemsPanel.Children.Insert(targetIdx, btn);
-                _dragCurrentIndex = targetIdx;
-                try { btn.CapturePointer(e.Pointer); } catch { }
-            }
-        }
+        // Retain pointer capture until release. Detaching the button here ends the gesture.
+        double pitch = btn.ActualWidth + btn.Margin.Left + btn.Margin.Right + DockItemsPanel.Spacing;
+        int target = ReliabilityHelpers.DockDropIndex(x, pitch, _pinnedButtonCount);
+        if (target < 0) return;
+        _dragCurrentIndex = target;
+        int start = _dockButtons.IndexOf(btn);
+        if (start < 0) return;
+        float offset = (float)Math.Clamp(dx, -start * pitch, (_pinnedButtonCount - 1 - start) * pitch);
+        ElementCompositionPreview.GetElementVisual(btn).Properties.InsertVector3("Translation", new Vector3(offset, -6f, 0f));
     }
 
-    private void FinishDockDrag(Button btn, PointerRoutedEventArgs e)
+    private void FinishDockDrag(Button btn, PointerRoutedEventArgs e, bool commit)
     {
         if (_dragButton != btn) return;
 
         bool wasDragging = _dragActive;
+        bool changed = commit && wasDragging && _dragItemKey is not null && _dragCurrentIndex >= 0
+            && App.Dock.ReorderPinnedItem(_dragItemKey, _dragCurrentIndex);
         _dragButton = null;
         _dragItemKey = null;
         _dragActive = false;
@@ -785,7 +790,7 @@ public sealed partial class DockWindow : Window
 
         if (wasDragging)
         {
-            App.Settings.SavePinnedDockOrder(App.Dock.GetPinnedOrder());
+            if (changed) App.Settings.SavePinnedDockOrder(App.Dock.GetPinnedOrder());
             _lastSignature = string.Empty;
             RefreshDockItems();
         }
@@ -1442,8 +1447,11 @@ public sealed partial class DockWindow : Window
         {
             var monitor = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
             double scale = Win32InteropHelper.GetScaleFactor(_hwnd);
-            int monitorWidthPx = monitor.rcMonitor.Width;
-            int monitorHeightPx = monitor.rcMonitor.Height;
+            _physicalBottomPx = monitor.rcMonitor.Bottom;
+            var bounds = App.Taskbar.HideTaskbar || monitor.rcWork.Height <= 0 || monitor.rcWork.Width <= 0
+                ? monitor.rcMonitor : monitor.rcWork;
+            int monitorWidthPx = bounds.Width;
+            int monitorHeightPx = bounds.Height;
             if (monitorWidthPx <= 0 || monitorHeightPx <= 0)
             {
                 return;
@@ -1455,10 +1463,10 @@ public sealed partial class DockWindow : Window
             int widthPx = Math.Max(240, (int)Math.Round(widthDip * scale));
             int heightPx = Math.Max(50, (int)Math.Round(DockHeightDip * scale));
 
-            int x = monitor.rcMonitor.Left + (monitorWidthPx - widthPx) / 2;
-            int y = monitor.rcMonitor.Bottom - heightPx;
+            int x = bounds.Left + (monitorWidthPx - widthPx) / 2;
+            int y = bounds.Bottom - heightPx;
 
-            bool sizeChanged = widthPx != _dockWidthPx || heightPx != _dockHeightPx || x != _dockLeftPx || y != _dockTopPx || monitor.rcMonitor.Bottom != _monitorBottomPx;
+            bool sizeChanged = widthPx != _dockWidthPx || heightPx != _dockHeightPx || x != _dockLeftPx || y != _dockTopPx || bounds.Bottom != _monitorBottomPx;
             if (!force && !sizeChanged)
             {
                 return;
@@ -1469,9 +1477,9 @@ public sealed partial class DockWindow : Window
             _dockTopPx = y;
             _dockWidthPx = widthPx;
             _dockHeightPx = heightPx;
-            _monitorLeftPx = monitor.rcMonitor.Left;
-            _monitorRightPx = monitor.rcMonitor.Right;
-            _monitorBottomPx = monitor.rcMonitor.Bottom;
+            _monitorLeftPx = bounds.Left;
+            _monitorRightPx = bounds.Right;
+            _monitorBottomPx = bounds.Bottom;
 
             if (!_isAutoHidden)
             {
@@ -1491,7 +1499,7 @@ public sealed partial class DockWindow : Window
                     _hwnd,
                     IntPtr.Zero,
                     x,
-                    _monitorBottomPx + 4,
+                    _physicalBottomPx + 4,
                     widthPx,
                     heightPx,
                     Win32InteropHelper.SWP_NOZORDER | Win32InteropHelper.SWP_NOACTIVATE);

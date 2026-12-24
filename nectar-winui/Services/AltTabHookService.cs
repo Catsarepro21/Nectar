@@ -23,6 +23,8 @@ public enum SpotlightHotkeyPreset
 
 public sealed class AltTabHookService : IDisposable
 {
+    private readonly object _hookLock = new();
+    private volatile bool _shutdown;
     private IntPtr _hookId = IntPtr.Zero;
     private Win32InteropHelper.LowLevelKeyboardProc? _proc;
     private GCHandle _procPin;
@@ -65,7 +67,10 @@ public sealed class AltTabHookService : IDisposable
     {
         _window = window;
         _isEnabled = enabledByDefault;
-        InstallHook();
+        lock (_hookLock)
+        {
+            if (!_shutdown) InstallHook();
+        }
     }
 
     /// <summary>
@@ -74,14 +79,14 @@ public sealed class AltTabHookService : IDisposable
     /// </summary>
     public void EmergencyDisableAllHooks()
     {
+        _shutdown = true;
         _isEnabled = false;
         ReplaceWinKeyWithSpotlight = false;
-        if (_switcherVisible)
+        try
         {
-            _switcherVisible = false;
-            _window?.CancelAndHide();
+            if (_switcherVisible) _window?.CancelAndHide();
         }
-        UninstallHook();
+        finally { UninstallHook(); }
     }
 
     private void InstallHook()
@@ -116,9 +121,18 @@ public sealed class AltTabHookService : IDisposable
 
     private void UninstallHook()
     {
+        lock (_hookLock)
+        {
+            _shutdown = true;
+            ReleaseHook();
+        }
+    }
+
+    private void ReleaseHook()
+    {
         if (_hookId != IntPtr.Zero)
         {
-            _ = Win32InteropHelper.UnhookWindowsHookEx(_hookId);
+            if (!Win32InteropHelper.UnhookWindowsHookEx(_hookId)) return; // Keep callback rooted on failure.
             _hookId = IntPtr.Zero;
         }
         if (_procPin.IsAllocated)
@@ -135,6 +149,16 @@ public sealed class AltTabHookService : IDisposable
     {
         try
         {
+            if (_shutdown || App.GamingMode.IsActive)
+            {
+                _winKeyHeld = _winKeyDownAlone = false;
+                if (_switcherVisible)
+                {
+                    _switcherVisible = false;
+                    _window?.CancelAndHide();
+                }
+                return Win32InteropHelper.CallNextHookEx(_hookId, nCode, wParam, lParam);
+            }
             if (nCode >= 0)
             {
             int msg = wParam.ToInt32();
@@ -273,7 +297,7 @@ public sealed class AltTabHookService : IDisposable
                         Win32InteropHelper.VK_LEFT => SnapLayout.LeftHalf,
                         Win32InteropHelper.VK_RIGHT => SnapLayout.RightHalf,
                         Win32InteropHelper.VK_UP => SnapLayout.Maximize,
-                        Win32InteropHelper.VK_DOWN => SnapLayout.CenterLarge,
+                        Win32InteropHelper.VK_DOWN => SnapLayout.BottomHalf,
                         Win32InteropHelper.VK_C => SnapLayout.CenterLarge,
                         _ => null
                     };

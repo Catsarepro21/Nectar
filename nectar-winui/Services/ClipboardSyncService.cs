@@ -22,13 +22,12 @@ public sealed class ClipboardSyncService : IDisposable
     public const int MaxPayloadBytes = 10 * 1024 * 1024; // 10 MB cap
     public const long MaxTimestampSkewSeconds = 90;
 
-    private const string ExcludeFromMonitorFormat = "ExcludeClipboardContentFromMonitorProcessing";
-    private const string CanIncludeInHistoryFormat = "CanIncludeInClipboardHistory";
-
-    private static readonly HttpClient Http = new()
+    private const string RemoteMarker = "Nectar.RemoteClipboard";
+    private static readonly HttpClient Http = new(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false })
     {
         Timeout = TimeSpan.FromSeconds(5)
     };
+
 
 
     private readonly object _sync = new();
@@ -38,8 +37,6 @@ public sealed class ClipboardSyncService : IDisposable
     private DispatcherQueue? _uiDispatcher;
     private bool _clipboardHooked;
 
-    private string _lastRemoteHash = string.Empty;
-    private DateTimeOffset _lastRemoteAt = DateTimeOffset.MinValue;
     private string _lastPushedHash = string.Empty;
 
     public bool Enabled { get; private set; }
@@ -60,7 +57,7 @@ public sealed class ClipboardSyncService : IDisposable
     public void Initialize(DispatcherQueue uiDispatcher)
     {
         _uiDispatcher = uiDispatcher;
-        LoadSecretFromDpapi();
+        if (string.IsNullOrEmpty(SharedSecret)) LoadSecretFromDpapi();
         if (_uiDispatcher is not null && Enabled && !string.IsNullOrEmpty(SharedSecret))
         {
             StartListenerAndHook();
@@ -145,35 +142,43 @@ public sealed class ClipboardSyncService : IDisposable
         }
     }
 
-    private void StartListenerAndHook()
+    private async void StartListenerAndHook()
     {
         StopListener();
-        try
+        if (!Uri.TryCreate(PeerUrl, UriKind.Absolute, out var peer)
+            || peer.Scheme is not ("http" or "https") || peer.UserInfo.Length != 0 || peer.Host.Length == 0)
         {
-            if (!_clipboardHooked)
-            {
-                Clipboard.ContentChanged += OnLocalClipboardChanged;
-                _clipboardHooked = true;
-            }
+            SetStatus("Enter a local or Tailscale peer URL");
+            return;
         }
-        catch { }
-
+        _listenerCts = new CancellationTokenSource();
+        var ct = _listenerCts.Token;
         try
         {
-            _listenerCts = new CancellationTokenSource();
-            var ct = _listenerCts.Token;
-            var listener = new TcpListener(IPAddress.Any, ListenPort);
-            listener.ExclusiveAddressUse = true;
+            var peers = await Dns.GetHostAddressesAsync(peer.DnsSafeHost, ct);
+            var remote = peers.Where(ClipboardSyncProtocol.IsPrivatePeer)
+                .OrderBy(ip => ip.AddressFamily == AddressFamily.InterNetwork ? 0 : 1).FirstOrDefault();
+            if (remote is null || peers.Any(ip => !ClipboardSyncProtocol.IsPrivatePeer(ip)))
+                throw new InvalidOperationException("Use a LAN, Tailscale or loopback address.");
+            // Ask the routing table which adapter reaches this peer. No datagram is sent.
+            using var route = new Socket(remote.AddressFamily, SocketType.Dgram, ProtocolType.Udp);
+            route.Connect(remote, peer.Port);
+            var local = ((IPEndPoint)route.LocalEndPoint!).Address;
+            ct.ThrowIfCancellationRequested();
+            if (!ClipboardSyncProtocol.IsPrivatePeer(local)) throw new InvalidOperationException("No private route to peer.");
+            var listener = new TcpListener(local, ListenPort) { ExclusiveAddressUse = true };
             listener.Start();
             _listener = listener;
-            SetStatus($"Listening on :{ListenPort}");
-
-            _ = Task.Run(() => AcceptLoopAsync(listener, ct), ct);
+            Clipboard.ContentChanged += OnLocalClipboardChanged;
+            _clipboardHooked = true;
+            SetStatus($"Listening on {listener.LocalEndpoint}");
+            _ = Task.Run(() => AcceptLoopAsync(listener, remote, ct), ct);
         }
         catch (Exception ex)
         {
+            if (ct.IsCancellationRequested) return;
+            StopListener();
             SetStatus($"Listener error: {ex.Message}");
-            Win32InteropHelper.Log($"ClipboardSyncService StartListener error: {ex.Message}");
         }
     }
 
@@ -184,9 +189,15 @@ public sealed class ClipboardSyncService : IDisposable
         _listener = null;
         _listenerCts?.Dispose();
         _listenerCts = null;
+        if (_clipboardHooked)
+        {
+            try { Clipboard.ContentChanged -= OnLocalClipboardChanged; } catch { }
+            _clipboardHooked = false;
+        }
+        lock (_sync) _lastPushedHash = string.Empty;
     }
 
-    private async Task AcceptLoopAsync(TcpListener listener, CancellationToken ct)
+    private async Task AcceptLoopAsync(TcpListener listener, IPAddress peer, CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
@@ -194,7 +205,7 @@ public sealed class ClipboardSyncService : IDisposable
             try
             {
                 client = await listener.AcceptTcpClientAsync(ct);
-                if (!_clientSlots.Wait(0)) { client.Dispose(); continue; }
+                if (client.Client.RemoteEndPoint is not IPEndPoint source || !peer.Equals(source.Address) || !_clientSlots.Wait(0)) { client.Dispose(); continue; }
                 _ = HandleBoundedAsync(client, ct);
             }
             catch (OperationCanceledException)
@@ -346,7 +357,7 @@ public sealed class ClipboardSyncService : IDisposable
                 if (method == "POST" && path == "/clip" && !string.IsNullOrEmpty(ts) && !string.IsNullOrEmpty(sig))
                 {
                     string replayKey = $"{ts}:{sig.ToLowerInvariant()}";
-                    bool isReplay = false;
+                    bool isReplay = false, full = false;
                     lock (_sync)
                     {
                         var cutoff = nowUtc.AddSeconds(-(ClipboardSyncProtocol.MaxTimestampSkewSeconds * 2));
@@ -359,10 +370,16 @@ public sealed class ClipboardSyncService : IDisposable
                         {
                             isReplay = true;
                         }
+                        else if (_seenReplaySigs.Count >= 1024) full = true;
                         else
                         {
                             _seenReplaySigs[replayKey] = nowUtc;
                         }
+                    }
+                    if (full)
+                    {
+                        await WriteHttpResponseAsync(stream, 429, "Too Many Requests", "{}", ct);
+                        return;
                     }
                     if (isReplay)
                     {
@@ -382,7 +399,12 @@ public sealed class ClipboardSyncService : IDisposable
                 {
                     headers.TryGetValue("X-Nectar-Type", out string? clipType);
                     clipType = string.IsNullOrWhiteSpace(clipType) ? "text/plain" : clipType.Trim().ToLowerInvariant();
-                    await ApplyRemoteClipboardAsync(clipType, body);
+                    if (!await ApplyRemoteClipboardAsync(clipType, body, ct).WaitAsync(ct))
+                    {
+                        lock (_sync) _seenReplaySigs.Remove($"{ts}:{sig?.ToLowerInvariant()}");
+                        await WriteHttpResponseAsync(stream, 503, "Unavailable", "{}", ct);
+                        return;
+                    }
                     await WriteHttpResponseAsync(stream, 200, "OK", "{\"ok\":true}", ct);
                     return;
                 }
@@ -416,23 +438,19 @@ public sealed class ClipboardSyncService : IDisposable
         await stream.FlushAsync(ct);
     }
 
-    private Task ApplyRemoteClipboardAsync(string clipType, byte[] payload)
+    private Task<bool> ApplyRemoteClipboardAsync(string clipType, byte[] payload, CancellationToken ct)
     {
-        if (payload.Length == 0 || _uiDispatcher is null) return Task.CompletedTask;
+        if (payload.Length == 0 || _uiDispatcher is null || clipType is not ("text/plain" or "image/png"))
+            return Task.FromResult(false);
 
-        string hash = ComputePayloadHash(payload);
-        lock (_sync)
-        {
-            _lastRemoteHash = hash;
-            _lastRemoteAt = DateTimeOffset.UtcNow;
-        }
-
-        var tcs = new TaskCompletionSource();
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         bool enqueued = _uiDispatcher.TryEnqueue(async () =>
         {
             try
             {
+                ct.ThrowIfCancellationRequested();
                 var pkg = new DataPackage();
+                pkg.SetData(RemoteMarker, "1");
                 if (clipType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
                 {
                     var ras = new InMemoryRandomAccessStream();
@@ -444,6 +462,7 @@ public sealed class ClipboardSyncService : IDisposable
                     }
                     ras.Seek(0);
                     pkg.SetBitmap(RandomAccessStreamReference.CreateFromStream(ras));
+                    ct.ThrowIfCancellationRequested();
                     Clipboard.SetContent(pkg);
                     Clipboard.Flush();
                     RemoteClipboardApplied?.Invoke(this, "Image synced from Mac");
@@ -463,14 +482,14 @@ public sealed class ClipboardSyncService : IDisposable
             catch (Exception ex)
             {
                 Win32InteropHelper.Log($"ClipboardSyncService ApplyRemote error: {ex.Message}");
+                tcs.TrySetResult(false);
+                return;
             }
-            finally
-            {
-                tcs.TrySetResult();
-            }
+            lock (_sync) _lastPushedHash = string.Empty;
+            tcs.TrySetResult(true);
         });
 
-        if (!enqueued) tcs.TrySetResult();
+        if (!enqueued) tcs.TrySetResult(false);
         return tcs.Task;
     }
 
@@ -485,12 +504,13 @@ public sealed class ClipboardSyncService : IDisposable
             peerUrl = PeerUrl;
             secret = SharedSecret;
         }
-        if (!enabled || string.IsNullOrEmpty(peerUrl) || string.IsNullOrEmpty(secret)) return;
+        var ct = _listenerCts?.Token ?? new CancellationToken(true);
+        if (ct.IsCancellationRequested || !enabled || string.IsNullOrEmpty(peerUrl) || string.IsNullOrEmpty(secret)) return;
 
         try
         {
             var view = Clipboard.GetContent();
-            if (view is null) return;
+            if (view is null || view.Contains(RemoteMarker)) return;
 
             if (!await ClipboardHistoryService.MayCaptureAsync(view)) return;
 
@@ -536,11 +556,6 @@ public sealed class ClipboardSyncService : IDisposable
             string hash = ComputePayloadHash(payload);
             lock (_sync)
             {
-                // Suppress echo loop if this exact payload just arrived from Mac
-                if (hash == _lastRemoteHash && (DateTimeOffset.UtcNow - _lastRemoteAt).TotalSeconds < 12)
-                {
-                    return;
-                }
                 if (hash == _lastPushedHash) return;
             }
 
@@ -556,10 +571,10 @@ public sealed class ClipboardSyncService : IDisposable
             req.Headers.TryAddWithoutValidation("X-Nectar-Type", clipType);
             req.Headers.TryAddWithoutValidation("X-Nectar-Hash", hash);
 
-            using var resp = await Http.SendAsync(req);
+            using var resp = await Http.SendAsync(req, ct);
             if (resp.IsSuccessStatusCode)
             {
-                lock (_sync) _lastPushedHash = hash;
+                lock (_sync) if (!ct.IsCancellationRequested) _lastPushedHash = hash;
             }
             else
             {
@@ -613,13 +628,5 @@ public sealed class ClipboardSyncService : IDisposable
         StatusChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    public void Dispose()
-    {
-        StopListener();
-        if (_clipboardHooked)
-        {
-            try { Clipboard.ContentChanged -= OnLocalClipboardChanged; } catch { }
-            _clipboardHooked = false;
-        }
-    }
+    public void Dispose() => StopListener();
 }
