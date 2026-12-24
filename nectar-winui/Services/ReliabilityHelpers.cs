@@ -4,6 +4,19 @@ using System.Text.RegularExpressions;
 
 namespace Nectar.WinUI.Services;
 
+public enum IslandTab
+{
+    Home = 0,
+    Control = 1,
+    Network = 2,
+    Clips = 3,
+    Focus = 4,
+    Drop = 5,
+    Alerts = 6,
+    Calendar = 7,
+    Phone = 8
+}
+
 public sealed record ReleaseUpdateInfo(
     string TagName,
     string Version,
@@ -553,20 +566,151 @@ public static partial class ReliabilityHelpers
     public static bool IsTrustedAuthenticodeStatus(string? status) =>
         "Valid".Equals(status?.Trim(), StringComparison.OrdinalIgnoreCase);
 
+    private static readonly HashSet<string> AllowedPublisherRdnValues = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Nectar",
+        "Nectar Desktop",
+        "Catsarepro21"
+    };
+
+    /// <summary>
+    /// Parses an X.509 Distinguished Name (e.g. "CN=Nectar Desktop, O=Catsarepro21, C=US")
+    /// into exact RDN key-value pairs so publisher validation never relies on loose substring matching.
+    /// </summary>
+    public static Dictionary<string, string> ParseDistinguishedName(string? subject)
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(subject)) return map;
+
+        int i = 0;
+        int n = subject.Length;
+        while (i < n)
+        {
+            while (i < n && (subject[i] == ' ' || subject[i] == ',')) i++;
+            int eq = subject.IndexOf('=', i);
+            if (eq <= i) break;
+            string key = subject[i..eq].Trim();
+            i = eq + 1;
+
+            var val = new StringBuilder();
+            bool inQuotes = false;
+            while (i < n)
+            {
+                char c = subject[i];
+                if (c == '"') { inQuotes = !inQuotes; i++; continue; }
+                if (c == '\' && i + 1 < n) { val.Append(subject[i + 1]); i += 2; continue; }
+                if (c == ',' && !inQuotes) { i++; break; }
+                val.Append(c);
+                i++;
+            }
+            string cleanVal = val.ToString().Trim();
+            if (!string.IsNullOrEmpty(key) && !string.IsNullOrEmpty(cleanVal))
+            {
+                map[key] = cleanVal;
+            }
+        }
+        return map;
+    }
+
     public static bool IsTrustedAuthenticodeSignature(
         string? status,
         string? signerSubject,
         string? expectedPublisher = null)
     {
         if (!IsTrustedAuthenticodeStatus(status)) return false;
-        if (string.IsNullOrWhiteSpace(signerSubject)) return false;
-        string subject = signerSubject.Trim();
+        var rdns = ParseDistinguishedName(signerSubject);
+        if (rdns.Count == 0) return false;
+
+        rdns.TryGetValue("CN", out string? cn);
+        rdns.TryGetValue("O", out string? org);
+
         if (!string.IsNullOrWhiteSpace(expectedPublisher))
         {
-            return subject.Contains(expectedPublisher.Trim(), StringComparison.OrdinalIgnoreCase);
+            string expected = expectedPublisher.Trim();
+            return string.Equals(cn, expected, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(org, expected, StringComparison.OrdinalIgnoreCase);
         }
-        return subject.Contains(DefaultExpectedPublisher, StringComparison.OrdinalIgnoreCase)
-            || subject.Contains("Catsarepro21", StringComparison.OrdinalIgnoreCase);
+
+        return (cn is not null && AllowedPublisherRdnValues.Contains(cn))
+            || (org is not null && AllowedPublisherRdnValues.Contains(org));
+    }
+
+    /// <summary>
+    /// Extracts a stable per-profile dock key from Chromium/Brave shortcut arguments
+    /// (e.g. --profile-directory="Profile 2" -> "brave:profile2") so multiple browser
+    /// profiles remain distinct pins with their own icons.
+    /// </summary>
+    public static string BuildProfileAwareDockKey(string baseExeKey, string? shortcutArguments, string? shortcutTitle)
+    {
+        string cleanBase = (baseExeKey ?? string.Empty).Trim().ToLowerInvariant();
+        if (cleanBase is not ("brave" or "chrome" or "msedge")) return cleanBase;
+
+        string args = shortcutArguments ?? string.Empty;
+        var match = Regex.Match(args, @"--profile-directory=(?:""([^""]+)""|(\S+))", RegexOptions.IgnoreCase);
+        if (match.Success)
+        {
+            string rawProf = !string.IsNullOrEmpty(match.Groups[1].Value) ? match.Groups[1].Value : match.Groups[2].Value;
+            string slug = new string(rawProf.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
+            if (!string.IsNullOrEmpty(slug))
+            {
+                return $"{cleanBase}:{slug}";
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(shortcutTitle))
+        {
+            string trimmedTitle = shortcutTitle.Trim();
+            if (!trimmedTitle.Equals("Brave", StringComparison.OrdinalIgnoreCase)
+                && !trimmedTitle.Equals("Google Chrome", StringComparison.OrdinalIgnoreCase)
+                && !trimmedTitle.Equals("Microsoft Edge", StringComparison.OrdinalIgnoreCase))
+            {
+                string titleSlug = new string(trimmedTitle.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
+                if (!string.IsNullOrEmpty(titleSlug))
+                {
+                    return $"{cleanBase}:{titleSlug}";
+                }
+            }
+        }
+
+        return cleanBase;
+    }
+
+    /// <summary>
+    /// Tracks resumable BlueBubbles pagination across multiple sync cycles when a backlog
+    /// exceeds the per-sync page cap (e.g. >250 messages), ensuring older messages are
+    /// recovered on subsequent cycles rather than skipped due to premature seen-GUID hits.
+    /// </summary>
+    public sealed class ResumableBacklogState
+    {
+        public long PendingBeforeTimestampMs { get; private set; }
+        public long PendingHighWaterTimestampMs { get; private set; }
+        public bool HasPendingBacklog => PendingBeforeTimestampMs > 0;
+
+        public void MarkTruncated(long oldestFetchedTimestampMs, long newestFetchedTimestampMs)
+        {
+            if (oldestFetchedTimestampMs > 0)
+            {
+                PendingBeforeTimestampMs = oldestFetchedTimestampMs;
+            }
+            if (newestFetchedTimestampMs > PendingHighWaterTimestampMs)
+            {
+                PendingHighWaterTimestampMs = newestFetchedTimestampMs;
+            }
+        }
+
+        public long CompleteAndTakeHighWater(long currentNewestMs)
+        {
+            long best = Math.Max(currentNewestMs, PendingHighWaterTimestampMs);
+            PendingBeforeTimestampMs = 0;
+            PendingHighWaterTimestampMs = 0;
+            return best;
+        }
+
+        public void Reset()
+        {
+            PendingBeforeTimestampMs = 0;
+            PendingHighWaterTimestampMs = 0;
+        }
     }
 
     /// <summary>

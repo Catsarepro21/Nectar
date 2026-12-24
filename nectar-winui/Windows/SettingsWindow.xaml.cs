@@ -74,6 +74,9 @@ public sealed partial class SettingsWindow : Window
         ClipSyncSecretBox.Password = App.ClipboardSync.SharedSecret;
         ClipSyncStatusText.Text = App.ClipboardSync.StatusMessage;
         SignalRgbPresetsBox.Text = string.Join(Environment.NewLine, App.SignalRgb.Presets.Select(p => $"{p.Name} | {p.Url}"));
+        HydrateSignalRgbUdpUi();
+        StreamingManualOverrideToggle.IsOn = App.StreamingMode.ManualOverride;
+        SunshineStatusText.Text = App.StreamingMode.LastEvaluation.Reason;
         IPhoneLinkPathBox.Text = App.IPhoneLink.CustomPath;
         IPhoneLinkAutoMirrorToggle.IsOn = App.IPhoneLink.AutoClickStartMirroring;
         IPhoneLinkStatusText.Text = App.IPhoneLink.FindExecutable() is not null ? "Detected" : "Not found";
@@ -606,6 +609,20 @@ public sealed partial class SettingsWindow : Window
         BlueBubblesStatusText.Text = App.BlueBubbles.StatusMessage;
     }
 
+    private void HydrateSignalRgbUdpUi()
+    {
+        var cfg = App.SignalRgb.UdpConfig;
+        SignalRgbUdpEnabledToggle.IsOn = cfg.Enabled;
+        SignalRgbUdpHostBox.Text = cfg.Host;
+        SignalRgbUdpPortBox.Text = cfg.Port.ToString();
+        SignalRgbUdpLedCountBox.Text = cfg.LedCount.ToString();
+        SignalRgbIdleHexBox.Text = cfg.IdleColorHex;
+        SignalRgbGamingHexBox.Text = cfg.GamingColorHex;
+        SignalRgbStreamingHexBox.Text = cfg.StreamingColorHex;
+        SignalRgbUdpKeepaliveToggle.IsOn = cfg.KeepaliveEnabled;
+        SignalRgbStatusText.Text = App.SignalRgb.StatusMessage;
+    }
+
     private void SaveSignalRgb_Click(object sender, RoutedEventArgs e)
     {
         var lines = (SignalRgbPresetsBox.Text ?? string.Empty)
@@ -620,9 +637,90 @@ public sealed partial class SettingsWindow : Window
             }
         }
         App.SignalRgb.SetPresets(list);
+
+        int port = int.TryParse((SignalRgbUdpPortBox.Text ?? "").Trim(), out int p) ? p : SignalRgbService.DefaultUdpPort;
+        int leds = int.TryParse((SignalRgbUdpLedCountBox.Text ?? "").Trim(), out int l) ? l : 60;
+        var prev = App.SignalRgb.UdpConfig;
+        App.SignalRgb.ConfigureUdp(prev with
+        {
+            Enabled = SignalRgbUdpEnabledToggle.IsOn,
+            Host = (SignalRgbUdpHostBox.Text ?? "127.0.0.1").Trim(),
+            Port = port,
+            LedCount = leds,
+            IdleColorHex = string.IsNullOrWhiteSpace(SignalRgbIdleHexBox.Text) ? "#E5E7EB" : SignalRgbIdleHexBox.Text.Trim(),
+            GamingColorHex = string.IsNullOrWhiteSpace(SignalRgbGamingHexBox.Text) ? "#38BDF8" : SignalRgbGamingHexBox.Text.Trim(),
+            StreamingColorHex = string.IsNullOrWhiteSpace(SignalRgbStreamingHexBox.Text) ? "#818CF8" : SignalRgbStreamingHexBox.Text.Trim(),
+            KeepaliveEnabled = SignalRgbUdpKeepaliveToggle.IsOn
+        });
         App.Settings.SaveToDisk();
         LoadAdaptiveSettingsUi();
-        SignalRgbStatusText.Text = $"Saved {App.SignalRgb.Presets.Count} preset(s)";
+        SignalRgbStatusText.Text = $"Saved · {App.SignalRgb.StatusMessage} ({App.SignalRgb.Presets.Count} preset(s))";
+    }
+
+    private void TestSignalRgbUdp_Click(object sender, RoutedEventArgs e)
+    {
+        SaveSignalRgb_Click(sender, e);
+        var (_, msg) = App.SignalRgb.SendTestUdpPacket();
+        SignalRgbStatusText.Text = msg;
+    }
+
+    private void OpenFindMy_Click(object sender, RoutedEventArgs e) =>
+        (Application.Current as App)?.OpenFindMy();
+
+    private async void TestFindMy_Click(object sender, RoutedEventArgs e)
+    {
+        FindMyDiagStatusText.Text = "Checking BlueBubbles Find My endpoint...";
+        var res = await App.FindMy.FetchDevicesAsync();
+        FindMyDiagStatusText.Text = res.Ok
+            ? $"Find My OK: {res.StatusMessage}"
+            : $"Find My ({res.Capability.State}): {res.Capability.Headline} — {res.Capability.Guidance}";
+    }
+
+    private void StreamingManualOverrideToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        App.StreamingMode.SetManualOverride(StreamingManualOverrideToggle.IsOn);
+        SunshineStatusText.Text = App.StreamingMode.IsActive
+            ? "Streaming Mode active (manual override)"
+            : App.StreamingMode.LastEvaluation.Reason;
+    }
+
+    private void CheckSunshineSession_Click(object sender, RoutedEventArgs e)
+    {
+        App.StreamingMode.RefreshNow();
+        SunshineStatusText.Text = App.StreamingMode.LastEvaluation.Reason;
+    }
+
+    private void SettingsSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        string q = (SettingsSearchBox.Text ?? string.Empty).Trim();
+        foreach (var child in SettingsCardsPanel.Children)
+        {
+            if (child is not Border card) continue;
+            if (string.IsNullOrEmpty(q))
+            {
+                card.Visibility = Visibility.Visible;
+                continue;
+            }
+            card.Visibility = ContainsTextRecursive(card, q) ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    private static bool ContainsTextRecursive(DependencyObject root, string query)
+    {
+        if (root is TextBlock tb && tb.Text.Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
+        if (root is ToggleSwitch ts && ts.Header is string tsh && tsh.Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
+        if (root is TextBox box && box.Header is string bh && bh.Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
+        if (root is ComboBox cb && cb.Header is string ch && ch.Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
+        int count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            if (ContainsTextRecursive(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(root, i), query))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void SaveIPhoneLink_Click(object sender, RoutedEventArgs e)

@@ -33,7 +33,9 @@ public sealed class FindMyService
                 Capability: new FindMyCapabilityStatus(
                     false,
                     "BlueBubbles not configured",
-                    "Find My reuses your existing BlueBubbles Mac server credentials. Configure BlueBubbles in Settings or open iCloud Find My."),
+                    "Find My reuses your existing BlueBubbles Mac server credentials. Configure BlueBubbles in Settings or open iCloud Find My.",
+                    FindMyProtocol.ICloudFindMyUrl,
+                    FindMyResponseState.AuthFailed),
                 FetchedAt: DateTimeOffset.Now);
         }
 
@@ -46,60 +48,43 @@ public sealed class FindMyService
             if (!resp.IsSuccessStatusCode)
             {
                 var cap = FindMyProtocol.EvaluateCapabilityError((int)resp.StatusCode, body);
-                return new FindMyFetchResult(
-                    Ok: false,
-                    Devices: [],
-                    Items: [],
-                    StatusMessage: cap.Headline,
-                    Capability: cap,
-                    FetchedAt: DateTimeOffset.Now);
+                return new FindMyFetchResult(false, [], [], cap.Headline, cap, DateTimeOffset.Now);
             }
 
-            var (devices, items) = FindMyProtocol.ParseDevicesJson(body);
-            string summary = devices.Count + items.Count > 0
-                ? $"Loaded {devices.Count} device(s) and {items.Count} item(s)"
-                : "Connected — no Find My devices returned by server";
-
-            return new FindMyFetchResult(
-                Ok: true,
-                Devices: devices,
-                Items: items,
-                StatusMessage: summary,
-                Capability: new FindMyCapabilityStatus(true, "Find My Connected", string.Empty),
-                FetchedAt: DateTimeOffset.Now);
+            return BuildResultFromParsedBody(body);
         }
         catch (TaskCanceledException) when (!ct.IsCancellationRequested)
         {
             return new FindMyFetchResult(
-                Ok: false,
-                Devices: [],
-                Items: [],
-                StatusMessage: "Find My request timed out.",
-                Capability: new FindMyCapabilityStatus(
+                false, [], [],
+                "Find My request timed out.",
+                new FindMyCapabilityStatus(
                     false,
                     "Server timed out",
-                    "Your Mac server did not respond in time. Verify Tailscale connectivity or use iCloud Find My."),
-                FetchedAt: DateTimeOffset.Now);
+                    "Your Mac server did not respond in time. Verify Tailscale connectivity or use iCloud Find My.",
+                    FindMyProtocol.ICloudFindMyUrl,
+                    FindMyResponseState.NetworkError),
+                DateTimeOffset.Now);
         }
         catch (Exception ex)
         {
             string clean = ReliabilityHelpers.RedactDiagnosticsText(ex.Message);
             return new FindMyFetchResult(
-                Ok: false,
-                Devices: [],
-                Items: [],
-                StatusMessage: $"Find My error: {clean}",
-                Capability: new FindMyCapabilityStatus(
+                false, [], [],
+                $"Find My error: {clean}",
+                new FindMyCapabilityStatus(
                     false,
                     "Unable to reach BlueBubbles Find My endpoint",
-                    clean),
-                FetchedAt: DateTimeOffset.Now);
+                    clean,
+                    FindMyProtocol.ICloudFindMyUrl,
+                    FindMyResponseState.NetworkError),
+                DateTimeOffset.Now);
         }
     }
 
     /// <summary>
     /// Triggers a live location refresh on the Mac server with a dedicated 45-second timeout,
-    /// then parses the returned snapshot (or falls back to GET devices if refresh returns empty).
+    /// then parses the returned snapshot (distinguishing data:null cache failures from empty lists).
     /// </summary>
     public async Task<FindMyFetchResult> RefreshDevicesAsync(CancellationToken ct = default)
     {
@@ -119,55 +104,84 @@ public sealed class FindMyService
             if (!resp.IsSuccessStatusCode)
             {
                 var cap = FindMyProtocol.EvaluateCapabilityError((int)resp.StatusCode, body);
-                return new FindMyFetchResult(
-                    Ok: false,
-                    Devices: [],
-                    Items: [],
-                    StatusMessage: cap.Headline,
-                    Capability: cap,
-                    FetchedAt: DateTimeOffset.Now);
+                return new FindMyFetchResult(false, [], [], cap.Headline, cap, DateTimeOffset.Now);
             }
 
-            var (devices, items) = FindMyProtocol.ParseDevicesJson(body);
-            if (devices.Count == 0 && items.Count == 0)
+            var parsed = FindMyProtocol.ParseDevicesResponse(body);
+            if (parsed.State == FindMyResponseState.DataNullUnavailable)
             {
-                return await FetchDevicesAsync(ct);
+                // Some BlueBubbles versions return data:null on refresh even when GET has cached data; try GET once
+                var fallback = await FetchDevicesAsync(ct);
+                if (fallback.Ok && (fallback.Devices.Count > 0 || fallback.Items.Count > 0))
+                {
+                    return fallback;
+                }
+                return BuildResultFromParsed(parsed);
             }
 
-            return new FindMyFetchResult(
-                Ok: true,
-                Devices: devices,
-                Items: items,
-                StatusMessage: $"Refreshed {devices.Count} device(s) and {items.Count} item(s)",
-                Capability: new FindMyCapabilityStatus(true, "Find My Refreshed", string.Empty),
-                FetchedAt: DateTimeOffset.Now);
+            return BuildResultFromParsed(parsed);
         }
         catch (TaskCanceledException) when (!ct.IsCancellationRequested)
         {
             return new FindMyFetchResult(
-                Ok: false,
-                Devices: [],
-                Items: [],
-                StatusMessage: "Live Find My refresh timed out after 45s.",
-                Capability: new FindMyCapabilityStatus(
+                false, [], [],
+                "Live Find My refresh timed out after 45s.",
+                new FindMyCapabilityStatus(
                     false,
                     "Live refresh timed out (45s)",
-                    "macOS Find My did not finish refreshing within 45 seconds. Try again or open iCloud Find My directly."),
-                FetchedAt: DateTimeOffset.Now);
+                    "macOS Find My did not finish refreshing within 45 seconds. Try again or open iCloud Find My directly.",
+                    FindMyProtocol.ICloudFindMyUrl,
+                    FindMyResponseState.NetworkError),
+                DateTimeOffset.Now);
         }
         catch (Exception ex)
         {
             string clean = ReliabilityHelpers.RedactDiagnosticsText(ex.Message);
             return new FindMyFetchResult(
+                false, [], [],
+                $"Refresh failed: {clean}",
+                new FindMyCapabilityStatus(
+                    false,
+                    "Live refresh failed",
+                    clean,
+                    FindMyProtocol.ICloudFindMyUrl,
+                    FindMyResponseState.NetworkError),
+                DateTimeOffset.Now);
+        }
+    }
+
+    private static FindMyFetchResult BuildResultFromParsedBody(string body) =>
+        BuildResultFromParsed(FindMyProtocol.ParseDevicesResponse(body));
+
+    private static FindMyFetchResult BuildResultFromParsed(FindMyParsedResponse parsed)
+    {
+        if (parsed.State == FindMyResponseState.DataNullUnavailable)
+        {
+            return new FindMyFetchResult(
                 Ok: false,
                 Devices: [],
                 Items: [],
-                StatusMessage: $"Refresh failed: {clean}",
+                StatusMessage: "Mac Find My cache unavailable (data: null)",
                 Capability: new FindMyCapabilityStatus(
                     false,
-                    "Live refresh failed",
-                    clean),
+                    "Mac Find My data unavailable",
+                    $"{parsed.Diagnostic} On macOS Sonoma 14.x, open the Find My app on your Mac and verify BlueBubbles Full Disk Access / Private API permissions, or use iCloud Find My.",
+                    FindMyProtocol.ICloudFindMyUrl,
+                    FindMyResponseState.DataNullUnavailable),
                 FetchedAt: DateTimeOffset.Now);
         }
+
+        return new FindMyFetchResult(
+            Ok: true,
+            Devices: parsed.Devices,
+            Items: parsed.Items,
+            StatusMessage: parsed.Diagnostic,
+            Capability: new FindMyCapabilityStatus(
+                true,
+                parsed.State == FindMyResponseState.Empty ? "No Find My Devices" : "Find My Connected",
+                string.Empty,
+                FindMyProtocol.ICloudFindMyUrl,
+                parsed.State),
+            FetchedAt: DateTimeOffset.Now);
     }
 }

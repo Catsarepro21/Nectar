@@ -32,6 +32,7 @@ public sealed class BlueBubblesService : IDisposable
     private bool _initialFetchDone;
     private bool _hasPersistedHistory;
     private long _lastSyncTimestampMs;
+    private readonly ReliabilityHelpers.ResumableBacklogState _backlogState = new();
     private bool _gamingModeSubscribed;
     private long _configGeneration;
     private readonly ReliabilityHelpers.PerConversationUnreadTracker _unreadTracker = new();
@@ -134,6 +135,7 @@ public sealed class BlueBubblesService : IDisposable
         _seenOrder.Clear();
         _hasPersistedHistory = false;
         _lastSyncTimestampMs = 0;
+        _backlogState.Reset();
         if (string.IsNullOrWhiteSpace(serverUrl)) return;
         try
         {
@@ -319,7 +321,9 @@ public sealed class BlueBubblesService : IDisposable
         {
             string endpoint = $"{url}/api/v1/message/query?password={Uri.EscapeDataString(pwd)}";
             const int pageSize = 25;
-            const int maxPages = 10; // Up to 250 messages per catch-up sync using saved cursor
+            const int maxPages = 10; // Up to 250 messages per catch-up sync; resumable across cycles if >250
+            long resumeBeforeMs;
+            lock (_sync) resumeBeforeMs = _backlogState.PendingBeforeTimestampMs;
             var parsed = new List<BlueBubblesMessage>();
             bool paginationComplete = true;
             bool hitKnownGuidAny = false;
@@ -330,9 +334,19 @@ public sealed class BlueBubblesService : IDisposable
             {
                 if (gen != Volatile.Read(ref _configGeneration)) return false;
 
-                object payload = canPaginate && afterCursorMs > 0
-                    ? new { limit = pageSize, offset = page * pageSize, sort = "DESC", after = afterCursorMs, with = new[] { "chat", "attachment" } }
-                    : new { limit = pageSize, offset = page * pageSize, sort = "DESC", with = new[] { "chat", "attachment" } };
+                object payload;
+                if (canPaginate && resumeBeforeMs > 0 && afterCursorMs > 0)
+                {
+                    payload = new { limit = pageSize, offset = page * pageSize, sort = "DESC", after = afterCursorMs, before = resumeBeforeMs, with = new[] { "chat", "attachment" } };
+                }
+                else if (canPaginate && afterCursorMs > 0)
+                {
+                    payload = new { limit = pageSize, offset = page * pageSize, sort = "DESC", after = afterCursorMs, with = new[] { "chat", "attachment" } };
+                }
+                else
+                {
+                    payload = new { limit = pageSize, offset = page * pageSize, sort = "DESC", with = new[] { "chat", "attachment" } };
+                }
                 using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
                 using var resp = await Http.PostAsync(endpoint, content);
                 if (gen != Volatile.Read(ref _configGeneration)) return false;
@@ -452,7 +466,14 @@ public sealed class BlueBubblesService : IDisposable
                 if (canAdvanceCursor && parsed.Count > 0)
                 {
                     long newestMs = parsed.Max(m => m.DateCreated.ToUnixTimeMilliseconds());
-                    if (newestMs > _lastSyncTimestampMs) _lastSyncTimestampMs = newestMs;
+                    long resolvedCursor = _backlogState.CompleteAndTakeHighWater(newestMs);
+                    if (resolvedCursor > _lastSyncTimestampMs) _lastSyncTimestampMs = resolvedCursor;
+                }
+                else if (!canAdvanceCursor && parsed.Count > 0)
+                {
+                    long oldestMs = parsed.Min(m => m.DateCreated.ToUnixTimeMilliseconds());
+                    long newestMs = parsed.Max(m => m.DateCreated.ToUnixTimeMilliseconds());
+                    _backlogState.MarkTruncated(oldestMs, newestMs);
                 }
                 foreach (var arrived in newlyArrived)
                 {

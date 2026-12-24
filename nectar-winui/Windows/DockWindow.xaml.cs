@@ -1172,6 +1172,14 @@ public sealed partial class DockWindow : Window
     {
         var flyout = TrackFlyout(new MenuFlyout());
 
+        var findMyItem = new MenuFlyoutItem
+        {
+            Text = "Find My (Devices & AirTags)",
+            Icon = new FontIcon { Glyph = "\uE707" }
+        };
+        findMyItem.Click += (_, _) => (Application.Current as App)?.OpenFindMy();
+        flyout.Items.Add(findMyItem);
+
         var trayItem = new MenuFlyoutItem
         {
             Text = "Windows Taskbar Settings",

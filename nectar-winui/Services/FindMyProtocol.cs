@@ -2,6 +2,24 @@ using System.Text.Json;
 
 namespace Nectar.WinUI.Services;
 
+public enum FindMyResponseState
+{
+    Success = 0,
+    Empty = 1,
+    DataNullUnavailable = 2,
+    Unsupported = 3,
+    AuthFailed = 4,
+    NetworkError = 5
+}
+
+public enum FindMyFreshness
+{
+    Online = 0,
+    Stale = 1,
+    Offline = 2,
+    Unknown = 3
+}
+
 public sealed record FindMyDevice(
     string Id,
     string Name,
@@ -14,13 +32,21 @@ public sealed record FindMyDevice(
     string BatteryStatus,
     string LocationLabel,
     DateTimeOffset? LastSeen,
-    bool IsOnline);
+    bool IsOnline,
+    FindMyFreshness Freshness = FindMyFreshness.Unknown);
 
 public sealed record FindMyCapabilityStatus(
     bool IsSupported,
     string Headline,
     string Guidance,
-    string FallbackUrl = FindMyProtocol.ICloudFindMyUrl);
+    string FallbackUrl = FindMyProtocol.ICloudFindMyUrl,
+    FindMyResponseState State = FindMyResponseState.Success);
+
+public sealed record FindMyParsedResponse(
+    FindMyResponseState State,
+    List<FindMyDevice> Devices,
+    List<FindMyDevice> Items,
+    string Diagnostic);
 
 public sealed record FindMyFetchResult(
     bool Ok,
@@ -31,49 +57,147 @@ public sealed record FindMyFetchResult(
     DateTimeOffset FetchedAt);
 
 /// <summary>
-/// Platform-neutral Find My JSON parser, capability classifier, and map projection helpers
-/// shared by FindMyService and xUnit tests. Never fabricates devices or stores location history.
+/// Platform-neutral Find My JSON parser, freshness &amp; capability classifier, and
+/// selection rebinding helpers shared by FindMyService and xUnit tests.
+/// Distinguishes data:null (Mac cache unavailable) from genuinely empty lists, never
+/// fabricates devices, and never persists location history.
 /// </summary>
 public static class FindMyProtocol
 {
     public const string ICloudFindMyUrl = "https://www.icloud.com/find";
     public static readonly TimeSpan RefreshRequestTimeout = TimeSpan.FromSeconds(45);
     public static readonly TimeSpan FetchRequestTimeout = TimeSpan.FromSeconds(15);
+    public static readonly TimeSpan OnlineFreshnessThreshold = TimeSpan.FromMinutes(15);
+    public static readonly TimeSpan StaleFreshnessThreshold = TimeSpan.FromHours(6);
 
     public static (List<FindMyDevice> Devices, List<FindMyDevice> Items) ParseDevicesJson(string? json)
     {
+        var res = ParseDevicesResponse(json);
+        return (res.Devices, res.Items);
+    }
+
+    public static FindMyParsedResponse ParseDevicesResponse(string? json, DateTimeOffset? nowOverride = null)
+    {
         var devices = new List<FindMyDevice>();
         var items = new List<FindMyDevice>();
-        if (string.IsNullOrWhiteSpace(json)) return (devices, items);
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return new FindMyParsedResponse(
+                FindMyResponseState.DataNullUnavailable,
+                devices,
+                items,
+                "BlueBubbles returned an empty response body.");
+        }
 
+        DateTimeOffset now = nowOverride ?? DateTimeOffset.Now;
         using var doc = JsonDocument.Parse(json);
         JsonElement listElem;
+
         if (doc.RootElement.ValueKind == JsonValueKind.Array)
         {
             listElem = doc.RootElement;
         }
-        else if (doc.RootElement.TryGetProperty("data", out var dataElem) && dataElem.ValueKind == JsonValueKind.Array)
+        else if (doc.RootElement.ValueKind == JsonValueKind.Object)
         {
+            if (!doc.RootElement.TryGetProperty("data", out var dataElem))
+            {
+                return new FindMyParsedResponse(
+                    FindMyResponseState.DataNullUnavailable,
+                    devices,
+                    items,
+                    "BlueBubbles response omitted the 'data' field (Find My cache unavailable on Mac).");
+            }
+            if (dataElem.ValueKind == JsonValueKind.Null)
+            {
+                string serverMsg = GetString(doc.RootElement, "message")
+                    ?? "BlueBubbles returned data: null — macOS Find My cache or Private API data is currently unavailable on your Mac.";
+                return new FindMyParsedResponse(
+                    FindMyResponseState.DataNullUnavailable,
+                    devices,
+                    items,
+                    serverMsg);
+            }
+            if (dataElem.ValueKind != JsonValueKind.Array)
+            {
+                return new FindMyParsedResponse(
+                    FindMyResponseState.DataNullUnavailable,
+                    devices,
+                    items,
+                    "BlueBubbles returned an unexpected Find My payload format.");
+            }
             listElem = dataElem;
         }
         else
         {
-            return (devices, items);
+            return new FindMyParsedResponse(
+                FindMyResponseState.DataNullUnavailable,
+                devices,
+                items,
+                "Unexpected Find My JSON root.");
         }
 
         foreach (var el in listElem.EnumerateArray())
         {
             if (el.ValueKind != JsonValueKind.Object) continue;
-            var parsed = ParseSingleEntry(el);
+            var parsed = ParseSingleEntry(el, now);
             if (parsed is null) continue;
             if (parsed.IsItem) items.Add(parsed);
             else devices.Add(parsed);
         }
 
-        return (devices, items);
+        if (devices.Count == 0 && items.Count == 0)
+        {
+            return new FindMyParsedResponse(
+                FindMyResponseState.Empty,
+                devices,
+                items,
+                "Connected — server returned an empty Find My device list.");
+        }
+
+        return new FindMyParsedResponse(
+            FindMyResponseState.Success,
+            devices,
+            items,
+            $"Loaded {devices.Count} device(s) and {items.Count} item(s).");
     }
 
-    private static FindMyDevice? ParseSingleEntry(JsonElement el)
+    /// <summary>
+    /// Always rebinds the currently selected device to the fresh record from the latest
+    /// refresh so coordinates, battery, accuracy, and Open-in-Maps never go stale.
+    /// </summary>
+    public static FindMyDevice? RebindSelectedDevice(string? previousSelectedId, IReadOnlyList<FindMyDevice> latest)
+    {
+        if (latest is null || latest.Count == 0) return null;
+        if (!string.IsNullOrWhiteSpace(previousSelectedId))
+        {
+            var fresh = latest.FirstOrDefault(d => string.Equals(d.Id, previousSelectedId, StringComparison.OrdinalIgnoreCase));
+            if (fresh is not null) return fresh;
+        }
+        return latest[0];
+    }
+
+    public static FindMyFreshness ClassifyFreshness(DateTimeOffset? lastSeen, bool hasCoordinates, DateTimeOffset now)
+    {
+        if (!hasCoordinates || lastSeen is null) return FindMyFreshness.Unknown;
+        TimeSpan age = now - lastSeen.Value;
+        if (age <= OnlineFreshnessThreshold) return FindMyFreshness.Online;
+        if (age <= StaleFreshnessThreshold) return FindMyFreshness.Stale;
+        return FindMyFreshness.Offline;
+    }
+
+    public static string GetDeviceGlyph(FindMyDevice dev)
+    {
+        if (dev.IsItem) return "\uE8EC"; // Tag/Item
+        string m = $"{dev.Model} {dev.Name}".ToLowerInvariant();
+        if (m.Contains("iphone")) return "\uE8EA";
+        if (m.Contains("ipad")) return "\uE70A";
+        if (m.Contains("macbook") || m.Contains("mac")) return "\uE7F8";
+        if (m.Contains("watch")) return "\uE916";
+        if (m.Contains("airpod") || m.Contains("beats")) return "\uE7F6";
+        return "\uE707";
+    }
+
+    private static FindMyDevice? ParseSingleEntry(JsonElement el, DateTimeOffset now)
     {
         string id = GetString(el, "id")
             ?? GetString(el, "identifier")
@@ -166,10 +290,10 @@ public static class FindMyProtocol
         }
 
         string batteryStatus = GetString(el, "batteryStatus") ?? "Unknown";
-        string deviceStatus = GetString(el, "deviceStatus") ?? string.Empty;
-        bool isOnline = deviceStatus == "200"
-            || (el.TryGetProperty("isOnline", out var io) && io.ValueKind == JsonValueKind.True)
-            || (lat.HasValue && lon.HasValue && lastSeen.HasValue && (DateTimeOffset.Now - lastSeen.Value) < TimeSpan.FromHours(6));
+        bool hasCoords = lat.HasValue && lon.HasValue;
+        var freshness = ClassifyFreshness(lastSeen, hasCoords, now);
+        bool explicitOnline = el.TryGetProperty("isOnline", out var io) && io.ValueKind == JsonValueKind.True;
+        bool isOnline = freshness == FindMyFreshness.Online || (explicitOnline && freshness != FindMyFreshness.Offline);
 
         return new FindMyDevice(
             id,
@@ -183,7 +307,8 @@ public static class FindMyProtocol
             batteryStatus,
             locationLabel,
             lastSeen,
-            isOnline);
+            isOnline,
+            freshness);
     }
 
     private static bool DetectIsItem(JsonElement el, string model)
@@ -208,7 +333,9 @@ public static class FindMyProtocol
             return new FindMyCapabilityStatus(
                 false,
                 "BlueBubbles authentication failed",
-                "Verify your BlueBubbles server password in Nectar Settings.");
+                "Verify your BlueBubbles server password in Nectar Settings.",
+                ICloudFindMyUrl,
+                FindMyResponseState.AuthFailed);
         }
 
         if (httpStatusCode == 404 || httpStatusCode == 405 || httpStatusCode == 501 ||
@@ -217,13 +344,17 @@ public static class FindMyProtocol
             return new FindMyCapabilityStatus(
                 false,
                 "Find My API unavailable on this Mac server",
-                "BlueBubbles Find My endpoints require a supported macOS Find My helper / Private API setup. You can open iCloud Find My in your browser as a fallback.");
+                "BlueBubbles Find My endpoints require a supported macOS Find My helper / Private API setup. You can open iCloud Find My in your browser as a fallback.",
+                ICloudFindMyUrl,
+                FindMyResponseState.Unsupported);
         }
 
         return new FindMyCapabilityStatus(
             false,
             $"Find My server returned HTTP {httpStatusCode}",
-            "Ensure your Mac server is reachable over Tailscale and BlueBubbles is running, or open iCloud Find My directly.");
+            "Ensure your Mac server is reachable over Tailscale and BlueBubbles is running, or open iCloud Find My directly.",
+            ICloudFindMyUrl,
+            FindMyResponseState.NetworkError);
     }
 
     public static string BuildGoogleMapsUrl(double latitude, double longitude) =>

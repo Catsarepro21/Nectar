@@ -125,7 +125,7 @@ public partial class App : Application
         {
             GamingMode.SetStreamingSuppression(streamingActive);
             if (streamingActive) SignalRgb.TransitionToMode(SignalRgbMode.Streaming);
-            else SignalRgb.RestorePreviousMode();
+            else SignalRgb.RestorePreviousMode(isGamingStillActive: GamingMode.IsAutoActive || GamingMode.ManualOverride);
         };
         StreamingMode.Initialize();
     }
@@ -200,6 +200,7 @@ public partial class App : Application
         KeepAwake.Dispose();
         Updater.Dispose();
         StreamingMode.Dispose();
+        SignalRgb.Dispose();
         Taskbar.Dispose();
         try { _singleInstanceMutex?.ReleaseMutex(); } catch { }
         _singleInstanceMutex?.Dispose();

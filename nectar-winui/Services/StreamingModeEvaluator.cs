@@ -11,13 +11,16 @@ public sealed record DisplayModeSnapshot(
 public sealed record StreamingSessionEvaluation(
     bool IsStreaming,
     bool SunshineRunning,
+    bool ActiveSessionConfirmed,
     bool VirtualDisplayActive,
     string Reason,
     string? ActiveVirtualDisplayName = null);
 
 /// <summary>
-/// Platform-neutral Sunshine / Moonlight streaming & virtual display evaluator
-/// shared by StreamingModeService and xUnit tests. Never modifies display settings.
+/// Platform-neutral Sunshine / Moonlight streaming evaluator shared by StreamingModeService
+/// and xUnit tests. Requires a confirmed active remote stream session (not merely a background
+/// Sunshine service + permanently-enabled virtual display) so desktop use never triggers
+/// false Streaming/Gaming mode. Never modifies Windows display settings.
 /// </summary>
 public static class StreamingModeEvaluator
 {
@@ -47,57 +50,47 @@ public static class StreamingModeEvaluator
 
     public static StreamingSessionEvaluation Evaluate(
         bool sunshineRunning,
-        IReadOnlyList<DisplayModeSnapshot> displays,
-        bool moonlightClientRunning = false)
+        bool activeStreamSessionConfirmed,
+        IReadOnlyList<DisplayModeSnapshot> displays)
     {
-        if (moonlightClientRunning)
-        {
-            return new StreamingSessionEvaluation(
-                IsStreaming: true,
-                SunshineRunning: sunshineRunning,
-                VirtualDisplayActive: false,
-                Reason: "Moonlight client active");
-        }
+        var vdd = displays.FirstOrDefault(d => IsVirtualDisplayAdapter(d.DeviceString));
+        bool vddActive = vdd is not null;
 
-        if (!sunshineRunning)
+        if (!sunshineRunning && !activeStreamSessionConfirmed)
         {
             return new StreamingSessionEvaluation(
                 IsStreaming: false,
                 SunshineRunning: false,
-                VirtualDisplayActive: false,
-                Reason: "Sunshine not running");
+                ActiveSessionConfirmed: false,
+                VirtualDisplayActive: vddActive,
+                Reason: "Sunshine not running",
+                ActiveVirtualDisplayName: vdd?.DeviceName);
         }
 
-        var vdd = displays.FirstOrDefault(d => IsVirtualDisplayAdapter(d.DeviceString));
-        if (vdd is not null)
+        if (!activeStreamSessionConfirmed)
         {
             return new StreamingSessionEvaluation(
-                IsStreaming: true,
-                SunshineRunning: true,
-                VirtualDisplayActive: true,
-                Reason: $"Sunshine active with virtual display ({vdd.DeviceString}, {vdd.Width}x{vdd.Height}@{vdd.RefreshRateHz}Hz)",
-                ActiveVirtualDisplayName: vdd.DeviceName);
+                IsStreaming: false,
+                SunshineRunning: sunshineRunning,
+                ActiveSessionConfirmed: false,
+                VirtualDisplayActive: vddActive,
+                Reason: vddActive
+                    ? $"Sunshine in standby (virtual display {vdd!.DeviceString} present, no active remote stream)"
+                    : "Sunshine in standby (no active remote stream)",
+                ActiveVirtualDisplayName: vdd?.DeviceName);
         }
 
-        // Secondary heuristic: Sunshine running and primary display switched to a 60 Hz 1080p stream target
-        // while a higher-refresh physical monitor (>=120 Hz) is absent from primary.
-        var primary = displays.FirstOrDefault(d => d.IsPrimary);
-        bool hasHighRefreshPrimary = primary is not null && primary.RefreshRateHz >= 120;
-        if (primary is not null && !hasHighRefreshPrimary && primary.Width == 1920 && primary.Height == 1080 && primary.RefreshRateHz == 60 && displays.Count > 1)
-        {
-            return new StreamingSessionEvaluation(
-                IsStreaming: true,
-                SunshineRunning: true,
-                VirtualDisplayActive: true,
-                Reason: "Sunshine active on 1080p 60Hz virtual/stream display",
-                ActiveVirtualDisplayName: primary.DeviceName);
-        }
+        string reason = vddActive
+            ? $"Active Sunshine stream on {vdd!.DeviceString} ({vdd.Width}x{vdd.Height}@{vdd.RefreshRateHz}Hz)"
+            : "Active Sunshine remote streaming session";
 
         return new StreamingSessionEvaluation(
-            IsStreaming: false,
-            SunshineRunning: true,
-            VirtualDisplayActive: false,
-            Reason: "Sunshine running in standby (no active virtual display session)");
+            IsStreaming: true,
+            SunshineRunning: sunshineRunning,
+            ActiveSessionConfirmed: true,
+            VirtualDisplayActive: vddActive,
+            Reason: reason,
+            ActiveVirtualDisplayName: vdd?.DeviceName);
     }
 }
 

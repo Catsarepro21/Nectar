@@ -1,20 +1,24 @@
 using System.Diagnostics;
+using System.Net;
+using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 
 namespace Nectar.WinUI.Services;
 
 /// <summary>
-/// Detects active Sunshine / Moonlight streaming sessions and virtual displays
-/// (IddSampleDriver / SudoVDA / 1080p@60Hz virtual stream display) with minimal overhead.
-/// Automatically enters Streaming Mode without overriding Sunshine's display management,
-/// and restores Nectar's previous overlay/RGB state on disconnect.
+/// Detects active Sunshine remote streaming sessions by checking established non-loopback
+/// Sunshine RTSP/control stream connections (ports 47984, 47989, 48010) with virtual display
+/// metadata as supporting evidence. Never triggers false Streaming Mode during normal desktop
+/// use and never overrides Sunshine's display management.
 /// </summary>
 public sealed class StreamingModeService : IDisposable
 {
+    private static readonly HashSet<int> SunshineStreamPorts = [47984, 47989, 48010];
+
     private readonly object _sync = new();
     private readonly StreamingModeStateMachine _machine = new(disconnectDebouncePolls: 2);
     private Timer? _pollTimer;
-    private StreamingSessionEvaluation _lastEval = new(false, false, false, "Idle");
+    private StreamingSessionEvaluation _lastEval = new(false, false, false, false, "Idle");
     private bool _manualOverride;
 
     public event EventHandler<bool>? StreamingModeChanged;
@@ -22,6 +26,11 @@ public sealed class StreamingModeService : IDisposable
     public bool IsActive
     {
         get { lock (_sync) return _manualOverride || _machine.IsStreaming; }
+    }
+
+    public bool ManualOverride
+    {
+        get { lock (_sync) return _manualOverride; }
     }
 
     public StreamingSessionEvaluation LastEvaluation
@@ -34,7 +43,6 @@ public sealed class StreamingModeService : IDisposable
         lock (_sync)
         {
             _pollTimer?.Dispose();
-            // Low-frequency 10s check; lightweight process name + display enum only when Sunshine exists
             _pollTimer = new Timer(_ => RefreshNow(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10));
         }
     }
@@ -60,9 +68,9 @@ public sealed class StreamingModeService : IDisposable
         try
         {
             bool sunshine = IsAnyProcessRunning("sunshine", "sunshinesvc");
-            bool moonlight = IsAnyProcessRunning("Moonlight");
-            IReadOnlyList<DisplayModeSnapshot> displays = sunshine ? EnumerateActiveDisplays() : [];
-            var eval = StreamingModeEvaluator.Evaluate(sunshine, displays, moonlight);
+            bool activeSession = sunshine && HasActiveRemoteSunshineStreamConnection();
+            IReadOnlyList<DisplayModeSnapshot> displays = activeSession ? EnumerateActiveDisplays() : [];
+            var eval = StreamingModeEvaluator.Evaluate(sunshine, activeSession, displays);
 
             bool changed;
             bool isNowActive;
@@ -81,6 +89,23 @@ public sealed class StreamingModeService : IDisposable
             }
         }
         catch { }
+    }
+
+    private static bool HasActiveRemoteSunshineStreamConnection()
+    {
+        try
+        {
+            var conns = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpConnections();
+            foreach (var c in conns)
+            {
+                if (c.State != TcpState.Established) continue;
+                if (!SunshineStreamPorts.Contains(c.LocalEndPoint.Port)) continue;
+                if (IPAddress.IsLoopback(c.RemoteEndPoint.Address)) continue;
+                return true;
+            }
+        }
+        catch { }
+        return false;
     }
 
     private static bool IsAnyProcessRunning(params string[] names)

@@ -4428,15 +4428,15 @@ public sealed partial class IslandWindow : Window
         var items = App.Notifications.Items;
         var bbIncoming = App.BlueBubbles.RecentMessages
             .Where(m => !m.IsFromMe && (!string.IsNullOrWhiteSpace(m.Text) || m.HasAttachments))
-            .Take(8)
+            .Take(25)
             .ToList();
 
-        if (_isExpanded && _activeTab == 6)
+        if (_isExpanded && _activeTab == (int)IslandTab.Alerts)
         {
             foreach (var it in items) _seenAlertIds.Add(it.Id.ToString());
-            if (App.BlueBubbles.UnreadCount > 0)
+            foreach (var chatGuid in bbIncoming.Select(b => b.ChatGuid).Where(g => !string.IsNullOrWhiteSpace(g)).Distinct(StringComparer.OrdinalIgnoreCase))
             {
-                App.BlueBubbles.ClearUnreadCount();
+                App.BlueBubbles.ClearUnreadForChat(chatGuid);
             }
         }
         bool hasUnseenWin = allowed && items.Any(it => !_seenAlertIds.Contains(it.Id.ToString()));

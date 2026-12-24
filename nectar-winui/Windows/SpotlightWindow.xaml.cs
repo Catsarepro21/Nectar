@@ -343,7 +343,7 @@ public sealed partial class SpotlightWindow : Window
         catalog.Add(new PaletteItem("act:notch_clips", "Notch: Clipboard History", "Browse recent text, links & files", "\uE8C8", PaletteItemKind.Action, "Notch", "tab:3"));
         catalog.Add(new PaletteItem("act:notch_focus", "Notch: Focus Timer", "Open Pomodoro ring & DND session", "\uE916", PaletteItemKind.Action, "Notch", "tab:4"));
         catalog.Add(new PaletteItem("act:notch_drop", "Notch: Drop & NekoDrop Radar", "Stage files or send via NekoDrop", "\uE898", PaletteItemKind.Action, "Notch", "tab:5"));
-        catalog.Add(new PaletteItem("act:notch_phone", "Notch: Phone Mirroring", "Open iPhone Link tab", "\uE8EA", PaletteItemKind.Action, "Notch", "tab:6"));
+        catalog.Add(new PaletteItem("act:notch_phone", "Notch: Phone Mirroring", "Open iPhone Link tab", "\uE8EA", PaletteItemKind.Action, "Notch", $"tab:{(int)IslandTab.Phone}"));
 
         catalog.Add(new PaletteItem("act:settings", "Nectar Settings", "Configure hotkeys, glass, integrations & dock", "\uE713", PaletteItemKind.Action, "Action", "settings"));
         catalog.Add(new PaletteItem("act:findmy", "Find My", "Locate Apple devices & AirTags via Mac BlueBubbles server", "\uE707", PaletteItemKind.Action, "Action", "findmy"));

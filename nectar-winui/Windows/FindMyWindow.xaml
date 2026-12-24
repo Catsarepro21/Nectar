@@ -6,7 +6,7 @@
 
     <Grid Background="#0B0D12">
         <Grid.RowDefinitions>
-            <RowDefinition Height="44" />
+            <RowDefinition Height="46" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -40,6 +40,17 @@
                               Height="16"
                               IsActive="False"
                               Visibility="Collapsed" />
+                <Button x:Name="MapThemeButton"
+                        Click="ToggleMapTheme_Click"
+                        Background="Transparent"
+                        Foreground="#CBD5E1"
+                        BorderBrush="#2A3242"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="10,5"
+                        FontFamily="Segoe UI Variable"
+                        FontSize="11.5"
+                        Content="Dark Map" />
                 <Button x:Name="RefreshButton"
                         Click="RefreshButton_Click"
                         Background="#1A202C"
@@ -49,9 +60,8 @@
                         CornerRadius="8"
                         Padding="12,5"
                         FontFamily="Segoe UI Variable"
-                        FontSize="11.5">
-                    Refresh (45s)
-                </Button>
+                        FontSize="11.5"
+                        Content="Refresh (45s)" />
                 <Button Click="OpenICloudFallback_Click"
                         Background="Transparent"
                         Foreground="#CBD5E1"
@@ -60,16 +70,15 @@
                         CornerRadius="8"
                         Padding="10,5"
                         FontFamily="Segoe UI Variable"
-                        FontSize="11.5">
-                    iCloud Web
-                </Button>
+                        FontSize="11.5"
+                        Content="iCloud Web" />
             </StackPanel>
         </Grid>
 
-        <!-- Main split: Sidebar (Devices/Items) + Obsidian Coordinate Map Canvas -->
+        <!-- Main split: Sidebar (Devices/Items) + Interactive Geographic Map -->
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="310" />
+                <ColumnDefinition Width="320" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
@@ -123,18 +132,21 @@
                 </Grid>
             </Border>
 
-            <!-- Right Map & Detail Surface -->
+            <!-- Right Interactive Geographic Map + Offline Coordinate Fallback -->
             <Grid Grid.Column="1" Background="#080A0F">
-                <!-- Obsidian Coordinate Map Canvas -->
+                <!-- Interactive Geographic Map (Leaflet + CartoDB Dark/Light privacy tiles) -->
+                <WebView2 x:Name="MapWebView" Visibility="Collapsed" />
+
+                <!-- Offline / Fallback Coordinate Canvas -->
                 <Canvas x:Name="MapCanvas" SizeChanged="MapCanvas_SizeChanged" />
 
-                <!-- Capability / Empty State Overlay -->
+                <!-- Capability / Unavailable Overlay -->
                 <Border x:Name="CapabilityOverlay"
                         Visibility="Collapsed"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center"
-                        MaxWidth="420"
-                        Background="#121620"
+                        MaxWidth="440"
+                        Background="#E6121620"
                         BorderBrush="#252D3D"
                         BorderThickness="1"
                         CornerRadius="14"
@@ -160,9 +172,8 @@
                                     Padding="12,6"
                                     FontFamily="Segoe UI Variable"
                                     FontSize="12"
-                                    FontWeight="SemiBold">
-                                Open iCloud Find My
-                            </Button>
+                                    FontWeight="SemiBold"
+                                    Content="Open iCloud Find My" />
                             <Button Click="OpenSettings_Click"
                                     Background="#1B2130"
                                     Foreground="#E2E8F0"
@@ -171,9 +182,8 @@
                                     CornerRadius="8"
                                     Padding="12,6"
                                     FontFamily="Segoe UI Variable"
-                                    FontSize="12">
-                                BlueBubbles Settings
-                            </Button>
+                                    FontSize="12"
+                                    Content="BlueBubbles Settings" />
                         </StackPanel>
                     </StackPanel>
                 </Border>
@@ -184,19 +194,25 @@
                         HorizontalAlignment="Left"
                         VerticalAlignment="Bottom"
                         Margin="18"
-                        MinWidth="300"
-                        MaxWidth="420"
-                        Background="#E610141E"
+                        MinWidth="310"
+                        MaxWidth="440"
+                        Background="#EB10141E"
                         BorderBrush="#2A3244"
                         BorderThickness="1"
                         CornerRadius="14"
                         Padding="16">
                     <StackPanel Spacing="6">
-                        <TextBlock x:Name="DetailNameText"
-                                   FontFamily="Segoe UI Variable"
-                                   FontSize="15"
-                                   FontWeight="SemiBold"
-                                   Foreground="#F5F7FA" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon x:Name="DetailGlyphIcon" Glyph="&#xE8EA;" FontSize="15" Foreground="#E5E7EB" />
+                            <TextBlock x:Name="DetailNameText"
+                                       FontFamily="Segoe UI Variable"
+                                       FontSize="15"
+                                       FontWeight="SemiBold"
+                                       Foreground="#F5F7FA" />
+                            <Border x:Name="DetailStateBadge" CornerRadius="5" Padding="6,2" Background="#1E293B" VerticalAlignment="Center">
+                                <TextBlock x:Name="DetailStateText" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#E2E8F0" />
+                            </Border>
+                        </StackPanel>
                         <TextBlock x:Name="DetailMetaText"
                                    FontFamily="Segoe UI Variable"
                                    FontSize="11.5"
@@ -215,9 +231,8 @@
                                     Padding="11,5"
                                     FontFamily="Segoe UI Variable"
                                     FontSize="11.5"
-                                    FontWeight="SemiBold">
-                                Open in Maps
-                            </Button>
+                                    FontWeight="SemiBold"
+                                    Content="Directions in Maps" />
                             <Button Click="OpenICloudFallback_Click"
                                     Background="#1B2130"
                                     Foreground="#E2E8F0"
@@ -226,9 +241,8 @@
                                     CornerRadius="8"
                                     Padding="11,5"
                                     FontFamily="Segoe UI Variable"
-                                    FontSize="11.5">
-                                iCloud Find My
-                            </Button>
+                                    FontSize="11.5"
+                                    Content="iCloud Actions" />
                         </StackPanel>
                     </StackPanel>
                 </Border>

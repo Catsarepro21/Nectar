@@ -23,14 +23,17 @@ public sealed record SignalRgbUdpConfig(
     string StreamingColorHex = "#818CF8",
     string IdlePresetName = "",
     string GamingPresetName = "",
-    string StreamingPresetName = "");
+    string StreamingPresetName = "",
+    bool KeepaliveEnabled = true,
+    byte TimeoutSeconds = 5);
 
 /// <summary>
 /// SignalRGB Free integration supporting local DRGB UDP packets (no Pro-only REST dependency),
-/// custom URI presets, Nollie controller compatibility via SignalRGB, automatic Idle/Gaming/Streaming
-/// transitions with previous-effect restoration, and strict state deduplication.
+/// optional keepalive refresh so DRGB receivers don't revert after timeout, exact custom preset
+/// restoration, Nollie controller compatibility via SignalRGB, automatic Idle/Gaming/Streaming
+/// transitions, and strict state deduplication.
 /// </summary>
-public sealed class SignalRgbService
+public sealed class SignalRgbService : IDisposable
 {
     public const int DefaultUdpPort = 21324;
     private const byte DrgbProtocolId = 0x02;
@@ -45,7 +48,11 @@ public sealed class SignalRgbService
     private SignalRgbUdpConfig _udpConfig = new();
     private SignalRgbMode _currentMode = SignalRgbMode.Idle;
     private SignalRgbMode? _previousModeBeforeOverride;
+    private string? _lastCustomPresetUrl;
+    private string? _previousCustomPresetUrl;
     private string? _lastAppliedSignature;
+    private byte[]? _lastUdpPacket;
+    private Timer? _keepaliveTimer;
     private string _status = "Ready (SignalRGB Free UDP + URI presets)";
 
     public event EventHandler? PresetsChanged;
@@ -66,6 +73,11 @@ public sealed class SignalRgbService
         get { lock (_sync) return _currentMode; }
     }
 
+    public string? ActiveCustomPresetUrl
+    {
+        get { lock (_sync) return _lastCustomPresetUrl; }
+    }
+
     public string StatusMessage
     {
         get { lock (_sync) return _status; }
@@ -73,18 +85,24 @@ public sealed class SignalRgbService
 
     public void ConfigureUdp(SignalRgbUdpConfig config)
     {
+        byte clampedTimeout = config.TimeoutSeconds < 1 ? (byte)5 : config.TimeoutSeconds;
         var sanitized = config with
         {
             Host = string.IsNullOrWhiteSpace(config.Host) ? "127.0.0.1" : config.Host.Trim(),
             Port = config.Port is < 1 or > 65535 ? DefaultUdpPort : config.Port,
-            LedCount = Math.Clamp(config.LedCount, 1, 490)
+            LedCount = Math.Clamp(config.LedCount, 1, 490),
+            TimeoutSeconds = clampedTimeout
         };
         lock (_sync)
         {
             _udpConfig = sanitized;
             _lastAppliedSignature = null;
+            if (!sanitized.Enabled || !sanitized.KeepaliveEnabled)
+            {
+                StopKeepaliveLocked();
+            }
             _status = sanitized.Enabled
-                ? $"UDP active ({sanitized.Host}:{sanitized.Port}, {sanitized.LedCount} LEDs)"
+                ? $"UDP active ({sanitized.Host}:{sanitized.Port}, {sanitized.LedCount} LEDs, keepalive {(sanitized.KeepaliveEnabled ? "on" : "off")})"
                 : "URI preset mode (UDP disabled)";
         }
         PresetsChanged?.Invoke(this, EventArgs.Empty);
@@ -108,7 +126,7 @@ public sealed class SignalRgbService
     /// Builds a WLED/SignalRGB Free DRGB UDP packet ([0x02, timeout, R, G, B, ...]).
     /// Works with SignalRGB's free local UDP input and downstream Nollie controllers.
     /// </summary>
-    public static byte[] BuildDrgbUdpPacket(byte r, byte g, byte b, int ledCount = 60, byte timeoutSeconds = 2)
+    public static byte[] BuildDrgbUdpPacket(byte r, byte g, byte b, int ledCount = 60, byte timeoutSeconds = 5)
     {
         int clamped = Math.Clamp(ledCount, 1, 490);
         byte[] packet = new byte[2 + clamped * 3];
@@ -135,6 +153,32 @@ public sealed class SignalRgbService
             && byte.TryParse(clean[4..6], System.Globalization.NumberStyles.HexNumber, null, out b);
     }
 
+    public (bool Ok, string Message) SendTestUdpPacket(Action<byte[]>? udpSink = null)
+    {
+        SignalRgbUdpConfig cfg;
+        lock (_sync) cfg = _udpConfig;
+        if (!TryParseHexRgb(cfg.GamingColorHex, out byte r, out byte g, out byte b))
+        {
+            r = 0x38; g = 0xBD; b = 0xF8;
+        }
+        byte[] packet = BuildDrgbUdpPacket(r, g, b, cfg.LedCount, cfg.TimeoutSeconds);
+        if (udpSink is not null)
+        {
+            udpSink(packet);
+            return (true, $"Sent {packet.Length}-byte DRGB test packet to {cfg.Host}:{cfg.Port}");
+        }
+        try
+        {
+            using var client = new UdpClient();
+            client.Send(packet, packet.Length, cfg.Host, cfg.Port);
+            return (true, $"Sent {packet.Length}-byte DRGB test packet to {cfg.Host}:{cfg.Port}");
+        }
+        catch (Exception ex)
+        {
+            return (false, $"UDP send failed: {ex.Message}");
+        }
+    }
+
     /// <summary>
     /// Transitions SignalRGB to Idle, Gaming, or Streaming mode with strict state deduplication.
     /// Returns true if an actual transition occurred, false if already in that state (no-op).
@@ -157,6 +201,7 @@ public sealed class SignalRgbService
                 && _currentMode != SignalRgbMode.Streaming)
             {
                 _previousModeBeforeOverride = _currentMode;
+                _previousCustomPresetUrl = _currentMode == SignalRgbMode.Custom ? _lastCustomPresetUrl : null;
             }
 
             cfg = _udpConfig;
@@ -194,7 +239,20 @@ public sealed class SignalRgbService
 
         if (cfg.Enabled && TryParseHexRgb(colorHex, out byte r, out byte g, out byte b))
         {
-            byte[] packet = BuildDrgbUdpPacket(r, g, b, cfg.LedCount);
+            byte[] packet = BuildDrgbUdpPacket(r, g, b, cfg.LedCount, cfg.TimeoutSeconds);
+            lock (_sync)
+            {
+                _lastUdpPacket = packet;
+                if (cfg.KeepaliveEnabled && udpSink is null && targetMode != SignalRgbMode.Idle)
+                {
+                    StartKeepaliveLocked(cfg);
+                }
+                else
+                {
+                    StopKeepaliveLocked();
+                }
+            }
+
             if (udpSink is not null)
             {
                 udpSink(packet);
@@ -204,9 +262,13 @@ public sealed class SignalRgbService
                 SendUdpPacketSafe(cfg.Host, cfg.Port, packet);
             }
         }
-        else if (allowUriLaunch && matchingPreset is not null)
+        else
         {
-            _ = TriggerPreset(matchingPreset.Url);
+            lock (_sync) StopKeepaliveLocked();
+            if (allowUriLaunch && matchingPreset is not null)
+            {
+                _ = TriggerPreset(matchingPreset.Url);
+            }
         }
 
         ModeChanged?.Invoke(this, targetMode);
@@ -214,17 +276,75 @@ public sealed class SignalRgbService
     }
 
     /// <summary>
-    /// Restores the mode that was active before entering Gaming or Streaming mode.
+    /// Restores the mode (or exact custom preset) that was active before entering Gaming or Streaming.
+    /// If <paramref name="isGamingStillActive"/> is true (e.g. ending Streaming while a game is still running),
+    /// transitions cleanly to Gaming instead of prematurely returning to Idle.
     /// </summary>
-    public bool RestorePreviousMode(Action<byte[]>? udpSink = null, bool allowUriLaunch = true)
+    public bool RestorePreviousMode(
+        Action<byte[]>? udpSink = null,
+        bool allowUriLaunch = true,
+        bool isGamingStillActive = false)
     {
+        if (isGamingStillActive)
+        {
+            return TransitionToMode(SignalRgbMode.Gaming, udpSink, allowUriLaunch);
+        }
+
         SignalRgbMode restoreTarget;
+        string? restoreCustomUrl;
         lock (_sync)
         {
             restoreTarget = _previousModeBeforeOverride ?? SignalRgbMode.Idle;
+            restoreCustomUrl = _previousCustomPresetUrl;
             _previousModeBeforeOverride = null;
+            _previousCustomPresetUrl = null;
         }
+
+        if (restoreTarget == SignalRgbMode.Custom && !string.IsNullOrWhiteSpace(restoreCustomUrl))
+        {
+            lock (_sync)
+            {
+                StopKeepaliveLocked();
+                _currentMode = SignalRgbMode.Custom;
+                _lastCustomPresetUrl = restoreCustomUrl;
+                _lastAppliedSignature = $"Custom|{restoreCustomUrl}";
+                _status = "Restored previous custom SignalRGB preset";
+            }
+            if (allowUriLaunch)
+            {
+                _ = TriggerPreset(restoreCustomUrl);
+            }
+            ModeChanged?.Invoke(this, SignalRgbMode.Custom);
+            return true;
+        }
+
         return TransitionToMode(restoreTarget, udpSink, allowUriLaunch);
+    }
+
+    private void StartKeepaliveLocked(SignalRgbUdpConfig cfg)
+    {
+        int intervalMs = Math.Clamp((cfg.TimeoutSeconds * 1000) / 2, 1000, 10_000);
+        _keepaliveTimer?.Dispose();
+        _keepaliveTimer = new Timer(_ =>
+        {
+            byte[]? pkt;
+            string host;
+            int port;
+            lock (_sync)
+            {
+                if (!_udpConfig.Enabled || !_udpConfig.KeepaliveEnabled || _lastUdpPacket is null) return;
+                pkt = _lastUdpPacket;
+                host = _udpConfig.Host;
+                port = _udpConfig.Port;
+            }
+            SendUdpPacketSafe(host, port, pkt);
+        }, null, intervalMs, intervalMs);
+    }
+
+    private void StopKeepaliveLocked()
+    {
+        _keepaliveTimer?.Dispose();
+        _keepaliveTimer = null;
     }
 
     private static void SendUdpPacketSafe(string host, int port, byte[] packet)
@@ -240,7 +360,7 @@ public sealed class SignalRgbService
     public (bool Ok, string Message) TriggerPreset(SignalRgbPreset preset) =>
         TriggerPreset(preset?.Url ?? string.Empty);
 
-    public (bool Ok, string Message) TriggerPreset(string url)
+    public (bool Ok, string Message) TriggerPreset(string url, bool launchProcess = true)
     {
         if (string.IsNullOrWhiteSpace(url) || !url.Trim().StartsWith("signalrgb://", StringComparison.OrdinalIgnoreCase))
         {
@@ -250,14 +370,19 @@ public sealed class SignalRgbService
         string safeUrl = EnsureSilentLaunchUrl(url.Trim());
         try
         {
-            Process.Start(new ProcessStartInfo
+            if (launchProcess)
             {
-                FileName = safeUrl,
-                UseShellExecute = true
-            });
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = safeUrl,
+                    UseShellExecute = true
+                });
+            }
             lock (_sync)
             {
+                StopKeepaliveLocked();
                 _currentMode = SignalRgbMode.Custom;
+                _lastCustomPresetUrl = safeUrl;
                 _lastAppliedSignature = $"Custom|{safeUrl}";
                 _status = "Triggered custom SignalRGB preset";
             }
@@ -279,5 +404,10 @@ public sealed class SignalRgbService
         string tail = hashIdx >= 0 ? url[hashIdx..] : string.Empty;
         string sep = head.Contains('?') ? "&" : "?";
         return $"{head}{sep}-silentlaunch-{tail}";
+    }
+
+    public void Dispose()
+    {
+        lock (_sync) StopKeepaliveLocked();
     }
 }

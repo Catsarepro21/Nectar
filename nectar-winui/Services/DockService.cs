@@ -137,14 +137,18 @@ public sealed class DockService : IDisposable
                 foreach (string lnk in Directory.GetFiles(taskBarDir, "*.lnk").OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
                 {
                     string title = Path.GetFileNameWithoutExtension(lnk);
-                    string? resolvedTarget = TryResolveShortcutTarget(lnk);
+                    var (resolvedTarget, shortcutArgs, customIconPath) = TryResolveShortcutMetadata(lnk);
                     string exeGuess = NormalizeExeKey(resolvedTarget, title);
+                    string pinKey = ReliabilityHelpers.BuildProfileAwareDockKey(exeGuess, shortcutArgs, title);
+                    string? iconSource = !string.IsNullOrWhiteSpace(customIconPath) && File.Exists(customIconPath)
+                        ? customIconPath
+                        : (resolvedTarget ?? lnk);
 
-                    if (!_pinnedApps.Any(p => string.Equals(p.ExeName, exeGuess, StringComparison.OrdinalIgnoreCase)))
+                    if (!_pinnedApps.Any(p => string.Equals(p.Key, pinKey, StringComparison.OrdinalIgnoreCase)))
                     {
-                        _pinnedApps.Add(new PinnedAppEntry(exeGuess, title, exeGuess, lnk, resolvedTarget ?? lnk, "\uE737"));
+                        _pinnedApps.Add(new PinnedAppEntry(pinKey, title, exeGuess, lnk, iconSource, "\uE737"));
                     }
-                    if (_pinnedApps.Count >= 6) break;
+                    if (_pinnedApps.Count >= 12) break;
                 }
             }
         }
@@ -211,26 +215,46 @@ public sealed class DockService : IDisposable
         return string.IsNullOrEmpty(cleaned) ? title.ToLowerInvariant().Replace(" ", "") : cleaned;
     }
 
-    private static string? TryResolveShortcutTarget(string lnkPath)
+    private static (string? TargetPath, string? Arguments, string? IconPath) TryResolveShortcutMetadata(string lnkPath)
     {
         try
         {
             var shellLinkType = Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046"));
-            if (shellLinkType is null) return null;
+            if (shellLinkType is null) return (null, null, null);
             object? obj = Activator.CreateInstance(shellLinkType);
-            if (obj is null) return null;
+            if (obj is null) return (null, null, null);
             try
             {
                 if (obj is IPersistFile pf && obj is IShellLinkW sl)
                 {
                     if (pf.Load(lnkPath, 0) == 0)
                     {
+                        string? target = null;
+                        string? args = null;
+                        string? icon = null;
+
                         var sb = new StringBuilder(520);
                         if (sl.GetPath(sb, sb.Capacity, IntPtr.Zero, 0) == 0)
                         {
                             string p = sb.ToString().Trim();
-                            if (!string.IsNullOrWhiteSpace(p) && File.Exists(p)) return p;
+                            if (!string.IsNullOrWhiteSpace(p) && File.Exists(p)) target = p;
                         }
+
+                        var argSb = new StringBuilder(1024);
+                        if (sl.GetArguments(argSb, argSb.Capacity) == 0)
+                        {
+                            string a = argSb.ToString().Trim();
+                            if (!string.IsNullOrWhiteSpace(a)) args = a;
+                        }
+
+                        var iconSb = new StringBuilder(520);
+                        if (sl.GetIconLocation(iconSb, iconSb.Capacity, out _) == 0)
+                        {
+                            string ic = Environment.ExpandEnvironmentVariables(iconSb.ToString().Trim());
+                            if (!string.IsNullOrWhiteSpace(ic) && File.Exists(ic)) icon = ic;
+                        }
+
+                        return (target, args, icon);
                     }
                 }
             }
@@ -240,13 +264,26 @@ public sealed class DockService : IDisposable
             }
         }
         catch { }
-        return null;
+        return (null, null, null);
     }
 
     [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IShellLinkW
     {
         [PreserveSig] int GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszFile, int cchMaxPath, IntPtr pfd, uint fFlags);
+        [PreserveSig] int GetIDList(out IntPtr ppidl);
+        [PreserveSig] int SetIDList(IntPtr pidl);
+        [PreserveSig] int GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszName, int cchMaxName);
+        [PreserveSig] int SetDescription([MarshalAs(UnmanagedType.LPWStr)] string pszName);
+        [PreserveSig] int GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszDir, int cchMaxPath);
+        [PreserveSig] int SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string pszDir);
+        [PreserveSig] int GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszArgs, int cchMaxPath);
+        [PreserveSig] int SetArguments([MarshalAs(UnmanagedType.LPWStr)] string pszArgs);
+        [PreserveSig] int GetHotkey(out short pwHotkey);
+        [PreserveSig] int SetHotkey(short wHotkey);
+        [PreserveSig] int GetShowCmd(out int piShowCmd);
+        [PreserveSig] int SetShowCmd(int iShowCmd);
+        [PreserveSig] int GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszIconPath, int cchIconPath, out int piIcon);
     }
 
     [ComImport, Guid("0000010B-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

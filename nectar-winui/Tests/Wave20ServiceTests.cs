@@ -207,7 +207,7 @@ public sealed class Wave20ServiceTests
             new(@"\\.\DISPLAY2", "SudoVDA Virtual Display", 1920, 1080, 60, IsPrimary: true)
         };
 
-        var activeEval = StreamingModeEvaluator.Evaluate(sunshineRunning: true, vddDisplays);
+        var activeEval = StreamingModeEvaluator.Evaluate(sunshineRunning: true, activeStreamSessionConfirmed: true, vddDisplays);
         Assert.True(activeEval.IsStreaming);
         Assert.True(activeEval.VirtualDisplayActive);
 
@@ -215,7 +215,7 @@ public sealed class Wave20ServiceTests
         {
             new(@"\\.\DISPLAY1", "NVIDIA GeForce RTX 3060", 1920, 1080, 180, IsPrimary: true)
         };
-        var standbyEval = StreamingModeEvaluator.Evaluate(sunshineRunning: true, standbyDisplays);
+        var standbyEval = StreamingModeEvaluator.Evaluate(sunshineRunning: true, activeStreamSessionConfirmed: false, standbyDisplays);
         Assert.False(standbyEval.IsStreaming);
 
         var machine = new StreamingModeStateMachine(disconnectDebouncePolls: 2);

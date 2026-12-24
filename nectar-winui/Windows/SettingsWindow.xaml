@@ -12,10 +12,15 @@
         </Grid.RowDefinitions>
 
         <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
-            <StackPanel Spacing="18" MaxWidth="680" HorizontalAlignment="Stretch">
-                <StackPanel Spacing="2">
-                    <TextBlock Text="Nectar Shell Settings" FontSize="24" FontWeight="Bold" Foreground="#FFFFFFFF" />
-                    <TextBlock Text="Native WinUI 3 Dynamic Island, Curved Dock, Alt+Tab Switcher &amp; Local Builder" FontSize="12.5" Foreground="#B3FFFFFF" />
+            <StackPanel x:Name="SettingsCardsPanel" Spacing="18" MaxWidth="680" HorizontalAlignment="Stretch">
+                <StackPanel Spacing="8">
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="Nectar Shell Settings" FontSize="24" FontWeight="Bold" Foreground="#FFFFFFFF" />
+                        <TextBlock Text="Native WinUI 3 Dynamic Island, Curved Dock, Alt+Tab Switcher &amp; Local Builder" FontSize="12.5" Foreground="#B3FFFFFF" />
+                    </StackPanel>
+                    <TextBox x:Name="SettingsSearchBox"
+                             PlaceholderText="Search settings (e.g. Find My, SignalRGB, Sunshine, BlueBubbles, Dock, Update)..."
+                             TextChanged="SettingsSearchBox_TextChanged" />
                 </StackPanel>
 
                 <!-- APPEARANCE -->
@@ -284,8 +289,11 @@
                             <TextBox x:Name="BlueBubblesPollBox" Header="Poll Interval in Seconds (0 = manual on-demand only)" PlaceholderText="0" Width="220" HorizontalAlignment="Left" />
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Button Content="Apply BlueBubbles" Click="ApplyBlueBubbles_Click" CornerRadius="8" />
+                                <Button Content="Open Find My" Click="OpenFindMy_Click" CornerRadius="8" />
+                                <Button Content="Test Find My" Click="TestFindMy_Click" CornerRadius="8" />
                                 <TextBlock x:Name="BlueBubblesStatusText" Text="" FontSize="12" Foreground="{StaticResource StatusMonochromeBrush}" VerticalAlignment="Center" />
                             </StackPanel>
+                            <TextBlock x:Name="FindMyDiagStatusText" Text="" FontSize="11.5" Foreground="#94A3B8" TextWrapping="Wrap" />
                         </StackPanel>
 
                         <StackPanel Spacing="6">
@@ -304,15 +312,28 @@
                             </StackPanel>
                         </StackPanel>
 
-                        <StackPanel Spacing="6">
-                            <TextBlock Text="SignalRGB Presets (zero-daemon signalrgb:// triggers)" FontSize="12" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="SignalRGB Free (Local DRGB UDP + signalrgb:// Presets)" FontSize="12" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                            <ToggleSwitch x:Name="SignalRgbUdpEnabledToggle" Header="Enable SignalRGB Free UDP Output (WLED DRGB protocol)" OffContent="Off" OnContent="On" />
+                            <Grid ColumnDefinitions="*,110,110" ColumnSpacing="8">
+                                <TextBox x:Name="SignalRgbUdpHostBox" Grid.Column="0" Header="UDP Host" PlaceholderText="127.0.0.1" />
+                                <TextBox x:Name="SignalRgbUdpPortBox" Grid.Column="1" Header="Port" PlaceholderText="21324" />
+                                <TextBox x:Name="SignalRgbUdpLedCountBox" Grid.Column="2" Header="LED Count" PlaceholderText="60" />
+                            </Grid>
+                            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+                                <TextBox x:Name="SignalRgbIdleHexBox" Grid.Column="0" Header="Idle Hex" PlaceholderText="#E5E7EB" />
+                                <TextBox x:Name="SignalRgbGamingHexBox" Grid.Column="1" Header="Gaming Hex" PlaceholderText="#38BDF8" />
+                                <TextBox x:Name="SignalRgbStreamingHexBox" Grid.Column="2" Header="Streaming Hex" PlaceholderText="#818CF8" />
+                            </Grid>
+                            <ToggleSwitch x:Name="SignalRgbUdpKeepaliveToggle" Header="UDP Keepalive Refresh (prevents 2s DRGB timeout revert)" OffContent="Off" OnContent="On" />
                             <TextBox x:Name="SignalRgbPresetsBox"
-                                     Header="One preset per line: Name | signalrgb://effect/apply/..."
+                                     Header="URI Presets (one per line: Name | signalrgb://effect/apply/...)"
                                      AcceptsReturn="True"
                                      Height="72"
                                      PlaceholderText="Solid Obsidian | signalrgb://effect/apply/Solid%20Color" />
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button Content="Save SignalRGB Presets" Click="SaveSignalRgb_Click" CornerRadius="8" />
+                                <Button Content="Save SignalRGB" Click="SaveSignalRgb_Click" CornerRadius="8" />
+                                <Button Content="Test UDP Packet" Click="TestSignalRgbUdp_Click" CornerRadius="8" />
                                 <TextBlock x:Name="SignalRgbStatusText" Text="" FontSize="12" Foreground="{StaticResource StatusMonochromeBrush}" VerticalAlignment="Center" />
                             </StackPanel>
                         </StackPanel>
@@ -388,13 +409,19 @@
                         </StackPanel>
 
                         <StackPanel Spacing="6">
-                            <TextBlock Text="Sunshine Game Streaming (Spotlight: sunshine)" FontSize="12" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                            <TextBlock Text="Sunshine &amp; Moonlight Streaming Mode (Spotlight: sunshine)" FontSize="12" FontWeight="SemiBold" Foreground="#DCE3EE" />
                             <TextBox x:Name="SunshineUrlBox"
                                      Header="Sunshine Web UI URL (optional — defaults to https://localhost:47990)"
                                      PlaceholderText="https://localhost:47990" />
+                            <ToggleSwitch x:Name="StreamingManualOverrideToggle"
+                                          Header="Manual Streaming Mode Override (hides overlays &amp; switches RGB)"
+                                          OffContent="Auto"
+                                          OnContent="Streaming"
+                                          Toggled="StreamingManualOverrideToggle_Toggled" />
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Button Content="Save Sunshine" Click="SaveSunshine_Click" CornerRadius="8" />
-                                <TextBlock x:Name="SunshineStatusText" Text="" FontSize="12" Foreground="{StaticResource StatusMonochromeBrush}" VerticalAlignment="Center" />
+                                <Button Content="Check Session" Click="CheckSunshineSession_Click" CornerRadius="8" />
+                                <TextBlock x:Name="SunshineStatusText" Text="" FontSize="12" Foreground="{StaticResource StatusMonochromeBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
                             </StackPanel>
                         </StackPanel>
 

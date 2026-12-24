@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using Microsoft.UI;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
@@ -15,15 +16,19 @@ using WinRT.Interop;
 namespace Nectar.WinUI.Windows;
 
 /// <summary>
-/// Standalone native WinUI 3 Find My window.
-/// Auto-refreshes ONLY while this window is open and stops immediately when closed.
+/// Standalone native WinUI 3 Find My window with interactive geographic map (Leaflet +
+/// privacy-conscious CartoDB tiles), offline coordinate fallback, non-interruptible 45s manual
+/// refresh, and strict selected-device rebinding on every refresh.
 /// </summary>
 public sealed partial class FindMyWindow : Window
 {
     private readonly IntPtr _hwnd;
     private readonly DispatcherQueueTimer _autoRefreshTimer;
     private CancellationTokenSource? _activeCts;
+    private bool _manualRefreshInFlight;
     private bool _showingItems;
+    private bool _darkMapTheme = true;
+    private bool _webMapReady;
     private IReadOnlyList<FindMyDevice> _devices = [];
     private IReadOnlyList<FindMyDevice> _items = [];
     private FindMyDevice? _selected;
@@ -39,13 +44,19 @@ public sealed partial class FindMyWindow : Window
             presenter.IsMaximizable = true;
             presenter.IsMinimizable = true;
         }
-        AppWindow.Resize(new SizeInt32(980, 640));
+        AppWindow.Resize(new SizeInt32(1060, 680));
 
         _autoRefreshTimer = DispatcherQueue.CreateTimer();
         _autoRefreshTimer.Interval = TimeSpan.FromSeconds(60);
-        _autoRefreshTimer.Tick += (_, _) => _ = LoadSnapshotAsync(liveRefresh: false);
+        _autoRefreshTimer.Tick += (_, _) =>
+        {
+            // Never allow automatic refresh to cancel an ongoing manual 45-second refresh
+            if (_manualRefreshInFlight) return;
+            _ = LoadSnapshotAsync(liveRefresh: false);
+        };
 
         Closed += OnWindowClosed;
+        _ = InitializeGeographicMapAsync();
         _autoRefreshTimer.Start();
         _ = LoadSnapshotAsync(liveRefresh: false);
     }
@@ -60,6 +71,52 @@ public sealed partial class FindMyWindow : Window
         catch { }
     }
 
+    private async Task InitializeGeographicMapAsync()
+    {
+        try
+        {
+            await MapWebView.EnsureCoreWebView2Async();
+            MapWebView.CoreWebView2.Settings.AreDevToolsEnabled = false;
+            MapWebView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
+            MapWebView.CoreWebView2.WebMessageReceived += (_, args) =>
+            {
+                try
+                {
+                    string selectedId = args.TryGetWebMessageAsString();
+                    if (!string.IsNullOrWhiteSpace(selectedId))
+                    {
+                        var activeList = _showingItems ? _items : _devices;
+                        var match = activeList.FirstOrDefault(d => string.Equals(d.Id, selectedId, StringComparison.OrdinalIgnoreCase));
+                        if (match is not null)
+                        {
+                            _selected = match;
+                            RebuildListAndMap(flyToSelected: false);
+                        }
+                    }
+                }
+                catch { }
+            };
+            MapWebView.NavigationCompleted += (_, e) =>
+            {
+                if (e.IsSuccess)
+                {
+                    _webMapReady = true;
+                    MapWebView.Visibility = Visibility.Visible;
+                    MapCanvas.Visibility = Visibility.Collapsed;
+                    _ = SyncWebMapMarkersAsync(_showingItems ? _items : _devices, flyToSelected: true);
+                }
+            };
+            MapWebView.NavigateToString(BuildLeafletMapHtml(_darkMapTheme));
+        }
+        catch
+        {
+            // Cleanly fall back to native coordinate canvas if WebView2 runtime is unavailable
+            _webMapReady = false;
+            MapWebView.Visibility = Visibility.Collapsed;
+            MapCanvas.Visibility = Visibility.Visible;
+        }
+    }
+
     private void OnWindowClosed(object sender, WindowEventArgs args)
     {
         _autoRefreshTimer.Stop();
@@ -70,11 +127,14 @@ public sealed partial class FindMyWindow : Window
 
     private async Task LoadSnapshotAsync(bool liveRefresh)
     {
+        if (!liveRefresh && _manualRefreshInFlight) return;
+
         try { _activeCts?.Cancel(); } catch { }
         _activeCts?.Dispose();
         _activeCts = new CancellationTokenSource();
         var ct = _activeCts.Token;
 
+        if (liveRefresh) _manualRefreshInFlight = true;
         SetBusy(true, liveRefresh ? "Refreshing live locations (up to 45s)..." : "Loading Find My...");
         try
         {
@@ -103,10 +163,11 @@ public sealed partial class FindMyWindow : Window
                 CapabilityOverlay.Visibility = Visibility.Collapsed;
             }
 
-            RebuildListAndMap();
+            RebuildListAndMap(flyToSelected: true);
         }
         finally
         {
+            if (liveRefresh) _manualRefreshInFlight = false;
             if (!ct.IsCancellationRequested)
             {
                 SetBusy(false, StatusBadgeText.Text);
@@ -122,6 +183,16 @@ public sealed partial class FindMyWindow : Window
         StatusBadgeText.Text = status;
     }
 
+    private void ToggleMapTheme_Click(object sender, RoutedEventArgs e)
+    {
+        _darkMapTheme = !_darkMapTheme;
+        MapThemeButton.Content = _darkMapTheme ? "Dark Map" : "Light Map";
+        if (_webMapReady)
+        {
+            _ = MapWebView.ExecuteScriptAsync($"setMapTheme({(_darkMapTheme ? "true" : "false")});");
+        }
+    }
+
     private void DevicesTab_Click(object sender, RoutedEventArgs e)
     {
         _showingItems = false;
@@ -129,7 +200,7 @@ public sealed partial class FindMyWindow : Window
         DevicesTabButton.Foreground = new SolidColorBrush(Color.FromArgb(255, 245, 247, 250));
         ItemsTabButton.Background = new SolidColorBrush(Colors.Transparent);
         ItemsTabButton.Foreground = new SolidColorBrush(Color.FromArgb(255, 138, 148, 166));
-        RebuildListAndMap();
+        RebuildListAndMap(flyToSelected: true);
     }
 
     private void ItemsTab_Click(object sender, RoutedEventArgs e)
@@ -139,17 +210,19 @@ public sealed partial class FindMyWindow : Window
         ItemsTabButton.Foreground = new SolidColorBrush(Color.FromArgb(255, 245, 247, 250));
         DevicesTabButton.Background = new SolidColorBrush(Colors.Transparent);
         DevicesTabButton.Foreground = new SolidColorBrush(Color.FromArgb(255, 138, 148, 166));
-        RebuildListAndMap();
+        RebuildListAndMap(flyToSelected: true);
     }
 
-    private void RebuildListAndMap()
+    private void RebuildListAndMap(bool flyToSelected)
     {
         var activeList = _showingItems ? _items : _devices;
         DeviceListPanel.Children.Clear();
 
+        // Always rebind _selected to the fresh device record from the latest response
+        _selected = FindMyProtocol.RebindSelectedDevice(_selected?.Id, activeList);
+
         if (activeList.Count == 0)
         {
-            _selected = null;
             DeviceListPanel.Children.Add(new TextBlock
             {
                 Text = _showingItems ? "No Find My items reported." : "No Find My devices reported.",
@@ -160,12 +233,8 @@ public sealed partial class FindMyWindow : Window
             });
             DetailHudCard.Visibility = Visibility.Collapsed;
             RenderMapCanvas(activeList);
+            if (_webMapReady) _ = SyncWebMapMarkersAsync(activeList, flyToSelected: false);
             return;
-        }
-
-        if (_selected is null || !activeList.Any(d => d.Id == _selected.Id))
-        {
-            _selected = activeList[0];
         }
 
         var now = DateTimeOffset.Now;
@@ -176,6 +245,13 @@ public sealed partial class FindMyWindow : Window
             string batt = dev.BatteryLevel.HasValue ? $"{(int)Math.Round(dev.BatteryLevel.Value * 100)}%" : "—";
             string seen = FindMyProtocol.FormatRelativeLastSeen(dev.LastSeen, now);
             string acc = dev.AccuracyMeters.HasValue ? $"±{Math.Round(dev.AccuracyMeters.Value)}m" : "No fix";
+
+            Color statusColor = dev.Freshness switch
+            {
+                FindMyFreshness.Online => Color.FromArgb(255, 134, 239, 172),
+                FindMyFreshness.Stale => Color.FromArgb(255, 251, 191, 36),
+                _ => Color.FromArgb(255, 100, 116, 139)
+            };
 
             var cardBtn = new Button
             {
@@ -197,13 +273,17 @@ public sealed partial class FindMyWindow : Window
                             Spacing = 7,
                             Children =
                             {
+                                new FontIcon
+                                {
+                                    Glyph = FindMyProtocol.GetDeviceGlyph(dev),
+                                    FontSize = 13,
+                                    Foreground = new SolidColorBrush(Color.FromArgb(255, 226, 232, 240))
+                                },
                                 new Ellipse
                                 {
                                     Width = 7,
                                     Height = 7,
-                                    Fill = new SolidColorBrush(dev.IsOnline
-                                        ? Color.FromArgb(255, 134, 239, 172)
-                                        : Color.FromArgb(255, 100, 116, 139)),
+                                    Fill = new SolidColorBrush(statusColor),
                                     VerticalAlignment = VerticalAlignment.Center
                                 },
                                 new TextBlock
@@ -219,7 +299,7 @@ public sealed partial class FindMyWindow : Window
                         },
                         new TextBlock
                         {
-                            Text = $"{seen} · Battery {batt} · {acc}",
+                            Text = $"{dev.Freshness} · {seen} · Battery {batt} · {acc}",
                             FontFamily = new FontFamily("Segoe UI Variable"),
                             FontSize = 11,
                             Foreground = new SolidColorBrush(Color.FromArgb(255, 148, 163, 184))
@@ -238,13 +318,14 @@ public sealed partial class FindMyWindow : Window
             cardBtn.Click += (_, _) =>
             {
                 _selected = captured;
-                RebuildListAndMap();
+                RebuildListAndMap(flyToSelected: true);
             };
             DeviceListPanel.Children.Add(cardBtn);
         }
 
         UpdateDetailHud(_selected);
         RenderMapCanvas(activeList);
+        if (_webMapReady) _ = SyncWebMapMarkersAsync(activeList, flyToSelected);
     }
 
     private void UpdateDetailHud(FindMyDevice? dev)
@@ -256,7 +337,9 @@ public sealed partial class FindMyWindow : Window
         }
 
         DetailHudCard.Visibility = Visibility.Visible;
+        DetailGlyphIcon.Glyph = FindMyProtocol.GetDeviceGlyph(dev);
         DetailNameText.Text = dev.Name;
+        DetailStateText.Text = dev.Freshness.ToString();
         string batt = dev.BatteryLevel.HasValue ? $"{(int)Math.Round(dev.BatteryLevel.Value * 100)}% ({dev.BatteryStatus})" : "Battery N/A";
         string seen = FindMyProtocol.FormatRelativeLastSeen(dev.LastSeen, DateTimeOffset.Now);
         string acc = dev.AccuracyMeters.HasValue ? $"±{Math.Round(dev.AccuracyMeters.Value)}m accuracy" : "Accuracy N/A";
@@ -265,6 +348,31 @@ public sealed partial class FindMyWindow : Window
             ? $"{dev.Latitude.Value:F5}, {dev.Longitude.Value:F5}" + (string.IsNullOrWhiteSpace(dev.LocationLabel) ? string.Empty : $" · {dev.LocationLabel}")
             : "No GPS coordinates reported";
         OpenInMapsButton.IsEnabled = dev.Latitude.HasValue && dev.Longitude.HasValue;
+    }
+
+    private async Task SyncWebMapMarkersAsync(IReadOnlyList<FindMyDevice> entries, bool flyToSelected)
+    {
+        if (!_webMapReady) return;
+        try
+        {
+            var payload = entries
+                .Where(d => d.Latitude.HasValue && d.Longitude.HasValue)
+                .Select(d => new
+                {
+                    id = d.Id,
+                    name = d.Name,
+                    lat = d.Latitude!.Value,
+                    lon = d.Longitude!.Value,
+                    acc = d.AccuracyMeters ?? 25.0,
+                    freshness = d.Freshness.ToString(),
+                    selected = _selected?.Id == d.Id
+                })
+                .ToList();
+            string json = JsonSerializer.Serialize(payload);
+            string selId = JsonSerializer.Serialize(_selected?.Id ?? string.Empty);
+            await MapWebView.ExecuteScriptAsync($"updateDevices({json}, {selId}, {(flyToSelected ? "true" : "false")});");
+        }
+        catch { }
     }
 
     private void MapCanvas_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -279,7 +387,6 @@ public sealed partial class FindMyWindow : Window
         double h = MapCanvas.ActualHeight;
         if (w < 40 || h < 40) return;
 
-        // Subtle obsidian coordinate gridlines
         var gridBrush = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255));
         for (double x = 48; x < w; x += 64)
         {
@@ -335,27 +442,72 @@ public sealed partial class FindMyWindow : Window
             Canvas.SetLeft(dot, px - dot.Width / 2);
             Canvas.SetTop(dot, py - dot.Height / 2);
             MapCanvas.Children.Add(dot);
-
-            var label = new Border
-            {
-                Background = new SolidColorBrush(Color.FromArgb(220, 15, 19, 28)),
-                BorderBrush = new SolidColorBrush(isSel ? Color.FromArgb(180, 229, 231, 235) : Color.FromArgb(60, 148, 163, 184)),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(7, 3, 7, 3),
-                Child = new TextBlock
-                {
-                    Text = dev.Name,
-                    FontFamily = new FontFamily("Segoe UI Variable"),
-                    FontSize = 11,
-                    Foreground = new SolidColorBrush(Color.FromArgb(255, 245, 247, 250))
-                }
-            };
-            Canvas.SetLeft(label, px + 10);
-            Canvas.SetTop(label, py - 12);
-            MapCanvas.Children.Add(label);
         }
     }
+
+    private static string BuildLeafletMapHtml(bool darkTheme) => $$"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8" />
+      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+      <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+      <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+      <style>
+        html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #080A0F; font-family: 'Segoe UI Variable', sans-serif; }
+        .nectar-pin { display: flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 999px; background: rgba(15,19,28,0.92); color: #F5F7FA; border: 1px solid rgba(255,255,255,0.25); font-size: 11px; white-space: nowrap; box-shadow: 0 4px 16px rgba(0,0,0,0.45); }
+        .nectar-pin.selected { background: #F5F7FA; color: #0B0D12; border-color: #FFFFFF; font-weight: 600; }
+        .nectar-dot { width: 7px; height: 7px; border-radius: 50%; background: #86EFAC; }
+        .nectar-dot.Stale { background: #FBBF24; }
+        .nectar-dot.Offline, .nectar-dot.Unknown { background: #64748B; }
+      </style>
+    </head>
+    <body>
+      <div id="map"></div>
+      <script>
+        const map = L.map('map', { zoomControl: true, attributionControl: false }).setView([35.78, -78.64], 12);
+        const darkUrl = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+        const lightUrl = 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
+        let tileLayer = L.tileLayer({{(darkTheme ? "darkUrl" : "lightUrl")}}, { maxZoom: 19 }).addTo(map);
+        const layerGroup = L.layerGroup().addTo(map);
+
+        window.setMapTheme = function(isDark) {
+          map.removeLayer(tileLayer);
+          tileLayer = L.tileLayer(isDark ? darkUrl : lightUrl, { maxZoom: 19 }).addTo(map);
+        };
+
+        window.updateDevices = function(devices, selectedId, flyTo) {
+          layerGroup.clearLayers();
+          if (!devices || devices.length === 0) return;
+          let target = null;
+          devices.forEach(d => {
+            const isSel = d.id === selectedId || d.selected;
+            if (isSel) target = d;
+            L.circle([d.lat, d.lon], {
+              radius: Math.max(10, Math.min(d.acc || 25, 2500)),
+              color: isSel ? '#E5E7EB' : '#64748B',
+              weight: 1,
+              fillColor: isSel ? '#E5E7EB' : '#64748B',
+              fillOpacity: isSel ? 0.16 : 0.08
+            }).addTo(layerGroup);
+            const icon = L.divIcon({
+              className: '',
+              html: `<div class="nectar-pin ${isSel ? 'selected' : ''}"><span class="nectar-dot ${d.freshness}"></span><span>${d.name.replace(/</g,'&lt;')}</span></div>`,
+              iconAnchor: [14, 14]
+            });
+            const m = L.marker([d.lat, d.lon], { icon }).addTo(layerGroup);
+            m.on('click', () => {
+              if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage(d.id);
+            });
+          });
+          if (flyTo && target) {
+            map.flyTo([target.lat, target.lon], Math.max(map.getZoom(), 15), { duration: 0.7 });
+          }
+        };
+      </script>
+    </body>
+    </html>
+    """;
 
     private void RefreshButton_Click(object sender, RoutedEventArgs e) =>
         _ = LoadSnapshotAsync(liveRefresh: true);
