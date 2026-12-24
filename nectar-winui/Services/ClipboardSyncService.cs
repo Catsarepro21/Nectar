@@ -61,7 +61,7 @@ public sealed class ClipboardSyncService : IDisposable
     {
         _uiDispatcher = uiDispatcher;
         LoadSecretFromDpapi();
-        if (Enabled)
+        if (_uiDispatcher is not null && Enabled && !string.IsNullOrEmpty(SharedSecret))
         {
             StartListenerAndHook();
         }
@@ -94,7 +94,7 @@ public sealed class ClipboardSyncService : IDisposable
         }
 
         StopListener();
-        if (Enabled && !string.IsNullOrEmpty(SharedSecret))
+        if (_uiDispatcher is not null && Enabled && !string.IsNullOrEmpty(SharedSecret))
         {
             StartListenerAndHook();
         }
@@ -147,6 +147,7 @@ public sealed class ClipboardSyncService : IDisposable
 
     private void StartListenerAndHook()
     {
+        StopListener();
         try
         {
             if (!_clipboardHooked)
@@ -193,7 +194,8 @@ public sealed class ClipboardSyncService : IDisposable
             try
             {
                 client = await listener.AcceptTcpClientAsync(ct);
-                _ = Task.Run(() => HandleClientAsync(client, ct), ct);
+                if (!_clientSlots.Wait(0)) { client.Dispose(); continue; }
+                _ = HandleBoundedAsync(client, ct);
             }
             catch (OperationCanceledException)
             {
@@ -208,6 +210,19 @@ public sealed class ClipboardSyncService : IDisposable
                 client?.Dispose();
             }
         }
+    }
+
+    private readonly SemaphoreSlim _clientSlots = new(4, 4);
+
+    private async Task HandleBoundedAsync(TcpClient client, CancellationToken shutdown)
+    {
+        try
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(shutdown);
+            deadline.CancelAfter(TimeSpan.FromSeconds(5));
+            await HandleClientAsync(client, deadline.Token);
+        }
+        finally { client.Dispose(); _clientSlots.Release(); }
     }
 
     private async Task HandleClientAsync(TcpClient client, CancellationToken ct)
@@ -328,7 +343,7 @@ public sealed class ClipboardSyncService : IDisposable
                 }
 
                 // Bounded replay cache for mutating /clip requests within the ±90s HMAC skew window
-                if (method == "POST" && (path == "/clip" || path.StartsWith("/remote/", StringComparison.Ordinal)) && !string.IsNullOrEmpty(ts) && !string.IsNullOrEmpty(sig))
+                if (method == "POST" && path == "/clip" && !string.IsNullOrEmpty(ts) && !string.IsNullOrEmpty(sig))
                 {
                     string replayKey = $"{ts}:{sig.ToLowerInvariant()}";
                     bool isReplay = false;
@@ -372,37 +387,7 @@ public sealed class ClipboardSyncService : IDisposable
                     return;
                 }
 
-                // Authenticated Tailscale Remote Control endpoints (zero UDP broadcast, survives Windows Sleep/Resume)
-                if (method == "POST" && path == "/remote/media")
-                {
-                    string action = Encoding.UTF8.GetString(body).Trim().ToLowerInvariant();
-                    if (action is "next") _ = App.Media.SkipNextAsync();
-                    else if (action is "prev" or "previous") _ = App.Media.SkipPreviousAsync();
-                    else _ = App.Media.TogglePlayPauseAsync();
-                    await WriteHttpResponseAsync(stream, 200, "OK", "{\"ok\":true,\"action\":\"media\"}", ct);
-                    return;
-                }
-
-                if (method == "POST" && path == "/remote/lock")
-                {
-                    Win32InteropHelper.LockWorkStation();
-                    await WriteHttpResponseAsync(stream, 200, "OK", "{\"ok\":true,\"action\":\"lock\"}", ct);
-                    return;
-                }
-
-                if (method == "POST" && path == "/remote/keepawake")
-                {
-                    string mode = Encoding.UTF8.GetString(body).Trim().ToLowerInvariant();
-                    if (mode is "off" or "0") App.KeepAwake.Disable();
-                    else if (mode is "30") App.KeepAwake.Enable(KeepAwakeDuration.Minutes30);
-                    else if (mode is "60" or "1h") App.KeepAwake.Enable(KeepAwakeDuration.Hours1);
-                    else if (mode is "120" or "2h") App.KeepAwake.Enable(KeepAwakeDuration.Hours2);
-                    else if (mode is "240" or "4h") App.KeepAwake.Enable(KeepAwakeDuration.Hours4);
-                    else App.KeepAwake.Enable(KeepAwakeDuration.Indefinite);
-                    await WriteHttpResponseAsync(stream, 200, "OK", "{\"ok\":true,\"action\":\"keepawake\"}", ct);
-                    return;
-                }
-
+                // Clipboard pairing grants no device control permissions.
                 await WriteHttpResponseAsync(stream, 404, "Not Found", "{\"ok\":false}", ct);
             }
             catch { }
@@ -507,19 +492,7 @@ public sealed class ClipboardSyncService : IDisposable
             var view = Clipboard.GetContent();
             if (view is null) return;
 
-            // Respect OS & password manager privacy flags (1Password, etc.)
-            if (view.Contains(ExcludeFromMonitorFormat)) return;
-            if (view.Contains(CanIncludeInHistoryFormat))
-            {
-                try
-                {
-                    object? flag = await view.GetDataAsync(CanIncludeInHistoryFormat);
-                    if (flag is int i && i == 0) return;
-                    if (flag is uint u && u == 0) return;
-                    if (flag is bool b && !b) return;
-                }
-                catch { }
-            }
+            if (!await ClipboardHistoryService.MayCaptureAsync(view)) return;
 
             string? clipType = null;
             byte[]? payload = null;

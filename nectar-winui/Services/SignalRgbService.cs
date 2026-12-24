@@ -280,9 +280,18 @@ public sealed class SignalRgbService : IDisposable
         else
         {
             lock (_sync) StopKeepaliveLocked();
-            if (allowUriLaunch && matchingPreset is not null)
+        }
+        if (allowUriLaunch && matchingPreset is not null)
+        {
+            var launch = TriggerPreset(matchingPreset.Url, updateCustomState: false);
+            if (!launch.Ok)
             {
-                _ = TriggerPreset(matchingPreset.Url);
+                lock (_sync)
+                {
+                    _lastAppliedSignature = null;
+                    _status = launch.Message;
+                }
+                return false;
             }
         }
 
@@ -375,7 +384,7 @@ public sealed class SignalRgbService : IDisposable
     public (bool Ok, string Message) TriggerPreset(SignalRgbPreset preset) =>
         TriggerPreset(preset?.Url ?? string.Empty);
 
-    public (bool Ok, string Message) TriggerPreset(string url, bool launchProcess = true)
+    public (bool Ok, string Message) TriggerPreset(string url, bool launchProcess = true, bool updateCustomState = true)
     {
         if (string.IsNullOrWhiteSpace(url) || !url.Trim().StartsWith("signalrgb://", StringComparison.OrdinalIgnoreCase))
         {
@@ -405,6 +414,7 @@ public sealed class SignalRgbService : IDisposable
                     });
                 }
             }
+            if (!updateCustomState) return (true, "Dispatched SignalRGB preset");
             lock (_sync)
             {
                 StopKeepaliveLocked();
@@ -466,6 +476,19 @@ public sealed class SignalRgbService : IDisposable
             return (SignalRgbMode.Custom, _baselineCustomPresetUrl);
         }
         return (SignalRgbMode.Idle, null);
+    }
+
+    // Commit both inputs before dispatching. A stream also suppresses the shell,
+    // but does not by itself mean a game is running.
+    public bool ReconcileActivity(bool gaming, bool streaming, Action<byte[]>? udpSink = null, bool allowUriLaunch = true)
+    {
+        lock (_sync)
+        {
+            if (_coordinatorGamingActive == gaming && _coordinatorStreamingActive == streaming) return false;
+            _coordinatorGamingActive = gaming;
+            _coordinatorStreamingActive = streaming;
+        }
+        return ApplyCoordinatedStateDetailed(udpSink, allowUriLaunch).Changed;
     }
 
     public bool SetGamingActive(bool active, Action<byte[]>? udpSink = null, bool allowUriLaunch = true)

@@ -48,7 +48,45 @@ public sealed record WinUiUpdateManifest(
 /// </summary>
 public static partial class ReliabilityHelpers
 {
-    public const int DefaultBlueBubblesMaxSeen = 256;
+    public const int DefaultBlueBubblesMaxSeen = 4096;
+
+    public static bool IsAllowedSpotlightUrl(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Any(char.IsControl) || value.Contains('\\')
+            || !Uri.TryCreate(value, UriKind.Absolute, out var uri)
+            || uri.Host.Length == 0 || uri.UserInfo.Length != 0) return false;
+
+        if (uri.Scheme is "https" or "http") return uri.IsWellFormedOriginalString();
+        if (uri.Query.Length != 0 || uri.Fragment.Length != 0 || !uri.IsDefaultPort) return false;
+        if (uri.Scheme == "playnite" && uri.Host == "playnite")
+            return uri.AbsolutePath.StartsWith("/start/", StringComparison.Ordinal)
+                && Guid.TryParseExact(uri.AbsolutePath[7..], "D", out _);
+        return uri.Scheme == "discord" && uri.Host == "-" &&
+            Regex.IsMatch(uri.AbsolutePath, @"^/channels/(?:@me|[0-9]+)(?:/[0-9]+){0,2}/?$");
+    }
+
+    public static bool ClipboardMarkerAllows(object? marker) => marker switch
+    {
+        bool value => value,
+        int value => value == 1,
+        uint value => value == 1,
+        byte[] bytes when bytes.Length == 4 => System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(bytes) == 1,
+        _ => false
+    };
+
+    public static string? ReadProcessOutput(System.Diagnostics.Process process, int timeoutMs)
+    {
+        // Drain both pipes before waiting. Never wait for EOF from an inherited handle indefinitely.
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StartInfo.RedirectStandardError ? process.StandardError.ReadToEndAsync() : Task.FromResult("");
+        var completed = Task.WhenAll(stdout, stderr, process.WaitForExitAsync());
+        if (!completed.Wait(timeoutMs))
+        {
+            try { process.Kill(entireProcessTree: true); } catch { }
+            return null;
+        }
+        return process.ExitCode == 0 ? stdout.Result : null;
+    }
     public const string ExpectedShellId = "winui3";
     public const string ExpectedArchId = "x64";
     public const string DefaultExpectedPublisher = "Nectar";

@@ -3,7 +3,6 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Microsoft.Win32;
 using Nectar.WinUI.Interop;
 using Windows.UI.Notifications;
 using Windows.UI.Notifications.Management;
@@ -20,10 +19,6 @@ public sealed record ToastItem(
 
 public sealed class NotificationService : IDisposable
 {
-    private const string PushNotifSubkey = @"Software\Microsoft\Windows\CurrentVersion\PushNotifications";
-    private const string PushToastValueName = "ToastEnabled";
-    private const string ToastSettingsSubkey = @"Software\Microsoft\Windows\CurrentVersion\Notifications\Settings";
-    private const string GlobalToastsValueName = "NOC_GLOBAL_SETTING_TOASTS_ENABLED";
     private const nuint BlueBubblesCopyDataId = 0x42424E54;
 
     private readonly object _sync = new();
@@ -34,9 +29,6 @@ public sealed class NotificationService : IDisposable
     private UserNotificationListener? _listener;
     private bool _listenerWired;
     private bool _suppressNativeToasts;
-    private int? _originalToastEnabledValue;
-    private bool _modifiedRegistry;
-
     private Win32InteropHelper.WinEventDelegate? _toastShowProc;
     private GCHandle _toastShowPin;
     private IntPtr _toastShowHook = IntPtr.Zero;
@@ -68,6 +60,7 @@ public sealed class NotificationService : IDisposable
             if (AccessStatus == UserNotificationListenerAccessStatus.Allowed)
             {
                 WireListener();
+                if (_suppressNativeToasts) InstallToastCloakHook();
                 StatusMessage = "Connected to Windows notifications";
                 await RefreshAsync(raisePopupsForNew: false);
             }
@@ -96,6 +89,7 @@ public sealed class NotificationService : IDisposable
             if (AccessStatus == UserNotificationListenerAccessStatus.Allowed)
             {
                 WireListener();
+                if (_suppressNativeToasts) InstallToastCloakHook();
                 StatusMessage = "Connected to Windows notifications";
                 await RefreshAsync(raisePopupsForNew: false);
             }
@@ -352,50 +346,19 @@ public sealed class NotificationService : IDisposable
 
         if (enabled)
         {
-            ApplyRegistryToastSuppression(true);
-            InstallToastCloakHook();
-            CloakExistingNativeToasts();
+            if (IsSupported)
+            {
+                InstallToastCloakHook();
+                CloakExistingNativeToasts();
+            }
         }
         else
         {
             UninstallToastCloakHook();
             UncloakNativeToasts();
-            ApplyRegistryToastSuppression(false);
         }
 
         SuppressNativeToastsChanged?.Invoke(this, enabled);
-    }
-
-    private void ApplyRegistryToastSuppression(bool suppress)
-    {
-        try
-        {
-            if (suppress)
-            {
-                using var pushKey = Registry.CurrentUser.CreateSubKey(PushNotifSubkey, writable: true);
-                if (pushKey is not null)
-                {
-                    if (!_modifiedRegistry)
-                    {
-                        object? existing = pushKey.GetValue(PushToastValueName);
-                        _originalToastEnabledValue = existing is int i ? i : 1;
-                    }
-                    pushKey.SetValue(PushToastValueName, 0, RegistryValueKind.DWord);
-                    _modifiedRegistry = true;
-                }
-
-                // Keep NOC_GLOBAL_SETTING_TOASTS_ENABLED = 1 so UserNotificationListener keeps receiving toasts
-                using var globalKey = Registry.CurrentUser.CreateSubKey(ToastSettingsSubkey, writable: true);
-                globalKey?.SetValue(GlobalToastsValueName, 1, RegistryValueKind.DWord);
-            }
-            else if (_modifiedRegistry)
-            {
-                using var pushKey = Registry.CurrentUser.CreateSubKey(PushNotifSubkey, writable: true);
-                pushKey?.SetValue(PushToastValueName, _originalToastEnabledValue ?? 1, RegistryValueKind.DWord);
-                _modifiedRegistry = false;
-            }
-        }
-        catch { }
     }
 
     private void InstallToastCloakHook()
@@ -541,6 +504,5 @@ public sealed class NotificationService : IDisposable
         }
         UninstallToastCloakHook();
         UncloakNativeToasts();
-        ApplyRegistryToastSuppression(false);
     }
 }

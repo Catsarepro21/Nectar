@@ -48,6 +48,7 @@ public sealed class DockService : IDisposable
     private GCHandle _winEventPin;
     private IntPtr _fgEventHook = IntPtr.Zero;
     private IntPtr _objEventHook = IntPtr.Zero;
+    private IntPtr _nameEventHook = IntPtr.Zero;
     public event EventHandler? WindowsChanged;
 
     public DockService()
@@ -69,9 +70,13 @@ public sealed class DockService : IDisposable
                 IntPtr.Zero, _winEventProc, 0, 0, flags);
             _objEventHook = Win32InteropHelper.SetWinEventHook(
                 Win32InteropHelper.EVENT_OBJECT_CREATE,
+                Win32InteropHelper.EVENT_OBJECT_HIDE,
+                IntPtr.Zero, _winEventProc, 0, 0, flags);
+            _nameEventHook = Win32InteropHelper.SetWinEventHook(
+                Win32InteropHelper.EVENT_OBJECT_NAMECHANGE,
                 Win32InteropHelper.EVENT_OBJECT_NAMECHANGE,
                 IntPtr.Zero, _winEventProc, 0, 0, flags);
-            if (_fgEventHook == IntPtr.Zero && _objEventHook == IntPtr.Zero && _winEventPin.IsAllocated)
+            if (_fgEventHook == IntPtr.Zero && _objEventHook == IntPtr.Zero && _nameEventHook == IntPtr.Zero && _winEventPin.IsAllocated)
             {
                 _winEventPin.Free();
                 _winEventProc = null;
@@ -79,7 +84,7 @@ public sealed class DockService : IDisposable
         }
         catch (Exception ex)
         {
-            if (_fgEventHook == IntPtr.Zero && _objEventHook == IntPtr.Zero && _winEventPin.IsAllocated)
+            if (_fgEventHook == IntPtr.Zero && _objEventHook == IntPtr.Zero && _nameEventHook == IntPtr.Zero && _winEventPin.IsAllocated)
             {
                 _winEventPin.Free();
                 _winEventProc = null;
@@ -113,6 +118,11 @@ public sealed class DockService : IDisposable
         {
             _ = Win32InteropHelper.UnhookWinEvent(_fgEventHook);
             _fgEventHook = IntPtr.Zero;
+        }
+        if (_nameEventHook != IntPtr.Zero)
+        {
+            _ = Win32InteropHelper.UnhookWinEvent(_nameEventHook);
+            _nameEventHook = IntPtr.Zero;
         }
         if (_objEventHook != IntPtr.Zero)
         {

@@ -456,8 +456,7 @@ public sealed class UpdateService : IDisposable
                 WindowStyle = ProcessWindowStyle.Hidden
             });
             if (p is null) return ("Unknown", string.Empty);
-            string output = p.StandardOutput.ReadToEnd().Trim();
-            p.WaitForExit(4000);
+            string output = ReliabilityHelpers.ReadProcessOutput(p, 4000)?.Trim() ?? "";
             int sep = output.IndexOf('|');
             if (sep < 0) return (string.IsNullOrWhiteSpace(output) ? "Unknown" : output, string.Empty);
             return (output[..sep].Trim(), output[(sep + 1)..].Trim());

@@ -1090,6 +1090,8 @@ internal static class Win32InteropHelper
 
         private IntPtr OnMessage(IntPtr hWnd, uint uMsg, IntPtr wParam, IntPtr lParam, UIntPtr uIdSubclass, UIntPtr dwRefData)
         {
+            if (uMsg == 0x0016 && wParam != IntPtr.Zero) // WM_ENDSESSION
+                App.CleanupGlobalHooks();
             IntPtr res = DefSubclassProc(hWnd, uMsg, wParam, lParam);
             if (uMsg == WM_DISPLAYCHANGE || uMsg == WM_DPICHANGED || uMsg == WM_SETTINGCHANGE)
             {

@@ -201,7 +201,6 @@ public sealed class NekoDropService : IDisposable
                 };
                 using var _ = Process.Start(psi);
             }
-            Win32InteropHelper.CloakProcessWindows("nekodrop");
             return true;
         }
         catch
@@ -256,7 +255,6 @@ public sealed class NekoDropService : IDisposable
     {
         bool installed = FindCompanionExecutable() is not null;
         var (svcInstalled, svcRunning) = await Task.Run(QueryWindowsServiceStatus);
-        Win32InteropHelper.CloakProcessWindows("nekodrop");
 
         var doc = await ExchangeAsync(new { @do = "snapshot" });
         if (doc is null)
@@ -272,19 +270,18 @@ public sealed class NekoDropService : IDisposable
             }
             else if (pluginFresh)
             {
-                connected = true;
                 state = _lastPluginState!;
-                msg = $"NekoDrop v3 ready • {state}";
+                msg = $"NekoDrop telemetry only • {state}";
             }
             else if (installed)
             {
-                msg = "NekoDrop companion installed • Ready to send";
+                msg = "NekoDrop installed • Transfer connection unavailable";
             }
             else
             {
                 msg = "NekoDrop not installed • Stage files to prepare";
             }
-            Current = new NekoSnapshot(connected, installed, state, false, 0, installed || connected, [], msg, svcInstalled, svcRunning, pluginFresh ? ["nectar-bridge"] : []);
+            Current = new NekoSnapshot(connected, installed, state, false, 0, false, [], msg, svcInstalled, svcRunning, pluginFresh ? ["nectar-bridge"] : []);
             SnapshotChanged?.Invoke(this, Current);
             return Current;
         }
@@ -360,15 +357,13 @@ public sealed class NekoDropService : IDisposable
 
     public async Task<bool> SendFilesAsync(string peerId, IReadOnlyList<string> paths)
     {
-        if (string.IsNullOrWhiteSpace(peerId) || paths.Count == 0) return false;
-        Win32InteropHelper.CloakProcessWindows("nekodrop");
+        if (!Current.SendFilesSupported || string.IsNullOrWhiteSpace(peerId) || paths.Count == 0) return false;
         using var doc = await ExchangeAsync(new { @do = "send-files", peer = peerId, paths });
         return doc is not null && doc.RootElement.TryGetProperty("ok", out var ok) && ok.GetBoolean();
     }
 
     public async Task<bool> OpenReceiveAsync()
     {
-        Win32InteropHelper.CloakProcessWindows("nekodrop");
         using var doc = await ExchangeAsync(new { @do = "open-receive" });
         return doc is not null && doc.RootElement.TryGetProperty("ok", out var ok) && ok.GetBoolean();
     }
@@ -564,6 +559,7 @@ public sealed class NekoDropService : IDisposable
             else if (root.TryGetProperty("state", out var st) && st.ValueKind == JsonValueKind.String)
                 state = st.GetString();
 
+            if (string.IsNullOrWhiteSpace(state)) return;
             bool svcRunning = state is not null &&
                               (state.Contains("running", StringComparison.OrdinalIgnoreCase) ||
                                state.Contains("ready", StringComparison.OrdinalIgnoreCase));
@@ -571,15 +567,13 @@ public sealed class NekoDropService : IDisposable
             _lastPluginState = string.IsNullOrWhiteSpace(state) ? "ready" : state;
             _lastPluginUpdate = DateTimeOffset.UtcNow;
 
-            string msg = $"NekoDrop v3 ready • {_lastPluginState}";
+            if (Current.Connected) return; // A plugin heartbeat cannot override negotiated pipe capabilities.
             Current = Current with
             {
-                Connected = true,
                 State = _lastPluginState,
-                ServiceInstalled = true,
-                ServiceRunning = svcRunning || Current.ServiceRunning,
-                SendFilesSupported = true,
-                StatusText = msg,
+                ServiceRunning = svcRunning,
+                SendFilesSupported = false,
+                StatusText = $"NekoDrop telemetry only • {_lastPluginState}",
                 Modules = ["nectar-bridge"]
             };
             SnapshotChanged?.Invoke(this, Current);
@@ -596,14 +590,18 @@ public sealed class NekoDropService : IDisposable
         }
 
         // Prefer active named-pipe peer if available
-        if (Current.Devices.Count > 0)
+        var snapshot = Current;
+        if (snapshot.SendFilesSupported && snapshot.Devices.Count > 1)
+            return (false, "Select a specific device on the radar to send.");
+        if (snapshot.SendFilesSupported && snapshot.Devices.Count == 1)
         {
-            var peer = Current.Devices[0];
+            var peer = snapshot.Devices[0];
             bool piped = await SendFilesAsync(peer.Id, existing);
             if (piped)
             {
-                return (true, $"Sent {existing.Count} item(s) to {peer.Name}");
+                return (true, $"Queued {existing.Count} item(s) for {peer.Name}");
             }
+            return (false, "NekoDrop did not confirm the request. Check the receiver before retrying.");
         }
 
         // Fallback: pass staged file paths directly to nekodrop.exe
@@ -621,7 +619,8 @@ public sealed class NekoDropService : IDisposable
                 {
                     psi.ArgumentList.Add(p);
                 }
-                Process.Start(psi);
+                using var launched = Process.Start(psi);
+                if (launched is null) return (false, "Could not open NekoDrop");
                 _ = Task.Run(AnchorSendPopupUnderNotchAsync);
                 return (true, $"Handed {existing.Count} item(s) to NekoDrop");
             }

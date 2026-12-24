@@ -168,7 +168,10 @@ public static class DisplayMotionHelper
     {
         try
         {
+            element.Opacity = targetOpacity;
             var visual = ElementCompositionPreview.GetElementVisual(element);
+            visual.StopAnimation("Opacity");
+            visual.Opacity = targetOpacity;
             var duration = ComputeTransitionDuration(baseDuration);
             if (duration <= TimeSpan.Zero)
             {
@@ -183,6 +186,7 @@ public static class DisplayMotionHelper
                 new System.Numerics.Vector2(0.36f, 1.0f));
             var anim = compositor.CreateScalarKeyFrameAnimation();
             anim.Duration = duration;
+            anim.InsertKeyFrame(0f, 0f);
             anim.InsertKeyFrame(1.0f, targetOpacity, easing);
             visual.StartAnimation("Opacity", anim);
         }

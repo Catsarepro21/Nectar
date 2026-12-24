@@ -10,7 +10,10 @@ public sealed class TaskbarService : IDisposable
     private const uint VkT = 0x54;
 
     private readonly object _sync = new();
-    private volatile bool _hideTaskbar = true;
+    private volatile bool _hideTaskbar;
+    private volatile bool _recoveryAvailable;
+    private int _overflowActive;
+    private Microsoft.UI.Dispatching.DispatcherQueue? _dispatcher;
     private bool _hotkeyStarted;
     private int _suppressTaskbarRehide;
 
@@ -29,23 +32,26 @@ public sealed class TaskbarService : IDisposable
         get => _hideTaskbar;
         set
         {
+            if (value && _hotkeyStarted && !_recoveryAvailable) return;
             if (_hideTaskbar == value) return;
             _hideTaskbar = value;
+            if (!_hotkeyStarted) return; // Loading settings before the recovery handler exists.
             if (_hideTaskbar) Hide();
             else Restore();
             HideTaskbarChanged?.Invoke(this, _hideTaskbar);
         }
     }
 
-    public void Initialize(bool hideByDefault = true)
+    public void Initialize(bool hideByDefault = false)
     {
+        _dispatcher = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
         StartEmergencyHotkeyListener();
         if (!_explorerRecoverySubscribed)
         {
             _explorerRecoverySubscribed = true;
             App.GamingMode.ForegroundWindowChanged += OnForegroundWindowChanged;
         }
-        _hideTaskbar = hideByDefault;
+        _hideTaskbar = hideByDefault && _recoveryAvailable;
         if (_hideTaskbar)
         {
             Hide();
@@ -69,6 +75,7 @@ public sealed class TaskbarService : IDisposable
         bool needsRehook;
         lock (_sync)
         {
+            if (!_hideTaskbar) return;
             needsRehook = currentTray != _primaryTrayHwnd
                 || currentPid != _hookedExplorerPid
                 || _trayShowHook == IntPtr.Zero
@@ -103,8 +110,9 @@ public sealed class TaskbarService : IDisposable
     public void EmergencyRestore()
     {
         _hideTaskbar = false;
-        App.AltTabHook.EmergencyDisableAllHooks();
         Restore();
+        try { App.AltTabHook.EmergencyDisableAllHooks(); }
+        finally { _dispatcher?.TryEnqueue(() => App.Settings.SaveToDisk()); }
         HideTaskbarChanged?.Invoke(this, false);
     }
 
@@ -209,10 +217,10 @@ public sealed class TaskbarService : IDisposable
     /// </summary>
     public async Task<bool> ToggleWindowsTrayOverflowAsync(int chevronScreenX, int dockTopPx)
     {
-        return await Task.Run(async () =>
+        if (Interlocked.Exchange(ref _overflowActive, 1) != 0) return true;
+        try { return await Task.Run(async () =>
         {
             IntPtr shellTray = IntPtr.Zero;
-            bool cloaked = false;
             try
             {
                 // 1. If Windows' overflow popup is already visible, dismiss it cleanly
@@ -228,10 +236,7 @@ public sealed class TaskbarService : IDisposable
 
                 Volatile.Write(ref _suppressTaskbarRehide, 1);
 
-                // Cloak Shell_TrayWnd so it stays 100% invisible to the user while Win11 spawns the overflow island
-                int cloakOn = 1;
-                _ = Win32InteropHelper.DwmSetWindowAttribute(shellTray, Win32InteropHelper.DWMWA_CLOAK, ref cloakOn, sizeof(int));
-                cloaked = true;
+                // Never cloak Explorer's taskbar: a killed process cannot undo a DWM cloak.
                 _ = Win32InteropHelper.ShowWindow(shellTray, Win32InteropHelper.SW_SHOWNA);
 
                 bool triggered = TryInvokeWin11OverflowButtonViaUia(shellTray);
@@ -284,15 +289,11 @@ public sealed class TaskbarService : IDisposable
                     {
                         _ = Win32InteropHelper.ShowWindow(shellTray, Win32InteropHelper.SW_HIDE);
                     }
-                    if (cloaked)
-                    {
-                        int cloakOff = 0;
-                        _ = Win32InteropHelper.DwmSetWindowAttribute(shellTray, Win32InteropHelper.DWMWA_CLOAK, ref cloakOff, sizeof(int));
-                    }
                 }
                 Volatile.Write(ref _suppressTaskbarRehide, 0);
             }
-        });
+        }); }
+        finally { Volatile.Write(ref _overflowActive, 0); }
     }
 
     private static void SendWinBThenSpace()
@@ -451,15 +452,17 @@ public sealed class TaskbarService : IDisposable
         if (_hotkeyStarted) return;
         _hotkeyStarted = true;
 
+        var registered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
         {
             _hotkeyThreadId = Win32InteropHelper.GetCurrentThreadId();
             uint modifiers = Win32InteropHelper.MOD_CONTROL | Win32InteropHelper.MOD_ALT | Win32InteropHelper.MOD_SHIFT;
             if (!Win32InteropHelper.RegisterHotKey(IntPtr.Zero, EmergencyHotkeyId, modifiers, VkT))
             {
+                registered.TrySetResult(false);
                 return;
             }
-
+            registered.TrySetResult(true);
             try
             {
                 while (Win32InteropHelper.GetMessageW(out var msg, IntPtr.Zero, 0, 0) > 0)
@@ -480,10 +483,15 @@ public sealed class TaskbarService : IDisposable
             Name = "Nectar.TaskbarEmergencyHotkey"
         };
         thread.Start();
+        _recoveryAvailable = registered.Task.Wait(1000) && registered.Task.Result;
+        if (!_recoveryAvailable)
+            Win32InteropHelper.Log("Emergency hotkey unavailable. Keeping the Windows taskbar visible.");
     }
 
     public void Dispose()
     {
+        _hideTaskbar = false;
+        Restore();
         if (_explorerRecoverySubscribed)
         {
             _explorerRecoverySubscribed = false;
@@ -495,7 +503,6 @@ public sealed class TaskbarService : IDisposable
             _ = Win32InteropHelper.PostThreadMessageW(tid, Win32InteropHelper.WM_QUIT, IntPtr.Zero, IntPtr.Zero);
             _hotkeyThreadId = 0;
         }
-        Restore();
     }
 
     [ComImport]

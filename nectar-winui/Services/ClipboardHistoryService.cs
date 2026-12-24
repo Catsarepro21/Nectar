@@ -68,45 +68,7 @@ public sealed class ClipboardHistoryService : IDisposable
             var view = Clipboard.GetContent();
             if (view is null) return;
 
-            // Respect password-manager / OS privacy markers so secrets are never captured (fail-closed)
-            if (view.Contains(ExcludeFromMonitorFormat)) return;
-            if (view.Contains(CanIncludeInHistoryFormat))
-            {
-                try
-                {
-                    object? flag = await view.GetDataAsync(CanIncludeInHistoryFormat);
-                    if (flag is int i && i == 0) return;
-                    if (flag is uint u && u == 0) return;
-                    if (flag is bool b && !b) return;
-                    if (flag is byte[] bytes && bytes.Length >= 4 && BitConverter.ToUInt32(bytes, 0) == 0) return;
-                    if (flag is IRandomAccessStream ras)
-                    {
-                        using (ras)
-                        using (var reader = new DataReader(ras.GetInputStreamAt(0)))
-                        {
-                            uint loaded = await reader.LoadAsync(4);
-                            if (loaded < 4) return;
-                            reader.ByteOrder = ByteOrder.LittleEndian;
-                            if (reader.ReadUInt32() == 0) return;
-                        }
-                    }
-                    else if (flag is IInputStream input)
-                    {
-                        using (var reader = new DataReader(input))
-                        {
-                            uint loaded = await reader.LoadAsync(4);
-                            if (loaded < 4) return;
-                            reader.ByteOrder = ByteOrder.LittleEndian;
-                            if (reader.ReadUInt32() == 0) return;
-                        }
-                    }
-                }
-                catch
-                {
-                    // Fail closed if a password manager attached the marker but reading it threw
-                    return;
-                }
-            }
+            if (!await MayCaptureAsync(view)) return;
 
             string? kind = null;
             string? full = null;
@@ -195,7 +157,29 @@ public sealed class ClipboardHistoryService : IDisposable
         }
     }
 
-    public void CopyBack(ClipboardEntry entry)
+    internal static async Task<bool> MayCaptureAsync(DataPackageView view)
+    {
+        try
+        {
+            if (view.Contains(ExcludeFromMonitorFormat) || view.Contains("Clipboard Viewer Ignore")) return false;
+            foreach (string key in new[] { CanIncludeInHistoryFormat, "CanUploadToCloudClipboard" })
+            {
+                if (!view.Contains(key)) continue;
+                object? flag = await view.GetDataAsync(key);
+                if (flag is IInputStream || flag is IRandomAccessStream)
+                {
+                    using var input = flag is IRandomAccessStream random ? random.GetInputStreamAt(0) : (IInputStream)flag;
+                    using var reader = new DataReader(input) { ByteOrder = ByteOrder.LittleEndian };
+                    if (await reader.LoadAsync(4) != 4 || reader.ReadUInt32() != 1) return false;
+                }
+                else if (!ReliabilityHelpers.ClipboardMarkerAllows(flag)) return false;
+            }
+            return true;
+        }
+        catch { return false; }
+    }
+
+    public async Task<bool> CopyBackAsync(ClipboardEntry entry)
     {
         try
         {
@@ -206,7 +190,7 @@ public sealed class ClipboardHistoryService : IDisposable
                 using (var writer = new DataWriter(ras.GetOutputStreamAt(0)))
                 {
                     writer.WriteBytes(entry.ImageBytes);
-                    writer.StoreAsync().AsTask().GetAwaiter().GetResult();
+                    await writer.StoreAsync();
                     writer.DetachStream();
                 }
                 pkg.SetBitmap(RandomAccessStreamReference.CreateFromStream(ras));
@@ -227,8 +211,9 @@ public sealed class ClipboardHistoryService : IDisposable
             }
             Clipboard.SetContent(pkg);
             Clipboard.Flush();
+            return true;
         }
-        catch { }
+        catch { return false; }
     }
 
     public void TogglePin(string id)

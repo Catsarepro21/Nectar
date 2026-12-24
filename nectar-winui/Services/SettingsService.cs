@@ -50,7 +50,7 @@ public sealed class NectarSettingsSnapshot
     public string GlassPreset { get; set; } = nameof(GlassPresetId.FrostedGlass);
     public bool MatchWindowsAccent { get; set; } = true;
     public string ManualAccentHex { get; set; } = string.Empty;
-    public bool HideTaskbar { get; set; } = true;
+    public bool HideTaskbar { get; set; }
     public bool AltTabEnabled { get; set; } = true;
     public bool Use24HourClock { get; set; }
     public bool UseCelsius { get; set; }
@@ -89,7 +89,7 @@ public sealed class NectarSettingsSnapshot
     public string ClipboardSyncPeerUrl { get; set; } = string.Empty;
     public int ClipboardSyncListenPort { get; set; } = ClipboardSyncProtocol.DefaultListenPort;
     public List<string> MediaBlockedApps { get; set; } = [];
-    public bool FindMyOfflinePrivacyMode { get; set; }
+    public bool FindMyOfflinePrivacyMode { get; set; } = true;
     public int SunshineRtspPort { get; set; } = StreamingModeService.DefaultRtspPort;
     public string SunshineLogPath { get; set; } = StreamingModeService.DefaultSunshineLogPath;
     public int SunshineDisconnectDebouncePolls { get; set; } = 2;
@@ -113,7 +113,7 @@ public sealed class SettingsService
     private bool _use24HourClock;
     private bool _useCelsius;
     private bool _excludeNotchFromCapture;
-    private bool _findMyOfflinePrivacyMode;
+    private bool _findMyOfflinePrivacyMode = true;
 
     public static readonly IReadOnlyList<GlassPresetSpec> AllPresets =
     [

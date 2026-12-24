@@ -20,7 +20,8 @@ public sealed record BlueBubblesQueryPage(
     int StatusCode,
     IReadOnlyList<BlueBubblesSyncMessage> Messages,
     int? TotalCount = null,
-    string? ErrorMessage = null);
+    string? ErrorMessage = null,
+    int? RawRowCount = null);
 
 public sealed record BlueBubblesSyncCheckpoint(
     long LastCompletedSyncMs = 0,
@@ -198,7 +199,7 @@ public sealed class BlueBubblesSyncEngine
 
             if (!page.Ok)
             {
-                if (pagesFetched == 0 && !resumingBacklog)
+                if (pagesFetched == 0)
                 {
                     return new BlueBubblesSyncCycleOutcome(
                         Ok: false,
@@ -220,8 +221,8 @@ public sealed class BlueBubblesSyncEngine
             }
 
             pagesFetched++;
-            int rawCount = page.Messages.Count;
-            bool allKnownAndOlderThanCompleted = rawCount > 0 && !isColdStart && _checkpoint.LastCompletedSyncMs > 0;
+            int rawCount = page.RawRowCount ?? page.Messages.Count;
+            bool allKnownAndOlderThanCompleted = page.Messages.Count > 0 && !isColdStart && _checkpoint.LastCompletedSyncMs > 0;
 
             foreach (var msg in page.Messages)
             {
@@ -269,40 +270,19 @@ public sealed class BlueBubblesSyncEngine
         }
 
         var prevCheckpoint = _checkpoint;
-        bool anyNewSeenGuid = false;
-        foreach (var msg in fetchedThisCycle)
+        // Compare with the complete previous set before evicting anything. A DESC
+        // response must not evict its own tail and cause repeat incoming banners.
+        var unseen = fetchedThisCycle.Where(m => !_seenGuids.Contains(m.MessageGuid))
+            .OrderBy(m => m.DateCreatedMs).ToList();
+        bool anyNewSeenGuid = unseen.Count > 0;
+        var newlyArrived = unseen.Where(m => !isColdStart && raiseBannerForNew && !m.IsFromMe
+            && (!string.IsNullOrWhiteSpace(m.Text) || m.HasAttachments)).ToList();
+        foreach (var msg in unseen)
         {
-            if (!_seenGuids.Contains(msg.MessageGuid))
-            {
-                anyNewSeenGuid = true;
-                break;
-            }
+            _seenGuids.Add(msg.MessageGuid);
+            _seenOrder.Enqueue(msg.MessageGuid);
         }
-
-        bool shouldEmit = !isColdStart && raiseBannerForNew;
-        var newlyArrived = ReliabilityHelpers.ExtractNewIncomingMessages(
-            fetchedThisCycle,
-            m => m.MessageGuid,
-            m => !m.IsFromMe && (!string.IsNullOrWhiteSpace(m.Text) || m.HasAttachments),
-            _seenGuids,
-            _seenOrder,
-            emitNew: shouldEmit,
-            maxSeen: _maxSeenCapacity);
-
-        // Also record outgoing/empty GUIDs in seen set so we never re-scan them
-        foreach (var msg in fetchedThisCycle)
-        {
-            if (_seenGuids.Add(msg.MessageGuid))
-            {
-                anyNewSeenGuid = true;
-                _seenOrder.Enqueue(msg.MessageGuid);
-                while (_seenOrder.Count > _maxSeenCapacity)
-                {
-                    string oldest = _seenOrder.Dequeue();
-                    _seenGuids.Remove(oldest);
-                }
-            }
-        }
+        while (_seenOrder.Count > _maxSeenCapacity) _seenGuids.Remove(_seenOrder.Dequeue());
 
         // Merge recent messages so fetching older historical pages never evicts newer messages
         bool recentWindowChanged = MergeRecentMessages(fetchedThisCycle);

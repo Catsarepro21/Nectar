@@ -33,6 +33,8 @@ public sealed class KeepAwakeService : IDisposable
     private CancellationTokenSource? _autoOffCts;
     private Microsoft.UI.Dispatching.DispatcherQueue? _ownerQueue;
 
+    public void Initialize() => _ownerQueue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+
     public bool IsActive { get; private set; }
     public KeepAwakeDuration ActiveDuration { get; private set; } = KeepAwakeDuration.Off;
     public DateTimeOffset? ExpiresAt { get; private set; }
@@ -41,6 +43,11 @@ public sealed class KeepAwakeService : IDisposable
 
     public void Enable(KeepAwakeDuration duration = KeepAwakeDuration.Indefinite)
     {
+        if (_ownerQueue is { HasThreadAccess: false } owner)
+        {
+            owner.TryEnqueue(() => Enable(duration));
+            return;
+        }
         if (duration == KeepAwakeDuration.Off)
         {
             Disable();
@@ -87,7 +94,7 @@ public sealed class KeepAwakeService : IDisposable
                 {
                     await Task.Delay(span, ct);
                     if (ct.IsCancellationRequested) return;
-                    if (uiQueue is not null) uiQueue.TryEnqueue(Disable);
+                    if (uiQueue is not null) uiQueue.TryEnqueue(() => { if (!ct.IsCancellationRequested) Disable(); });
                     else Disable();
                 }
                 catch (OperationCanceledException) { }
@@ -99,23 +106,20 @@ public sealed class KeepAwakeService : IDisposable
 
     public void Disable()
     {
+        if (_ownerQueue is { HasThreadAccess: false } owner)
+        {
+            owner.TryEnqueue(Disable);
+            return;
+        }
         bool changed;
-        Microsoft.UI.Dispatching.DispatcherQueue? ownerQueue;
         lock (_sync)
         {
             CancelAutoOffLocked();
-            ownerQueue = _ownerQueue;
             _ = SetThreadExecutionState(EXECUTION_STATE.ES_CONTINUOUS);
             changed = IsActive;
             IsActive = false;
             ActiveDuration = KeepAwakeDuration.Off;
             ExpiresAt = null;
-        }
-
-        // Also clear ES_CONTINUOUS on the owning UI thread if Disable() was invoked from another thread
-        if (ownerQueue is not null && !ownerQueue.HasThreadAccess)
-        {
-            ownerQueue.TryEnqueue(() => _ = SetThreadExecutionState(EXECUTION_STATE.ES_CONTINUOUS));
         }
 
         if (changed)

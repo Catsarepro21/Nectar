@@ -45,7 +45,8 @@ public sealed class GamingModeService
 
     public bool IsAutoActive => _autoActive;
     public bool IsStartOrSearchOpen => _startOrSearchOpen;
-    public bool IsActive => _manualOverride || _streamingActive || _autoActive;
+    public bool IsActualGamingActive => _manualOverride || _autoActive;
+    public bool IsActive => IsActualGamingActive || _streamingActive;
 
     public void SetStreamingSuppression(bool streamingActive)
     {

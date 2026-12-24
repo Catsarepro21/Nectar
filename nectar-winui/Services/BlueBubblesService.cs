@@ -21,6 +21,7 @@ public sealed class BlueBubblesService : IDisposable
         PooledConnectionLifetime = TimeSpan.FromMinutes(10)
     }) { Timeout = TimeSpan.FromSeconds(10) };
 
+    private static readonly HttpClient ReplyHttp = new() { Timeout = TimeSpan.FromSeconds(65) };
     private readonly object _sync = new();
     private string _serverUrl = string.Empty;
     private string _password = string.Empty;
@@ -303,10 +304,10 @@ public sealed class BlueBubblesService : IDisposable
             {
                 object payload = (req.AfterMs, req.BeforeMs) switch
                 {
-                    (> 0, > 0) => new { limit = req.Limit, offset = req.Offset, sort = "DESC", after = req.AfterMs.Value, before = req.BeforeMs.Value, with = new[] { "chat", "attachment" } },
-                    (> 0, _) => new { limit = req.Limit, offset = req.Offset, sort = "DESC", after = req.AfterMs.Value, with = new[] { "chat", "attachment" } },
-                    (_, > 0) => new { limit = req.Limit, offset = req.Offset, sort = "DESC", before = req.BeforeMs.Value, with = new[] { "chat", "attachment" } },
-                    _ => new { limit = req.Limit, offset = req.Offset, sort = "DESC", with = new[] { "chat", "attachment" } }
+                    (> 0, > 0) => new { limit = req.Limit, offset = req.Offset, sort = "DESC", after = req.AfterMs.Value, before = req.BeforeMs.Value, with = new[] { "chat", "attachment", "attributedBody" } },
+                    (> 0, _) => new { limit = req.Limit, offset = req.Offset, sort = "DESC", after = req.AfterMs.Value, with = new[] { "chat", "attachment", "attributedBody" } },
+                    (_, > 0) => new { limit = req.Limit, offset = req.Offset, sort = "DESC", before = req.BeforeMs.Value, with = new[] { "chat", "attachment", "attributedBody" } },
+                    _ => new { limit = req.Limit, offset = req.Offset, sort = "DESC", with = new[] { "chat", "attachment", "attributedBody" } }
                 };
 
                 using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
@@ -346,6 +347,14 @@ public sealed class BlueBubblesService : IDisposable
                     if (string.IsNullOrWhiteSpace(msgGuid)) continue;
 
                     string rawText = item.TryGetProperty("text", out var tx) && tx.ValueKind == JsonValueKind.String ? tx.GetString() ?? string.Empty : string.Empty;
+                    if (string.IsNullOrEmpty(rawText) && item.TryGetProperty("attributedBody", out var parts)
+                        && parts.ValueKind == JsonValueKind.Array)
+                    {
+                        rawText = string.Concat(parts.EnumerateArray()
+                            .Where(part => part.ValueKind == JsonValueKind.Object)
+                            .Select(part => part.TryGetProperty("string", out var value) && value.ValueKind == JsonValueKind.String
+                                ? value.GetString() : string.Empty));
+                    }
                     var (displayText, hasAttachments) = ReliabilityHelpers.ResolveBlueBubblesMessageContent(rawText, item);
                     bool isFromMe = item.TryGetProperty("isFromMe", out var fm) && fm.ValueKind == JsonValueKind.True;
                     long ms = item.TryGetProperty("dateCreated", out var dc) && dc.ValueKind == JsonValueKind.Number ? dc.GetInt64() : 0;
@@ -376,7 +385,7 @@ public sealed class BlueBubblesService : IDisposable
                     pageMessages.Add(new BlueBubblesSyncMessage(msgGuid, chatGuid, senderName, displayText, ms, isFromMe, hasAttachments));
                 }
 
-                return new BlueBubblesQueryPage(true, 200, pageMessages, totalCount);
+                return new BlueBubblesQueryPage(true, 200, pageMessages, totalCount, RawRowCount: dataElem.GetArrayLength());
             }
 
             var outcome = await _syncEngine.RunSyncCycleAsync(
@@ -482,29 +491,19 @@ public sealed class BlueBubblesService : IDisposable
         try
         {
             string endpoint = $"{url}/api/v1/message/text?password={Uri.EscapeDataString(pwd)}";
-            using var privContent = new StringContent(
-                AppIntegrationService.BuildBlueBubblesReplyPayload(chatGuid, replyText, usePrivateApi: true),
-                Encoding.UTF8,
-                "application/json");
-            using var privResp = await Http.PostAsync(endpoint, privContent);
-            if (privResp.IsSuccessStatusCode)
-            {
-                SetStatus("Reply sent.");
-                return (true, "Sent");
-            }
-
-            // Fallback to apple-script if Private API isn't enabled for this chat
-            using var fbContent = new StringContent(
+            // Send exactly once. A timeout or an error response is not proof of non-delivery.
+            using var content = new StringContent(
                 AppIntegrationService.BuildBlueBubblesReplyPayload(chatGuid, replyText, usePrivateApi: false),
                 Encoding.UTF8,
                 "application/json");
-            using var fbResp = await Http.PostAsync(endpoint, fbContent);
-            if (fbResp.IsSuccessStatusCode)
-            {
-                SetStatus("Reply sent.");
-                return (true, "Sent");
-            }
-            return (false, $"HTTP {(int)fbResp.StatusCode}");
+            using var response = await ReplyHttp.PostAsync(endpoint, content);
+            if (!response.IsSuccessStatusCode) return (false, $"Reply failed (HTTP {(int)response.StatusCode})");
+            SetStatus("Reply sent.");
+            return (true, "Sent");
+        }
+        catch (OperationCanceledException)
+        {
+            return (false, "Delivery unknown. Check the conversation before retrying.");
         }
         catch (Exception ex)
         {

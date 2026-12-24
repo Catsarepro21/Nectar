@@ -108,17 +108,8 @@ public sealed class FindMyService
             }
 
             var parsed = FindMyProtocol.ParseDevicesResponse(body);
-            if (parsed.State == FindMyResponseState.DataNullUnavailable)
-            {
-                // Some BlueBubbles versions return data:null on refresh even when GET has cached data; try GET once
-                var fallback = await FetchDevicesAsync(ct);
-                if (fallback.Ok && (fallback.Devices.Count > 0 || fallback.Items.Count > 0))
-                {
-                    return fallback;
-                }
-                return BuildResultFromParsed(parsed);
-            }
-
+            if (parsed.State is FindMyResponseState.DataNullUnavailable or FindMyResponseState.InvalidFormat)
+                return await FetchDevicesAsync(ct); // legacy refresh acknowledgment, read once
             return BuildResultFromParsed(parsed);
         }
         catch (TaskCanceledException) when (!ct.IsCancellationRequested)
@@ -155,6 +146,10 @@ public sealed class FindMyService
 
     private static FindMyFetchResult BuildResultFromParsed(FindMyParsedResponse parsed)
     {
+        if (parsed.State == FindMyResponseState.InvalidFormat)
+            return new FindMyFetchResult(false, [], [], parsed.Diagnostic,
+                new FindMyCapabilityStatus(false, "Invalid Find My response", parsed.Diagnostic,
+                    FindMyProtocol.ICloudFindMyUrl, parsed.State), DateTimeOffset.Now);
         if (parsed.State == FindMyResponseState.DataNullUnavailable)
         {
             return new FindMyFetchResult(
@@ -165,7 +160,7 @@ public sealed class FindMyService
                 Capability: new FindMyCapabilityStatus(
                     false,
                     "Mac Find My data unavailable",
-                    $"{parsed.Diagnostic} On macOS Sonoma 14.x, open the Find My app on your Mac and verify BlueBubbles Full Disk Access / Private API permissions, or use iCloud Find My.",
+                    parsed.Diagnostic,
                     FindMyProtocol.ICloudFindMyUrl,
                     FindMyResponseState.DataNullUnavailable),
                 FetchedAt: DateTimeOffset.Now);

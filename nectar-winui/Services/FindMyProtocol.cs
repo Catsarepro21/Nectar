@@ -113,9 +113,7 @@ public static class FindMyProtocol
             }
             if (dataElem.ValueKind == JsonValueKind.Null)
             {
-                string serverMsg = GetString(doc.RootElement, "message")
-                    ?? "BlueBubbles returned data: null — macOS Find My cache (Devices.data / Items.data) is unavailable on your Mac.";
-                serverMsg += " On macOS Sonoma, open Apple's Find My app once on your Mac and ensure both Devices.data and Items.data exist in ~/Library/Caches/com.apple.findmy.fmipcore/.";
+                const string serverMsg = "BlueBubbles returned no readable Find My list. A missing Items or Devices cache or a macOS compatibility issue can cause this. Use iCloud Find Devices or the Find My app for items.";
                 return new FindMyParsedResponse(
                     FindMyResponseState.DataNullUnavailable,
                     devices,

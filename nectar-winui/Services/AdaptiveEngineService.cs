@@ -321,6 +321,7 @@ public sealed class AdaptiveEngineService : IDisposable
             if (autoApply && (pending.SignalRgbPresetName is not null || (autoFan && pending.FanProfile is not null)))
             {
                 _pendingSuggestion = null;
+                _lastConfirmedActivity = pending.Activity;
                 toAutoApply = pending;
                 _lastStatusMessage = $"Auto-applied {pending.Activity}";
                 shouldNotify = true;

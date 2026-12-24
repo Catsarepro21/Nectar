@@ -184,12 +184,8 @@ public static class WorkspaceJumpService
                 }
             };
             if (!proc.Start()) return results;
-            string stdout = proc.StandardOutput.ReadToEnd();
-            if (!proc.WaitForExit(300))
-            {
-                try { proc.Kill(); } catch { }
-            }
-
+            string? stdout = ReliabilityHelpers.ReadProcessOutput(proc, 300);
+            if (stdout is null) return results;
             foreach (string line in stdout.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
             {
                 string p = line.Trim();

@@ -41,7 +41,7 @@ public partial class App : Application
     public static StreamingModeService StreamingMode { get; } = new();
 
     private static Mutex? _singleInstanceMutex;
-    private static bool _ownsSingleInstance;
+    private static int _ownsSingleInstance;
 
     private IslandWindow? _islandWindow;
     private DockWindow? _dockWindow;
@@ -76,7 +76,8 @@ public partial class App : Application
             Exit();
             return;
         }
-        _ownsSingleInstance = true;
+        _ownsSingleInstance = 1;
+        KeepAwake.Initialize();
 
         Telemetry.RefreshDiscoveredFanProfiles();
         Settings.LoadFromDisk();
@@ -115,25 +116,18 @@ public partial class App : Application
             _islandWindow?.ShowTransientToast("Nectar Update Verified", $"{rel.TagName} ready to install", "Open Settings to restart & install");
         };
         Updater.StartBackgroundChecks();
-        GamingMode.GamingModeChanged += (_, gamingActive) =>
+        void SyncActivity()
         {
-            SignalRgb.SetGamingActive(gamingActive);
-        };
-        StreamingMode.StreamingModeChanged += (_, streamingActive) =>
-        {
-            GamingMode.SetStreamingSuppression(streamingActive);
-            SignalRgb.SetStreamingActive(streamingActive);
-        };
-        // Explicit startup reconciliation: propagate any restored manual overrides or active modes
-        if (StreamingMode.IsActive)
-        {
-            GamingMode.SetStreamingSuppression(true);
-            SignalRgb.SetStreamingActive(true);
+            SignalRgb.ReconcileActivity(GamingMode.IsActualGamingActive, StreamingMode.IsActive);
         }
-        else if (GamingMode.IsActive)
+        GamingMode.GamingModeChanged += (_, _) => SyncActivity();
+        StreamingMode.StreamingModeChanged += (_, active) =>
         {
-            SignalRgb.SetGamingActive(true);
-        }
+            GamingMode.SetStreamingSuppression(active);
+            SyncActivity();
+        };
+        GamingMode.SetStreamingSuppression(StreamingMode.IsActive);
+        SyncActivity();
         StreamingMode.Initialize();
     }
 
@@ -187,28 +181,32 @@ public partial class App : Application
 
     public static void CleanupGlobalHooks()
     {
-        if (!_ownsSingleInstance) return;
-        _ownsSingleInstance = false;
-        AltTabHook.Dispose();
-        HardwareHud.Dispose();
-        Notifications.Dispose();
-        BlueBubbles.Dispose();
-        Calendar.Dispose();
-        Weather.Dispose();
-        Dock.Dispose();
-        NekoDrop.Dispose();
-        ClipboardHistory.Dispose();
-        Adaptive.Dispose();
-        Privacy.Dispose();
-        ClipboardSync.Dispose();
-        IPhoneLink.Dispose();
-        Media.Dispose();
-        AgentHook.Dispose();
-        KeepAwake.Dispose();
-        Updater.Dispose();
-        StreamingMode.Dispose();
-        SignalRgb.Dispose();
-        Taskbar.Dispose();
+        if (Interlocked.Exchange(ref _ownsSingleInstance, 0) == 0) return;
+        static void Cleanup(Action dispose)
+        {
+            try { dispose(); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+        }
+        Cleanup(Taskbar.Dispose);
+        Cleanup(AltTabHook.Dispose);
+        Cleanup(Notifications.Dispose);
+        Cleanup(HardwareHud.Dispose);
+        Cleanup(BlueBubbles.Dispose);
+        Cleanup(Calendar.Dispose);
+        Cleanup(Weather.Dispose);
+        Cleanup(Dock.Dispose);
+        Cleanup(NekoDrop.Dispose);
+        Cleanup(ClipboardHistory.Dispose);
+        Cleanup(Adaptive.Dispose);
+        Cleanup(Privacy.Dispose);
+        Cleanup(ClipboardSync.Dispose);
+        Cleanup(IPhoneLink.Dispose);
+        Cleanup(Media.Dispose);
+        Cleanup(AgentHook.Dispose);
+        Cleanup(KeepAwake.Dispose);
+        Cleanup(Updater.Dispose);
+        Cleanup(StreamingMode.Dispose);
+        Cleanup(SignalRgb.Dispose);
         try { _singleInstanceMutex?.ReleaseMutex(); } catch { }
         _singleInstanceMutex?.Dispose();
         _singleInstanceMutex = null;

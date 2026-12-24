@@ -65,8 +65,8 @@ public static class TailscaleService
             };
             using var proc = Process.Start(psi);
             if (proc is null) return Array.Empty<TailscalePeer>();
-            string output = proc.StandardOutput.ReadToEnd();
-            if (!proc.WaitForExit(1500) || proc.ExitCode != 0)
+            string? output = ReliabilityHelpers.ReadProcessOutput(proc, 1500);
+            if (output is null)
                 return Array.Empty<TailscalePeer>();
             return ParseStatusJson(output);
         }

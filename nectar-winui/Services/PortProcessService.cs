@@ -23,7 +23,7 @@ public static class PortProcessService
     {
         "System", "Idle", "Registry", "smss", "csrss", "wininit", "services",
         "lsass", "winlogon", "fontdrvhost", "dwm", "svchost", "explorer",
-        "Nectar.WinUI", "Memory Compression"
+        "Nectar", "Nectar.WinUI", "Memory Compression"
     };
 
     public static bool IsProtectedProcess(string? processName) =>
@@ -73,8 +73,8 @@ public static class PortProcessService
             };
             using var proc = Process.Start(psi);
             if (proc is null) return Array.Empty<ListeningPortEntry>();
-            string output = proc.StandardOutput.ReadToEnd();
-            if (!proc.WaitForExit(1500)) return Array.Empty<ListeningPortEntry>();
+            string? output = ReliabilityHelpers.ReadProcessOutput(proc, 1500);
+            if (output is null) return Array.Empty<ListeningPortEntry>();
 
             var all = ParseNetstatOutput(output);
             string q = (filter ?? string.Empty).Trim();
@@ -132,6 +132,7 @@ public static class PortProcessService
     {
         try
         {
+            if (pid == Environment.ProcessId) return (false, "Cannot terminate Nectar itself.");
             using var proc = Process.GetProcessById(pid);
             string name = proc.ProcessName;
             if (IsProtectedProcess(name))

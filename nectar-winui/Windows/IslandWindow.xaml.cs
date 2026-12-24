@@ -524,7 +524,6 @@ public sealed partial class IslandWindow : Window
         ExpandedView.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
         if (expanded)
         {
-            ExpandedView.Opacity = 0.0;
             DisplayMotionHelper.AnimateElementOpacity(ExpandedView, 1.0f, TimeSpan.FromMilliseconds(140));
         }
 
@@ -2222,6 +2221,7 @@ public sealed partial class IslandWindow : Window
             _ => _completedWorkSessionsToday > 0 ? $"SESSION {_completedWorkSessionsToday + 1}" : "FOCUS"
         };
         FocusDndBadge.Text = _dndEnabled ? $"{focusPhaseTag} · DND" : focusPhaseTag;
+        FocusDndToggleBtn.Foreground = _dndEnabled ? DarkInkBrush : LightInkBrush;
         FocusDndToggleBtn.Background = _dndEnabled
             ? new SolidColorBrush(Color.FromArgb(228, 234, 239, 245))
             : new SolidColorBrush(Color.FromArgb(255, 26, 30, 42));
@@ -2423,7 +2423,7 @@ public sealed partial class IslandWindow : Window
             ToolTipService.SetToolTip(copyBtn, "Copy without pasting");
             copyBtn.Click += async (_, _) =>
             {
-                App.ClipboardHistory.CopyBack(captured);
+                if (!await App.ClipboardHistory.CopyBackAsync(captured)) return;
                 copyIcon.Glyph = "\uE73E";
                 copyIcon.Foreground = new SolidColorBrush(Color.FromArgb(255, 52, 211, 153));
                 await Task.Delay(900);
@@ -2439,7 +2439,7 @@ public sealed partial class IslandWindow : Window
                 CornerRadius = new CornerRadius(8),
                 Background = new SolidColorBrush(captured.IsPinned ? Color.FromArgb(228, 234, 239, 245) : Color.FromArgb(20, 255, 255, 255)),
                 BorderThickness = new Thickness(0),
-                Content = new FontIcon { Glyph = "\uE718", FontSize = 11, Foreground = new SolidColorBrush(Colors.White) }
+                Content = new FontIcon { Glyph = "\uE718", FontSize = 11, Foreground = captured.IsPinned ? DarkInkBrush : LightInkBrush }
             };
             ToolTipService.SetToolTip(pinBtn, captured.IsPinned ? "Unpin" : "Pin");
             pinBtn.Click += (_, _) => App.ClipboardHistory.TogglePin(captured.Id);
@@ -2459,11 +2459,11 @@ public sealed partial class IslandWindow : Window
                 CornerRadius = new CornerRadius(10),
                 Child = row
             };
-            card.PointerPressed += (_, e) =>
+            card.PointerPressed += async (_, e) =>
             {
                 if (e.OriginalSource is DependencyObject src && IsInsideButton(src)) return;
                 e.Handled = true;
-                App.ClipboardHistory.CopyBack(captured);
+                if (!await App.ClipboardHistory.CopyBackAsync(captured)) return;
                 SetExpanded(false);
                 _ = SendCtrlVAsync();
             };
@@ -3346,7 +3346,8 @@ public sealed partial class IslandWindow : Window
         }
         if (_queuedDropFiles.Count > 0)
         {
-            await App.NekoDrop.SendFilesAsync(peerId, _queuedDropFiles);
+            if (!await App.NekoDrop.SendFilesAsync(peerId, _queuedDropFiles.ToArray()))
+                ShowTransientToast("NekoDrop", "Send failed", "Files retained. Check the companion and try again.");
         }
     }
 
@@ -4660,7 +4661,11 @@ public sealed partial class IslandWindow : Window
     }
 
     private void AlertsOpenPrivacy_Click(object sender, RoutedEventArgs e) => NotificationService.OpenPrivacySettings();
-    private void AlertsSuppressToggle_Click(object sender, RoutedEventArgs e) => App.Notifications.SetSuppressNativeToasts(!App.Notifications.SuppressNativeToasts);
+    private void AlertsSuppressToggle_Click(object sender, RoutedEventArgs e)
+    {
+        App.Notifications.SetSuppressNativeToasts(!App.Notifications.SuppressNativeToasts);
+        App.Settings.SaveToDisk();
+    }
     private void AlertsClearAll_Click(object sender, RoutedEventArgs e) => App.Notifications.ClearAll();
 
     // === TAB 7: CALENDAR AGENDA (.ics) ===

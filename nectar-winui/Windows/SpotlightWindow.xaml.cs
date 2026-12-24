@@ -186,11 +186,6 @@ public sealed partial class SpotlightWindow : Window
             PositionCentered();
 
             Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOW);
-        if (PaletteSurface is not null)
-        {
-            PaletteSurface.Opacity = 0.0;
-            DisplayMotionHelper.AnimateElementOpacity(PaletteSurface, 1.0f, TimeSpan.FromMilliseconds(120));
-        }
             Win32InteropHelper.SetForegroundWindow(_hwnd);
             PlayOpenAnimation();
 
@@ -218,28 +213,31 @@ public sealed partial class SpotlightWindow : Window
         try
         {
             var visual = ElementCompositionPreview.GetElementVisual(PaletteSurface);
+            PaletteSurface.Opacity = 1;
+            foreach (string property in new[] { "Scale", "Offset", "Opacity" }) visual.StopAnimation(property);
+            visual.Scale = Vector3.One;
+            visual.Offset = Vector3.Zero;
+            visual.Opacity = 1;
+            var timing = DisplayMotionHelper.QueryPrimaryDisplayTiming();
+            if (timing.ReducedMotionEnabled) return;
             var compositor = visual.Compositor;
             visual.CenterPoint = new Vector3((float)(PaletteWidthDip * 0.5), 0f, 0f);
-            visual.Scale = new Vector3(0.965f, 0.965f, 1f);
-            visual.Offset = new Vector3(0f, -10f, 0f);
-            visual.Opacity = 0f;
-
             var ease = compositor.CreateCubicBezierEasingFunction(new Vector2(0.22f, 1f), new Vector2(0.36f, 1f));
 
             var scaleAnim = compositor.CreateVector3KeyFrameAnimation();
             scaleAnim.InsertKeyFrame(0f, new Vector3(0.965f, 0.965f, 1f));
             scaleAnim.InsertKeyFrame(1f, Vector3.One, ease);
-            scaleAnim.Duration = TimeSpan.FromMilliseconds(170);
+            scaleAnim.Duration = DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(170), timing);
 
             var offsetAnim = compositor.CreateVector3KeyFrameAnimation();
             offsetAnim.InsertKeyFrame(0f, new Vector3(0f, -10f, 0f));
             offsetAnim.InsertKeyFrame(1f, Vector3.Zero, ease);
-            offsetAnim.Duration = TimeSpan.FromMilliseconds(170);
+            offsetAnim.Duration = DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(170), timing);
 
             var opacityAnim = compositor.CreateScalarKeyFrameAnimation();
             opacityAnim.InsertKeyFrame(0f, 0f);
             opacityAnim.InsertKeyFrame(1f, 1f, ease);
-            opacityAnim.Duration = TimeSpan.FromMilliseconds(140);
+            opacityAnim.Duration = DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(140), timing);
 
             visual.StartAnimation("Scale", scaleAnim);
             visual.StartAnimation("Offset", offsetAnim);
@@ -1053,9 +1051,10 @@ public sealed partial class SpotlightWindow : Window
         if (payload.StartsWith("url:", StringComparison.Ordinal))
         {
             string url = payload[4..];
-            if (url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            if (ReliabilityHelpers.IsAllowedSpotlightUrl(url))
             {
-                using var _ = Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                try { using var launched = Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+                catch (System.ComponentModel.Win32Exception) { (Microsoft.UI.Xaml.Application.Current as App)?.ShowNotchToast("Nectar", "No app could open this link."); }
             }
             return;
         }

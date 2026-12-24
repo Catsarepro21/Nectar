@@ -1212,7 +1212,12 @@ public sealed partial class DockWindow : Window
             Text = "Restore Native Taskbar",
             Icon = new FontIcon { Glyph = "\uE73F" }
         };
-        restoreItem.Click += (_, _) => App.Taskbar.Restore();
+        restoreItem.Click += (_, _) =>
+        {
+            App.Taskbar.HideTaskbar = false;
+            App.Taskbar.Restore();
+            App.Settings.SaveToDisk();
+        };
         flyout.Items.Add(restoreItem);
 
         flyout.Items.Add(new MenuFlyoutSeparator());

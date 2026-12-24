@@ -97,6 +97,7 @@ public sealed partial class FindMyWindow : Window
             if (!_mapInitializedOnce)
             {
                 _mapInitializedOnce = true;
+                MapWebView.CoreWebView2.Settings.UserAgent = "Nectar-WinUI/2.0 (+https://github.com/Catsarepro21/Nectar)";
                 MapWebView.CoreWebView2.Settings.AreDevToolsEnabled = false;
                 MapWebView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
                 MapWebView.CoreWebView2.SetVirtualHostNameToFolderMapping(
@@ -237,7 +238,7 @@ public sealed partial class FindMyWindow : Window
 
     private async Task LoadSnapshotAsync(bool liveRefresh)
     {
-        if (!liveRefresh && _manualRefreshInFlight) return;
+        if (_manualRefreshInFlight) return;
 
         try { _activeCts?.Cancel(); } catch { }
         _activeCts?.Dispose();
@@ -275,11 +276,12 @@ public sealed partial class FindMyWindow : Window
 
             RebuildListAndMap(flyToSelected: true);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         finally
         {
-            if (liveRefresh) _manualRefreshInFlight = false;
             if (!ct.IsCancellationRequested)
             {
+                if (liveRefresh) _manualRefreshInFlight = false;
                 SetBusy(false, StatusBadgeText.Text);
             }
         }
