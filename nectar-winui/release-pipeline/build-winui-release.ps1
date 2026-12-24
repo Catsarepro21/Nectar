@@ -85,7 +85,15 @@ $zipPath = Join-Path $OutDir $zipName
 if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
 Compress-Archive -Path (Join-Path $stageDir "*") -DestinationPath $zipPath -CompressionLevel Optimal
 
-$zipHash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+$sha256 = [System.Security.Cryptography.SHA256]::Create()
+$zipStream = [System.IO.File]::OpenRead($zipPath)
+try {
+    $zipHash = ([BitConverter]::ToString($sha256.ComputeHash($zipStream))).Replace("-", "").ToLowerInvariant()
+}
+finally {
+    $zipStream.Dispose()
+    $sha256.Dispose()
+}
 $zipSize = (Get-Item $zipPath).Length
 
 # Emit strict SHA256SUMS.txt
