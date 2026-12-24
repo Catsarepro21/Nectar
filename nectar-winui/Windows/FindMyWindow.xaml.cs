@@ -83,8 +83,8 @@ public sealed partial class FindMyWindow : Window
 
         try
         {
-            string mapDir = Path.Combine(AppContext.BaseDirectory, "Assets", "Map");
-            if (!File.Exists(Path.Combine(mapDir, "map.html")) || !File.Exists(Path.Combine(mapDir, "leaflet.js")))
+            string mapDir = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Map");
+            if (!File.Exists(System.IO.Path.Combine(mapDir, "map.html")) || !File.Exists(System.IO.Path.Combine(mapDir, "leaflet.js")))
             {
                 ActivateOfflineCoordinateFallback("Local map assets unavailable — using coordinate canvas");
                 return;

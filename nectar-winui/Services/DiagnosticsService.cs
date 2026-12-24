@@ -131,14 +131,14 @@ public sealed class DiagnosticsService
             "Shell",
             "Clipboard History & Sync",
             SelfTestStatus.Pass,
-            $"History active ({App.ClipboardHistory.Items.Count} entries), Sync: {snap.ClipboardSyncStatus}"));
+            $"History active ({App.ClipboardHistory.Entries.Count} entries), Sync: {snap.ClipboardSyncStatus}"));
 
         checks.Add(new SelfTestCheckResult(
             "shell.notifications",
             "Shell",
             "Native Notification Access",
             SelfTestStatus.Pass,
-            $"Notification service initialized ({App.Notifications.Notifications.Count} buffered)"));
+            $"Notification service initialized ({App.Notifications.Items.Count} buffered)"));
 
         // 5. BlueBubbles Connectivity (read-only metadata)
         checks.Add(new SelfTestCheckResult(
@@ -178,7 +178,7 @@ public sealed class DiagnosticsService
             $"Mode: {App.SignalRgb.CurrentMode} | {snap.SignalRgbStatus}"));
 
         // 9. FanControl Profiles
-        int fanCount = App.Telemetry.DiscoveredFanProfiles.Count;
+        int fanCount = App.Telemetry.FanProfiles.Count;
         checks.Add(new SelfTestCheckResult(
             "hw.fancontrol",
             "Hardware",

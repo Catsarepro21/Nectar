@@ -696,9 +696,9 @@ public sealed partial class SettingsWindow : Window
     {
         try
         {
-            var dp = new Windows.ApplicationModel.DataTransfer.DataPackage();
+            var dp = new global::Windows.ApplicationModel.DataTransfer.DataPackage();
             dp.SetText(StreamingModeService.GetOptionalPrepCommandSnippet());
-            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
+            global::Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
             SunshineStatusText.Text = "Copied optional global_prep_cmd JSON snippet to clipboard (never auto-modifies sunshine.conf).";
         }
         catch (Exception ex)
