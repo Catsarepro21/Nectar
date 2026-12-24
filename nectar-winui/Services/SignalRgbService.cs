@@ -50,6 +50,14 @@ public sealed class SignalRgbService : IDisposable
     private SignalRgbMode? _previousModeBeforeOverride;
     private string? _lastCustomPresetUrl;
     private string? _previousCustomPresetUrl;
+    // Centralized priority state coordinator: Manual > Streaming > Gaming > Adaptive > Baseline(Custom/Idle)
+    private SignalRgbMode? _manualOverrideMode;
+    private string? _manualOverridePresetUrl;
+    private bool _coordinatorStreamingActive;
+    private bool _coordinatorGamingActive;
+    private SignalRgbMode? _coordinatorAdaptiveMode;
+    private SignalRgbMode _baselineMode = SignalRgbMode.Idle;
+    private string? _baselineCustomPresetUrl;
     private string? _lastAppliedSignature;
     private byte[]? _lastUdpPacket;
     private Timer? _keepaliveTimer;
@@ -165,13 +173,13 @@ public sealed class SignalRgbService : IDisposable
         if (udpSink is not null)
         {
             udpSink(packet);
-            return (true, $"Sent {packet.Length}-byte DRGB test packet to {cfg.Host}:{cfg.Port}");
+            return (true, $"Dispatched {packet.Length}-byte WLED DRGB UDP packet to {cfg.Host}:{cfg.Port} (fire-and-forget; UDP does not confirm hardware receipt)");
         }
         try
         {
             using var client = new UdpClient();
             client.Send(packet, packet.Length, cfg.Host, cfg.Port);
-            return (true, $"Sent {packet.Length}-byte DRGB test packet to {cfg.Host}:{cfg.Port}");
+            return (true, $"Dispatched {packet.Length}-byte WLED DRGB UDP packet to {cfg.Host}:{cfg.Port} (fire-and-forget; UDP does not confirm hardware receipt)");
         }
         catch (Exception ex)
         {
@@ -404,6 +412,124 @@ public sealed class SignalRgbService : IDisposable
         string tail = hashIdx >= 0 ? url[hashIdx..] : string.Empty;
         string sep = head.Contains('?') ? "&" : "?";
         return $"{head}{sep}-silentlaunch-{tail}";
+    }
+
+    /// <summary>
+    /// Centralized lighting priority resolver:
+    /// 1. Explicit manual override
+    /// 2. Streaming
+    /// 3. Gaming
+    /// 4. Adaptive activity profile
+    /// 5. Baseline desktop lighting (Idle or exact previous Custom preset)
+    /// </summary>
+    public (SignalRgbMode Mode, string? CustomPresetUrl) ResolveCoordinatedTarget()
+    {
+        lock (_sync)
+        {
+            return ResolveCoordinatedTargetLocked();
+        }
+    }
+
+    private (SignalRgbMode Mode, string? CustomPresetUrl) ResolveCoordinatedTargetLocked()
+    {
+        if (_manualOverrideMode.HasValue)
+        {
+            return (_manualOverrideMode.Value, _manualOverrideMode.Value == SignalRgbMode.Custom ? _manualOverridePresetUrl : null);
+        }
+        if (_coordinatorStreamingActive) return (SignalRgbMode.Streaming, null);
+        if (_coordinatorGamingActive) return (SignalRgbMode.Gaming, null);
+        if (_coordinatorAdaptiveMode.HasValue) return (_coordinatorAdaptiveMode.Value, null);
+        if (_baselineMode == SignalRgbMode.Custom && !string.IsNullOrWhiteSpace(_baselineCustomPresetUrl))
+        {
+            return (SignalRgbMode.Custom, _baselineCustomPresetUrl);
+        }
+        return (SignalRgbMode.Idle, null);
+    }
+
+    public bool SetGamingActive(bool active, Action<byte[]>? udpSink = null, bool allowUriLaunch = true)
+    {
+        lock (_sync)
+        {
+            if (_coordinatorGamingActive == active) return false;
+            _coordinatorGamingActive = active;
+        }
+        return ApplyCoordinatedState(udpSink, allowUriLaunch);
+    }
+
+    public bool SetStreamingActive(bool active, Action<byte[]>? udpSink = null, bool allowUriLaunch = true)
+    {
+        lock (_sync)
+        {
+            if (_coordinatorStreamingActive == active) return false;
+            _coordinatorStreamingActive = active;
+        }
+        return ApplyCoordinatedState(udpSink, allowUriLaunch);
+    }
+
+    public bool SetAdaptiveMode(SignalRgbMode? mode, Action<byte[]>? udpSink = null, bool allowUriLaunch = true)
+    {
+        lock (_sync)
+        {
+            if (_coordinatorAdaptiveMode == mode) return false;
+            _coordinatorAdaptiveMode = mode;
+        }
+        return ApplyCoordinatedState(udpSink, allowUriLaunch);
+    }
+
+    public bool SetManualOverride(SignalRgbMode? mode, string? customPresetUrl = null, Action<byte[]>? udpSink = null, bool allowUriLaunch = true)
+    {
+        lock (_sync)
+        {
+            _manualOverrideMode = mode;
+            _manualOverridePresetUrl = mode == SignalRgbMode.Custom ? customPresetUrl : null;
+        }
+        return ApplyCoordinatedState(udpSink, allowUriLaunch);
+    }
+
+    public void SetBaselineCustomPreset(string? customPresetUrl)
+    {
+        lock (_sync)
+        {
+            if (string.IsNullOrWhiteSpace(customPresetUrl))
+            {
+                _baselineMode = SignalRgbMode.Idle;
+                _baselineCustomPresetUrl = null;
+            }
+            else
+            {
+                _baselineMode = SignalRgbMode.Custom;
+                _baselineCustomPresetUrl = customPresetUrl.Trim();
+                _lastCustomPresetUrl = _baselineCustomPresetUrl;
+            }
+        }
+    }
+
+    private bool ApplyCoordinatedState(Action<byte[]>? udpSink, bool allowUriLaunch)
+    {
+        var (targetMode, customUrl) = ResolveCoordinatedTarget();
+        if (targetMode == SignalRgbMode.Custom && !string.IsNullOrWhiteSpace(customUrl))
+        {
+            lock (_sync)
+            {
+                if (_currentMode == SignalRgbMode.Custom && string.Equals(_lastCustomPresetUrl, customUrl, StringComparison.Ordinal))
+                {
+                    return false;
+                }
+                StopKeepaliveLocked();
+                _currentMode = SignalRgbMode.Custom;
+                _lastCustomPresetUrl = customUrl;
+                _lastAppliedSignature = $"Custom|{customUrl}";
+                _status = "Restored custom SignalRGB preset";
+            }
+            if (allowUriLaunch)
+            {
+                _ = TriggerPreset(customUrl);
+            }
+            ModeChanged?.Invoke(this, SignalRgbMode.Custom);
+            return true;
+        }
+
+        return TransitionToMode(targetMode, udpSink, allowUriLaunch);
     }
 
     public void Dispose()

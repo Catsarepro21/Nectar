@@ -688,7 +688,23 @@ public sealed partial class SettingsWindow : Window
     private void CheckSunshineSession_Click(object sender, RoutedEventArgs e)
     {
         App.StreamingMode.RefreshNow();
-        SunshineStatusText.Text = App.StreamingMode.LastEvaluation.Reason;
+        var eval = App.StreamingMode.LastEvaluation;
+        SunshineStatusText.Text = $"{eval.Reason} (RTSP {App.StreamingMode.RtspPort}, Override: {(App.StreamingMode.ManualOverride ? "On" : "Off")})";
+    }
+
+    private void CopySunshinePrepSnippet_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var dp = new Windows.ApplicationModel.DataTransfer.DataPackage();
+            dp.SetText(StreamingModeService.GetOptionalPrepCommandSnippet());
+            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
+            SunshineStatusText.Text = "Copied optional global_prep_cmd JSON snippet to clipboard (never auto-modifies sunshine.conf).";
+        }
+        catch (Exception ex)
+        {
+            SunshineStatusText.Text = $"Copy failed: {ex.Message}";
+        }
     }
 
     private void SettingsSearchBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -1181,6 +1197,38 @@ public sealed partial class SettingsWindow : Window
         catch (Exception ex)
         {
             DiagnosticsExportStatusText.Text = $"Export failed: {ex.Message}";
+        }
+    }
+
+    private async void RunQuickSelfTest_Click(object sender, RoutedEventArgs e) => await ExecuteSelfTestAsync(extended: false);
+
+    private async void RunExtendedSelfTest_Click(object sender, RoutedEventArgs e) => await ExecuteSelfTestAsync(extended: true);
+
+    private async Task ExecuteSelfTestAsync(bool extended)
+    {
+        QuickSelfTestBtn.IsEnabled = false;
+        ExtendedSelfTestBtn.IsEnabled = false;
+        SelfTestResultsText.Text = extended ? "Running extended non-destructive self-test (3s)..." : "Running quick non-destructive self-test...";
+        try
+        {
+            var report = await App.Diagnostics.RunSelfTestAsync(extended);
+            string savedPath = App.Diagnostics.ExportSelfTestReport(report);
+            var lines = new List<string> { SelfTestReportBuilder.FormatHumanSummary(report) };
+            foreach (var c in report.Checks)
+            {
+                lines.Add($"[{c.Status.ToString().ToUpperInvariant()}] {c.Name}: {c.Summary}");
+            }
+            SelfTestResultsText.Text = string.Join("\n", lines);
+            DiagnosticsExportStatusText.Text = $"Sanitized self-test report saved to: {savedPath}";
+        }
+        catch (Exception ex)
+        {
+            SelfTestResultsText.Text = $"Self-test failed: {ex.Message}";
+        }
+        finally
+        {
+            QuickSelfTestBtn.IsEnabled = true;
+            ExtendedSelfTestBtn.IsEnabled = true;
         }
     }
 }

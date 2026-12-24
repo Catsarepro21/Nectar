@@ -28,6 +28,8 @@ public sealed partial class FindMyWindow : Window
     private bool _manualRefreshInFlight;
     private bool _showingItems;
     private bool _darkMapTheme = true;
+    private bool _privacyOfflineMode;
+    private bool _mapInitializedOnce;
     private bool _webMapReady;
     private IReadOnlyList<FindMyDevice> _devices = [];
     private IReadOnlyList<FindMyDevice> _items = [];
@@ -73,47 +75,110 @@ public sealed partial class FindMyWindow : Window
 
     private async Task InitializeGeographicMapAsync()
     {
+        if (_privacyOfflineMode)
+        {
+            ActivateOfflineCoordinateFallback("Privacy mode active (external map tiles disabled)");
+            return;
+        }
+
         try
         {
-            await MapWebView.EnsureCoreWebView2Async();
-            MapWebView.CoreWebView2.Settings.AreDevToolsEnabled = false;
-            MapWebView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
-            MapWebView.CoreWebView2.WebMessageReceived += (_, args) =>
+            string mapDir = Path.Combine(AppContext.BaseDirectory, "Assets", "Map");
+            if (!File.Exists(Path.Combine(mapDir, "map.html")) || !File.Exists(Path.Combine(mapDir, "leaflet.js")))
             {
-                try
+                ActivateOfflineCoordinateFallback("Local map assets unavailable — using coordinate canvas");
+                return;
+            }
+
+            await MapWebView.EnsureCoreWebView2Async();
+            if (!_mapInitializedOnce)
+            {
+                _mapInitializedOnce = true;
+                MapWebView.CoreWebView2.Settings.AreDevToolsEnabled = false;
+                MapWebView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
+                MapWebView.CoreWebView2.SetVirtualHostNameToFolderMapping(
+                    "nectar-map.example",
+                    mapDir,
+                    Microsoft.Web.WebView2.Core.CoreWebView2HostResourceAccessKind.DenyCors);
+
+                MapWebView.CoreWebView2.WebMessageReceived += (sender, args) =>
                 {
-                    string selectedId = args.TryGetWebMessageAsString();
-                    if (!string.IsNullOrWhiteSpace(selectedId))
+                    try
                     {
-                        var activeList = _showingItems ? _items : _devices;
-                        var match = activeList.FirstOrDefault(d => string.Equals(d.Id, selectedId, StringComparison.OrdinalIgnoreCase));
-                        if (match is not null)
+                        string raw = args.TryGetWebMessageAsString();
+                        if (string.IsNullOrWhiteSpace(raw)) return;
+                        using var doc = JsonDocument.Parse(raw);
+                        string msgType = doc.RootElement.TryGetProperty("type", out var tp) ? tp.GetString() ?? "" : "";
+                        if (msgType == "select")
                         {
-                            _selected = match;
-                            RebuildListAndMap(flyToSelected: false);
+                            string selectedId = doc.RootElement.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? "" : "";
+                            var activeList = _showingItems ? _items : _devices;
+                            var match = activeList.FirstOrDefault(d => string.Equals(d.Id, selectedId, StringComparison.OrdinalIgnoreCase));
+                            if (match is not null)
+                            {
+                                _selected = match;
+                                RebuildListAndMap(flyToSelected: false);
+                            }
+                        }
+                        else if (msgType == "initerror" || msgType == "tileerror")
+                        {
+                            ActivateOfflineCoordinateFallback(msgType == "tileerror"
+                                ? "Map tiles unreachable — switched to offline coordinate canvas"
+                                : "Map renderer unavailable — switched to offline coordinate canvas");
+                        }
+                        else if (msgType == "ready" && !_privacyOfflineMode)
+                        {
+                            _webMapReady = true;
+                            MapWebView.Visibility = Visibility.Visible;
+                            MapCanvas.Visibility = Visibility.Collapsed;
+                            _ = MapWebView.ExecuteScriptAsync($"window.setMapTheme({(_darkMapTheme ? "true" : "false")});");
+                            _ = SyncWebMapMarkersAsync(_showingItems ? _items : _devices, flyToSelected: false);
                         }
                     }
-                }
-                catch { }
-            };
-            MapWebView.NavigationCompleted += (sender, e) =>
-            {
-                if (e.IsSuccess)
-                {
-                    _webMapReady = true;
-                    MapWebView.Visibility = Visibility.Visible;
-                    MapCanvas.Visibility = Visibility.Collapsed;
-                    _ = SyncWebMapMarkersAsync(_showingItems ? _items : _devices, flyToSelected: true);
-                }
-            };
-            MapWebView.NavigateToString(BuildLeafletMapHtml(_darkMapTheme));
+                    catch { }
+                };
+            }
+
+            MapWebView.Source = new Uri("https://nectar-map.example/map.html");
         }
         catch
         {
-            // Cleanly fall back to native coordinate canvas if WebView2 runtime is unavailable
-            _webMapReady = false;
-            MapWebView.Visibility = Visibility.Collapsed;
-            MapCanvas.Visibility = Visibility.Visible;
+            ActivateOfflineCoordinateFallback("WebView2 unavailable — using offline coordinate canvas");
+        }
+    }
+
+    private void ActivateOfflineCoordinateFallback(string? statusHint = null)
+    {
+        _webMapReady = false;
+        MapWebView.Visibility = Visibility.Collapsed;
+        MapCanvas.Visibility = Visibility.Visible;
+        RenderMapCanvas(_showingItems ? _items : _devices);
+        if (!string.IsNullOrWhiteSpace(statusHint))
+        {
+            StatusBadgeText.Text = statusHint;
+        }
+    }
+
+    private void TogglePrivacyMap_Click(object sender, RoutedEventArgs e)
+    {
+        _privacyOfflineMode = !_privacyOfflineMode;
+        PrivacyMapButton.Content = _privacyOfflineMode ? "Map: Offline" : "Map: Live";
+        if (_privacyOfflineMode)
+        {
+            try
+            {
+                if (MapWebView.CoreWebView2 is not null)
+                {
+                    MapWebView.Source = new Uri("about:blank");
+                }
+            }
+            catch { }
+            ActivateOfflineCoordinateFallback("Privacy mode active (no external tile requests)");
+        }
+        else
+        {
+            StatusBadgeText.Text = "Loading local map...";
+            _ = InitializeGeographicMapAsync();
         }
     }
 
@@ -123,6 +188,7 @@ public sealed partial class FindMyWindow : Window
         try { _activeCts?.Cancel(); } catch { }
         _activeCts?.Dispose();
         _activeCts = null;
+        try { MapWebView.Close(); } catch { }
     }
 
     private async Task LoadSnapshotAsync(bool liveRefresh)
@@ -444,70 +510,6 @@ public sealed partial class FindMyWindow : Window
             MapCanvas.Children.Add(dot);
         }
     }
-
-    private static string BuildLeafletMapHtml(bool darkTheme) => $$"""
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <meta charset="utf-8" />
-      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-      <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-      <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-      <style>
-        html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #080A0F; font-family: 'Segoe UI Variable', sans-serif; }
-        .nectar-pin { display: flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 999px; background: rgba(15,19,28,0.92); color: #F5F7FA; border: 1px solid rgba(255,255,255,0.25); font-size: 11px; white-space: nowrap; box-shadow: 0 4px 16px rgba(0,0,0,0.45); }
-        .nectar-pin.selected { background: #F5F7FA; color: #0B0D12; border-color: #FFFFFF; font-weight: 600; }
-        .nectar-dot { width: 7px; height: 7px; border-radius: 50%; background: #86EFAC; }
-        .nectar-dot.Stale { background: #FBBF24; }
-        .nectar-dot.Offline, .nectar-dot.Unknown { background: #64748B; }
-      </style>
-    </head>
-    <body>
-      <div id="map"></div>
-      <script>
-        const map = L.map('map', { zoomControl: true, attributionControl: false }).setView([35.78, -78.64], 12);
-        const darkUrl = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
-        const lightUrl = 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
-        let tileLayer = L.tileLayer({{(darkTheme ? "darkUrl" : "lightUrl")}}, { maxZoom: 19 }).addTo(map);
-        const layerGroup = L.layerGroup().addTo(map);
-
-        window.setMapTheme = function(isDark) {
-          map.removeLayer(tileLayer);
-          tileLayer = L.tileLayer(isDark ? darkUrl : lightUrl, { maxZoom: 19 }).addTo(map);
-        };
-
-        window.updateDevices = function(devices, selectedId, flyTo) {
-          layerGroup.clearLayers();
-          if (!devices || devices.length === 0) return;
-          let target = null;
-          devices.forEach(d => {
-            const isSel = d.id === selectedId || d.selected;
-            if (isSel) target = d;
-            L.circle([d.lat, d.lon], {
-              radius: Math.max(10, Math.min(d.acc || 25, 2500)),
-              color: isSel ? '#E5E7EB' : '#64748B',
-              weight: 1,
-              fillColor: isSel ? '#E5E7EB' : '#64748B',
-              fillOpacity: isSel ? 0.16 : 0.08
-            }).addTo(layerGroup);
-            const icon = L.divIcon({
-              className: '',
-              html: `<div class="nectar-pin ${isSel ? 'selected' : ''}"><span class="nectar-dot ${d.freshness}"></span><span>${d.name.replace(/</g,'&lt;')}</span></div>`,
-              iconAnchor: [14, 14]
-            });
-            const m = L.marker([d.lat, d.lon], { icon }).addTo(layerGroup);
-            m.on('click', () => {
-              if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage(d.id);
-            });
-          });
-          if (flyTo && target) {
-            map.flyTo([target.lat, target.lon], Math.max(map.getZoom(), 15), { duration: 0.7 });
-          }
-        };
-      </script>
-    </body>
-    </html>
-    """;
 
     private void RefreshButton_Click(object sender, RoutedEventArgs e) =>
         _ = LoadSnapshotAsync(liveRefresh: true);

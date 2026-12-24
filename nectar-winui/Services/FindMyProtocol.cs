@@ -9,7 +9,9 @@ public enum FindMyResponseState
     DataNullUnavailable = 2,
     Unsupported = 3,
     AuthFailed = 4,
-    NetworkError = 5
+    NetworkError = 5,
+    Timeout = 6,
+    InvalidFormat = 7
 }
 
 public enum FindMyFreshness
@@ -90,7 +92,9 @@ public static class FindMyProtocol
         }
 
         DateTimeOffset now = nowOverride ?? DateTimeOffset.Now;
-        using var doc = JsonDocument.Parse(json);
+        JsonDocument? parsedDoc = TryParseJson(json);
+        if (parsedDoc is null) return new FindMyParsedResponse(FindMyResponseState.InvalidFormat, devices, items, "BlueBubbles returned malformed JSON for Find My.");
+        using var doc = parsedDoc;
         JsonElement listElem;
 
         if (doc.RootElement.ValueKind == JsonValueKind.Array)
@@ -110,7 +114,8 @@ public static class FindMyProtocol
             if (dataElem.ValueKind == JsonValueKind.Null)
             {
                 string serverMsg = GetString(doc.RootElement, "message")
-                    ?? "BlueBubbles returned data: null — macOS Find My cache or Private API data is currently unavailable on your Mac.";
+                    ?? "BlueBubbles returned data: null — macOS Find My cache (Devices.data / Items.data) is unavailable on your Mac.";
+                serverMsg += " On macOS Sonoma, open Apple's Find My app once on your Mac and ensure both Devices.data and Items.data exist in ~/Library/Caches/com.apple.findmy.fmipcore/.";
                 return new FindMyParsedResponse(
                     FindMyResponseState.DataNullUnavailable,
                     devices,
@@ -120,7 +125,7 @@ public static class FindMyProtocol
             if (dataElem.ValueKind != JsonValueKind.Array)
             {
                 return new FindMyParsedResponse(
-                    FindMyResponseState.DataNullUnavailable,
+                    FindMyResponseState.InvalidFormat,
                     devices,
                     items,
                     "BlueBubbles returned an unexpected Find My payload format.");
@@ -291,9 +296,26 @@ public static class FindMyProtocol
 
         string batteryStatus = GetString(el, "batteryStatus") ?? "Unknown";
         bool hasCoords = lat.HasValue && lon.HasValue;
+        bool locationIsOld = el.TryGetProperty("location", out var locObj) && locObj.ValueKind == JsonValueKind.Object
+            && locObj.TryGetProperty("isOld", out var isOldProp) && isOldProp.ValueKind == JsonValueKind.True;
+        string? serverDeviceStatus = GetString(el, "deviceStatus");
+        bool explicitOffline = string.Equals(serverDeviceStatus, "203", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(serverDeviceStatus, "offline", StringComparison.OrdinalIgnoreCase)
+            || (el.TryGetProperty("isOnline", out var ioFalse) && ioFalse.ValueKind == JsonValueKind.False);
+        bool explicitOnline = string.Equals(serverDeviceStatus, "200", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(serverDeviceStatus, "online", StringComparison.OrdinalIgnoreCase)
+            || (el.TryGetProperty("isOnline", out var ioTrue) && ioTrue.ValueKind == JsonValueKind.True);
+
         var freshness = ClassifyFreshness(lastSeen, hasCoords, now);
-        bool explicitOnline = el.TryGetProperty("isOnline", out var io) && io.ValueKind == JsonValueKind.True;
-        bool isOnline = freshness == FindMyFreshness.Online || (explicitOnline && freshness != FindMyFreshness.Offline);
+        if (explicitOffline)
+        {
+            freshness = FindMyFreshness.Offline;
+        }
+        else if (locationIsOld && freshness == FindMyFreshness.Online)
+        {
+            freshness = FindMyFreshness.Stale;
+        }
+        bool isOnline = !explicitOffline && !locationIsOld && (explicitOnline || freshness == FindMyFreshness.Online);
 
         return new FindMyDevice(
             id,
@@ -396,6 +418,8 @@ public static class FindMyProtocol
             return d;
         return null;
     }
+
+    private static JsonDocument? TryParseJson(string json) { try { return JsonDocument.Parse(json); } catch { return null; } }
 
     private static long? GetInt64(JsonElement el, string prop)
     {

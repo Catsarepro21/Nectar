@@ -37,5 +37,8 @@
     <Compile Include="..\Services\ReliabilityHelpers.cs" Link="ReliabilityHelpers.cs" />
     <Compile Include="..\Services\FindMyProtocol.cs" Link="FindMyProtocol.cs" />
     <Compile Include="..\Services\StreamingModeEvaluator.cs" Link="StreamingModeEvaluator.cs" />
+    <Compile Include="..\Services\DockProfileMatcher.cs" Link="DockProfileMatcher.cs" />
+    <Compile Include="..\Services\BlueBubblesSyncEngine.cs" Link="BlueBubblesSyncEngine.cs" />
+    <Compile Include="..\Services\SelfTestRunner.cs" Link="SelfTestRunner.cs" />
   </ItemGroup>
 </Project>

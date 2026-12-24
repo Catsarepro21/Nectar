@@ -27,12 +27,7 @@ public sealed class BlueBubblesService : IDisposable
     private int _pollSeconds; // 0 = dormant / on-demand only
     private Timer? _pollTimer;
     private int _fetchInFlight;
-    private readonly Queue<string> _seenOrder = new();
-    private readonly HashSet<string> _seenGuids = new(StringComparer.Ordinal);
-    private bool _initialFetchDone;
-    private bool _hasPersistedHistory;
-    private long _lastSyncTimestampMs;
-    private readonly ReliabilityHelpers.ResumableBacklogState _backlogState = new();
+    private readonly BlueBubblesSyncEngine _syncEngine = new();
     private bool _gamingModeSubscribed;
     private long _configGeneration;
     private readonly ReliabilityHelpers.PerConversationUnreadTracker _unreadTracker = new();
@@ -127,15 +122,15 @@ public sealed class BlueBubblesService : IDisposable
     private static string SeenGuidsFilePath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Nectar", "bluebubbles-seen.json");
 
-    private sealed record SeenGuidsState(string ServerUrl, List<string> Guids, long LastSyncTimestampMs = 0);
+    private sealed record SeenGuidsState(
+        string ServerUrl,
+        List<string> Guids,
+        long LastSyncTimestampMs = 0,
+        BlueBubblesSyncCheckpoint? Checkpoint = null);
 
     private void LoadPersistedSeenGuidsLocked(string serverUrl)
     {
-        _seenGuids.Clear();
-        _seenOrder.Clear();
-        _hasPersistedHistory = false;
-        _lastSyncTimestampMs = 0;
-        _backlogState.Reset();
+        _syncEngine.Reset();
         if (string.IsNullOrWhiteSpace(serverUrl)) return;
         try
         {
@@ -147,21 +142,13 @@ public sealed class BlueBubblesService : IDisposable
             {
                 return;
             }
-            _lastSyncTimestampMs = state.LastSyncTimestampMs;
-            if (state.Guids is null) return;
-            foreach (var guid in state.Guids.TakeLast(ReliabilityHelpers.DefaultBlueBubblesMaxSeen))
-            {
-                if (!string.IsNullOrWhiteSpace(guid) && _seenGuids.Add(guid))
-                {
-                    _seenOrder.Enqueue(guid);
-                }
-            }
-            _hasPersistedHistory = _seenGuids.Count > 0;
+            var checkpoint = state.Checkpoint ?? new BlueBubblesSyncCheckpoint(LastCompletedSyncMs: state.LastSyncTimestampMs);
+            _syncEngine.RestoreState(state.Guids, checkpoint);
         }
         catch { }
     }
 
-    private static void PersistSeenGuids(string serverUrl, List<string> orderedGuids, long lastSyncMs)
+    private static void PersistSeenGuids(string serverUrl, List<string> orderedGuids, BlueBubblesSyncCheckpoint checkpoint)
     {
         try
         {
@@ -169,7 +156,7 @@ public sealed class BlueBubblesService : IDisposable
             string? dir = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             string tmp = path + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(new SeenGuidsState(serverUrl, orderedGuids, lastSyncMs)));
+            File.WriteAllText(tmp, JsonSerializer.Serialize(new SeenGuidsState(serverUrl, orderedGuids, checkpoint.LastCompletedSyncMs, checkpoint)));
             File.Move(tmp, path, overwrite: true);
         }
         catch { }
@@ -251,13 +238,10 @@ public sealed class BlueBubblesService : IDisposable
             _pollSeconds = clampedPoll;
             _pollTimer?.Dispose();
             _pollTimer = null;
-            _initialFetchDone = false;
-
             if (string.IsNullOrWhiteSpace(_serverUrl) || string.IsNullOrWhiteSpace(_password))
             {
                 _recentMessages = [];
-                _seenGuids.Clear();
-                _seenOrder.Clear();
+                _syncEngine.Reset();
                 _status = string.IsNullOrWhiteSpace(_serverUrl)
                     ? "Dormant (configure server URL & password in Settings)"
                     : "Credentials required (re-enter BlueBubbles password in Settings)";
@@ -293,7 +277,7 @@ public sealed class BlueBubblesService : IDisposable
         if (shouldFetch)
         {
             bool notifyFromPersisted;
-            lock (_sync) notifyFromPersisted = _hasPersistedHistory;
+            lock (_sync) notifyFromPersisted = _syncEngine.HasHistory;
             _ = FetchRecentMessagesAsync(raiseBannerForNew: notifyFromPersisted);
         }
     }
@@ -303,16 +287,10 @@ public sealed class BlueBubblesService : IDisposable
         long gen = Volatile.Read(ref _configGeneration);
         string url;
         string pwd;
-        HashSet<string> knownGuidsSnapshot;
-        bool canPaginate;
-        long afterCursorMs;
         lock (_sync)
         {
             url = _serverUrl;
             pwd = _password;
-            knownGuidsSnapshot = new HashSet<string>(_seenGuids, StringComparer.Ordinal);
-            canPaginate = _initialFetchDone || _hasPersistedHistory;
-            afterCursorMs = _lastSyncTimestampMs > 60_000 ? _lastSyncTimestampMs - 60_000 : 0;
         }
         if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(pwd)) return false;
         if (Interlocked.Exchange(ref _fetchInFlight, 1) != 0) return false;
@@ -320,73 +298,48 @@ public sealed class BlueBubblesService : IDisposable
         try
         {
             string endpoint = $"{url}/api/v1/message/query?password={Uri.EscapeDataString(pwd)}";
-            const int pageSize = 25;
-            const int maxPages = 10; // Up to 250 messages per catch-up sync; resumable across cycles if >250
-            long resumeBeforeMs;
-            lock (_sync) resumeBeforeMs = _backlogState.PendingBeforeTimestampMs;
-            var parsed = new List<BlueBubblesMessage>();
-            bool paginationComplete = true;
-            bool hitKnownGuidAny = false;
-            int pagesFetched = 0;
-            int lastPageCount = 0;
 
-            for (int page = 0; page < maxPages; page++)
+            async Task<BlueBubblesQueryPage> FetchPageAsync(BlueBubblesQueryRequest req, CancellationToken ct)
             {
-                if (gen != Volatile.Read(ref _configGeneration)) return false;
+                object payload = (req.AfterMs, req.BeforeMs) switch
+                {
+                    (> 0, > 0) => new { limit = req.Limit, offset = req.Offset, sort = "DESC", after = req.AfterMs.Value, before = req.BeforeMs.Value, with = new[] { "chat", "attachment" } },
+                    (> 0, _) => new { limit = req.Limit, offset = req.Offset, sort = "DESC", after = req.AfterMs.Value, with = new[] { "chat", "attachment" } },
+                    (_, > 0) => new { limit = req.Limit, offset = req.Offset, sort = "DESC", before = req.BeforeMs.Value, with = new[] { "chat", "attachment" } },
+                    _ => new { limit = req.Limit, offset = req.Offset, sort = "DESC", with = new[] { "chat", "attachment" } }
+                };
 
-                object payload;
-                if (canPaginate && resumeBeforeMs > 0 && afterCursorMs > 0)
-                {
-                    payload = new { limit = pageSize, offset = page * pageSize, sort = "DESC", after = afterCursorMs, before = resumeBeforeMs, with = new[] { "chat", "attachment" } };
-                }
-                else if (canPaginate && afterCursorMs > 0)
-                {
-                    payload = new { limit = pageSize, offset = page * pageSize, sort = "DESC", after = afterCursorMs, with = new[] { "chat", "attachment" } };
-                }
-                else
-                {
-                    payload = new { limit = pageSize, offset = page * pageSize, sort = "DESC", with = new[] { "chat", "attachment" } };
-                }
                 using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
-                using var resp = await Http.PostAsync(endpoint, content);
-                if (gen != Volatile.Read(ref _configGeneration)) return false;
-
+                using var resp = await Http.PostAsync(endpoint, content, ct);
                 if (!resp.IsSuccessStatusCode)
                 {
-                    if (page == 0)
-                    {
-                        SetStatus($"BlueBubbles HTTP {(int)resp.StatusCode}");
-                        return false;
-                    }
-                    paginationComplete = false;
-                    break;
+                    return new BlueBubblesQueryPage(false, (int)resp.StatusCode, [], null, $"BlueBubbles HTTP {(int)resp.StatusCode}");
                 }
 
-                string json = await resp.Content.ReadAsStringAsync();
+                string json = await resp.Content.ReadAsStringAsync(ct);
                 using var doc = JsonDocument.Parse(json);
                 if (!doc.RootElement.TryGetProperty("data", out var dataElem) || dataElem.ValueKind != JsonValueKind.Array)
                 {
-                    if (page == 0)
-                    {
-                        SetStatus("Connected (no messages returned)");
-                        return true;
-                    }
-                    paginationComplete = false;
-                    break;
+                    return new BlueBubblesQueryPage(true, 200, [], 0);
                 }
 
-                pagesFetched++;
-                int pageCount = 0;
-                bool hitKnownGuid = false;
+                int? totalCount = null;
+                if (doc.RootElement.TryGetProperty("metadata", out var meta) && meta.ValueKind == JsonValueKind.Object
+                    && meta.TryGetProperty("total", out var tot) && tot.ValueKind == JsonValueKind.Number)
+                {
+                    totalCount = tot.GetInt32();
+                }
+
+                var pageMessages = new List<BlueBubblesSyncMessage>();
                 foreach (var item in dataElem.EnumerateArray())
                 {
-                    pageCount++;
                     string msgGuid = item.TryGetProperty("guid", out var mg) ? mg.GetString() ?? string.Empty : string.Empty;
+                    if (string.IsNullOrWhiteSpace(msgGuid)) continue;
+
                     string rawText = item.TryGetProperty("text", out var tx) && tx.ValueKind == JsonValueKind.String ? tx.GetString() ?? string.Empty : string.Empty;
                     var (displayText, hasAttachments) = ReliabilityHelpers.ResolveBlueBubblesMessageContent(rawText, item);
                     bool isFromMe = item.TryGetProperty("isFromMe", out var fm) && fm.ValueKind == JsonValueKind.True;
                     long ms = item.TryGetProperty("dateCreated", out var dc) && dc.ValueKind == JsonValueKind.Number ? dc.GetInt64() : 0;
-                    var dt = ms > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(ms).ToLocalTime() : DateTimeOffset.Now;
 
                     string chatGuid = string.Empty;
                     string senderName = "iMessage";
@@ -411,87 +364,49 @@ public sealed class BlueBubblesService : IDisposable
                         }
                     }
 
-                    if (!string.IsNullOrWhiteSpace(msgGuid))
-                    {
-                        if (!isFromMe && knownGuidsSnapshot.Contains(msgGuid))
-                        {
-                            hitKnownGuid = true;
-                            hitKnownGuidAny = true;
-                        }
-                        parsed.Add(new BlueBubblesMessage(msgGuid, chatGuid, senderName, displayText, dt, isFromMe, hasAttachments));
-                    }
+                    pageMessages.Add(new BlueBubblesSyncMessage(msgGuid, chatGuid, senderName, displayText, ms, isFromMe, hasAttachments));
                 }
 
-                lastPageCount = pageCount;
-                // Stop paginating if cold-start seed, partial page, or we caught up to already-seen messages
-                if (!canPaginate || pageCount < pageSize || hitKnownGuid)
-                {
-                    break;
-                }
+                return new BlueBubblesQueryPage(true, 200, pageMessages, totalCount);
             }
 
-            if (gen != Volatile.Read(ref _configGeneration)) return false;
+            var outcome = await _syncEngine.RunSyncCycleAsync(
+                FetchPageAsync,
+                () => Volatile.Read(ref _configGeneration),
+                gen,
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                raiseBannerForNew);
+
+            if (outcome.AbortedByAccountSwitch || gen != Volatile.Read(ref _configGeneration))
+            {
+                return false;
+            }
+
+            if (!outcome.Ok)
+            {
+                SetStatus(outcome.StatusMessage);
+                return false;
+            }
 
             List<BlueBubblesMessage> newlyArrived;
-            List<string>? seenSnapshotToPersist = null;
-            long persistTimestampMs = 0;
+            List<string> seenToPersist;
+            BlueBubblesSyncCheckpoint checkpointToPersist;
+
             lock (_sync)
             {
                 if (gen != Volatile.Read(ref _configGeneration)) return false;
-                _recentMessages = parsed.Take(25).ToList();
-                _status = paginationComplete
-                    ? $"Connected ({parsed.Count} synced)"
-                    : $"Connected ({parsed.Count} synced — partial backlog)";
-                int beforeSeenCount = _seenGuids.Count;
-                string? beforeTail = _seenOrder.Count > 0 ? _seenOrder.Last() : null;
-                bool isColdStart = !_initialFetchDone && !_hasPersistedHistory;
-                bool shouldEmit = !isColdStart && raiseBannerForNew;
-                newlyArrived = ReliabilityHelpers.ExtractNewIncomingMessages(
-                    parsed,
-                    m => m.MessageGuid,
-                    m => !m.IsFromMe && (!string.IsNullOrWhiteSpace(m.Text) || m.HasAttachments),
-                    _seenGuids,
-                    _seenOrder,
-                    emitNew: shouldEmit);
-                _initialFetchDone = true;
-                _hasPersistedHistory = _seenGuids.Count > 0;
-                bool canAdvanceCursor = ReliabilityHelpers.ShouldAdvanceSyncCursor(
-                    paginationComplete,
-                    hitKnownGuidAny,
-                    isColdStart,
-                    pagesFetched,
-                    maxPages,
-                    lastPageCount,
-                    pageSize);
-                if (canAdvanceCursor && parsed.Count > 0)
-                {
-                    long newestMs = parsed.Max(m => m.DateCreated.ToUnixTimeMilliseconds());
-                    long resolvedCursor = _backlogState.CompleteAndTakeHighWater(newestMs);
-                    if (resolvedCursor > _lastSyncTimestampMs) _lastSyncTimestampMs = resolvedCursor;
-                }
-                else if (!canAdvanceCursor && parsed.Count > 0)
-                {
-                    long oldestMs = parsed.Min(m => m.DateCreated.ToUnixTimeMilliseconds());
-                    long newestMs = parsed.Max(m => m.DateCreated.ToUnixTimeMilliseconds());
-                    _backlogState.MarkTruncated(oldestMs, newestMs);
-                }
+                _recentMessages = outcome.RecentWindow.Select(ToUiMessage).ToList();
+                _status = outcome.StatusMessage;
+                newlyArrived = outcome.NewlyArrivedIncoming.Select(ToUiMessage).ToList();
                 foreach (var arrived in newlyArrived)
                 {
                     _unreadTracker.Increment(arrived.ChatGuid);
                 }
-                string? afterTail = _seenOrder.Count > 0 ? _seenOrder.Last() : null;
-                if (_seenGuids.Count != beforeSeenCount || !string.Equals(beforeTail, afterTail, StringComparison.Ordinal))
-                {
-                    seenSnapshotToPersist = [.. _seenOrder];
-                    persistTimestampMs = _lastSyncTimestampMs;
-                }
+                seenToPersist = [.. _syncEngine.OrderedSeenGuids];
+                checkpointToPersist = outcome.Checkpoint;
             }
 
-            if (seenSnapshotToPersist is not null)
-            {
-                PersistSeenGuids(url, seenSnapshotToPersist, persistTimestampMs);
-            }
-
+            PersistSeenGuids(url, seenToPersist, checkpointToPersist);
             MessagesChanged?.Invoke(this, EventArgs.Empty);
             foreach (var msg in newlyArrived)
             {
@@ -511,6 +426,14 @@ public sealed class BlueBubblesService : IDisposable
         {
             Interlocked.Exchange(ref _fetchInFlight, 0);
         }
+    }
+
+    private static BlueBubblesMessage ToUiMessage(BlueBubblesSyncMessage m)
+    {
+        var dt = m.DateCreatedMs > 0
+            ? DateTimeOffset.FromUnixTimeMilliseconds(m.DateCreatedMs).ToLocalTime()
+            : DateTimeOffset.Now;
+        return new BlueBubblesMessage(m.MessageGuid, m.ChatGuid, m.SenderName, m.Text, dt, m.IsFromMe, m.HasAttachments);
     }
 
     public async Task<(bool Ok, string Message)> SendQuickReplyAsync(string chatGuid, string replyText)

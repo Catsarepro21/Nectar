@@ -117,15 +117,12 @@ public partial class App : Application
         Updater.StartBackgroundChecks();
         GamingMode.GamingModeChanged += (_, gamingActive) =>
         {
-            if (StreamingMode.IsActive) return;
-            if (gamingActive) SignalRgb.TransitionToMode(SignalRgbMode.Gaming);
-            else SignalRgb.RestorePreviousMode();
+            SignalRgb.SetGamingActive(gamingActive);
         };
         StreamingMode.StreamingModeChanged += (_, streamingActive) =>
         {
             GamingMode.SetStreamingSuppression(streamingActive);
-            if (streamingActive) SignalRgb.TransitionToMode(SignalRgbMode.Streaming);
-            else SignalRgb.RestorePreviousMode(isGamingStillActive: GamingMode.IsAutoActive || GamingMode.ManualOverride);
+            SignalRgb.SetStreamingActive(streamingActive);
         };
         StreamingMode.Initialize();
     }

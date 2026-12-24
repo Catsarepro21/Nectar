@@ -13,13 +13,43 @@ namespace Nectar.WinUI.Services;
 /// </summary>
 public sealed class StreamingModeService : IDisposable
 {
-    private static readonly HashSet<int> SunshineStreamPorts = [47984, 47989, 48010];
+    public const int DefaultRtspPort = 48010;
+    public const string DefaultSunshineLogPath = @"C:\Program Files\Sunshine\config\sunshine.log";
 
     private readonly object _sync = new();
     private readonly StreamingModeStateMachine _machine = new(disconnectDebouncePolls: 2);
+    private readonly SunshineLogSessionTracker _logTracker = new();
     private Timer? _pollTimer;
     private StreamingSessionEvaluation _lastEval = new(false, false, false, false, "Idle");
     private bool _manualOverride;
+    private int _rtspPort = DefaultRtspPort;
+    private string _sunshineLogPath = DefaultSunshineLogPath;
+
+    public int RtspPort
+    {
+        get { lock (_sync) return _rtspPort; }
+        set { lock (_sync) _rtspPort = value is >= 1 and <= 65535 ? value : DefaultRtspPort; }
+    }
+
+    public string SunshineLogPath
+    {
+        get { lock (_sync) return _sunshineLogPath; }
+        set
+        {
+            lock (_sync)
+            {
+                string next = string.IsNullOrWhiteSpace(value) ? DefaultSunshineLogPath : value.Trim();
+                if (!string.Equals(_sunshineLogPath, next, StringComparison.OrdinalIgnoreCase))
+                {
+                    _sunshineLogPath = next;
+                    _logTracker.Reset();
+                }
+            }
+        }
+    }
+
+    public static string GetOptionalPrepCommandSnippet() =>
+        """[{"do":"powershell -NoProfile -Command \"Set-Content -Path '$env:LOCALAPPDATA\\Nectar\\sunshine-session.flag' -Value 'active'\"","undo":"powershell -NoProfile -Command \"Remove-Item -Path '$env:LOCALAPPDATA\\Nectar\\sunshine-session.flag' -ErrorAction SilentlyContinue\""}]""";
 
     public event EventHandler<bool>? StreamingModeChanged;
 
@@ -68,7 +98,22 @@ public sealed class StreamingModeService : IDisposable
         try
         {
             bool sunshine = IsAnyProcessRunning("sunshine", "sunshinesvc");
-            bool activeSession = sunshine && HasActiveRemoteSunshineStreamConnection();
+            int rtspPort;
+            string logPath;
+            lock (_sync)
+            {
+                rtspPort = _rtspPort;
+                logPath = _sunshineLogPath;
+            }
+            if (!sunshine)
+            {
+                lock (_sync) _logTracker.Reset();
+            }
+            bool rtspEstablished = sunshine && HasActiveRemoteRtspConnection(rtspPort);
+            bool logConnected;
+            lock (_sync) logConnected = sunshine && _logTracker.PollFile(logPath);
+            bool prepFlagActive = sunshine && IsOptionalPrepFlagActive();
+            bool activeSession = sunshine && (rtspEstablished || logConnected || prepFlagActive);
             IReadOnlyList<DisplayModeSnapshot> displays = activeSession ? EnumerateActiveDisplays() : [];
             var eval = StreamingModeEvaluator.Evaluate(sunshine, activeSession, displays);
 
@@ -91,7 +136,7 @@ public sealed class StreamingModeService : IDisposable
         catch { }
     }
 
-    private static bool HasActiveRemoteSunshineStreamConnection()
+    private static bool HasActiveRemoteRtspConnection(int rtspPort)
     {
         try
         {
@@ -99,13 +144,23 @@ public sealed class StreamingModeService : IDisposable
             foreach (var c in conns)
             {
                 if (c.State != TcpState.Established) continue;
-                if (!SunshineStreamPorts.Contains(c.LocalEndPoint.Port)) continue;
+                if (c.LocalEndPoint.Port != rtspPort) continue;
                 if (IPAddress.IsLoopback(c.RemoteEndPoint.Address)) continue;
                 return true;
             }
         }
         catch { }
         return false;
+    }
+
+    private static bool IsOptionalPrepFlagActive()
+    {
+        try
+        {
+            string flagPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Nectar", "sunshine-session.flag");
+            return File.Exists(flagPath);
+        }
+        catch { return false; }
     }
 
     private static bool IsAnyProcessRunning(params string[] names)

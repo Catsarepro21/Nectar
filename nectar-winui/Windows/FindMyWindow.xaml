@@ -40,6 +40,17 @@
                               Height="16"
                               IsActive="False"
                               Visibility="Collapsed" />
+                <Button x:Name="PrivacyMapButton"
+                        Click="TogglePrivacyMap_Click"
+                        Background="Transparent"
+                        Foreground="#CBD5E1"
+                        BorderBrush="#2A3242"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="10,5"
+                        FontFamily="Segoe UI Variable"
+                        FontSize="11.5"
+                        Content="Map: Live" />
                 <Button x:Name="MapThemeButton"
                         Click="ToggleMapTheme_Click"
                         Background="Transparent"

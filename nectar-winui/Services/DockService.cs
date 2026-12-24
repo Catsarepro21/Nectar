@@ -16,7 +16,8 @@ public sealed record DockItem(
     bool IsPinned,
     bool IsRunning,
     bool IsFocused,
-    string? ExecutablePath);
+    string? ExecutablePath,
+    string? IconPath = null);
 
 public enum DockVisibilityMode
 {
@@ -29,7 +30,7 @@ public sealed record AltTabEntry(IntPtr Hwnd, string Title, string? ExecutablePa
 
 public sealed class DockService : IDisposable
 {
-    private sealed record PinnedAppEntry(string Key, string Title, string ExeName, string LaunchTarget, string? IconPath, string Glyph);
+    private sealed record PinnedAppEntry(string Key, string Title, string ExeName, string LaunchTarget, string? IconPath, string Glyph, string? Arguments = null, string? ShortcutAumid = null);
 
     private readonly List<PinnedAppEntry> _pinnedApps = [];
 
@@ -137,7 +138,7 @@ public sealed class DockService : IDisposable
                 foreach (string lnk in Directory.GetFiles(taskBarDir, "*.lnk").OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
                 {
                     string title = Path.GetFileNameWithoutExtension(lnk);
-                    var (resolvedTarget, shortcutArgs, customIconPath) = TryResolveShortcutMetadata(lnk);
+                    var (resolvedTarget, shortcutArgs, customIconPath, shortcutAumid) = TryResolveShortcutMetadata(lnk);
                     string exeGuess = NormalizeExeKey(resolvedTarget, title);
                     string pinKey = ReliabilityHelpers.BuildProfileAwareDockKey(exeGuess, shortcutArgs, title);
                     string? iconSource = !string.IsNullOrWhiteSpace(customIconPath) && File.Exists(customIconPath)
@@ -146,7 +147,7 @@ public sealed class DockService : IDisposable
 
                     if (!_pinnedApps.Any(p => string.Equals(p.Key, pinKey, StringComparison.OrdinalIgnoreCase)))
                     {
-                        _pinnedApps.Add(new PinnedAppEntry(pinKey, title, exeGuess, lnk, iconSource, "\uE737"));
+                        _pinnedApps.Add(new PinnedAppEntry(pinKey, title, exeGuess, lnk, iconSource, "\uE737", shortcutArgs, shortcutAumid));
                     }
                     if (_pinnedApps.Count >= 12) break;
                 }
@@ -215,14 +216,14 @@ public sealed class DockService : IDisposable
         return string.IsNullOrEmpty(cleaned) ? title.ToLowerInvariant().Replace(" ", "") : cleaned;
     }
 
-    private static (string? TargetPath, string? Arguments, string? IconPath) TryResolveShortcutMetadata(string lnkPath)
+    private static (string? TargetPath, string? Arguments, string? IconPath, string? Aumid) TryResolveShortcutMetadata(string lnkPath)
     {
         try
         {
             var shellLinkType = Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046"));
-            if (shellLinkType is null) return (null, null, null);
+            if (shellLinkType is null) return (null, null, null, null);
             object? obj = Activator.CreateInstance(shellLinkType);
-            if (obj is null) return (null, null, null);
+            if (obj is null) return (null, null, null, null);
             try
             {
                 if (obj is IPersistFile pf && obj is IShellLinkW sl)
@@ -232,6 +233,7 @@ public sealed class DockService : IDisposable
                         string? target = null;
                         string? args = null;
                         string? icon = null;
+                        string? aumid = null;
 
                         var sb = new StringBuilder(520);
                         if (sl.GetPath(sb, sb.Capacity, IntPtr.Zero, 0) == 0)
@@ -254,7 +256,12 @@ public sealed class DockService : IDisposable
                             if (!string.IsNullOrWhiteSpace(ic) && File.Exists(ic)) icon = ic;
                         }
 
-                        return (target, args, icon);
+                        if (obj is IPropertyStore propStore)
+                        {
+                            aumid = TryReadPropertyString(propStore, PKEY_AppUserModel_ID);
+                        }
+
+                        return (target, args, icon, aumid);
                     }
                 }
             }
@@ -264,8 +271,95 @@ public sealed class DockService : IDisposable
             }
         }
         catch { }
-        return (null, null, null);
+        return (null, null, null, null);
     }
+
+    private static readonly Guid FmtIdAppUserModel = new("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3");
+    private static readonly PROPERTYKEY PKEY_AppUserModel_RelaunchCommand = new(FmtIdAppUserModel, 2);
+    private static readonly PROPERTYKEY PKEY_AppUserModel_RelaunchIconResource = new(FmtIdAppUserModel, 3);
+    private static readonly PROPERTYKEY PKEY_AppUserModel_ID = new(FmtIdAppUserModel, 5);
+    private static Guid IidPropertyStore = new("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99");
+
+    private static (string? Aumid, string? RelaunchCommand, string? RelaunchIcon) TryReadWindowAppIdentity(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return (null, null, null);
+        IPropertyStore? store = null;
+        try
+        {
+            if (SHGetPropertyStoreForWindow(hwnd, ref IidPropertyStore, out store) != 0 || store is null)
+            {
+                return (null, null, null);
+            }
+            string? aumid = TryReadPropertyString(store, PKEY_AppUserModel_ID);
+            string? relaunchCmd = TryReadPropertyString(store, PKEY_AppUserModel_RelaunchCommand);
+            string? relaunchIcon = TryReadPropertyString(store, PKEY_AppUserModel_RelaunchIconResource);
+            return (aumid, relaunchCmd, relaunchIcon);
+        }
+        catch
+        {
+            return (null, null, null);
+        }
+        finally
+        {
+            if (store is not null)
+            {
+                try { Marshal.ReleaseComObject(store); } catch { }
+            }
+        }
+    }
+
+    private static string? TryReadPropertyString(IPropertyStore store, PROPERTYKEY key)
+    {
+        var pv = new PROPVARIANT();
+        try
+        {
+            if (store.GetValue(ref key, out pv) == 0 && pv.vt == 31 /* VT_LPWSTR */ && pv.ptrVal != IntPtr.Zero)
+            {
+                string? val = Marshal.PtrToStringUni(pv.ptrVal)?.Trim();
+                return string.IsNullOrWhiteSpace(val) ? null : val;
+            }
+        }
+        catch { }
+        finally
+        {
+            try { _ = PropVariantClear(ref pv); } catch { }
+        }
+        return null;
+    }
+
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    private struct PROPERTYKEY(Guid fmtid, uint pid)
+    {
+        public Guid fmtid = fmtid;
+        public uint pid = pid;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PROPVARIANT
+    {
+        public ushort vt;
+        public ushort wReserved1;
+        public ushort wReserved2;
+        public ushort wReserved3;
+        public IntPtr ptrVal;
+        public IntPtr ptrVal2;
+    }
+
+    [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IPropertyStore
+    {
+        [PreserveSig] int GetCount(out uint cProps);
+        [PreserveSig] int GetAt(uint iProp, out PROPERTYKEY pkey);
+        [PreserveSig] int GetValue(ref PROPERTYKEY key, out PROPVARIANT pv);
+        [PreserveSig] int SetValue(ref PROPERTYKEY key, ref PROPVARIANT pv);
+        [PreserveSig] int Commit();
+    }
+
+    [DllImport("shell32.dll")]
+    private static extern int SHGetPropertyStoreForWindow(IntPtr hwnd, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore? ppv);
+
+    [DllImport("ole32.dll")]
+    private static extern int PropVariantClear(ref PROPVARIANT pvar);
 
     [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IShellLinkW
@@ -379,42 +473,68 @@ public sealed class DockService : IDisposable
     }
 
     public IReadOnlyList<DockItem> GetPinnedFallbackSnapshot() =>
-        _pinnedApps.Select(p => new DockItem(p.Key, p.Title, IntPtr.Zero, p.LaunchTarget, p.Glyph, true, false, false, p.IconPath)).ToList();
+        _pinnedApps.Select(p => new DockItem(p.Key, p.Title, IntPtr.Zero, p.LaunchTarget, p.Glyph, true, false, false, p.IconPath, p.IconPath)).ToList();
 
     public IReadOnlyList<DockItem> GetSnapshot()
     {
         IntPtr foreground = Win32InteropHelper.GetForegroundWindow();
         var runningWindows = EnumerateRunningWindows();
 
-        var items = new List<DockItem>();
-        var consumedHwnds = new HashSet<IntPtr>();
+        var pinIdentities = _pinnedApps
+            .Select(p => new PinnedAppIdentity(p.Key, p.Title, p.ExeName, p.Arguments, p.ShortcutAumid, p.IconPath))
+            .ToList();
+        var matchResult = DockProfileMatcher.MatchWindowsToPins(pinIdentities, runningWindows);
 
+        var items = new List<DockItem>();
         foreach (var pin in _pinnedApps)
         {
-            var matches = runningWindows.Where(w =>
-                !consumedHwnds.Contains(w.Hwnd) && MatchesPinnedApp(pin, w.ExeKey, w.ExePath)).ToList();
-
-            if (matches.Count > 0)
+            if (matchResult.MatchedByPinKey.TryGetValue(pin.Key, out var matches) && matches.Count > 0)
             {
-                var primary = matches.FirstOrDefault(m => m.Hwnd == foreground);
-                if (primary.Hwnd == IntPtr.Zero) primary = matches[0];
-                foreach (var m in matches) consumedHwnds.Add(m.Hwnd);
-
-                items.Add(new DockItem(pin.Key, primary.Title, primary.Hwnd, pin.LaunchTarget, pin.Glyph, true, true, primary.Hwnd == foreground, primary.ExePath ?? pin.IconPath));
+                var primary = matches.FirstOrDefault(m => m.Hwnd == foreground) ?? matches[0];
+                string? preferredIcon = DockProfileMatcher.ResolvePreferredIconSource(
+                    pin.IconPath,
+                    primary.RelaunchIconResource,
+                    primary.ExePath,
+                    pin.LaunchTarget);
+                items.Add(new DockItem(
+                    pin.Key,
+                    primary.Title,
+                    primary.Hwnd,
+                    pin.LaunchTarget,
+                    pin.Glyph,
+                    true,
+                    true,
+                    primary.Hwnd == foreground,
+                    primary.ExePath ?? pin.IconPath,
+                    preferredIcon));
             }
             else
             {
-                items.Add(new DockItem(pin.Key, pin.Title, IntPtr.Zero, pin.LaunchTarget, pin.Glyph, true, false, false, pin.IconPath));
+                items.Add(new DockItem(pin.Key, pin.Title, IntPtr.Zero, pin.LaunchTarget, pin.Glyph, true, false, false, pin.IconPath, pin.IconPath));
             }
         }
 
         int extraCount = 0;
-        foreach (var win in runningWindows.OrderByDescending(w => w.Hwnd == foreground))
+        foreach (var win in matchResult.UnmatchedWindows.OrderByDescending(w => w.Hwnd == foreground))
         {
-            if (consumedHwnds.Contains(win.Hwnd)) continue;
             if (extraCount >= 8) break;
             extraCount++;
-            items.Add(new DockItem($"{win.ExeKey}:{win.Hwnd.ToInt64()}", win.Title, win.Hwnd, win.ExePath, "\uE737", false, true, win.Hwnd == foreground, win.ExePath));
+            string? preferredIcon = DockProfileMatcher.ResolvePreferredIconSource(
+                null,
+                win.RelaunchIconResource,
+                win.ExePath,
+                win.ExePath);
+            items.Add(new DockItem(
+                $"{win.ExeKey}:{win.Hwnd.ToInt64()}",
+                win.Title,
+                win.Hwnd,
+                win.ExePath,
+                "\uE737",
+                false,
+                true,
+                win.Hwnd == foreground,
+                win.ExePath,
+                preferredIcon));
         }
 
         return items;
@@ -439,23 +559,6 @@ public sealed class DockService : IDisposable
         if (_pinnedApps.Any(p => string.Equals(p.ExeName, exeKey, StringComparison.OrdinalIgnoreCase))) return;
         _pinnedApps.Add(new PinnedAppEntry(exeKey, item.Title, exeKey, item.ExecutablePath, item.ExecutablePath, "\uE737"));
         App.Settings.SavePinnedDockOrder(GetPinnedOrder());
-    }
-
-    private static bool MatchesPinnedApp(PinnedAppEntry pin, string winExeKey, string? winExePath)
-    {
-        if (string.Equals(winExeKey, pin.ExeName, StringComparison.OrdinalIgnoreCase)) return true;
-        if (!string.IsNullOrWhiteSpace(winExePath) && !string.IsNullOrWhiteSpace(pin.IconPath))
-        {
-            try
-            {
-                if (string.Equals(Path.GetFullPath(winExePath), Path.GetFullPath(pin.IconPath), StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
-            catch { }
-        }
-        return false;
     }
 
     public IReadOnlyList<string> GetPinnedOrder() => _pinnedApps.Select(p => p.Key).ToList();
@@ -572,14 +675,27 @@ public sealed class DockService : IDisposable
 
     public WriteableBitmap? GetOrExtractIcon(DockItem item)
     {
-        string? pathForIcon = !string.IsNullOrWhiteSpace(item.ExecutablePath) ? item.ExecutablePath : item.LaunchTarget;
-        string cacheKey = !string.IsNullOrWhiteSpace(pathForIcon) ? pathForIcon : item.Key;
+        bool hasCustomIconFile = !string.IsNullOrWhiteSpace(item.IconPath)
+            && !string.Equals(item.IconPath, item.ExecutablePath, StringComparison.OrdinalIgnoreCase)
+            && File.Exists(item.IconPath);
+        string? pathForIcon = hasCustomIconFile
+            ? item.IconPath
+            : (!string.IsNullOrWhiteSpace(item.ExecutablePath) ? item.ExecutablePath : item.LaunchTarget);
+        string cacheKey = hasCustomIconFile
+            ? $"custom:{item.IconPath}"
+            : (!string.IsNullOrWhiteSpace(pathForIcon) ? pathForIcon : item.Key);
         if (_iconCache.TryGetValue(cacheKey, out WriteableBitmap? cached)) return cached;
 
         IntPtr hIcon = IntPtr.Zero;
         bool shouldDestroy = false;
 
-        if (item.Hwnd != IntPtr.Zero) hIcon = TryGetWindowIcon(item.Hwnd);
+        // Preserve custom profile .ico files when launching/running rather than overwriting with generic exe/window icon
+        if (hasCustomIconFile && !string.IsNullOrWhiteSpace(item.IconPath))
+        {
+            hIcon = TryGetShellFileIcon(item.IconPath);
+            shouldDestroy = hIcon != IntPtr.Zero;
+        }
+        if (hIcon == IntPtr.Zero && item.Hwnd != IntPtr.Zero) hIcon = TryGetWindowIcon(item.Hwnd);
         if (hIcon == IntPtr.Zero && !string.IsNullOrWhiteSpace(pathForIcon))
         {
             hIcon = TryGetShellFileIcon(pathForIcon);
@@ -598,9 +714,9 @@ public sealed class DockService : IDisposable
         return bitmap;
     }
 
-    private List<(IntPtr Hwnd, string Title, string? ExePath, string ExeKey)> EnumerateRunningWindows()
+    private List<RunningWindowIdentity> EnumerateRunningWindows()
     {
-        var list = new List<(IntPtr, string, string?, string)>();
+        var list = new List<RunningWindowIdentity>();
         Win32InteropHelper.EnumWindowsProc cb = (hwnd, _) =>
         {
             if (!IsTaskbarEligibleWindow(hwnd)) return true;
@@ -617,7 +733,15 @@ public sealed class DockService : IDisposable
                 ? Path.GetFileNameWithoutExtension(exePath).ToLowerInvariant()
                 : $"hwnd:{hwnd.ToInt64()}";
 
-            list.Add((hwnd, title, exePath, exeKey));
+            string? aumid = null;
+            string? relaunchCmd = null;
+            string? relaunchIcon = null;
+            if (DockProfileMatcher.IsChromiumBrowserExe(exeKey))
+            {
+                (aumid, relaunchCmd, relaunchIcon) = TryReadWindowAppIdentity(hwnd);
+            }
+
+            list.Add(new RunningWindowIdentity(hwnd, title, exeKey, exePath, aumid, relaunchCmd, relaunchIcon));
             return true;
         };
         Win32InteropHelper.EnumWindows(cb, IntPtr.Zero);

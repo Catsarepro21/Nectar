@@ -142,3 +142,84 @@ public sealed class StreamingModeStateMachine
         return (false, true);
     }
 }
+
+/// <summary>
+/// Incremental, zero-config reader for Sunshine's sunshine.log that parses exact
+/// session lifecycle markers ("CLIENT CONNECTED" / "CLIENT DISCONNECTED") while
+/// tracking file offset and log truncation/rotation cleanly.
+/// </summary>
+public sealed class SunshineLogSessionTracker
+{
+    private long _lastOffset;
+    private bool _isClientConnected;
+    private string? _lastEventMarker;
+
+    public bool IsClientConnected => _isClientConnected;
+    public string? LastEventMarker => _lastEventMarker;
+
+    public void Reset()
+    {
+        _lastOffset = 0;
+        _isClientConnected = false;
+        _lastEventMarker = null;
+    }
+
+    public bool FeedLines(IEnumerable<string> lines)
+    {
+        foreach (string raw in lines)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            if (raw.Contains("CLIENT CONNECTED", StringComparison.OrdinalIgnoreCase))
+            {
+                _isClientConnected = true;
+                _lastEventMarker = "CLIENT CONNECTED";
+            }
+            else if (raw.Contains("CLIENT DISCONNECTED", StringComparison.OrdinalIgnoreCase))
+            {
+                _isClientConnected = false;
+                _lastEventMarker = "CLIENT DISCONNECTED";
+            }
+        }
+        return _isClientConnected;
+    }
+
+    public bool PollFile(string? logPath)
+    {
+        if (string.IsNullOrWhiteSpace(logPath) || !File.Exists(logPath))
+        {
+            return _isClientConnected;
+        }
+
+        try
+        {
+            using var fs = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (fs.Length < _lastOffset)
+            {
+                // Log rotated or truncated
+                _lastOffset = 0;
+                _isClientConnected = false;
+            }
+
+            if (_lastOffset == 0 && fs.Length > 65_536)
+            {
+                // First read on a large existing log: seek to last 64 KB
+                fs.Seek(-65_536, SeekOrigin.End);
+            }
+            else
+            {
+                fs.Seek(_lastOffset, SeekOrigin.Begin);
+            }
+
+            using var reader = new StreamReader(fs, leaveOpen: true);
+            var lines = new List<string>();
+            while (reader.ReadLine() is { } line)
+            {
+                lines.Add(line);
+            }
+            _lastOffset = fs.Position;
+            FeedLines(lines);
+        }
+        catch { }
+        return _isClientConnected;
+    }
+}
