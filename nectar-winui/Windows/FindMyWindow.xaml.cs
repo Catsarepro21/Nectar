@@ -126,6 +126,7 @@ public sealed partial class FindMyWindow : Window
                         else if (msgType == "initerror" || msgType == "tileerror")
                         {
                             bool hadPrior = doc.RootElement.TryGetProperty("hadPriorTiles", out var hp) && hp.ValueKind == JsonValueKind.True;
+                            RetryMapButton.Visibility = _privacyOfflineMode ? Visibility.Collapsed : Visibility.Visible;
                             ActivateOfflineCoordinateFallback(msgType == "tileerror"
                                 ? (hadPrior
                                     ? "Map tile connection lost — switched to offline coordinate canvas"
@@ -135,9 +136,12 @@ public sealed partial class FindMyWindow : Window
                         else if (msgType == "tilerecovered" && !_privacyOfflineMode)
                         {
                             _webMapReady = true;
+                            RetryMapButton.Visibility = Visibility.Collapsed;
                             MapWebView.Visibility = Visibility.Visible;
                             MapCanvas.Visibility = Visibility.Collapsed;
                             StatusBadgeText.Text = "Map tiles reconnected";
+                            _ = MapWebView.ExecuteScriptAsync($"window.setMapTheme({(_darkMapTheme ? "true" : "false")});");
+                            _ = SyncWebMapMarkersAsync(_showingItems ? _items : _devices, flyToSelected: false);
                         }
                         else if (msgType == "ready" && !_privacyOfflineMode)
                         {
@@ -174,6 +178,27 @@ public sealed partial class FindMyWindow : Window
         if (!string.IsNullOrWhiteSpace(statusHint))
         {
             StatusBadgeText.Text = statusHint;
+        }
+    }
+
+    private async void RetryMap_Click(object sender, RoutedEventArgs e)
+    {
+        if (_privacyOfflineMode) return;
+        StatusBadgeText.Text = "Retrying map tiles...";
+        try
+        {
+            if (MapWebView.CoreWebView2 is not null)
+            {
+                await MapWebView.ExecuteScriptAsync("window.retryTiles && window.retryTiles();");
+            }
+            else
+            {
+                await InitializeGeographicMapAsync();
+            }
+        }
+        catch
+        {
+            await InitializeGeographicMapAsync();
         }
     }
 

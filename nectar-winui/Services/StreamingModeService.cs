@@ -60,7 +60,7 @@ public sealed class StreamingModeService : IDisposable
             {
                 if (_disconnectDebouncePolls == clamped) return;
                 _disconnectDebouncePolls = clamped;
-                _machine = new StreamingModeStateMachine(disconnectDebouncePolls: clamped);
+                _machine.SetDisconnectDebouncePolls(clamped);
             }
         }
     }

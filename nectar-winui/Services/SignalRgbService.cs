@@ -35,6 +35,12 @@ public sealed record SignalRgbUdpConfig(
 /// </summary>
 public sealed class SignalRgbService : IDisposable
 {
+    private readonly Func<string, (bool Ok, string Message)>? _uriDispatcher;
+
+    public SignalRgbService(Func<string, (bool Ok, string Message)>? uriDispatcher = null)
+    {
+        _uriDispatcher = uriDispatcher;
+    }
     public const int DefaultUdpPort = 21324;
     private const byte DrgbProtocolId = 0x02;
 
@@ -381,11 +387,23 @@ public sealed class SignalRgbService : IDisposable
         {
             if (launchProcess)
             {
-                Process.Start(new ProcessStartInfo
+                if (_uriDispatcher is not null)
                 {
-                    FileName = safeUrl,
-                    UseShellExecute = true
-                });
+                    var dispatched = _uriDispatcher(safeUrl);
+                    if (!dispatched.Ok)
+                    {
+                        lock (_sync) _status = dispatched.Message;
+                        return dispatched;
+                    }
+                }
+                else
+                {
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = safeUrl,
+                        UseShellExecute = true
+                    });
+                }
             }
             lock (_sync)
             {
@@ -457,7 +475,7 @@ public sealed class SignalRgbService : IDisposable
             if (_coordinatorGamingActive == active) return false;
             _coordinatorGamingActive = active;
         }
-        return ApplyCoordinatedState(udpSink, allowUriLaunch);
+        return ApplyCoordinatedStateDetailed(udpSink, allowUriLaunch).Changed;
     }
 
     public bool SetStreamingActive(bool active, Action<byte[]>? udpSink = null, bool allowUriLaunch = true)
@@ -467,7 +485,7 @@ public sealed class SignalRgbService : IDisposable
             if (_coordinatorStreamingActive == active) return false;
             _coordinatorStreamingActive = active;
         }
-        return ApplyCoordinatedState(udpSink, allowUriLaunch);
+        return ApplyCoordinatedStateDetailed(udpSink, allowUriLaunch).Changed;
     }
 
     public bool HasManualOverride
@@ -483,7 +501,7 @@ public sealed class SignalRgbService : IDisposable
             _coordinatorAdaptiveMode = mode;
             _coordinatorAdaptivePresetUrl = null;
         }
-        return ApplyCoordinatedState(udpSink, allowUriLaunch);
+        return ApplyCoordinatedStateDetailed(udpSink, allowUriLaunch).Changed;
     }
 
     public (bool Ok, string Message) SetAdaptivePreset(SignalRgbPreset? preset, Action<byte[]>? udpSink = null, bool allowUriLaunch = true)
@@ -498,21 +516,22 @@ public sealed class SignalRgbService : IDisposable
         {
             return (false, "URL must start with signalrgb://");
         }
+        string normalized = EnsureSilentLaunchUrl(trimmed);
 
         lock (_sync)
         {
             _coordinatorAdaptiveMode = SignalRgbMode.Custom;
-            _coordinatorAdaptivePresetUrl = trimmed;
+            _coordinatorAdaptivePresetUrl = normalized;
         }
 
         var (resolvedMode, resolvedUrl) = ResolveCoordinatedTarget();
-        if (resolvedMode != SignalRgbMode.Custom || !string.Equals(resolvedUrl, trimmed, StringComparison.Ordinal))
+        if (resolvedMode != SignalRgbMode.Custom || !string.Equals(resolvedUrl, normalized, StringComparison.OrdinalIgnoreCase))
         {
             return (true, $"Deferred ({resolvedMode} priority active)");
         }
 
-        ApplyCoordinatedState(udpSink, allowUriLaunch);
-        return (true, $"Adaptive RGB: {preset.Name}");
+        var (_, ok, msg) = ApplyCoordinatedStateDetailed(udpSink, allowUriLaunch);
+        return ok ? (true, $"Adaptive RGB: {preset.Name}") : (false, msg);
     }
 
     public (bool Ok, string Message) SelectManualPreset(SignalRgbPreset preset, Action<byte[]>? udpSink = null, bool allowUriLaunch = true)
@@ -521,10 +540,16 @@ public sealed class SignalRgbService : IDisposable
         {
             return (false, "URL must start with signalrgb://");
         }
-        string trimmed = preset.Url.Trim();
-        SetBaselineCustomPreset(trimmed);
-        SetManualOverride(SignalRgbMode.Custom, trimmed, udpSink, allowUriLaunch);
-        return (true, $"Manual RGB override: {preset.Name}");
+        string normalized = EnsureSilentLaunchUrl(preset.Url.Trim());
+        // Update desired baseline without mutating _lastCustomPresetUrl (applied state)
+        SetBaselineCustomPreset(normalized);
+        lock (_sync)
+        {
+            _manualOverrideMode = SignalRgbMode.Custom;
+            _manualOverridePresetUrl = normalized;
+        }
+        var (_, ok, msg) = ApplyCoordinatedStateDetailed(udpSink, allowUriLaunch);
+        return ok ? (true, $"Manual RGB override: {preset.Name}") : (false, msg);
     }
 
     public bool ClearManualOverride(Action<byte[]>? udpSink = null, bool allowUriLaunch = true) =>
@@ -532,12 +557,15 @@ public sealed class SignalRgbService : IDisposable
 
     public bool SetManualOverride(SignalRgbMode? mode, string? customPresetUrl = null, Action<byte[]>? udpSink = null, bool allowUriLaunch = true)
     {
+        string? normalized = mode == SignalRgbMode.Custom && !string.IsNullOrWhiteSpace(customPresetUrl)
+            ? EnsureSilentLaunchUrl(customPresetUrl.Trim())
+            : null;
         lock (_sync)
         {
             _manualOverrideMode = mode;
-            _manualOverridePresetUrl = mode == SignalRgbMode.Custom ? customPresetUrl : null;
+            _manualOverridePresetUrl = normalized;
         }
-        return ApplyCoordinatedState(udpSink, allowUriLaunch);
+        return ApplyCoordinatedStateDetailed(udpSink, allowUriLaunch).Changed;
     }
 
     public void SetBaselineCustomPreset(string? customPresetUrl)
@@ -552,38 +580,51 @@ public sealed class SignalRgbService : IDisposable
             else
             {
                 _baselineMode = SignalRgbMode.Custom;
-                _baselineCustomPresetUrl = customPresetUrl.Trim();
-                _lastCustomPresetUrl = _baselineCustomPresetUrl;
+                _baselineCustomPresetUrl = EnsureSilentLaunchUrl(customPresetUrl.Trim());
+                // Intentionally do NOT mutate _lastCustomPresetUrl here; applied state updates only after dispatch succeeds.
             }
         }
     }
 
-    private bool ApplyCoordinatedState(Action<byte[]>? udpSink, bool allowUriLaunch)
+    private (bool Changed, bool Ok, string Message) ApplyCoordinatedStateDetailed(Action<byte[]>? udpSink, bool allowUriLaunch)
     {
         var (targetMode, customUrl) = ResolveCoordinatedTarget();
         if (targetMode == SignalRgbMode.Custom && !string.IsNullOrWhiteSpace(customUrl))
         {
+            string normalized = EnsureSilentLaunchUrl(customUrl.Trim());
             lock (_sync)
             {
-                if (_currentMode == SignalRgbMode.Custom && string.Equals(_lastCustomPresetUrl, customUrl, StringComparison.Ordinal))
+                if (_currentMode == SignalRgbMode.Custom
+                    && string.Equals(_lastCustomPresetUrl, normalized, StringComparison.OrdinalIgnoreCase))
                 {
-                    return false;
+                    return (false, true, "Preset already active");
                 }
-                StopKeepaliveLocked();
-                _currentMode = SignalRgbMode.Custom;
-                _lastCustomPresetUrl = customUrl;
-                _lastAppliedSignature = $"Custom|{customUrl}";
-                _status = "Restored custom SignalRGB preset";
             }
+
             if (allowUriLaunch)
             {
-                _ = TriggerPreset(customUrl);
+                var (ok, msg) = TriggerPreset(normalized, launchProcess: true);
+                if (!ok)
+                {
+                    lock (_sync) _status = msg;
+                    return (false, false, msg);
+                }
+            }
+
+            lock (_sync)
+            {
+                StopKeepaliveLocked();
+                _currentMode = SignalRgbMode.Custom;
+                _lastCustomPresetUrl = normalized;
+                _lastAppliedSignature = $"Custom|{normalized}";
+                _status = "Applied custom SignalRGB preset";
             }
             ModeChanged?.Invoke(this, SignalRgbMode.Custom);
-            return true;
+            return (true, true, "Applied custom SignalRGB preset");
         }
 
-        return TransitionToMode(targetMode, udpSink, allowUriLaunch);
+        bool changed = TransitionToMode(targetMode, udpSink, allowUriLaunch);
+        return (changed, true, StatusMessage);
     }
 
     public void Dispose()

@@ -680,6 +680,7 @@ public sealed partial class SettingsWindow : Window
     {
         if (_initializing) return;
         App.StreamingMode.SetManualOverride(StreamingManualOverrideToggle.IsOn);
+        App.Settings.SaveToDisk();
         SunshineStatusText.Text = App.StreamingMode.IsActive
             ? "Streaming Mode active (manual override)"
             : App.StreamingMode.LastEvaluation.Reason;

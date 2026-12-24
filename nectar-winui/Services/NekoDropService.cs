@@ -56,6 +56,65 @@ public sealed class NekoDropService : IDisposable
         return candidates.FirstOrDefault(File.Exists);
     }
 
+    public string? FindLocalSendExecutable()
+    {
+        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        string programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+
+        string[] candidates =
+        [
+            Path.Combine(localAppData, "Programs", "LocalSend", "localsend_app.exe"),
+            Path.Combine(programFiles, "LocalSend", "localsend_app.exe"),
+            Path.Combine(programFilesX86, "LocalSend", "localsend_app.exe"),
+        ];
+
+        string? found = candidates.FirstOrDefault(File.Exists);
+        if (found is not null) return found;
+
+        string? pathEnv = Environment.GetEnvironmentVariable("PATH");
+        if (!string.IsNullOrWhiteSpace(pathEnv))
+        {
+            foreach (string dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+            {
+                try
+                {
+                    string p = Path.Combine(dir.Trim(), "localsend_app.exe");
+                    if (File.Exists(p)) return p;
+                }
+                catch { }
+            }
+        }
+        return null;
+    }
+
+    public (bool Ok, string Message) TryLaunchLocalSend(string? filePath = null)
+    {
+        string? exe = FindLocalSendExecutable();
+        if (exe is null)
+        {
+            return (false, "LocalSend is not installed (install from localsend.org to use as fallback).");
+        }
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = exe,
+                UseShellExecute = true
+            };
+            if (!string.IsNullOrWhiteSpace(filePath) && File.Exists(filePath))
+            {
+                psi.ArgumentList.Add(filePath);
+            }
+            Process.Start(psi);
+            return (true, "Launched LocalSend fallback.");
+        }
+        catch (Exception ex)
+        {
+            return (false, $"LocalSend launch failed: {ex.Message}");
+        }
+    }
+
     /// <summary>
     /// On-demand check of Windows service NekoDropService (zero background polling).
     /// </summary>

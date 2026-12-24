@@ -106,11 +106,18 @@ public sealed class StreamingModeStateMachine
 {
     private bool _isStreaming;
     private int _consecutiveInactivePolls;
-    private readonly int _disconnectDebouncePolls;
+    private int _disconnectDebouncePolls;
 
     public StreamingModeStateMachine(int disconnectDebouncePolls = 2)
     {
         _disconnectDebouncePolls = Math.Max(1, disconnectDebouncePolls);
+    }
+
+    public int DisconnectDebouncePolls => _disconnectDebouncePolls;
+
+    public void SetDisconnectDebouncePolls(int polls)
+    {
+        _disconnectDebouncePolls = Math.Max(1, polls);
     }
 
     public bool IsStreaming => _isStreaming;

@@ -19,7 +19,8 @@ public sealed record DisplayTimingSnapshot(
     double RefreshRateHz,
     double FrameBudgetMs,
     bool ReducedMotionEnabled,
-    bool IsHighRefresh);
+    bool IsHighRefresh,
+    bool IsMeasured = false);
 
 /// <summary>
 /// Queries actual DWM display composition timing (60/90/120/144/165/180/240 Hz) via
@@ -35,6 +36,7 @@ public static class DisplayMotionHelper
     public static DisplayTimingSnapshot QueryPrimaryDisplayTiming()
     {
         double hz = 60.0;
+        bool isMeasured = false;
         try
         {
             var info = new DWM_TIMING_INFO { cbSize = (uint)Marshal.SizeOf<DWM_TIMING_INFO>() };
@@ -46,6 +48,7 @@ public static class DisplayMotionHelper
                 if (measured is >= 24.0 and <= 540.0)
                 {
                     hz = Math.Round(measured, 2);
+                    isMeasured = true;
                 }
             }
         }
@@ -62,7 +65,7 @@ public static class DisplayMotionHelper
         catch { }
 
         double budgetMs = Math.Round(1000.0 / Math.Max(24.0, hz), 2);
-        return new DisplayTimingSnapshot(hz, budgetMs, !animationsEnabled, hz >= 119.0);
+        return new DisplayTimingSnapshot(hz, budgetMs, !animationsEnabled, hz >= 119.0, isMeasured);
     }
 
     /// <summary>

@@ -8,6 +8,7 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$OutDir,
     [switch]$AllowUnsignedDev,
+    [string]$ExpectedPublisher = "Nectar",
     [string]$CommitSha = ""
 )
 
@@ -21,17 +22,24 @@ if ($Channel -eq "stable" -and $Version.Contains("-")) {
     throw "Stable channel cannot use a prerelease version '$Version'."
 }
 
-if ($Channel -eq "stable" -and $AllowUnsignedDev) {
-    throw "Stable production releases MUST be Authenticode-signed. -AllowUnsignedDev is forbidden on stable."
+if ($AllowUnsignedDev -and $Channel -ne "dev-unsigned") {
+    throw "-AllowUnsignedDev is strictly forbidden on '$Channel'. Unsigned packages are permitted ONLY with -Channel dev-unsigned."
 }
 
 if (-not (Test-Path $BuildDir)) {
     throw "WinUI build directory not found: $BuildDir"
 }
 
-$exeInBuild = Join-Path $BuildDir "Nectar.exe"
-if (-not (Test-Path $exeInBuild)) {
-    throw "Required WinUI entry binary missing from BuildDir: $exeInBuild"
+$requiredFiles = @(
+    "Nectar.exe",
+    "Assets\Map\map.html",
+    "Assets\Map\leaflet.js"
+)
+foreach ($rel in $requiredFiles) {
+    $full = Join-Path $BuildDir $rel
+    if (-not (Test-Path $full)) {
+        throw "Required WinUI release file missing from BuildDir: $rel"
+    }
 }
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -41,26 +49,34 @@ New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
 
 Copy-Item -Path (Join-Path $BuildDir "*") -Destination $stageDir -Recurse -Force
 
-# Authenticode signing is MANDATORY for production releases (stable/prerelease without -AllowUnsignedDev)
-$requireSignature = ($Channel -ne "dev-unsigned") -and (-not $AllowUnsignedDev)
+# Strictly separate dev-unsigned (NEVER signs even if secrets exist) from production channels (MUST sign & verify publisher)
+$isDevUnsigned = ($Channel -eq "dev-unsigned")
 $signed = $false
 $publisherSubject = ""
 
-if ($env:WINUI_SIGN_CERT_BASE64 -and $env:WINUI_SIGN_CERT_PASSWORD) {
+if (-not $isDevUnsigned) {
+    if (-not $env:WINUI_SIGN_CERT_BASE64 -or -not $env:WINUI_SIGN_CERT_PASSWORD) {
+        Remove-Item -Recurse -Force $stageDir
+        throw "Authenticode signing certificate secrets (WINUI_SIGN_CERT_BASE64 / WINUI_SIGN_CERT_PASSWORD) are required for '$Channel' releases."
+    }
+
     $certPath = Join-Path $env:TEMP ("nectar-winui-sign-" + [Guid]::NewGuid().ToString("N") + ".pfx")
     [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env:WINUI_SIGN_CERT_BASE64))
     try {
-        $signtool = Get-Command signtool.exe -ErrorAction SilentlyContinue
-        if (-not $signtool) {
-            $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
+        $signtoolCmd = Get-Command signtool.exe -ErrorAction SilentlyContinue
+        $signtoolPath = if ($signtoolCmd) { $signtoolCmd.Source } else { $null }
+        if (-not $signtoolPath) {
+            $kitTool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
+            if ($kitTool) { $signtoolPath = $kitTool.FullName }
         }
-        if (-not $signtool) { throw "signtool.exe not found on runner." }
+        if (-not $signtoolPath) { throw "signtool.exe not found on runner." }
+
         $tsUrl = if ($env:WINUI_TIMESTAMP_URL) { $env:WINUI_TIMESTAMP_URL } else { "http://timestamp.digicert.com" }
         $exePath = Join-Path $stageDir "Nectar.exe"
-        & $signtool.FullName sign /fd SHA256 /f $certPath /p $env:WINUI_SIGN_CERT_PASSWORD /tr $tsUrl /td SHA256 $exePath
+        & $signtoolPath sign /fd SHA256 /f $certPath /p $env:WINUI_SIGN_CERT_PASSWORD /tr $tsUrl /td SHA256 $exePath
         if ($LASTEXITCODE -ne 0) { throw "Authenticode signing failed with exit code $LASTEXITCODE" }
 
-        & $signtool.FullName verify /pa /v $exePath | Out-Null
+        & $signtoolPath verify /pa /v $exePath | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "Authenticode signature verification failed with exit code $LASTEXITCODE" }
 
         $sigInfo = Get-AuthenticodeSignature -FilePath $exePath
@@ -68,15 +84,15 @@ if ($env:WINUI_SIGN_CERT_BASE64 -and $env:WINUI_SIGN_CERT_PASSWORD) {
             throw "Authenticode signature status is '$($sigInfo.Status)', expected 'Valid'."
         }
         $publisherSubject = $sigInfo.SignerCertificate.Subject
+        $rdnPattern = "(^|,\s*)(CN|O)=`"?" + [Regex]::Escape($ExpectedPublisher) + "`"?(\s*,|$)"
+        if ($publisherSubject -notmatch $rdnPattern) {
+            throw "Signing certificate publisher '$publisherSubject' does not match required updater publisher '$ExpectedPublisher'."
+        }
         $signed = $true
     }
     finally {
         if (Test-Path $certPath) { Remove-Item -Force $certPath }
     }
-}
-elseif ($requireSignature) {
-    Remove-Item -Recurse -Force $stageDir
-    throw "Authenticode signing certificate secrets (WINUI_SIGN_CERT_BASE64 / WINUI_SIGN_CERT_PASSWORD) are required for '$Channel' releases. Use -Channel dev-unsigned -AllowUnsignedDev only for non-release development artifacts."
 }
 
 $suffix = if ($signed) { "portable" } else { "portable-unsigned-dev" }
@@ -84,6 +100,18 @@ $zipName = "Nectar-$Version-winui3-x64-$suffix.zip"
 $zipPath = Join-Path $OutDir $zipName
 if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
 Compress-Archive -Path (Join-Path $stageDir "*") -DestinationPath $zipPath -CompressionLevel Optimal
+
+# Verify archive contains Nectar.exe and Assets/Map/map.html
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$archive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+try {
+    $entries = $archive.Entries | ForEach-Object { $_.FullName.Replace('\', '/') }
+    if (-not ($entries -contains "Nectar.exe")) { throw "Packaged archive missing Nectar.exe" }
+    if (-not ($entries -contains "Assets/Map/map.html")) { throw "Packaged archive missing Assets/Map/map.html" }
+}
+finally {
+    $archive.Dispose()
+}
 
 $sha256 = [System.Security.Cryptography.SHA256]::Create()
 $zipStream = [System.IO.File]::OpenRead($zipPath)
@@ -96,12 +124,9 @@ finally {
 }
 $zipSize = (Get-Item $zipPath).Length
 
-# Emit strict SHA256SUMS.txt
 $sumsPath = Join-Path $OutDir "SHA256SUMS.txt"
 "$zipHash  $zipName" | Set-Content -Path $sumsPath -Encoding UTF8
 
-# Emit multi-asset nectar-winui-manifest.json matching ReliabilityHelpers.TryValidateWinUiManifest
-# Schema contract: Shell, Arch, Version, Assets[].AssetName, Assets[].Sha256, Assets[].Kind
 $manifest = [ordered]@{
     Shell            = "winui3"
     Arch             = "x64"

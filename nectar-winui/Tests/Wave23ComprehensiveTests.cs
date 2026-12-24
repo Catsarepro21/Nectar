@@ -66,6 +66,9 @@ public sealed class Wave23ComprehensiveTests
         Directory.CreateDirectory(buildDir);
         File.WriteAllText(Path.Combine(buildDir, "Nectar.exe"), "synthetic-winui-binary-placeholder");
         File.WriteAllText(Path.Combine(buildDir, "Nectar.deps.json"), "{}");
+        Directory.CreateDirectory(Path.Combine(buildDir, "Assets", "Map"));
+        File.WriteAllText(Path.Combine(buildDir, "Assets", "Map", "map.html"), "<html></html>");
+        File.WriteAllText(Path.Combine(buildDir, "Assets", "Map", "leaflet.js"), "//");
 
         try
         {
@@ -128,6 +131,9 @@ public sealed class Wave23ComprehensiveTests
         string outDir = Path.Combine(tempRoot, "out");
         Directory.CreateDirectory(buildDir);
         File.WriteAllText(Path.Combine(buildDir, "Nectar.exe"), "synthetic");
+        Directory.CreateDirectory(Path.Combine(buildDir, "Assets", "Map"));
+        File.WriteAllText(Path.Combine(buildDir, "Assets", "Map", "map.html"), "<html></html>");
+        File.WriteAllText(Path.Combine(buildDir, "Assets", "Map", "leaflet.js"), "//");
 
         try
         {

@@ -186,6 +186,11 @@ public sealed partial class SpotlightWindow : Window
             PositionCentered();
 
             Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOW);
+        if (PaletteSurface is not null)
+        {
+            PaletteSurface.Opacity = 0.0;
+            DisplayMotionHelper.AnimateElementOpacity(PaletteSurface, 1.0f, TimeSpan.FromMilliseconds(120));
+        }
             Win32InteropHelper.SetForegroundWindow(_hwnd);
             PlayOpenAnimation();
 

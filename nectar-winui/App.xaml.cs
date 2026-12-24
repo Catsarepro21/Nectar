@@ -124,6 +124,16 @@ public partial class App : Application
             GamingMode.SetStreamingSuppression(streamingActive);
             SignalRgb.SetStreamingActive(streamingActive);
         };
+        // Explicit startup reconciliation: propagate any restored manual overrides or active modes
+        if (StreamingMode.IsActive)
+        {
+            GamingMode.SetStreamingSuppression(true);
+            SignalRgb.SetStreamingActive(true);
+        }
+        else if (GamingMode.IsActive)
+        {
+            SignalRgb.SetGamingActive(true);
+        }
         StreamingMode.Initialize();
     }
 

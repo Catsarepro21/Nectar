@@ -522,6 +522,11 @@ public sealed partial class IslandWindow : Window
 
         CollapsedView.Visibility = expanded || _showingHud || _showingBanner ? Visibility.Collapsed : Visibility.Visible;
         ExpandedView.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        if (expanded)
+        {
+            ExpandedView.Opacity = 0.0;
+            DisplayMotionHelper.AnimateElementOpacity(ExpandedView, 1.0f, TimeSpan.FromMilliseconds(140));
+        }
 
         PillSurface.Margin = expanded ? new Thickness(14, 0, 14, 0) : new Thickness(12, 0, 12, 0);
         PillSurface.Padding = expanded ? new Thickness(12, 10, 12, 12) : new Thickness(8, 1, 8, 1);

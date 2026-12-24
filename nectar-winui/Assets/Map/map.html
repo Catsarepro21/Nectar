@@ -129,7 +129,7 @@
 
       window.retryTiles = function () {
         tileErrors = 0;
-        tileFailureNotified = false;
+        // Keep tileFailureNotified=true so the first successful tileload emits tilerecovered
         tileLayer.redraw();
       };
 

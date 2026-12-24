@@ -2,11 +2,17 @@ param(
     [ValidateSet("quick", "30m", "2h", "8h")]
     [string]$Profile = "quick",
     [int]$DurationSeconds = 0,
+    [int]$WarmupSeconds = 5,
     [int]$SampleIntervalSeconds = 5,
+    [int]$ProcessId = 0,
+    [string]$ExePath = "",
     [string]$OutJsonPath = ""
 )
 
 $ErrorActionPreference = "Stop"
+
+if ($SampleIntervalSeconds -lt 1) { throw "SampleIntervalSeconds must be >= 1." }
+if ($WarmupSeconds -lt 0) { throw "WarmupSeconds must be >= 0." }
 
 if ($DurationSeconds -le 0) {
     $DurationSeconds = switch ($Profile) {
@@ -16,27 +22,93 @@ if ($DurationSeconds -le 0) {
         "8h"    { 28800 }
     }
 }
-
-$procs = Get-Process -Name "Nectar" -ErrorAction SilentlyContinue
-if (-not $procs) {
-    throw "Nectar.exe is not running. Launch Nectar before running measure-nectar-perf.ps1."
+if ($DurationSeconds -lt $SampleIntervalSeconds) {
+    throw "DurationSeconds ($DurationSeconds) must be >= SampleIntervalSeconds ($SampleIntervalSeconds)."
 }
 
-$mainProc = $procs | Sort-Object StartTime | Select-Object -First 1
-$logicalCpus = [Environment]::ProcessorCount
-$samples = [System.Collections.Generic.List[object]]::new()
+function Get-DescendantProcessMap {
+    param([int]$RootPid)
+    $all = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue
+    $byParent = @{}
+    foreach ($p in $all) {
+        $ppid = [int]$p.ParentProcessId
+        if (-not $byParent.ContainsKey($ppid)) { $byParent[$ppid] = New-Object System.Collections.Generic.List[object] }
+        $byParent[$ppid].Add($p)
+    }
+    $result = New-Object System.Collections.Generic.List[object]
+    $queue = New-Object System.Collections.Generic.Queue[int]
+    $queue.Enqueue($RootPid)
+    while ($queue.Count -gt 0) {
+        $cur = $queue.Dequeue()
+        if ($byParent.ContainsKey($cur)) {
+            foreach ($child in $byParent[$cur]) {
+                $result.Add($child)
+                $queue.Enqueue([int]$child.ProcessId)
+            }
+        }
+    }
+    return $result
+}
 
-Write-Host "Sampling Nectar (PID $($mainProc.Id)) for ${DurationSeconds}s every ${SampleIntervalSeconds}s (Profile=$Profile)..."
+function Get-Percentile {
+    param([double[]]$Values, [double]$Pct)
+    if (-not $Values -or $Values.Count -eq 0) { return $null }
+    $sorted = $Values | Sort-Object
+    $idx = [Math]::Ceiling(($Pct / 100.0) * $sorted.Count) - 1
+    $idx = [Math]::Max(0, [Math]::Min($sorted.Count - 1, [int]$idx))
+    return [Math]::Round($sorted[$idx], 3)
+}
+
+$mainProc = $null
+if ($ProcessId -gt 0) {
+    $mainProc = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
+}
+elseif (-not [string]::IsNullOrWhiteSpace($ExePath)) {
+    $resolvedExe = (Resolve-Path $ExePath).Path
+    $mainProc = Get-Process -Name "Nectar" -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $resolvedExe } | Select-Object -First 1
+}
+else {
+    $mainProc = Get-Process -Name "Nectar" -ErrorAction SilentlyContinue | Sort-Object StartTime | Select-Object -First 1
+}
+
+if (-not $mainProc) {
+    throw "Target Nectar.exe process not found. Launch Nectar (or pass -ProcessId / -ExePath) before running measure-nectar-perf.ps1."
+}
+
+$logicalCpus = [Environment]::ProcessorCount
+Write-Host "Target: Nectar (PID $($mainProc.Id)) | Profile=$Profile | Warmup=${WarmupSeconds}s | Duration=${DurationSeconds}s | Interval=${SampleIntervalSeconds}s"
+
+if ($WarmupSeconds -gt 0) {
+    Write-Host "Warming up for ${WarmupSeconds}s (excluded from metrics)..."
+    Start-Sleep -Seconds $WarmupSeconds
+}
+
+$samples = New-Object System.Collections.Generic.List[object]
+$mainProc.Refresh()
+if ($mainProc.HasExited) {
+    throw "Nectar exited during warm-up before any measurement samples could be collected."
+}
 
 $prevCpu = $mainProc.TotalProcessorTime.TotalSeconds
-$prevTime = Get-Date
-$endTime = $prevTime.AddSeconds($DurationSeconds)
+$prevDiskRead = 0L
+$prevDiskWrite = 0L
+$cimMain = Get-CimInstance Win32_Process -Filter "ProcessId = $($mainProc.Id)" -ErrorAction SilentlyContinue
+if ($cimMain) {
+    $prevDiskRead = [int64]$cimMain.ReadTransferCount
+    $prevDiskWrite = [int64]$cimMain.WriteTransferCount
+}
+
+$startWall = Get-Date
+$prevTime = $startWall
+$endTime = $startWall.AddSeconds($DurationSeconds)
+$exitedEarly = $false
 
 while ((Get-Date) -lt $endTime) {
     Start-Sleep -Seconds $SampleIntervalSeconds
     $mainProc.Refresh()
     if ($mainProc.HasExited) {
-        Write-Warning "Nectar exited during sampling."
+        $exitedEarly = $true
+        Write-Warning "Nectar exited early during measurement."
         break
     }
 
@@ -47,40 +119,107 @@ while ((Get-Date) -lt $endTime) {
     $prevCpu = $curCpu
     $prevTime = $now
 
-    # Include child msedgewebview2 processes belonging to Nectar if present
-    $childWsMb = 0.0
+    # Disk I/O deltas for main process
+    $diskReadDelta = $null
+    $diskWriteDelta = $null
+    $cimNow = Get-CimInstance Win32_Process -Filter "ProcessId = $($mainProc.Id)" -ErrorAction SilentlyContinue
+    if ($cimNow) {
+        $curRead = [int64]$cimNow.ReadTransferCount
+        $curWrite = [int64]$cimNow.WriteTransferCount
+        $diskReadDelta = [Math]::Max(0L, $curRead - $prevDiskRead)
+        $diskWriteDelta = [Math]::Max(0L, $curWrite - $prevDiskWrite)
+        $prevDiskRead = $curRead
+        $prevDiskWrite = $curWrite
+    }
+
+    # Recursive process tree classification: WebView2 (including nested renderers) vs Other children
+    $descendants = Get-DescendantProcessMap -RootPid $mainProc.Id
+    $webViewWsMb = 0.0
+    $webViewCount = 0
+    $otherChildWsMb = 0.0
+    $otherChildCount = 0
+    foreach ($d in $descendants) {
+        $wsMb = ($d.WorkingSetSize / 1MB)
+        if ($d.Name -and $d.Name.ToLowerInvariant().Contains("webview2")) {
+            $webViewWsMb += $wsMb
+            $webViewCount++
+        }
+        else {
+            $otherChildWsMb += $wsMb
+            $otherChildCount++
+        }
+    }
+
+    # Optional GPU utilization counter (best-effort; reported honestly as null if unavailable)
+    $gpuPct = $null
     try {
-        $children = Get-CimInstance Win32_Process -Filter "ParentProcessId = $($mainProc.Id)" -ErrorAction SilentlyContinue
-        foreach ($c in $children) {
-            $childWsMb += ($c.WorkingSetSize / 1MB)
+        $gpuCounter = Get-Counter "\GPU Engine(pid_$($mainProc.Id)_*)\Utilization Percentage" -ErrorAction SilentlyContinue
+        if ($gpuCounter -and $gpuCounter.CounterSamples.Count -gt 0) {
+            $gpuPct = [Math]::Round(($gpuCounter.CounterSamples | Measure-Object -Property CookedValue -Sum).Sum, 2)
         }
     } catch { }
 
+    $mainWsMb = [Math]::Round($mainProc.WorkingSet64 / 1MB, 2)
     $samples.Add([ordered]@{
-        TimestampUtc     = $now.ToUniversalTime().ToString("o")
-        CpuPercent       = $cpuPct
-        WorkingSetMb     = [Math]::Round($mainProc.WorkingSet64 / 1MB, 2)
-        PrivateMemoryMb  = [Math]::Round($mainProc.PrivateMemorySize64 / 1MB, 2)
-        ChildWebViewWsMb = [Math]::Round($childWsMb, 2)
-        Handles          = $mainProc.HandleCount
-        Threads          = $mainProc.Threads.Count
+        TimestampUtc        = $now.ToUniversalTime().ToString("o")
+        MainCpuPercent      = $cpuPct
+        MainWorkingSetMb    = $mainWsMb
+        MainPrivateMemoryMb = [Math]::Round($mainProc.PrivateMemorySize64 / 1MB, 2)
+        WebView2Count       = $webViewCount
+        WebView2WorkingSetMb = [Math]::Round($webViewWsMb, 2)
+        OtherChildCount     = $otherChildCount
+        OtherChildWsMb      = [Math]::Round($otherChildWsMb, 2)
+        AggregateWsMb       = [Math]::Round($mainWsMb + $webViewWsMb + $otherChildWsMb, 2)
+        DiskReadBytesDelta  = $diskReadDelta
+        DiskWriteBytesDelta = $diskWriteDelta
+        GpuPercent          = $gpuPct
+        Handles             = $mainProc.HandleCount
+        Threads             = $mainProc.Threads.Count
     })
 }
 
-$avgCpu = if ($samples.Count -gt 0) { [Math]::Round(($samples | Measure-Object -Property CpuPercent -Average).Average, 3) } else { 0.0 }
-$maxWs  = if ($samples.Count -gt 0) { [Math]::Round(($samples | Measure-Object -Property WorkingSetMb -Maximum).Maximum, 2) } else { 0.0 }
-$maxHnd = if ($samples.Count -gt 0) { ($samples | Measure-Object -Property Handles -Maximum).Maximum } else { 0 }
+$actualElapsedSec = [Math]::Round(((Get-Date) - $startWall).TotalSeconds, 1)
+$minRequiredSamples = 3
+$validRun = ($samples.Count -ge $minRequiredSamples) -and (-not $exitedEarly)
+
+$cpuVals = @($samples | ForEach-Object { [double]$_.MainCpuPercent })
+$wsVals  = @($samples | ForEach-Object { [double]$_.MainWorkingSetMb })
+$aggVals = @($samples | ForEach-Object { [double]$_.AggregateWsMb })
+$wrVals  = @($samples | Where-Object { $null -ne $_.DiskWriteBytesDelta } | ForEach-Object { [int64]$_.DiskWriteBytesDelta })
+
+$avgCpu = if ($cpuVals.Count -gt 0) { [Math]::Round(($cpuVals | Measure-Object -Average).Average, 3) } else { $null }
+$medCpu = Get-Percentile -Values $cpuVals -Pct 50
+$p95Cpu = Get-Percentile -Values $cpuVals -Pct 95
+$maxCpu = if ($cpuVals.Count -gt 0) { [Math]::Round(($cpuVals | Measure-Object -Maximum).Maximum, 3) } else { $null }
+
+$peakMainWs = if ($wsVals.Count -gt 0) { [Math]::Round(($wsVals | Measure-Object -Maximum).Maximum, 2) } else { $null }
+$peakAggWs  = if ($aggVals.Count -gt 0) { [Math]::Round(($aggVals | Measure-Object -Maximum).Maximum, 2) } else { $null }
+$memGrowthMb = if ($wsVals.Count -ge 2) { [Math]::Round($wsVals[$wsVals.Count - 1] - $wsVals[0], 2) } else { $null }
+$totalDiskWriteBytes = if ($wrVals.Count -gt 0) { ($wrVals | Measure-Object -Sum).Sum } else { $null }
+$peakHandles = if ($samples.Count -gt 0) { ($samples | Measure-Object -Property Handles -Maximum).Maximum } else { $null }
 
 $summary = [ordered]@{
-    Profile            = $Profile
-    DurationSeconds    = $DurationSeconds
-    SampleCount        = $samples.Count
-    AvgCpuPercent      = $avgCpu
-    PeakWorkingSetMb   = $maxWs
-    PeakHandles        = $maxHnd
-    MeetsIdleCpuTarget = ($avgCpu -le 0.5)
-    MeetsIdleMemTarget = ($maxWs -le 150.0)
-    Samples            = $samples
+    Profile                 = $Profile
+    RequestedDurationSec    = $DurationSeconds
+    ActualElapsedSec        = $actualElapsedSec
+    WarmupExcludedSec       = $WarmupSeconds
+    SampleCount             = $samples.Count
+    ExitedEarly             = $exitedEarly
+    ValidRun                = $validRun
+    InvalidReason           = if ($validRun) { $null } elseif ($exitedEarly) { "Process exited early" } else { "Insufficient samples ($($samples.Count) < $minRequiredSamples)" }
+    MainCpuAvgPercent       = $avgCpu
+    MainCpuMedianPercent    = $medCpu
+    MainCpuP95Percent       = $p95Cpu
+    MainCpuPeakPercent      = $maxCpu
+    MainWorkingSetPeakMb    = $peakMainWs
+    AggregateWsPeakMb       = $peakAggWs
+    MemoryGrowthMb          = $memGrowthMb
+    TotalDiskWriteBytes     = $totalDiskWriteBytes
+    PeakHandles             = $peakHandles
+    WarmIdleTargets         = [ordered]@{ MaxAvgCpuPercent = 0.5; MaxMainWorkingSetMb = 150.0 }
+    MeetsWarmIdleCpuTarget  = ($validRun -and $null -ne $avgCpu -and $avgCpu -le 0.5)
+    MeetsWarmIdleMemTarget  = ($validRun -and $null -ne $peakMainWs -and $peakMainWs -le 150.0)
+    Samples                 = $samples
 }
 
 if ([string]::IsNullOrWhiteSpace($OutJsonPath)) {
@@ -88,7 +227,8 @@ if ([string]::IsNullOrWhiteSpace($OutJsonPath)) {
 }
 $dir = Split-Path -Parent $OutJsonPath
 if ($dir) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
-$summary | ConvertTo-Json -Depth 5 | Set-Content -Path $OutJsonPath -Encoding UTF8
+$summary | ConvertTo-Json -Depth 6 | Set-Content -Path $OutJsonPath -Encoding UTF8
 
-Write-Host "Perf Summary ($Profile, $($samples.Count) samples): AvgCPU=$avgCpu%, PeakWS=${maxWs}MB, PeakHandles=$maxHnd"
+Write-Host "Perf Summary ($Profile, valid=$validRun, samples=$($samples.Count), elapsed=${actualElapsedSec}s): AvgCPU=$avgCpu% (P95=$p95Cpu%), MainPeakWS=${peakMainWs}MB, AggPeakWS=${peakAggWs}MB, Growth=${memGrowthMb}MB, DiskWrite=${totalDiskWriteBytes}B"
 Write-Host "Saved to $OutJsonPath"
+if (-not $validRun) { exit 2 }

@@ -110,13 +110,16 @@ public sealed class DiagnosticsService
             isX64 ? SelfTestStatus.Pass : SelfTestStatus.Warning,
             $"{RuntimeInformation.OSDescription} ({RuntimeInformation.ProcessArchitecture}, {RuntimeInformation.FrameworkDescription})"));
 
-        // 2. Display & Refresh Timing
+        // 2. Display & Refresh Timing (distinguish measured DWM timing vs 60 Hz fallback)
+        var liveTiming = DisplayMotionHelper.QueryPrimaryDisplayTiming();
         checks.Add(new SelfTestCheckResult(
             "env.display",
             "Display",
             "Primary Display Refresh & Motion",
-            snap.DisplayRefreshHz >= 60 ? SelfTestStatus.Pass : SelfTestStatus.Warning,
-            $"{snap.DisplayRefreshHz:F0} Hz (frame budget {snap.FrameBudgetMs:F2} ms), Reduced Motion: {(snap.ReducedMotionEnabled ? "On" : "Off")}"));
+            liveTiming.IsMeasured && liveTiming.RefreshRateHz >= 60 ? SelfTestStatus.Pass : SelfTestStatus.Warning,
+            liveTiming.IsMeasured
+                ? $"Measured {liveTiming.RefreshRateHz:F0} Hz (frame budget {liveTiming.FrameBudgetMs:F2} ms), Reduced Motion: {(liveTiming.ReducedMotionEnabled ? "On" : "Off")}"
+                : $"Estimated {liveTiming.RefreshRateHz:F0} Hz fallback (DWM timing unavailable), Reduced Motion: {(liveTiming.ReducedMotionEnabled ? "On" : "Off")}"));
 
         // 3. Dock & Shortcut Enumeration
         var dockItems = App.Dock.GetSnapshot();
@@ -213,6 +216,18 @@ public sealed class DiagnosticsService
             snap.NekoDropStatus,
             Remediation: App.NekoDrop.Current.Connected ? null : "Start the NekoDrop companion app on this PC."));
 
+        // 8b. LocalSend Fallback Detection
+        string? localSendExe = App.NekoDrop.FindLocalSendExecutable();
+        checks.Add(new SelfTestCheckResult(
+            "apple.localsend",
+            "Apple Ecosystem",
+            "LocalSend Fallback",
+            localSendExe is not null ? SelfTestStatus.RequiresHardware : SelfTestStatus.Unavailable,
+            localSendExe is not null
+                ? "LocalSend executable detected (transfer requires live partner device)"
+                : "LocalSend not installed",
+            Remediation: localSendExe is not null ? null : "Install LocalSend from localsend.org if you want a LAN transfer fallback."));
+
         // 9. SignalRGB Free + Nollie ARGB (UDP is fire-and-forget — never unconditional Pass)
         bool rgbConfigured = App.SignalRgb.UdpConfig.Enabled || App.SignalRgb.Presets.Count > 0;
         checks.Add(new SelfTestCheckResult(
@@ -236,8 +251,7 @@ public sealed class DiagnosticsService
             fanReady ? $"Discovered {fanCount} FanControl profile(s)" : "FanControl executable or profiles not detected",
             Remediation: fanReady ? null : "Set your FanControl path or API URL in Settings."));
 
-        // 11. Sunshine Streaming Mode (running process != active stream)
-        App.StreamingMode.RefreshNow();
+        // 11. Sunshine Streaming Mode (read-only snapshot; never mutates streaming/RGB state)
         var sunEval = App.StreamingMode.LastEvaluation;
         bool sunLogExists = File.Exists(App.StreamingMode.SunshineLogPath);
         checks.Add(new SelfTestCheckResult(
