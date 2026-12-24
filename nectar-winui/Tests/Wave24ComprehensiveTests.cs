@@ -201,6 +201,7 @@ const mapObj = {
   flyTo() {}
 };
 globalThis.window = {
+  addEventListener() {},
   chrome: { webview: { postMessage(msg) { events.push(JSON.parse(msg)); } } }
 };
 globalThis.document = {

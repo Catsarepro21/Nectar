@@ -516,16 +516,14 @@ public sealed class SignalRgbService : IDisposable
         {
             return (false, "URL must start with signalrgb://");
         }
-        string normalized = EnsureSilentLaunchUrl(trimmed);
-
         lock (_sync)
         {
             _coordinatorAdaptiveMode = SignalRgbMode.Custom;
-            _coordinatorAdaptivePresetUrl = normalized;
+            _coordinatorAdaptivePresetUrl = trimmed;
         }
 
         var (resolvedMode, resolvedUrl) = ResolveCoordinatedTarget();
-        if (resolvedMode != SignalRgbMode.Custom || !string.Equals(resolvedUrl, normalized, StringComparison.OrdinalIgnoreCase))
+        if (resolvedMode != SignalRgbMode.Custom || !string.Equals(resolvedUrl, trimmed, StringComparison.OrdinalIgnoreCase))
         {
             return (true, $"Deferred ({resolvedMode} priority active)");
         }
@@ -540,13 +538,13 @@ public sealed class SignalRgbService : IDisposable
         {
             return (false, "URL must start with signalrgb://");
         }
-        string normalized = EnsureSilentLaunchUrl(preset.Url.Trim());
+        string trimmed = preset.Url.Trim();
         // Update desired baseline without mutating _lastCustomPresetUrl (applied state)
-        SetBaselineCustomPreset(normalized);
+        SetBaselineCustomPreset(trimmed);
         lock (_sync)
         {
             _manualOverrideMode = SignalRgbMode.Custom;
-            _manualOverridePresetUrl = normalized;
+            _manualOverridePresetUrl = trimmed;
         }
         var (_, ok, msg) = ApplyCoordinatedStateDetailed(udpSink, allowUriLaunch);
         return ok ? (true, $"Manual RGB override: {preset.Name}") : (false, msg);
@@ -557,13 +555,13 @@ public sealed class SignalRgbService : IDisposable
 
     public bool SetManualOverride(SignalRgbMode? mode, string? customPresetUrl = null, Action<byte[]>? udpSink = null, bool allowUriLaunch = true)
     {
-        string? normalized = mode == SignalRgbMode.Custom && !string.IsNullOrWhiteSpace(customPresetUrl)
-            ? EnsureSilentLaunchUrl(customPresetUrl.Trim())
+        string? trimmed = mode == SignalRgbMode.Custom && !string.IsNullOrWhiteSpace(customPresetUrl)
+            ? customPresetUrl.Trim()
             : null;
         lock (_sync)
         {
             _manualOverrideMode = mode;
-            _manualOverridePresetUrl = normalized;
+            _manualOverridePresetUrl = trimmed;
         }
         return ApplyCoordinatedStateDetailed(udpSink, allowUriLaunch).Changed;
     }
@@ -580,7 +578,7 @@ public sealed class SignalRgbService : IDisposable
             else
             {
                 _baselineMode = SignalRgbMode.Custom;
-                _baselineCustomPresetUrl = EnsureSilentLaunchUrl(customPresetUrl.Trim());
+                _baselineCustomPresetUrl = customPresetUrl.Trim();
                 // Intentionally do NOT mutate _lastCustomPresetUrl here; applied state updates only after dispatch succeeds.
             }
         }
