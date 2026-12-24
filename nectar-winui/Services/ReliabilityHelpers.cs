@@ -598,7 +598,7 @@ public static partial class ReliabilityHelpers
             {
                 char c = subject[i];
                 if (c == '"') { inQuotes = !inQuotes; i++; continue; }
-                if (c == '\' && i + 1 < n) { val.Append(subject[i + 1]); i += 2; continue; }
+                if (c == '\\' && i + 1 < n) { val.Append(subject[i + 1]); i += 2; continue; }
                 if (c == ',' && !inQuotes) { i++; break; }
                 val.Append(c);
                 i++;
