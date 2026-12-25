@@ -153,6 +153,21 @@ public partial class App : Application
     public void SyncRadialRingEnabled() => _radialRingWindow?.SyncEnabledState();
     public void ToggleBrightnessFlyout() => _brightnessFlyoutWindow?.TogglePinned();
     public void SyncBrightnessEdgeSliderEnabled() => _brightnessFlyoutWindow?.SyncEnabledState();
+    public void SyncIzzyPetVisibility() => _islandWindow?.SyncIzzyPetVisibility();
+    public void PetIzzy() => _islandWindow?.PetIzzyFromCommand();
+
+    public void LaunchGoogleLensOrDesktopApp()
+    {
+        var result = GoogleDesktopLensService.TryLaunchGoogleDesktopApp();
+        if (result.LaunchedDesktopApp)
+        {
+            ShowNotchToast(result.Title, result.Detail);
+        }
+        else
+        {
+            LaunchScreenCapture(ScreenCaptureMode.GoogleLens);
+        }
+    }
     public void StepVolumeFromWheel(int deltaPercent) => _volumeFlyoutWindow?.StepMasterVolume(deltaPercent);
 
     public void LaunchScreenCapture(ScreenCaptureMode mode)

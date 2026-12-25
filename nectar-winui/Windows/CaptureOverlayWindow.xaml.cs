@@ -79,6 +79,10 @@ public sealed partial class CaptureOverlayWindow : Window
         {
             HintText.Text = "Drag over text to copy via OCR · Esc to cancel";
         }
+        else if (_mode == ScreenCaptureMode.GoogleLens)
+        {
+            HintText.Text = "Drag to snip & search with Google Lens · Esc to cancel";
+        }
         else
         {
             HintText.Text = "Drag to snip straight into Drop tray · Esc to cancel";
@@ -203,6 +207,23 @@ public sealed partial class CaptureOverlayWindow : Window
                 else
                 {
                     _onCompletedMessage?.Invoke("No text detected in region");
+                }
+            }
+            else if (_mode == ScreenCaptureMode.GoogleLens)
+            {
+                string? pngPath = await ScreenCaptureService.SaveRegionPngAsync(sx, sy, sw, sh);
+                if (!string.IsNullOrEmpty(pngPath))
+                {
+                    try
+                    {
+                        var file = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(pngPath);
+                        var pkg = new global::Windows.ApplicationModel.DataTransfer.DataPackage();
+                        pkg.SetBitmap(global::Windows.Storage.Streams.RandomAccessStreamReference.CreateFromFile(file));
+                        global::Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(pkg);
+                    }
+                    catch { }
+                    GoogleDesktopLensService.OpenGoogleLensWeb();
+                    _onCompletedMessage?.Invoke("Snip copied — press Ctrl+V in Google Lens");
                 }
             }
         }

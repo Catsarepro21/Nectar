@@ -406,6 +406,65 @@ public sealed partial class IslandWindow : Window
         });
     }
 
+    private int _izzyPetClicks;
+
+    public void SyncIzzyPetVisibility()
+    {
+        DispatcherQueue.TryEnqueue(UpdateIzzyPetVisual);
+    }
+
+    public void PetIzzyFromCommand()
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _izzyPetClicks++;
+            ShowTransientToast("Izzy", IzzyPetEngine.PickPurrMessage(_izzyPetClicks), "Notch Companion");
+        });
+    }
+
+    private void IzzyPet_Click(object sender, RoutedEventArgs e)
+    {
+        _izzyPetClicks++;
+        ShowTransientToast("Izzy", IzzyPetEngine.PickPurrMessage(_izzyPetClicks), "Notch Companion");
+    }
+
+    private void UpdateIzzyPetVisual()
+    {
+        if (IzzyPetButton is null) return;
+        bool enabled = App.Settings.IzzyPetEnabled && !App.GamingMode.IsActualGamingActive;
+        IzzyPetButton.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+        if (!enabled) return;
+
+        double dx = 0, dy = 0;
+        if (Win32InteropHelper.GetCursorPos(out var pt))
+        {
+            var mon = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
+            double notchCenterX = (mon.rcWork.Left + mon.rcWork.Right) * 0.5;
+            dx = pt.X - notchCenterX;
+            dy = pt.Y - (mon.rcWork.Top + 18);
+        }
+
+        var ctx = new IzzyInputContext(
+            IsGamingActive: App.GamingMode.IsActualGamingActive,
+            HasPendingAlertOrApproval: false,
+            IsAgentOrBuildRunning: false,
+            IsDraggingOrHoveringNotch: Math.Abs(dx) < 260 && dy < 140,
+            IsFocusTimerActive: false,
+            IdleSeconds: 0,
+            CursorDeltaX: dx,
+            CursorDeltaY: dy,
+            TickMs: Environment.TickCount64);
+
+        var frame = IzzyPetEngine.BuildFrame(ctx);
+        IzzyEyesOpen.Visibility = frame.EyesClosed ? Visibility.Collapsed : Visibility.Visible;
+        IzzyEyesClosed.Visibility = frame.EyesClosed ? Visibility.Visible : Visibility.Collapsed;
+        IzzyPupilTranslate.X = frame.EyeOffsetX;
+        IzzyPupilTranslate.Y = frame.EyeOffsetY;
+        IzzyTailRotate.Angle = frame.TailAngleDeg;
+        IzzyEarTranslate.Y = frame.EarTwitchOffsetY;
+        ToolTipService.SetToolTip(IzzyPetButton, frame.Tooltip);
+    }
+
     private void OnDisplayPreferencesChanged(object? sender, EventArgs e)
     {
         DispatcherQueue.TryEnqueue(() => { if (_isExpanded && _activeTab == 6) RefreshAlertsView(); });
@@ -1618,6 +1677,7 @@ public sealed partial class IslandWindow : Window
         if (clockStr == _lastClockMinute) return;
         _lastClockMinute = clockStr;
         CompactClockText.Text = clockStr;
+        UpdateIzzyPetVisual();
         StatusClockText.Text = clockStr;
         StatusDateText.Text = now.ToString("ddd, MMM d");
     }

@@ -46,5 +46,7 @@
     <Compile Include="..\Services\Integrations\DropAndAlertsIntegrations.cs" Link="Integrations\DropAndAlertsIntegrations.cs" />
     <Compile Include="..\Services\RadialRingEngine.cs" Link="RadialRingEngine.cs" />
     <Compile Include="..\Services\DisplayBrightnessEngine.cs" Link="DisplayBrightnessEngine.cs" />
+    <Compile Include="..\Services\IzzyPetEngine.cs" Link="IzzyPetEngine.cs" />
+    <Compile Include="..\Services\GoogleDesktopLensService.cs" Link="GoogleDesktopLensService.cs" />
   </ItemGroup>
 </Project>

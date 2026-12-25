@@ -59,6 +59,7 @@ public sealed class NectarSettingsSnapshot
     public bool EnableWindowSnapHotkeys { get; set; } = true;
     public bool RadialRingEnabled { get; set; } = true;
     public bool BrightnessEdgeSliderEnabled { get; set; } = true;
+    public bool IzzyPetEnabled { get; set; } = true;
     public string NotchHotkeyPreset { get; set; } = nameof(Services.NotchHotkeyPreset.AltShiftN);
     public string SpotlightHotkeyPreset { get; set; } = nameof(Services.SpotlightHotkeyPreset.AltSpace);
     public string DockVisibilityMode { get; set; } = nameof(Services.DockVisibilityMode.SmartAutoHide);
@@ -119,6 +120,7 @@ public sealed class SettingsService
     private bool _excludeNotchFromCapture;
     private bool _radialRingEnabled = true;
     private bool _brightnessEdgeSliderEnabled = true;
+    private bool _izzyPetEnabled = true;
     private bool _findMyOfflinePrivacyMode = true;
 
     public static readonly IReadOnlyList<GlassPresetSpec> AllPresets =
@@ -204,6 +206,17 @@ public sealed class SettingsService
         {
             if (_brightnessEdgeSliderEnabled == value) return;
             _brightnessEdgeSliderEnabled = value;
+            SaveToDisk();
+        }
+    }
+
+    public bool IzzyPetEnabled
+    {
+        get => _izzyPetEnabled;
+        set
+        {
+            if (_izzyPetEnabled == value) return;
+            _izzyPetEnabled = value;
             SaveToDisk();
         }
     }
@@ -430,6 +443,7 @@ public sealed class SettingsService
             EnableWindowSnapHotkeys = EnableWindowSnapHotkeys,
             RadialRingEnabled = _radialRingEnabled,
             BrightnessEdgeSliderEnabled = _brightnessEdgeSliderEnabled,
+            IzzyPetEnabled = _izzyPetEnabled,
             NotchHotkeyPreset = App.AltTabHook.NotchHotkeyPreset.ToString(),
             SpotlightHotkeyPreset = App.AltTabHook.SpotlightHotkeyPreset.ToString(),
             DockVisibilityMode = App.Dock.VisibilityMode.ToString(),
@@ -528,6 +542,7 @@ public sealed class SettingsService
             EnableWindowSnapHotkeys = snap.EnableWindowSnapHotkeys;
             _radialRingEnabled = snap.RadialRingEnabled;
             _brightnessEdgeSliderEnabled = snap.BrightnessEdgeSliderEnabled;
+            _izzyPetEnabled = snap.IzzyPetEnabled;
 
             if (Enum.TryParse<DockVisibilityMode>(snap.DockVisibilityMode, ignoreCase: true, out var mode))
             {

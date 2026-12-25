@@ -11,7 +11,8 @@ public enum ScreenCaptureMode
 {
     SnipToDrop = 0,
     Ocr = 1,
-    Eyedropper = 2
+    Eyedropper = 2,
+    GoogleLens = 3
 }
 
 /// <summary>

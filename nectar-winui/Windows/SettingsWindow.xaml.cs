@@ -60,6 +60,7 @@ public sealed partial class SettingsWindow : Window
         ExcludeNotchFromCaptureToggle.IsOn = App.Settings.ExcludeNotchFromCapture;
         RadialRingToggle.IsOn = App.Settings.RadialRingEnabled;
         BrightnessEdgeSliderToggle.IsOn = App.Settings.BrightnessEdgeSliderEnabled;
+        IzzyPetToggle.IsOn = App.Settings.IzzyPetEnabled;
         SyncKeepAwakeCombo();
         GamingModeToggle.IsOn = App.GamingMode.ManualOverride;
         CalendarIcsUrlsBox.Text = string.Join(Environment.NewLine, App.Calendar.FeedUrls);
@@ -460,6 +461,7 @@ public sealed partial class SettingsWindow : Window
                 ExcludeNotchFromCaptureToggle.IsOn = App.Settings.ExcludeNotchFromCapture;
                 RadialRingToggle.IsOn = App.Settings.RadialRingEnabled;
                 BrightnessEdgeSliderToggle.IsOn = App.Settings.BrightnessEdgeSliderEnabled;
+                IzzyPetToggle.IsOn = App.Settings.IzzyPetEnabled;
                 GamingModeToggle.IsOn = App.GamingMode.ManualOverride;
                 CalendarIcsUrlsBox.Text = string.Join(Environment.NewLine, App.Calendar.FeedUrls);
                 FanControlPathBox.Text = App.Telemetry.FanControlPath;
@@ -574,6 +576,7 @@ public sealed partial class SettingsWindow : Window
             ExcludeNotchFromCaptureToggle.IsOn = App.Settings.ExcludeNotchFromCapture;
             RadialRingToggle.IsOn = App.Settings.RadialRingEnabled;
             BrightnessEdgeSliderToggle.IsOn = App.Settings.BrightnessEdgeSliderEnabled;
+            IzzyPetToggle.IsOn = App.Settings.IzzyPetEnabled;
             _initializing = false;
         });
     }
@@ -889,6 +892,13 @@ public sealed partial class SettingsWindow : Window
         if (_initializing) return;
         App.Settings.BrightnessEdgeSliderEnabled = BrightnessEdgeSliderToggle.IsOn;
         (Application.Current as App)?.SyncBrightnessEdgeSliderEnabled();
+    }
+
+    private void IzzyPetToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        App.Settings.IzzyPetEnabled = IzzyPetToggle.IsOn;
+        (Application.Current as App)?.SyncIzzyPetVisibility();
     }
 
     private void GenerateClipSyncSecret_Click(object sender, RoutedEventArgs e)

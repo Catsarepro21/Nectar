@@ -240,6 +240,12 @@
                                       OnContent="On (Right-edge hover)"
                                       Toggled="BrightnessEdgeSliderToggle_Toggled" />
 
+                        <ToggleSwitch x:Name="IzzyPetToggle"
+                                      Header="Izzy Notch Companion (Grey &amp; White Cat on the Notch Pill)"
+                                      OffContent="Hidden"
+                                      OnContent="Perched on Notch"
+                                      Toggled="IzzyPetToggle_Toggled" />
+
                         <ToggleSwitch x:Name="GamingModeToggle"
                                       Header="Gaming Mode Override (suppresses auto-hide &amp; Notch popups)"
                                       OffContent="Auto-detect D3D fullscreen"

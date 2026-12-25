@@ -364,6 +364,9 @@ public sealed partial class SpotlightWindow : Window
         catalog.Add(new PaletteItem("act:brightness_flyout", "Display Brightness & Sub-Zero Dimmer", "Open unified DDC/CI monitor slider, Sub-Zero veil & input switch", "\uE706", PaletteItemKind.Action, "Display", "brightness_flyout"));
         catalog.Add(new PaletteItem("act:reset_veil", "Reset Sub-Zero Dimmer Veil", "Clear software night-dimming veil and restore visibility", "\uE708", PaletteItemKind.Action, "Display", "reset_veil"));
         catalog.Add(new PaletteItem("act:capture_snip", "Snip to Drop (Screenshot)", "Capture region straight into AirDrop / NekoDrop tray", "\uE722", PaletteItemKind.Action, "Capture", "capture_snip"));
+        catalog.Add(new PaletteItem("act:google_lens_app", "Google Lens & AI Mode (Google App)", "Open Google App for Windows (built-in Lens & AI Mode) or Snip-to-Lens", "\uE721", PaletteItemKind.Action, "Capture", "google_lens_app"));
+        catalog.Add(new PaletteItem("act:capture_lens", "Snip to Google Lens", "Drag over any region to copy & search on Google Lens", "\uE722", PaletteItemKind.Action, "Capture", "capture_lens"));
+        catalog.Add(new PaletteItem("act:pet_izzy", "Pet Izzy (Notch Cat)", "Say hi to Izzy perched on the Notch", "\uEB51", PaletteItemKind.Action, "Companion", "pet_izzy"));
         catalog.Add(new PaletteItem("act:capture_ocr", "OCR Text from Screen", "Drag over any region to extract & copy text offline", "\uE8D2", PaletteItemKind.Action, "Capture", "capture_ocr"));
         catalog.Add(new PaletteItem("act:capture_color", "Pick Screen Color (#HEX)", "Sample any pixel color and copy hex code", "\uEF3C", PaletteItemKind.Action, "Capture", "capture_color"));
         catalog.Add(new PaletteItem("act:snap_left", "Snap Window: Left Half", "Tile active window to left half of work area", "\uE737", PaletteItemKind.Action, "Snap", "snap:left"));
@@ -1274,6 +1277,9 @@ public sealed partial class SpotlightWindow : Window
                 app?.ShowNotchToast("Sub-Zero Veil", "Cleared software dimmer");
                 break;
             case "capture_snip": app?.LaunchScreenCapture(ScreenCaptureMode.SnipToDrop); break;
+            case "google_lens_app": app?.LaunchGoogleLensOrDesktopApp(); break;
+            case "capture_lens": app?.LaunchScreenCapture(ScreenCaptureMode.GoogleLens); break;
+            case "pet_izzy": app?.PetIzzy(); break;
             case "capture_ocr": app?.LaunchScreenCapture(ScreenCaptureMode.Ocr); break;
             case "capture_color": app?.LaunchScreenCapture(ScreenCaptureMode.Eyedropper); break;
             case "mic_mute":
