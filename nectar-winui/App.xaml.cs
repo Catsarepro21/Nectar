@@ -39,6 +39,7 @@ public partial class App : Application
     public static DiagnosticsService Diagnostics { get; } = new();
     public static FindMyService FindMy { get; } = new();
     public static StreamingModeService StreamingMode { get; } = new();
+    public static IntegrationHubService Integrations { get; } = new();
 
     private static Mutex? _singleInstanceMutex;
     private static int _ownsSingleInstance;
@@ -111,6 +112,7 @@ public partial class App : Application
         Media.TrackChanged += (_, snap) => _islandWindow?.ShowTransientToast("Now Playing", snap.Title, snap.Artist);
         AgentHook.AgentEventReceived += (_, ev) => _islandWindow?.ShowTransientToast(ev.Agent, ev.Status, ev.Detail);
         AgentHook.Start();
+        Integrations.AlertRaised += (_, alert) => _islandWindow?.ShowTransientToast(alert.SourceName, alert.Title, alert.Body);
         Updater.UpdateVerifiedReady += (_, rel) =>
         {
             _islandWindow?.ShowTransientToast("Nectar Update Verified", $"{rel.TagName} ready to install", "Open Settings to restart & install");
@@ -206,6 +208,7 @@ public partial class App : Application
         Cleanup(KeepAwake.Dispose);
         Cleanup(Updater.Dispose);
         Cleanup(StreamingMode.Dispose);
+        Cleanup(Integrations.Dispose);
         Cleanup(SignalRgb.Dispose);
         try { _singleInstanceMutex?.ReleaseMutex(); } catch { }
         _singleInstanceMutex?.Dispose();

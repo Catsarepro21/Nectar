@@ -1,3 +1,4 @@
+using Nectar.WinUI.Services.Integrations;
 using System.Diagnostics;
 using System.Numerics;
 using System.Text;
@@ -193,6 +194,7 @@ public sealed partial class IslandWindow : Window
         App.Settings.NotchVisibilityModeChanged += OnNotchVisibilityModeChanged;
         App.Settings.DisplayPreferencesChanged += OnDisplayPreferencesChanged;
         App.Adaptive.StateChanged += OnAdaptiveStateChanged;
+        App.Integrations.StateChanged += OnIntegrationsStateChanged;
         RefreshAdaptiveStatusUi();
         App.GamingMode.GamingModeChanged += OnGamingModeChanged;
         App.GamingMode.ForegroundWindowChanged += OnForegroundWindowChanged;
@@ -334,6 +336,7 @@ public sealed partial class IslandWindow : Window
             App.Settings.NotchVisibilityModeChanged -= OnNotchVisibilityModeChanged;
             App.Settings.DisplayPreferencesChanged -= OnDisplayPreferencesChanged;
         App.Adaptive.StateChanged -= OnAdaptiveStateChanged;
+        App.Integrations.StateChanged -= OnIntegrationsStateChanged;
             App.GamingMode.GamingModeChanged -= OnGamingModeChanged;
             App.GamingMode.ForegroundWindowChanged -= OnForegroundWindowChanged;
             App.HardwareHud.HudEventRaised -= OnHardwareHudEvent;
@@ -1977,6 +1980,46 @@ public sealed partial class IslandWindow : Window
             };
             MediaOutputFlyout.Items.Add(item);
         }
+
+        if (App.Integrations.IsEnabled("spotify"))
+        {
+            MediaOutputFlyout.Items.Add(new MenuFlyoutSeparator());
+            var spotifySub = new MenuFlyoutSubItem
+            {
+                Text = "Spotify Connect",
+                Icon = new FontIcon { Glyph = "\uE8D6" }
+            };
+            var devices = App.Integrations.SpotifyDevices;
+            if (devices.Count == 0)
+            {
+                var refreshItem = new MenuFlyoutItem { Text = "Refresh Spotify Connect devices…" };
+                refreshItem.Click += async (_, _) =>
+                {
+                    var found = await App.Integrations.RefreshSpotifyDevicesAsync();
+                    ShowTransientToast("Spotify Connect", found.Count > 0 ? $"Found {found.Count} device(s)" : "No active Spotify devices", "Open output menu to transfer");
+                };
+                spotifySub.Items.Add(refreshItem);
+            }
+            else
+            {
+                foreach (var spDev in devices)
+                {
+                    var capturedSp = spDev;
+                    var spItem = new ToggleMenuFlyoutItem
+                    {
+                        Text = $"{capturedSp.Name} ({capturedSp.Type})",
+                        IsChecked = capturedSp.IsActive
+                    };
+                    spItem.Click += async (_, _) =>
+                    {
+                        var (_, msg) = await App.Integrations.TransferSpotifyPlaybackAsync(capturedSp.Id, capturedSp.Name);
+                        ShowTransientToast("Spotify Connect", msg, string.Empty);
+                    };
+                    spotifySub.Items.Add(spItem);
+                }
+            }
+            MediaOutputFlyout.Items.Add(spotifySub);
+        }
     }
 
     private void ApplyCachedControlCenterState()
@@ -2637,6 +2680,10 @@ public sealed partial class IslandWindow : Window
             _focusEndsAtUtc = DateTimeOffset.UtcNow + _focusRemaining;
             _focusTimer.Start();
             FocusStartPauseBtn.Content = "Pause";
+            if (App.Integrations.IsEnabled("slack"))
+            {
+                _ = App.Integrations.SetSlackFocusStatusAsync(_focusEndsAtUtc);
+            }
         }
         else
         {
@@ -2656,6 +2703,10 @@ public sealed partial class IslandWindow : Window
         _focusRemaining = TimeSpan.FromMinutes(_focusPresetMinutes);
         _focusEndsAtUtc = default;
         FocusStartPauseBtn.Content = "Start";
+        if (App.Integrations.IsEnabled("slack"))
+        {
+            _ = App.Integrations.ClearSlackFocusStatusAsync();
+        }
         UpdateFocusText();
         RenderFocusRing();
     }
@@ -2668,6 +2719,10 @@ public sealed partial class IslandWindow : Window
             _focusRunning = false;
             _focusTimer.Stop();
             FocusPhase finishedPhase = _focusPhase;
+            if (App.Integrations.IsEnabled("slack"))
+            {
+                _ = App.Integrations.ClearSlackFocusStatusAsync();
+            }
 
             var today = DateOnly.FromDateTime(DateTime.Now);
             if (today != _focusSessionDate)
@@ -3009,6 +3064,7 @@ public sealed partial class IslandWindow : Window
         if (DropShelfPanel is null) return;
         DropShelfPanel.Children.Clear();
         UpdateDropSendControls();
+        RefreshDropIntegrationsRow();
 
         bool rippleMode = App.Settings.DropTabStyle == DropTabStyle.MinimalistRipple;
 
@@ -3888,6 +3944,55 @@ public sealed partial class IslandWindow : Window
             flyout.Items.Add(snapItem);
         }
 
+        bool anyCtrlApp = App.Integrations.IsEnabled("obs") ||
+                          App.Integrations.IsEnabled("premiere_pro") ||
+                          App.Integrations.IsEnabled("godot") ||
+                          App.Integrations.IsEnabled("slack");
+        if (anyCtrlApp)
+        {
+            flyout.Items.Add(new MenuFlyoutSeparator());
+            if (App.Integrations.IsEnabled("obs"))
+            {
+                var obsItem = new MenuFlyoutItem { Text = "OBS · Save Replay Buffer", Icon = new FontIcon { Glyph = "\uE714" } };
+                obsItem.Click += async (_, _) =>
+                {
+                    var (_, msg) = await App.Integrations.SaveObsReplayBufferAsync();
+                    ShowTransientToast("OBS Studio", msg, string.Empty);
+                };
+                flyout.Items.Add(obsItem);
+            }
+            if (App.Integrations.IsEnabled("premiere_pro"))
+            {
+                var prItem = new MenuFlyoutItem { Text = "Premiere · Add Timeline Marker", Icon = new FontIcon { Glyph = "\uE718" } };
+                prItem.Click += async (_, _) =>
+                {
+                    var (_, msg) = await App.Integrations.AddPremiereTimelineMarkerAsync();
+                    ShowTransientToast("Premiere Pro", msg, string.Empty);
+                };
+                flyout.Items.Add(prItem);
+            }
+            if (App.Integrations.IsEnabled("godot"))
+            {
+                var gdItem = new MenuFlyoutItem { Text = "Godot · Run Current Scene", Icon = new FontIcon { Glyph = "\uE768" } };
+                gdItem.Click += async (_, _) =>
+                {
+                    var (_, msg) = await App.Integrations.RunGodotCurrentSceneAsync();
+                    ShowTransientToast("Godot", msg, string.Empty);
+                };
+                flyout.Items.Add(gdItem);
+            }
+            if (App.Integrations.IsEnabled("slack"))
+            {
+                var slItem = new MenuFlyoutItem { Text = "Slack · Clear Focus Status", Icon = new FontIcon { Glyph = "\uE8BD" } };
+                slItem.Click += async (_, _) =>
+                {
+                    await App.Integrations.ClearSlackFocusStatusAsync();
+                    ShowTransientToast("Slack", "Cleared focus status", string.Empty);
+                };
+                flyout.Items.Add(slItem);
+            }
+        }
+
         flyout.ShowAt(CtrlQuickMoreBtn);
     }
 
@@ -4479,7 +4584,8 @@ public sealed partial class IslandWindow : Window
             return;
         }
 
-        if (!allowed && bbIncoming.Count == 0)
+        var intAlerts = App.Integrations.ActiveAlerts;
+        if (!allowed && bbIncoming.Count == 0 && intAlerts.Count == 0)
         {
             AlertsPermissionStatusText.Text = App.Notifications.StatusMessage;
             AlertsPermissionPanel.Visibility = Visibility.Visible;
@@ -4490,6 +4596,73 @@ public sealed partial class IslandWindow : Window
         AlertsPermissionPanel.Visibility = Visibility.Collapsed;
         AlertsScrollViewer.Visibility = Visibility.Visible;
         AlertsListPanel.Children.Clear();
+
+        foreach (var intAlert in intAlerts)
+        {
+            var capturedAlert = intAlert;
+            var aRow = new Grid { ColumnSpacing = 8, Padding = new Thickness(10, 7, 8, 7) };
+            aRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            aRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var textStack = new StackPanel { Spacing = 1 };
+            textStack.Children.Add(new TextBlock
+            {
+                Text = $"{capturedAlert.SourceName} · {App.Settings.FormatTime(capturedAlert.Timestamp.LocalDateTime)}",
+                FontFamily = new FontFamily("Segoe UI Variable"),
+                FontSize = 9.5,
+                Foreground = new SolidColorBrush(capturedAlert.IsUrgent ? Color.FromArgb(255, 251, 191, 36) : Color.FromArgb(255, 148, 163, 184))
+            });
+            textStack.Children.Add(new TextBlock
+            {
+                Text = capturedAlert.Title,
+                FontFamily = new FontFamily("Segoe UI Variable"),
+                FontSize = 11.5,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 245, 247, 250)),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxLines = 1
+            });
+            textStack.Children.Add(new TextBlock
+            {
+                Text = capturedAlert.Body,
+                FontFamily = new FontFamily("Segoe UI Variable"),
+                FontSize = 10.5,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 160, 170, 186)),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxLines = 1
+            });
+            Grid.SetColumn(textStack, 0);
+            aRow.Children.Add(textStack);
+            if (!string.IsNullOrWhiteSpace(capturedAlert.ActionPayload))
+            {
+                var actBtn = new Button
+                {
+                    Content = capturedAlert.ActionLabel ?? "Open",
+                    Height = 24,
+                    Padding = new Thickness(8, 0, 8, 0),
+                    CornerRadius = new CornerRadius(7),
+                    Background = new SolidColorBrush(Color.FromArgb(30, 255, 255, 255)),
+                    Foreground = new SolidColorBrush(Color.FromArgb(255, 245, 247, 250)),
+                    BorderThickness = new Thickness(0),
+                    FontSize = 10,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                actBtn.Click += async (_, _) =>
+                {
+                    var (_, msg) = await App.Integrations.ExecuteIntegrationActionAsync(capturedAlert.ActionPayload);
+                    if (!string.IsNullOrEmpty(msg)) ShowTransientToast(capturedAlert.SourceName, msg, string.Empty);
+                };
+                Grid.SetColumn(actBtn, 1);
+                aRow.Children.Add(actBtn);
+            }
+            AlertsListPanel.Children.Add(new Border
+            {
+                CornerRadius = new CornerRadius(10),
+                Background = new SolidColorBrush(Color.FromArgb(26, 255, 255, 255)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255)),
+                BorderThickness = new Thickness(1),
+                Child = aRow
+            });
+        }
 
         foreach (var bb in bbIncoming)
         {
@@ -4972,5 +5145,218 @@ public sealed partial class IslandWindow : Window
     }
 
     private void CalendarRefresh_Click(object sender, RoutedEventArgs e) => _ = App.Calendar.RefreshAsync();
-}
 
+    private void OnIntegrationsStateChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            RefreshLiveIntegrationsStrip();
+            RefreshDropIntegrationsRow();
+            if (_isExpanded && _activeTab == 6)
+            {
+                RefreshAlertsView();
+            }
+        });
+    }
+
+    private void RefreshLiveIntegrationsStrip()
+    {
+        if (LiveIntegrationsStrip is null) return;
+        var budgeted = IntegrationCatalog.BudgetNotchActivities(App.Integrations.LiveActivities, IntegrationCatalog.DefaultMaxVisibleNotchChips);
+        LiveIntegrationsStrip.Children.Clear();
+        if (budgeted.Visible.Count == 0)
+        {
+            LiveIntegrationsStrip.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        LiveIntegrationsStrip.Visibility = Visibility.Visible;
+        foreach (var act in budgeted.Visible)
+        {
+            var captured = act;
+            var btn = new Button
+            {
+                Height = 24,
+                Padding = new Thickness(8, 0, 8, 0),
+                CornerRadius = new CornerRadius(8),
+                Background = new SolidColorBrush(captured.IsWarning ? Color.FromArgb(44, 251, 191, 36) : Color.FromArgb(20, 255, 255, 255)),
+                BorderBrush = new SolidColorBrush(captured.IsWarning ? Color.FromArgb(90, 251, 191, 36) : Color.FromArgb(28, 255, 255, 255)),
+                BorderThickness = new Thickness(1),
+                Content = new TextBlock
+                {
+                    Text = $"{captured.Title} · {captured.Detail}",
+                    FontFamily = new FontFamily("Segoe UI Variable"),
+                    FontSize = 10,
+                    Foreground = new SolidColorBrush(Color.FromArgb(255, 236, 242, 250)),
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    MaxWidth = 175
+                }
+            };
+            if (!string.IsNullOrWhiteSpace(captured.ActionPayload))
+            {
+                ToolTipService.SetToolTip(btn, captured.ActionLabel ?? "Run action");
+                btn.Click += async (_, _) =>
+                {
+                    var (_, msg) = await App.Integrations.ExecuteIntegrationActionAsync(captured.ActionPayload);
+                    if (!string.IsNullOrEmpty(msg)) ShowTransientToast(captured.Title, msg, string.Empty);
+                };
+            }
+            LiveIntegrationsStrip.Children.Add(btn);
+        }
+
+        if (budgeted.Overflow.Count > 0)
+        {
+            var moreBtn = new Button
+            {
+                Height = 24,
+                Padding = new Thickness(7, 0, 7, 0),
+                CornerRadius = new CornerRadius(8),
+                Background = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255)),
+                BorderThickness = new Thickness(0),
+                Content = new TextBlock
+                {
+                    Text = $"+{budgeted.Overflow.Count}",
+                    FontFamily = new FontFamily("Segoe UI Variable"),
+                    FontSize = 10,
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                    Foreground = new SolidColorBrush(Color.FromArgb(255, 210, 220, 234))
+                }
+            };
+            var overflowFlyout = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight };
+            foreach (var ov in budgeted.Overflow)
+            {
+                var capOv = ov;
+                var mi = new MenuFlyoutItem { Text = $"{capOv.Title} · {capOv.Detail}" };
+                if (!string.IsNullOrWhiteSpace(capOv.ActionPayload))
+                {
+                    mi.Click += async (_, _) =>
+                    {
+                        var (_, msg) = await App.Integrations.ExecuteIntegrationActionAsync(capOv.ActionPayload);
+                        if (!string.IsNullOrEmpty(msg)) ShowTransientToast(capOv.Title, msg, string.Empty);
+                    };
+                }
+                overflowFlyout.Items.Add(mi);
+            }
+            moreBtn.Flyout = overflowFlyout;
+            LiveIntegrationsStrip.Children.Add(moreBtn);
+        }
+    }
+
+    private void RefreshDropIntegrationsRow()
+    {
+        if (DropIntegrationsRow is null) return;
+        DropIntegrationsRow.Children.Clear();
+
+        string? imagePath = _queuedDropFiles.FirstOrDefault(PhotoshopDropEngine.IsSupportedImageFile);
+        string? textPayload = App.ClipboardHistory.Items.FirstOrDefault()?.Text;
+        bool hasImage = !string.IsNullOrEmpty(imagePath);
+        bool hasText = !string.IsNullOrWhiteSpace(textPayload);
+
+        var targets = IntegrationCatalog.GetContextualDropTargets(App.Integrations.GetConfigsSnapshot(), hasText, hasImage);
+        if (targets.Count == 0)
+        {
+            DropIntegrationsRow.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        DropIntegrationsRow.Visibility = Visibility.Visible;
+        foreach (var target in targets)
+        {
+            var captured = target;
+            var pill = new Button
+            {
+                Height = 24,
+                Padding = new Thickness(8, 0, 8, 0),
+                CornerRadius = new CornerRadius(8),
+                Background = new SolidColorBrush(Color.FromArgb(22, 255, 255, 255)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(26, 255, 255, 255)),
+                BorderThickness = new Thickness(1),
+                Content = new TextBlock
+                {
+                    Text = captured.DisplayName,
+                    FontFamily = new FontFamily("Segoe UI Variable"),
+                    FontSize = 10,
+                    Foreground = new SolidColorBrush(Color.FromArgb(255, 226, 232, 240))
+                }
+            };
+
+            pill.Click += async (_, _) =>
+            {
+                if (captured.Id == "whatsapp" && hasText)
+                {
+                    var contacts = WhatsAppDropEngine.ParseQuickContacts(App.Integrations.GetConfig("whatsapp").TargetPathOrId);
+                    var fly = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft };
+                    var pickItem = new MenuFlyoutItem { Text = "Choose recipient in WhatsApp…" };
+                    pickItem.Click += (_, _) =>
+                    {
+                        string uri = WhatsAppDropEngine.BuildPrepareMessageUri(textPayload!, null);
+                        using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri) { UseShellExecute = true });
+                    };
+                    fly.Items.Add(pickItem);
+                    foreach (var c in contacts)
+                    {
+                        var capC = c;
+                        var ci = new MenuFlyoutItem { Text = $"Prepare for {capC.Name}" };
+                        ci.Click += (_, _) =>
+                        {
+                            string uri = WhatsAppDropEngine.BuildPrepareMessageUri(textPayload!, capC.PhoneDigits);
+                            using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri) { UseShellExecute = true });
+                        };
+                        fly.Items.Add(ci);
+                    }
+                    fly.ShowAt(pill);
+                }
+                else if (captured.Id == "notion" && hasText)
+                {
+                    var (_, msg) = await App.Integrations.SendToNotionDatabaseAsync(textPayload!);
+                    ShowTransientToast("Notion", msg, string.Empty);
+                }
+                else if (captured.Id == "chatgpt" && hasText)
+                {
+                    var prepared = ChatGptDropEngine.PrepareQuestion(textPayload!, App.Integrations.GetConfig("chatgpt").TargetPathOrId);
+                    var previewBox = new TextBox
+                    {
+                        Text = prepared.PreviewText,
+                        AcceptsReturn = true,
+                        TextWrapping = TextWrapping.Wrap,
+                        Width = 280,
+                        MaxHeight = 110,
+                        FontSize = 11
+                    };
+                    var sendBtn = new Button
+                    {
+                        Content = $"Share to ChatGPT ({prepared.CharacterCount} chars)",
+                        CornerRadius = new CornerRadius(8),
+                        HorizontalAlignment = HorizontalAlignment.Right
+                    };
+                    var fly = new Flyout
+                    {
+                        Content = new StackPanel
+                        {
+                            Spacing = 8,
+                            Children =
+                            {
+                                new TextBlock { Text = "Preview question before sharing", FontSize = 11.5, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
+                                previewBox,
+                                sendBtn
+                            }
+                        }
+                    };
+                    sendBtn.Click += (_, _) =>
+                    {
+                        var finalPrompt = ChatGptDropEngine.PrepareQuestion(previewBox.Text);
+                        using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(finalPrompt.LaunchUrl) { UseShellExecute = true });
+                        fly.Hide();
+                    };
+                    fly.ShowAt(pill);
+                }
+                else if (captured.Id == "photoshop" && hasImage)
+                {
+                    var (_, msg) = App.Integrations.RunPhotoshopActionOnImage(imagePath!);
+                    ShowTransientToast("Photoshop", msg, string.Empty);
+                }
+            };
+            DropIntegrationsRow.Children.Add(pill);
+        }
+    }
+}

@@ -702,8 +702,65 @@ public sealed partial class DockWindow : Window
             DockItemsPanel.Children.Add(btn);
         }
 
+        int extraDockItems = 0;
+        var quizlet = App.Integrations.GetPinnedQuizletSet();
+        if (quizlet is not null)
+        {
+            var qBtn = new Button
+            {
+                Width = 44,
+                Height = 44,
+                Padding = new Thickness(0),
+                CornerRadius = new CornerRadius(12),
+                Background = new SolidColorBrush(Color.FromArgb(26, 255, 255, 255)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(32, 255, 255, 255)),
+                BorderThickness = new Thickness(1),
+                Content = new FontIcon { Glyph = "\uE736", FontSize = 16, Foreground = new SolidColorBrush(Color.FromArgb(255, 236, 242, 250)) }
+            };
+            ToolTipService.SetToolTip(qBtn, $"Quizlet · {quizlet.Title} (Resume {quizlet.LastMode})");
+            qBtn.Click += (_, _) =>
+            {
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(quizlet.ResumeUrl) { UseShellExecute = true }); } catch { }
+            };
+            DockItemsPanel.Children.Add(qBtn);
+            extraDockItems++;
+        }
+
+        var xboxActive = App.Integrations.XboxInstalls.FirstOrDefault(x => x.IsInstalling);
+        if (App.Integrations.IsEnabled("xbox") && xboxActive is not null)
+        {
+            var xBtn = new Button
+            {
+                Width = 44,
+                Height = 44,
+                Padding = new Thickness(0),
+                CornerRadius = new CornerRadius(12),
+                Background = new SolidColorBrush(Color.FromArgb(26, 255, 255, 255)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(32, 255, 255, 255)),
+                BorderThickness = new Thickness(1),
+                Content = new StackPanel
+                {
+                    Spacing = 1,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Children =
+                    {
+                        new FontIcon { Glyph = "\uE7FC", FontSize = 13, Foreground = new SolidColorBrush(Color.FromArgb(255, 236, 242, 250)) },
+                        new TextBlock { Text = $"{xboxActive.ProgressPercent:F0}%", FontSize = 9, Foreground = new SolidColorBrush(Color.FromArgb(255, 196, 208, 224)), HorizontalAlignment = HorizontalAlignment.Center }
+                    }
+                }
+            };
+            ToolTipService.SetToolTip(xBtn, $"Xbox · Installing {xboxActive.GameTitle} ({xboxActive.ProgressPercent:F0}%)");
+            xBtn.Click += (_, _) =>
+            {
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("xbox://") { UseShellExecute = true }); } catch { }
+            };
+            DockItemsPanel.Children.Add(xBtn);
+            extraDockItems++;
+        }
+
         _pinnedButtonCount = items.Count(x => x.IsPinned);
-        _currentWidthDip = ComputeTargetWidthDip(items.Count);
+        _currentWidthDip = ComputeTargetWidthDip(items.Count + extraDockItems);
     }
 
     private void ShowPendingDockPreview()

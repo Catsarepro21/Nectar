@@ -1,3 +1,4 @@
+using Nectar.WinUI.Services.Integrations;
 using System.Diagnostics;
 using System.Numerics;
 using Microsoft.UI;
@@ -703,6 +704,106 @@ public sealed partial class SpotlightWindow : Window
             return list;
         }
 
+        // Opt-in Wave 25 Spotlight Integrations (meet, obs, todo, gtask, cal, fig, unity)
+        if (trimmed.Equals("meet", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("meet ", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!App.Integrations.IsEnabled("google_meet"))
+                return [new PaletteItem("int:meet:off", "Google Meet (Disabled)", "Enable in Settings → Integrations", "\uE717", PaletteItemKind.Action, "Settings", "settings")];
+            return
+            [
+                new PaletteItem("int:meet:jump", "Google Meet · Jump to Active Tab", "Switch straight to your active meeting tab", "\uE717", PaletteItemKind.Action, "Meet", "int:meet:jump_active_tab"),
+                new PaletteItem("int:meet:hand", "Google Meet · Raise / Lower Hand", "Toggle hand via browser extension bridge", "\uE815", PaletteItemKind.Action, "Meet", "int:meet:raise_hand")
+            ];
+        }
+
+        if (trimmed.Equals("obs", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("obs ", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!App.Integrations.IsEnabled("obsidian"))
+                return [new PaletteItem("int:obs:off", "Obsidian Daily Note (Disabled)", "Enable and set Vault Path in Settings → Integrations", "\uE70F", PaletteItemKind.Action, "Settings", "settings")];
+            string thought = trimmed.Length > 3 ? trimmed[3..].Trim() : string.Empty;
+            string preview = string.IsNullOrEmpty(thought) ? "Type: obs <timestamped thought>" : ObsidianDailyNoteEngine.FormatTimestampedThought(thought, DateTimeOffset.Now);
+            return [new PaletteItem("int:obs:append", "Obsidian · Append to Today's Daily Note", preview, "\uE70F", PaletteItemKind.Action, "Obsidian", $"int:obs:{thought}")];
+        }
+
+        if (trimmed.Equals("todo", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("todo ", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!App.Integrations.IsEnabled("todoist"))
+                return [new PaletteItem("int:todo:off", "Todoist Quick Capture (Disabled)", "Enable in Settings → Integrations", "\uE73E", PaletteItemKind.Action, "Settings", "settings")];
+            string raw = trimmed.Length > 4 ? trimmed[4..].Trim() : string.Empty;
+            var parsed = TodoistQuickCaptureEngine.ParseOneLine(raw);
+            string sub = string.IsNullOrEmpty(parsed.Content)
+                ? "Example: todo Buy resistors #Robotics tomorrow p1"
+                : $"{parsed.Content}{(parsed.ProjectName is not null ? $" · #{parsed.ProjectName}" : "")}{(parsed.DueString is not null ? $" · {parsed.DueString}" : "")} · P{5 - parsed.ApiPriority}";
+            return [new PaletteItem("int:todo:add", "Todoist · Capture Task", sub, "\uE73E", PaletteItemKind.Action, "Todoist", $"int:todo:{raw}")];
+        }
+
+        if (trimmed.Equals("gtask", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("gtask ", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!App.Integrations.IsEnabled("google_tasks"))
+                return [new PaletteItem("int:gtask:off", "Google Tasks (Disabled)", "Enable in Settings → Integrations", "\uE762", PaletteItemKind.Action, "Settings", "settings")];
+            string raw = trimmed.Length > 5 ? trimmed[5..].Trim() : string.Empty;
+            string? clip = App.ClipboardHistory.Items.FirstOrDefault()?.Text;
+            var parsed = GoogleTasksSpotlightEngine.ParseCapture(raw, clip, App.Integrations.GetConfig("google_tasks").TargetPathOrId);
+            string sub = string.IsNullOrEmpty(parsed.Title)
+                ? "Type: gtask [@List] Follow-up (or uses latest clipboard text)"
+                : $"List: {parsed.ListNameOrId} · {parsed.Title}";
+            return [new PaletteItem("int:gtask:add", "Google Tasks · Add Follow-Up", sub, "\uE762", PaletteItemKind.Action, "Tasks", $"int:gtask:{raw}")];
+        }
+
+        if (trimmed.Equals("cal", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("cal ", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!App.Integrations.IsEnabled("google_calendar"))
+                return [new PaletteItem("int:cal:off", "Google Calendar Create (Disabled)", "Enable in Settings → Integrations", "\uE787", PaletteItemKind.Action, "Settings", "settings")];
+            string raw = trimmed.Length > 3 ? trimmed[3..].Trim() : string.Empty;
+            var parsed = GoogleCalendarSpotlightEngine.ParseEventCommand(raw, DateTimeOffset.Now);
+            string guestPart = parsed.Guests.Count > 0 ? $" · {parsed.Guests.Count} guest(s)" : string.Empty;
+            string sub = string.IsNullOrEmpty(raw)
+                ? "Example: cal Design Review tomorrow 3pm with alex@example.com"
+                : $"{parsed.Title} · {parsed.Start:ddd h:mm tt}{guestPart}";
+            return [new PaletteItem("int:cal:create", "Google Calendar · Create Event", sub, "\uE787", PaletteItemKind.Action, "Calendar", $"int:cal:{raw}")];
+        }
+
+        if (trimmed.Equals("fig", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("fig ", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!App.Integrations.IsEnabled("figma"))
+                return [new PaletteItem("int:fig:off", "Figma Frames (Disabled)", "Enable & pin frames in Settings → Integrations", "\uE790", PaletteItemKind.Action, "Settings", "settings")];
+            string filter = trimmed.Length > 3 ? trimmed[3..].Trim() : string.Empty;
+            var pins = FigmaSpotlightEngine.SearchFrames(FigmaSpotlightEngine.ParsePinnedFrames(App.Integrations.GetConfig("figma").TargetPathOrId), filter);
+            if (pins.Count == 0)
+                return [new PaletteItem("int:fig:empty", "Figma · No matching pinned frames", "Add pinned frames in Settings → Integrations (Name | URL)", "\uE790", PaletteItemKind.Action, "Figma", "settings")];
+            return pins.Take(MaxResults).Select(p => new PaletteItem(
+                $"int:fig:{p.FileKey}:{p.NodeId}",
+                $"Figma · {p.Name}",
+                p.NodeId is not null ? $"Pinned frame ({p.NodeId})" : "Figma file",
+                "\uE790",
+                PaletteItemKind.Action,
+                "Figma",
+                $"url:{p.Url}")).ToList();
+        }
+
+        if (trimmed.Equals("unity", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("unity ", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!App.Integrations.IsEnabled("unity_hub"))
+                return [new PaletteItem("int:unity:off", "Unity Hub Projects (Disabled)", "Enable in Settings → Integrations", "\uE7FC", PaletteItemKind.Action, "Settings", "settings")];
+            string filter = trimmed.Length > 5 ? trimmed[5..].Trim() : string.Empty;
+            var projects = App.Integrations.LoadUnityProjects()
+                .Where(p => string.IsNullOrEmpty(filter) || p.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                .Take(MaxResults)
+                .ToList();
+            if (projects.Count == 0)
+                return [new PaletteItem("int:unity:none", "Unity Hub · No projects found", "Check Unity Hub projects-v1.json in Settings", "\uE7FC", PaletteItemKind.Action, "Unity", "settings")];
+            return projects.Select(p => new PaletteItem(
+                $"int:unity:{p.Name}",
+                p.Name,
+                p.IsEditorInstalled
+                    ? $"Unity {p.EditorVersion} · Installed · Launch directly"
+                    : $"Missing Unity {p.EditorVersion} · Click to install in Unity Hub",
+                "\uE7FC",
+                PaletteItemKind.Action,
+                p.IsEditorInstalled ? p.EditorVersion : "Missing Editor",
+                p.IsEditorInstalled ? $"int:unity_run:{p.EditorExecutablePath}|{p.ProjectPath}" : $"int:uri:{p.InstallDeepLink}")).ToList();
+        }
+
         return null;
     }
 
@@ -1085,6 +1186,77 @@ public sealed partial class SpotlightWindow : Window
             _ = App.Telemetry.ApplyFanProfileAsync(profile);
             app?.ShowNotchToast("FanControl", $"Applied {profile}");
             return;
+        }
+
+        if (payload.StartsWith("int:", StringComparison.Ordinal))
+        {
+            if (payload.StartsWith("int:meet:", StringComparison.Ordinal))
+            {
+                string action = payload["int:meet:".Length..];
+                _ = Task.Run(async () =>
+                {
+                    var (_, msg) = await App.Integrations.TriggerGoogleMeetActionAsync(action);
+                    app?.ShowNotchToast("Google Meet", msg);
+                });
+                return;
+            }
+            if (payload.StartsWith("int:obs:", StringComparison.Ordinal))
+            {
+                string thought = payload["int:obs:".Length..];
+                var res = App.Integrations.AppendObsidianDailyNote(thought);
+                app?.ShowNotchToast("Obsidian", res.Message);
+                return;
+            }
+            if (payload.StartsWith("int:todo:", StringComparison.Ordinal))
+            {
+                string input = payload["int:todo:".Length..];
+                _ = Task.Run(async () =>
+                {
+                    var (_, msg) = await App.Integrations.CaptureTodoistTaskAsync(input);
+                    app?.ShowNotchToast("Todoist", msg);
+                });
+                return;
+            }
+            if (payload.StartsWith("int:gtask:", StringComparison.Ordinal))
+            {
+                string input = payload["int:gtask:".Length..];
+                string? clip = App.ClipboardHistory.Items.FirstOrDefault()?.Text;
+                _ = Task.Run(async () =>
+                {
+                    var (_, msg) = await App.Integrations.CaptureGoogleTaskAsync(input, clip);
+                    app?.ShowNotchToast("Google Tasks", msg);
+                });
+                return;
+            }
+            if (payload.StartsWith("int:cal:", StringComparison.Ordinal))
+            {
+                string input = payload["int:cal:".Length..];
+                _ = Task.Run(async () =>
+                {
+                    var (_, msg) = await App.Integrations.CreateGoogleCalendarEventAsync(input);
+                    app?.ShowNotchToast("Google Calendar", msg);
+                });
+                return;
+            }
+            if (payload.StartsWith("int:unity_run:", StringComparison.Ordinal))
+            {
+                string rest = payload["int:unity_run:".Length..];
+                int sep = rest.IndexOf('|');
+                if (sep > 0)
+                {
+                    string exe = rest[..sep];
+                    string proj = rest[(sep + 1)..];
+                    using var _ = Process.Start(new ProcessStartInfo(exe, $"-projectPath \"{proj}\"") { UseShellExecute = true });
+                    app?.ShowNotchToast("Unity Hub", $"Opening {Path.GetFileName(proj)}");
+                }
+                return;
+            }
+            if (payload.StartsWith("int:uri:", StringComparison.Ordinal))
+            {
+                string uri = payload["int:uri:".Length..];
+                using var _ = Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
+                return;
+            }
         }
 
         switch (payload)

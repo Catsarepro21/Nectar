@@ -1,3 +1,4 @@
+using Nectar.WinUI.Services.Integrations;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -934,6 +935,7 @@ public sealed partial class SettingsWindow : Window
         DiscordQuickLinksBox.Text = string.Join(Environment.NewLine, App.Settings.DiscordQuickLinks);
         DiscordLinksStatusText.Text = $"{AppIntegrationService.ParseDiscordQuickLinks(App.Settings.DiscordQuickLinks).Count} channel(s)";
         RenderIntegrationsHealth();
+        RenderIntegrationCatalog();
     }
 
     private void RenderIntegrationsHealth()
@@ -1267,5 +1269,182 @@ public sealed partial class SettingsWindow : Window
         {
             DiagnosticsExportStatusText.Text = $"Copy failed: {ex.Message}";
         }
+    }
+
+    private string? _selectedIntegrationId;
+
+    private void IntegrationCatalogFilter_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        RenderIntegrationCatalog();
+    }
+
+    private void RenderIntegrationCatalog()
+    {
+        if (IntegrationCatalogListPanel is null) return;
+        var configs = App.Integrations.GetConfigsSnapshot();
+        int enabledCount = configs.Values.Count(c => c.Enabled);
+        if (IntegrationsEnabledCountText is not null)
+        {
+            IntegrationsEnabledCountText.Text = $"{enabledCount} / {IntegrationCatalog.All.Count} enabled";
+        }
+
+        IntegrationCategory? catFilter = null;
+        if (IntegrationCategoryCombo?.SelectedItem is ComboBoxItem cbi &&
+            cbi.Tag is string tag &&
+            !string.IsNullOrEmpty(tag) &&
+            Enum.TryParse<IntegrationCategory>(tag, out var parsedCat))
+        {
+            catFilter = parsedCat;
+        }
+
+        bool enabledOnly = IntegrationEnabledOnlyCheck?.IsChecked == true;
+        string query = IntegrationCatalogSearchBox?.Text ?? string.Empty;
+        var items = IntegrationCatalog.FilterCatalog(catFilter, null, query, configs, enabledOnly);
+
+        IntegrationCatalogListPanel.Children.Clear();
+        foreach (var desc in items)
+        {
+            var captured = desc;
+            var cfg = configs.TryGetValue(captured.Id, out var c) ? c : new IntegrationConfigEntry();
+
+            var row = new Grid { ColumnSpacing = 8, Padding = new Thickness(10, 6, 10, 6) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            string prefixTag = string.IsNullOrEmpty(captured.SpotlightPrefix) ? string.Empty : $" · {captured.SpotlightPrefix}";
+            var info = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+            info.Children.Add(new TextBlock
+            {
+                Text = $"{captured.DisplayName}  [{captured.Surface}{prefixTag}]",
+                FontSize = 12,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 241, 245, 249))
+            });
+            info.Children.Add(new TextBlock
+            {
+                Text = captured.Summary,
+                FontSize = 10.5,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 160, 174, 192)),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxLines = 1
+            });
+            Grid.SetColumn(info, 0);
+            row.Children.Add(info);
+
+            var cfgBtn = new Button
+            {
+                Content = "Configure",
+                CornerRadius = new CornerRadius(7),
+                Padding = new Thickness(9, 3, 9, 3),
+                FontSize = 11,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            cfgBtn.Click += (_, _) => OpenIntegrationEditor(captured.Id);
+            Grid.SetColumn(cfgBtn, 1);
+            row.Children.Add(cfgBtn);
+
+            var toggle = new ToggleSwitch
+            {
+                IsOn = cfg.Enabled,
+                OnContent = "",
+                OffContent = "",
+                MinWidth = 0,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            toggle.Toggled += (_, _) =>
+            {
+                App.Integrations.SetEnabled(captured.Id, toggle.IsOn);
+                App.Settings.SaveToDisk();
+                if (IntegrationsEnabledCountText is not null)
+                {
+                    int nowOn = App.Integrations.GetConfigsSnapshot().Values.Count(x => x.Enabled);
+                    IntegrationsEnabledCountText.Text = $"{nowOn} / {IntegrationCatalog.All.Count} enabled";
+                }
+            };
+            Grid.SetColumn(toggle, 2);
+            row.Children.Add(toggle);
+
+            IntegrationCatalogListPanel.Children.Add(new Border
+            {
+                CornerRadius = new CornerRadius(8),
+                Background = new SolidColorBrush(Color.FromArgb(18, 255, 255, 255)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(22, 255, 255, 255)),
+                BorderThickness = new Thickness(1),
+                Child = row
+            });
+        }
+    }
+
+    private void OpenIntegrationEditor(string integrationId)
+    {
+        var desc = IntegrationCatalog.FindById(integrationId);
+        if (desc is null || IntegrationEditorPanel is null) return;
+        var cfg = App.Integrations.GetConfig(integrationId);
+        _selectedIntegrationId = desc.Id;
+
+        IntegrationEditorPanel.Visibility = Visibility.Visible;
+        IntegrationEditorTitleText.Text = $"{desc.DisplayName} ({desc.Surface})";
+        IntegrationEditorSummaryText.Text = string.IsNullOrEmpty(desc.SpotlightPrefix)
+            ? desc.Summary
+            : $"{desc.Summary}  Spotlight prefix: '{desc.SpotlightPrefix} '";
+
+        IntegrationEditorEndpointBox.Visibility = string.IsNullOrEmpty(desc.EndpointLabel) ? Visibility.Collapsed : Visibility.Visible;
+        IntegrationEditorEndpointBox.Header = desc.EndpointLabel;
+        IntegrationEditorEndpointBox.Text = cfg.EndpointUrl;
+
+        IntegrationEditorTargetBox.Visibility = string.IsNullOrEmpty(desc.TargetLabel) ? Visibility.Collapsed : Visibility.Visible;
+        IntegrationEditorTargetBox.Header = desc.TargetLabel;
+        IntegrationEditorTargetBox.Text = cfg.TargetPathOrId;
+
+        IntegrationEditorExtraBox.Visibility = string.IsNullOrEmpty(desc.ExtraOptionLabel) ? Visibility.Collapsed : Visibility.Visible;
+        IntegrationEditorExtraBox.Header = desc.ExtraOptionLabel;
+        IntegrationEditorExtraBox.Text = cfg.ExtraOption;
+
+        IntegrationEditorSecretBox.Visibility = desc.RequiresSecret ? Visibility.Visible : Visibility.Collapsed;
+        IntegrationEditorSecretBox.Password = string.Empty;
+        IntegrationEditorSecretBox.PlaceholderText = cfg.HasSavedSecret ? "Saved (DPAPI-encrypted) — leave blank to keep" : "Paste token / API key";
+        IntegrationEditorClearSecretBtn.Visibility = desc.RequiresSecret && cfg.HasSavedSecret ? Visibility.Visible : Visibility.Collapsed;
+        IntegrationEditorStatusText.Text = cfg.Enabled ? "Enabled" : "Disabled (toggle on in list above)";
+    }
+
+    private void IntegrationEditorClose_Click(object sender, RoutedEventArgs e)
+    {
+        _selectedIntegrationId = null;
+        if (IntegrationEditorPanel is not null) IntegrationEditorPanel.Visibility = Visibility.Collapsed;
+    }
+
+    private void IntegrationEditorSave_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(_selectedIntegrationId)) return;
+        var cfg = App.Integrations.GetConfig(_selectedIntegrationId);
+        App.Integrations.UpdateConfig(
+            _selectedIntegrationId,
+            cfg.Enabled,
+            IntegrationEditorEndpointBox.Text,
+            IntegrationEditorTargetBox.Text,
+            IntegrationEditorExtraBox.Text,
+            newSecret: string.IsNullOrEmpty(IntegrationEditorSecretBox.Password) ? null : IntegrationEditorSecretBox.Password);
+        App.Settings.SaveToDisk();
+        IntegrationEditorSecretBox.Password = string.Empty;
+        IntegrationEditorStatusText.Text = "Saved cleanly.";
+        RenderIntegrationCatalog();
+    }
+
+    private async void IntegrationEditorPollNow_Click(object sender, RoutedEventArgs e)
+    {
+        IntegrationEditorStatusText.Text = "Refreshing…";
+        await App.Integrations.PollEnabledIntegrationsAsync();
+        IntegrationEditorStatusText.Text = $"Refreshed · {App.Integrations.LiveActivities.Count} live, {App.Integrations.ActiveAlerts.Count} alert(s)";
+    }
+
+    private void IntegrationEditorClearSecret_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(_selectedIntegrationId)) return;
+        var cfg = App.Integrations.GetConfig(_selectedIntegrationId);
+        App.Integrations.UpdateConfig(_selectedIntegrationId, cfg.Enabled, cfg.EndpointUrl, cfg.TargetPathOrId, cfg.ExtraOption, clearSecret: true);
+        IntegrationEditorClearSecretBtn.Visibility = Visibility.Collapsed;
+        IntegrationEditorStatusText.Text = "Cleared saved secret.";
     }
 }

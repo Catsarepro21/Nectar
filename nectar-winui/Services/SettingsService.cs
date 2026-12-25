@@ -1,3 +1,4 @@
+using Nectar.WinUI.Services.Integrations;
 using System.Text.Json;
 using Nectar.WinUI.Interop;
 using Windows.UI;
@@ -100,6 +101,7 @@ public sealed class NectarSettingsSnapshot
     public string AdGuardHomeUsername { get; set; } = string.Empty;
     public string SunshineUrl { get; set; } = string.Empty;
     public List<string> DiscordQuickLinks { get; set; } = [];
+    public Dictionary<string, IntegrationConfigEntry>? Integrations { get; set; }
 }
 
 public sealed class SettingsService
@@ -443,7 +445,8 @@ public sealed class SettingsService
             AdGuardHomeUrl = AdGuardHomeUrl,
             AdGuardHomeUsername = AdGuardHomeUsername,
             SunshineUrl = SunshineUrl,
-            DiscordQuickLinks = [.. DiscordQuickLinks]
+            DiscordQuickLinks = [.. DiscordQuickLinks],
+            Integrations = App.Integrations.ExportConfigs()
         };
 
         return JsonSerializer.Serialize(snapshot, IndentedJson);
@@ -597,6 +600,7 @@ public sealed class SettingsService
             if (snap.SunshineDisconnectDebouncePolls is >= 1 and <= 10) App.StreamingMode.DisconnectDebouncePolls = snap.SunshineDisconnectDebouncePolls;
             App.StreamingMode.UseSessionFlag = snap.SunshineUseSessionFlag;
             App.StreamingMode.SetManualOverride(snap.SunshineManualOverride);
+            App.Integrations.ImportConfigs(snap.Integrations);
 
             imported = true;
             statusMessage = "Imported settings successfully.";

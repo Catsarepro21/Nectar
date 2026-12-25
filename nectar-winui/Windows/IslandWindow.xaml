@@ -692,6 +692,13 @@
                                     </StackPanel>
                                 </Grid>
                             </Border>
+
+                            <!-- Opt-in Live Integrations Strip (strictly collapsed when idle, max 3 chips + overflow) -->
+                            <StackPanel x:Name="LiveIntegrationsStrip"
+                                        Orientation="Horizontal"
+                                        Spacing="6"
+                                        Margin="0,2,0,0"
+                                        Visibility="Collapsed" />
                         </StackPanel>
                     </Grid>
 
@@ -1166,9 +1173,16 @@
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
-                            <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
-                                <StackPanel x:Name="DropShelfPanel" Spacing="0" VerticalAlignment="Center" />
-                            </ScrollViewer>
+                            <Grid Grid.Row="0" RowSpacing="6">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
+                                    <StackPanel x:Name="DropShelfPanel" Spacing="0" VerticalAlignment="Center" />
+                                </ScrollViewer>
+                                <StackPanel x:Name="DropIntegrationsRow" Grid.Row="1" Orientation="Horizontal" Spacing="6" Visibility="Collapsed" />
+                            </Grid>
 
                             <Grid Grid.Row="1">
                                 <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Left" VerticalAlignment="Center">

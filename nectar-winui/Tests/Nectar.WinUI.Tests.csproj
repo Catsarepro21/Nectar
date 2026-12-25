@@ -40,5 +40,9 @@
     <Compile Include="..\Services\DockProfileMatcher.cs" Link="DockProfileMatcher.cs" />
     <Compile Include="..\Services\BlueBubblesSyncEngine.cs" Link="BlueBubblesSyncEngine.cs" />
     <Compile Include="..\Services\SelfTestRunner.cs" Link="SelfTestRunner.cs" />
+    <Compile Include="..\Services\Integrations\IntegrationCatalog.cs" Link="Integrations\IntegrationCatalog.cs" />
+    <Compile Include="..\Services\Integrations\NotchAndDockIntegrations.cs" Link="Integrations\NotchAndDockIntegrations.cs" />
+    <Compile Include="..\Services\Integrations\SpotlightAndControlsIntegrations.cs" Link="Integrations\SpotlightAndControlsIntegrations.cs" />
+    <Compile Include="..\Services\Integrations\DropAndAlertsIntegrations.cs" Link="Integrations\DropAndAlertsIntegrations.cs" />
   </ItemGroup>
 </Project>

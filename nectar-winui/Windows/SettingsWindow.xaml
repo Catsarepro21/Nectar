@@ -465,6 +465,64 @@
                     </StackPanel>
                 </Border>
 
+                <!-- OPT-IN APP INTEGRATIONS HUB (31 APPS — ZERO CLUTTER BY DEFAULT) -->
+                <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="18,16">
+                    <StackPanel Spacing="12">
+                        <Grid>
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="Opt-In App Integrations Hub (31 Apps)" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
+                                <TextBlock Text="Every integration starts disabled (0% idle CPU, zero Notch/Drop clutter). Toggle only the apps you use." FontSize="11.5" Foreground="#B3FFFFFF" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <TextBlock x:Name="IntegrationsEnabledCountText" Text="0 / 31 enabled" FontSize="11.5" Foreground="{StaticResource StatusMonochromeBrush}" HorizontalAlignment="Right" VerticalAlignment="Top" />
+                        </Grid>
+
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="170" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="IntegrationCatalogSearchBox" Grid.Column="0" PlaceholderText="Filter apps, surfaces, or prefixes…" TextChanged="IntegrationCatalogFilter_Changed" />
+                            <ComboBox x:Name="IntegrationCategoryCombo" Grid.Column="1" HorizontalAlignment="Stretch" SelectionChanged="IntegrationCatalogFilter_Changed">
+                                <ComboBoxItem Content="All Categories" Tag="" IsSelected="True" />
+                                <ComboBoxItem Content="Media &amp; Streaming" Tag="MediaAndStreaming" />
+                                <ComboBoxItem Content="Meetings &amp; Comms" Tag="MeetingsAndComms" />
+                                <ComboBoxItem Content="Productivity &amp; Notes" Tag="ProductivityAndNotes" />
+                                <ComboBoxItem Content="Study &amp; Mail" Tag="StudyAndMail" />
+                                <ComboBoxItem Content="Gaming" Tag="Gaming" />
+                                <ComboBoxItem Content="Creative &amp; Video" Tag="CreativeAndVideo" />
+                                <ComboBoxItem Content="Homelab &amp; Dev" Tag="HomelabAndDev" />
+                            </ComboBox>
+                            <CheckBox x:Name="IntegrationEnabledOnlyCheck" Grid.Column="2" Content="Enabled only" VerticalAlignment="Center" Checked="IntegrationCatalogFilter_Changed" Unchecked="IntegrationCatalogFilter_Changed" />
+                        </Grid>
+
+                        <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="IntegrationCatalogListPanel" Spacing="6" />
+                        </ScrollViewer>
+
+                        <!-- Single shared inline editor for whichever integration is selected -->
+                        <Border x:Name="IntegrationEditorPanel" Visibility="Collapsed" Background="#10FFFFFF" BorderBrush="#22FFFFFF" BorderThickness="1" CornerRadius="10" Padding="12,10">
+                            <StackPanel Spacing="8">
+                                <Grid>
+                                    <TextBlock x:Name="IntegrationEditorTitleText" Text="Configure Integration" FontSize="13" FontWeight="SemiBold" Foreground="#F5F7FA" VerticalAlignment="Center" />
+                                    <Button Content="Close" Click="IntegrationEditorClose_Click" CornerRadius="6" Padding="8,2" HorizontalAlignment="Right" />
+                                </Grid>
+                                <TextBlock x:Name="IntegrationEditorSummaryText" Text="" FontSize="11.5" Foreground="#B3FFFFFF" TextWrapping="Wrap" />
+                                <TextBox x:Name="IntegrationEditorEndpointBox" Header="Endpoint URL" Visibility="Collapsed" />
+                                <TextBox x:Name="IntegrationEditorTargetBox" Header="Path / Target ID" Visibility="Collapsed" />
+                                <TextBox x:Name="IntegrationEditorExtraBox" Header="Option" Visibility="Collapsed" />
+                                <PasswordBox x:Name="IntegrationEditorSecretBox" Header="API Key / OAuth Token (DPAPI-encrypted locally)" Visibility="Collapsed" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button Content="Save Config" Click="IntegrationEditorSave_Click" CornerRadius="8" />
+                                    <Button Content="Refresh Now" Click="IntegrationEditorPollNow_Click" CornerRadius="8" />
+                                    <Button x:Name="IntegrationEditorClearSecretBtn" Content="Clear Secret" Click="IntegrationEditorClearSecret_Click" CornerRadius="8" Visibility="Collapsed" />
+                                    <TextBlock x:Name="IntegrationEditorStatusText" Text="" FontSize="11.5" Foreground="{StaticResource StatusMonochromeBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+
                 <!-- ADAPTIVE ENGINE (BOUNDED ONLINE LEARNER) -->
                 <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="18,16">
                     <StackPanel Spacing="12">
