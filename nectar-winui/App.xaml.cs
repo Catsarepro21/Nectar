@@ -276,6 +276,18 @@ public partial class App : Application
                 string? flyoutLast = await CaptureBurstAsync(5, 115);
                 CopyStill(flyoutLast, "ci-brightness-flyout.png");
                 OnUi(() => _brightnessFlyoutWindow?.TogglePinned());
+                await Task.Delay(120);
+
+                // Scene 5: Orbit Alt+Tab Window Switcher (with live window DWM preview + cycled step)
+                OnUi(() => _altTabWindow?.ShowAndCycle(1));
+                await Task.Delay(320);
+                await CaptureAsync("ci-alttab.png", sx, sy, sw, sh);
+                int cropSize = Math.Min(540, Math.Min(sw, sh));
+                await CaptureAsync("ci-alttab-closeup.png", sx + (sw - cropSize) / 2, sy + (sh - cropSize) / 2, cropSize, cropSize);
+                OnUi(() => _altTabWindow?.CycleSelection(1));
+                await Task.Delay(220);
+                await CaptureAsync("ci-alttab-cycled.png", sx + (sw - cropSize) / 2, sy + (sh - cropSize) / 2, cropSize, cropSize);
+                OnUi(() => _altTabWindow?.CancelAndHide());
             }
             catch { }
         });
