@@ -150,4 +150,51 @@ public sealed class DesktopRegressionTests
     [InlineData(10, 0, -1)]
     public void DragUsesMeasuredSlotPitch(double x, double pitch, int expected) =>
         Assert.Equal(expected, ReliabilityHelpers.DockDropIndex(x, pitch, 5));
+
+    [Fact]
+    public void SessionTrackerHandlesSplitMarkersRotationAndMissingLogs()
+    {
+        string file = Path.GetTempFileName();
+        try
+        {
+            var tracker = new SunshineLogSessionTracker();
+            File.WriteAllText(file, "Debug: client connected: none\nInfo: CLIENT CON");
+            Assert.False(tracker.PollFile(file));
+            File.AppendAllText(file, "NECTED\nInfo: CLIENT CONNECTED\nInfo: CLIENT DISCONNECTED\n");
+            Assert.True(tracker.PollFile(file));
+            Assert.True(tracker.PollFile(file));
+            File.AppendAllText(file, "Info: CLIENT DISCONNECTED\n");
+            Assert.False(tracker.PollFile(file));
+            File.AppendAllText(file, "Info: CLIENT CONNECTED\n");
+            Assert.True(tracker.PollFile(file));
+            File.WriteAllText(file, new string('x', 70000) + "\nInfo: idle\n");
+            Assert.False(tracker.PollFile(file));
+            File.AppendAllText(file, "Info: CLIENT CONNECTED\n");
+            Assert.True(tracker.PollFile(file));
+            File.Delete(file);
+            Assert.False(tracker.PollFile(file));
+            Assert.Null(tracker.LastEventMarker);
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Fact]
+    public void FailedManualPresetLeavesPriorChooserInControl()
+    {
+        using var svc = new SignalRgbService(url => (false, "failed"));
+        svc.SetBaselineCustomPreset("signalrgb://effect/apply/Old");
+        Assert.False(svc.SelectManualPreset(new("New", "signalrgb://effect/apply/New")).Ok);
+        Assert.False(svc.HasManualOverride);
+        Assert.Equal("signalrgb://effect/apply/Old", svc.ResolveCoordinatedTarget().CustomPresetUrl);
+        Assert.False(svc.SetManualOverride(SignalRgbMode.Custom, "file:///invalid"));
+        Assert.False(svc.HasManualOverride);
+    }
+
+    [Theory]
+    [InlineData("CN=Unknown, O=Nectar")]
+    [InlineData("CN=Unknown, CN=Nectar")]
+    [InlineData("CN=\"Nectar")]
+    [InlineData("O=Nectar")]
+    public void AmbiguousSignerNamesAreRejected(string name) =>
+        Assert.False(ReliabilityHelpers.IsTrustedAuthenticodeSignature("Valid", name));
 }

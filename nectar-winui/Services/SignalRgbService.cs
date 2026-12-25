@@ -57,6 +57,7 @@ public sealed class SignalRgbService : IDisposable
     private string? _lastCustomPresetUrl;
     private string? _previousCustomPresetUrl;
     // Centralized priority state coordinator: Manual > Streaming > Gaming > Adaptive > Baseline(Custom/Idle)
+    private long _manualGeneration;
     private SignalRgbMode? _manualOverrideMode;
     private string? _manualOverridePresetUrl;
     private bool _coordinatorStreamingActive;
@@ -561,32 +562,52 @@ public sealed class SignalRgbService : IDisposable
         {
             return (false, "URL must start with signalrgb://");
         }
-        string trimmed = preset.Url.Trim();
-        // Update desired baseline without mutating _lastCustomPresetUrl (applied state)
-        SetBaselineCustomPreset(trimmed);
-        lock (_sync)
-        {
-            _manualOverrideMode = SignalRgbMode.Custom;
-            _manualOverridePresetUrl = trimmed;
-        }
-        var (_, ok, msg) = ApplyCoordinatedStateDetailed(udpSink, allowUriLaunch);
+        var (_, ok, msg) = TrySetManualOverride(SignalRgbMode.Custom, preset.Url, true, udpSink, allowUriLaunch);
         return ok ? (true, $"Manual RGB override: {preset.Name}") : (false, msg);
     }
 
     public bool ClearManualOverride(Action<byte[]>? udpSink = null, bool allowUriLaunch = true) =>
         SetManualOverride(null, null, udpSink, allowUriLaunch);
 
-    public bool SetManualOverride(SignalRgbMode? mode, string? customPresetUrl = null, Action<byte[]>? udpSink = null, bool allowUriLaunch = true)
+    public bool SetManualOverride(SignalRgbMode? mode, string? customPresetUrl = null, Action<byte[]>? udpSink = null, bool allowUriLaunch = true) =>
+        TrySetManualOverride(mode, customPresetUrl, false, udpSink, allowUriLaunch).Changed;
+
+    private (bool Changed, bool Ok, string Message) TrySetManualOverride(
+        SignalRgbMode? mode, string? url, bool updateBaseline, Action<byte[]>? udpSink, bool allowUriLaunch)
     {
-        string? trimmed = mode == SignalRgbMode.Custom && !string.IsNullOrWhiteSpace(customPresetUrl)
-            ? customPresetUrl.Trim()
-            : null;
+        string? trimmed = mode == SignalRgbMode.Custom ? url?.Trim() : null;
+        if (mode == SignalRgbMode.Custom && (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)
+            || uri.Scheme != "signalrgb" || uri.Host.Length == 0 || uri.UserInfo.Length != 0))
+            return (false, false, "Invalid SignalRGB preset URL");
+        if (mode.HasValue && !Enum.IsDefined(mode.Value)) return (false, false, "Unknown lighting mode");
+
+        long generation;
+        SignalRgbMode? previousMode;
+        string? previousUrl;
         lock (_sync)
         {
+            generation = ++_manualGeneration;
+            previousMode = _manualOverrideMode;
+            previousUrl = _manualOverridePresetUrl;
             _manualOverrideMode = mode;
             _manualOverridePresetUrl = trimmed;
         }
-        return ApplyCoordinatedStateDetailed(udpSink, allowUriLaunch).Changed;
+        var result = ApplyCoordinatedStateDetailed(udpSink, allowUriLaunch);
+        lock (_sync)
+        {
+            if (generation != _manualGeneration) return result;
+            if (!result.Ok)
+            {
+                _manualOverrideMode = previousMode;
+                _manualOverridePresetUrl = previousUrl;
+            }
+            else if (updateBaseline)
+            {
+                _baselineMode = SignalRgbMode.Custom;
+                _baselineCustomPresetUrl = trimmed;
+            }
+        }
+        return result;
     }
 
     public void SetBaselineCustomPreset(string? customPresetUrl)

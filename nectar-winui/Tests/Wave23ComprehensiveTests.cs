@@ -44,10 +44,14 @@ public sealed class Wave23ComprehensiveTests
             }
         }
         using var proc = Process.Start(psi) ?? throw new InvalidOperationException($"Failed to launch {shell}");
-        string stdout = proc.StandardOutput.ReadToEnd();
-        string stderr = proc.StandardError.ReadToEnd();
-        proc.WaitForExit(30_000);
-        return (proc.ExitCode, stdout, stderr);
+        var stdout = proc.StandardOutput.ReadToEndAsync();
+        var stderr = proc.StandardError.ReadToEndAsync();
+        if (!proc.WaitForExit(30_000))
+        {
+            proc.Kill(entireProcessTree: true);
+            throw new TimeoutException("PowerShell contract test timed out");
+        }
+        return (proc.ExitCode, stdout.GetAwaiter().GetResult(), stderr.GetAwaiter().GetResult());
     }
 
     // 1. End-to-End Release Pipeline Producer -> Consumer Contract Test
@@ -69,6 +73,10 @@ public sealed class Wave23ComprehensiveTests
         Directory.CreateDirectory(Path.Combine(buildDir, "Assets", "Map"));
         File.WriteAllText(Path.Combine(buildDir, "Assets", "Map", "map.html"), "<html></html>");
         File.WriteAllText(Path.Combine(buildDir, "Assets", "Map", "leaflet.js"), "//");
+        File.WriteAllText(Path.Combine(buildDir, "Assets", "Map", "leaflet.css"), "/* test */");
+        foreach (var required in new[] { "Nectar.dll", "Nectar.deps.json", "Nectar.runtimeconfig.json",
+            "Restore-Taskbar.exe", "hostfxr.dll", "coreclr.dll", "Microsoft.ui.xaml.dll", "WebView2Loader.dll" })
+            File.WriteAllText(Path.Combine(buildDir, required), "synthetic");
 
         try
         {
@@ -88,6 +96,12 @@ public sealed class Wave23ComprehensiveTests
             Assert.True(File.Exists(manifestPath));
             Assert.True(File.Exists(sumsPath));
 
+            Assert.Equal((byte)'{', File.ReadAllBytes(manifestPath)[0]);
+            File.Delete(Path.Combine(buildDir, "coreclr.dll"));
+            var (missingExit, _, missingError) = RunPowerShell(
+                $"-NoProfile -ExecutionPolicy Bypass -File \"{scriptPath}\" -Version \"{version}\" -Channel dev-unsigned -BuildDir \"{buildDir}\" -OutDir \"{outDir}\"");
+            Assert.NotEqual(0, missingExit);
+            Assert.Contains("coreclr.dll", missingError);
             string manifestJson = File.ReadAllText(manifestPath);
             string expectedZipName = $"Nectar-{version}-winui3-x64-portable-unsigned-dev.zip";
             Assert.True(File.Exists(Path.Combine(outDir, expectedZipName)));
@@ -134,6 +148,10 @@ public sealed class Wave23ComprehensiveTests
         Directory.CreateDirectory(Path.Combine(buildDir, "Assets", "Map"));
         File.WriteAllText(Path.Combine(buildDir, "Assets", "Map", "map.html"), "<html></html>");
         File.WriteAllText(Path.Combine(buildDir, "Assets", "Map", "leaflet.js"), "//");
+        File.WriteAllText(Path.Combine(buildDir, "Assets", "Map", "leaflet.css"), "/* test */");
+        foreach (var required in new[] { "Nectar.dll", "Nectar.deps.json", "Nectar.runtimeconfig.json",
+            "Restore-Taskbar.exe", "hostfxr.dll", "coreclr.dll", "Microsoft.ui.xaml.dll", "WebView2Loader.dll" })
+            File.WriteAllText(Path.Combine(buildDir, required), "synthetic");
 
         try
         {

@@ -281,6 +281,7 @@ public sealed partial class DockWindow : Window
         DispatcherQueue.TryEnqueue(() =>
         {
             if (!_isInitialized) return;
+            ApplyGlassPreset(App.Settings.CurrentPreset);
             if (active)
             {
                 if (App.Dock.VisibilityMode != DockVisibilityMode.AlwaysVisible && !_isAutoHidden && !_isPointerInside)

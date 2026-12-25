@@ -31,13 +31,15 @@ if (-not (Test-Path $BuildDir)) {
 }
 
 $requiredFiles = @(
-    "Nectar.exe",
+    "Nectar.exe", "Nectar.dll", "Nectar.deps.json", "Nectar.runtimeconfig.json",
+    "Restore-Taskbar.exe", "hostfxr.dll", "coreclr.dll", "Microsoft.ui.xaml.dll", "WebView2Loader.dll",
+    "Assets\Map\leaflet.css",
     "Assets\Map\map.html",
     "Assets\Map\leaflet.js"
 )
 foreach ($rel in $requiredFiles) {
     $full = Join-Path $BuildDir $rel
-    if (-not (Test-Path $full)) {
+    if (-not (Test-Path -LiteralPath $full -PathType Leaf)) {
         throw "Required WinUI release file missing from BuildDir: $rel"
     }
 }
@@ -85,8 +87,9 @@ if (-not $isDevUnsigned) {
                 throw "Authenticode signature status is '$($sigInfo.Status)', expected 'Valid'."
             }
             $publisherSubject = $sigInfo.SignerCertificate.Subject
-            $rdnPattern = "(^|,\s*)(CN|O)=`"?" + [Regex]::Escape($ExpectedPublisher) + "`"?(\s*,|$)"
-            if ($publisherSubject -notmatch $rdnPattern) {
+            $cn = $sigInfo.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
+            $cnFields = [Regex]::Matches($publisherSubject, '(?i)(?:^|,\s*)CN=')
+            if ($cnFields.Count -ne 1 -or $cn -ne $ExpectedPublisher -or $cn -notin @("Nectar", "Nectar Desktop", "Catsarepro21")) {
                 throw "Signing certificate publisher '$publisherSubject' does not match required updater publisher '$ExpectedPublisher'."
             }
         }
@@ -103,13 +106,14 @@ $zipPath = Join-Path $OutDir $zipName
 if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
 Compress-Archive -Path (Join-Path $stageDir "*") -DestinationPath $zipPath -CompressionLevel Optimal
 
-# Verify archive contains Nectar.exe and Assets/Map/map.html
+# Check the same payload contract after compression.
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $archive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
 try {
     $entries = $archive.Entries | ForEach-Object { $_.FullName.Replace('\', '/') }
-    if (-not ($entries -contains "Nectar.exe")) { throw "Packaged archive missing Nectar.exe" }
-    if (-not ($entries -contains "Assets/Map/map.html")) { throw "Packaged archive missing Assets/Map/map.html" }
+    foreach ($rel in $requiredFiles) {
+        if ($entries -notcontains $rel.Replace('\', '/')) { throw "Packaged archive missing $rel" }
+    }
 }
 finally {
     $archive.Dispose()
@@ -127,7 +131,8 @@ finally {
 $zipSize = (Get-Item $zipPath).Length
 
 $sumsPath = Join-Path $OutDir "SHA256SUMS.txt"
-"$zipHash  $zipName" | Set-Content -Path $sumsPath -Encoding UTF8
+$utf8 = [System.Text.UTF8Encoding]::new($false)
+[IO.File]::WriteAllText($sumsPath, "$zipHash  $zipName" + [Environment]::NewLine, $utf8)
 
 $manifest = [ordered]@{
     Shell            = "winui3"
@@ -150,7 +155,7 @@ $manifest = [ordered]@{
 }
 
 $manifestPath = Join-Path $OutDir "nectar-winui-manifest.json"
-$manifest | ConvertTo-Json -Depth 6 | Set-Content -Path $manifestPath -Encoding UTF8
+[IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json -Depth 6), $utf8)
 
 Remove-Item -Recurse -Force $stageDir
 Write-Host "Packaged $zipName ($zipSize bytes, sha256=$zipHash, signed=$signed, channel=$Channel)"

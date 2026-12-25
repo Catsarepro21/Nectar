@@ -645,7 +645,7 @@ public static partial class ReliabilityHelpers
         {
             while (i < n && (subject[i] == ' ' || subject[i] == ',')) i++;
             int eq = subject.IndexOf('=', i);
-            if (eq <= i) break;
+            if (eq <= i) { map.Clear(); return map; }
             string key = subject[i..eq].Trim();
             i = eq + 1;
 
@@ -661,10 +661,14 @@ public static partial class ReliabilityHelpers
                 i++;
             }
             string cleanVal = val.ToString().Trim();
-            if (!string.IsNullOrEmpty(key) && !string.IsNullOrEmpty(cleanVal))
+            if (inQuotes || string.IsNullOrEmpty(key) || key.Contains(',') || string.IsNullOrEmpty(cleanVal)
+                || (map.ContainsKey(key) && (key.Equals("CN", StringComparison.OrdinalIgnoreCase)
+                    || key.Equals("O", StringComparison.OrdinalIgnoreCase))))
             {
-                map[key] = cleanVal;
+                map.Clear();
+                return map;
             }
+            map[key] = cleanVal;
         }
         return map;
     }
@@ -679,17 +683,15 @@ public static partial class ReliabilityHelpers
         if (rdns.Count == 0) return false;
 
         rdns.TryGetValue("CN", out string? cn);
-        rdns.TryGetValue("O", out string? org);
+        if (string.IsNullOrWhiteSpace(cn)) return false;
 
         if (!string.IsNullOrWhiteSpace(expectedPublisher))
         {
             string expected = expectedPublisher.Trim();
-            return string.Equals(cn, expected, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(org, expected, StringComparison.OrdinalIgnoreCase);
+            return string.Equals(cn, expected, StringComparison.OrdinalIgnoreCase);
         }
 
-        return (cn is not null && AllowedPublisherRdnValues.Contains(cn))
-            || (org is not null && AllowedPublisherRdnValues.Contains(org));
+        return AllowedPublisherRdnValues.Contains(cn);
     }
 
     /// <summary>

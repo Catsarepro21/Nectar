@@ -161,17 +161,22 @@ public sealed class StreamingModeStateMachine
 public sealed class SunshineLogSessionTracker
 {
     private long _lastOffset;
-    private bool _isClientConnected;
-    private string? _lastEventMarker;
+    private int _clients;
+    private byte[] _boundary = [];
+    private string _partial = "";
+    private string? _path;
 
-    public bool IsClientConnected => _isClientConnected;
-    public string? LastEventMarker => _lastEventMarker;
+    public bool IsClientConnected => _clients > 0;
+    public string? LastEventMarker { get; private set; }
 
     public void Reset()
     {
         _lastOffset = 0;
-        _isClientConnected = false;
-        _lastEventMarker = null;
+        _clients = 0;
+        _boundary = [];
+        _partial = "";
+        _path = null;
+        LastEventMarker = null;
     }
 
     public bool FeedLines(IEnumerable<string> lines)
@@ -179,57 +184,79 @@ public sealed class SunshineLogSessionTracker
         foreach (string raw in lines)
         {
             if (string.IsNullOrWhiteSpace(raw)) continue;
-            if (raw.Contains("CLIENT CONNECTED", StringComparison.OrdinalIgnoreCase))
+            string line = raw.Trim();
+            int prefix = line.IndexOf("Info:", StringComparison.OrdinalIgnoreCase);
+            if (prefix >= 0) line = line[(prefix + 5)..].Trim();
+            if (line.Equals("CLIENT CONNECTED", StringComparison.OrdinalIgnoreCase))
             {
-                _isClientConnected = true;
-                _lastEventMarker = "CLIENT CONNECTED";
+                _clients++;
+                LastEventMarker = "CLIENT CONNECTED";
             }
-            else if (raw.Contains("CLIENT DISCONNECTED", StringComparison.OrdinalIgnoreCase))
+            else if (line.Equals("CLIENT DISCONNECTED", StringComparison.OrdinalIgnoreCase))
             {
-                _isClientConnected = false;
-                _lastEventMarker = "CLIENT DISCONNECTED";
+                _clients = Math.Max(0, _clients - 1);
+                LastEventMarker = "CLIENT DISCONNECTED";
             }
         }
-        return _isClientConnected;
+        return IsClientConnected;
     }
 
     public bool PollFile(string? logPath)
     {
         if (string.IsNullOrWhiteSpace(logPath) || !File.Exists(logPath))
         {
-            return _isClientConnected;
+            Reset();
+            return false;
         }
-
         try
         {
             using var fs = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            if (fs.Length < _lastOffset)
+            long end = fs.Length;
+            if (_path != logPath || end < _lastOffset) Reset();
+            if (_lastOffset > 0)
             {
-                // Log rotated or truncated
-                _lastOffset = 0;
-                _isClientConnected = false;
+                // A replaced file may already be longer than its predecessor.
+                fs.Position = _lastOffset - _boundary.Length;
+                Span<byte> check = stackalloc byte[_boundary.Length];
+                fs.ReadExactly(check);
+                if (!check.SequenceEqual(_boundary)) Reset();
             }
+            _path = logPath;
+            if (end == _lastOffset) return IsClientConnected;
+            long start = Math.Max(_lastOffset, end - 1_048_576);
+            bool skipFragment = false;
+            if (start > _lastOffset)
+            {
+                _clients = 0;
+                LastEventMarker = null;
+                _partial = "";
+                fs.Position = start - 1;
+                skipFragment = fs.ReadByte() != '\n';
+            }
+            fs.Position = start;
+            byte[] data = new byte[checked((int)(end - start))];
+            fs.ReadExactly(data);
+            int boundaryLength = (int)Math.Min(128, end);
+            var boundary = new byte[boundaryLength];
+            fs.Position = end - boundaryLength;
+            fs.ReadExactly(boundary);
 
-            if (_lastOffset == 0 && fs.Length > 65_536)
+            string text = _partial + System.Text.Encoding.UTF8.GetString(data);
+            int last = text.LastIndexOf('\n');
+            if (last >= 0)
             {
-                // First read on a large existing log: seek to last 64 KB
-                fs.Seek(-65_536, SeekOrigin.End);
+                var lines = text[..last].Split('\n');
+                FeedLines(skipFragment ? lines.Skip(1) : lines);
             }
-            else
-            {
-                fs.Seek(_lastOffset, SeekOrigin.Begin);
-            }
-
-            using var reader = new StreamReader(fs, leaveOpen: true);
-            var lines = new List<string>();
-            while (reader.ReadLine() is { } line)
-            {
-                lines.Add(line);
-            }
-            _lastOffset = fs.Position;
-            FeedLines(lines);
+            _partial = text[(last + 1)..];
+            if (_partial.Length > 4096 || (skipFragment && last < 0)) _partial = "[truncated]";
+            _lastOffset = end;
+            _boundary = boundary;
         }
-        catch { }
-        return _isClientConnected;
+        catch (FileNotFoundException) { Reset(); }
+        catch (DirectoryNotFoundException) { Reset(); }
+        catch (IOException) { /* Retry at the same offset on a transient sharing error. */ }
+        catch (UnauthorizedAccessException) { Reset(); }
+        return IsClientConnected;
     }
 }

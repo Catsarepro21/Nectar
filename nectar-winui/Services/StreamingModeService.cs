@@ -6,10 +6,8 @@ using System.Runtime.InteropServices;
 namespace Nectar.WinUI.Services;
 
 /// <summary>
-/// Detects active Sunshine remote streaming sessions by checking established non-loopback
-/// Sunshine RTSP/control stream connections (ports 47984, 47989, 48010) with virtual display
-/// metadata as supporting evidence. Never triggers false Streaming Mode during normal desktop
-/// use and never overrides Sunshine's display management.
+/// Reads Sunshine session events, an optional prep flag and RTSP state.
+/// Display configuration remains under Sunshine's control.
 /// </summary>
 public sealed class StreamingModeService : IDisposable
 {
@@ -20,6 +18,8 @@ public sealed class StreamingModeService : IDisposable
     private StreamingModeStateMachine _machine = new(disconnectDebouncePolls: 2);
     private readonly SunshineLogSessionTracker _logTracker = new();
     private Timer? _pollTimer;
+    private int _refreshing;
+    private DateTime? _sessionStart;
     private StreamingSessionEvaluation _lastEval = new(false, false, false, false, "Idle");
     private bool _manualOverride;
     private int _rtspPort = DefaultRtspPort;
@@ -117,9 +117,11 @@ public sealed class StreamingModeService : IDisposable
 
     public void RefreshNow()
     {
+        if (Interlocked.Exchange(ref _refreshing, 1) != 0) return;
         try
         {
-            bool sunshine = IsAnyProcessRunning("sunshine", "sunshinesvc");
+            // The service wrapper can outlive the actual Sunshine host.
+            bool sunshine = TryGetHostStart(out var started);
             int rtspPort;
             string logPath;
             bool useFlag;
@@ -129,15 +131,21 @@ public sealed class StreamingModeService : IDisposable
                 logPath = _sunshineLogPath;
                 useFlag = _useSessionFlag;
             }
-            if (!sunshine)
+            if (!sunshine || _sessionStart != started)
             {
                 lock (_sync) _logTracker.Reset();
-                TryCleanStalePrepFlag();
+                _sessionStart = started;
+                if (!sunshine) TryCleanStalePrepFlag();
             }
             bool rtspEstablished = sunshine && HasActiveRemoteRtspConnection(rtspPort);
             bool logConnected;
-            lock (_sync) logConnected = sunshine && _logTracker.PollFile(logPath);
-            bool prepFlagActive = sunshine && useFlag && IsOptionalPrepFlagActive();
+            lock (_sync)
+            {
+                bool useLog = sunshine && File.Exists(logPath)
+                    && (!started.HasValue || File.GetLastWriteTimeUtc(logPath) >= started.Value);
+                logConnected = _logTracker.PollFile(useLog ? logPath : null);
+            }
+            bool prepFlagActive = sunshine && useFlag && IsOptionalPrepFlagActive(started);
             bool activeSession = sunshine && (rtspEstablished || logConnected || prepFlagActive);
             IReadOnlyList<DisplayModeSnapshot> displays = activeSession ? EnumerateActiveDisplays() : [];
             var eval = StreamingModeEvaluator.Evaluate(sunshine, activeSession, displays);
@@ -159,6 +167,7 @@ public sealed class StreamingModeService : IDisposable
             }
         }
         catch { }
+        finally { Volatile.Write(ref _refreshing, 0); }
     }
 
     private static bool HasActiveRemoteRtspConnection(int rtspPort)
@@ -191,30 +200,36 @@ public sealed class StreamingModeService : IDisposable
         catch { }
     }
 
-    private static bool IsOptionalPrepFlagActive()
+    private static bool IsOptionalPrepFlagActive(DateTime? started)
     {
         try
         {
             string flagPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Nectar", "sunshine-session.flag");
-            return File.Exists(flagPath);
+            return File.Exists(flagPath) && (!started.HasValue || File.GetLastWriteTimeUtc(flagPath) >= started.Value);
         }
         catch { return false; }
     }
 
-    private static bool IsAnyProcessRunning(params string[] names)
+    private static bool TryGetHostStart(out DateTime? started)
     {
-        foreach (string name in names)
+        started = null;
+        var hosts = Process.GetProcessesByName("sunshine");
+        foreach (var host in hosts)
         {
-            try
+            using (host)
             {
-                var procs = Process.GetProcessesByName(name);
-                bool any = procs.Length > 0;
-                foreach (var p in procs) p.Dispose();
-                if (any) return true;
+                try
+                {
+                    var start = host.StartTime.ToUniversalTime();
+                    if (started is null || start > started.Value) started = start;
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+                {
+                    // The host may run as a different user.
+                }
             }
-            catch { }
         }
-        return false;
+        return hosts.Length > 0;
     }
 
     private static List<DisplayModeSnapshot> EnumerateActiveDisplays()

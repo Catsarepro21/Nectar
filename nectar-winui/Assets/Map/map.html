@@ -98,6 +98,7 @@
       let tileErrors = 0;
       let tilesLoaded = 0;
       let tileFailureNotified = false;
+      let retryPending = false;
       let hasInitialViewport = false;
       let userMovedMap = false;
 
@@ -111,6 +112,7 @@
       });
 
       tileLayer.on('tileload', function () {
+        retryPending = false;
         tilesLoaded++;
         tileErrors = 0;
         if (tileFailureNotified) {
@@ -121,7 +123,8 @@
 
       tileLayer.on('tileerror', function () {
         tileErrors++;
-        if (tileErrors >= 4 && !tileFailureNotified) {
+        if (tileErrors >= 4 && (!tileFailureNotified || retryPending)) {
+          retryPending = false;
           tileFailureNotified = true;
           postToHost({ type: 'tileerror', count: tileErrors, hadPriorTiles: tilesLoaded > 0 });
         }
@@ -130,6 +133,7 @@
       window.retryTiles = function () {
         tileErrors = 0;
         // Keep tileFailureNotified=true so the first successful tileload emits tilerecovered
+        retryPending = true;
         tileLayer.redraw();
       };
 

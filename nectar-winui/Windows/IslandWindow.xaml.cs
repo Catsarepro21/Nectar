@@ -231,10 +231,14 @@ public sealed partial class IslandWindow : Window
         _mediaTickTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _mediaTickTimer.Tick += (_, _) =>
         {
-            if (App.Media.Current.IsPlaying)
+            if (MediaTickNeeded())
             {
-                App.Media.RefreshTimelineOnly();
-                AnimateEqualizerBars();
+                if (_isExpanded)
+                {
+                    App.Media.RefreshTimelineOnly();
+                    UpdateTimeline(App.Media.Current);
+                }
+                else AnimateEqualizerBars();
             }
             else
             {
@@ -504,6 +508,7 @@ public sealed partial class IslandWindow : Window
     private void SetExpanded(bool expanded)
     {
         _isExpanded = expanded;
+        UpdateMediaTimer();
         if (!expanded)
         {
             _openedExternally = false;
@@ -788,6 +793,7 @@ public sealed partial class IslandWindow : Window
 
     private void ApplyActiveTabVisuals(bool animateTabSlide = true)
     {
+        UpdateMediaTimer();
         Button[] btns = [TabBtnStatus, TabBtnMedia, TabBtnControls, TabBtnClips, TabBtnFocus, TabBtnDrop, TabBtnPhone];
         TextBlock[] labels = [TabLabelStatus, TabLabelMedia, TabLabelControls, TabLabelClips, TabLabelFocus, TabLabelDrop, TabLabelPhone];
         FontIcon[] icons = [TabIconStatus, TabIconMedia, TabIconControls, TabIconClips, TabIconFocus, TabIconDrop, TabIconPhone];
@@ -1389,6 +1395,7 @@ public sealed partial class IslandWindow : Window
         if (_isRetracted)
         {
             _isRetracted = false;
+            UpdateMediaTimer();
             if (!_springActive)
             {
                 _curWidthDip = App.Media.Current.HasSession ? CollapsedMediaWidth : CollapsedIdleWidth;
@@ -1413,6 +1420,7 @@ public sealed partial class IslandWindow : Window
         if (retract == _isRetracted) return;
 
         _isRetracted = retract;
+        UpdateMediaTimer();
         if (retract)
         {
             _hoverExpandTimer.Stop();
@@ -1726,31 +1734,21 @@ public sealed partial class IslandWindow : Window
         DispatcherQueue.TryEnqueue(() => ApplyMedia(snapshot));
     }
 
-    private async void ApplyMedia(MediaSnapshot s)
+    private bool MediaTickNeeded() => App.Media.Current.IsPlaying && !_isRetracted
+        && !App.GamingMode.IsActive && (!_isExpanded || _activeTab == 1);
+
+    private void UpdateMediaTimer()
     {
-        if (_mediaTickTimer is not null)
+        if (_mediaTickTimer is null) return;
+        if (MediaTickNeeded())
         {
-            if (s.IsPlaying)
-            {
-                if (!_mediaTickTimer.IsEnabled) _mediaTickTimer.Start();
-            }
-            else if (_mediaTickTimer.IsEnabled)
-            {
-                _mediaTickTimer.Stop();
-            }
+            if (!_mediaTickTimer.IsEnabled) _mediaTickTimer.Start();
         }
+        else if (_mediaTickTimer.IsEnabled) _mediaTickTimer.Stop();
+    }
 
-        CompactIdlePanel.Visibility = s.HasSession ? Visibility.Collapsed : Visibility.Visible;
-        CompactMediaPanel.Visibility = s.HasSession ? Visibility.Visible : Visibility.Collapsed;
-
-        StatusMediaPillText.Text = s.HasSession ? s.Title : "Idle";
-
-        CompactMediaTitle.Text = string.IsNullOrWhiteSpace(s.Title) ? "Playing" : s.Title;
-        MediaTitleText.Text = s.HasSession ? s.Title : "Nothing Playing";
-        MediaArtistText.Text = s.HasSession ? s.Artist : "Start music or video in any app";
-        MediaPlayPauseIcon.Glyph = s.IsPlaying ? "\uE769" : "\uE768";
-        MediaPlayPauseIcon.Margin = s.IsPlaying ? new Thickness(0) : new Thickness(1, 0, 0, 0);
-
+    private void UpdateTimeline(MediaSnapshot s)
+    {
         _lastDuration = s.Duration;
         MediaPositionText.Text = FormatDuration(s.Position);
         MediaDurationText.Text = FormatDuration(s.Duration);
@@ -1762,6 +1760,23 @@ public sealed partial class IslandWindow : Window
                 : 0.0;
             RenderMediaTimelineFill(_timelinePct);
         }
+    }
+
+    private async void ApplyMedia(MediaSnapshot s)
+    {
+        UpdateMediaTimer();
+        CompactIdlePanel.Visibility = s.HasSession ? Visibility.Collapsed : Visibility.Visible;
+        CompactMediaPanel.Visibility = s.HasSession ? Visibility.Visible : Visibility.Collapsed;
+
+        StatusMediaPillText.Text = s.HasSession ? s.Title : "Idle";
+
+        CompactMediaTitle.Text = string.IsNullOrWhiteSpace(s.Title) ? "Playing" : s.Title;
+        MediaTitleText.Text = s.HasSession ? s.Title : "Nothing Playing";
+        MediaArtistText.Text = s.HasSession ? s.Artist : "Start music or video in any app";
+        MediaPlayPauseIcon.Glyph = s.IsPlaying ? "\uE769" : "\uE768";
+        MediaPlayPauseIcon.Margin = s.IsPlaying ? new Thickness(0) : new Thickness(1, 0, 0, 0);
+
+        UpdateTimeline(s);
 
         string sig = $"{s.HasSession}:{s.Title}:{s.Artist}";
         if (sig != _lastMediaSignature)
@@ -3621,6 +3636,7 @@ public sealed partial class IslandWindow : Window
         DispatcherQueue.TryEnqueue(() =>
         {
             UpdateGamingModeVisual();
+            ApplyGlassPreset(App.Settings.CurrentPreset);
             if (active)
             {
                 _hoverExpandTimer.Stop();
@@ -3633,10 +3649,7 @@ public sealed partial class IslandWindow : Window
             else
             {
                 if (!_edgePollTimer.IsEnabled) _edgePollTimer.Start();
-                if (App.Media.Current.IsPlaying && !_mediaTickTimer.IsEnabled)
-                {
-                    _mediaTickTimer.Start();
-                }
+                UpdateMediaTimer();
             }
             UpdateRetractedState();
         });

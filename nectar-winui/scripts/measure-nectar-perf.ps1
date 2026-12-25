@@ -22,8 +22,9 @@ if ($DurationSeconds -le 0) {
         "8h"    { 28800 }
     }
 }
-if ($DurationSeconds -lt $SampleIntervalSeconds) {
-    throw "DurationSeconds ($DurationSeconds) must be >= SampleIntervalSeconds ($SampleIntervalSeconds)."
+$minRequiredSamples = 3
+if ($DurationSeconds -lt ($minRequiredSamples * $SampleIntervalSeconds)) {
+    throw "Choose a duration of at least three sample intervals ($($minRequiredSamples * $SampleIntervalSeconds) seconds)."
 }
 
 function Get-DescendantProcessMap {
@@ -71,7 +72,7 @@ else {
     $mainProc = Get-Process -Name "Nectar" -ErrorAction SilentlyContinue | Sort-Object StartTime | Select-Object -First 1
 }
 
-if (-not $mainProc) {
+if (-not $mainProc -or $mainProc.ProcessName -ne "Nectar") {
     throw "Target Nectar.exe process not found. Launch Nectar (or pass -ProcessId / -ExePath) before running measure-nectar-perf.ps1."
 }
 
@@ -100,11 +101,13 @@ if ($cimMain) {
 
 $startWall = Get-Date
 $prevTime = $startWall
-$endTime = $startWall.AddSeconds($DurationSeconds)
+$clock = [System.Diagnostics.Stopwatch]::StartNew()
 $exitedEarly = $false
 
-while ((Get-Date) -lt $endTime) {
-    Start-Sleep -Seconds $SampleIntervalSeconds
+for ($due = $SampleIntervalSeconds; $due -le $DurationSeconds; $due += $SampleIntervalSeconds) {
+    $waitMs = [int][Math]::Ceiling(1000 * ($due - $clock.Elapsed.TotalSeconds))
+    if ($waitMs -gt 0) { Start-Sleep -Milliseconds $waitMs }
+    elseif ($clock.Elapsed.TotalSeconds -ge ($due + $SampleIntervalSeconds)) { continue }
     $mainProc.Refresh()
     if ($mainProc.HasExited) {
         $exitedEarly = $true
@@ -162,6 +165,7 @@ while ((Get-Date) -lt $endTime) {
     $mainWsMb = [Math]::Round($mainProc.WorkingSet64 / 1MB, 2)
     $samples.Add([ordered]@{
         TimestampUtc        = $now.ToUniversalTime().ToString("o")
+        ElapsedSeconds      = $clock.Elapsed.TotalSeconds
         MainCpuPercent      = $cpuPct
         MainWorkingSetMb    = $mainWsMb
         MainPrivateMemoryMb = [Math]::Round($mainProc.PrivateMemorySize64 / 1MB, 2)
@@ -179,7 +183,6 @@ while ((Get-Date) -lt $endTime) {
 }
 
 $actualElapsedSec = [Math]::Round(((Get-Date) - $startWall).TotalSeconds, 1)
-$minRequiredSamples = 3
 $validRun = ($samples.Count -ge $minRequiredSamples) -and (-not $exitedEarly)
 
 $cpuVals = @($samples | ForEach-Object { [double]$_.MainCpuPercent })
@@ -196,7 +199,23 @@ $peakMainWs = if ($wsVals.Count -gt 0) { [Math]::Round(($wsVals | Measure-Object
 $peakAggWs  = if ($aggVals.Count -gt 0) { [Math]::Round(($aggVals | Measure-Object -Maximum).Maximum, 2) } else { $null }
 $memGrowthMb = if ($wsVals.Count -ge 2) { [Math]::Round($wsVals[$wsVals.Count - 1] - $wsVals[0], 2) } else { $null }
 $totalDiskWriteBytes = if ($wrVals.Count -gt 0) { ($wrVals | Measure-Object -Sum).Sum } else { $null }
-$peakHandles = if ($samples.Count -gt 0) { ($samples | Measure-Object -Property Handles -Maximum).Maximum } else { $null }
+$peakHandles = if ($samples.Count -gt 0) { ($samples | ForEach-Object { $_.Handles } | Measure-Object -Maximum).Maximum } else { $null }
+
+function Get-HourlyTrend([string]$MetricName) {
+    if (-not $validRun) { return $null }
+    $sx = $sy = $sxx = $sxy = 0.0
+    foreach ($sample in $samples) {
+        $x = [double]$sample.ElapsedSeconds
+        $y = [double]$sample[$MetricName]
+        $sx += $x
+        $sy += $y
+        $sxx += $x * $x
+        $sxy += $x * $y
+    }
+    $denominator = $samples.Count * $sxx - $sx * $sx
+    if ($denominator -le 0) { return $null }
+    return [Math]::Round(3600.0 * ($samples.Count * $sxy - $sx * $sy) / $denominator, 3)
+}
 
 $summary = [ordered]@{
     Profile                 = $Profile
@@ -214,6 +233,9 @@ $summary = [ordered]@{
     MainWorkingSetPeakMb    = $peakMainWs
     AggregateWsPeakMb       = $peakAggWs
     MemoryGrowthMb          = $memGrowthMb
+    WorkingSetTrendMbPerHour = Get-HourlyTrend "MainWorkingSetMb"
+    PrivateMemoryTrendMbPerHour = Get-HourlyTrend "MainPrivateMemoryMb"
+    HandleTrendPerHour      = Get-HourlyTrend "Handles"
     TotalDiskWriteBytes     = $totalDiskWriteBytes
     PeakHandles             = $peakHandles
     WarmIdleTargets         = [ordered]@{ MaxAvgCpuPercent = 0.5; MaxMainWorkingSetMb = 150.0 }

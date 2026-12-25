@@ -17,7 +17,7 @@ namespace Nectar.WinUI.Windows;
 
 /// <summary>
 /// Standalone native WinUI 3 Find My window with interactive geographic map (Leaflet +
-/// privacy-conscious CartoDB tiles), offline coordinate fallback, non-interruptible 45s manual
+/// optional OpenStreetMap tiles), offline coordinate fallback, non-interruptible 45s manual
 /// refresh, and strict selected-device rebinding on every refresh.
 /// </summary>
 public sealed partial class FindMyWindow : Window
@@ -30,6 +30,7 @@ public sealed partial class FindMyWindow : Window
     private bool _darkMapTheme = true;
     private bool _privacyOfflineMode;
     private bool _mapInitializedOnce;
+    private bool _closed;
     private bool _webMapReady;
     private IReadOnlyList<FindMyDevice> _devices = [];
     private IReadOnlyList<FindMyDevice> _items = [];
@@ -94,6 +95,7 @@ public sealed partial class FindMyWindow : Window
             }
 
             await MapWebView.EnsureCoreWebView2Async();
+            if (_closed || _privacyOfflineMode) return;
             if (!_mapInitializedOnce)
             {
                 _mapInitializedOnce = true;
@@ -105,10 +107,11 @@ public sealed partial class FindMyWindow : Window
                     mapDir,
                     Microsoft.Web.WebView2.Core.CoreWebView2HostResourceAccessKind.DenyCors);
 
-                MapWebView.CoreWebView2.WebMessageReceived += (sender, args) =>
+                MapWebView.CoreWebView2.WebMessageReceived += async (sender, args) =>
                 {
                     try
                     {
+                        if (_closed || _privacyOfflineMode || !string.Equals(args.Source, "https://nectar-map.example/map.html", StringComparison.OrdinalIgnoreCase)) return;
                         string raw = args.TryGetWebMessageAsString();
                         if (string.IsNullOrWhiteSpace(raw)) return;
                         using var doc = JsonDocument.Parse(raw);
@@ -134,23 +137,16 @@ public sealed partial class FindMyWindow : Window
                                     : "Map tiles unreachable — switched to offline coordinate canvas")
                                 : "Map renderer unavailable — switched to offline coordinate canvas");
                         }
-                        else if (msgType == "tilerecovered" && !_privacyOfflineMode)
+                        else if (msgType is "tilerecovered" or "ready")
                         {
                             _webMapReady = true;
                             RetryMapButton.Visibility = Visibility.Collapsed;
                             MapWebView.Visibility = Visibility.Visible;
                             MapCanvas.Visibility = Visibility.Collapsed;
-                            StatusBadgeText.Text = "Map tiles reconnected";
-                            _ = MapWebView.ExecuteScriptAsync($"window.setMapTheme({(_darkMapTheme ? "true" : "false")});");
-                            _ = SyncWebMapMarkersAsync(_showingItems ? _items : _devices, flyToSelected: false);
-                        }
-                        else if (msgType == "ready" && !_privacyOfflineMode)
-                        {
-                            _webMapReady = true;
-                            MapWebView.Visibility = Visibility.Visible;
-                            MapCanvas.Visibility = Visibility.Collapsed;
-                            _ = MapWebView.ExecuteScriptAsync($"window.setMapTheme({(_darkMapTheme ? "true" : "false")});");
-                            _ = SyncWebMapMarkersAsync(_showingItems ? _items : _devices, flyToSelected: false);
+                            if (msgType == "tilerecovered") StatusBadgeText.Text = "Map tiles reconnected";
+                            await MapWebView.ExecuteScriptAsync($"window.setMapTheme({(_darkMapTheme ? "true" : "false")});");
+                            if (!_closed && !_privacyOfflineMode && _webMapReady)
+                                await SyncWebMapMarkersAsync(_showingItems ? _items : _devices, flyToSelected: false);
                         }
                     }
                     catch { }
@@ -173,6 +169,7 @@ public sealed partial class FindMyWindow : Window
     private void ActivateOfflineCoordinateFallback(string? statusHint = null)
     {
         _webMapReady = false;
+        RetryMapButton.Visibility = _privacyOfflineMode ? Visibility.Collapsed : Visibility.Visible;
         MapWebView.Visibility = Visibility.Collapsed;
         MapCanvas.Visibility = Visibility.Visible;
         RenderMapCanvas(_showingItems ? _items : _devices);
@@ -184,22 +181,27 @@ public sealed partial class FindMyWindow : Window
 
     private async void RetryMap_Click(object sender, RoutedEventArgs e)
     {
-        if (_privacyOfflineMode) return;
+        if (_closed || _privacyOfflineMode || !RetryMapButton.IsEnabled) return;
+        RetryMapButton.IsEnabled = false;
         StatusBadgeText.Text = "Retrying map tiles...";
         try
         {
-            if (MapWebView.CoreWebView2 is not null)
-            {
-                await MapWebView.ExecuteScriptAsync("window.retryTiles && window.retryTiles();");
-            }
-            else
+            if (MapWebView.CoreWebView2 is null)
             {
                 await InitializeGeographicMapAsync();
+                return;
             }
+            string started = await MapWebView.ExecuteScriptAsync(
+                "typeof window.retryTiles === 'function' && (window.retryTiles(), true)");
+            if (started != "true" && !_closed && !_privacyOfflineMode) MapWebView.Reload();
         }
         catch
         {
-            await InitializeGeographicMapAsync();
+            if (!_closed && !_privacyOfflineMode) await InitializeGeographicMapAsync();
+        }
+        finally
+        {
+            if (!_closed) RetryMapButton.IsEnabled = true;
         }
     }
 
@@ -229,6 +231,7 @@ public sealed partial class FindMyWindow : Window
 
     private void OnWindowClosed(object sender, WindowEventArgs args)
     {
+        _closed = true;
         _autoRefreshTimer.Stop();
         try { _activeCts?.Cancel(); } catch { }
         _activeCts?.Dispose();
