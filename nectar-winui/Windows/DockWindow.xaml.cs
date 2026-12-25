@@ -1585,17 +1585,6 @@ public sealed partial class DockWindow : Window
                     heightPx,
                     Win32InteropHelper.SWP_NOZORDER | Win32InteropHelper.SWP_NOACTIVATE);
             }
-            else
-            {
-                Win32InteropHelper.SetWindowPos(
-                    _hwnd,
-                    IntPtr.Zero,
-                    0,
-                    0,
-                    widthPx,
-                    heightPx,
-                    Win32InteropHelper.SWP_NOMOVE | Win32InteropHelper.SWP_NOZORDER | Win32InteropHelper.SWP_NOACTIVATE);
-            }
 
             UpdateDockOutlinePath(widthDip);
             ApplyCurvedEarRegion(widthPx, heightPx, scale);
