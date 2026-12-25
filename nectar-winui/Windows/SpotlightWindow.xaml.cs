@@ -742,7 +742,7 @@ public sealed partial class SpotlightWindow : Window
             if (!App.Integrations.IsEnabled("google_tasks"))
                 return [new PaletteItem("int:gtask:off", "Google Tasks (Disabled)", "Enable in Settings → Integrations", "\uE762", PaletteItemKind.Action, "Settings", "settings")];
             string raw = trimmed.Length > 5 ? trimmed[5..].Trim() : string.Empty;
-            string? clip = App.ClipboardHistory.Entries.FirstOrDefault()?.Text;
+            string? clip = App.ClipboardHistory.Entries.FirstOrDefault()?.FullContent;
             var parsed = GoogleTasksSpotlightEngine.ParseCapture(raw, clip, App.Integrations.GetConfig("google_tasks").TargetPathOrId);
             string sub = string.IsNullOrEmpty(parsed.Title)
                 ? "Type: gtask [@List] Follow-up (or uses latest clipboard text)"
@@ -1220,7 +1220,7 @@ public sealed partial class SpotlightWindow : Window
             if (payload.StartsWith("int:gtask:", StringComparison.Ordinal))
             {
                 string input = payload["int:gtask:".Length..];
-                string? clip = App.ClipboardHistory.Entries.FirstOrDefault()?.Text;
+                string? clip = App.ClipboardHistory.Entries.FirstOrDefault()?.FullContent;
                 _ = Task.Run(async () =>
                 {
                     var (_, msg) = await App.Integrations.CaptureGoogleTaskAsync(input, clip);
