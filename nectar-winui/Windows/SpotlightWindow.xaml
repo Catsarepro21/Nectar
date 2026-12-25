@@ -8,22 +8,31 @@
           Background="Transparent"
           PreviewKeyDown="RootGrid_PreviewKeyDown">
         <Border x:Name="PaletteSurface"
-                CornerRadius="18"
+                CornerRadius="22"
                 Background="{StaticResource SurfaceShellRegular}"
                 BorderBrush="{StaticResource RimSpecularBrush}"
                 BorderThickness="1"
                 Padding="14,12,14,10"
-                VerticalAlignment="Top">
+                VerticalAlignment="Bottom">
             <Grid RowSpacing="8">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <!-- Search Input Bar -->
-                <Grid Grid.Row="0" ColumnSpacing="10" Height="42">
+                <!-- Dynamic Results List (expands upward above the search bar) -->
+                <StackPanel x:Name="ResultsPanel"
+                            Grid.Row="0"
+                            VerticalAlignment="Bottom"
+                            Spacing="3" />
+
+                <!-- Subtle Hairline Divider -->
+                <Border Grid.Row="1" Height="1" Background="#1CFFFFFF" />
+
+                <!-- Search Input Bar (locked right above the Dock) -->
+                <Grid Grid.Row="2" ColumnSpacing="10" Height="42">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
@@ -73,16 +82,8 @@
                     </Border>
                 </Grid>
 
-                <!-- Subtle Hairline Divider -->
-                <Border Grid.Row="1" Height="1" Background="#1CFFFFFF" />
-
-                <!-- Dynamic Results List -->
-                <StackPanel x:Name="ResultsPanel"
-                            Grid.Row="2"
-                            Spacing="3" />
-
                 <!-- Footer Hint Bar -->
-                <Grid Grid.Row="3" Margin="4,4,4,0">
+                <Grid Grid.Row="3" Margin="4,0,4,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />

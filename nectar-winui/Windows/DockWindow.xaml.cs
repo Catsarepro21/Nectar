@@ -1157,7 +1157,7 @@ public sealed partial class DockWindow : Window
         });
     }
 
-    private void OnBareWinKeyTapped(object? sender, EventArgs e)
+    public void RevealForSearch()
     {
         DispatcherQueue.TryEnqueue(() =>
         {
@@ -1165,6 +1165,10 @@ public sealed partial class DockWindow : Window
             if (_isAutoHidden) StartHwndSlide(hide: false);
         });
     }
+
+    public int GetDockTopPx() => _dockTopPx;
+
+    private void OnBareWinKeyTapped(object? sender, EventArgs e) => RevealForSearch();
 
     private void VolumeFlyout_Click(object sender, RoutedEventArgs e)
     {

@@ -147,6 +147,8 @@ public partial class App : Application
     public void ToggleVolumeFlyout() => _volumeFlyoutWindow?.TogglePinned();
     public void ToggleSpotlight() => _spotlightWindow?.TogglePalette();
     public void ShowSpotlight(string? initialQuery = null) => _spotlightWindow?.ShowPalette(initialQuery);
+    public void RevealDockForSearch() => _dockWindow?.RevealForSearch();
+    public int GetDockTopPx() => _dockWindow?.GetDockTopPx() ?? 0;
     public void ShowNotchToast(string title, string body) => _islandWindow?.ShowTransientToast("Nectar", title, body);
     public void StageDropFileInNotch(string filePath) => _islandWindow?.StageDropFileAndOpen(filePath);
     public void ShowRadialRingAtCursor(string? stagedFilePath = null) => _radialRingWindow?.ShowAtCursor(stagedFilePath, openedForDrag: false);

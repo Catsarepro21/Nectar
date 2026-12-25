@@ -177,6 +177,7 @@ public sealed partial class SpotlightWindow : Window
         {
             IntPtr fg = Win32InteropHelper.GetForegroundWindow();
             if (fg != IntPtr.Zero && fg != _hwnd) _lastExternalHwnd = fg;
+            (Application.Current as App)?.RevealDockForSearch();
             EnsureFrecencyLoaded();
             EnsureStartMenuIndexed();
             EnsurePackagedAppsIndexedAsync();
@@ -234,18 +235,21 @@ public sealed partial class SpotlightWindow : Window
             var timing = DisplayMotionHelper.QueryPrimaryDisplayTiming();
             if (timing.ReducedMotionEnabled) return;
             var compositor = visual.Compositor;
-            visual.CenterPoint = new Vector3((float)(PaletteWidthDip * 0.5), 0f, 0f);
+            int rows = Math.Max(1, _currentResults.Count);
+            double heightDip = BaseHeightDip + (rows * RowHeightDip);
+            // Anchor scale & rise animation at bottom center where Search meets the Dock
+            visual.CenterPoint = new Vector3((float)(PaletteWidthDip * 0.5), (float)heightDip, 0f);
             var ease = compositor.CreateCubicBezierEasingFunction(new Vector2(0.22f, 1f), new Vector2(0.36f, 1f));
 
             var scaleAnim = compositor.CreateVector3KeyFrameAnimation();
-            scaleAnim.InsertKeyFrame(0f, new Vector3(0.965f, 0.965f, 1f));
+            scaleAnim.InsertKeyFrame(0f, new Vector3(0.94f, 0.94f, 1f));
             scaleAnim.InsertKeyFrame(1f, Vector3.One, ease);
-            scaleAnim.Duration = DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(170), timing);
+            scaleAnim.Duration = DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(190), timing);
 
             var offsetAnim = compositor.CreateVector3KeyFrameAnimation();
-            offsetAnim.InsertKeyFrame(0f, new Vector3(0f, -10f, 0f));
+            offsetAnim.InsertKeyFrame(0f, new Vector3(0f, 20f, 0f));
             offsetAnim.InsertKeyFrame(1f, Vector3.Zero, ease);
-            offsetAnim.Duration = DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(170), timing);
+            offsetAnim.Duration = DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(190), timing);
 
             var opacityAnim = compositor.CreateScalarKeyFrameAnimation();
             opacityAnim.InsertKeyFrame(0f, 0f);
@@ -272,8 +276,14 @@ public sealed partial class SpotlightWindow : Window
         int wPx = (int)Math.Round(PaletteWidthDip * scale);
         int hPx = (int)Math.Round(heightDip * scale);
 
+        const double DockHeightDip = 66.0;
+        const double DockGapDip = 10.0;
         int xPx = mon.rcWork.Left + (workW - wPx) / 2;
-        int yPx = mon.rcWork.Top + Math.Max(64, (int)(workH * 0.18));
+        int dockTopPx = (Application.Current as App)?.GetDockTopPx() ?? 0;
+        int anchorBottomPx = (dockTopPx > mon.rcMonitor.Top && dockTopPx < mon.rcMonitor.Bottom)
+            ? dockTopPx - (int)Math.Round(DockGapDip * scale)
+            : mon.rcMonitor.Bottom - (int)Math.Round((DockHeightDip + DockGapDip) * scale);
+        int yPx = Math.Max(mon.rcWork.Top + 12, anchorBottomPx - hPx);
 
         Win32InteropHelper.SetWindowPos(
             _hwnd,
