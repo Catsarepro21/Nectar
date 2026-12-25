@@ -372,11 +372,11 @@ public sealed partial class SpotlightWindow : Window
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             try
             {
-                var pm = new Windows.Management.Deployment.PackageManager();
+                var pm = new global::Windows.Management.Deployment.PackageManager();
                 foreach (var pkg in pm.FindPackagesForUser(string.Empty))
                 {
                     if (pkg.IsFramework || pkg.IsResourcePackage) continue;
-                    IReadOnlyList<Windows.ApplicationModel.Core.AppListEntry> entries;
+                    IReadOnlyList<global::Windows.ApplicationModel.Core.AppListEntry> entries;
                     try
                     {
                         entries = await pkg.GetAppListEntriesAsync();
