@@ -395,9 +395,9 @@ public partial class App : Application
             {
                 _islandWindow?.DispatcherQueue.TryEnqueue(() =>
                 {
-                    var pkg = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                    var pkg = new global::Windows.ApplicationModel.DataTransfer.DataPackage();
                     pkg.SetText(textOrErr);
-                    Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(pkg);
+                    global::Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(pkg);
                     ShowNotchToast("Dictation Copied", textOrErr.Length > 72 ? textOrErr[..69] + "..." : textOrErr);
                 });
             }
