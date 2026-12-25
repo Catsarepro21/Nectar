@@ -111,7 +111,7 @@ public sealed class AgentHookService : IDisposable
                     PipeDirection.InOut,
                     maxNumberOfServerInstances: 2,
                     PipeTransmissionMode.Byte,
-                    PipeOptions.Asynchronous);
+                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
 
                 await server.WaitForConnectionAsync(ct);
 
@@ -146,6 +146,7 @@ public sealed class AgentHookService : IDisposable
         if (_disposed) return;
         _disposed = true;
         try { _cts?.Cancel(); } catch { }
+        try { _listenerTask?.Wait(150); } catch { }
         try { _cts?.Dispose(); } catch { }
     }
 }

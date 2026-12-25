@@ -337,6 +337,10 @@ public sealed partial class RadialRingWindow : Window
         }
 
         bool leftDown = (Win32InteropHelper.GetAsyncKeyState(VkLButton) & 0x8000) != 0;
+        var desiredInterval = (_isVisible || leftDown)
+            ? TimeSpan.FromMilliseconds(28)
+            : TimeSpan.FromMilliseconds(200);
+        if (_pollTimer.Interval != desiredInterval) _pollTimer.Interval = desiredInterval;
         long nowMs = Environment.TickCount64;
 
         if (_isVisible && _openedForDrag && !leftDown && (nowMs - _shownAtTickMs) > 180)

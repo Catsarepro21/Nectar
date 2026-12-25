@@ -429,44 +429,103 @@ public sealed partial class DockWindow : Window
         }
     }
 
+    private int _dockSlideGen;
+
     /// <summary>
-    /// Animates the actual Win32 HWND position off-screen and calls SW_HIDE once off-screen,
-    /// so zero black tombstone window is ever left parked at the bottom of the screen.
+    /// Parks the Win32 HWND at its visible bottom bounds and animates RootGrid purely on the GPU
+    /// Compositor (180Hz native, zero per-frame SetWindowPos thrash), calling SW_HIDE on batch complete.
     /// </summary>
     private void StartHwndSlide(bool hide)
     {
+        StopHwndSlideRendering();
         _isAutoHidden = hide;
         _slideHideOnComplete = hide;
-        _slideDurationMs = hide ? AutoHideHideMs : AutoHideShowMs;
+        int gen = Interlocked.Increment(ref _dockSlideGen);
 
         int visibleY = _monitorBottomPx - _dockHeightPx;
-        int hiddenY = _physicalBottomPx + 4;
+        float offY = (float)(DockHeightDip + 16.0);
 
-        var rootVisual = ElementCompositionPreview.GetElementVisual(RootGrid);
-        rootVisual.CenterPoint = new Vector3((float)(_currentWidthDip * 0.5), (float)DockHeightDip, 0f);
-
-        if (!hide)
+        try
         {
-            _slideStartY = hiddenY;
-            _slideTargetY = visibleY;
-            rootVisual.Opacity = 0.0f;
-            rootVisual.Scale = new Vector3(1.0f, 0.94f, 1.0f);
-            _ = Win32InteropHelper.SetWindowPos(
-                _hwnd, Win32InteropHelper.HWND_TOPMOST, _dockLeftPx, hiddenY, _dockWidthPx, _dockHeightPx,
-                Win32InteropHelper.SWP_NOACTIVATE | Win32InteropHelper.SWP_FRAMECHANGED);
-            _ = Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNA);
+            ElementCompositionPreview.SetIsTranslationEnabled(RootGrid, true);
+            var rootVisual = ElementCompositionPreview.GetElementVisual(RootGrid);
+            rootVisual.CenterPoint = new Vector3((float)(_currentWidthDip * 0.5), (float)DockHeightDip, 0f);
+
+            if (!hide)
+            {
+                _ = Win32InteropHelper.SetWindowPos(
+                    _hwnd, Win32InteropHelper.HWND_TOPMOST, _dockLeftPx, visibleY, _dockWidthPx, _dockHeightPx,
+                    Win32InteropHelper.SWP_NOACTIVATE | Win32InteropHelper.SWP_FRAMECHANGED);
+                _ = Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNA);
+            }
+
+            var duration = DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(hide ? AutoHideHideMs : AutoHideShowMs));
+            if (duration <= TimeSpan.Zero)
+            {
+                rootVisual.StopAnimation("Translation");
+                rootVisual.StopAnimation("Opacity");
+                rootVisual.StopAnimation(nameof(rootVisual.Scale));
+                rootVisual.Properties.InsertVector3("Translation", hide ? new Vector3(0f, offY, 0f) : Vector3.Zero);
+                rootVisual.Opacity = hide ? 0f : 1f;
+                rootVisual.Scale = hide ? new Vector3(1f, 0.94f, 1f) : Vector3.One;
+                if (hide) _ = Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+                return;
+            }
+
+            var compositor = rootVisual.Compositor;
+            var ease = compositor.CreateCubicBezierEasingFunction(new Vector2(0.22f, 1f), new Vector2(0.36f, 1f));
+            var batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+
+            var trans = compositor.CreateVector3KeyFrameAnimation();
+            trans.Duration = duration;
+            if (!hide)
+            {
+                trans.InsertKeyFrame(0f, new Vector3(0f, offY, 0f));
+                trans.InsertKeyFrame(1f, Vector3.Zero, ease);
+            }
+            else
+            {
+                trans.InsertKeyFrame(1f, new Vector3(0f, offY, 0f), ease);
+            }
+
+            var fade = compositor.CreateScalarKeyFrameAnimation();
+            fade.Duration = duration;
+            if (!hide)
+            {
+                fade.InsertKeyFrame(0f, 0f);
+                fade.InsertKeyFrame(1f, 1f, ease);
+            }
+            else
+            {
+                fade.InsertKeyFrame(1f, 0f, ease);
+            }
+
+            var scale = compositor.CreateVector3KeyFrameAnimation();
+            scale.Duration = duration;
+            if (!hide)
+            {
+                scale.InsertKeyFrame(0f, new Vector3(1f, 0.94f, 1f));
+                scale.InsertKeyFrame(1f, Vector3.One, ease);
+            }
+            else
+            {
+                scale.InsertKeyFrame(1f, new Vector3(1f, 0.94f, 1f), ease);
+            }
+
+            rootVisual.StartAnimation("Translation", trans);
+            rootVisual.StartAnimation("Opacity", fade);
+            rootVisual.StartAnimation(nameof(rootVisual.Scale), scale);
+
+            batch.Completed += (_, _) =>
+            {
+                if (gen != _dockSlideGen) return;
+                if (hide) _ = Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+            };
+            batch.End();
         }
-        else
+        catch
         {
-            _slideStartY = visibleY;
-            _slideTargetY = hiddenY;
-        }
-
-        _slideWatch.Restart();
-        if (!_isSlideRendering)
-        {
-            _isSlideRendering = true;
-            CompositionTarget.Rendering += OnHwndSlideRendering;
+            if (hide) _ = Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
         }
     }
 

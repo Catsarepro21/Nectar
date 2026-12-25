@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Numerics;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI;
 using Microsoft.UI.Composition;
@@ -6,6 +7,7 @@ using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -49,13 +51,9 @@ public sealed partial class VolumeFlyoutWindow : Window
     private bool _currentMuted;
     private int _refreshGen;
 
-    // CompositionTarget.Rendering smooth horizontal spring from left edge
+    // GPU Compositor horizontal slide (zero per-frame SetWindowPos thrash)
     private bool _isAnimating;
-    private bool _targetShow;
-    private double _slideProgress; // 0 = off-screen left, 1 = on-screen left + 12px
-    private double _slideStart;
-    private double _slideDurationMs = 190.0;
-    private long _slideStartTick;
+    private int _slideGen;
 
     public VolumeFlyoutWindow()
     {
@@ -357,60 +355,81 @@ public sealed partial class VolumeFlyoutWindow : Window
 
     private void StartSlideAnimation(bool show)
     {
-        _targetShow = show;
-        var effectiveDur = DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(show ? 200.0 : 160.0));
-        if (effectiveDur <= TimeSpan.Zero)
+        int gen = Interlocked.Increment(ref _slideGen);
+        if (show) PositionAtCurrentSlide();
+
+        try
         {
-            StopSlideAnimation();
-            _slideProgress = show ? 1.0 : 0.0;
-            PositionAtCurrentSlide();
-            if (!show)
+            ElementCompositionPreview.SetIsTranslationEnabled(FlyoutCard, true);
+            var visual = ElementCompositionPreview.GetElementVisual(FlyoutCard);
+            double widthDip = _isExpanded ? ExpandedWidthDip : CompactWidthDip;
+            float offX = -(float)(widthDip + 16.0);
+
+            var duration = DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(show ? 200.0 : 155.0));
+            if (duration <= TimeSpan.Zero)
             {
-                Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+                _isAnimating = false;
+                visual.StopAnimation("Translation");
+                visual.StopAnimation("Opacity");
+                visual.Properties.InsertVector3("Translation", show ? Vector3.Zero : new Vector3(offX, 0f, 0f));
+                visual.Opacity = show ? 1f : 0f;
+                if (!show) Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+                return;
             }
-            return;
-        }
 
-        _slideStart = _slideProgress;
-        _slideDurationMs = effectiveDur.TotalMilliseconds;
-        _slideStartTick = Stopwatch.GetTimestamp();
-
-        if (!_isAnimating)
-        {
             _isAnimating = true;
-            CompositionTarget.Rendering += OnSlideRendering;
+            var compositor = visual.Compositor;
+            var ease = compositor.CreateCubicBezierEasingFunction(new Vector2(0.22f, 1f), new Vector2(0.36f, 1f));
+
+            var batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+            var slideAnim = compositor.CreateVector3KeyFrameAnimation();
+            slideAnim.Duration = duration;
+            if (show)
+            {
+                slideAnim.InsertKeyFrame(0f, new Vector3(offX, 0f, 0f));
+                slideAnim.InsertKeyFrame(1f, Vector3.Zero, ease);
+            }
+            else
+            {
+                slideAnim.InsertKeyFrame(1f, new Vector3(offX, 0f, 0f), ease);
+            }
+
+            var fadeAnim = compositor.CreateScalarKeyFrameAnimation();
+            fadeAnim.Duration = duration;
+            if (show)
+            {
+                fadeAnim.InsertKeyFrame(0f, 0f);
+                fadeAnim.InsertKeyFrame(1f, 1f, ease);
+            }
+            else
+            {
+                fadeAnim.InsertKeyFrame(1f, 0f, ease);
+            }
+
+            visual.StartAnimation("Translation", slideAnim);
+            visual.StartAnimation("Opacity", fadeAnim);
+            batch.Completed += (_, _) =>
+            {
+                if (gen != _slideGen) return;
+                _isAnimating = false;
+                if (!show)
+                {
+                    Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+                }
+            };
+            batch.End();
+        }
+        catch
+        {
+            _isAnimating = false;
+            if (!show) Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
         }
     }
 
     private void StopSlideAnimation()
     {
-        if (_isAnimating)
-        {
-            CompositionTarget.Rendering -= OnSlideRendering;
-            _isAnimating = false;
-        }
-    }
-
-    private void OnSlideRendering(object? sender, object e)
-    {
-        double elapsedMs = (Stopwatch.GetTimestamp() - _slideStartTick) * 1000.0 / Stopwatch.Frequency;
-        double t = Math.Clamp(elapsedMs / _slideDurationMs, 0.0, 1.0);
-        double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
-        double target = _targetShow ? 1.0 : 0.0;
-
-        _slideProgress = _slideStart + (target - _slideStart) * eased;
-        PositionAtCurrentSlide();
-
-        if (t >= 1.0)
-        {
-            _slideProgress = target;
-            PositionAtCurrentSlide();
-            StopSlideAnimation();
-            if (!_targetShow)
-            {
-                Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
-            }
-        }
+        Interlocked.Increment(ref _slideGen);
+        _isAnimating = false;
     }
 
     private void PositionAtCurrentSlide()
@@ -426,10 +445,8 @@ public sealed partial class VolumeFlyoutWindow : Window
             int marginPx = (int)Math.Round(LeftMarginDip * scale);
             int radPx = Math.Max(16, (int)Math.Round(22.0 * scale));
 
-            // Anchor cleanly to the LEFT center edge of the primary monitor work area
-            int onScreenX = monitor.rcWork.Left + marginPx;
-            int offScreenX = monitor.rcWork.Left - wPx - 12;
-            int x = (int)Math.Round(offScreenX + (onScreenX - offScreenX) * _slideProgress);
+            // Park HWND once at on-screen left-center bounds (GPU handles slide translation)
+            int x = monitor.rcWork.Left + marginPx;
             int y = monitor.rcWork.Top + ((monitor.rcWork.Bottom - monitor.rcWork.Top) - hPx) / 2;
 
             Win32InteropHelper.SetWindowPos(

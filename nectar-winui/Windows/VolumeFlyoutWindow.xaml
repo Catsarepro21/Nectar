@@ -18,7 +18,7 @@
             Background="{StaticResource SurfaceShellRegular}"
             BorderBrush="{StaticResource RimSpecularBrush}"
             BorderThickness="1"
-            CornerRadius="20"
+            CornerRadius="22"
             Padding="0,10,0,10">
 
             <Grid>

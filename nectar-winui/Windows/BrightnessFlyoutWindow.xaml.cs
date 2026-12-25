@@ -357,6 +357,9 @@ public sealed partial class BrightnessFlyoutWindow : Window
         if (!Win32InteropHelper.GetCursorPos(out var pt)) return;
 
         var monitor = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
+        bool nearRightEdge = pt.X >= monitor.rcWork.Right - 80;
+        var desiredInterval = nearRightEdge ? TimeSpan.FromMilliseconds(60) : TimeSpan.FromMilliseconds(200);
+        if (_edgePollTimer.Interval != desiredInterval) _edgePollTimer.Interval = desiredInterval;
         int workH = monitor.rcWork.Bottom - monitor.rcWork.Top;
         int midY = monitor.rcWork.Top + workH / 2;
         int bandHalf = Math.Max(80, workH / 5);
