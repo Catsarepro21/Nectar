@@ -28,7 +28,7 @@ namespace Nectar.WinUI.Windows;
 
 public sealed partial class IslandWindow : Window
 {
-    private const double CollapsedIdleWidth = 172.0;   // tight matte obsidian idle notch (includes concave ears)
+    private const double CollapsedIdleWidth = 214.0;   // matte obsidian idle notch with room for Izzy + clock + weather
     private const double CollapsedMediaWidth = 276.0;  // compact active media ticker
     private const double CollapsedHeight = 32.0;
     private const double ExpandedWidth = 580.0;

@@ -245,13 +245,14 @@
                             <!-- Izzy Notch Companion (Grey & white bicolor shorthair with pale yellow-green eyes) -->
                             <Button x:Name="IzzyPetButton"
                                     Click="IzzyPet_Click"
-                                    Width="26"
-                                    Height="20"
+                                    Width="32"
+                                    Height="24"
                                     Padding="0"
                                     Background="Transparent"
                                     BorderThickness="0"
                                     VerticalAlignment="Center"
                                     ToolTipService.ToolTip="Izzy · Click to pet">
+                                <Viewbox Width="30" Height="23" Stretch="Uniform" IsHitTestVisible="False">
                                 <Canvas x:Name="IzzyCanvas" Width="26" Height="20" IsHitTestVisible="False">
                                     <!-- Grey tail with darker tip -->
                                     <Path x:Name="IzzyTail" Data="M 4,14 C 1,13 1,7 4,6" Stroke="#7D8591" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round">
@@ -292,6 +293,7 @@
                                         <Path Data="M 16.5,8 Q 17.7,9 18.9,8" Stroke="#181C24" StrokeThickness="1.1" />
                                     </Canvas>
                                 </Canvas>
+                                </Viewbox>
                             </Button>
 
                             <TextBlock x:Name="CompactClockText"
