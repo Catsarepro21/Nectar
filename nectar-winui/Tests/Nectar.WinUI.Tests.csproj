@@ -48,5 +48,6 @@
     <Compile Include="..\Services\DisplayBrightnessEngine.cs" Link="DisplayBrightnessEngine.cs" />
     <Compile Include="..\Services\IzzyPetEngine.cs" Link="IzzyPetEngine.cs" />
     <Compile Include="..\Services\GoogleDesktopLensService.cs" Link="GoogleDesktopLensService.cs" />
+    <Compile Include="..\Services\WindowsSearchEngine.cs" Link="WindowsSearchEngine.cs" />
   </ItemGroup>
 </Project>

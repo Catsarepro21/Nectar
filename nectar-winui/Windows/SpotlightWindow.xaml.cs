@@ -40,6 +40,15 @@ public sealed partial class SpotlightWindow : Window
     private SystemBackdropConfiguration? _backdropConfig;
 
     private List<PaletteItem>? _cachedStartApps;
+    private List<PaletteItem>? _cachedPackagedApps;
+    private bool _packagedAppsIndexing;
+    private List<LocalFileEntry> _cachedLocalFiles = [];
+    private DateTimeOffset _lastLocalFileIndexUtc = DateTimeOffset.MinValue;
+    private readonly WindowsSearchFrecency _frecency = new();
+    private bool _frecencyLoaded;
+    private static readonly string FrecencyCachePath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "Nectar", "search_frecency.json");
     private List<PaletteItem>? _cachedCatalog;
     private IReadOnlyList<PaletteItem> _currentResults = Array.Empty<PaletteItem>();
     private readonly List<Border> _rowContainers = [];
@@ -168,7 +177,10 @@ public sealed partial class SpotlightWindow : Window
         {
             IntPtr fg = Win32InteropHelper.GetForegroundWindow();
             if (fg != IntPtr.Zero && fg != _hwnd) _lastExternalHwnd = fg;
+            EnsureFrecencyLoaded();
             EnsureStartMenuIndexed();
+            EnsurePackagedAppsIndexedAsync();
+            EnsureLocalFilesIndexedAsync();
             _cachedCatalog = BuildCatalog();
             _isVisible = true;
             _lastOpenedTick = Stopwatch.GetTimestamp();
@@ -321,6 +333,134 @@ public sealed partial class SpotlightWindow : Window
         _cachedStartApps = apps;
     }
 
+    private void EnsureFrecencyLoaded()
+    {
+        if (_frecencyLoaded) return;
+        _frecencyLoaded = true;
+        try
+        {
+            if (File.Exists(FrecencyCachePath))
+            {
+                _frecency.LoadFromJson(File.ReadAllText(FrecencyCachePath));
+            }
+        }
+        catch { }
+    }
+
+    private void SaveFrecencyAsync()
+    {
+        string json = _frecency.SerializeJson();
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                string? dir = Path.GetDirectoryName(FrecencyCachePath);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                File.WriteAllText(FrecencyCachePath, json);
+            }
+            catch { }
+        });
+    }
+
+    private void EnsurePackagedAppsIndexedAsync()
+    {
+        if (_cachedPackagedApps is not null || _packagedAppsIndexing) return;
+        _packagedAppsIndexing = true;
+        _ = Task.Run(async () =>
+        {
+            var found = new List<PaletteItem>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                var pm = new Windows.Management.Deployment.PackageManager();
+                foreach (var pkg in pm.FindPackagesForUser(string.Empty))
+                {
+                    if (pkg.IsFramework || pkg.IsResourcePackage) continue;
+                    IReadOnlyList<Windows.ApplicationModel.Core.AppListEntry> entries;
+                    try
+                    {
+                        entries = await pkg.GetAppListEntriesAsync();
+                    }
+                    catch
+                    {
+                        continue;
+                    }
+
+                    foreach (var entry in entries)
+                    {
+                        string displayName = entry.DisplayInfo?.DisplayName?.Trim() ?? string.Empty;
+                        string aumid = entry.AppUserModelId ?? string.Empty;
+                        if (string.IsNullOrWhiteSpace(displayName) || string.IsNullOrWhiteSpace(aumid)) continue;
+                        if (!seen.Add(displayName)) continue;
+
+                        found.Add(new PaletteItem(
+                            Id: $"uwp:{aumid}",
+                            Title: displayName,
+                            Subtitle: "Windows App",
+                            Glyph: "",
+                            Kind: PaletteItemKind.App,
+                            Badge: "App",
+                            Payload: $@"shell:AppsFolder\{aumid}"));
+                        if (found.Count >= 180) break;
+                    }
+                    if (found.Count >= 180) break;
+                }
+            }
+            catch (Exception ex)
+            {
+                Win32InteropHelper.Log($"SpotlightWindow.EnsurePackagedAppsIndexedAsync skipped: {ex.Message}");
+            }
+
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                _cachedPackagedApps = found;
+                _packagedAppsIndexing = false;
+                if (_isVisible)
+                {
+                    _cachedCatalog = BuildCatalog();
+                    RefreshResults(SearchBox.Text);
+                }
+            });
+        });
+    }
+
+    private void EnsureLocalFilesIndexedAsync()
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (_cachedLocalFiles.Count > 0 && (now - _lastLocalFileIndexUtc) < TimeSpan.FromSeconds(60))
+        {
+            return;
+        }
+        _lastLocalFileIndexUtc = now;
+
+        _ = Task.Run(() =>
+        {
+            var roots = new List<string>(6);
+            void AddIfExists(string? p)
+            {
+                if (!string.IsNullOrWhiteSpace(p) && Directory.Exists(p)) roots.Add(p);
+            }
+
+            string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            AddIfExists(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
+            AddIfExists(Path.Combine(userProfile, "Downloads"));
+            AddIfExists(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
+            AddIfExists(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures));
+            AddIfExists(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos));
+            AddIfExists(Environment.GetEnvironmentVariable("OneDrive"));
+
+            var indexed = WindowsSearchEngine.IndexLocalFiles(roots, maxDepth: 2, maxFiles: 600);
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                _cachedLocalFiles = indexed;
+                if (_isVisible && !string.IsNullOrWhiteSpace(SearchBox.Text))
+                {
+                    RefreshResults(SearchBox.Text);
+                }
+            });
+        });
+    }
+
     private List<PaletteItem> BuildCatalog()
     {
         var catalog = new List<PaletteItem>(96);
@@ -455,10 +595,24 @@ public sealed partial class SpotlightWindow : Window
                 Payload: entry.FullContent));
         }
 
-        // 5. Lazily indexed Start Menu apps
+        // 5. Curated Windows 11 Settings (ms-settings:), System Admin tools & Power actions
+        catalog.AddRange(WindowsSearchEngine.BuildWindowsSettingsCatalog());
+
+        // 6. Lazily indexed Start Menu (.lnk) + Windows Store / MSIX / UWP apps (deduplicated by title)
+        var seenAppTitles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (_cachedStartApps is not null)
         {
-            catalog.AddRange(_cachedStartApps);
+            foreach (var appItem in _cachedStartApps)
+            {
+                if (seenAppTitles.Add(appItem.Title)) catalog.Add(appItem);
+            }
+        }
+        if (_cachedPackagedApps is not null)
+        {
+            foreach (var uwpItem in _cachedPackagedApps)
+            {
+                if (seenAppTitles.Add(uwpItem.Title)) catalog.Add(uwpItem);
+            }
         }
 
         return catalog;
@@ -817,7 +971,8 @@ public sealed partial class SpotlightWindow : Window
     {
         var catalog = _cachedCatalog ??= BuildCatalog();
         var dynamicResults = TryBuildPrefixResults(query);
-        _currentResults = dynamicResults ?? CommandPaletteEngine.Search(query, catalog, MaxResults);
+        _currentResults = dynamicResults ?? WindowsSearchEngine.SearchUnified(
+            query, catalog, _cachedLocalFiles, _frecency, DateTimeOffset.UtcNow, MaxResults);
         _selectedIndex = Math.Clamp(_selectedIndex, 0, Math.Max(0, _currentResults.Count - 1));
         RenderResults();
         PositionCentered();
@@ -1094,20 +1249,45 @@ public sealed partial class SpotlightWindow : Window
             if (_currentResults.Count > 0)
             {
                 int idx = Math.Clamp(_selectedIndex, 0, _currentResults.Count - 1);
-                ExecuteItem(_currentResults[idx]);
+                ExecuteItem(_currentResults[idx], runAsAdmin: ctrlDown, openContainingFolder: shiftDown);
             }
             e.Handled = true;
         }
     }
 
-    private void ExecuteItem(PaletteItem item)
+    private void ExecuteItem(PaletteItem item, bool runAsAdmin = false, bool openContainingFolder = false)
     {
         _isVisible = false;
         Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
         var app = Application.Current as App;
 
+        if (item.Kind is PaletteItemKind.App or PaletteItemKind.Action)
+        {
+            _frecency.RecordLaunch(item.Id, DateTimeOffset.UtcNow);
+            SaveFrecencyAsync();
+        }
+
         try
         {
+            if (openContainingFolder)
+            {
+                string? targetPath = null;
+                if (item.Kind == PaletteItemKind.App && !item.Payload.StartsWith("shell:", StringComparison.OrdinalIgnoreCase))
+                {
+                    targetPath = item.Payload;
+                }
+                else if (item.Payload.StartsWith("openpath:", StringComparison.Ordinal))
+                {
+                    targetPath = item.Payload["openpath:".Length..];
+                }
+
+                if (!string.IsNullOrWhiteSpace(targetPath) && (File.Exists(targetPath) || Directory.Exists(targetPath)))
+                {
+                    using var _ = Process.Start(new ProcessStartInfo("explorer.exe", $"/select,"{targetPath}"") { UseShellExecute = true });
+                    return;
+                }
+            }
+
             switch (item.Kind)
             {
                 case PaletteItemKind.Calculator:
@@ -1129,12 +1309,17 @@ public sealed partial class SpotlightWindow : Window
                 }
                 case PaletteItemKind.App:
                 {
-                    Process.Start(new ProcessStartInfo(item.Payload) { UseShellExecute = true });
+                    var psi = new ProcessStartInfo(item.Payload) { UseShellExecute = true };
+                    if (runAsAdmin && !item.Payload.StartsWith("shell:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        psi.Verb = "runas";
+                    }
+                    Process.Start(psi);
                     break;
                 }
                 case PaletteItemKind.Action:
                 {
-                    ExecuteActionPayload(item.Payload, app, _lastExternalHwnd);
+                    ExecuteActionPayload(item.Payload, app, _lastExternalHwnd, runAsAdmin);
                     break;
                 }
             }
@@ -1145,7 +1330,7 @@ public sealed partial class SpotlightWindow : Window
         }
     }
 
-    private static void ExecuteActionPayload(string payload, App? app, IntPtr targetHwnd)
+    private static void ExecuteActionPayload(string payload, App? app, IntPtr targetHwnd, bool runAsAdmin = false)
     {
         if (payload.StartsWith("tab:", StringComparison.Ordinal) &&
             int.TryParse(payload[4..], out int tabIdx))
@@ -1437,7 +1622,54 @@ public sealed partial class SpotlightWindow : Window
                 if (payload.StartsWith("openpath:", StringComparison.Ordinal))
                 {
                     string p = payload["openpath:".Length..];
-                    using var _ = Process.Start(new ProcessStartInfo(p) { UseShellExecute = true });
+                    var psi = new ProcessStartInfo(p) { UseShellExecute = true };
+                    if (runAsAdmin) psi.Verb = "runas";
+                    using var _ = Process.Start(psi);
+                }
+                else if (payload.StartsWith("uri:", StringComparison.Ordinal))
+                {
+                    string uri = payload["uri:".Length..];
+                    using var _ = Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
+                }
+                else if (payload.StartsWith("web:", StringComparison.Ordinal))
+                {
+                    string url = payload["web:".Length..];
+                    if (ReliabilityHelpers.IsAllowedSpotlightUrl(url))
+                    {
+                        using var _ = Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                    }
+                }
+                else if (payload.StartsWith("launch:", StringComparison.Ordinal))
+                {
+                    string spec = payload["launch:".Length..];
+                    int pipe = spec.IndexOf('|');
+                    string file = pipe > 0 ? spec[..pipe] : spec;
+                    string args = pipe > 0 ? spec[(pipe + 1)..] : string.Empty;
+                    var psi = new ProcessStartInfo(file, args) { UseShellExecute = true };
+                    if (runAsAdmin) psi.Verb = "runas";
+                    using var _ = Process.Start(psi);
+                }
+                else if (payload.StartsWith("power_action:", StringComparison.Ordinal))
+                {
+                    string pwr = payload["power_action:".Length..];
+                    switch (pwr)
+                    {
+                        case "sleep":
+                            using (var _ = Process.Start(new ProcessStartInfo("rundll32.exe", "powrprof.dll,SetSuspendState 0,1,0") { UseShellExecute = true })) { }
+                            break;
+                        case "restart":
+                            using (var _ = Process.Start(new ProcessStartInfo("shutdown.exe", "/r /t 0") { UseShellExecute = false, CreateNoWindow = true })) { }
+                            break;
+                        case "shutdown":
+                            using (var _ = Process.Start(new ProcessStartInfo("shutdown.exe", "/s /t 0") { UseShellExecute = false, CreateNoWindow = true })) { }
+                            break;
+                        case "signout":
+                            using (var _ = Process.Start(new ProcessStartInfo("shutdown.exe", "/l") { UseShellExecute = false, CreateNoWindow = true })) { }
+                            break;
+                        case "startmenu":
+                            using (var _ = Process.Start(new ProcessStartInfo("explorer.exe", "shell:::{2559a1f3-21d7-11d4-bdaf-00c04f60b9f0}") { UseShellExecute = true })) { }
+                            break;
+                    }
                 }
                 else if (payload.StartsWith("ssh:", StringComparison.Ordinal))
                 {

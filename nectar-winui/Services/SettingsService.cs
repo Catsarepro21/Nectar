@@ -61,7 +61,7 @@ public sealed class NectarSettingsSnapshot
     public bool BrightnessEdgeSliderEnabled { get; set; } = true;
     public bool IzzyPetEnabled { get; set; } = true;
     public string NotchHotkeyPreset { get; set; } = nameof(Services.NotchHotkeyPreset.AltShiftN);
-    public string SpotlightHotkeyPreset { get; set; } = nameof(Services.SpotlightHotkeyPreset.AltSpace);
+    public string SpotlightHotkeyPreset { get; set; } = nameof(Services.SpotlightHotkeyPreset.Disabled);
     public string DockVisibilityMode { get; set; } = nameof(Services.DockVisibilityMode.SmartAutoHide);
     public string NotchVisibilityMode { get; set; } = nameof(Services.NotchVisibilityMode.SmartAutoHide);
     public string DropTabStyle { get; set; } = nameof(Services.DropTabStyle.PeerAvatars);
@@ -89,7 +89,7 @@ public sealed class NectarSettingsSnapshot
     public bool ClipboardSyncEnabled { get; set; }
     public int UpdateChannel { get; set; }
     public int UpdateCheckIntervalHours { get; set; } = 6;
-    public bool ReplaceWinKeyWithSpotlight { get; set; }
+    public bool ReplaceWinKeyWithSpotlight { get; set; } = true;
     public string ClipboardSyncPeerUrl { get; set; } = string.Empty;
     public int ClipboardSyncListenPort { get; set; } = ClipboardSyncProtocol.DefaultListenPort;
     public List<string> MediaBlockedApps { get; set; } = [];

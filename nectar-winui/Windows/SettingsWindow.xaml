@@ -48,7 +48,7 @@
                                       Header="Custom Native Alt+Tab Switcher (Live DWM Previews)"
                                       Toggled="AltTabToggle_Toggled" />
                         <ToggleSwitch x:Name="ReplaceWinKeyToggle"
-                                      Header="Replace Bare Windows Key Tap with Spotlight (preserves Win+E/R/L)"
+                                      Header="Enhanced Windows Key Search (replaces bare Win tap; preserves Win+D/E/L/V/Shift+S)"
                                       Toggled="ReplaceWinKeyToggle_Toggled" />
                         <ComboBox x:Name="DockVisibilityCombo"
                                   Header="Dock Visibility Mode"
@@ -81,16 +81,16 @@
                             <ComboBoxItem Content="Alt + Shift + N (Default)" Tag="0" />
                             <ComboBoxItem Content="Ctrl + Alt + N" Tag="1" />
                             <ComboBoxItem Content="Alt + Shift + Space" Tag="2" />
-                            <ComboBoxItem Content="Disabled" Tag="3" />
+                            <ComboBoxItem Content="Disabled (Default — use Win key)" Tag="3" />
                         </ComboBox>
                         <ComboBox x:Name="SpotlightHotkeyCombo"
-                                  Header="Spotlight Command Palette Hotkey"
+                                  Header="Secondary Search Hotkey (keep Disabled to leave Alt+Space free for Google App)"
                                   SelectionChanged="SpotlightHotkeyCombo_SelectionChanged"
                                   Width="260">
-                            <ComboBoxItem Content="Alt + Space (Default)" Tag="0" />
+                            <ComboBoxItem Content="Alt + Space" Tag="0" />
                             <ComboBoxItem Content="Ctrl + Alt + Space" Tag="1" />
                             <ComboBoxItem Content="Alt + Shift + P" Tag="2" />
-                            <ComboBoxItem Content="Disabled" Tag="3" />
+                            <ComboBoxItem Content="Disabled (Default — use Win key)" Tag="3" />
                         </ComboBox>
                         <ToggleSwitch x:Name="Use24HourClockToggle"
                                       Header="Use 24-Hour Clock (Dock &amp; Notch)"

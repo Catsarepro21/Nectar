@@ -2,7 +2,7 @@
     x:Class="Nectar.WinUI.Windows.SpotlightWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Title="Nectar Spotlight">
+    Title="Nectar Search">
 
     <Grid x:Name="RootGrid"
           Background="Transparent"
@@ -37,7 +37,7 @@
                               Margin="4,0,0,0" />
                     <TextBox x:Name="SearchBox"
                              Grid.Column="1"
-                             PlaceholderText="Search Nectar..."
+                             PlaceholderText="Search apps, files, Windows settings, or type a path..."
                              FontFamily="Segoe UI Variable"
                              FontSize="15"
                              Foreground="#F5F7FA"
@@ -89,7 +89,7 @@
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="FooterStatusText"
                                Grid.Column="0"
-                               Text="↑↓ / Tab · ↵ Run · Ctrl+C Copy · json · jwt · pw · base"
+                               Text="↑↓ · ↵ Open · Ctrl+↵ Admin · Shift+↵ Folder · Ctrl+C Copy · Ctrl+Esc Start"
                                FontFamily="Segoe UI Variable"
                                FontSize="10.5"
                                Foreground="#7A869E"

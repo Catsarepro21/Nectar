@@ -44,8 +44,8 @@ public sealed class AltTabHookService : IDisposable
     public event EventHandler? SpotlightHotkeyPressed;
 
     public NotchHotkeyPreset NotchHotkeyPreset { get; set; } = NotchHotkeyPreset.AltShiftN;
-    public SpotlightHotkeyPreset SpotlightHotkeyPreset { get; set; } = SpotlightHotkeyPreset.AltSpace;
-    public bool ReplaceWinKeyWithSpotlight { get; set; }
+    public SpotlightHotkeyPreset SpotlightHotkeyPreset { get; set; } = SpotlightHotkeyPreset.Disabled;
+    public bool ReplaceWinKeyWithSpotlight { get; set; } = true;
 
     public bool IsEnabled
     {
@@ -81,7 +81,7 @@ public sealed class AltTabHookService : IDisposable
     {
         _shutdown = true;
         _isEnabled = false;
-        ReplaceWinKeyWithSpotlight = false;
+        ReplaceWinKeyWithSpotlight = true;
         try
         {
             if (_switcherVisible) _window?.CancelAndHide();
