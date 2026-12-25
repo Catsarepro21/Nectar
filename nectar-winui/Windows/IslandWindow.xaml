@@ -777,6 +777,7 @@
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                                         <TextBlock x:Name="MediaTitleText" Text="Nothing Playing" FontFamily="Segoe UI Variable" FontSize="14" FontWeight="SemiBold" Foreground="#F5F7FA" TextTrimming="CharacterEllipsis" MaxLines="1" />
                                         <TextBlock x:Name="MediaArtistText" Text="Start music or video in any app" FontFamily="Segoe UI Variable" FontSize="11.5" Foreground="#9AA3B2" TextTrimming="CharacterEllipsis" MaxLines="1" />
+                                        <TextBlock x:Name="MediaLyricTickerText" Text="" Visibility="Collapsed" FontFamily="Segoe UI Variable" FontSize="11" Foreground="#C8E6EEF8" TextTrimming="CharacterEllipsis" MaxLines="1" Margin="0,1,0,0" />
                                     </StackPanel>
 
                                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">

@@ -1849,6 +1849,52 @@ public sealed partial class IslandWindow : Window
                 : 0.0;
             RenderMediaTimelineFill(_timelinePct);
         }
+        UpdateSyncedLyricLine(s);
+    }
+
+    private TrackLyricsResult? _activeLyrics;
+    private string _activeLyricsTrackKey = string.Empty;
+
+    private void UpdateSyncedLyricLine(MediaSnapshot s)
+    {
+        if (!s.HasSession || _activeLyrics is null || !_activeLyrics.HasSyncedLyrics)
+        {
+            if (MediaLyricTickerText.Visibility != Visibility.Collapsed)
+            {
+                MediaLyricTickerText.Visibility = Visibility.Collapsed;
+                MediaLyricTickerText.Text = string.Empty;
+            }
+            return;
+        }
+        var line = LyricsService.GetActiveLine(_activeLyrics.SyncedLines, s.Position);
+        if (line is null || string.IsNullOrWhiteSpace(line.Text))
+        {
+            MediaLyricTickerText.Visibility = Visibility.Collapsed;
+            return;
+        }
+        MediaLyricTickerText.Text = line.Text;
+        MediaLyricTickerText.Visibility = Visibility.Visible;
+    }
+
+    private async Task RefreshLyricsForTrackAsync(MediaSnapshot s)
+    {
+        if (!s.HasSession || string.IsNullOrWhiteSpace(s.Title))
+        {
+            _activeLyrics = null;
+            _activeLyricsTrackKey = string.Empty;
+            DispatcherQueue.TryEnqueue(() => MediaLyricTickerText.Visibility = Visibility.Collapsed);
+            return;
+        }
+        string key = LyricsService.BuildTrackKey(s.Artist, s.Title, s.Duration.TotalSeconds);
+        if (string.Equals(key, _activeLyricsTrackKey, StringComparison.OrdinalIgnoreCase)) return;
+        _activeLyricsTrackKey = key;
+        _activeLyrics = null;
+        DispatcherQueue.TryEnqueue(() => MediaLyricTickerText.Visibility = Visibility.Collapsed);
+
+        var fetched = await App.Lyrics.FetchLyricsAsync(s.Artist, s.Title, durationSeconds: s.Duration.TotalSeconds);
+        if (!string.Equals(key, _activeLyricsTrackKey, StringComparison.OrdinalIgnoreCase)) return;
+        _activeLyrics = fetched;
+        DispatcherQueue.TryEnqueue(() => UpdateSyncedLyricLine(App.Media.Current));
     }
 
     private async void ApplyMedia(MediaSnapshot s)
@@ -1871,6 +1917,7 @@ public sealed partial class IslandWindow : Window
         if (sig != _lastMediaSignature)
         {
             _lastMediaSignature = sig;
+            _ = RefreshLyricsForTrackAsync(s);
             if (!_isExpanded)
             {
                 ResizeAndPositionIsland();

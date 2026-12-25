@@ -577,6 +577,15 @@ public sealed partial class SpotlightWindow : Window
         catalog.Add(new PaletteItem("act:google_lens_app", "Google Lens & AI Mode (Google App)", "Open Google App for Windows (built-in Lens & AI Mode) or Snip-to-Lens", "\uE721", PaletteItemKind.Action, "Capture", "google_lens_app"));
         catalog.Add(new PaletteItem("act:capture_lens", "Snip to Google Lens", "Drag over any region to copy & search on Google Lens", "\uE722", PaletteItemKind.Action, "Capture", "capture_lens"));
         catalog.Add(new PaletteItem("act:pet_izzy", "Pet Izzy (Notch Cat)", "Say hi to Izzy perched on the Notch", "\uEB51", PaletteItemKind.Action, "Companion", "pet_izzy"));
+        catalog.Add(new PaletteItem("act:focus_dimmer", "Toggle Focus Dimmer (Obsidian Spotlight)", "Dim background windows behind the active app", "\uE708", PaletteItemKind.Action, "Focus", "focus_dimmer"));
+        catalog.Add(new PaletteItem("act:usb_eject", "Safe-Eject Latest USB Drive", "Lock, dismount, and safely eject connected removable media", "\uE836", PaletteItemKind.Action, "Hardware", "usb_eject"));
+        catalog.Add(new PaletteItem("act:dictate", "Toggle Island Dictation (Local Whisper)", "Start/stop 16kHz local speech-to-text dictation", "\uE720", PaletteItemKind.Action, "AI", "dictate"));
+        catalog.Add(new PaletteItem("act:shake_shelf", "Toggle Kinetic Shake-Shelf", "Shake cursor while dragging to summon Radial Drop Shelf", "\uE7C2", PaletteItemKind.Action, "Spatial", "shake_shelf"));
+        catalog.Add(new PaletteItem("act:vector_left", "Vector Snap Left (Cycles 50% / 66% / 33%)", "Snap active window left and cycle split ratios on repeat", "\uE76B", PaletteItemKind.Action, "Window", "vector_left"));
+        catalog.Add(new PaletteItem("act:vector_right", "Vector Snap Right (Cycles 50% / 66% / 33%)", "Snap active window right and cycle split ratios on repeat", "\uE76C", PaletteItemKind.Action, "Window", "vector_right"));
+        catalog.Add(new PaletteItem("act:paste_stack_toggle", "Toggle Clipboard Paste Stack (FIFO)", "Queue copied items and pop them sequentially", "\uE77F", PaletteItemKind.Action, "Clipboard", "paste_stack_toggle"));
+        catalog.Add(new PaletteItem("act:paste_stack_pop", "Pop Next Item from Paste Stack", "Load the next queued Paste Stack item into the clipboard", "\uE74A", PaletteItemKind.Action, "Clipboard", "paste_stack_pop"));
+        catalog.Add(new PaletteItem("act:clipboard_pause", "Pause / Resume Clipboard Recording", "Temporarily pause clipboard history capture", "\uE769", PaletteItemKind.Action, "Clipboard", "clipboard_pause"));
         catalog.Add(new PaletteItem("act:capture_ocr", "OCR Text from Screen", "Drag over any region to extract & copy text offline", "\uE8D2", PaletteItemKind.Action, "Capture", "capture_ocr"));
         catalog.Add(new PaletteItem("act:capture_color", "Pick Screen Color (#HEX)", "Sample any pixel color and copy hex code", "\uEF3C", PaletteItemKind.Action, "Capture", "capture_color"));
         catalog.Add(new PaletteItem("act:snap_left", "Snap Window: Left Half", "Tile active window to left half of work area", "\uE737", PaletteItemKind.Action, "Snap", "snap:left"));
@@ -1563,6 +1572,41 @@ public sealed partial class SpotlightWindow : Window
             case "google_lens_app": app?.LaunchGoogleLensOrDesktopApp(); break;
             case "capture_lens": app?.LaunchScreenCapture(ScreenCaptureMode.GoogleLens); break;
             case "pet_izzy": app?.PetIzzy(); break;
+            case "focus_dimmer": app?.ToggleFocusDimmer(); break;
+            case "usb_eject": app?.EjectLatestUsbDrive(); break;
+            case "dictate": app?.ToggleDictation(); break;
+            case "shake_shelf": app?.ToggleShakeShelf(); break;
+            case "vector_left": app?.SnapForegroundVector(VectorSnapDirection.Left); break;
+            case "vector_right": app?.SnapForegroundVector(VectorSnapDirection.Right); break;
+            case "paste_stack_toggle":
+                if (App.ClipboardHistory.IsPasteStackActive)
+                {
+                    App.ClipboardHistory.StopPasteStack();
+                    app?.ShowNotchToast("Paste Stack", "Sequential Paste Stack stopped");
+                }
+                else
+                {
+                    App.ClipboardHistory.StartPasteStack();
+                    app?.ShowNotchToast("Paste Stack", "Active — copy items to queue them");
+                }
+                break;
+            case "paste_stack_pop":
+                var nextClip = App.ClipboardHistory.PopNextPasteStackItem();
+                if (nextClip is not null)
+                {
+                    _ = App.ClipboardHistory.CopyBackAsync(nextClip);
+                    app?.ShowNotchToast("Paste Stack Popped", nextClip.PreviewText);
+                }
+                else
+                {
+                    app?.ShowNotchToast("Paste Stack", "Queue is empty");
+                }
+                break;
+            case "clipboard_pause":
+                bool nextPaused = !App.ClipboardHistory.IsRecordingPaused;
+                App.ClipboardHistory.SetRecordingPaused(nextPaused);
+                app?.ShowNotchToast("Clipboard History", nextPaused ? "Recording paused" : "Recording resumed");
+                break;
             case "capture_ocr": app?.LaunchScreenCapture(ScreenCaptureMode.Ocr); break;
             case "capture_color": app?.LaunchScreenCapture(ScreenCaptureMode.Eyedropper); break;
             case "mic_mute":

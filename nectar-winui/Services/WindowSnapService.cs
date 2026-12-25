@@ -117,6 +117,12 @@ public static class WindowSnapService
         return ok;
     }
 
+    public static bool ApplyVectorSnap(IntPtr hwnd, VectorSnapDirection direction, int cycleIndex = 0, int gapPx = DefaultGapPx)
+    {
+        var layout = VectorSnapEngine.ResolveSnapLayout(direction, cycleIndex);
+        return SnapWindow(hwnd, layout, gapPx);
+    }
+
     public static bool MoveWindowToNextMonitor(IntPtr hwnd)
     {
         if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) return false;

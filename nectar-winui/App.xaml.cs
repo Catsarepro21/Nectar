@@ -17,6 +17,10 @@ public partial class App : Application
     public static AccentService Accent { get; } = new();
     public static MediaService Media { get; } = new();
     public static LyricsService Lyrics { get; } = new();
+    public static GlobalMouseShakeService ShakeShelf { get; } = new();
+    public static FocusDimmerService FocusDimmer { get; } = new();
+    public static UsbDeviceService UsbDevices { get; } = new();
+    public static DictationService Dictation { get; } = new();
     public static LocalBuilderService LocalBuilder { get; } = new();
     public static TaskbarService Taskbar { get; } = new();
     public static WeatherService Weather { get; } = new();
@@ -128,9 +132,18 @@ public partial class App : Application
             _islandWindow?.ShowTransientToast("Nectar Update Verified", $"{rel.TagName} ready to install", "Open Settings to restart & install");
         };
         Updater.StartBackgroundChecks();
+        ShakeShelf.ShakeDetected += (_, _) => _radialRingWindow?.ShowAtCursor(stagedFilePath: null, openedForDrag: true);
+        ShakeShelf.Start();
+        UsbDevices.DriveArrived += (_, drv) => _islandWindow?.ShowTransientToast("USB Connected", drv.DisplayTitle, drv.CapacitySubtitle);
+        UsbDevices.DriveRemoved += (_, drv) => _islandWindow?.ShowTransientToast("USB Removed", drv.DisplayTitle, "Disconnected");
+        UsbDevices.Start();
+
         void SyncActivity()
         {
-            SignalRgb.ReconcileActivity(GamingMode.IsActualGamingActive, StreamingMode.IsActive);
+            bool gaming = GamingMode.IsActualGamingActive;
+            SignalRgb.ReconcileActivity(gaming, StreamingMode.IsActive);
+            ShakeShelf.SetSuppressed(gaming);
+            FocusDimmer.SetSuppressed(gaming);
         }
         GamingMode.GamingModeChanged += (_, _) => SyncActivity();
         StreamingMode.StreamingModeChanged += (_, active) =>
@@ -316,6 +329,85 @@ public partial class App : Application
     public void SyncIzzyPetVisibility() => _islandWindow?.SyncIzzyPetVisibility();
     public void PetIzzy() => _islandWindow?.PetIzzyFromCommand();
 
+    public void ToggleFocusDimmer()
+    {
+        bool on = FocusDimmer.Toggle();
+        ShowNotchToast("Obsidian Spotlight", on ? "Focus Dimmer active" : "Focus Dimmer off");
+    }
+
+    public void EjectLatestUsbDrive()
+    {
+        var (ok, msg) = UsbDevices.EjectLatestRemovableDrive();
+        ShowNotchToast(ok ? "USB Safe Eject" : "USB Eject", msg);
+    }
+
+    public void ToggleShakeShelf()
+    {
+        ShakeShelf.IsEnabled = !ShakeShelf.IsEnabled;
+        ShowNotchToast("Shake-Shelf", ShakeShelf.IsEnabled ? "Drag-shake shelf enabled" : "Drag-shake shelf paused");
+    }
+
+    private VectorSnapDirection _lastVectorDir = VectorSnapDirection.Center;
+    private int _vectorCycleIndex;
+    private long _lastVectorSnapTick;
+
+    public void SnapForegroundVector(VectorSnapDirection direction)
+    {
+        long now = Environment.TickCount64;
+        if (direction == _lastVectorDir && now - _lastVectorSnapTick < 2500)
+        {
+            _vectorCycleIndex = (_vectorCycleIndex + 1) % 3;
+        }
+        else
+        {
+            _lastVectorDir = direction;
+            _vectorCycleIndex = 0;
+        }
+        _lastVectorSnapTick = now;
+
+        IntPtr fg = Win32InteropHelper.GetForegroundWindow();
+        if (fg != IntPtr.Zero)
+        {
+            WindowSnapService.ApplyVectorSnap(fg, direction, _vectorCycleIndex);
+            ShowNotchToast("Vector Snap", VectorSnapEngine.GetDirectionLabel(direction, _vectorCycleIndex));
+        }
+    }
+
+    public void ToggleDictation()
+    {
+        if (!Dictation.IsRecording)
+        {
+            if (Dictation.StartRecording())
+            {
+                ShowNotchToast("Island Dictation", "Listening... run Dictate again to transcribe");
+            }
+            else
+            {
+                ShowNotchToast("Island Dictation", "Microphone unavailable");
+            }
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            var (ok, textOrErr) = await Dictation.StopAndTranscribeAsync();
+            if (ok)
+            {
+                _islandWindow?.DispatcherQueue.TryEnqueue(() =>
+                {
+                    var pkg = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                    pkg.SetText(textOrErr);
+                    Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(pkg);
+                    ShowNotchToast("Dictation Copied", textOrErr.Length > 72 ? textOrErr[..69] + "..." : textOrErr);
+                });
+            }
+            else
+            {
+                ShowNotchToast("Island Dictation", textOrErr);
+            }
+        });
+    }
+
     public void LaunchGoogleLensOrDesktopApp()
     {
         var result = GoogleDesktopLensService.TryLaunchGoogleDesktopApp();
@@ -393,6 +485,11 @@ public partial class App : Application
         Cleanup(ClipboardSync.Dispose);
         Cleanup(IPhoneLink.Dispose);
         Cleanup(Media.Dispose);
+        Cleanup(Lyrics.Dispose);
+        Cleanup(ShakeShelf.Dispose);
+        Cleanup(FocusDimmer.Dispose);
+        Cleanup(UsbDevices.Dispose);
+        Cleanup(Dictation.Dispose);
         Cleanup(AgentHook.Dispose);
         Cleanup(KeepAwake.Dispose);
         Cleanup(Updater.Dispose);

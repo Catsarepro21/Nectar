@@ -52,5 +52,10 @@
     <Compile Include="..\Services\DisplayRefreshService.cs" Link="DisplayRefreshService.cs" />
     <Compile Include="..\Services\SideStoreRefreshEngine.cs" Link="SideStoreRefreshEngine.cs" />
     <Compile Include="..\Services\LyricsService.cs" Link="LyricsService.cs" />
+    <Compile Include="..\Services\ShakeShelfEngine.cs" Link="ShakeShelfEngine.cs" />
+    <Compile Include="..\Services\VectorSnapEngine.cs" Link="VectorSnapEngine.cs" />
+    <Compile Include="..\Services\FocusDimmerService.cs" Link="FocusDimmerService.cs" />
+    <Compile Include="..\Services\UsbDeviceService.cs" Link="UsbDeviceService.cs" />
+    <Compile Include="..\Services\DictationService.cs" Link="DictationService.cs" />
   </ItemGroup>
 </Project>
