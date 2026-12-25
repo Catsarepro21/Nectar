@@ -224,12 +224,30 @@ public sealed class IntegrationHubService : IDisposable
             var alerts = new List<IntegrationAlertItem>();
             var nowUtc = DateTimeOffset.UtcNow;
 
-            // 1. Zoom Workplace (window title check — zero network)
+            // 1. Zoom Workplace (window title check — zero network, disposes all OS Process handles)
             if (IsEnabled("zoom"))
             {
-                var titles = Process.GetProcesses()
-                    .Select(p => { try { return p.MainWindowTitle; } catch { return string.Empty; } })
-                    .Where(t => !string.IsNullOrWhiteSpace(t));
+                var titles = new List<string>();
+                Process[] procs = Process.GetProcesses();
+                try
+                {
+                    foreach (var p in procs)
+                    {
+                        try
+                        {
+                            string title = p.MainWindowTitle;
+                            if (!string.IsNullOrWhiteSpace(title)) titles.Add(title);
+                        }
+                        catch { }
+                    }
+                }
+                finally
+                {
+                    foreach (var p in procs)
+                    {
+                        try { p.Dispose(); } catch { }
+                    }
+                }
                 var zoomState = ZoomWorkplaceEngine.EvaluateFromWindowTitles(titles, _zoomMutedState);
                 var act = ZoomWorkplaceEngine.BuildNotchActivity(zoomState);
                 if (act is not null) activities.Add(act);

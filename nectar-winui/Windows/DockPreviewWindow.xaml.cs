@@ -256,16 +256,30 @@ public sealed partial class DockPreviewWindow : Window
     {
         try
         {
+            ElementCompositionPreview.SetIsTranslationEnabled(PreviewSurface, true);
             var visual = ElementCompositionPreview.GetElementVisual(PreviewSurface);
+            var duration = DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(130));
+            if (duration <= TimeSpan.Zero)
+            {
+                visual.Opacity = 1f;
+                visual.Properties.InsertVector3("Translation", Vector3.Zero);
+                return;
+            }
+
             var compositor = visual.Compositor;
             var ease = compositor.CreateCubicBezierEasingFunction(new Vector2(0.22f, 1f), new Vector2(0.36f, 1f));
 
-            visual.Offset = Vector3.Zero;
             var opacityAnim = compositor.CreateScalarKeyFrameAnimation();
             opacityAnim.InsertKeyFrame(0f, 0f);
             opacityAnim.InsertKeyFrame(1f, 1f, ease);
-            opacityAnim.Duration = TimeSpan.FromMilliseconds(120);
+            opacityAnim.Duration = duration;
             visual.StartAnimation("Opacity", opacityAnim);
+
+            var riseAnim = compositor.CreateVector3KeyFrameAnimation();
+            riseAnim.InsertKeyFrame(0f, new Vector3(0f, 8f, 0f));
+            riseAnim.InsertKeyFrame(1f, Vector3.Zero, ease);
+            riseAnim.Duration = duration;
+            visual.StartAnimation("Translation", riseAnim);
         }
         catch { }
     }

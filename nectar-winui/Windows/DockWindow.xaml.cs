@@ -746,7 +746,7 @@ public sealed partial class DockWindow : Window
                     Children =
                     {
                         new FontIcon { Glyph = "\uE7FC", FontSize = 13, Foreground = new SolidColorBrush(Color.FromArgb(255, 236, 242, 250)) },
-                        new TextBlock { Text = $"{xboxActive.ProgressPercent:F0}%", FontSize = 9, Foreground = new SolidColorBrush(Color.FromArgb(255, 196, 208, 224)), HorizontalAlignment = HorizontalAlignment.Center }
+                        new TextBlock { Text = $"{xboxActive.ProgressPercent:F0}%", FontSize = 10.5, Foreground = new SolidColorBrush(Color.FromArgb(255, 196, 208, 224)), HorizontalAlignment = HorizontalAlignment.Center }
                     }
                 }
             };
@@ -856,6 +856,7 @@ public sealed partial class DockWindow : Window
 
     private static void PlayDockLaunchBounce(Button btn)
     {
+        if (DisplayMotionHelper.IsReducedMotionEnabled()) return;
         try
         {
             var visual = ElementCompositionPreview.GetElementVisual(btn);
@@ -865,12 +866,12 @@ public sealed partial class DockWindow : Window
             var easeIn = compositor.CreateCubicBezierEasingFunction(new Vector2(0.64f, 0f), new Vector2(0.78f, 0f));
 
             var bounce = compositor.CreateVector3KeyFrameAnimation();
-            bounce.Duration = TimeSpan.FromMilliseconds(440);
+            bounce.Duration = DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(440));
             bounce.InsertKeyFrame(0.00f, new Vector3(0f, 0f, 0f));
             bounce.InsertKeyFrame(0.30f, new Vector3(0f, -13f, 0f), easeOut);
             bounce.InsertKeyFrame(0.56f, new Vector3(0f, 0f, 0f), easeIn);
             bounce.InsertKeyFrame(0.78f, new Vector3(0f, -5f, 0f), easeOut);
-            bounce.InsertKeyFrame(1.00f, new Vector3(0f, -3f, 0f), easeIn);
+            bounce.InsertKeyFrame(1.00f, new Vector3(0f, 0f, 0f), easeIn);
             visual.StartAnimation("Translation", bounce);
         }
         catch { }
@@ -909,18 +910,28 @@ public sealed partial class DockWindow : Window
                     }
                 }
 
-                var scaleAnim = compositor.CreateSpringVector3Animation();
-                scaleAnim.DampingRatio = 0.74f;
-                scaleAnim.Period = TimeSpan.FromMilliseconds(36);
-                scaleAnim.FinalValue = new Vector3(targetScale, targetScale, 1.0f);
+                if (DisplayMotionHelper.IsReducedMotionEnabled())
+                {
+                    visual.StopAnimation(nameof(visual.Scale));
+                    visual.StopAnimation("Translation");
+                    visual.Scale = new Vector3(targetScale, targetScale, 1.0f);
+                    visual.Properties.InsertVector3("Translation", new Vector3(0.0f, targetLiftY, 0.0f));
+                }
+                else
+                {
+                    var scaleAnim = compositor.CreateSpringVector3Animation();
+                    scaleAnim.DampingRatio = 0.74f;
+                    scaleAnim.Period = TimeSpan.FromMilliseconds(36);
+                    scaleAnim.FinalValue = new Vector3(targetScale, targetScale, 1.0f);
 
-                var transAnim = compositor.CreateSpringVector3Animation();
-                transAnim.DampingRatio = 0.74f;
-                transAnim.Period = TimeSpan.FromMilliseconds(36);
-                transAnim.FinalValue = new Vector3(0.0f, targetLiftY, 0.0f);
+                    var transAnim = compositor.CreateSpringVector3Animation();
+                    transAnim.DampingRatio = 0.74f;
+                    transAnim.Period = TimeSpan.FromMilliseconds(36);
+                    transAnim.FinalValue = new Vector3(0.0f, targetLiftY, 0.0f);
 
-                visual.StartAnimation(nameof(visual.Scale), scaleAnim);
-                visual.StartAnimation("Translation", transAnim);
+                    visual.StartAnimation(nameof(visual.Scale), scaleAnim);
+                    visual.StartAnimation("Translation", transAnim);
+                }
             }
         }
         catch (Exception ex)

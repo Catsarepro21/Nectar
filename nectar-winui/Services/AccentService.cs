@@ -10,19 +10,21 @@ public sealed record AccentPreset(string Name, string Hex, Color Color);
 public sealed class AccentService
 {
     public static readonly Color CobaltFallback = Color.FromArgb(255, 0x3B, 0x82, 0xF6);
+    public static readonly Color FrostedSilverFallback = Color.FromArgb(255, 0xE6, 0xEE, 0xF8);
 
     public IReadOnlyList<AccentPreset> Presets { get; } =
     [
+        new("Frosted Silver", "#E6EEF8", FrostedSilverFallback),
+        new("Titanium", "#CBD5E1", Color.FromArgb(255, 0xCB, 0xD5, 0xE1)),
+        new("Graphite", "#9CA3AF", Color.FromArgb(255, 0x9C, 0xA3, 0xAF)),
         new("Nectar Amber", "#F59E0B", Color.FromArgb(255, 0xF5, 0x9E, 0x0B)),
         new("Cobalt Blue", "#3B82F6", Color.FromArgb(255, 0x3B, 0x82, 0xF6)),
         new("Emerald", "#10B981", Color.FromArgb(255, 0x10, 0xB9, 0x81)),
-        new("Titanium", "#CBD5E1", Color.FromArgb(255, 0xCB, 0xD5, 0xE1)),
-        new("Graphite", "#9CA3AF", Color.FromArgb(255, 0x9C, 0xA3, 0xAF)),
     ];
 
-    private bool _matchWindowsAccent = true;
-    private Color _manualAccent = CobaltFallback;
-    private Color _currentAccent = CobaltFallback;
+    private bool _matchWindowsAccent = false;
+    private Color _manualAccent = FrostedSilverFallback;
+    private Color _currentAccent = FrostedSilverFallback;
     private readonly Dictionary<byte, SolidColorBrush> _brushCache = new();
 
     public event EventHandler<Color>? AccentChanged;

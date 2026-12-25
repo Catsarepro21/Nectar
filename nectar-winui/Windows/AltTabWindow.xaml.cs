@@ -34,7 +34,13 @@ public sealed partial class AltTabWindow : Window
     private bool _isVisible;
     private long _sessionId;
     private int _wheelAccum;
+    private int _lastRgnSizePx;
     private bool _isInitialized;
+    private static readonly SolidColorBrush MonochromeActiveBorder = new(Color.FromArgb(242, 255, 255, 255));
+    private static readonly SolidColorBrush MonochromeActiveBg = new(Color.FromArgb(245, 28, 32, 44));
+    private static readonly SolidColorBrush MonochromeIdleBorder = new(Color.FromArgb(32, 255, 255, 255));
+    private static readonly SolidColorBrush MonochromeIdleBg = new(Color.FromArgb(228, 21, 24, 33));
+    private static readonly SolidColorBrush OverflowIdleBorder = new(Color.FromArgb(40, 255, 255, 255));
 
     public AltTabWindow()
     {
@@ -97,10 +103,12 @@ public sealed partial class AltTabWindow : Window
     {
         if (_acrylicController is not null)
         {
-            _acrylicController.TintColor = spec.TintColor;
-            _acrylicController.TintOpacity = spec.AltTabTintOpacity;
-            _acrylicController.LuminosityOpacity = spec.AltTabLuminosityOpacity;
-            _acrylicController.FallbackColor = spec.FallbackColor;
+            DisplayMotionHelper.ApplyLiquidGlassMaterial(
+                _acrylicController,
+                _backdropConfig,
+                spec,
+                GlassSurfaceKind.AltTab,
+                lightweightMode: App.GamingMode.IsActive || App.StreamingMode.IsActive);
         }
     }
 
@@ -125,7 +133,7 @@ public sealed partial class AltTabWindow : Window
                 _acrylicController,
                 _backdropConfig,
                 App.Settings.CurrentPreset,
-                useDockSurface: false,
+                GlassSurfaceKind.AltTab,
                 lightweightMode: App.GamingMode.IsActive || App.StreamingMode.IsActive);
 
             _acrylicController.AddSystemBackdropTarget(this.As<ICompositionSupportsSystemBackdrop>());
@@ -175,8 +183,12 @@ public sealed partial class AltTabWindow : Window
                     sizePx,
                     Win32InteropHelper.SWP_NOACTIVATE | Win32InteropHelper.SWP_SHOWWINDOW | Win32InteropHelper.SWP_FRAMECHANGED);
 
-                IntPtr rgn = Win32InteropHelper.CreateEllipticRgn(0, 0, sizePx + 1, sizePx + 1);
-                Win32InteropHelper.ApplyWindowRegion(_hwnd, rgn, true);
+                if (_lastRgnSizePx != sizePx)
+                {
+                    _lastRgnSizePx = sizePx;
+                    IntPtr rgn = Win32InteropHelper.CreateEllipticRgn(0, 0, sizePx + 1, sizePx + 1);
+                    Win32InteropHelper.ApplyWindowRegion(_hwnd, rgn, true);
+                }
 
                 BuildOrbitalNodes(list);
                 _isVisible = true;
@@ -300,15 +312,17 @@ public sealed partial class AltTabWindow : Window
 
         bool inOverflow = _entries.Count > count && _selectedIndex >= count;
         int activeVisibleIdx = inOverflow ? -1 : (_selectedIndex % count);
+        var activeBorder = App.Accent.MatchWindowsAccent
+            ? App.Accent.CreateSolidBrush(255)
+            : MonochromeActiveBorder;
         if (OverflowBadge is not null)
         {
-            OverflowBadge.BorderBrush = inOverflow ? new SolidColorBrush(App.Accent.CurrentAccent) : new SolidColorBrush(Color.FromArgb(40, 255, 255, 255));
+            OverflowBadge.BorderBrush = inOverflow ? activeBorder : OverflowIdleBorder;
         }
-        var accent = App.Accent.CurrentAccent;
-        var activeBorder = new SolidColorBrush(accent);
-        var activeBg = new SolidColorBrush(Color.FromArgb(245, 28, 32, 44));
-        var idleBorder = new SolidColorBrush(Color.FromArgb(32, 255, 255, 255));
-        var idleBg = new SolidColorBrush(Color.FromArgb(228, 21, 24, 33));
+        var activeBg = MonochromeActiveBg;
+        var idleBorder = MonochromeIdleBorder;
+        var idleBg = MonochromeIdleBg;
+        bool shouldAnimate = animate && !DisplayMotionHelper.IsReducedMotionEnabled();
 
         for (int i = 0; i < count; i++)
         {
@@ -329,7 +343,7 @@ public sealed partial class AltTabWindow : Window
             var visual = ElementCompositionPreview.GetElementVisual(node);
             visual.CenterPoint = new Vector3((float)(NodeSlotDip / 2.0), (float)(NodeSlotDip / 2.0), 0f);
 
-            if (!animate)
+            if (!shouldAnimate)
             {
                 visual.Offset = new Vector3(x, y, 0f);
                 visual.Scale = new Vector3(nodeScale, nodeScale, 1f);

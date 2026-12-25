@@ -1176,7 +1176,7 @@ public sealed partial class SpotlightWindow : Window
             _rowContainers.Add(row);
             ResultsPanel.Children.Add(row);
 
-            if (i < 8)
+            if (i < 8 && !DisplayMotionHelper.IsReducedMotionEnabled())
             {
                 try
                 {
@@ -1188,7 +1188,7 @@ public sealed partial class SpotlightWindow : Window
 
                     var fade = comp.CreateScalarKeyFrameAnimation();
                     fade.DelayTime = delay;
-                    fade.Duration = TimeSpan.FromMilliseconds(140);
+                    fade.Duration = DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(140));
                     fade.InsertKeyFrame(0f, 0f);
                     fade.InsertKeyFrame(1f, 1f, ease);
                     rv.Opacity = 0f;
@@ -1196,7 +1196,7 @@ public sealed partial class SpotlightWindow : Window
 
                     var slide = comp.CreateVector3KeyFrameAnimation();
                     slide.DelayTime = delay;
-                    slide.Duration = TimeSpan.FromMilliseconds(150);
+                    slide.Duration = DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(150));
                     slide.InsertKeyFrame(0f, new Vector3(0f, 7f, 0f));
                     slide.InsertKeyFrame(1f, Vector3.Zero, ease);
                     rv.StartAnimation("Translation", slide);

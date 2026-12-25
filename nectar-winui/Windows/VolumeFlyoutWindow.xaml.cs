@@ -358,8 +358,21 @@ public sealed partial class VolumeFlyoutWindow : Window
     private void StartSlideAnimation(bool show)
     {
         _targetShow = show;
+        var effectiveDur = DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(show ? 200.0 : 160.0));
+        if (effectiveDur <= TimeSpan.Zero)
+        {
+            StopSlideAnimation();
+            _slideProgress = show ? 1.0 : 0.0;
+            PositionAtCurrentSlide();
+            if (!show)
+            {
+                Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+            }
+            return;
+        }
+
         _slideStart = _slideProgress;
-        _slideDurationMs = show ? 200.0 : 160.0;
+        _slideDurationMs = effectiveDur.TotalMilliseconds;
         _slideStartTick = Stopwatch.GetTimestamp();
 
         if (!_isAnimating)
@@ -478,10 +491,9 @@ public sealed partial class VolumeFlyoutWindow : Window
         MasterBarFill.Height = Math.Clamp(fillH, 0.0, BarTrackHeightDip - 2.0);
         MasterBarFill.Opacity = muted ? 0.35 : 1.0;
         MasterBarFill.CornerRadius = new CornerRadius(Math.Min(7.0, Math.Max(2.0, fillH * 0.5)));
-        if (muted)
-            MasterBarFill.Background = new SolidColorBrush(Color.FromArgb(255, 248, 113, 113));
-        else
-            MasterBarFill.Background = new SolidColorBrush(App.Accent.CurrentAccent);
+        MasterBarFill.Background = muted
+            ? new SolidColorBrush(Color.FromArgb(72, 255, 255, 255))
+            : new SolidColorBrush(Color.FromArgb(220, 244, 247, 252));
     }
 
     private void UpdateMasterFromPointer(PointerRoutedEventArgs e)

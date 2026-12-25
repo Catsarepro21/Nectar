@@ -1,10 +1,12 @@
 using System.Diagnostics;
+using System.Numerics;
 using Microsoft.UI;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
@@ -56,6 +58,13 @@ public sealed partial class RadialRingWindow : Window
 
     private static readonly Color IdleTextColor = Color.FromArgb(228, 228, 235, 245);
     private static readonly Color HoverTextColor = Color.FromArgb(255, 255, 255, 255);
+    private static readonly SolidColorBrush ActiveNodeBgBrush = new(Color.FromArgb(248, 36, 42, 58));
+    private static readonly SolidColorBrush IdleNodeBgBrush = new(Color.FromArgb(234, 21, 24, 33));
+    private static readonly SolidColorBrush ActiveNodeBorderBrush = new(Color.FromArgb(235, 245, 248, 255));
+    private static readonly SolidColorBrush IdleNodeBorderBrush = new(Color.FromArgb(42, 255, 255, 255));
+    private static readonly SolidColorBrush HoverTextBrush = new(HoverTextColor);
+    private static readonly SolidColorBrush IdleTextBrush = new(IdleTextColor);
+    private static readonly SolidColorBrush IdleLabelBrush = new(Color.FromArgb(196, 203, 213, 225));
     private bool _isBloomAnimating;
     private long _bloomStartTick;
     private const double BloomDurationMs = 220.0;
@@ -237,14 +246,13 @@ public sealed partial class RadialRingWindow : Window
             IsInputActive = true,
             Theme = SystemBackdropTheme.Dark
         };
-        _acrylicController = new DesktopAcrylicController
-        {
-            Kind = DesktopAcrylicKind.Base,
-            TintColor = Color.FromArgb(255, 16, 19, 27),
-            TintOpacity = 0.56f,
-            LuminosityOpacity = 0.74f,
-            FallbackColor = Color.FromArgb(228, 16, 19, 27)
-        };
+        _acrylicController = new DesktopAcrylicController();
+        DisplayMotionHelper.ApplyLiquidGlassMaterial(
+            _acrylicController,
+            _backdropConfig,
+            App.Settings.CurrentPreset,
+            GlassSurfaceKind.Flyout,
+            lightweightMode: App.GamingMode.IsActive || App.StreamingMode.IsActive);
         _acrylicController.AddSystemBackdropTarget(this.As<ICompositionSupportsSystemBackdrop>());
         _acrylicController.SetSystemBackdropConfiguration(_backdropConfig);
     }
@@ -254,8 +262,12 @@ public sealed partial class RadialRingWindow : Window
         DispatcherQueue.TryEnqueue(() =>
         {
             if (_acrylicController is null) return;
-            _acrylicController.TintColor = spec.TintColor;
-            _acrylicController.FallbackColor = spec.FallbackColor;
+            DisplayMotionHelper.ApplyLiquidGlassMaterial(
+                _acrylicController,
+                _backdropConfig,
+                spec,
+                GlassSurfaceKind.Flyout,
+                lightweightMode: App.GamingMode.IsActive || App.StreamingMode.IsActive);
         });
     }
 
@@ -471,23 +483,41 @@ public sealed partial class RadialRingWindow : Window
         if (_hoveredIndex == index) return;
         _hoveredIndex = index;
 
+        bool reduced = DisplayMotionHelper.IsReducedMotionEnabled();
         for (int i = 0; i < _sliceVisuals.Count; i++)
         {
             bool active = i == index;
             var v = _sliceVisuals[i];
-            v.NodeCircle.Background = new SolidColorBrush(active
-                ? Color.FromArgb(248, 36, 42, 58)
-                : Color.FromArgb(234, 21, 24, 33));
-            v.NodeCircle.BorderBrush = new SolidColorBrush(active
-                ? Color.FromArgb(235, 245, 248, 255)
-                : Color.FromArgb(42, 255, 255, 255));
+            v.NodeCircle.Background = active ? ActiveNodeBgBrush : IdleNodeBgBrush;
+            v.NodeCircle.BorderBrush = active ? ActiveNodeBorderBrush : IdleNodeBorderBrush;
             v.NodeCircle.BorderThickness = new Thickness(active ? 2.0 : 1.25);
-            v.Icon.Foreground = new SolidColorBrush(active ? HoverTextColor : IdleTextColor);
-            v.Label.Foreground = new SolidColorBrush(active
-                ? HoverTextColor
-                : Color.FromArgb(196, 203, 213, 225));
-            v.Scale.ScaleX = active ? 1.14 : 1.0;
-            v.Scale.ScaleY = active ? 1.14 : 1.0;
+            v.Icon.Foreground = active ? HoverTextBrush : IdleTextBrush;
+            v.Label.Foreground = active ? HoverTextBrush : IdleLabelBrush;
+
+            float targetScale = active ? 1.14f : 1.0f;
+            if (reduced)
+            {
+                v.Scale.ScaleX = targetScale;
+                v.Scale.ScaleY = targetScale;
+            }
+            else
+            {
+                try
+                {
+                    var visual = ElementCompositionPreview.GetElementVisual(v.NodeCircle);
+                    visual.CenterPoint = new Vector3(29f, 29f, 0f);
+                    var spring = visual.Compositor.CreateSpringVector3Animation();
+                    spring.DampingRatio = 0.74f;
+                    spring.Period = TimeSpan.FromMilliseconds(36);
+                    spring.FinalValue = new Vector3(targetScale, targetScale, 1f);
+                    visual.StartAnimation(nameof(visual.Scale), spring);
+                }
+                catch
+                {
+                    v.Scale.ScaleX = targetScale;
+                    v.Scale.ScaleY = targetScale;
+                }
+            }
         }
 
         UpdateCenterHub(_stagedFilePath, index);
@@ -496,7 +526,7 @@ public sealed partial class RadialRingWindow : Window
     private void StartBloomAnimation()
     {
         StopBloomAnimation();
-        if (RootBloomScale is null || RootGrid is null) return;
+        if (RootBloomScale is null || RootGrid is null || DisplayMotionHelper.IsReducedMotionEnabled()) return;
         _bloomStartTick = Stopwatch.GetTimestamp();
         RootBloomScale.ScaleX = 0.90;
         RootBloomScale.ScaleY = 0.90;

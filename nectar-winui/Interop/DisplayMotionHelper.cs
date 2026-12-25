@@ -15,6 +15,14 @@ public enum NectarGlassAppearance
     DarkGlass = 2
 }
 
+public enum GlassSurfaceKind
+{
+    Notch = 0,
+    Dock = 1,
+    AltTab = 2,
+    Flyout = 3
+}
+
 public sealed record DisplayTimingSnapshot(
     double RefreshRateHz,
     double FrameBudgetMs,
@@ -74,6 +82,8 @@ public static class DisplayMotionHelper
     /// durations slightly on high-refresh displays (120–240 Hz) for crisp feel without
     /// ever creating a fixed polling loop.
     /// </summary>
+    public static bool IsReducedMotionEnabled() => QueryPrimaryDisplayTiming().ReducedMotionEnabled;
+
     public static TimeSpan ComputeTransitionDuration(TimeSpan baseDuration, DisplayTimingSnapshot? timing = null)
     {
         var snap = timing ?? QueryPrimaryDisplayTiming();
@@ -161,32 +171,72 @@ public static class DisplayMotionHelper
     }
 
     /// <summary>
-    /// Runs a GPU compositor-driven opacity transition on any UIElement at native display
-    /// refresh rate (60–240 Hz), snapping immediately when Reduced Motion is enabled.
+    /// Unified surface-aware Liquid Glass material applicator for all translucent shell windows
+    /// (Notch, Dock, AltTab, Flyouts/RadialRing).
+    /// </summary>
+    public static void ApplyLiquidGlassMaterial(
+        DesktopAcrylicController controller,
+        SystemBackdropConfiguration? backdropConfig,
+        GlassPresetSpec spec,
+        GlassSurfaceKind surface,
+        bool lightweightMode = false)
+    {
+        ElementTheme effectiveTheme = ResolveEffectiveTheme(spec);
+        if (backdropConfig is not null)
+        {
+            backdropConfig.Theme = effectiveTheme == ElementTheme.Light
+                ? SystemBackdropTheme.Light
+                : SystemBackdropTheme.Dark;
+        }
+
+        float baseTint = surface switch
+        {
+            GlassSurfaceKind.Dock => spec.DockTintOpacity,
+            GlassSurfaceKind.AltTab => spec.AltTabTintOpacity,
+            GlassSurfaceKind.Flyout => Math.Clamp(spec.DockTintOpacity * 0.84f, 0.44f, 0.72f),
+            _ => spec.NotchTintOpacity
+        };
+        float baseLum = surface switch
+        {
+            GlassSurfaceKind.Dock => spec.DockLuminosityOpacity,
+            GlassSurfaceKind.AltTab => spec.AltTabLuminosityOpacity,
+            GlassSurfaceKind.Flyout => Math.Clamp(spec.DockLuminosityOpacity * 0.94f, 0.68f, 0.86f),
+            _ => spec.NotchLuminosityOpacity
+        };
+
+        controller.Kind = lightweightMode ? DesktopAcrylicKind.Base : DesktopAcrylicKind.Thin;
+        controller.TintColor = spec.TintColor;
+        controller.FallbackColor = spec.FallbackColor;
+        controller.TintOpacity = lightweightMode ? Math.Max(0.82f, baseTint) : baseTint;
+        controller.LuminosityOpacity = lightweightMode ? Math.Max(0.90f, baseLum) : baseLum;
+    }
+
+    /// <summary>
+    /// Runs an interruptible GPU compositor-driven opacity transition on any UIElement at native
+    /// display refresh rate (60–240 Hz), snapping immediately when Reduced Motion is enabled.
     /// </summary>
     public static void AnimateElementOpacity(UIElement element, float targetOpacity, TimeSpan baseDuration)
     {
         try
         {
-            element.Opacity = targetOpacity;
             var visual = ElementCompositionPreview.GetElementVisual(element);
-            visual.StopAnimation("Opacity");
-            visual.Opacity = targetOpacity;
             var duration = ComputeTransitionDuration(baseDuration);
             if (duration <= TimeSpan.Zero)
             {
                 visual.StopAnimation("Opacity");
                 visual.Opacity = targetOpacity;
+                element.Opacity = targetOpacity;
                 return;
             }
 
+            element.Opacity = 1.0;
             var compositor = visual.Compositor;
             var easing = compositor.CreateCubicBezierEasingFunction(
                 new System.Numerics.Vector2(0.22f, 1.0f),
                 new System.Numerics.Vector2(0.36f, 1.0f));
             var anim = compositor.CreateScalarKeyFrameAnimation();
             anim.Duration = duration;
-            anim.InsertKeyFrame(0f, 0f);
+            // Omit 0f keyframe so WinUI Composition interpolates seamlessly from current visual opacity
             anim.InsertKeyFrame(1.0f, targetOpacity, easing);
             visual.StartAnimation("Opacity", anim);
         }

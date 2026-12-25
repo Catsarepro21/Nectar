@@ -43,7 +43,7 @@
                             Width="24"
                             Height="24"
                             Padding="0"
-                            CornerRadius="11"
+                            CornerRadius="12"
                             Background="#16FFFFFF"
                             BorderThickness="0"
                             ToolTipService.ToolTip="Close window">

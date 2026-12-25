@@ -49,7 +49,7 @@ public sealed record GlassPresetSpec(
 public sealed class NectarSettingsSnapshot
 {
     public string GlassPreset { get; set; } = nameof(GlassPresetId.FrostedGlass);
-    public bool MatchWindowsAccent { get; set; } = true;
+    public bool MatchWindowsAccent { get; set; } = false;
     public string ManualAccentHex { get; set; } = string.Empty;
     public bool HideTaskbar { get; set; }
     public bool AltTabEnabled { get; set; } = true;
@@ -159,7 +159,7 @@ public sealed class SettingsService
             IsLight: false),
         new GlassPresetSpec(
             GlassPresetId.Daylight,
-            "Daylight",
+            "Clear Slate",
             TintColor: Color.FromArgb(255, 26, 33, 48),
             NotchTintOpacity: 0.56f,
             NotchLuminosityOpacity: 0.72f,

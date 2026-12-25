@@ -70,7 +70,6 @@ public sealed partial class BrightnessFlyoutWindow : Window
         _autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(950) };
         _autoHideTimer.Tick += (_, _) =>
         {
-            StopMotionAnimation();
             _autoHideTimer.Stop();
             if (!_isPinned && !_isPointerInside && !_isScrubbing)
             {
@@ -202,10 +201,34 @@ public sealed partial class BrightnessFlyoutWindow : Window
     private void StartMotionAnimation(bool show, double targetWidthDip, double durationMs)
     {
         _targetShow = show;
+        _widthTargetDip = targetWidthDip;
+        var effectiveDur = DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(durationMs));
+        if (effectiveDur <= TimeSpan.Zero)
+        {
+            StopMotionAnimation();
+            _slideProgress = show ? 1.0 : 0.0;
+            _currentWidthDip = show ? targetWidthDip : CompactWidthDip;
+            PositionWindow();
+            if (!show)
+            {
+                _isVisible = false;
+                if (_isExpanded)
+                {
+                    _isExpanded = false;
+                    DisplayPanel.Visibility = Visibility.Collapsed;
+                }
+                Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+            }
+            else if (!_isExpanded)
+            {
+                DisplayPanel.Visibility = Visibility.Collapsed;
+            }
+            return;
+        }
+
         _slideStart = _slideProgress;
         _widthStartDip = _currentWidthDip;
-        _widthTargetDip = targetWidthDip;
-        _motionDurationMs = durationMs;
+        _motionDurationMs = effectiveDur.TotalMilliseconds;
         _motionStartTick = Stopwatch.GetTimestamp();
         if (!_isMotionAnimating)
         {
@@ -289,11 +312,12 @@ public sealed partial class BrightnessFlyoutWindow : Window
     private void ApplyGlassPreset(GlassPresetSpec spec)
     {
         if (_acrylicController is null) return;
-        // Frosted Apple Liquid Glass backdrop with deep legibility scrim over busy windows
-        _acrylicController.TintColor = Color.FromArgb(255, 16, 19, 27);
-        _acrylicController.TintOpacity = 0.54f;
-        _acrylicController.LuminosityOpacity = 0.76f;
-        _acrylicController.FallbackColor = Color.FromArgb(232, 16, 19, 27);
+        DisplayMotionHelper.ApplyLiquidGlassMaterial(
+            _acrylicController,
+            _backdropConfig,
+            spec,
+            GlassSurfaceKind.Flyout,
+            lightweightMode: App.GamingMode.IsActive || App.StreamingMode.IsActive);
     }
 
     private void OnGamingModeChanged(object? sender, bool isGaming)

@@ -22,11 +22,16 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <!-- Dynamic Results List (expands upward above the search bar) -->
-                <StackPanel x:Name="ResultsPanel"
-                            Grid.Row="0"
-                            VerticalAlignment="Bottom"
-                            Spacing="3" />
+                <!-- Dynamic Results List (expands upward above the search bar, guarded against overflow) -->
+                <ScrollViewer Grid.Row="0"
+                              MaxHeight="420"
+                              VerticalAlignment="Bottom"
+                              VerticalScrollBarVisibility="Hidden"
+                              HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="ResultsPanel"
+                                VerticalAlignment="Bottom"
+                                Spacing="3" />
+                </ScrollViewer>
 
                 <!-- Subtle Hairline Divider -->
                 <Border Grid.Row="1" Height="1" Background="#1CFFFFFF" />
@@ -93,7 +98,7 @@
                                Text="↑↓ · ↵ Open · Ctrl+↵ Admin · Shift+↵ Folder · Ctrl+C Copy · Ctrl+Esc Start"
                                FontFamily="Segoe UI Variable"
                                FontSize="10.5"
-                               Foreground="#7A869E"
+                               Foreground="{StaticResource TextTertiary}"
                                VerticalAlignment="Center" />
                     <TextBlock x:Name="ResultCountText" Typography.NumeralAlignment="Tabular"
                                Grid.Column="1"

@@ -10,6 +10,60 @@
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
 
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Dark">
+                    <!-- Global Monochrome Obsidian Control Overrides (eliminates WinUI default blue leaks) -->
+                    <Color x:Key="SystemAccentColor">#E6EEF8</Color>
+                    <Color x:Key="SystemAccentColorLight1">#F2F6FC</Color>
+                    <Color x:Key="SystemAccentColorLight2">#FFFFFF</Color>
+                    <Color x:Key="SystemAccentColorLight3">#FFFFFF</Color>
+                    <Color x:Key="SystemAccentColorDark1">#CBD5E1</Color>
+                    <Color x:Key="SystemAccentColorDark2">#94A3B8</Color>
+                    <Color x:Key="SystemAccentColorDark3">#64748B</Color>
+
+                    <SolidColorBrush x:Key="SliderTrackValueFill" Color="#D8F0F4FA" />
+                    <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="#F0FFFFFF" />
+                    <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="#FFFFFFFF" />
+                    <SolidColorBrush x:Key="SliderTrackFill" Color="#34FFFFFF" />
+                    <SolidColorBrush x:Key="SliderTrackFillPointerOver" Color="#48FFFFFF" />
+                    <SolidColorBrush x:Key="SliderThumbBackground" Color="#F4F7FC" />
+                    <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="#FFFFFFFF" />
+                    <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="#E2E8F0" />
+
+                    <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#4CFFFFFF" />
+                    <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#64FFFFFF" />
+                    <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="#78FFFFFF" />
+                    <SolidColorBrush x:Key="ToggleSwitchFillOff" Color="#1EFFFFFF" />
+                    <SolidColorBrush x:Key="ToggleSwitchStrokeOn" Color="#88FFFFFF" />
+                    <SolidColorBrush x:Key="ToggleSwitchStrokeOff" Color="#50FFFFFF" />
+                    <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#F8FAFC" />
+                    <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#FFFFFFFF" />
+                    <SolidColorBrush x:Key="ToggleSwitchKnobFillOff" Color="#CBD5E1" />
+
+                    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#88FFFFFF" />
+                    <SolidColorBrush x:Key="ComboBoxItemBackgroundSelected" Color="#26FFFFFF" />
+                    <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPointerOver" Color="#33FFFFFF" />
+                    <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPressed" Color="#3DFFFFFF" />
+                    <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillChecked" Color="#EAEFF5" />
+                    <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPressed" Color="#CBD5E1" />
+                    <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="#0B0D12" />
+                    <SolidColorBrush x:Key="FocusVisualPrimaryBrush" Color="#99FFFFFF" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Light">
+                    <Color x:Key="SystemAccentColor">#1E2430</Color>
+                    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#661E2430" />
+                    <SolidColorBrush x:Key="FocusVisualPrimaryBrush" Color="#881E2430" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="HighContrast" />
+            </ResourceDictionary.ThemeDictionaries>
+
+            <!-- 4-Step Corner Radius Scale -->
+            <CornerRadius x:Key="RadiusShell">22</CornerRadius>
+            <CornerRadius x:Key="RadiusCard">14</CornerRadius>
+            <CornerRadius x:Key="RadiusControl">8</CornerRadius>
+            <CornerRadius x:Key="RadiusPill">999</CornerRadius>
+
             <!-- Legacy Aliases (Preserved for Backwards Compatibility) -->
             <SolidColorBrush x:Key="ObsidianSurfaceBrush" Color="#CC0B0D12" />
             <SolidColorBrush x:Key="ObsidianTileBrush" Color="#14FFFFFF" />

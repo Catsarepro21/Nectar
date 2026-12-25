@@ -46,6 +46,7 @@ public sealed class AltTabHookService : IDisposable
     public NotchHotkeyPreset NotchHotkeyPreset { get; set; } = NotchHotkeyPreset.AltShiftN;
     public SpotlightHotkeyPreset SpotlightHotkeyPreset { get; set; } = SpotlightHotkeyPreset.Disabled;
     public bool ReplaceWinKeyWithSpotlight { get; set; } = true;
+    public bool InterceptVolumeKeys { get; set; } = true;
 
     public bool IsEnabled
     {
@@ -81,7 +82,10 @@ public sealed class AltTabHookService : IDisposable
     {
         _shutdown = true;
         _isEnabled = false;
-        ReplaceWinKeyWithSpotlight = true;
+        ReplaceWinKeyWithSpotlight = false;
+        InterceptVolumeKeys = false;
+        NotchHotkeyPreset = NotchHotkeyPreset.Disabled;
+        SpotlightHotkeyPreset = SpotlightHotkeyPreset.Disabled;
         try
         {
             if (_switcherVisible) _window?.CancelAndHide();
@@ -220,8 +224,8 @@ public sealed class AltTabHookService : IDisposable
                 });
             }
 
-            // 3. Hardware Volume Keys -> Right-Edge Obsidian Volume Flyout (suppress legacy OSD)
-            if (isKeyDown && (vk == Win32InteropHelper.VK_VOLUME_UP || vk == Win32InteropHelper.VK_VOLUME_DOWN || vk == Win32InteropHelper.VK_VOLUME_MUTE))
+            // 3. Hardware Volume Keys -> Obsidian Volume Flyout (suppress legacy OSD when enabled)
+            if (InterceptVolumeKeys && isKeyDown && (vk == Win32InteropHelper.VK_VOLUME_UP || vk == Win32InteropHelper.VK_VOLUME_DOWN || vk == Win32InteropHelper.VK_VOLUME_MUTE))
             {
                 int capturedVk = vk;
                 ThreadPool.QueueUserWorkItem(_ => HardwareVolumeKeyPressed?.Invoke(this, capturedVk));

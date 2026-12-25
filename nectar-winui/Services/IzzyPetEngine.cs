@@ -47,7 +47,7 @@ public static class IzzyPetEngine
         "Izzy purrs softly from the Notch",
         "Izzy kneads the obsidian glass",
         "Izzy slow-blinks at you",
-        "Izzy flicks her tail and curls back up"
+        "Izzy flicks his tail and curls back up"
     ];
 
     public static IzzyMood EvaluateMood(IzzyInputContext ctx)

@@ -770,6 +770,32 @@ internal static class Win32InteropHelper
         public IntPtr lpData;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LASTINPUTINFO
+    {
+        public uint cbSize;
+        public uint dwTime;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
+
+    public static double GetSystemIdleSeconds()
+    {
+        try
+        {
+            var info = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
+            if (!GetLastInputInfo(ref info)) return 0.0;
+            uint elapsedMs = unchecked((uint)Environment.TickCount - info.dwTime);
+            return elapsedMs / 1000.0;
+        }
+        catch
+        {
+            return 0.0;
+        }
+    }
+
     [DllImport("user32.dll")]
     public static extern short GetKeyState(int nVirtKey);
 

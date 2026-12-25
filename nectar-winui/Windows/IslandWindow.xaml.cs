@@ -222,6 +222,7 @@ public sealed partial class IslandWindow : Window
         _clockTimer.Tick += (_, _) =>
         {
             UpdateClock();
+            UpdateIzzyPetVisual();
             if (_isExpanded && _activeTab == 0)
             {
                 RefreshSystemMetricsAsync();
@@ -474,8 +475,8 @@ public sealed partial class IslandWindow : Window
             HasPendingAlertOrApproval: App.AgentHook.HasPendingApproval,
             IsAgentOrBuildRunning: App.AgentHook.IsTaskRunning,
             IsDraggingOrHoveringNotch: Math.Abs(dx) < 260 && dy < 140,
-            IsFocusTimerActive: false,
-            IdleSeconds: 0,
+            IsFocusTimerActive: _focusTimer.IsEnabled,
+            IdleSeconds: Win32InteropHelper.GetSystemIdleSeconds(),
             CursorDeltaX: dx,
             CursorDeltaY: dy,
             TickMs: Environment.TickCount64);
