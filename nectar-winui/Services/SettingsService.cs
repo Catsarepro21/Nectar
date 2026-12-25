@@ -292,7 +292,7 @@ public sealed class SettingsService
     public void MarkSideStoreRefreshedNow(bool persist = true)
     {
         _sideStoreLastRefreshUtc = DateTimeOffset.UtcNow;
-        if (persist) Save();
+        if (persist) SaveToDisk();
     }
     public event EventHandler? TabStyleChanged;
 
