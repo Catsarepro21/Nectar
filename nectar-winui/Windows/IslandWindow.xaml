@@ -1563,6 +1563,23 @@
                                         <FontIcon Glyph="&#xE713;" FontSize="12" Foreground="#CBD5E1" />
                                     </Button>
                                 </StackPanel>
+
+                                <Button x:Name="SideStoreRefreshBtn"
+                                        Click="SideStoreRefresh_Click"
+                                        Height="24"
+                                        Padding="10,0"
+                                        CornerRadius="12"
+                                        HorizontalAlignment="Left"
+                                        Background="#18FFFFFF"
+                                        BorderBrush="#34FFFFFF"
+                                        BorderThickness="1"
+                                        ToolTipService.ToolTip="Click after refreshing SideStore apps to reset 7-day countdown">
+                                    <TextBlock x:Name="SideStoreRefreshText"
+                                               Text="SideStore · Track 7d"
+                                               FontFamily="Segoe UI Variable"
+                                               FontSize="10.5"
+                                               Foreground="#CBD5E1" />
+                                </Button>
                             </StackPanel>
                         </Grid>
 

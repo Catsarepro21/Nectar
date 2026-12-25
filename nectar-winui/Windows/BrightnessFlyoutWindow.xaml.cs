@@ -23,7 +23,7 @@ public sealed partial class BrightnessFlyoutWindow : Window
 {
     private const double CompactWidthDip = 54.0;
     private const double ExpandedWidthDip = 316.0;
-    private const double FlyoutHeightDip = 266.0;
+    private const double FlyoutHeightDip = 310.0;
     private const double RightMarginDip = 12.0;
     private const double BarTrackHeightDip = 148.0;
 
@@ -64,6 +64,7 @@ public sealed partial class BrightnessFlyoutWindow : Window
         ConfigureWindowChrome();
         ConfigureAcrylic();
         BuildInputSourcePills();
+        RefreshRatePills();
         ApplyGlassPreset(App.Settings.CurrentPreset);
 
         _autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(950) };
@@ -168,6 +169,7 @@ public sealed partial class BrightnessFlyoutWindow : Window
             _isExpanded = true;
             DisplayPanel.Visibility = Visibility.Visible;
             RefreshMonitorsList();
+            RefreshRatePills();
         }
         double desiredWidth = _isExpanded ? ExpandedWidthDip : CompactWidthDip;
         if (!_isVisible)
@@ -411,6 +413,49 @@ public sealed partial class BrightnessFlyoutWindow : Window
         }
     }
 
+    private void RefreshRatePills()
+    {
+        if (RefreshPillsRow is null) return;
+        _ = Task.Run(DisplayRefreshService.QueryPrimaryDisplay).ContinueWith(t =>
+        {
+            if (t.IsFaulted || t.Result is null) return;
+            var snap = t.Result;
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                RefreshPillsRow.Children.Clear();
+                foreach (int hz in snap.SupportedRatesHz)
+                {
+                    int targetHz = hz;
+                    bool isCurrent = hz == snap.CurrentHz;
+                    var btn = new Button
+                    {
+                        Content = $"{hz}Hz",
+                        FontSize = 10,
+                        Padding = new Thickness(7, 3, 7, 3),
+                        CornerRadius = new CornerRadius(7),
+                        Background = new SolidColorBrush(isCurrent
+                            ? Color.FromArgb(228, 232, 238, 248)
+                            : Color.FromArgb(30, 255, 255, 255)),
+                        BorderBrush = new SolidColorBrush(isCurrent
+                            ? Color.FromArgb(240, 255, 255, 255)
+                            : Color.FromArgb(84, 255, 255, 255)),
+                        BorderThickness = new Thickness(1),
+                        Foreground = new SolidColorBrush(isCurrent
+                            ? Color.FromArgb(255, 14, 18, 26)
+                            : Color.FromArgb(242, 240, 244, 250))
+                    };
+                    btn.Click += async (_, _) =>
+                    {
+                        var (ok, msg) = await Task.Run(() => DisplayRefreshService.SetPrimaryRefreshRate(targetHz));
+                        (Application.Current as App)?.ShowNotchToast("Refresh Rate", msg);
+                        if (ok) RefreshRatePills();
+                    };
+                    RefreshPillsRow.Children.Add(btn);
+                }
+            });
+        });
+    }
+
     private void RefreshMonitorsList()
     {
         _ = Task.Run(() => App.DisplayBrightness.EnumerateMonitors()).ContinueWith(t =>
@@ -516,6 +561,7 @@ public sealed partial class BrightnessFlyoutWindow : Window
         {
             DisplayPanel.Visibility = Visibility.Visible;
             RefreshMonitorsList();
+            RefreshRatePills();
         }
         StartMotionAnimation(show: true, targetWidthDip: _isExpanded ? ExpandedWidthDip : CompactWidthDip, durationMs: 180.0);
     }

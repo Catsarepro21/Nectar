@@ -80,6 +80,7 @@ public sealed class NectarSettingsSnapshot
     public SignalRgbUdpConfig? SignalRgbUdp { get; set; }
     public string IPhoneLinkPath { get; set; } = string.Empty;
     public bool IPhoneLinkAutoClickMirror { get; set; } = true;
+    public string? SideStoreLastRefreshUtc { get; set; }
     public bool AdaptiveEnabled { get; set; } = true;
     public bool AdaptiveAutoApplyEnabled { get; set; }
     public bool AdaptiveAutoApplyFanControl { get; set; }
@@ -115,6 +116,7 @@ public sealed class SettingsService
     private NotchVisibilityMode _notchVisibilityMode = NotchVisibilityMode.SmartAutoHide;
     private DropTabStyle _dropTabStyle = DropTabStyle.PeerAvatars;
     private PhoneTabStyle _phoneTabStyle = PhoneTabStyle.LockscreenPreview;
+    private DateTimeOffset? _sideStoreLastRefreshUtc;
     private bool _use24HourClock;
     private bool _useCelsius;
     private bool _excludeNotchFromCapture;
@@ -285,6 +287,13 @@ public sealed class SettingsService
 
     public DropTabStyle DropTabStyle => _dropTabStyle;
     public PhoneTabStyle PhoneTabStyle => _phoneTabStyle;
+    public DateTimeOffset? SideStoreLastRefreshUtc => _sideStoreLastRefreshUtc;
+
+    public void MarkSideStoreRefreshedNow(bool persist = true)
+    {
+        _sideStoreLastRefreshUtc = DateTimeOffset.UtcNow;
+        if (persist) Save();
+    }
     public event EventHandler? TabStyleChanged;
 
     public void SetDropTabStyle(DropTabStyle style, bool persist = true)
@@ -464,6 +473,7 @@ public sealed class SettingsService
             SignalRgbUdp = App.SignalRgb.UdpConfig,
             IPhoneLinkPath = App.IPhoneLink.CustomPath,
             IPhoneLinkAutoClickMirror = App.IPhoneLink.AutoClickStartMirroring,
+            SideStoreLastRefreshUtc = _sideStoreLastRefreshUtc?.ToString("O"),
             AdaptiveEnabled = App.Adaptive.Enabled,
             AdaptiveAutoApplyEnabled = App.Adaptive.AutoApplyEnabled,
             AdaptiveAutoApplyFanControl = App.Adaptive.AutoApplyFanControl,
@@ -594,6 +604,9 @@ public sealed class SettingsService
             }
             App.IPhoneLink.CustomPath = snap.IPhoneLinkPath ?? string.Empty;
             App.IPhoneLink.AutoClickStartMirroring = snap.IPhoneLinkAutoClickMirror;
+            if (!string.IsNullOrWhiteSpace(snap.SideStoreLastRefreshUtc) &&
+                DateTimeOffset.TryParse(snap.SideStoreLastRefreshUtc, out var parsedSs))
+                _sideStoreLastRefreshUtc = parsedSs;
             if (snap.MediaBlockedApps is { Count: > 0 })
             {
                 App.Media.SetBlockedApps(snap.MediaBlockedApps);

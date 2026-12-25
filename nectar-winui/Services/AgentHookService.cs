@@ -25,8 +25,30 @@ public sealed class AgentHookService : IDisposable
     private bool _disposed;
 
     private volatile int _activeTaskCount;
+    private volatile int _pendingApprovalFlag;
+    private string _lastAgentName = string.Empty;
+    private string _lastAgentStatus = string.Empty;
 
     public bool IsTaskRunning => _activeTaskCount > 0;
+    public bool HasPendingApproval => _pendingApprovalFlag > 0;
+    public string LastAgentName => _lastAgentName;
+    public string LastAgentStatus => _lastAgentStatus;
+
+    public void ApplyEventForState(AgentHookEvent ev)
+    {
+        _lastAgentName = ev.Agent ?? string.Empty;
+        _lastAgentStatus = ev.Status ?? string.Empty;
+        if (IsRunningEvent(ev))
+        {
+            Interlocked.Exchange(ref _activeTaskCount, 1);
+            Interlocked.Exchange(ref _pendingApprovalFlag, ev.RequiresApproval ? 1 : 0);
+        }
+        else
+        {
+            Interlocked.Exchange(ref _activeTaskCount, 0);
+            Interlocked.Exchange(ref _pendingApprovalFlag, 0);
+        }
+    }
 
     public static bool IsRunningEvent(AgentHookEvent ev)
     {
@@ -100,10 +122,7 @@ public sealed class AgentHookService : IDisposable
                     var ev = ParseAgentEvent(line);
                     if (ev is not null)
                     {
-                        if (IsRunningEvent(ev))
-                            Interlocked.Exchange(ref _activeTaskCount, 1);
-                        else
-                            Interlocked.Exchange(ref _activeTaskCount, 0);
+                        ApplyEventForState(ev);
                         AgentEventReceived?.Invoke(this, ev);
                         byte[] ack = Encoding.UTF8.GetBytes("{\"ok\":true}\n");
                         await server.WriteAsync(ack, ct);

@@ -71,6 +71,7 @@
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
                     <Grid Grid.Row="0">
@@ -108,7 +109,16 @@
                         <StackPanel x:Name="InputPillsRow" Orientation="Horizontal" Spacing="4" />
                     </StackPanel>
 
-                    <Grid Grid.Row="3">
+                    <StackPanel Grid.Row="3" Spacing="5">
+                        <TextBlock
+                            Text="Refresh Rate"
+                            FontFamily="Segoe UI Variable"
+                            FontSize="10.5"
+                            Foreground="#98A6BA" />
+                        <StackPanel x:Name="RefreshPillsRow" Orientation="Horizontal" Spacing="4" />
+                    </StackPanel>
+
+                    <Grid Grid.Row="4">
                         <ToggleSwitch
                             x:Name="SyncAllToggle"
                             IsOn="True"

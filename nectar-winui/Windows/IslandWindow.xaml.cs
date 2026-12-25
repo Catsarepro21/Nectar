@@ -471,8 +471,8 @@ public sealed partial class IslandWindow : Window
 
         var ctx = new IzzyInputContext(
             IsGamingActive: App.GamingMode.IsActualGamingActive,
-            HasPendingAlertOrApproval: false,
-            IsAgentOrBuildRunning: false,
+            HasPendingAlertOrApproval: App.AgentHook.HasPendingApproval,
+            IsAgentOrBuildRunning: App.AgentHook.IsTaskRunning,
             IsDraggingOrHoveringNotch: Math.Abs(dx) < 260 && dy < 140,
             IsFocusTimerActive: false,
             IdleSeconds: 0,
@@ -4306,6 +4306,7 @@ public sealed partial class IslandWindow : Window
 
     private async Task RefreshPhoneViewAsync()
     {
+        UpdateSideStoreBadge();
         try
         {
             if (PhoneLockClockText is not null)
@@ -4531,6 +4532,24 @@ public sealed partial class IslandWindow : Window
     }
 
     private void IPhoneLinkLaunch_Click(object sender, RoutedEventArgs e) => _ = LaunchIPhoneMirroringWithTraceAsync();
+
+    private void SideStoreRefresh_Click(object sender, RoutedEventArgs e)
+    {
+        App.Settings.MarkSideStoreRefreshedNow();
+        UpdateSideStoreBadge();
+        ShowTransientToast("SideStore", "7-day refresh countdown reset", "iPhone Companion");
+    }
+
+    private void UpdateSideStoreBadge()
+    {
+        if (SideStoreRefreshText is null || SideStoreRefreshBtn is null) return;
+        var st = SideStoreRefreshEngine.Evaluate(App.Settings.SideStoreLastRefreshUtc, DateTimeOffset.UtcNow);
+        SideStoreRefreshText.Text = st.BadgeLabel;
+        SideStoreRefreshText.Foreground = new SolidColorBrush(st.IsDueSoon
+            ? Color.FromArgb(255, 251, 191, 36)
+            : Color.FromArgb(220, 203, 213, 225));
+        ToolTipService.SetToolTip(SideStoreRefreshBtn, st.Tooltip);
+    }
 
     private async Task LaunchIPhoneMirroringWithTraceAsync()
     {

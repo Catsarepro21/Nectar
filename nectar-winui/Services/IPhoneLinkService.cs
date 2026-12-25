@@ -76,6 +76,12 @@ public sealed class IPhoneLinkService : IDisposable
             Path.Combine(userProfile, "Downloads", "iphone-link-v4.exe"),
             Path.Combine(userProfile, "Downloads", "iPhone Link", "iPhone Link.exe"),
             Path.Combine(userProfile, "Downloads", "iPhone Link", "iphone-link-v4.exe"),
+            Path.Combine(userProfile, "bin", "iPhone Link.exe"),
+            Path.Combine(userProfile, "bin", "iphone-link.exe"),
+            Path.Combine(localAppData, "Programs", "iphone-link", "iphone-link.exe"),
+            Path.Combine(userProfile, "Desktop", "iphone-link.exe"),
+            Path.Combine(userProfile, "Downloads", "iphone-link.exe"),
+            Path.Combine(userProfile, "Downloads", "iphone-link-phone-only.exe"),
         ];
 
         return candidates.FirstOrDefault(File.Exists);
@@ -306,12 +312,13 @@ public sealed class IPhoneLinkService : IDisposable
 
             if (running is null && exe is not null)
             {
-                string launchArgs = _autoClickStartMirroring
-                    ? "--auto-mirror --frameless"
-                    : "--frameless";
-
+                string launchArgs = BuildLaunchArguments(_autoClickStartMirroring, phoneOnly: true);
                 startedHolder.Replace(StartProcessSafe(exe, launchArgs));
                 launchedNew = true;
+            }
+            else if (running is not null && _autoClickStartMirroring)
+            {
+                _ = TryTriggerLocalMirrorStartAsync();
             }
 
             // Bounded wait (<= 8.5s) for the main window HWND to become ready, with clean fallback if CLI flags unsupported
@@ -356,6 +363,11 @@ public sealed class IPhoneLinkService : IDisposable
                 await Task.Delay(remainingSweep);
             }
 
+            if (launchedNew && _autoClickStartMirroring)
+            {
+                _ = TryTriggerLocalMirrorStartAsync();
+            }
+
             Task handoffTask = overlay is not null ? overlay.CompleteHandoffAsync() : Task.CompletedTask;
             await AnimateSpringEntranceAsync(hwnd, target.Left, target.Top);
             await handoffTask;
@@ -383,6 +395,23 @@ public sealed class IPhoneLinkService : IDisposable
             Current = next;
         }
         public void Dispose() => Replace(null);
+    }
+
+    public static string BuildLaunchArguments(bool autoMirror, bool phoneOnly = true)
+    {
+        if (phoneOnly && autoMirror) return "--phone-only --auto-mirror --frameless";
+        if (phoneOnly) return "--phone-only --frameless";
+        return autoMirror ? "--auto-mirror --frameless" : "--frameless";
+    }
+
+    private static async Task TryTriggerLocalMirrorStartAsync()
+    {
+        try
+        {
+            using var content = new StringContent("{"phoneOnly":true}", System.Text.Encoding.UTF8, "application/json");
+            using var _ = await LocalApiClient.PostAsync("http://127.0.0.1:8765/api/mirror/start", content);
+        }
+        catch { }
     }
 
     private static Process? StartProcessSafe(string exe, string arguments)
