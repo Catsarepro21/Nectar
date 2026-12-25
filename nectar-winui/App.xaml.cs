@@ -142,71 +142,88 @@ public partial class App : Application
         StartSmokeControlWatcherIfEnabled();
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool SetCursorPos(int X, int Y);
+
     private void StartSmokeControlWatcherIfEnabled()
     {
-        if (!string.Equals(Environment.GetEnvironmentVariable("NECTAR_SMOKE_CONTROL"), "1", StringComparison.Ordinal))
+        if (!string.Equals(Environment.GetEnvironmentVariable("GITHUB_ACTIONS"), "true", StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
 
-        string cmdPath = Path.Combine(Path.GetTempPath(), "nectar_smoke_cmd.txt");
+        string? workspace = Environment.GetEnvironmentVariable("GITHUB_WORKSPACE");
+        if (string.IsNullOrWhiteSpace(workspace)) return;
+        string artifactsDir = Path.Combine(workspace, "smoke-artifacts");
+
         _ = Task.Run(async () =>
         {
-            while (true)
+            try
             {
-                await Task.Delay(200);
-                try
-                {
-                    if (!File.Exists(cmdPath)) continue;
-                    string cmd = (File.ReadAllText(cmdPath) ?? string.Empty).Trim();
-                    File.Delete(cmdPath);
-                    if (string.IsNullOrEmpty(cmd)) continue;
+                Directory.CreateDirectory(artifactsDir);
+                await Task.Delay(1500);
 
-                    _islandWindow?.DispatcherQueue.TryEnqueue(() =>
+                var mon = Win32InteropHelper.GetPrimaryMonitorInfo(IntPtr.Zero);
+                int sx = mon.rcMonitor.Left;
+                int sy = mon.rcMonitor.Top;
+                int sw = Math.Max(640, mon.rcMonitor.Right - mon.rcMonitor.Left);
+                int sh = Math.Max(480, mon.rcMonitor.Bottom - mon.rcMonitor.Top);
+
+                async Task CaptureAsync(string fileName, int x, int y, int w, int h)
+                {
+                    try
                     {
-                        switch (cmd)
+                        string? tmp = await ScreenCaptureService.SaveRegionPngAsync(x, y, w, h);
+                        if (!string.IsNullOrEmpty(tmp) && File.Exists(tmp))
                         {
-                            case "reveal_dock":
-                                _dockWindow?.RevealForSearch();
-                                break;
-                            case "show_search":
-                                _spotlightWindow?.ShowPalette("blu");
-                                break;
-                            case "hide_search":
-                                _spotlightWindow?.HidePalette();
-                                break;
-                            case "show_ring":
-                                _radialRingWindow?.ShowAtCursor(null, openedForDrag: false);
-                                break;
-                            case "hide_ring":
-                                _radialRingWindow?.HideRing();
-                                break;
-                            case "show_brightness":
-                                _brightnessFlyoutWindow?.TogglePinned();
-                                break;
-                            case "hide_brightness":
-                                _brightnessFlyoutWindow?.TogglePinned();
-                                break;
-                            case "show_settings":
-                                OpenSettings();
-                                break;
-                            case "hide_settings":
-                                _settingsWindow?.Close();
-                                _settingsWindow = null;
-                                break;
-                            case "hide_all":
-                                _spotlightWindow?.HidePalette();
-                                _radialRingWindow?.HideRing();
-                                if (_settingsWindow is not null) { _settingsWindow.Close(); _settingsWindow = null; }
-                                break;
+                            File.Move(tmp, Path.Combine(artifactsDir, fileName), overwrite: true);
                         }
-                    });
+                    }
+                    catch { }
                 }
-                catch { }
+
+                void OnUi(Action action) => _islandWindow?.DispatcherQueue.TryEnqueue(() => { try { action(); } catch { } });
+
+                // 1. Collapsed Notch with Izzy (widened 214 DIP pill)
+                int notchW = Math.Min(380, sw);
+                await CaptureAsync("ci-izzy-notch.png", sx + (sw - notchW) / 2, sy, notchW, 96);
+
+                // 2. Revealed Dock
+                OnUi(() => _dockWindow?.RevealForSearch());
+                await Task.Delay(350);
+                await CaptureAsync("ci-dock.png", sx, sy + sh - 150, sw, 150);
+
+                // 3. Dock-Anchored Windows Key Search ("blu")
+                OnUi(() => _spotlightWindow?.ShowPalette("blu"));
+                await Task.Delay(450);
+                await CaptureAsync("ci-search-dock.png", sx, sy, sw, sh);
+                OnUi(() => _spotlightWindow?.HidePalette());
+                await Task.Delay(150);
+
+                // 4. Radial Quick-Action Ring centered on screen
+                SetCursorPos(sx + sw / 2, sy + sh / 2);
+                OnUi(() => _radialRingWindow?.ShowAtCursor(null, openedForDrag: false));
+                await Task.Delay(400);
+                await CaptureAsync("ci-radial-ring.png", sx, sy, sw, sh);
+                OnUi(() => _radialRingWindow?.HideRing());
+                await Task.Delay(150);
+
+                // 5. Right-Edge Sub-Zero Dimmer & DDC/CI Brightness Flyout
+                OnUi(() => _brightnessFlyoutWindow?.TogglePinned());
+                await Task.Delay(350);
+                await CaptureAsync("ci-brightness-flyout.png", sx, sy, sw, sh);
+                OnUi(() => _brightnessFlyoutWindow?.TogglePinned());
+                await Task.Delay(150);
+
+                // 6. Nectar Settings Window
+                OnUi(OpenSettings);
+                await Task.Delay(500);
+                await CaptureAsync("ci-settings.png", sx, sy, sw, sh);
+                OnUi(() => { _settingsWindow?.Close(); _settingsWindow = null; });
             }
+            catch { }
         });
     }
-
     public void OpenIslandTab(int tabIndex) => _islandWindow?.OpenExpandedTab(tabIndex, openedExternally: true);
     public void OpenCalendarAgenda() => _islandWindow?.OpenCalendarAgenda(openedExternally: true);
     public void OpenAlertsInbox() => _islandWindow?.OpenAlertsInbox(openedExternally: true);
