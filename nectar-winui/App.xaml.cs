@@ -139,6 +139,72 @@ public partial class App : Application
         GamingMode.SetStreamingSuppression(StreamingMode.IsActive);
         SyncActivity();
         StreamingMode.Initialize();
+        StartSmokeControlWatcherIfEnabled();
+    }
+
+    private void StartSmokeControlWatcherIfEnabled()
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("NECTAR_SMOKE_CONTROL"), "1", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        string cmdPath = Path.Combine(Path.GetTempPath(), "nectar_smoke_cmd.txt");
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                await Task.Delay(200);
+                try
+                {
+                    if (!File.Exists(cmdPath)) continue;
+                    string cmd = (File.ReadAllText(cmdPath) ?? string.Empty).Trim();
+                    File.Delete(cmdPath);
+                    if (string.IsNullOrEmpty(cmd)) continue;
+
+                    _islandWindow?.DispatcherQueue.TryEnqueue(() =>
+                    {
+                        switch (cmd)
+                        {
+                            case "reveal_dock":
+                                _dockWindow?.RevealForSearch();
+                                break;
+                            case "show_search":
+                                _spotlightWindow?.ShowPalette("blu");
+                                break;
+                            case "hide_search":
+                                _spotlightWindow?.HidePalette();
+                                break;
+                            case "show_ring":
+                                _radialRingWindow?.ShowAtCursor(null, openedForDrag: false);
+                                break;
+                            case "hide_ring":
+                                _radialRingWindow?.HideRing();
+                                break;
+                            case "show_brightness":
+                                _brightnessFlyoutWindow?.TogglePinned();
+                                break;
+                            case "hide_brightness":
+                                _brightnessFlyoutWindow?.TogglePinned();
+                                break;
+                            case "show_settings":
+                                OpenSettings();
+                                break;
+                            case "hide_settings":
+                                _settingsWindow?.Close();
+                                _settingsWindow = null;
+                                break;
+                            case "hide_all":
+                                _spotlightWindow?.HidePalette();
+                                _radialRingWindow?.HideRing();
+                                if (_settingsWindow is not null) { _settingsWindow.Close(); _settingsWindow = null; }
+                                break;
+                        }
+                    });
+                }
+                catch { }
+            }
+        });
     }
 
     public void OpenIslandTab(int tabIndex) => _islandWindow?.OpenExpandedTab(tabIndex, openedExternally: true);
