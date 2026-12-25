@@ -149,9 +149,8 @@ public sealed class AgentHookService : IDisposable
             int n = await stream.ReadAsync(oneByte.AsMemory(0, 1), ct);
             if (n == 0) break;
             byte b = oneByte[0];
-            if (b == (byte)'
-') break;
-            if (b != (byte)'') ms.WriteByte(b);
+            if (b == 0x0A) break;
+            if (b != 0x0D) ms.WriteByte(b);
         }
         if (ms.Length == 0 || ms.Length >= maxBytes) return null;
         return Encoding.UTF8.GetString(ms.ToArray());
