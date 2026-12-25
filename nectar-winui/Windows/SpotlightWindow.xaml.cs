@@ -1283,7 +1283,7 @@ public sealed partial class SpotlightWindow : Window
 
                 if (!string.IsNullOrWhiteSpace(targetPath) && (File.Exists(targetPath) || Directory.Exists(targetPath)))
                 {
-                    using var _ = Process.Start(new ProcessStartInfo("explorer.exe", $"/select,"{targetPath}"") { UseShellExecute = true });
+                    using var _ = Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{targetPath}\"") { UseShellExecute = true });
                     return;
                 }
             }
