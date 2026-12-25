@@ -170,7 +170,14 @@ public sealed partial class RadialRingWindow : Window
             Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNOACTIVATE);
             _isVisible = true;
             SetHoveredSlice(-1);
-            StartBloomAnimation();
+            if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true")
+            {
+                StartBloomAnimation();
+            }
+            else
+            {
+                StopBloomAnimation();
+            }
         });
     }
 
@@ -491,9 +498,9 @@ public sealed partial class RadialRingWindow : Window
         StopBloomAnimation();
         if (RootBloomScale is null || RootGrid is null) return;
         _bloomStartTick = Stopwatch.GetTimestamp();
-        RootBloomScale.ScaleX = 0.84;
-        RootBloomScale.ScaleY = 0.84;
-        RootGrid.Opacity = 0.0;
+        RootBloomScale.ScaleX = 0.90;
+        RootBloomScale.ScaleY = 0.90;
+        RootGrid.Opacity = 0.85;
         _isBloomAnimating = true;
         CompositionTarget.Rendering += OnBloomRendering;
     }
@@ -524,10 +531,10 @@ public sealed partial class RadialRingWindow : Window
         const double c1 = 1.25;
         const double c3 = c1 + 1.0;
         double eased = 1.0 + c3 * Math.Pow(t - 1.0, 3.0) + c1 * Math.Pow(t - 1.0, 2.0);
-        double scale = 0.84 + 0.16 * eased;
+        double scale = 0.90 + 0.10 * eased;
         RootBloomScale.ScaleX = scale;
         RootBloomScale.ScaleY = scale;
-        RootGrid.Opacity = Math.Min(1.0, t * 2.2);
+        RootGrid.Opacity = Math.Min(1.0, 0.85 + t * 0.25);
         if (t >= 1.0)
         {
             StopBloomAnimation();

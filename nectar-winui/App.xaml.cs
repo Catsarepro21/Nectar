@@ -254,13 +254,13 @@ public partial class App : Application
                 OnUi(() => _spotlightWindow?.HidePalette());
                 await Task.Delay(140);
 
-                // Scene 3: Liquid Glass Radial Quick-Action Ring with hover highlight on NekoDrop
+                // Scene 3: Orbit-style Radial Quick-Action Ring with hover highlight on NekoDrop
                 SetCursorPos(sx + sw / 2, sy + sh / 2);
                 OnUi(() => _radialRingWindow?.ShowAtCursor(null, openedForDrag: false));
-                await Task.Delay(80);
+                await Task.Delay(250);
                 await CaptureBurstAsync(3, 110);
-                SetCursorPos(sx + sw / 2, sy + sh / 2 - 115);
-                await Task.Delay(90);
+                SetCursorPos(sx + sw / 2, sy + sh / 2 - 114);
+                await Task.Delay(160);
                 string? ringLast = await CaptureBurstAsync(4, 110);
                 CopyStill(ringLast, "ci-radial-ring.png");
                 OnUi(() => _radialRingWindow?.HideRing());
