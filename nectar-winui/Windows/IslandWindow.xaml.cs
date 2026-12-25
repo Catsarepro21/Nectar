@@ -5248,7 +5248,7 @@ public sealed partial class IslandWindow : Window
         DropIntegrationsRow.Children.Clear();
 
         string? imagePath = _queuedDropFiles.FirstOrDefault(PhotoshopDropEngine.IsSupportedImageFile);
-        string? textPayload = App.ClipboardHistory.Items.FirstOrDefault()?.Text;
+        string? textPayload = App.ClipboardHistory.Entries.FirstOrDefault()?.Text;
         bool hasImage = !string.IsNullOrEmpty(imagePath);
         bool hasText = !string.IsNullOrWhiteSpace(textPayload);
 
