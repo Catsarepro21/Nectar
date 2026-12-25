@@ -72,13 +72,8 @@ public sealed partial class DockWindow : Window
     private int _physicalBottomPx;
     private long _bottomEdgeEnterTick;
 
-    // HWND slide animation state
-    private int _slideStartY;
-    private int _slideTargetY;
-    private bool _slideHideOnComplete;
-    private readonly Stopwatch _slideWatch = new();
-    private double _slideDurationMs = AutoHideHideMs;
-    private bool _isSlideRendering;
+    // GPU slide animation state
+    private int _dockSlideGen;
     private Win32InteropHelper.DisplayChangeWatcher? _displayWatcher;
 
     public DockWindow()
@@ -429,8 +424,6 @@ public sealed partial class DockWindow : Window
         }
     }
 
-    private int _dockSlideGen;
-
     /// <summary>
     /// Parks the Win32 HWND at its visible bottom bounds and animates RootGrid purely on the GPU
     /// Compositor (180Hz native, zero per-frame SetWindowPos thrash), calling SW_HIDE on batch complete.
@@ -439,7 +432,6 @@ public sealed partial class DockWindow : Window
     {
         StopHwndSlideRendering();
         _isAutoHidden = hide;
-        _slideHideOnComplete = hide;
         int gen = Interlocked.Increment(ref _dockSlideGen);
 
         int visibleY = _monitorBottomPx - _dockHeightPx;
@@ -531,50 +523,7 @@ public sealed partial class DockWindow : Window
 
     private void StopHwndSlideRendering()
     {
-        if (_isSlideRendering)
-        {
-            CompositionTarget.Rendering -= OnHwndSlideRendering;
-            _isSlideRendering = false;
-        }
-        _slideWatch.Stop();
-    }
-
-    private void OnHwndSlideRendering(object? sender, object e)
-    {
-        try
-        {
-            double t = Math.Clamp(_slideWatch.Elapsed.TotalMilliseconds / _slideDurationMs, 0.0, 1.0);
-            // Smooth ease-out cubic synced to native display refresh rate (60/120/144/240Hz)
-            double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
-            int curY = (int)Math.Round(_slideStartY + (_slideTargetY - _slideStartY) * eased);
-
-            _ = Win32InteropHelper.SetWindowPos(
-                _hwnd, IntPtr.Zero, _dockLeftPx, curY, 0, 0,
-                Win32InteropHelper.SWP_NOZORDER | Win32InteropHelper.SWP_NOACTIVATE | Win32InteropHelper.SWP_NOSIZE);
-
-            var rootVisual = ElementCompositionPreview.GetElementVisual(RootGrid);
-            float progress = (float)(_slideHideOnComplete ? (1.0 - eased) : eased);
-            rootVisual.Opacity = progress;
-            rootVisual.Scale = new Vector3(1.0f, 0.94f + (0.06f * progress), 1.0f);
-
-            if (t >= 1.0)
-            {
-                StopHwndSlideRendering();
-                if (_slideHideOnComplete)
-                {
-                    _ = Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
-                }
-                else
-                {
-                    rootVisual.Opacity = 1.0f;
-                    rootVisual.Scale = Vector3.One;
-                }
-            }
-        }
-        catch
-        {
-            StopHwndSlideRendering();
-        }
+        Interlocked.Increment(ref _dockSlideGen);
     }
 
     private void RefreshDockItems()
