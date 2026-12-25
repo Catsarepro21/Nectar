@@ -360,7 +360,9 @@ public sealed partial class SpotlightWindow : Window
         catalog.Add(new PaletteItem("act:mute", "Toggle System Mute", "Mute or unmute default audio output", "\uE74F", PaletteItemKind.Action, "System", "mute"));
         catalog.Add(new PaletteItem("act:mic_mute", "Toggle Microphone Mute", "Hardware mute/unmute default capture mic", "\uE720", PaletteItemKind.Action, "Audio", "mic_mute"));
         catalog.Add(new PaletteItem("act:power_plan", $"Power Plan: Cycle ({App.SystemControl.GetActivePowerPlanName()})", "Switch Windows Power Saver / Balanced / High Performance", "\uE945", PaletteItemKind.Action, "Power", "power_plan"));
-        catalog.Add(new PaletteItem("act:radial_ring", "Radial Quick-Action Ring", "Summon the 6-slice file drop ring at your cursor", "\uE9D9", PaletteItemKind.Action, "Drop", "radial_ring"));
+        catalog.Add(new PaletteItem("act:radial_ring", "Radial Quick-Action Ring", "Summon the 6-slice file drop & convert ring at your cursor", "\uE9D9", PaletteItemKind.Action, "Drop", "radial_ring"));
+        catalog.Add(new PaletteItem("act:brightness_flyout", "Display Brightness & Sub-Zero Dimmer", "Open unified DDC/CI monitor slider, Sub-Zero veil & input switch", "\uE706", PaletteItemKind.Action, "Display", "brightness_flyout"));
+        catalog.Add(new PaletteItem("act:reset_veil", "Reset Sub-Zero Dimmer Veil", "Clear software night-dimming veil and restore visibility", "\uE708", PaletteItemKind.Action, "Display", "reset_veil"));
         catalog.Add(new PaletteItem("act:capture_snip", "Snip to Drop (Screenshot)", "Capture region straight into AirDrop / NekoDrop tray", "\uE722", PaletteItemKind.Action, "Capture", "capture_snip"));
         catalog.Add(new PaletteItem("act:capture_ocr", "OCR Text from Screen", "Drag over any region to extract & copy text offline", "\uE8D2", PaletteItemKind.Action, "Capture", "capture_ocr"));
         catalog.Add(new PaletteItem("act:capture_color", "Pick Screen Color (#HEX)", "Sample any pixel color and copy hex code", "\uEF3C", PaletteItemKind.Action, "Capture", "capture_color"));
@@ -1266,6 +1268,11 @@ public sealed partial class SpotlightWindow : Window
             case "findmy": app?.OpenFindMy(); break;
             case "volume": app?.ToggleVolumeFlyout(); break;
             case "radial_ring": app?.ShowRadialRingAtCursor(); break;
+            case "brightness_flyout": app?.ToggleBrightnessFlyout(); break;
+            case "reset_veil":
+                App.DisplayBrightness.ResetSubZeroVeil();
+                app?.ShowNotchToast("Sub-Zero Veil", "Cleared software dimmer");
+                break;
             case "capture_snip": app?.LaunchScreenCapture(ScreenCaptureMode.SnipToDrop); break;
             case "capture_ocr": app?.LaunchScreenCapture(ScreenCaptureMode.Ocr); break;
             case "capture_color": app?.LaunchScreenCapture(ScreenCaptureMode.Eyedropper); break;

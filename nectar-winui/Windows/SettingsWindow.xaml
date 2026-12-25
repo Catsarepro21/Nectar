@@ -234,6 +234,12 @@
                                       OnContent="On (0% idle clutter)"
                                       Toggled="RadialRingToggle_Toggled" />
 
+                        <ToggleSwitch x:Name="BrightnessEdgeSliderToggle"
+                                      Header="Sub-Zero Dimmer &amp; Unified DDC/CI Right-Edge Slider"
+                                      OffContent="Off"
+                                      OnContent="On (Right-edge hover)"
+                                      Toggled="BrightnessEdgeSliderToggle_Toggled" />
+
                         <ToggleSwitch x:Name="GamingModeToggle"
                                       Header="Gaming Mode Override (suppresses auto-hide &amp; Notch popups)"
                                       OffContent="Auto-detect D3D fullscreen"

@@ -58,6 +58,7 @@ public sealed class NectarSettingsSnapshot
     public bool ShowDockWindowPreviews { get; set; } = true;
     public bool EnableWindowSnapHotkeys { get; set; } = true;
     public bool RadialRingEnabled { get; set; } = true;
+    public bool BrightnessEdgeSliderEnabled { get; set; } = true;
     public string NotchHotkeyPreset { get; set; } = nameof(Services.NotchHotkeyPreset.AltShiftN);
     public string SpotlightHotkeyPreset { get; set; } = nameof(Services.SpotlightHotkeyPreset.AltSpace);
     public string DockVisibilityMode { get; set; } = nameof(Services.DockVisibilityMode.SmartAutoHide);
@@ -117,6 +118,7 @@ public sealed class SettingsService
     private bool _useCelsius;
     private bool _excludeNotchFromCapture;
     private bool _radialRingEnabled = true;
+    private bool _brightnessEdgeSliderEnabled = true;
     private bool _findMyOfflinePrivacyMode = true;
 
     public static readonly IReadOnlyList<GlassPresetSpec> AllPresets =
@@ -191,6 +193,17 @@ public sealed class SettingsService
         {
             if (_radialRingEnabled == value) return;
             _radialRingEnabled = value;
+            SaveToDisk();
+        }
+    }
+
+    public bool BrightnessEdgeSliderEnabled
+    {
+        get => _brightnessEdgeSliderEnabled;
+        set
+        {
+            if (_brightnessEdgeSliderEnabled == value) return;
+            _brightnessEdgeSliderEnabled = value;
             SaveToDisk();
         }
     }
@@ -416,6 +429,7 @@ public sealed class SettingsService
             ShowDockWindowPreviews = ShowDockWindowPreviews,
             EnableWindowSnapHotkeys = EnableWindowSnapHotkeys,
             RadialRingEnabled = _radialRingEnabled,
+            BrightnessEdgeSliderEnabled = _brightnessEdgeSliderEnabled,
             NotchHotkeyPreset = App.AltTabHook.NotchHotkeyPreset.ToString(),
             SpotlightHotkeyPreset = App.AltTabHook.SpotlightHotkeyPreset.ToString(),
             DockVisibilityMode = App.Dock.VisibilityMode.ToString(),
@@ -513,6 +527,7 @@ public sealed class SettingsService
             ShowDockWindowPreviews = snap.ShowDockWindowPreviews;
             EnableWindowSnapHotkeys = snap.EnableWindowSnapHotkeys;
             _radialRingEnabled = snap.RadialRingEnabled;
+            _brightnessEdgeSliderEnabled = snap.BrightnessEdgeSliderEnabled;
 
             if (Enum.TryParse<DockVisibilityMode>(snap.DockVisibilityMode, ignoreCase: true, out var mode))
             {

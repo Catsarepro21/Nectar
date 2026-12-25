@@ -14,13 +14,15 @@ using WinRT;
 using WinRT.Interop;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
+using Windows.Graphics.Imaging;
 using Windows.Storage;
+using Windows.Storage.Streams;
 using Windows.UI;
 
 namespace Nectar.WinUI.Windows;
 
 /// <summary>
-/// Monochrome obsidian Liquid Glass 6-wedge Radial Quick-Action Ring.
+/// Monochrome obsidian Liquid Glass 6-wedge Radial Quick-Action Ring with in-place Convert sub-ring.
 /// Summoned mid-drag via a quick horizontal cursor shake (no focus steal, no WH_MOUSE_LL timeout risk)
 /// or on-demand via Spotlight. Auto-dismisses reliably on drop, Escape, or mouse release.
 /// </summary>
@@ -45,6 +47,7 @@ public sealed partial class RadialRingWindow : Window
 
     private bool _isVisible;
     private bool _openedForDrag;
+    private bool _inConvertSubRing;
     private bool _wasLeftDown;
     private int _hoveredIndex = -1;
     private int _lastRgnSizePx;
@@ -121,6 +124,7 @@ public sealed partial class RadialRingWindow : Window
 
             _stagedFilePath = stagedFilePath;
             _openedForDrag = openedForDrag;
+            _inConvertSubRing = false;
             _shownAtTickMs = Environment.TickCount64;
 
             _activeSlices = RadialRingEngine.BuildSlicesForFile(stagedFilePath);
@@ -140,8 +144,29 @@ public sealed partial class RadialRingWindow : Window
         if (!_isVisible) return;
         _isVisible = false;
         _openedForDrag = false;
+        _inConvertSubRing = false;
         _hoveredIndex = -1;
         Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+    }
+
+    private void EnterConvertSubRing(string? filePath)
+    {
+        _stagedFilePath = filePath ?? _stagedFilePath;
+        _openedForDrag = false; // Stay open so the user can click a target format cleanly
+        _inConvertSubRing = true;
+        _activeSlices = RadialRingEngine.BuildConvertSubSlices(_stagedFilePath);
+        RebuildSliceVisuals(_activeSlices);
+        SetHoveredSlice(-1);
+        UpdateCenterHub(_stagedFilePath, hoveredIndex: -1);
+    }
+
+    private void ReturnToMainRing()
+    {
+        _inConvertSubRing = false;
+        _activeSlices = RadialRingEngine.BuildSlicesForFile(_stagedFilePath);
+        RebuildSliceVisuals(_activeSlices);
+        SetHoveredSlice(-1);
+        UpdateCenterHub(_stagedFilePath, hoveredIndex: -1);
     }
 
     private void ConfigureWindowChrome()
@@ -257,7 +282,6 @@ public sealed partial class RadialRingWindow : Window
         bool leftDown = (Win32InteropHelper.GetAsyncKeyState(VkLButton) & 0x8000) != 0;
         long nowMs = Environment.TickCount64;
 
-        // Failsafe dismissal: if opened for a drag and the user released the mouse outside the ring, auto-hide.
         if (_isVisible && _openedForDrag && !leftDown && (nowMs - _shownAtTickMs) > 180)
         {
             HideRing();
@@ -442,12 +466,13 @@ public sealed partial class RadialRingWindow : Window
         }
         else
         {
-            CenterHintText.Text = string.IsNullOrWhiteSpace(filePath) ? "Drop to act" : "Cancel";
+            CenterHintText.Text = _inConvertSubRing
+                ? "Convert format"
+                : (string.IsNullOrWhiteSpace(filePath) ? "Drop to act" : "Cancel");
             CenterHub.BorderBrush = new SolidColorBrush(Color.FromArgb(72, 255, 255, 255));
         }
     }
 
-    // Strictly synchronous DragOver (never awaits GetStorageItemsAsync to avoid WinUI 3 COM exceptions)
     private void RootGrid_DragOver(object sender, DragEventArgs e)
     {
         if (!e.DataView.Contains(StandardDataFormats.StorageItems))
@@ -478,13 +503,7 @@ public sealed partial class RadialRingWindow : Window
         {
             var pt = e.GetPosition(RootGrid);
             int idx = RadialRingEngine.HitTestSlice(pt.X - CenterDip, pt.Y - CenterDip, InnerRadiusDip, OuterRadiusDip, _activeSlices.Count);
-            if (idx < 0 || idx >= _activeSlices.Count)
-            {
-                HideRing();
-                return;
-            }
-
-            if (!e.DataView.Contains(StandardDataFormats.StorageItems))
+            if (idx < 0 || idx >= _activeSlices.Count || !e.DataView.Contains(StandardDataFormats.StorageItems))
             {
                 HideRing();
                 return;
@@ -498,9 +517,21 @@ public sealed partial class RadialRingWindow : Window
                 return;
             }
 
-            // Re-evaluate context slice for the actual dropped file's category if summoned via shake
-            var resolvedSlices = RadialRingEngine.BuildSlicesForFile(paths[0]);
+            var resolvedSlices = _inConvertSubRing
+                ? RadialRingEngine.BuildConvertSubSlices(paths[0])
+                : RadialRingEngine.BuildSlicesForFile(paths[0]);
             var chosen = idx < resolvedSlices.Count ? resolvedSlices[idx] : _activeSlices[idx];
+
+            if (chosen.ActionId == "convert_menu")
+            {
+                EnterConvertSubRing(paths[0]);
+                return;
+            }
+            if (chosen.ActionId == "convert_back")
+            {
+                ReturnToMainRing();
+                return;
+            }
 
             HideRing();
             await ExecuteSliceActionAsync(chosen, paths);
@@ -538,14 +569,25 @@ public sealed partial class RadialRingWindow : Window
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(_stagedFilePath))
+        var chosen = _activeSlices[idx];
+        if (chosen.ActionId == "convert_menu")
         {
-            HideRing();
-            (Application.Current as App)?.ShowNotchToast("Radial Ring", "Drag a file over the ring to run " + _activeSlices[idx].Label);
+            EnterConvertSubRing(_stagedFilePath);
+            return;
+        }
+        if (chosen.ActionId == "convert_back")
+        {
+            ReturnToMainRing();
             return;
         }
 
-        var chosen = _activeSlices[idx];
+        if (string.IsNullOrWhiteSpace(_stagedFilePath))
+        {
+            HideRing();
+            (Application.Current as App)?.ShowNotchToast("Radial Ring", "Drag a file over the ring to run " + chosen.Label);
+            return;
+        }
+
         string path = _stagedFilePath;
         HideRing();
         await ExecuteSliceActionAsync(chosen, [path]);
@@ -587,28 +629,13 @@ public sealed partial class RadialRingWindow : Window
                 break;
 
             case "copy_path":
-                try
-                {
-                    var pkg = new DataPackage();
-                    pkg.SetText(string.Join(Environment.NewLine, paths));
-                    Clipboard.SetContent(pkg);
-                    app?.ShowNotchToast("Copied Path", System.IO.Path.GetFileName(primary));
-                }
-                catch (Exception ex)
-                {
-                    app?.ShowNotchToast("Copy Path Failed", ex.Message);
-                }
+                CopyTextToClipboard(string.Join(Environment.NewLine, paths));
+                app?.ShowNotchToast("Copied Path", System.IO.Path.GetFileName(primary));
                 break;
 
             case "open_folder":
-                try
-                {
-                    Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{primary}\"") { UseShellExecute = true });
-                }
-                catch (Exception ex)
-                {
-                    app?.ShowNotchToast("Open Folder", ex.Message);
-                }
+                try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{primary}\"") { UseShellExecute = true }); }
+                catch (Exception ex) { app?.ShowNotchToast("Open Folder", ex.Message); }
                 break;
 
             case "notion_drop":
@@ -635,16 +662,73 @@ public sealed partial class RadialRingWindow : Window
                 }
                 break;
 
+            // === Convert Sub-Ring Actions ===
+            case "conv_png":
+                await RunImageConversionAsync(primary, ".png", BitmapEncoder.PngEncoderId, scaleFactor: 1.0);
+                break;
+            case "conv_jpg":
+                await RunImageConversionAsync(primary, ".jpg", BitmapEncoder.JpegEncoderId, scaleFactor: 1.0);
+                break;
+            case "conv_webp":
+                await RunImageConversionAsync(primary, ".webp", BitmapEncoder.PngEncoderId, scaleFactor: 1.0, preferFfmpegWebp: true);
+                break;
+            case "conv_ico":
+                await RunImageToIcoAsync(primary);
+                break;
+            case "conv_resize50":
+                await RunImageConversionAsync(primary, System.IO.Path.GetExtension(primary).Equals(".jpg", StringComparison.OrdinalIgnoreCase) ? ".jpg" : ".png",
+                    System.IO.Path.GetExtension(primary).Equals(".jpg", StringComparison.OrdinalIgnoreCase) ? BitmapEncoder.JpegEncoderId : BitmapEncoder.PngEncoderId,
+                    scaleFactor: 0.5, suffix: "_50pct");
+                break;
+            case "conv_mp4":
+                await RunFfmpegConversionAsync(primary, ".mp4", "-c:v libx264 -preset fast -crf 22 -c:a aac -b:a 128k");
+                break;
+            case "conv_fit10mb":
+                await RunFfmpegConversionAsync(primary, ".mp4", "-c:v libx264 -preset fast -b:v 1400k -maxrate 1600k -bufsize 3200k -c:a aac -b:a 96k", suffix: "_10mb");
+                break;
+            case "conv_gif":
+                await RunFfmpegConversionAsync(primary, ".gif", "-vf \"fps=12,scale=640:-1:flags=lanczos\"");
+                break;
+            case "conv_mp3":
+                await RunFfmpegConversionAsync(primary, ".mp3", "-vn -c:a libmp3lame -q:a 2");
+                break;
+            case "conv_md_html":
+                var mdOut = await Task.Run(() => RadialRingEngine.ConvertMarkdownToHtml(primary));
+                app?.ShowNotchToast(mdOut.Title, mdOut.Detail);
+                break;
+            case "conv_csv_json":
+                var dataOut = await Task.Run(() => RadialRingEngine.ConvertCsvOrJson(primary));
+                app?.ShowNotchToast(dataOut.Title, dataOut.Detail);
+                break;
+            case "conv_pretty_json":
+                var jsonOut = await Task.Run(() => RadialRingEngine.PrettyPrintJson(primary));
+                app?.ShowNotchToast(jsonOut.Title, jsonOut.Detail);
+                break;
+            case "conv_base64":
+                var b64Out = await Task.Run(() => RadialRingEngine.EncodeFileToBase64(primary));
+                app?.ShowNotchToast(b64Out.Title, b64Out.Detail);
+                break;
+            case "conv_sha256":
+                var shaOut = await Task.Run(() => RadialRingEngine.ComputeSha256Hex(primary));
+                if (shaOut.Success) CopyTextToClipboard(shaOut.Detail);
+                app?.ShowNotchToast(shaOut.Title, shaOut.Success ? shaOut.Detail[..Math.Min(20, shaOut.Detail.Length)] + "…" : shaOut.Detail);
+                break;
+            case "conv_stl_bin":
+                var binOut = await Task.Run(() => RadialRingEngine.ConvertStlFormat(primary, toBinary: true));
+                app?.ShowNotchToast(binOut.Title, binOut.Detail);
+                break;
+            case "conv_stl_ascii":
+                var ascOut = await Task.Run(() => RadialRingEngine.ConvertStlFormat(primary, toBinary: false));
+                app?.ShowNotchToast(ascOut.Title, ascOut.Detail);
+                break;
+
             case "media_encoder":
                 try
                 {
                     Process.Start(new ProcessStartInfo(primary) { UseShellExecute = true });
                     app?.ShowNotchToast("Media Queue", $"Opened {System.IO.Path.GetFileName(primary)}");
                 }
-                catch (Exception ex)
-                {
-                    app?.ShowNotchToast("Media Queue", ex.Message);
-                }
+                catch (Exception ex) { app?.ShowNotchToast("Media Queue", ex.Message); }
                 break;
 
             case "stage_drop":
@@ -652,5 +736,164 @@ public sealed partial class RadialRingWindow : Window
                 app?.StageDropFileInNotch(primary);
                 break;
         }
+    }
+
+    private static void CopyTextToClipboard(string text)
+    {
+        try
+        {
+            var pkg = new DataPackage();
+            pkg.SetText(text);
+            Clipboard.SetContent(pkg);
+        }
+        catch { }
+    }
+
+    private async Task RunImageConversionAsync(
+        string sourcePath,
+        string targetExt,
+        Guid encoderId,
+        double scaleFactor = 1.0,
+        string suffix = "",
+        bool preferFfmpegWebp = false)
+    {
+        var app = Application.Current as App;
+        if (preferFfmpegWebp && TryFindFfmpeg(out string ffmpegExe))
+        {
+            await RunFfmpegConversionAsync(sourcePath, ".webp", "-quality 85", ffmpegExeOverride: ffmpegExe);
+            return;
+        }
+
+        try
+        {
+            string actualExt = preferFfmpegWebp ? ".png" : targetExt;
+            string targetPath = RadialRingEngine.BuildNonDestructivePath(sourcePath, suffix, actualExt);
+
+            var file = await StorageFile.GetFileFromPathAsync(sourcePath);
+            using var inStream = await file.OpenAsync(FileAccessMode.Read);
+            var decoder = await BitmapDecoder.CreateAsync(inStream);
+            var softwareBitmap = await decoder.GetSoftwareBitmapAsync();
+
+            using var outMem = new InMemoryRandomAccessStream();
+            var encoder = await BitmapEncoder.CreateAsync(encoderId, outMem);
+            encoder.SetSoftwareBitmap(softwareBitmap);
+            if (scaleFactor > 0.05 && scaleFactor < 0.99)
+            {
+                encoder.BitmapTransform.ScaledWidth = Math.Max(1u, (uint)Math.Round(decoder.PixelWidth * scaleFactor));
+                encoder.BitmapTransform.ScaledHeight = Math.Max(1u, (uint)Math.Round(decoder.PixelHeight * scaleFactor));
+                encoder.BitmapTransform.InterpolationMode = BitmapInterpolationMode.Fant;
+            }
+            await encoder.FlushAsync();
+
+            outMem.Seek(0);
+            using var reader = new DataReader(outMem);
+            byte[] bytes = new byte[outMem.Size];
+            await reader.LoadAsync((uint)bytes.Length);
+            reader.ReadBytes(bytes);
+            await File.WriteAllBytesAsync(targetPath, bytes);
+
+            app?.ShowNotchToast("Converted", $"Saved {System.IO.Path.GetFileName(targetPath)}");
+        }
+        catch (Exception ex)
+        {
+            app?.ShowNotchToast("Convert Failed", ex.Message);
+        }
+    }
+
+    private async Task RunImageToIcoAsync(string sourcePath)
+    {
+        var app = Application.Current as App;
+        try
+        {
+            string targetPath = RadialRingEngine.BuildNonDestructivePath(sourcePath, string.Empty, ".ico");
+            var file = await StorageFile.GetFileFromPathAsync(sourcePath);
+            using var inStream = await file.OpenAsync(FileAccessMode.Read);
+            var decoder = await BitmapDecoder.CreateAsync(inStream);
+            var softwareBitmap = await decoder.GetSoftwareBitmapAsync();
+
+            uint dim = Math.Min(256u, Math.Max(16u, Math.Max(decoder.PixelWidth, decoder.PixelHeight)));
+            using var outMem = new InMemoryRandomAccessStream();
+            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, outMem);
+            encoder.SetSoftwareBitmap(softwareBitmap);
+            encoder.BitmapTransform.ScaledWidth = dim;
+            encoder.BitmapTransform.ScaledHeight = dim;
+            encoder.BitmapTransform.InterpolationMode = BitmapInterpolationMode.Fant;
+            await encoder.FlushAsync();
+
+            outMem.Seek(0);
+            using var reader = new DataReader(outMem);
+            byte[] pngBytes = new byte[outMem.Size];
+            await reader.LoadAsync((uint)pngBytes.Length);
+            reader.ReadBytes(pngBytes);
+
+            byte[] icoBytes = RadialRingEngine.PackPngAsIco(pngBytes, (int)dim, (int)dim);
+            await File.WriteAllBytesAsync(targetPath, icoBytes);
+            app?.ShowNotchToast("ICO Saved", $"Saved {System.IO.Path.GetFileName(targetPath)} ({dim}px)");
+        }
+        catch (Exception ex)
+        {
+            app?.ShowNotchToast("ICO Failed", ex.Message);
+        }
+    }
+
+    private async Task RunFfmpegConversionAsync(
+        string sourcePath,
+        string targetExt,
+        string ffmpegArgs,
+        string suffix = "",
+        string? ffmpegExeOverride = null)
+    {
+        var app = Application.Current as App;
+        string ffmpegExe = ffmpegExeOverride ?? string.Empty;
+        if (string.IsNullOrEmpty(ffmpegExe) && !TryFindFfmpeg(out ffmpegExe))
+        {
+            app?.ShowNotchToast("FFmpeg Required", "Install ffmpeg on PATH for video/audio conversion.");
+            return;
+        }
+
+        string targetPath = RadialRingEngine.BuildNonDestructivePath(sourcePath, suffix, targetExt);
+        app?.ShowNotchToast("Converting…", System.IO.Path.GetFileName(targetPath));
+
+        var (ok, err) = await Task.Run(() =>
+        {
+            try
+            {
+                var psi = new ProcessStartInfo(ffmpegExe, $"-y -i \"{sourcePath}\" {ffmpegArgs} \"{targetPath}\"")
+                {
+                    CreateNoWindow = true,
+                    UseShellExecute = false,
+                    RedirectStandardError = true
+                };
+                using var proc = Process.Start(psi);
+                if (proc is null) return (false, "Could not launch ffmpeg.");
+                proc.WaitForExit(120_000);
+                return proc.ExitCode == 0 ? (true, string.Empty) : (false, $"ffmpeg exited {proc.ExitCode}");
+            }
+            catch (Exception ex)
+            {
+                return (false, ex.Message);
+            }
+        });
+
+        app?.ShowNotchToast(ok ? "Converted" : "Convert Failed", ok ? System.IO.Path.GetFileName(targetPath) : err);
+    }
+
+    private static bool TryFindFfmpeg(out string path)
+    {
+        string? envPath = Environment.GetEnvironmentVariable("PATH");
+        if (!string.IsNullOrEmpty(envPath))
+        {
+            foreach (string dir in envPath.Split(System.IO.Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string candidate = System.IO.Path.Combine(dir.Trim(), "ffmpeg.exe");
+                if (File.Exists(candidate))
+                {
+                    path = candidate;
+                    return true;
+                }
+            }
+        }
+        path = string.Empty;
+        return false;
     }
 }

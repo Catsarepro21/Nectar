@@ -40,6 +40,7 @@ public partial class App : Application
     public static FindMyService FindMy { get; } = new();
     public static StreamingModeService StreamingMode { get; } = new();
     public static IntegrationHubService Integrations { get; } = new();
+    public static DisplayBrightnessService DisplayBrightness { get; } = new();
 
     private static Mutex? _singleInstanceMutex;
     private static int _ownsSingleInstance;
@@ -52,6 +53,8 @@ public partial class App : Application
     private SettingsWindow? _settingsWindow;
     private FindMyWindow? _findMyWindow;
     private RadialRingWindow? _radialRingWindow;
+    private SubZeroVeilWindow? _subZeroVeilWindow;
+    private BrightnessFlyoutWindow? _brightnessFlyoutWindow;
 
     public App()
     {
@@ -108,6 +111,9 @@ public partial class App : Application
 
         _volumeFlyoutWindow = new VolumeFlyoutWindow();
         _radialRingWindow = new RadialRingWindow();
+        _subZeroVeilWindow = new SubZeroVeilWindow();
+        _brightnessFlyoutWindow = new BrightnessFlyoutWindow();
+        DisplayBrightness.InitializeFromHardware();
         ClipboardHistory.Initialize();
         ClipboardSync.RemoteClipboardApplied += (_, msg) => _islandWindow?.ShowTransientToast("Universal Clipboard", msg, "Synced via Mac");
         ClipboardSync.Initialize(_islandWindow.DispatcherQueue);
@@ -145,6 +151,8 @@ public partial class App : Application
     public void StageDropFileInNotch(string filePath) => _islandWindow?.StageDropFileAndOpen(filePath);
     public void ShowRadialRingAtCursor(string? stagedFilePath = null) => _radialRingWindow?.ShowAtCursor(stagedFilePath, openedForDrag: false);
     public void SyncRadialRingEnabled() => _radialRingWindow?.SyncEnabledState();
+    public void ToggleBrightnessFlyout() => _brightnessFlyoutWindow?.TogglePinned();
+    public void SyncBrightnessEdgeSliderEnabled() => _brightnessFlyoutWindow?.SyncEnabledState();
     public void StepVolumeFromWheel(int deltaPercent) => _volumeFlyoutWindow?.StepMasterVolume(deltaPercent);
 
     public void LaunchScreenCapture(ScreenCaptureMode mode)
@@ -214,6 +222,7 @@ public partial class App : Application
         Cleanup(Updater.Dispose);
         Cleanup(StreamingMode.Dispose);
         Cleanup(Integrations.Dispose);
+        Cleanup(DisplayBrightness.Dispose);
         Cleanup(SignalRgb.Dispose);
         try { _singleInstanceMutex?.ReleaseMutex(); } catch { }
         _singleInstanceMutex?.Dispose();

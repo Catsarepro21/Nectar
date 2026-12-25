@@ -59,6 +59,7 @@ public sealed partial class SettingsWindow : Window
         SuppressToastsToggle.IsOn = App.Notifications.SuppressNativeToasts;
         ExcludeNotchFromCaptureToggle.IsOn = App.Settings.ExcludeNotchFromCapture;
         RadialRingToggle.IsOn = App.Settings.RadialRingEnabled;
+        BrightnessEdgeSliderToggle.IsOn = App.Settings.BrightnessEdgeSliderEnabled;
         SyncKeepAwakeCombo();
         GamingModeToggle.IsOn = App.GamingMode.ManualOverride;
         CalendarIcsUrlsBox.Text = string.Join(Environment.NewLine, App.Calendar.FeedUrls);
@@ -458,6 +459,7 @@ public sealed partial class SettingsWindow : Window
                 SuppressToastsToggle.IsOn = App.Notifications.SuppressNativeToasts;
                 ExcludeNotchFromCaptureToggle.IsOn = App.Settings.ExcludeNotchFromCapture;
                 RadialRingToggle.IsOn = App.Settings.RadialRingEnabled;
+                BrightnessEdgeSliderToggle.IsOn = App.Settings.BrightnessEdgeSliderEnabled;
                 GamingModeToggle.IsOn = App.GamingMode.ManualOverride;
                 CalendarIcsUrlsBox.Text = string.Join(Environment.NewLine, App.Calendar.FeedUrls);
                 FanControlPathBox.Text = App.Telemetry.FanControlPath;
@@ -571,6 +573,7 @@ public sealed partial class SettingsWindow : Window
             UseCelsiusToggle.IsOn = App.Settings.UseCelsius;
             ExcludeNotchFromCaptureToggle.IsOn = App.Settings.ExcludeNotchFromCapture;
             RadialRingToggle.IsOn = App.Settings.RadialRingEnabled;
+            BrightnessEdgeSliderToggle.IsOn = App.Settings.BrightnessEdgeSliderEnabled;
             _initializing = false;
         });
     }
@@ -879,6 +882,13 @@ public sealed partial class SettingsWindow : Window
         if (_initializing) return;
         App.Settings.RadialRingEnabled = RadialRingToggle.IsOn;
         (Application.Current as App)?.SyncRadialRingEnabled();
+    }
+
+    private void BrightnessEdgeSliderToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        App.Settings.BrightnessEdgeSliderEnabled = BrightnessEdgeSliderToggle.IsOn;
+        (Application.Current as App)?.SyncBrightnessEdgeSliderEnabled();
     }
 
     private void GenerateClipSyncSecret_Click(object sender, RoutedEventArgs e)

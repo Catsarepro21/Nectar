@@ -22,11 +22,11 @@ public sealed class Wave26RadialRingTests
     }
 
     [Theory]
-    [InlineData("render_final.png", "strip_exif")]
-    [InlineData("clip.mp4", "media_encoder")]
-    [InlineData("notes.md", "notion_drop")]
+    [InlineData("render_final.png", "convert_menu")]
+    [InlineData("clip.mp4", "convert_menu")]
+    [InlineData("notes.md", "convert_menu")]
     [InlineData("housing.stl", "inspect_3d")]
-    [InlineData("mystery.dat", "stage_drop")]
+    [InlineData("mystery.dat", "convert_menu")]
     public void BuildSlicesForFile_AlwaysReturnsSixContextAwareSlices(string fileName, string expectedActionId)
     {
         var slices = RadialRingEngine.BuildSlicesForFile(fileName);
