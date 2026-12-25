@@ -228,6 +228,12 @@
                                       OnContent="Hidden from captures"
                                       Toggled="ExcludeNotchFromCaptureToggle_Toggled" />
 
+                        <ToggleSwitch x:Name="RadialRingToggle"
+                                      Header="Radial Quick-Action Ring (Shake while dragging a file)"
+                                      OffContent="Off"
+                                      OnContent="On (0% idle clutter)"
+                                      Toggled="RadialRingToggle_Toggled" />
+
                         <ToggleSwitch x:Name="GamingModeToggle"
                                       Header="Gaming Mode Override (suppresses auto-hide &amp; Notch popups)"
                                       OffContent="Auto-detect D3D fullscreen"

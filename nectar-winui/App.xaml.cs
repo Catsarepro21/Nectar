@@ -51,6 +51,7 @@ public partial class App : Application
     private SpotlightWindow? _spotlightWindow;
     private SettingsWindow? _settingsWindow;
     private FindMyWindow? _findMyWindow;
+    private RadialRingWindow? _radialRingWindow;
 
     public App()
     {
@@ -106,6 +107,7 @@ public partial class App : Application
         Privacy.Initialize();
 
         _volumeFlyoutWindow = new VolumeFlyoutWindow();
+        _radialRingWindow = new RadialRingWindow();
         ClipboardHistory.Initialize();
         ClipboardSync.RemoteClipboardApplied += (_, msg) => _islandWindow?.ShowTransientToast("Universal Clipboard", msg, "Synced via Mac");
         ClipboardSync.Initialize(_islandWindow.DispatcherQueue);
@@ -140,6 +142,9 @@ public partial class App : Application
     public void ToggleSpotlight() => _spotlightWindow?.TogglePalette();
     public void ShowSpotlight(string? initialQuery = null) => _spotlightWindow?.ShowPalette(initialQuery);
     public void ShowNotchToast(string title, string body) => _islandWindow?.ShowTransientToast("Nectar", title, body);
+    public void StageDropFileInNotch(string filePath) => _islandWindow?.StageDropFileAndOpen(filePath);
+    public void ShowRadialRingAtCursor(string? stagedFilePath = null) => _radialRingWindow?.ShowAtCursor(stagedFilePath, openedForDrag: false);
+    public void SyncRadialRingEnabled() => _radialRingWindow?.SyncEnabledState();
     public void StepVolumeFromWheel(int deltaPercent) => _volumeFlyoutWindow?.StepMasterVolume(deltaPercent);
 
     public void LaunchScreenCapture(ScreenCaptureMode mode)

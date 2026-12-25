@@ -57,6 +57,7 @@ public sealed class NectarSettingsSnapshot
     public bool UseCelsius { get; set; }
     public bool ShowDockWindowPreviews { get; set; } = true;
     public bool EnableWindowSnapHotkeys { get; set; } = true;
+    public bool RadialRingEnabled { get; set; } = true;
     public string NotchHotkeyPreset { get; set; } = nameof(Services.NotchHotkeyPreset.AltShiftN);
     public string SpotlightHotkeyPreset { get; set; } = nameof(Services.SpotlightHotkeyPreset.AltSpace);
     public string DockVisibilityMode { get; set; } = nameof(Services.DockVisibilityMode.SmartAutoHide);
@@ -115,6 +116,7 @@ public sealed class SettingsService
     private bool _use24HourClock;
     private bool _useCelsius;
     private bool _excludeNotchFromCapture;
+    private bool _radialRingEnabled = true;
     private bool _findMyOfflinePrivacyMode = true;
 
     public static readonly IReadOnlyList<GlassPresetSpec> AllPresets =
@@ -178,6 +180,17 @@ public sealed class SettingsService
             if (_excludeNotchFromCapture == value) return;
             _excludeNotchFromCapture = value;
             DisplayPreferencesChanged?.Invoke(this, EventArgs.Empty);
+            SaveToDisk();
+        }
+    }
+
+    public bool RadialRingEnabled
+    {
+        get => _radialRingEnabled;
+        set
+        {
+            if (_radialRingEnabled == value) return;
+            _radialRingEnabled = value;
             SaveToDisk();
         }
     }
@@ -402,6 +415,7 @@ public sealed class SettingsService
             UseCelsius = _useCelsius,
             ShowDockWindowPreviews = ShowDockWindowPreviews,
             EnableWindowSnapHotkeys = EnableWindowSnapHotkeys,
+            RadialRingEnabled = _radialRingEnabled,
             NotchHotkeyPreset = App.AltTabHook.NotchHotkeyPreset.ToString(),
             SpotlightHotkeyPreset = App.AltTabHook.SpotlightHotkeyPreset.ToString(),
             DockVisibilityMode = App.Dock.VisibilityMode.ToString(),
@@ -498,6 +512,7 @@ public sealed class SettingsService
             UseCelsius = snap.UseCelsius;
             ShowDockWindowPreviews = snap.ShowDockWindowPreviews;
             EnableWindowSnapHotkeys = snap.EnableWindowSnapHotkeys;
+            _radialRingEnabled = snap.RadialRingEnabled;
 
             if (Enum.TryParse<DockVisibilityMode>(snap.DockVisibilityMode, ignoreCase: true, out var mode))
             {

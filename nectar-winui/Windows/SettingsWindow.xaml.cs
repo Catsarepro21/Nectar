@@ -58,6 +58,7 @@ public sealed partial class SettingsWindow : Window
         PhoneTabStyleCombo.SelectedIndex = (int)App.Settings.PhoneTabStyle;
         SuppressToastsToggle.IsOn = App.Notifications.SuppressNativeToasts;
         ExcludeNotchFromCaptureToggle.IsOn = App.Settings.ExcludeNotchFromCapture;
+        RadialRingToggle.IsOn = App.Settings.RadialRingEnabled;
         SyncKeepAwakeCombo();
         GamingModeToggle.IsOn = App.GamingMode.ManualOverride;
         CalendarIcsUrlsBox.Text = string.Join(Environment.NewLine, App.Calendar.FeedUrls);
@@ -456,6 +457,7 @@ public sealed partial class SettingsWindow : Window
                 NotchVisibilityCombo.SelectedIndex = (int)App.Settings.NotchVisibilityMode;
                 SuppressToastsToggle.IsOn = App.Notifications.SuppressNativeToasts;
                 ExcludeNotchFromCaptureToggle.IsOn = App.Settings.ExcludeNotchFromCapture;
+                RadialRingToggle.IsOn = App.Settings.RadialRingEnabled;
                 GamingModeToggle.IsOn = App.GamingMode.ManualOverride;
                 CalendarIcsUrlsBox.Text = string.Join(Environment.NewLine, App.Calendar.FeedUrls);
                 FanControlPathBox.Text = App.Telemetry.FanControlPath;
@@ -568,6 +570,7 @@ public sealed partial class SettingsWindow : Window
             Use24HourClockToggle.IsOn = App.Settings.Use24HourClock;
             UseCelsiusToggle.IsOn = App.Settings.UseCelsius;
             ExcludeNotchFromCaptureToggle.IsOn = App.Settings.ExcludeNotchFromCapture;
+            RadialRingToggle.IsOn = App.Settings.RadialRingEnabled;
             _initializing = false;
         });
     }
@@ -869,6 +872,13 @@ public sealed partial class SettingsWindow : Window
     {
         if (_initializing) return;
         App.Settings.ExcludeNotchFromCapture = ExcludeNotchFromCaptureToggle.IsOn;
+    }
+
+    private void RadialRingToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        App.Settings.RadialRingEnabled = RadialRingToggle.IsOn;
+        (Application.Current as App)?.SyncRadialRingEnabled();
     }
 
     private void GenerateClipSyncSecret_Click(object sender, RoutedEventArgs e)
