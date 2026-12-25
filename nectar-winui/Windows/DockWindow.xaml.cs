@@ -1573,14 +1573,14 @@ public sealed partial class DockWindow : Window
                     heightPx,
                     Win32InteropHelper.SWP_NOACTIVATE | Win32InteropHelper.SWP_SHOWWINDOW | Win32InteropHelper.SWP_FRAMECHANGED);
             }
-            else if (!_isSlideRendering)
+            else
             {
                 // Keep hidden HWND width/height synchronized with DockOutlinePath and curved clip region
                 Win32InteropHelper.SetWindowPos(
                     _hwnd,
                     IntPtr.Zero,
                     x,
-                    _physicalBottomPx + 4,
+                    y,
                     widthPx,
                     heightPx,
                     Win32InteropHelper.SWP_NOZORDER | Win32InteropHelper.SWP_NOACTIVATE);
