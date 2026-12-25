@@ -25,9 +25,9 @@
             Height="336"
             HorizontalAlignment="Center"
             VerticalAlignment="Center"
-            Fill="#18080A10"
-            Stroke="#22FFFFFF"
-            StrokeThickness="1"
+            Fill="#1EFFFFFF"
+            Stroke="#62FFFFFF"
+            StrokeThickness="1.25"
             IsHitTestVisible="False" />
 
         <!-- Dynamically generated 6 monochrome obsidian Liquid Glass arc wedges -->
@@ -45,9 +45,9 @@
             CornerRadius="54"
             HorizontalAlignment="Center"
             VerticalAlignment="Center"
-            Background="#E60D1016"
-            BorderBrush="#52FFFFFF"
-            BorderThickness="1"
+            Background="#8E1A1E28"
+            BorderBrush="#9CFFFFFF"
+            BorderThickness="1.25"
             IsHitTestVisible="False">
             <StackPanel
                 VerticalAlignment="Center"

@@ -161,13 +161,16 @@ public partial class App : Application
             try
             {
                 Directory.CreateDirectory(artifactsDir);
-                await Task.Delay(1500);
+                string framesDir = Path.Combine(artifactsDir, "frames");
+                Directory.CreateDirectory(framesDir);
+                await Task.Delay(1200);
 
                 var mon = Win32InteropHelper.GetPrimaryMonitorInfo(IntPtr.Zero);
                 int sx = mon.rcMonitor.Left;
                 int sy = mon.rcMonitor.Top;
                 int sw = Math.Max(640, mon.rcMonitor.Right - mon.rcMonitor.Left);
                 int sh = Math.Max(480, mon.rcMonitor.Bottom - mon.rcMonitor.Top);
+                int frameIdx = 0;
 
                 async Task CaptureAsync(string fileName, int x, int y, int w, int h)
                 {
@@ -182,44 +185,93 @@ public partial class App : Application
                     catch { }
                 }
 
+                async Task<string?> CaptureFrameAsync()
+                {
+                    try
+                    {
+                        string? tmp = await ScreenCaptureService.SaveRegionPngAsync(sx, sy, sw, sh);
+                        if (!string.IsNullOrEmpty(tmp) && File.Exists(tmp))
+                        {
+                            string dest = Path.Combine(framesDir, $"vid_{frameIdx++:D3}.png");
+                            File.Move(tmp, dest, overwrite: true);
+                            return dest;
+                        }
+                    }
+                    catch { }
+                    return null;
+                }
+
+                async Task<string?> CaptureBurstAsync(int count, int intervalMs)
+                {
+                    string? last = null;
+                    for (int i = 0; i < count; i++)
+                    {
+                        last = await CaptureFrameAsync();
+                        if (i + 1 < count) await Task.Delay(intervalMs);
+                    }
+                    return last;
+                }
+
+                void CopyStill(string? srcPath, string stillName)
+                {
+                    try
+                    {
+                        if (!string.IsNullOrEmpty(srcPath) && File.Exists(srcPath))
+                        {
+                            File.Copy(srcPath, Path.Combine(artifactsDir, stillName), overwrite: true);
+                        }
+                    }
+                    catch { }
+                }
+
                 void OnUi(Action action) => _islandWindow?.DispatcherQueue.TryEnqueue(() => { try { action(); } catch { } });
 
-                // 1. Collapsed Notch with Izzy (widened 214 DIP pill)
+                // Scene 1: Collapsed Notch with Izzy -> expand Phone tab -> Media tab -> collapse
                 int notchW = Math.Min(380, sw);
                 await CaptureAsync("ci-izzy-notch.png", sx + (sw - notchW) / 2, sy, notchW, 96);
+                await CaptureBurstAsync(3, 120);
 
-                // 2. Revealed Dock
+                OnUi(() => _islandWindow?.OpenPhoneTab(openedExternally: true));
+                await Task.Delay(80);
+                string? phoneLast = await CaptureBurstAsync(8, 120);
+                CopyStill(phoneLast, "ci-notch-phone.png");
+
+                OnUi(() => _islandWindow?.OpenExpandedTab(0, openedExternally: true));
+                await Task.Delay(80);
+                await CaptureBurstAsync(5, 120);
+
+                OnUi(() => _islandWindow?.CollapseForCapture());
+                await Task.Delay(80);
+                await CaptureBurstAsync(4, 120);
+
+                // Scene 2: Revealed Dock + Dock-Anchored Windows Key Search ("blu")
                 OnUi(() => _dockWindow?.RevealForSearch());
-                await Task.Delay(350);
-                await CaptureAsync("ci-dock.png", sx, sy + sh - 150, sw, 150);
-
-                // 3. Dock-Anchored Windows Key Search ("blu")
+                await Task.Delay(180);
                 OnUi(() => _spotlightWindow?.ShowPalette("blu"));
-                await Task.Delay(450);
-                await CaptureAsync("ci-search-dock.png", sx, sy, sw, sh);
+                await Task.Delay(80);
+                string? searchLast = await CaptureBurstAsync(5, 120);
+                CopyStill(searchLast, "ci-search-dock.png");
                 OnUi(() => _spotlightWindow?.HidePalette());
-                await Task.Delay(150);
+                await Task.Delay(140);
 
-                // 4. Radial Quick-Action Ring centered on screen
+                // Scene 3: Liquid Glass Radial Quick-Action Ring with hover highlight on NekoDrop
                 SetCursorPos(sx + sw / 2, sy + sh / 2);
                 OnUi(() => _radialRingWindow?.ShowAtCursor(null, openedForDrag: false));
-                await Task.Delay(400);
-                await CaptureAsync("ci-radial-ring.png", sx, sy, sw, sh);
+                await Task.Delay(80);
+                await CaptureBurstAsync(3, 110);
+                SetCursorPos(sx + sw / 2, sy + sh / 2 - 115);
+                await Task.Delay(90);
+                string? ringLast = await CaptureBurstAsync(4, 110);
+                CopyStill(ringLast, "ci-radial-ring.png");
                 OnUi(() => _radialRingWindow?.HideRing());
-                await Task.Delay(150);
+                await Task.Delay(140);
 
-                // 5. Right-Edge Sub-Zero Dimmer & DDC/CI Brightness Flyout
+                // Scene 4: Liquid Glass Right-Edge Displays & Sub-Zero Brightness Flyout
                 OnUi(() => _brightnessFlyoutWindow?.TogglePinned());
-                await Task.Delay(350);
-                await CaptureAsync("ci-brightness-flyout.png", sx, sy, sw, sh);
+                await Task.Delay(80);
+                string? flyoutLast = await CaptureBurstAsync(6, 120);
+                CopyStill(flyoutLast, "ci-brightness-flyout.png");
                 OnUi(() => _brightnessFlyoutWindow?.TogglePinned());
-                await Task.Delay(150);
-
-                // 6. Nectar Settings Window
-                OnUi(OpenSettings);
-                await Task.Delay(500);
-                await CaptureAsync("ci-settings.png", sx, sy, sw, sh);
-                OnUi(() => { _settingsWindow?.Close(); _settingsWindow = null; });
             }
             catch { }
         });

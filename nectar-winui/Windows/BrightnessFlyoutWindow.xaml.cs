@@ -193,10 +193,11 @@ public sealed partial class BrightnessFlyoutWindow : Window
     private void ApplyGlassPreset(GlassPresetSpec spec)
     {
         if (_acrylicController is null) return;
-        _acrylicController.TintColor = spec.TintColor;
-        _acrylicController.TintOpacity = spec.DockTintOpacity;
-        _acrylicController.LuminosityOpacity = spec.DockLuminosityOpacity;
-        _acrylicController.FallbackColor = spec.FallbackColor;
+        // Clearer translucent Apple Liquid Glass backdrop for right-edge display flyout
+        _acrylicController.TintColor = Color.FromArgb(255, 22, 26, 36);
+        _acrylicController.TintOpacity = 0.22f;
+        _acrylicController.LuminosityOpacity = 0.40f;
+        _acrylicController.FallbackColor = Color.FromArgb(156, 22, 26, 36);
     }
 
     private void OnGamingModeChanged(object? sender, bool isGaming)
@@ -300,9 +301,10 @@ public sealed partial class BrightnessFlyoutWindow : Window
                 FontSize = 10,
                 Padding = new Thickness(6, 3, 6, 3),
                 CornerRadius = new CornerRadius(7),
-                Background = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255)),
-                BorderThickness = new Thickness(0),
-                Foreground = new SolidColorBrush(Color.FromArgb(230, 232, 238, 246))
+                Background = new SolidColorBrush(Color.FromArgb(30, 255, 255, 255)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(84, 255, 255, 255)),
+                BorderThickness = new Thickness(1),
+                Foreground = new SolidColorBrush(Color.FromArgb(242, 240, 244, 250))
             };
             btn.Click += async (_, _) =>
             {

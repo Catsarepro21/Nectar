@@ -11,13 +11,33 @@
         PointerEntered="RootGrid_PointerEntered"
         PointerExited="RootGrid_PointerExited"
         PointerWheelChanged="RootGrid_PointerWheelChanged">
+        <Grid.Resources>
+            <!-- Monochrome Liquid Glass overrides (eliminate harsh default blue WinUI controls) -->
+            <SolidColorBrush x:Key="SliderTrackValueFill" Color="#D8F0F4FA" />
+            <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="#F0FFFFFF" />
+            <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="#FFFFFFFF" />
+            <SolidColorBrush x:Key="SliderTrackFill" Color="#34FFFFFF" />
+            <SolidColorBrush x:Key="SliderTrackFillPointerOver" Color="#48FFFFFF" />
+            <SolidColorBrush x:Key="SliderThumbBackground" Color="#F4F7FC" />
+            <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="#FFFFFFFF" />
+            <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="#E2E8F0" />
+            <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#4CFFFFFF" />
+            <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#64FFFFFF" />
+            <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="#78FFFFFF" />
+            <SolidColorBrush x:Key="ToggleSwitchFillOff" Color="#1EFFFFFF" />
+            <SolidColorBrush x:Key="ToggleSwitchStrokeOn" Color="#88FFFFFF" />
+            <SolidColorBrush x:Key="ToggleSwitchStrokeOff" Color="#50FFFFFF" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#F8FAFC" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#FFFFFFFF" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOff" Color="#CBD5E1" />
+        </Grid.Resources>
 
         <Border
             x:Name="FlyoutCard"
-            Background="{StaticResource SurfaceShellRegular}"
-            BorderBrush="{StaticResource RimSpecularBrush}"
-            BorderThickness="1"
-            CornerRadius="20"
+            Background="#6C1A1E28"
+            BorderBrush="#7CFFFFFF"
+            BorderThickness="1.15"
+            CornerRadius="22"
             Padding="0,10,0,10">
 
             <Grid>
@@ -91,8 +111,9 @@
                             Height="26"
                             Padding="10,0"
                             CornerRadius="8"
-                            Background="#18FFFFFF"
-                            BorderThickness="0"
+                            Background="#24FFFFFF"
+                            BorderBrush="#52FFFFFF"
+                            BorderThickness="1"
                             FontSize="10.5"
                             Foreground="#E6EEF8"
                             Content="Reset Veil"
@@ -134,8 +155,8 @@
                         ToolTipService.ToolTip="Drag or scroll (-80 Sub-Zero to 100 Hardware)"
                         HorizontalAlignment="Center"
                         CornerRadius="14"
-                        Background="#16FFFFFF"
-                        BorderBrush="#1AFFFFFF"
+                        Background="#22FFFFFF"
+                        BorderBrush="#5CFFFFFF"
                         BorderThickness="1"
                         PointerPressed="BrightnessBarTrack_PointerPressed"
                         PointerMoved="BrightnessBarTrack_PointerMoved"
@@ -148,7 +169,7 @@
                                 HorizontalAlignment="Stretch"
                                 Height="108"
                                 CornerRadius="13"
-                                Background="#E6EEF8"
+                                Background="#DCF4F7FC"
                                 IsHitTestVisible="False" />
                             <!-- 0% Hardware / Sub-Zero threshold marker (80/180 = 44.4% from bottom -> 66px from bottom) -->
                             <Border

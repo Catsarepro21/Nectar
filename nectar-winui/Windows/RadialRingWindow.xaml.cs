@@ -54,10 +54,10 @@ public sealed partial class RadialRingWindow : Window
     private string? _stagedFilePath;
     private long _shownAtTickMs;
 
-    private static readonly Color IdleSliceFill = Color.FromArgb(216, 14, 17, 24);
-    private static readonly Color HoverSliceFill = Color.FromArgb(242, 34, 40, 52);
-    private static readonly Color IdleSliceBorder = Color.FromArgb(62, 255, 255, 255);
-    private static readonly Color HoverSliceBorder = Color.FromArgb(180, 255, 255, 255);
+    private static readonly Color IdleSliceFill = Color.FromArgb(118, 28, 33, 44);
+    private static readonly Color HoverSliceFill = Color.FromArgb(182, 74, 84, 102);
+    private static readonly Color IdleSliceBorder = Color.FromArgb(118, 255, 255, 255);
+    private static readonly Color HoverSliceBorder = Color.FromArgb(232, 255, 255, 255);
     private static readonly Color IdleTextColor = Color.FromArgb(218, 224, 232, 242);
     private static readonly Color HoverTextColor = Color.FromArgb(255, 255, 255, 255);
 
@@ -195,10 +195,10 @@ public sealed partial class RadialRingWindow : Window
         _acrylicController = new DesktopAcrylicController
         {
             Kind = DesktopAcrylicKind.Thin,
-            TintColor = Color.FromArgb(255, 10, 12, 18),
-            TintOpacity = 0.72f,
-            LuminosityOpacity = 0.84f,
-            FallbackColor = Color.FromArgb(238, 10, 12, 18)
+            TintColor = Color.FromArgb(255, 22, 26, 36),
+            TintOpacity = 0.24f,
+            LuminosityOpacity = 0.42f,
+            FallbackColor = Color.FromArgb(148, 22, 26, 36)
         };
         _acrylicController.AddSystemBackdropTarget(this.As<ICompositionSupportsSystemBackdrop>());
         _acrylicController.SetSystemBackdropConfiguration(_backdropConfig);
