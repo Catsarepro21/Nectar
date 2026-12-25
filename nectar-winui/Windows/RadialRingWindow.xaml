@@ -21,93 +21,92 @@
             <ScaleTransform x:Name="RootBloomScale" CenterX="170" CenterY="170" ScaleX="1.0" ScaleY="1.0" />
         </Grid.RenderTransform>
 
-        <!-- Outer frosted Liquid Glass halo with top-lit specular rim -->
-        <Ellipse
+        <!-- Orbit-style circular obsidian frosted glass disc with specular rim -->
+        <Border
             x:Name="OuterHaloRing"
-            Width="336"
-            Height="336"
+            Width="338"
+            Height="338"
+            CornerRadius="169"
             HorizontalAlignment="Center"
             VerticalAlignment="Center"
-            StrokeThickness="1.25"
+            BorderThickness="1"
             IsHitTestVisible="False">
-            <Ellipse.Fill>
+            <Border.Background>
                 <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
-                    <GradientStop Color="#C41C212E" Offset="0.0" />
-                    <GradientStop Color="#D6131722" Offset="0.55" />
-                    <GradientStop Color="#DE0E121B" Offset="1.0" />
+                    <GradientStop Color="#D6181C26" Offset="0.0" />
+                    <GradientStop Color="#E211141C" Offset="0.6" />
+                    <GradientStop Color="#E80C0F16" Offset="1.0" />
                 </LinearGradientBrush>
-            </Ellipse.Fill>
-            <Ellipse.Stroke>
+            </Border.Background>
+            <Border.BorderBrush>
                 <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
-                    <GradientStop Color="#96FFFFFF" Offset="0.0" />
-                    <GradientStop Color="#36FFFFFF" Offset="0.55" />
-                    <GradientStop Color="#58FFFFFF" Offset="1.0" />
+                    <GradientStop Color="#7CFFFFFF" Offset="0.0" />
+                    <GradientStop Color="#26FFFFFF" Offset="0.55" />
+                    <GradientStop Color="#3CFFFFFF" Offset="1.0" />
                 </LinearGradientBrush>
-            </Ellipse.Stroke>
-        </Ellipse>
+            </Border.BorderBrush>
 
-        <!-- Dynamically generated 6 frosted obsidian Liquid Glass arc wedges -->
+            <!-- Subtle inner orbital guide ring (mirrors AltTabWindow) -->
+            <Ellipse
+                Width="228"
+                Height="228"
+                Stroke="#1CFFFFFF"
+                StrokeThickness="1"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                IsHitTestVisible="False" />
+        </Border>
+
+        <!-- Circular floating action nodes along the orbital track -->
         <Canvas
             x:Name="SlicesCanvas"
             Width="340"
             Height="340"
             IsHitTestVisible="False" />
 
-        <!-- Center Circular Cancel / File Hub with frosted glass refraction -->
+        <!-- Minimalist Center Hub (mirrors Orbit Alt+Tab center metadata stack) -->
         <Border
             x:Name="CenterHub"
-            Width="108"
-            Height="108"
-            CornerRadius="54"
+            Width="126"
+            Height="126"
+            CornerRadius="63"
             HorizontalAlignment="Center"
             VerticalAlignment="Center"
-            BorderThickness="1.25"
+            Background="#380B0E15"
+            BorderBrush="#24FFFFFF"
+            BorderThickness="1"
             IsHitTestVisible="False">
-            <Border.Background>
-                <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
-                    <GradientStop Color="#E6242A3A" Offset="0.0" />
-                    <GradientStop Color="#EE151924" Offset="0.6" />
-                    <GradientStop Color="#F210131C" Offset="1.0" />
-                </LinearGradientBrush>
-            </Border.Background>
-            <Border.BorderBrush>
-                <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
-                    <GradientStop Color="#AAFFFFFF" Offset="0.0" />
-                    <GradientStop Color="#3CFFFFFF" Offset="0.6" />
-                    <GradientStop Color="#5EFFFFFF" Offset="1.0" />
-                </LinearGradientBrush>
-            </Border.BorderBrush>
             <StackPanel
                 VerticalAlignment="Center"
                 HorizontalAlignment="Center"
                 Spacing="4"
-                Margin="10,0">
+                Margin="12,0">
                 <FontIcon
                     x:Name="CenterFileIcon"
                     Glyph="&#xE8A5;"
-                    FontSize="16"
+                    FontSize="18"
                     Foreground="#E2E8F0"
                     HorizontalAlignment="Center" />
                 <TextBlock
                     x:Name="CenterFileNameText"
                     Text="Drop a file"
                     FontFamily="Segoe UI Variable"
-                    FontSize="11"
+                    FontSize="12"
                     FontWeight="SemiBold"
                     Foreground="#F8FAFC"
                     TextTrimming="CharacterEllipsis"
                     TextAlignment="Center"
-                    MaxWidth="88"
+                    MaxWidth="102"
                     HorizontalAlignment="Center" />
                 <TextBlock
                     x:Name="CenterHintText"
-                    Text="Cancel"
+                    Text="Drop to act"
                     FontFamily="Segoe UI Variable"
-                    FontSize="10"
-                    Foreground="#9AA8BC"
+                    FontSize="10.5"
+                    Foreground="#9AA3B2"
                     TextTrimming="CharacterEllipsis"
                     TextAlignment="Center"
-                    MaxWidth="88"
+                    MaxWidth="102"
                     HorizontalAlignment="Center" />
             </StackPanel>
         </Border>

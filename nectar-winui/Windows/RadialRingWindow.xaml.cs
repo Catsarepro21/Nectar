@@ -96,8 +96,7 @@ public sealed partial class RadialRingWindow : Window
     }
 
     private sealed record SliceVisual(
-        Grid Host,
-        Microsoft.UI.Xaml.Shapes.Path WedgePath,
+        Border NodeCircle,
         FontIcon Icon,
         TextBlock Label,
         ScaleTransform Scale);
@@ -359,84 +358,70 @@ public sealed partial class RadialRingWindow : Window
         int count = slices.Count;
         if (count == 0) return;
 
+        const double orbitRadiusDip = 114.0;
+        const double nodeSizeDip = 58.0;
         double stepDeg = 360.0 / count;
-        double labelRadius = (InnerRadiusDip + OuterRadiusDip) * 0.5;
 
         for (int i = 0; i < count; i++)
         {
             var spec = slices[i];
             double centerAngleDeg = -90.0 + (i * stepDeg);
-            double startDeg = centerAngleDeg - (stepDeg * 0.5) + (SliceGapDegrees * 0.5);
-            double endDeg = centerAngleDeg + (stepDeg * 0.5) - (SliceGapDegrees * 0.5);
+            double midRad = centerAngleDeg * Math.PI / 180.0;
+            double cx = CenterDip + orbitRadiusDip * Math.Cos(midRad);
+            double cy = CenterDip + orbitRadiusDip * Math.Sin(midRad);
 
             var scaleTransform = new ScaleTransform
             {
-                CenterX = CenterDip,
-                CenterY = CenterDip,
+                CenterX = nodeSizeDip * 0.5,
+                CenterY = nodeSizeDip * 0.5,
                 ScaleX = 1.0,
                 ScaleY = 1.0
             };
 
-            var host = new Grid
-            {
-                Width = RingDiameterDip,
-                Height = RingDiameterDip,
-                RenderTransform = scaleTransform,
-                IsHitTestVisible = false
-            };
-
-            var wedgePath = new Microsoft.UI.Xaml.Shapes.Path
-            {
-                Data = BuildAnnularWedgeGeometry(CenterDip, CenterDip, InnerRadiusDip, OuterRadiusDip, startDeg, endDeg),
-                Fill = CreateIdleSliceFill(),
-                Stroke = CreateIdleSliceBorder(),
-                StrokeThickness = 1.0,
-                IsHitTestVisible = false
-            };
-            host.Children.Add(wedgePath);
-
-            double midRad = centerAngleDeg * Math.PI / 180.0;
-            double lx = CenterDip + labelRadius * Math.Cos(midRad);
-            double ly = CenterDip + labelRadius * Math.Sin(midRad);
-
             var icon = new FontIcon
             {
                 Glyph = spec.IconGlyph,
-                FontSize = 15,
+                FontSize = 18,
                 Foreground = new SolidColorBrush(IdleTextColor),
-                HorizontalAlignment = HorizontalAlignment.Center
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            var nodeCircle = new Border
+            {
+                Width = nodeSizeDip,
+                Height = nodeSizeDip,
+                CornerRadius = new CornerRadius(nodeSizeDip * 0.5),
+                Background = new SolidColorBrush(Color.FromArgb(234, 21, 24, 33)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(42, 255, 255, 255)),
+                BorderThickness = new Thickness(1.25),
+                RenderTransform = scaleTransform,
+                Child = icon,
+                IsHitTestVisible = false
             };
 
             var label = new TextBlock
             {
                 Text = spec.Label,
                 FontFamily = new FontFamily("Segoe UI Variable"),
-                FontSize = 10.5,
+                FontSize = 10,
                 FontWeight = Microsoft.UI.Text.FontWeights.Medium,
-                Foreground = new SolidColorBrush(IdleTextColor),
+                Foreground = new SolidColorBrush(Color.FromArgb(196, 203, 213, 225)),
                 TextAlignment = TextAlignment.Center,
-                HorizontalAlignment = HorizontalAlignment.Center
-            };
-
-            var stack = new StackPanel
-            {
-                Spacing = 4,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
+                Width = 76,
                 IsHitTestVisible = false
             };
-            stack.Children.Add(icon);
-            stack.Children.Add(label);
 
-            var badgeCanvas = new Canvas { Width = RingDiameterDip, Height = RingDiameterDip, IsHitTestVisible = false };
-            Canvas.SetLeft(stack, lx - 38);
-            Canvas.SetTop(stack, ly - 18);
-            stack.Width = 76;
-            badgeCanvas.Children.Add(stack);
-            host.Children.Add(badgeCanvas);
+            Canvas.SetLeft(nodeCircle, cx - nodeSizeDip * 0.5);
+            Canvas.SetTop(nodeCircle, cy - nodeSizeDip * 0.5);
+            SlicesCanvas.Children.Add(nodeCircle);
 
-            SlicesCanvas.Children.Add(host);
-            _sliceVisuals.Add(new SliceVisual(host, wedgePath, icon, label, scaleTransform));
+            // Tuck concise caption directly under each orbital node
+            Canvas.SetLeft(label, cx - 38.0);
+            Canvas.SetTop(label, cy + nodeSizeDip * 0.5 + 3.0);
+            SlicesCanvas.Children.Add(label);
+
+            _sliceVisuals.Add(new SliceVisual(nodeCircle, icon, label, scaleTransform));
         }
     }
 
@@ -483,13 +468,19 @@ public sealed partial class RadialRingWindow : Window
         {
             bool active = i == index;
             var v = _sliceVisuals[i];
-            v.WedgePath.Fill = active ? CreateHoverSliceFill() : CreateIdleSliceFill();
-            v.WedgePath.Stroke = active ? CreateHoverSliceBorder() : CreateIdleSliceBorder();
-            v.WedgePath.StrokeThickness = active ? 1.5 : 1.0;
+            v.NodeCircle.Background = new SolidColorBrush(active
+                ? Color.FromArgb(248, 36, 42, 58)
+                : Color.FromArgb(234, 21, 24, 33));
+            v.NodeCircle.BorderBrush = new SolidColorBrush(active
+                ? Color.FromArgb(235, 245, 248, 255)
+                : Color.FromArgb(42, 255, 255, 255));
+            v.NodeCircle.BorderThickness = new Thickness(active ? 2.0 : 1.25);
             v.Icon.Foreground = new SolidColorBrush(active ? HoverTextColor : IdleTextColor);
-            v.Label.Foreground = new SolidColorBrush(active ? HoverTextColor : IdleTextColor);
-            v.Scale.ScaleX = active ? 1.045 : 1.0;
-            v.Scale.ScaleY = active ? 1.045 : 1.0;
+            v.Label.Foreground = new SolidColorBrush(active
+                ? HoverTextColor
+                : Color.FromArgb(196, 203, 213, 225));
+            v.Scale.ScaleX = active ? 1.14 : 1.0;
+            v.Scale.ScaleY = active ? 1.14 : 1.0;
         }
 
         UpdateCenterHub(_stagedFilePath, index);
