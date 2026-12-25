@@ -408,7 +408,7 @@ public sealed class IPhoneLinkService : IDisposable
     {
         try
         {
-            using var content = new StringContent("{"phoneOnly":true}", System.Text.Encoding.UTF8, "application/json");
+            using var content = new StringContent("{\"phoneOnly\":true}", System.Text.Encoding.UTF8, "application/json");
             using var _ = await LocalApiClient.PostAsync("http://127.0.0.1:8765/api/mirror/start", content);
         }
         catch { }
