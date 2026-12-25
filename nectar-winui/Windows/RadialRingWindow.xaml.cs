@@ -54,12 +54,46 @@ public sealed partial class RadialRingWindow : Window
     private string? _stagedFilePath;
     private long _shownAtTickMs;
 
-    private static readonly Color IdleSliceFill = Color.FromArgb(118, 28, 33, 44);
-    private static readonly Color HoverSliceFill = Color.FromArgb(182, 74, 84, 102);
-    private static readonly Color IdleSliceBorder = Color.FromArgb(118, 255, 255, 255);
-    private static readonly Color HoverSliceBorder = Color.FromArgb(232, 255, 255, 255);
-    private static readonly Color IdleTextColor = Color.FromArgb(218, 224, 232, 242);
+    private static readonly Color IdleTextColor = Color.FromArgb(228, 228, 235, 245);
     private static readonly Color HoverTextColor = Color.FromArgb(255, 255, 255, 255);
+    private bool _isBloomAnimating;
+    private long _bloomStartTick;
+    private const double BloomDurationMs = 220.0;
+
+    private static Brush CreateIdleSliceFill()
+    {
+        var g = new LinearGradientBrush { StartPoint = new Point(0.5, 0), EndPoint = new Point(0.5, 1) };
+        g.GradientStops.Add(new GradientStop { Color = Color.FromArgb(212, 34, 40, 54), Offset = 0.0 });
+        g.GradientStops.Add(new GradientStop { Color = Color.FromArgb(224, 21, 25, 36), Offset = 0.55 });
+        g.GradientStops.Add(new GradientStop { Color = Color.FromArgb(232, 16, 20, 29), Offset = 1.0 });
+        return g;
+    }
+
+    private static Brush CreateHoverSliceFill()
+    {
+        var g = new LinearGradientBrush { StartPoint = new Point(0.5, 0), EndPoint = new Point(0.5, 1) };
+        g.GradientStops.Add(new GradientStop { Color = Color.FromArgb(238, 92, 104, 126), Offset = 0.0 });
+        g.GradientStops.Add(new GradientStop { Color = Color.FromArgb(236, 62, 72, 90), Offset = 0.55 });
+        g.GradientStops.Add(new GradientStop { Color = Color.FromArgb(238, 48, 56, 72), Offset = 1.0 });
+        return g;
+    }
+
+    private static Brush CreateIdleSliceBorder()
+    {
+        var g = new LinearGradientBrush { StartPoint = new Point(0.5, 0), EndPoint = new Point(0.5, 1) };
+        g.GradientStops.Add(new GradientStop { Color = Color.FromArgb(128, 255, 255, 255), Offset = 0.0 });
+        g.GradientStops.Add(new GradientStop { Color = Color.FromArgb(48, 255, 255, 255), Offset = 0.6 });
+        g.GradientStops.Add(new GradientStop { Color = Color.FromArgb(72, 255, 255, 255), Offset = 1.0 });
+        return g;
+    }
+
+    private static Brush CreateHoverSliceBorder()
+    {
+        var g = new LinearGradientBrush { StartPoint = new Point(0.5, 0), EndPoint = new Point(0.5, 1) };
+        g.GradientStops.Add(new GradientStop { Color = Color.FromArgb(245, 255, 255, 255), Offset = 0.0 });
+        g.GradientStops.Add(new GradientStop { Color = Color.FromArgb(160, 226, 236, 250), Offset = 1.0 });
+        return g;
+    }
 
     private sealed record SliceVisual(
         Grid Host,
@@ -89,6 +123,7 @@ public sealed partial class RadialRingWindow : Window
 
         Closed += (_, _) =>
         {
+            StopBloomAnimation();
             _pollTimer.Stop();
             App.Settings.PresetChanged -= OnPresetChanged;
             App.GamingMode.GamingModeChanged -= OnGamingModeChanged;
@@ -136,6 +171,7 @@ public sealed partial class RadialRingWindow : Window
             Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNOACTIVATE);
             _isVisible = true;
             SetHoveredSlice(-1);
+            StartBloomAnimation();
         });
     }
 
@@ -146,6 +182,7 @@ public sealed partial class RadialRingWindow : Window
         _openedForDrag = false;
         _inConvertSubRing = false;
         _hoveredIndex = -1;
+        StopBloomAnimation();
         Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
     }
 
@@ -158,6 +195,7 @@ public sealed partial class RadialRingWindow : Window
         RebuildSliceVisuals(_activeSlices);
         SetHoveredSlice(-1);
         UpdateCenterHub(_stagedFilePath, hoveredIndex: -1);
+        StartBloomAnimation();
     }
 
     private void ReturnToMainRing()
@@ -167,6 +205,7 @@ public sealed partial class RadialRingWindow : Window
         RebuildSliceVisuals(_activeSlices);
         SetHoveredSlice(-1);
         UpdateCenterHub(_stagedFilePath, hoveredIndex: -1);
+        StartBloomAnimation();
     }
 
     private void ConfigureWindowChrome()
@@ -194,11 +233,11 @@ public sealed partial class RadialRingWindow : Window
         };
         _acrylicController = new DesktopAcrylicController
         {
-            Kind = DesktopAcrylicKind.Thin,
-            TintColor = Color.FromArgb(255, 22, 26, 36),
-            TintOpacity = 0.24f,
-            LuminosityOpacity = 0.42f,
-            FallbackColor = Color.FromArgb(148, 22, 26, 36)
+            Kind = DesktopAcrylicKind.Base,
+            TintColor = Color.FromArgb(255, 16, 19, 27),
+            TintOpacity = 0.56f,
+            LuminosityOpacity = 0.74f,
+            FallbackColor = Color.FromArgb(228, 16, 19, 27)
         };
         _acrylicController.AddSystemBackdropTarget(this.As<ICompositionSupportsSystemBackdrop>());
         _acrylicController.SetSystemBackdropConfiguration(_backdropConfig);
@@ -349,8 +388,8 @@ public sealed partial class RadialRingWindow : Window
             var wedgePath = new Microsoft.UI.Xaml.Shapes.Path
             {
                 Data = BuildAnnularWedgeGeometry(CenterDip, CenterDip, InnerRadiusDip, OuterRadiusDip, startDeg, endDeg),
-                Fill = new SolidColorBrush(IdleSliceFill),
-                Stroke = new SolidColorBrush(IdleSliceBorder),
+                Fill = CreateIdleSliceFill(),
+                Stroke = CreateIdleSliceBorder(),
                 StrokeThickness = 1.0,
                 IsHitTestVisible = false
             };
@@ -444,8 +483,8 @@ public sealed partial class RadialRingWindow : Window
         {
             bool active = i == index;
             var v = _sliceVisuals[i];
-            v.WedgePath.Fill = new SolidColorBrush(active ? HoverSliceFill : IdleSliceFill);
-            v.WedgePath.Stroke = new SolidColorBrush(active ? HoverSliceBorder : IdleSliceBorder);
+            v.WedgePath.Fill = active ? CreateHoverSliceFill() : CreateIdleSliceFill();
+            v.WedgePath.Stroke = active ? CreateHoverSliceBorder() : CreateIdleSliceBorder();
             v.WedgePath.StrokeThickness = active ? 1.5 : 1.0;
             v.Icon.Foreground = new SolidColorBrush(active ? HoverTextColor : IdleTextColor);
             v.Label.Foreground = new SolidColorBrush(active ? HoverTextColor : IdleTextColor);
@@ -454,6 +493,54 @@ public sealed partial class RadialRingWindow : Window
         }
 
         UpdateCenterHub(_stagedFilePath, index);
+    }
+
+    private void StartBloomAnimation()
+    {
+        StopBloomAnimation();
+        if (RootBloomScale is null || RootGrid is null) return;
+        _bloomStartTick = Stopwatch.GetTimestamp();
+        RootBloomScale.ScaleX = 0.84;
+        RootBloomScale.ScaleY = 0.84;
+        RootGrid.Opacity = 0.0;
+        _isBloomAnimating = true;
+        CompositionTarget.Rendering += OnBloomRendering;
+    }
+
+    private void StopBloomAnimation()
+    {
+        if (_isBloomAnimating)
+        {
+            CompositionTarget.Rendering -= OnBloomRendering;
+            _isBloomAnimating = false;
+        }
+        if (RootBloomScale is not null)
+        {
+            RootBloomScale.ScaleX = 1.0;
+            RootBloomScale.ScaleY = 1.0;
+        }
+        if (RootGrid is not null)
+        {
+            RootGrid.Opacity = 1.0;
+        }
+    }
+
+    private void OnBloomRendering(object? sender, object e)
+    {
+        double elapsedMs = (Stopwatch.GetTimestamp() - _bloomStartTick) * 1000.0 / Stopwatch.Frequency;
+        double t = Math.Clamp(elapsedMs / BloomDurationMs, 0.0, 1.0);
+        // Subtle OutBack spring overshoot (c1 = 1.25 for crisp Apple-tier snap)
+        const double c1 = 1.25;
+        const double c3 = c1 + 1.0;
+        double eased = 1.0 + c3 * Math.Pow(t - 1.0, 3.0) + c1 * Math.Pow(t - 1.0, 2.0);
+        double scale = 0.84 + 0.16 * eased;
+        RootBloomScale.ScaleX = scale;
+        RootBloomScale.ScaleY = scale;
+        RootGrid.Opacity = Math.Min(1.0, t * 2.2);
+        if (t >= 1.0)
+        {
+            StopBloomAnimation();
+        }
     }
 
     private void UpdateCenterHub(string? filePath, int hoveredIndex)

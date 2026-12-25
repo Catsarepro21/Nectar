@@ -34,11 +34,23 @@
 
         <Border
             x:Name="FlyoutCard"
-            Background="#6C1A1E28"
-            BorderBrush="#7CFFFFFF"
             BorderThickness="1.15"
             CornerRadius="22"
             Padding="0,10,0,10">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
+                    <GradientStop Color="#CC1E2432" Offset="0.0" />
+                    <GradientStop Color="#D8141824" Offset="0.55" />
+                    <GradientStop Color="#E010131D" Offset="1.0" />
+                </LinearGradientBrush>
+            </Border.Background>
+            <Border.BorderBrush>
+                <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
+                    <GradientStop Color="#96FFFFFF" Offset="0.0" />
+                    <GradientStop Color="#38FFFFFF" Offset="0.55" />
+                    <GradientStop Color="#56FFFFFF" Offset="1.0" />
+                </LinearGradientBrush>
+            </Border.BorderBrush>
 
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -50,9 +62,9 @@
                 <Grid
                     x:Name="DisplayPanel"
                     Grid.Column="0"
-                    Width="236"
+                    Width="258"
                     Visibility="Collapsed"
-                    Padding="12,0,6,0"
+                    Padding="12,0,8,0"
                     RowSpacing="8">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />

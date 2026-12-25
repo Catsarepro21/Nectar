@@ -17,27 +17,43 @@
         PointerMoved="RootGrid_PointerMoved"
         PointerPressed="RootGrid_PointerPressed"
         PointerExited="RootGrid_PointerExited">
+        <Grid.RenderTransform>
+            <ScaleTransform x:Name="RootBloomScale" CenterX="170" CenterY="170" ScaleX="1.0" ScaleY="1.0" />
+        </Grid.RenderTransform>
 
-        <!-- Outer subtle circular atmospheric ring backing -->
+        <!-- Outer frosted Liquid Glass halo with top-lit specular rim -->
         <Ellipse
             x:Name="OuterHaloRing"
             Width="336"
             Height="336"
             HorizontalAlignment="Center"
             VerticalAlignment="Center"
-            Fill="#1EFFFFFF"
-            Stroke="#62FFFFFF"
             StrokeThickness="1.25"
-            IsHitTestVisible="False" />
+            IsHitTestVisible="False">
+            <Ellipse.Fill>
+                <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
+                    <GradientStop Color="#C41C212E" Offset="0.0" />
+                    <GradientStop Color="#D6131722" Offset="0.55" />
+                    <GradientStop Color="#DE0E121B" Offset="1.0" />
+                </LinearGradientBrush>
+            </Ellipse.Fill>
+            <Ellipse.Stroke>
+                <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
+                    <GradientStop Color="#96FFFFFF" Offset="0.0" />
+                    <GradientStop Color="#36FFFFFF" Offset="0.55" />
+                    <GradientStop Color="#58FFFFFF" Offset="1.0" />
+                </LinearGradientBrush>
+            </Ellipse.Stroke>
+        </Ellipse>
 
-        <!-- Dynamically generated 6 monochrome obsidian Liquid Glass arc wedges -->
+        <!-- Dynamically generated 6 frosted obsidian Liquid Glass arc wedges -->
         <Canvas
             x:Name="SlicesCanvas"
             Width="340"
             Height="340"
             IsHitTestVisible="False" />
 
-        <!-- Center Circular Cancel / File Hub -->
+        <!-- Center Circular Cancel / File Hub with frosted glass refraction -->
         <Border
             x:Name="CenterHub"
             Width="108"
@@ -45,10 +61,22 @@
             CornerRadius="54"
             HorizontalAlignment="Center"
             VerticalAlignment="Center"
-            Background="#8E1A1E28"
-            BorderBrush="#9CFFFFFF"
             BorderThickness="1.25"
             IsHitTestVisible="False">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
+                    <GradientStop Color="#E6242A3A" Offset="0.0" />
+                    <GradientStop Color="#EE151924" Offset="0.6" />
+                    <GradientStop Color="#F210131C" Offset="1.0" />
+                </LinearGradientBrush>
+            </Border.Background>
+            <Border.BorderBrush>
+                <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
+                    <GradientStop Color="#AAFFFFFF" Offset="0.0" />
+                    <GradientStop Color="#3CFFFFFF" Offset="0.6" />
+                    <GradientStop Color="#5EFFFFFF" Offset="1.0" />
+                </LinearGradientBrush>
+            </Border.BorderBrush>
             <StackPanel
                 VerticalAlignment="Center"
                 HorizontalAlignment="Center"
@@ -58,7 +86,7 @@
                     x:Name="CenterFileIcon"
                     Glyph="&#xE8A5;"
                     FontSize="16"
-                    Foreground="#D8E0EC"
+                    Foreground="#E2E8F0"
                     HorizontalAlignment="Center" />
                 <TextBlock
                     x:Name="CenterFileNameText"
@@ -66,7 +94,7 @@
                     FontFamily="Segoe UI Variable"
                     FontSize="11"
                     FontWeight="SemiBold"
-                    Foreground="#F5F7FA"
+                    Foreground="#F8FAFC"
                     TextTrimming="CharacterEllipsis"
                     TextAlignment="Center"
                     MaxWidth="88"
@@ -76,7 +104,7 @@
                     Text="Cancel"
                     FontFamily="Segoe UI Variable"
                     FontSize="10"
-                    Foreground="#8EA0B8"
+                    Foreground="#9AA8BC"
                     TextTrimming="CharacterEllipsis"
                     TextAlignment="Center"
                     MaxWidth="88"

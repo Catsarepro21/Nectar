@@ -418,6 +418,7 @@ public sealed partial class IslandWindow : Window
         DispatcherQueue.TryEnqueue(() =>
         {
             _izzyPetClicks++;
+            PlayIzzyPurrBounce();
             ShowTransientToast("Izzy", IzzyPetEngine.PickPurrMessage(_izzyPetClicks), "Notch Companion");
         });
     }
@@ -425,7 +426,31 @@ public sealed partial class IslandWindow : Window
     private void IzzyPet_Click(object sender, RoutedEventArgs e)
     {
         _izzyPetClicks++;
+        PlayIzzyPurrBounce();
         ShowTransientToast("Izzy", IzzyPetEngine.PickPurrMessage(_izzyPetClicks), "Notch Companion");
+    }
+
+    private void PlayIzzyPurrBounce()
+    {
+        try
+        {
+            if (IzzyPetButton is null) return;
+            ElementCompositionPreview.SetIsTranslationEnabled(IzzyPetButton, true);
+            var visual = ElementCompositionPreview.GetElementVisual(IzzyPetButton);
+            var compositor = visual.Compositor;
+            var easeOut = compositor.CreateCubicBezierEasingFunction(new Vector2(0.22f, 1f), new Vector2(0.36f, 1f));
+            var easeIn = compositor.CreateCubicBezierEasingFunction(new Vector2(0.64f, 0f), new Vector2(0.78f, 0f));
+
+            var hop = compositor.CreateVector3KeyFrameAnimation();
+            hop.Duration = TimeSpan.FromMilliseconds(320);
+            hop.InsertKeyFrame(0.00f, Vector3.Zero);
+            hop.InsertKeyFrame(0.32f, new Vector3(0f, -5.5f, 0f), easeOut);
+            hop.InsertKeyFrame(0.62f, Vector3.Zero, easeIn);
+            hop.InsertKeyFrame(0.82f, new Vector3(0f, -2.0f, 0f), easeOut);
+            hop.InsertKeyFrame(1.00f, Vector3.Zero, easeIn);
+            visual.StartAnimation("Translation", hop);
+        }
+        catch { }
     }
 
     private void UpdateIzzyPetVisual()

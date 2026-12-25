@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.UI;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Composition.SystemBackdrops;
@@ -21,7 +22,7 @@ namespace Nectar.WinUI.Windows;
 public sealed partial class BrightnessFlyoutWindow : Window
 {
     private const double CompactWidthDip = 54.0;
-    private const double ExpandedWidthDip = 294.0;
+    private const double ExpandedWidthDip = 316.0;
     private const double FlyoutHeightDip = 266.0;
     private const double RightMarginDip = 12.0;
     private const double BarTrackHeightDip = 148.0;
@@ -44,6 +45,17 @@ public sealed partial class BrightnessFlyoutWindow : Window
     private int _lastRgnRad;
     private int _lastPositiveLevel = 70;
 
+    // CompositionTarget.Rendering smooth right-edge slide + width morph (mirror of VolumeFlyoutWindow)
+    private bool _isMotionAnimating;
+    private bool _targetShow;
+    private double _slideProgress;      // 0 = off-screen right, 1 = on-screen right - RightMarginDip
+    private double _slideStart;
+    private double _currentWidthDip = CompactWidthDip;
+    private double _widthStartDip = CompactWidthDip;
+    private double _widthTargetDip = CompactWidthDip;
+    private double _motionDurationMs = 190.0;
+    private long _motionStartTick;
+
     public BrightnessFlyoutWindow()
     {
         InitializeComponent();
@@ -57,6 +69,7 @@ public sealed partial class BrightnessFlyoutWindow : Window
         _autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(950) };
         _autoHideTimer.Tick += (_, _) =>
         {
+            StopMotionAnimation();
             _autoHideTimer.Stop();
             if (!_isPinned && !_isPointerInside && !_isScrubbing)
             {
@@ -125,6 +138,29 @@ public sealed partial class BrightnessFlyoutWindow : Window
         });
     }
 
+    public void ShowCompactPreview()
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _isPinned = true;
+            if (_isExpanded)
+            {
+                _isExpanded = false;
+                DisplayPanel.Visibility = Visibility.Collapsed;
+            }
+            ShowFlyout(expandPanel: false);
+        });
+    }
+
+    public void ExpandFromCompact()
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _isPinned = true;
+            ShowFlyout(expandPanel: true);
+        });
+    }
+
     private void ShowFlyout(bool expandPanel = false)
     {
         if (expandPanel && !_isExpanded)
@@ -133,11 +169,19 @@ public sealed partial class BrightnessFlyoutWindow : Window
             DisplayPanel.Visibility = Visibility.Visible;
             RefreshMonitorsList();
         }
-        PositionWindow();
+        double desiredWidth = _isExpanded ? ExpandedWidthDip : CompactWidthDip;
         if (!_isVisible)
         {
+            _currentWidthDip = desiredWidth;
+            _slideProgress = 0.0;
+            PositionWindow();
             Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNOACTIVATE);
             _isVisible = true;
+            StartMotionAnimation(show: true, targetWidthDip: desiredWidth, durationMs: 190.0);
+        }
+        else if (Math.Abs(_widthTargetDip - desiredWidth) > 0.5 || !_targetShow)
+        {
+            StartMotionAnimation(show: true, targetWidthDip: desiredWidth, durationMs: 180.0);
         }
         if (!_isPinned)
         {
@@ -149,14 +193,64 @@ public sealed partial class BrightnessFlyoutWindow : Window
     private void HideFlyout()
     {
         if (!_isVisible) return;
-        _isVisible = false;
         _isPinned = false;
-        if (_isExpanded)
+        StartMotionAnimation(show: false, targetWidthDip: _currentWidthDip, durationMs: 165.0);
+    }
+
+    private void StartMotionAnimation(bool show, double targetWidthDip, double durationMs)
+    {
+        _targetShow = show;
+        _slideStart = _slideProgress;
+        _widthStartDip = _currentWidthDip;
+        _widthTargetDip = targetWidthDip;
+        _motionDurationMs = durationMs;
+        _motionStartTick = Stopwatch.GetTimestamp();
+        if (!_isMotionAnimating)
         {
-            _isExpanded = false;
-            DisplayPanel.Visibility = Visibility.Collapsed;
+            _isMotionAnimating = true;
+            CompositionTarget.Rendering += OnMotionRendering;
         }
-        Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+    }
+
+    private void StopMotionAnimation()
+    {
+        if (_isMotionAnimating)
+        {
+            CompositionTarget.Rendering -= OnMotionRendering;
+            _isMotionAnimating = false;
+        }
+    }
+
+    private void OnMotionRendering(object? sender, object e)
+    {
+        double elapsedMs = (Stopwatch.GetTimestamp() - _motionStartTick) * 1000.0 / Stopwatch.Frequency;
+        double t = Math.Clamp(elapsedMs / _motionDurationMs, 0.0, 1.0);
+        double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
+
+        double targetSlide = _targetShow ? 1.0 : 0.0;
+        _slideProgress = _slideStart + (targetSlide - _slideStart) * eased;
+        _currentWidthDip = _widthStartDip + (_widthTargetDip - _widthStartDip) * eased;
+        PositionWindow();
+
+        if (t >= 1.0)
+        {
+            StopMotionAnimation();
+            if (!_targetShow)
+            {
+                _isVisible = false;
+                if (_isExpanded)
+                {
+                    _isExpanded = false;
+                    DisplayPanel.Visibility = Visibility.Collapsed;
+                }
+                _currentWidthDip = CompactWidthDip;
+                Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+            }
+            else if (!_isExpanded)
+            {
+                DisplayPanel.Visibility = Visibility.Collapsed;
+            }
+        }
     }
 
     private void ConfigureWindowChrome()
@@ -182,7 +276,7 @@ public sealed partial class BrightnessFlyoutWindow : Window
             IsInputActive = true,
             Theme = SystemBackdropTheme.Dark
         };
-        _acrylicController = new DesktopAcrylicController { Kind = DesktopAcrylicKind.Thin };
+        _acrylicController = new DesktopAcrylicController { Kind = DesktopAcrylicKind.Base };
         _acrylicController.AddSystemBackdropTarget(this.As<ICompositionSupportsSystemBackdrop>());
         _acrylicController.SetSystemBackdropConfiguration(_backdropConfig);
     }
@@ -193,11 +287,11 @@ public sealed partial class BrightnessFlyoutWindow : Window
     private void ApplyGlassPreset(GlassPresetSpec spec)
     {
         if (_acrylicController is null) return;
-        // Clearer translucent Apple Liquid Glass backdrop for right-edge display flyout
-        _acrylicController.TintColor = Color.FromArgb(255, 22, 26, 36);
-        _acrylicController.TintOpacity = 0.22f;
-        _acrylicController.LuminosityOpacity = 0.40f;
-        _acrylicController.FallbackColor = Color.FromArgb(156, 22, 26, 36);
+        // Frosted Apple Liquid Glass backdrop with deep legibility scrim over busy windows
+        _acrylicController.TintColor = Color.FromArgb(255, 16, 19, 27);
+        _acrylicController.TintOpacity = 0.54f;
+        _acrylicController.LuminosityOpacity = 0.76f;
+        _acrylicController.FallbackColor = Color.FromArgb(232, 16, 19, 27);
     }
 
     private void OnGamingModeChanged(object? sender, bool isGaming)
@@ -223,8 +317,8 @@ public sealed partial class BrightnessFlyoutWindow : Window
         double ratio = DisplayBrightnessEngine.FillRatioFromLevel(split.UnifiedLevel);
         BrightnessBarFill.Height = Math.Max(6.0, ratio * BarTrackHeightDip);
         BrightnessBarFill.Background = new SolidColorBrush(split.IsSubZero
-            ? Color.FromArgb(220, 146, 168, 206)  // Cool moonlight silver-slate in Sub-Zero zone
-            : Color.FromArgb(245, 230, 238, 248)); // Crisp monochrome white in Hardware zone
+            ? Color.FromArgb(215, 148, 170, 208)  // Cool moonlight silver-slate in Sub-Zero zone
+            : Color.FromArgb(226, 224, 232, 244)); // Soft frosted silver-white in Hardware zone
 
         BrightnessReadoutText.Text = DisplayBrightnessEngine.FormatLevelReadout(split.UnifiedLevel);
         BrightnessModeIcon.Glyph = split.IsSubZero ? "\uE708" : "\uE706"; // Crescent moon vs Sun
@@ -263,14 +357,16 @@ public sealed partial class BrightnessFlyoutWindow : Window
         try
         {
             double scale = Win32InteropHelper.GetScaleFactor(_hwnd);
-            double widthDip = _isExpanded ? ExpandedWidthDip : CompactWidthDip;
+            double widthDip = Math.Clamp(_currentWidthDip, CompactWidthDip, ExpandedWidthDip);
             int wPx = (int)Math.Round(widthDip * scale);
             int hPx = (int)Math.Round(FlyoutHeightDip * scale);
             int marginPx = (int)Math.Round(RightMarginDip * scale);
-            int radPx = (int)Math.Round(20.0 * scale);
+            int radPx = (int)Math.Round(22.0 * scale);
 
             var monitor = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
-            int x = monitor.rcWork.Right - wPx - marginPx;
+            int shownX = monitor.rcWork.Right - wPx - marginPx;
+            int hiddenX = monitor.rcWork.Right + marginPx;
+            int x = (int)Math.Round(hiddenX + (shownX - hiddenX) * _slideProgress);
             int y = monitor.rcWork.Top + ((monitor.rcWork.Bottom - monitor.rcWork.Top) - hPx) / 2;
 
             Win32InteropHelper.SetWindowPos(
@@ -416,9 +512,12 @@ public sealed partial class BrightnessFlyoutWindow : Window
     private void ExpandDisplays_Click(object sender, RoutedEventArgs e)
     {
         _isExpanded = !_isExpanded;
-        DisplayPanel.Visibility = _isExpanded ? Visibility.Visible : Visibility.Collapsed;
-        if (_isExpanded) RefreshMonitorsList();
-        PositionWindow();
+        if (_isExpanded)
+        {
+            DisplayPanel.Visibility = Visibility.Visible;
+            RefreshMonitorsList();
+        }
+        StartMotionAnimation(show: true, targetWidthDip: _isExpanded ? ExpandedWidthDip : CompactWidthDip, durationMs: 180.0);
     }
 
     private void SubZeroQuick_Click(object sender, RoutedEventArgs e)

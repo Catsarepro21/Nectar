@@ -266,10 +266,14 @@ public partial class App : Application
                 OnUi(() => _radialRingWindow?.HideRing());
                 await Task.Delay(140);
 
-                // Scene 4: Liquid Glass Right-Edge Displays & Sub-Zero Brightness Flyout
-                OnUi(() => _brightnessFlyoutWindow?.TogglePinned());
+                // Scene 4: Liquid Glass Right-Edge Brightness Flyout (Compact 54 DIP Pill -> Expanded 316 DIP Panel)
+                OnUi(() => _brightnessFlyoutWindow?.ShowCompactPreview());
                 await Task.Delay(80);
-                string? flyoutLast = await CaptureBurstAsync(6, 120);
+                string? compactLast = await CaptureBurstAsync(3, 110);
+                CopyStill(compactLast, "ci-brightness-compact.png");
+                OnUi(() => _brightnessFlyoutWindow?.ExpandFromCompact());
+                await Task.Delay(80);
+                string? flyoutLast = await CaptureBurstAsync(5, 115);
                 CopyStill(flyoutLast, "ci-brightness-flyout.png");
                 OnUi(() => _brightnessFlyoutWindow?.TogglePinned());
             }
