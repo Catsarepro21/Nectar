@@ -21,7 +21,49 @@ public sealed class DisplayBrightnessService : IDisposable
     private int _unifiedLevel = 75;
     private byte _currentVeilAlpha;
     private bool _syncAllMonitors = true;
-    private bool _disposed;
+    private volatile bool _disposed;
+    private readonly object _hwWorkerSync = new();
+    private int? _pendingHwTarget;
+    private bool _pendingSyncAll;
+    private bool _hwWorkerRunning;
+
+    private void EnqueueCoalescedHardwareWrite(int hwTarget, bool syncAll)
+    {
+        bool startWorker = false;
+        lock (_hwWorkerSync)
+        {
+            _pendingHwTarget = hwTarget;
+            _pendingSyncAll = syncAll;
+            if (!_hwWorkerRunning)
+            {
+                _hwWorkerRunning = true;
+                startWorker = true;
+            }
+        }
+        if (!startWorker) return;
+
+        _ = Task.Run(() =>
+        {
+            while (!_disposed)
+            {
+                int target;
+                bool sync;
+                lock (_hwWorkerSync)
+                {
+                    if (!_pendingHwTarget.HasValue)
+                    {
+                        _hwWorkerRunning = false;
+                        return;
+                    }
+                    target = _pendingHwTarget.Value;
+                    sync = _pendingSyncAll;
+                    _pendingHwTarget = null;
+                }
+                ApplyHardwareBrightnessInternal(target, sync);
+            }
+            lock (_hwWorkerSync) { _hwWorkerRunning = false; _pendingHwTarget = null; }
+        });
+    }
 
     public int UnifiedLevel
     {
@@ -73,9 +115,7 @@ public sealed class DisplayBrightnessService : IDisposable
 
         if (shouldWriteHw && !_disposed)
         {
-            int hwTarget = split.HardwarePercent;
-            bool syncAll = SyncAllMonitors;
-            _ = Task.Run(() => ApplyHardwareBrightnessInternal(hwTarget, syncAll));
+            EnqueueCoalescedHardwareWrite(split.HardwarePercent, SyncAllMonitors);
         }
 
         return split;

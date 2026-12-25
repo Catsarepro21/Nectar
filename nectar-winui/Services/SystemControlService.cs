@@ -482,17 +482,17 @@ public sealed class SystemControlService
 
             if (obj is IPolicyConfig policyWin10)
             {
-                _ = policyWin10.SetDefaultEndpoint(deviceId, 0);
+                int hrConsole = policyWin10.SetDefaultEndpoint(deviceId, 0);
                 _ = policyWin10.SetDefaultEndpoint(deviceId, 1);
                 _ = policyWin10.SetDefaultEndpoint(deviceId, 2);
-                return true;
+                return hrConsole == 0;
             }
             if (obj is IPolicyConfigVista policyVista)
             {
-                _ = policyVista.SetDefaultEndpoint(deviceId, 0);
+                int hrConsole = policyVista.SetDefaultEndpoint(deviceId, 0);
                 _ = policyVista.SetDefaultEndpoint(deviceId, 1);
                 _ = policyVista.SetDefaultEndpoint(deviceId, 2);
-                return true;
+                return hrConsole == 0;
             }
         }
         catch { }
@@ -545,6 +545,7 @@ public sealed class SystemControlService
     public bool SetBrightnessPercent(int percent)
     {
         int clamped = Math.Clamp(percent, 0, 100);
+        if (!_wmiBacklightUnsupported)
         try
         {
             byte target = (byte)clamped;

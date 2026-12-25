@@ -22,8 +22,58 @@ public sealed class ClipboardHistoryService : IDisposable
     private readonly object _sync = new();
     private readonly SemaphoreSlim _captureGate = new(1, 1);
     private readonly List<ClipboardEntry> _entries = [];
+    private readonly Queue<ClipboardEntry> _pasteStack = new();
     private string _lastCapturedSignature = string.Empty;
     private bool _subscribed;
+    private volatile bool _isRecordingPaused;
+    private volatile bool _isPasteStackActive;
+
+    public bool IsRecordingPaused => _isRecordingPaused;
+    public bool IsPasteStackActive => _isPasteStackActive;
+    public int PasteStackCount { get { lock (_sync) return _pasteStack.Count; } }
+
+    public event EventHandler? PasteStackChanged;
+
+    public void SetRecordingPaused(bool paused)
+    {
+        _isRecordingPaused = paused;
+        PasteStackChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void StartPasteStack()
+    {
+        lock (_sync)
+        {
+            _pasteStack.Clear();
+            _isPasteStackActive = true;
+        }
+        PasteStackChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void StopPasteStack()
+    {
+        lock (_sync)
+        {
+            _pasteStack.Clear();
+            _isPasteStackActive = false;
+        }
+        PasteStackChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public ClipboardEntry? PopNextPasteStackItem()
+    {
+        ClipboardEntry? next = null;
+        lock (_sync)
+        {
+            if (_pasteStack.Count > 0)
+            {
+                next = _pasteStack.Dequeue();
+                if (_pasteStack.Count == 0) _isPasteStackActive = false;
+            }
+        }
+        if (next is not null) PasteStackChanged?.Invoke(this, EventArgs.Empty);
+        return next;
+    }
 
     public IReadOnlyList<ClipboardEntry> Entries
     {
@@ -62,6 +112,7 @@ public sealed class ClipboardHistoryService : IDisposable
 
     public async Task CaptureCurrentAsync()
     {
+        if (_isRecordingPaused) return;
         if (!await _captureGate.WaitAsync(0)) return;
         try
         {
@@ -140,9 +191,14 @@ public sealed class ClipboardHistoryService : IDisposable
 
                 var existingPinned = _entries.FirstOrDefault(x => x.FullContent == full && x.IsPinned);
                 _entries.RemoveAll(x => x.FullContent == full && !x.IsPinned);
+                var created = existingPinned ?? new ClipboardEntry(Guid.NewGuid().ToString("N"), kind, preview, full, false, DateTimeOffset.Now, capturedImageBytes);
                 if (existingPinned is null)
                 {
-                    _entries.Insert(0, new ClipboardEntry(Guid.NewGuid().ToString("N"), kind, preview, full, false, DateTimeOffset.Now, capturedImageBytes));
+                    _entries.Insert(0, created);
+                }
+                if (_isPasteStackActive)
+                {
+                    _pasteStack.Enqueue(created);
                 }
 
                 TrimToLimitLocked();

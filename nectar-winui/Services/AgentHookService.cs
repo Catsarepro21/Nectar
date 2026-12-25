@@ -115,9 +115,8 @@ public sealed class AgentHookService : IDisposable
 
                 await server.WaitForConnectionAsync(ct);
 
-                using var reader = new StreamReader(server, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, bufferSize: 1024, leaveOpen: true);
-                string? line = await reader.ReadLineAsync(ct);
-                if (!string.IsNullOrWhiteSpace(line) && line.Length <= 8192)
+                string? line = await ReadBoundedLineAsync(server, maxBytes: 8192, ct);
+                if (!string.IsNullOrWhiteSpace(line))
                 {
                     var ev = ParseAgentEvent(line);
                     if (ev is not null)
@@ -139,6 +138,23 @@ public sealed class AgentHookService : IDisposable
                 try { await Task.Delay(500, ct); } catch { break; }
             }
         }
+    }
+
+    private static async Task<string?> ReadBoundedLineAsync(Stream stream, int maxBytes, CancellationToken ct)
+    {
+        var oneByte = new byte[1];
+        using var ms = new MemoryStream(Math.Min(maxBytes, 1024));
+        while (ms.Length < maxBytes)
+        {
+            int n = await stream.ReadAsync(oneByte.AsMemory(0, 1), ct);
+            if (n == 0) break;
+            byte b = oneByte[0];
+            if (b == (byte)'
+') break;
+            if (b != (byte)'') ms.WriteByte(b);
+        }
+        if (ms.Length == 0 || ms.Length >= maxBytes) return null;
+        return Encoding.UTF8.GetString(ms.ToArray());
     }
 
     public void Dispose()

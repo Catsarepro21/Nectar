@@ -334,6 +334,9 @@ internal static class Win32InteropHelper
     public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
 
     [DllImport("user32.dll", SetLastError = true)]
+    public static extern IntPtr MonitorFromPoint(POINT pt, uint dwFlags);
+
+    [DllImport("user32.dll", SetLastError = true)]
     public static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
 
     [DllImport("user32.dll")]
@@ -689,8 +692,35 @@ internal static class Win32InteropHelper
     public static MONITORINFO GetPrimaryMonitorInfo(IntPtr hwnd)
     {
         IntPtr monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY);
+        return GetMonitorInfoOrFallback(monitor);
+    }
+
+    public static MONITORINFO GetMonitorInfoFromPoint(int x, int y)
+    {
+        IntPtr monitor = MonitorFromPoint(new POINT { X = x, Y = y }, MONITOR_DEFAULTTOPRIMARY);
+        return GetMonitorInfoOrFallback(monitor);
+    }
+
+    public static MONITORINFO GetMonitorInfoFromCursor()
+    {
+        if (GetCursorPos(out var pt))
+        {
+            return GetMonitorInfoFromPoint(pt.X, pt.Y);
+        }
+        return GetPrimaryMonitorInfo(IntPtr.Zero);
+    }
+
+    private static MONITORINFO GetMonitorInfoOrFallback(IntPtr monitor)
+    {
         var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
-        GetMonitorInfo(monitor, ref info);
+        if (monitor != IntPtr.Zero && GetMonitorInfo(monitor, ref info) &&
+            info.rcMonitor.Right > info.rcMonitor.Left &&
+            info.rcMonitor.Bottom > info.rcMonitor.Top)
+        {
+            return info;
+        }
+        info.rcMonitor = new RECT { Left = 0, Top = 0, Right = 1920, Bottom = 1080 };
+        info.rcWork = new RECT { Left = 0, Top = 0, Right = 1920, Bottom = 1040 };
         return info;
     }
 

@@ -94,7 +94,7 @@ public sealed class IPhoneLinkService : IDisposable
     public async Task<PhoneLinkStateSnapshot> ProbePhoneStateAsync()
     {
         string? exe = FindExecutable();
-        var running = FindRunningProcess();
+        using var running = FindRunningProcess();
         bool isRunning = running is not null;
 
         if (isRunning)

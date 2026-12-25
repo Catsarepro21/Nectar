@@ -90,6 +90,7 @@ public sealed partial class BrightnessFlyoutWindow : Window
 
         Closed += (_, _) =>
         {
+            StopMotionAnimation();
             _autoHideTimer.Stop();
             _edgePollTimer.Stop();
             App.Settings.PresetChanged -= OnPresetChanged;
@@ -301,7 +302,7 @@ public sealed partial class BrightnessFlyoutWindow : Window
             IsInputActive = true,
             Theme = SystemBackdropTheme.Dark
         };
-        _acrylicController = new DesktopAcrylicController { Kind = DesktopAcrylicKind.Base };
+        _acrylicController = new DesktopAcrylicController { Kind = DesktopAcrylicKind.Thin };
         _acrylicController.AddSystemBackdropTarget(this.As<ICompositionSupportsSystemBackdrop>());
         _acrylicController.SetSystemBackdropConfiguration(_backdropConfig);
     }
@@ -318,6 +319,8 @@ public sealed partial class BrightnessFlyoutWindow : Window
             spec,
             GlassSurfaceKind.Flyout,
             lightweightMode: App.GamingMode.IsActive || App.StreamingMode.IsActive);
+        FlyoutCard.Background = new SolidColorBrush(spec.NotchSurfaceFill);
+        FlyoutCard.BorderBrush = new SolidColorBrush(spec.SpecularBorder);
     }
 
     private void OnGamingModeChanged(object? sender, bool isGaming)

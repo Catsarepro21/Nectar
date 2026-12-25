@@ -201,6 +201,7 @@ public sealed partial class SpotlightWindow : Window
 
             Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOW);
             Win32InteropHelper.SetForegroundWindow(_hwnd);
+            _paletteAnimGen++;
             PlayOpenAnimation();
 
             SearchBox.Focus(FocusState.Programmatic);
@@ -212,13 +213,62 @@ public sealed partial class SpotlightWindow : Window
         });
     }
 
+    private int _paletteAnimGen;
+    private int _lastRgnX = int.MinValue;
+    private int _lastRgnY = int.MinValue;
+    private int _lastRgnW;
+    private int _lastRgnH;
+    private int _lastRgnRad;
+
     public void HidePalette()
     {
         DispatcherQueue.TryEnqueue(() =>
         {
             if (!_isVisible) return;
             _isVisible = false;
-            Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+            int gen = ++_paletteAnimGen;
+            var timing = DisplayMotionHelper.QueryPrimaryDisplayTiming();
+            if (timing.ReducedMotionEnabled)
+            {
+                Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+                return;
+            }
+            try
+            {
+                var visual = ElementCompositionPreview.GetElementVisual(PaletteSurface);
+                var compositor = visual.Compositor;
+                var dur = DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(130), timing);
+                var ease = compositor.CreateCubicBezierEasingFunction(new Vector2(0.4f, 0f), new Vector2(1f, 1f));
+                var batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+
+                var scaleAnim = compositor.CreateVector3KeyFrameAnimation();
+                scaleAnim.InsertKeyFrame(1f, new Vector3(0.96f, 0.96f, 1f), ease);
+                scaleAnim.Duration = dur;
+
+                var offsetAnim = compositor.CreateVector3KeyFrameAnimation();
+                offsetAnim.InsertKeyFrame(1f, new Vector3(0f, 12f, 0f), ease);
+                offsetAnim.Duration = dur;
+
+                var opacityAnim = compositor.CreateScalarKeyFrameAnimation();
+                opacityAnim.InsertKeyFrame(1f, 0f, ease);
+                opacityAnim.Duration = dur;
+
+                visual.StartAnimation("Scale", scaleAnim);
+                visual.StartAnimation("Offset", offsetAnim);
+                visual.StartAnimation("Opacity", opacityAnim);
+                batch.End();
+                batch.Completed += (_, _) =>
+                {
+                    if (gen == _paletteAnimGen && !_isVisible)
+                    {
+                        Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+                    }
+                };
+            }
+            catch
+            {
+                Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+            }
         });
     }
 
@@ -285,15 +335,25 @@ public sealed partial class SpotlightWindow : Window
             : mon.rcMonitor.Bottom - (int)Math.Round((DockHeightDip + DockGapDip) * scale);
         int yPx = Math.Max(mon.rcWork.Top + 12, anchorBottomPx - hPx);
 
-        Win32InteropHelper.SetWindowPos(
-            _hwnd,
-            Win32InteropHelper.HWND_TOPMOST,
-            xPx, yPx, wPx, hPx,
-            Win32InteropHelper.SWP_NOACTIVATE);
-
         int rPx = (int)Math.Round(36.0 * scale);
-        IntPtr rgn = Win32InteropHelper.CreateRoundRectRgn(0, 0, wPx + 1, hPx + 1, rPx, rPx);
-        Win32InteropHelper.ApplyWindowRegion(_hwnd, rgn, true);
+        if (xPx != _lastRgnX || yPx != _lastRgnY || wPx != _lastRgnW || hPx != _lastRgnH)
+        {
+            Win32InteropHelper.SetWindowPos(
+                _hwnd,
+                Win32InteropHelper.HWND_TOPMOST,
+                xPx, yPx, wPx, hPx,
+                Win32InteropHelper.SWP_NOACTIVATE);
+            _lastRgnX = xPx;
+            _lastRgnY = yPx;
+        }
+        if (wPx != _lastRgnW || hPx != _lastRgnH || rPx != _lastRgnRad)
+        {
+            IntPtr rgn = Win32InteropHelper.CreateRoundRectRgn(0, 0, wPx + 1, hPx + 1, rPx, rPx);
+            Win32InteropHelper.ApplyWindowRegion(_hwnd, rgn, true);
+            _lastRgnW = wPx;
+            _lastRgnH = hPx;
+            _lastRgnRad = rPx;
+        }
     }
 
     private void EnsureStartMenuIndexed()

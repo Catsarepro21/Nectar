@@ -40,6 +40,32 @@ public sealed record DisplayTimingSnapshot(
 public static class DisplayMotionHelper
 {
     private const uint SPI_GETCLIENTAREAANIMATION = 0x1042;
+    private static int _compositorBoostRefCount;
+
+    [DllImport("dcomp.dll", PreserveSig = true)]
+    private static extern int DCompositionBoostCompositorClock([MarshalAs(UnmanagedType.Bool)] bool enable);
+
+    /// <summary>
+    /// Ref-counted Dynamic Refresh Rate (DRR) / high-refresh compositor clock boost
+    /// so 120–240Hz monitors stay locked at full refresh during active GPU springs.
+    /// </summary>
+    public static void BeginCompositorClockBoost()
+    {
+        if (Interlocked.Increment(ref _compositorBoostRefCount) == 1)
+        {
+            try { _ = DCompositionBoostCompositorClock(true); } catch { }
+        }
+    }
+
+    public static void EndCompositorClockBoost()
+    {
+        int next = Interlocked.Decrement(ref _compositorBoostRefCount);
+        if (next <= 0)
+        {
+            Interlocked.Exchange(ref _compositorBoostRefCount, 0);
+            try { _ = DCompositionBoostCompositorClock(false); } catch { }
+        }
+    }
 
     public static DisplayTimingSnapshot QueryPrimaryDisplayTiming()
     {

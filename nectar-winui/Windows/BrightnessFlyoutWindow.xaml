@@ -11,27 +11,6 @@
         PointerEntered="RootGrid_PointerEntered"
         PointerExited="RootGrid_PointerExited"
         PointerWheelChanged="RootGrid_PointerWheelChanged">
-        <Grid.Resources>
-            <!-- Monochrome Liquid Glass overrides (eliminate harsh default blue WinUI controls) -->
-            <SolidColorBrush x:Key="SliderTrackValueFill" Color="#D8F0F4FA" />
-            <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="#F0FFFFFF" />
-            <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="#FFFFFFFF" />
-            <SolidColorBrush x:Key="SliderTrackFill" Color="#34FFFFFF" />
-            <SolidColorBrush x:Key="SliderTrackFillPointerOver" Color="#48FFFFFF" />
-            <SolidColorBrush x:Key="SliderThumbBackground" Color="#F4F7FC" />
-            <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="#FFFFFFFF" />
-            <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="#E2E8F0" />
-            <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#4CFFFFFF" />
-            <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#64FFFFFF" />
-            <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="#78FFFFFF" />
-            <SolidColorBrush x:Key="ToggleSwitchFillOff" Color="#1EFFFFFF" />
-            <SolidColorBrush x:Key="ToggleSwitchStrokeOn" Color="#88FFFFFF" />
-            <SolidColorBrush x:Key="ToggleSwitchStrokeOff" Color="#50FFFFFF" />
-            <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#F8FAFC" />
-            <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#FFFFFFFF" />
-            <SolidColorBrush x:Key="ToggleSwitchKnobFillOff" Color="#CBD5E1" />
-        </Grid.Resources>
-
         <Border
             x:Name="FlyoutCard"
             BorderThickness="1.15"

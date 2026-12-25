@@ -51,5 +51,6 @@
     <Compile Include="..\Services\WindowsSearchEngine.cs" Link="WindowsSearchEngine.cs" />
     <Compile Include="..\Services\DisplayRefreshService.cs" Link="DisplayRefreshService.cs" />
     <Compile Include="..\Services\SideStoreRefreshEngine.cs" Link="SideStoreRefreshEngine.cs" />
+    <Compile Include="..\Services\LyricsService.cs" Link="LyricsService.cs" />
   </ItemGroup>
 </Project>

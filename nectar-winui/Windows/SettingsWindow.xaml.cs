@@ -22,6 +22,7 @@ public sealed partial class SettingsWindow : Window
     public SettingsWindow()
     {
         InitializeComponent();
+        SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop();
         AppWindow.Resize(new SizeInt32(760, 740));
         if (Microsoft.UI.Windowing.AppWindowTitleBar.IsCustomizationSupported())
         {

@@ -375,7 +375,17 @@ public sealed class SettingsService
                 string? dir = Path.GetDirectoryName(path);
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
                 string tmp = path + ".tmp";
-                File.WriteAllText(tmp, json);
+                string bak = path + ".bak";
+                byte[] utf8 = System.Text.Encoding.UTF8.GetBytes(json);
+                using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+                {
+                    fs.Write(utf8, 0, utf8.Length);
+                    fs.Flush(flushToDisk: true);
+                }
+                if (File.Exists(path))
+                {
+                    try { File.Copy(path, bak, overwrite: true); } catch { }
+                }
                 File.Move(tmp, path, overwrite: true);
                 _lastSavedJson = json;
             }
@@ -391,9 +401,34 @@ public sealed class SettingsService
         try
         {
             string path = SettingsFilePath;
-            if (!File.Exists(path)) return false;
-            string json = File.ReadAllText(path);
-            return TryImportFromJson(json, out _, isStartupLoad: true);
+            string bak = path + ".bak";
+            if (File.Exists(path))
+            {
+                string json = File.ReadAllText(path);
+                if (TryImportFromJson(json, out _, isStartupLoad: true))
+                {
+                    _lastSavedJson = json;
+                    return true;
+                }
+                // Quarantine corrupt settings file before trying backup so auto-save never silently clobbers it
+                try
+                {
+                    string corrupt = path + ".corrupt";
+                    File.Move(path, corrupt, overwrite: true);
+                    Win32InteropHelper.Log($"SettingsService.LoadFromDisk quarantined corrupt settings to {corrupt}");
+                }
+                catch { }
+            }
+            if (File.Exists(bak))
+            {
+                string bakJson = File.ReadAllText(bak);
+                if (TryImportFromJson(bakJson, out _, isStartupLoad: true))
+                {
+                    Win32InteropHelper.Log("SettingsService.LoadFromDisk recovered settings from settings.json.bak");
+                    return true;
+                }
+            }
+            return false;
         }
         catch (Exception ex)
         {

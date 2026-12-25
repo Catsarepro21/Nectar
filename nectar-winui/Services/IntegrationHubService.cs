@@ -192,27 +192,28 @@ public sealed class IntegrationHubService : IDisposable
 
     private void ReconcilePollingTimer()
     {
-        if (_disposed) return;
-        bool needsPolling;
+        System.Threading.Timer? timerToDispose = null;
         lock (_sync)
         {
-            needsPolling = IntegrationCatalog.All.Any(d =>
+            if (_disposed) return;
+            bool needsPolling = IntegrationCatalog.All.Any(d =>
                 (d.Surface is IntegrationSurface.Notch or IntegrationSurface.Alerts or IntegrationSurface.Dock) &&
                 _configs.TryGetValue(d.Id, out var c) && c.Enabled);
-        }
 
-        if (needsPolling)
-        {
-            _pollTimer ??= new System.Threading.Timer(_ => _ = PollEnabledIntegrationsAsync(), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(15));
+            if (needsPolling)
+            {
+                _pollTimer ??= new System.Threading.Timer(_ => _ = PollEnabledIntegrationsAsync(), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(15));
+            }
+            else
+            {
+                timerToDispose = _pollTimer;
+                _pollTimer = null;
+                LiveActivities = [];
+                ActiveAlerts = [];
+                XboxInstalls = [];
+            }
         }
-        else
-        {
-            _pollTimer?.Dispose();
-            _pollTimer = null;
-            LiveActivities = [];
-            ActiveAlerts = [];
-            XboxInstalls = [];
-        }
+        timerToDispose?.Dispose();
     }
 
     public async Task PollEnabledIntegrationsAsync()
@@ -637,9 +638,18 @@ public sealed class IntegrationHubService : IDisposable
                 SlackFocusStatusEngine.BuildSetFocusStatusPayload(cfg.TargetPathOrId, cfg.ExtraOption, timerEndsAtUtc),
                 Encoding.UTF8, "application/json");
             using var resp = await _http.SendAsync(req);
-            return resp.IsSuccessStatusCode
-                ? (true, "Slack focus status set until timer ends")
-                : (false, $"Slack status update failed ({(int)resp.StatusCode})");
+            if (!resp.IsSuccessStatusCode)
+            {
+                return (false, $"Slack status update failed ({(int)resp.StatusCode})");
+            }
+            string body = await resp.Content.ReadAsStringAsync();
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.TryGetProperty("ok", out var okEl) && okEl.ValueKind == JsonValueKind.False)
+            {
+                string err = doc.RootElement.TryGetProperty("error", out var errEl) ? errEl.GetString() ?? "unknown_error" : "unknown_error";
+                return (false, $"Slack API rejected update: {err}");
+            }
+            return (true, "Slack focus status set until timer ends");
         }
         catch (Exception ex) { return (false, $"Slack error: {ex.Message}"); }
     }
@@ -654,7 +664,7 @@ public sealed class IntegrationHubService : IDisposable
             using var req = new HttpRequestMessage(HttpMethod.Post, "https://slack.com/api/users.profile.set");
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             req.Content = new StringContent(SlackFocusStatusEngine.BuildClearFocusStatusPayload(), Encoding.UTF8, "application/json");
-            await _http.SendAsync(req);
+            using var _ = await _http.SendAsync(req);
         }
         catch { }
     }
@@ -670,9 +680,21 @@ public sealed class IntegrationHubService : IDisposable
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
             await ws.ConnectAsync(new Uri(wsUrl), cts.Token);
 
-            var buf = new byte[8192];
-            var helloRes = await ws.ReceiveAsync(buf, cts.Token);
-            string helloJson = Encoding.UTF8.GetString(buf, 0, helloRes.Count);
+            static async Task<string> ReceiveTextFrameAsync(ClientWebSocket socket, CancellationToken token)
+            {
+                var buffer = new byte[8192];
+                using var ms = new MemoryStream();
+                while (true)
+                {
+                    var res = await socket.ReceiveAsync(buffer, token);
+                    if (res.MessageType == WebSocketMessageType.Close) return string.Empty;
+                    if (res.Count > 0) ms.Write(buffer, 0, res.Count);
+                    if (res.EndOfMessage || ms.Length > 262_144) break;
+                }
+                return Encoding.UTF8.GetString(ms.ToArray());
+            }
+
+            string helloJson = await ReceiveTextFrameAsync(ws, cts.Token);
 
             string? authStr = null;
             using (var doc = JsonDocument.Parse(helloJson))
@@ -690,14 +712,14 @@ public sealed class IntegrationHubService : IDisposable
                 ? "{\"op\":1,\"d\":{\"rpcVersion\":1}}"
                 : JsonSerializer.Serialize(new { op = 1, d = new { rpcVersion = 1, authentication = authStr } });
             await ws.SendAsync(Encoding.UTF8.GetBytes(identify), WebSocketMessageType.Text, true, cts.Token);
-            _ = await ws.ReceiveAsync(buf, cts.Token); // Identified
+            _ = await ReceiveTextFrameAsync(ws, cts.Token); // Identified
 
             await ws.SendAsync(Encoding.UTF8.GetBytes(ObsReplayBufferEngine.BuildSaveReplayBufferRequest("nectar-save")), WebSocketMessageType.Text, true, cts.Token);
-            _ = await ws.ReceiveAsync(buf, cts.Token);
+            _ = await ReceiveTextFrameAsync(ws, cts.Token);
 
             await ws.SendAsync(Encoding.UTF8.GetBytes(ObsReplayBufferEngine.BuildGetLastReplayPathRequest("nectar-last")), WebSocketMessageType.Text, true, cts.Token);
-            var lastRes = await ws.ReceiveAsync(buf, cts.Token);
-            string? fileName = ObsReplayBufferEngine.ParseSavedReplayFilename(Encoding.UTF8.GetString(buf, 0, lastRes.Count));
+            string lastJson = await ReceiveTextFrameAsync(ws, cts.Token);
+            string? fileName = ObsReplayBufferEngine.ParseSavedReplayFilename(lastJson);
             await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "Done", cts.Token);
 
             return (true, string.IsNullOrEmpty(fileName) ? "OBS replay buffer saved" : $"Saved replay: {fileName}");
@@ -1059,10 +1081,15 @@ public sealed class IntegrationHubService : IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
-        _pollTimer?.Dispose();
-        _pollTimer = null;
+        System.Threading.Timer? timerToDispose;
+        lock (_sync)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            timerToDispose = _pollTimer;
+            _pollTimer = null;
+        }
+        timerToDispose?.Dispose();
         _http.Dispose();
     }
 }

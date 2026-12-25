@@ -29,7 +29,7 @@ public static class SideStoreRefreshEngine
         }
 
         var expiresAt = lastRefreshUtc.Value.ToUniversalTime().AddDays(SigningWindowDays);
-        double remHours = (expiresAt - nowUtc.ToUniversalTime()).TotalHours;
+        double remHours = Math.Min((expiresAt - nowUtc.ToUniversalTime()).TotalHours, SigningWindowDays * 24.0);
         if (remHours <= 0)
         {
             return new SideStoreRefreshStatus(

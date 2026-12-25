@@ -21,6 +21,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>12.0</LangVersion>
     <DefaultItemExcludes>$(DefaultItemExcludes);Tests\**</DefaultItemExcludes>
+    <DefineConstants Condition="'$(GITHUB_ACTIONS)' == 'true'">$(DefineConstants);CI_SMOKE</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>

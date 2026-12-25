@@ -39,6 +39,8 @@ public sealed partial class FindMyWindow : Window
     public FindMyWindow()
     {
         InitializeComponent();
+        SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop();
+        ExtendsContentIntoTitleBar = true;
         _hwnd = WindowNative.GetWindowHandle(this);
 
         if (AppWindow.Presenter is OverlappedPresenter presenter)

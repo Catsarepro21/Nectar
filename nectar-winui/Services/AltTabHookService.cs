@@ -29,11 +29,11 @@ public sealed class AltTabHookService : IDisposable
     private Win32InteropHelper.LowLevelKeyboardProc? _proc;
     private GCHandle _procPin;
     private AltTabWindow? _window;
-    private bool _isEnabled = true;
-    private bool _switcherVisible;
+    private volatile bool _isEnabled = true;
+    private volatile bool _switcherVisible;
     private long _switcherSessionId;
-    private bool _winKeyDownAlone;
-    private bool _winKeyHeld;
+    private volatile bool _winKeyDownAlone;
+    private volatile bool _winKeyHeld;
     private long _lastNotchToggleTick;
     private long _lastSpotlightToggleTick;
 
@@ -216,12 +216,21 @@ public sealed class AltTabHookService : IDisposable
             {
                 int capturedVk = vk;
                 string keyName = vk == Win32InteropHelper.VK_CAPITAL ? "Caps Lock" : "Num Lock";
-                _ = Task.Run(async () =>
+                // Toggle state flips immediately after this keydown is processed; read on UI/dispatcher thread when available
+                // so GetKeyState queries a thread with a live message queue instead of a thread-pool worker.
+                var dq = _window?.DispatcherQueue;
+                if (dq is not null)
                 {
-                    await Task.Delay(25);
-                    bool isOn = (Win32InteropHelper.GetKeyState(capturedVk) & 0x0001) != 0;
-                    LockKeyToggled?.Invoke(this, (keyName, isOn));
-                });
+                    _ = Task.Run(async () =>
+                    {
+                        await Task.Delay(25);
+                        dq.TryEnqueue(() =>
+                        {
+                            bool isOn = (Win32InteropHelper.GetKeyState(capturedVk) & 0x0001) != 0;
+                            LockKeyToggled?.Invoke(this, (keyName, isOn));
+                        });
+                    });
+                }
             }
 
             // 3. Hardware Volume Keys -> Obsidian Volume Flyout (suppress legacy OSD when enabled)

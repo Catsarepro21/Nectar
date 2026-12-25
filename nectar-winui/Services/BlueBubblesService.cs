@@ -285,11 +285,12 @@ public sealed class BlueBubblesService : IDisposable
 
     public async Task<bool> FetchRecentMessagesAsync(bool raiseBannerForNew = false)
     {
-        long gen = Volatile.Read(ref _configGeneration);
+        long gen;
         string url;
         string pwd;
         lock (_sync)
         {
+            gen = Volatile.Read(ref _configGeneration);
             url = _serverUrl;
             pwd = _password;
         }

@@ -16,6 +16,7 @@ public partial class App : Application
     public static GamingModeService GamingMode { get; } = new();
     public static AccentService Accent { get; } = new();
     public static MediaService Media { get; } = new();
+    public static LyricsService Lyrics { get; } = new();
     public static LocalBuilderService LocalBuilder { get; } = new();
     public static TaskbarService Taskbar { get; } = new();
     public static WeatherService Weather { get; } = new();
@@ -66,8 +67,9 @@ public partial class App : Application
         Console.CancelKeyPress += (_, _) => CleanupGlobalHooks();
         UnhandledException += (_, e) =>
         {
+            // Log without tearing down live hooks or releasing the single-instance mutex;
+            // fatal exits are still covered by AppDomain.UnhandledException and ProcessExit.
             Win32InteropHelper.Log($"UnhandledException: {e.Exception}");
-            CleanupGlobalHooks();
         };
     }
 
@@ -139,9 +141,12 @@ public partial class App : Application
         GamingMode.SetStreamingSuppression(StreamingMode.IsActive);
         SyncActivity();
         StreamingMode.Initialize();
+#if CI_SMOKE || DEBUG
         StartSmokeControlWatcherIfEnabled();
+#endif
     }
 
+#if CI_SMOKE || DEBUG
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool SetCursorPos(int X, int Y);
 
@@ -292,6 +297,8 @@ public partial class App : Application
             catch { }
         });
     }
+#endif
+
     public void OpenIslandTab(int tabIndex) => _islandWindow?.OpenExpandedTab(tabIndex, openedExternally: true);
     public void OpenCalendarAgenda() => _islandWindow?.OpenCalendarAgenda(openedExternally: true);
     public void OpenAlertsInbox() => _islandWindow?.OpenAlertsInbox(openedExternally: true);
@@ -333,6 +340,7 @@ public partial class App : Application
             onCompletedMessage: msg => _islandWindow?.ShowTransientToast("Capture", msg, string.Empty));
         overlay.Activate();
     }
+
 
     public void OpenSettings()
     {

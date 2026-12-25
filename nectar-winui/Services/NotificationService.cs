@@ -28,7 +28,7 @@ public sealed class NotificationService : IDisposable
     private readonly List<IntPtr> _cloakedToastHwnds = [];
     private UserNotificationListener? _listener;
     private bool _listenerWired;
-    private bool _suppressNativeToasts;
+    private volatile bool _suppressNativeToasts;
     private Win32InteropHelper.WinEventDelegate? _toastShowProc;
     private GCHandle _toastShowPin;
     private IntPtr _toastShowHook = IntPtr.Zero;
@@ -363,7 +363,15 @@ public sealed class NotificationService : IDisposable
 
     private void InstallToastCloakHook()
     {
-        if (_toastShowHook != IntPtr.Zero) return;
+        lock (_sync)
+        {
+            if (_toastShowHook != IntPtr.Zero) return;
+            InstallToastCloakHookLocked();
+        }
+    }
+
+    private void InstallToastCloakHookLocked()
+    {
         try
         {
             _toastShowProc = OnToastWinEvent;
