@@ -320,7 +320,7 @@ public sealed class WakeAnchorService : IDisposable
     private List<MonitorAnchorTopology> EnumerateMonitors()
     {
         var list = new List<MonitorAnchorTopology>();
-        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (hMon, _, _, _) =>
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (hMon, hdc, lprc, dwData) =>
         {
             var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
             if (GetMonitorInfoW(hMon, ref info))
@@ -345,7 +345,7 @@ public sealed class WakeAnchorService : IDisposable
     private List<WindowAnchorRecord> EnumerateRestorableWindows()
     {
         var list = new List<WindowAnchorRecord>();
-        EnumWindows((hwnd, _) =>
+        EnumWindows((hwnd, lParam) =>
         {
             if (hwnd == IntPtr.Zero || !IsWindowVisible(hwnd)) return true;
             if (GetWindowTextLengthW(hwnd) <= 0) return true;

@@ -281,7 +281,7 @@ public sealed class HeadphoneAutoMuteService : IDisposable
         if (obj is null) return;
         try
         {
-            if (Marshal.IsComObject(obj)) Marshal.ReleaseComObject(obj);
+            if (OperatingSystem.IsWindows() && Marshal.IsComObject(obj)) Marshal.ReleaseComObject(obj);
         }
         catch { }
     }
