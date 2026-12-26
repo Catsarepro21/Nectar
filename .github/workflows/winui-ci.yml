@@ -242,8 +242,8 @@ jobs:
               $rawLog = Get-Content -Path $winuiLogSrc -Raw -ErrorAction SilentlyContinue
               if (-not [string]::IsNullOrWhiteSpace($rawLog)) {
                 $winuiLogContent = $rawLog
-                if ($rawLog -match "UnhandledException") {
-                  $failureReasons.Add("winui.log recorded an UnhandledException")
+                if ($rawLog -match "UnhandledException|\bctor error:") {
+                  $failureReasons.Add("winui.log recorded a constructor error or unhandled exception")
                 }
               } else {
                 $winuiLogContent = "_winui.log exists but is empty._"

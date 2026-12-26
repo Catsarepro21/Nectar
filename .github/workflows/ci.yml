@@ -16,6 +16,9 @@ concurrency:
 jobs:
   verify:
     runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: archive/legacy-tauri-vite
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -30,7 +33,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          workspaces: archive/legacy-tauri-vite/src-tauri
+
+      # The archived frontend still references the shared scripts beside package.json.
+      - name: Stage shared scripts for the archived app
+        shell: pwsh
+        run: Copy-Item -Recurse -Force "$env:GITHUB_WORKSPACE/scripts" .
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -47,6 +55,6 @@ jobs:
           bun run build
 
       - name: Run Rust tests
-        working-directory: src-tauri
+        working-directory: archive/legacy-tauri-vite/src-tauri
         run: |
           cargo test --locked --bin nectar -- --skip nectar_drop::

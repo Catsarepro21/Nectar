@@ -147,6 +147,10 @@ public sealed partial class IslandWindow : Window
 
     public IslandWindow()
     {
+        // UpdateClock reads this timer through Izzy during the first render.
+        _focusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _focusTimer.Tick += OnFocusTick;
+
         InitializeComponent();
         _hwnd = WindowNative.GetWindowHandle(this);
 
@@ -225,7 +229,6 @@ public sealed partial class IslandWindow : Window
         _clockTimer.Tick += (_, _) =>
         {
             UpdateClock();
-            UpdateIzzyPetVisual();
             if (_isExpanded && _activeTab == 0)
             {
                 RefreshSystemMetricsAsync();
@@ -251,9 +254,6 @@ public sealed partial class IslandWindow : Window
                 _mediaTickTimer.Stop();
             }
         };
-
-        _focusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _focusTimer.Tick += OnFocusTick;
 
         // Snappy 60ms hover-intent debounce for instant hover-to-expand (zero click required)
         _hoverExpandTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
