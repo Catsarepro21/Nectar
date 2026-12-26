@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="Nectar.WinUI.Windows.AltTabWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Nectar Kinetic Orbit">
+
+    <Grid Width="460" Height="460" Background="Transparent">
+        <!-- Circular Obsidian Acrylic Surface with 1.25px Specular Ring -->
+        <Border x:Name="OrbitCircleSurface"
+                Width="460"
+                Height="460"
+                CornerRadius="230"
+                Background="Transparent"
+                BorderBrush="{StaticResource RimSpecularBrush}"
+                BorderThickness="1">
+            <Grid>
+                <!-- Subtle inner orbital guide ring -->
+                <Ellipse Width="336"
+                         Height="336"
+                         Stroke="#16FFFFFF"
+                         StrokeThickness="1"
+                         HorizontalAlignment="Center"
+                         VerticalAlignment="Center" />
+
+                <!-- Orbital App Nodes Layer -->
+                <Canvas x:Name="OrbitNodesCanvas" Width="460" Height="460" />
+
+                <!-- Overflow indicator if >12 windows -->
+                <Border x:Name="OverflowBadge"
+                        Visibility="Collapsed"
+                        Background="#E6151821"
+                        BorderBrush="#24FFFFFF"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="8,3"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Bottom"
+                        Margin="0,0,0,18">
+                    <TextBlock x:Name="OverflowBadgeText"
+                               Text="+2 more"
+                               FontFamily="Segoe UI Variable"
+                               FontSize="10.5"
+                               FontWeight="SemiBold"
+                               Typography.NumeralAlignment="Tabular"
+                               Foreground="#9AA3B2" />
+                </Border>
+
+                <!-- Central Live Preview Hub (DwmRegisterThumbnail target area) -->
+                <StackPanel HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Margin="0,24,0,0"
+                            Spacing="8"
+                            Width="220">
+                    <Border x:Name="PreviewFrame"
+                            Width="210"
+                            Height="132"
+                            CornerRadius="14"
+                            Background="#480A0D14"
+                            BorderBrush="#24FFFFFF"
+                            BorderThickness="1"
+                            HorizontalAlignment="Center" />
+
+                    <StackPanel Spacing="2" HorizontalAlignment="Center" Width="216">
+                        <TextBlock x:Name="SelectedTitleText"
+                                   Text="Window Title"
+                                   FontFamily="Segoe UI Variable"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="#F5F7FA"
+                                   TextAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"
+                                   MaxLines="1" />
+                        <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                            <TextBlock x:Name="SelectedAppText"
+                                       Text="Application"
+                                       FontFamily="Segoe UI Variable"
+                                       FontSize="11"
+                                       Foreground="#9AA3B2"
+                                       TextTrimming="CharacterEllipsis"
+                                       MaxWidth="148" />
+                            <TextBlock x:Name="CounterText"
+                                       Text="1 / 1"
+                                       FontFamily="Segoe UI Variable"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Typography.NumeralAlignment="Tabular"
+                                       Foreground="#8E98AA" />
+                        </StackPanel>
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

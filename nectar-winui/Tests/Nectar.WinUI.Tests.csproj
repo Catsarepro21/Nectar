@@ -1,0 +1,66 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <LangVersion>12.0</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Services\AdaptiveModel.cs" Link="AdaptiveModel.cs" />
+    <Compile Include="..\Services\OtpCodeExtractor.cs" Link="OtpCodeExtractor.cs" />
+    <Compile Include="..\Services\SpringMath.cs" Link="SpringMath.cs" />
+    <Compile Include="..\Services\CommandPaletteEngine.cs" Link="CommandPaletteEngine.cs" />
+    <Compile Include="..\Services\WindowSnapService.cs" Link="WindowSnapService.cs" />
+    <Compile Include="..\Services\ClipboardSyncProtocol.cs" Link="ClipboardSyncProtocol.cs" />
+    <Compile Include="..\Services\IcsParser.cs" Link="IcsParser.cs" />
+    <Compile Include="..\Services\WeatherService.cs" Link="WeatherService.cs" />
+    <Compile Include="..\Services\SignalRgbService.cs" Link="SignalRgbService.cs" />
+    <Compile Include="..\Services\ScriptAndSnippetService.cs" Link="ScriptAndSnippetService.cs" />
+    <Compile Include="..\Services\WorkspaceJumpService.cs" Link="WorkspaceJumpService.cs" />
+    <Compile Include="..\Services\AgentHookService.cs" Link="AgentHookService.cs" />
+    <Compile Include="..\Services\BrowserBookmarkService.cs" Link="BrowserBookmarkService.cs" />
+    <Compile Include="..\Services\TailscaleService.cs" Link="TailscaleService.cs" />
+    <Compile Include="..\Services\TerminalProfileService.cs" Link="TerminalProfileService.cs" />
+    <Compile Include="..\Services\PortProcessService.cs" Link="PortProcessService.cs" />
+    <Compile Include="..\Services\PlayniteService.cs" Link="PlayniteService.cs" />
+    <Compile Include="..\Services\AdGuardHomeService.cs" Link="AdGuardHomeService.cs" />
+    <Compile Include="..\Services\AppIntegrationService.cs" Link="AppIntegrationService.cs" />
+    <Compile Include="..\Services\ReliabilityHelpers.cs" Link="ReliabilityHelpers.cs" />
+    <Compile Include="..\Services\FindMyProtocol.cs" Link="FindMyProtocol.cs" />
+    <Compile Include="..\Services\StreamingModeEvaluator.cs" Link="StreamingModeEvaluator.cs" />
+    <Compile Include="..\Services\DockProfileMatcher.cs" Link="DockProfileMatcher.cs" />
+    <Compile Include="..\Services\BlueBubblesSyncEngine.cs" Link="BlueBubblesSyncEngine.cs" />
+    <Compile Include="..\Services\SelfTestRunner.cs" Link="SelfTestRunner.cs" />
+    <Compile Include="..\Services\Integrations\IntegrationCatalog.cs" Link="Integrations\IntegrationCatalog.cs" />
+    <Compile Include="..\Services\Integrations\NotchAndDockIntegrations.cs" Link="Integrations\NotchAndDockIntegrations.cs" />
+    <Compile Include="..\Services\Integrations\SpotlightAndControlsIntegrations.cs" Link="Integrations\SpotlightAndControlsIntegrations.cs" />
+    <Compile Include="..\Services\Integrations\DropAndAlertsIntegrations.cs" Link="Integrations\DropAndAlertsIntegrations.cs" />
+    <Compile Include="..\Services\RadialRingEngine.cs" Link="RadialRingEngine.cs" />
+    <Compile Include="..\Services\DisplayBrightnessEngine.cs" Link="DisplayBrightnessEngine.cs" />
+    <Compile Include="..\Services\IzzyPetEngine.cs" Link="IzzyPetEngine.cs" />
+    <Compile Include="..\Services\GoogleDesktopLensService.cs" Link="GoogleDesktopLensService.cs" />
+    <Compile Include="..\Services\WindowsSearchEngine.cs" Link="WindowsSearchEngine.cs" />
+    <Compile Include="..\Services\DisplayRefreshService.cs" Link="DisplayRefreshService.cs" />
+    <Compile Include="..\Services\SideStoreRefreshEngine.cs" Link="SideStoreRefreshEngine.cs" />
+    <Compile Include="..\Services\LyricsService.cs" Link="LyricsService.cs" />
+    <Compile Include="..\Services\ShakeShelfEngine.cs" Link="ShakeShelfEngine.cs" />
+    <Compile Include="..\Services\VectorSnapEngine.cs" Link="VectorSnapEngine.cs" />
+    <Compile Include="..\Services\FocusDimmerService.cs" Link="FocusDimmerService.cs" />
+    <Compile Include="..\Services\UsbDeviceService.cs" Link="UsbDeviceService.cs" />
+    <Compile Include="..\Services\DictationService.cs" Link="DictationService.cs" />
+    <Compile Include="..\Services\SmartLensEngine.cs" Link="SmartLensEngine.cs" />
+    <Compile Include="..\Services\RecentFileCatcherService.cs" Link="RecentFileCatcherService.cs" />
+    <Compile Include="..\Services\WakeAnchorService.cs" Link="WakeAnchorService.cs" />
+    <Compile Include="..\Services\HeadphoneAutoMuteService.cs" Link="HeadphoneAutoMuteService.cs" />
+    <Compile Include="..\Services\FileLocksmithService.cs" Link="FileLocksmithService.cs" />
+  </ItemGroup>
+</Project>

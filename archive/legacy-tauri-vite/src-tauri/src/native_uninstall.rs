@@ -141,65 +141,12 @@ fn remove_registry(all_users: bool) {
 // Files Nectar itself puts in the install folder (the payload is just nectar.exe)
 const APP_FILES: &[&str] = &["nectar.exe", "uninstall.exe", ".install-scope"];
 
-// True when the folder belongs to Nectar alone and can be removed as a whole
-fn is_dedicated_install_dir(dir: &Path) -> bool {
-    let Some(name) = dir.file_name().map(|n| n.to_string_lossy().to_lowercase()) else {
-        return false;
-    };
-
-    // Folder name must identify a Nectar install
-    if !name.contains("nectar") {
-        return false;
-    }
-
-    // Never a drive root
-    if dir.parent().is_none() {
-        return false;
-    }
-
-    // Never the user profile, Desktop or Downloads
-    if let Ok(userprofile) = std::env::var("USERPROFILE") {
-        let user_path = Path::new(&userprofile);
-        if dir == user_path || dir == user_path.join("Desktop") || dir == user_path.join("Downloads") {
-            return false;
-        }
-    }
-
-    true
-}
-
-const REMOVE_DIR_SCRIPT: &str = "\
-Wait-Process -Id ([int]$env:NECTAR_PID) -ErrorAction SilentlyContinue; \
-$dir = $env:NECTAR_INSTALL_DIR; \
-for ($i = 0; $i -lt 40 -and (Test-Path -LiteralPath $dir); $i++) { \
-  Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue -ErrorVariable failed; \
-  if (Test-Path -LiteralPath $dir) { Start-Sleep -Milliseconds 500 } \
-}; \
-if (Test-Path -LiteralPath $dir) { \
-  Add-Content -LiteralPath ([IO.Path]::Combine($env:TEMP, 'nectar-uninstall.log')) ('Could not remove ' + $env:NECTAR_INSTALL_DIR + ': ' + ($failed | Out-String)); \
-  $scheduled = $false; \
-  try { \
-    Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class NectarNative { [DllImport(\"kernel32.dll\", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool MoveFileExW(string lpExistingFileName, IntPtr lpNewFileName, uint dwFlags); public static bool DeleteOnReboot(string path) { return MoveFileExW(path, IntPtr.Zero, 4); } }' -ErrorAction Stop; \
-    $targets = @(); \
-    $targets += @(Get-ChildItem -LiteralPath $dir -Recurse -Force -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }); \
-    $targets += @(Get-ChildItem -LiteralPath $dir -Recurse -Force -Directory -ErrorAction SilentlyContinue | Sort-Object { $_.FullName.Length } -Descending | ForEach-Object { $_.FullName }); \
-    $targets += $dir; \
-    $scheduled = $true; \
-    foreach ($t in $targets) { if ($t -and -not [NectarNative]::DeleteOnReboot($t)) { $scheduled = $false } } \
-  } catch { $scheduled = $false }; \
-  if (-not $scheduled) { \
-    $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($dir)); \
-    $inner = '$p = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(''' + $b64 + ''')); Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue'; \
-    $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($inner)); \
-    New-ItemProperty -Path $env:NECTAR_RUN_ONCE -Name 'NectarCleanup' -Value ('powershell.exe -NoProfile -WindowStyle Hidden -EncodedCommand ' + $enc) -Force -ErrorAction SilentlyContinue | Out-Null \
-  } \
-}";
-
+// A folder name never establishes ownership of its other contents.
 const REMOVE_APP_FILES_SCRIPT: &str = "\
 Wait-Process -Id ([int]$env:NECTAR_PID) -ErrorAction SilentlyContinue; \
 $dir = $env:NECTAR_INSTALL_DIR; \
 $files = @('nectar.exe', 'uninstall.exe', '.install-scope') | ForEach-Object { [IO.Path]::Combine($dir, $_) }; \
-$left = { @($files | Where-Object { Test-Path -LiteralPath $_ }) }; \
+$left = { @($files | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }) }; \
 for ($i = 0; $i -lt 40 -and (& $left).Count; $i++) { \
   & $left | ForEach-Object { Remove-Item -LiteralPath $_ -Force -ErrorAction SilentlyContinue -ErrorVariable +failed }; \
   if ((& $left).Count) { Start-Sleep -Milliseconds 500 } \
@@ -215,24 +162,15 @@ if ($remaining.Count) { \
   } catch { $scheduled = $false }; \
   if (-not $scheduled) { \
     $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($dir)); \
-    $inner = '$d = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(''' + $b64 + ''')); @(''nectar.exe'', ''uninstall.exe'', ''.install-scope'') | ForEach-Object { Remove-Item -LiteralPath ([IO.Path]::Combine($d, $_)) -Force -ErrorAction SilentlyContinue }'; \
+    $inner = '$d = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(''' + $b64 + ''')); @(''nectar.exe'', ''uninstall.exe'', ''.install-scope'') | ForEach-Object { $f = [IO.Path]::Combine($d, $_); if (Test-Path -LiteralPath $f -PathType Leaf) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } }'; \
     $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($inner)); \
     New-ItemProperty -Path $env:NECTAR_RUN_ONCE -Name 'NectarCleanup' -Value ('powershell.exe -NoProfile -WindowStyle Hidden -EncodedCommand ' + $enc) -Force -ErrorAction SilentlyContinue | Out-Null \
   } \
 }";
 
-fn cleanup_script(dedicated: bool) -> &'static str {
-    if dedicated {
-        REMOVE_DIR_SCRIPT
-    } else {
-        // Shared folder (e.g. D:\Apps): remove only Nectar's own files, never the folder
-        REMOVE_APP_FILES_SCRIPT
-    }
-}
-
-fn build_cleanup_command(install_dir: &Path, run_once: &str, dedicated: bool, flags: u32) -> std::process::Command {
+fn build_cleanup_command(install_dir: &Path, run_once: &str, flags: u32) -> std::process::Command {
     let mut cmd = std::process::Command::new("powershell");
-    cmd.args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", cleanup_script(dedicated)])
+    cmd.args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", REMOVE_APP_FILES_SCRIPT])
         .env("NECTAR_INSTALL_DIR", install_dir)
         .env("NECTAR_RUN_ONCE", run_once)
         .env("NECTAR_PID", std::process::id().to_string())
@@ -268,21 +206,16 @@ pub fn run() {
     remove_shortcuts(all_users);
     remove_registry(all_users);
 
-    let dedicated = is_dedicated_install_dir(&install_dir);
     let run_once = if all_users {
         r"HKLM:\Software\Microsoft\Windows\CurrentVersion\RunOnce"
     } else {
         r"HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce"
     };
-    let spawn = |flags: u32| build_cleanup_command(&install_dir, run_once, dedicated, flags).spawn();
+    let spawn = |flags: u32| build_cleanup_command(&install_dir, run_once, flags).spawn();
     let spawned = spawn(CREATE_NO_WINDOW | 0x0100_0000).or_else(|_| spawn(CREATE_NO_WINDOW));
 
     if spawned.is_err() {
-        let text = if dedicated {
-            format!("Nectar was unregistered, but its folder couldn't be removed automatically. You can delete it yourself:\n\n{}", install_dir.display())
-        } else {
-            format!("Nectar was unregistered, but its files couldn't be removed automatically. You can delete {} yourself from:\n\n{}", APP_FILES.join(", "), install_dir.display())
-        };
+        let text = format!("Nectar was unregistered, but its files couldn't be removed automatically. You can delete {} yourself from:\n\n{}", APP_FILES.join(", "), install_dir.display());
         message(&text, MB_OK | MB_ICONINFORMATION);
         return;
     }
@@ -295,20 +228,31 @@ mod tests {
     use std::ffi::OsStr;
 
     #[test]
-    fn dedicated_dir_needs_nectar_in_its_name() {
-        assert!(is_dedicated_install_dir(Path::new(r"C:\Users\u\AppData\Local\Programs\Nectar")));
-        assert!(is_dedicated_install_dir(Path::new(r"D:\Apps\nectar-beta")));
-        assert!(!is_dedicated_install_dir(Path::new(r"D:\Apps")));
-    }
-
-    #[test]
-    fn drive_root_is_never_dedicated() {
-        assert!(!is_dedicated_install_dir(Path::new(r"D:\")));
+    fn cleanup_preserves_user_files_in_nectar_named_folder() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("Nectar [portable] & data {nonce}"));
+        std::fs::create_dir(&root).unwrap();
+        let keep = root.join("personal.txt");
+        std::fs::write(&keep, b"keep").unwrap();
+        for file in APP_FILES {
+            std::fs::write(root.join(file), b"payload").unwrap();
+        }
+        let result = build_cleanup_command(&root, "", CREATE_NO_WINDOW)
+            .env("NECTAR_PID", "2147483647")
+            .status().expect("run cleanup on temporary payload");
+        assert!(result.success());
+        assert_eq!(std::fs::read(&keep).unwrap(), b"keep");
+        for file in APP_FILES {
+            assert!(!root.join(file).exists());
+        }
+        std::fs::remove_file(keep).unwrap();
+        std::fs::remove_dir(root).unwrap();
     }
 
     #[test]
     fn shared_folder_cleanup_only_targets_app_files() {
-        let script = cleanup_script(false);
+        let script = REMOVE_APP_FILES_SCRIPT;
         for file in APP_FILES {
             assert!(script.contains(&format!("'{file}'")));
         }
@@ -327,27 +271,25 @@ mod tests {
         let run_once = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce";
 
         for path in paths_with_punctuation {
-            for dedicated in [true, false] {
-                let cmd = build_cleanup_command(path, run_once, dedicated, CREATE_NO_WINDOW);
-                let args: Vec<String> = cmd
-                    .get_args()
-                    .map(|a| a.to_string_lossy().into_owned())
-                    .collect();
-                let script = args.last().expect("powershell -Command script");
+            let cmd = build_cleanup_command(path, run_once, CREATE_NO_WINDOW);
+            let args: Vec<String> = cmd
+                .get_args()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            let script = args.last().expect("powershell -Command script");
 
-                assert_eq!(script, cleanup_script(dedicated));
-                assert!(!script.contains(&path.to_string_lossy().into_owned()));
-                assert!(!script.contains("cmd /c"));
-                assert!(script.contains("$env:NECTAR_INSTALL_DIR"));
-                assert!(script.contains("$env:NECTAR_RUN_ONCE"));
-                assert!(script.contains("$env:NECTAR_PID"));
-                assert!(script.contains("MoveFileExW"));
+            assert_eq!(script, REMOVE_APP_FILES_SCRIPT);
+            assert!(!script.contains(&path.to_string_lossy().into_owned()));
+            assert!(!script.contains("cmd /c"));
+            assert!(script.contains("$env:NECTAR_INSTALL_DIR"));
+            assert!(script.contains("$env:NECTAR_RUN_ONCE"));
+            assert!(script.contains("$env:NECTAR_PID"));
+            assert!(script.contains("MoveFileExW"));
 
-                let envs: Vec<(&OsStr, Option<&OsStr>)> = cmd.get_envs().collect();
-                assert!(envs.contains(&(OsStr::new("NECTAR_INSTALL_DIR"), Some(path.as_os_str()))));
-                assert!(envs.contains(&(OsStr::new("NECTAR_RUN_ONCE"), Some(OsStr::new(run_once)))));
-                assert!(envs.iter().any(|(k, v)| *k == OsStr::new("NECTAR_PID") && v.is_some()));
-            }
+            let envs: Vec<(&OsStr, Option<&OsStr>)> = cmd.get_envs().collect();
+            assert!(envs.contains(&(OsStr::new("NECTAR_INSTALL_DIR"), Some(path.as_os_str()))));
+            assert!(envs.contains(&(OsStr::new("NECTAR_RUN_ONCE"), Some(OsStr::new(run_once)))));
+            assert!(envs.iter().any(|(k, v)| *k == OsStr::new("NECTAR_PID") && v.is_some()));
         }
     }
 }

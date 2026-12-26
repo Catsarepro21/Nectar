@@ -1,0 +1,114 @@
+<Window
+    x:Class="Nectar.WinUI.Windows.SpotlightWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Nectar Search">
+
+    <Grid x:Name="RootGrid"
+          Background="Transparent"
+          PreviewKeyDown="RootGrid_PreviewKeyDown">
+        <Border x:Name="PaletteSurface"
+                CornerRadius="22"
+                Background="{StaticResource SurfaceShellRegular}"
+                BorderBrush="{StaticResource RimSpecularBrush}"
+                BorderThickness="1"
+                Padding="14,12,14,10"
+                VerticalAlignment="Bottom">
+            <Grid RowSpacing="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Dynamic Results List (expands upward above the search bar, guarded against overflow) -->
+                <ScrollViewer Grid.Row="0"
+                              MaxHeight="420"
+                              VerticalAlignment="Bottom"
+                              VerticalScrollBarVisibility="Hidden"
+                              HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="ResultsPanel"
+                                VerticalAlignment="Bottom"
+                                Spacing="3" />
+                </ScrollViewer>
+
+                <!-- Subtle Hairline Divider -->
+                <Border Grid.Row="1" Height="1" Background="#1CFFFFFF" />
+
+                <!-- Search Input Bar (locked right above the Dock) -->
+                <Grid Grid.Row="2" ColumnSpacing="10" Height="42">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Grid.Column="0"
+                              Glyph="&#xE721;"
+                              FontSize="16"
+                              Foreground="#C8D0DE"
+                              VerticalAlignment="Center"
+                              Margin="4,0,0,0" />
+                    <TextBox x:Name="SearchBox"
+                             Grid.Column="1"
+                             PlaceholderText="Search apps, files, Windows settings, or type a path..."
+                             FontFamily="Segoe UI Variable"
+                             FontSize="15"
+                             Foreground="#F5F7FA"
+                             Background="Transparent"
+                             BorderThickness="0"
+                             Padding="0,8,0,6"
+                             VerticalAlignment="Center"
+                             IsSpellCheckEnabled="False"
+                             IsTextPredictionEnabled="False"
+                             TextChanged="SearchBox_TextChanged">
+                        <TextBox.Resources>
+                            <SolidColorBrush x:Key="TextControlBackground" Color="Transparent" />
+                            <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent" />
+                            <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent" />
+                            <SolidColorBrush x:Key="TextControlBorderBrush" Color="Transparent" />
+                            <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="Transparent" />
+                            <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="Transparent" />
+                        </TextBox.Resources>
+                    </TextBox>
+                    <Border Grid.Column="2"
+                            CornerRadius="7"
+                            Background="#16FFFFFF"
+                            BorderBrush="#1EFFFFFF"
+                            BorderThickness="1"
+                            Padding="7,3"
+                            VerticalAlignment="Center">
+                        <TextBlock x:Name="ShortcutHintText"
+                                   Text="ESC"
+                                   FontFamily="Segoe UI Variable"
+                                   FontSize="10"
+                                   FontWeight="SemiBold"
+                                   Foreground="#94A3B8" />
+                    </Border>
+                </Grid>
+
+                <!-- Footer Hint Bar -->
+                <Grid Grid.Row="3" Margin="4,0,4,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="FooterStatusText"
+                               Grid.Column="0"
+                               Text="↑↓ · ↵ Open · Ctrl+↵ Admin · Shift+↵ Folder · Ctrl+C Copy · Ctrl+Esc Start"
+                               FontFamily="Segoe UI Variable"
+                               FontSize="10.5"
+                               Foreground="{StaticResource TextTertiary}"
+                               VerticalAlignment="Center" />
+                    <TextBlock x:Name="ResultCountText" Typography.NumeralAlignment="Tabular"
+                               Grid.Column="1"
+                               Text=""
+                               FontFamily="Segoe UI Variable"
+                               FontSize="10.5"
+                               Foreground="#8E98AA"
+                               VerticalAlignment="Center" />
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>
