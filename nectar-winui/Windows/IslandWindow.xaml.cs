@@ -3429,7 +3429,7 @@ public sealed partial class IslandWindow : Window
                     deferral.Complete();
                 }
             };
-            rowBorder.DropCompleted += (_, args) =>
+            rowBorder.DropCompleted += (senderEl, args) =>
             {
                 if (!isScreenshot || args.DropResult == global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.None)
                     return;
