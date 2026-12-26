@@ -55,7 +55,7 @@ public sealed partial class CaptureOverlayWindow : Window
         Win32InteropHelper.ApplyBorderlessOverlayStyles(_hwnd, Win32InteropHelper.DWMWCP_DONOTROUND, nonActivating: false);
         Win32InteropHelper.ExtendFrameForAcrylic(_hwnd);
 
-        var monitor = Win32InteropHelper.GetMonitorInfoFromCursor();
+        var (monitor, monitorScale) = Win32InteropHelper.GetMonitorAndScaleFromCursor();
         _originScreenX = monitor.rcMonitor.Left;
         _originScreenY = monitor.rcMonitor.Top;
 
@@ -68,7 +68,7 @@ public sealed partial class CaptureOverlayWindow : Window
             monitor.rcMonitor.Height,
             Win32InteropHelper.SWP_SHOWWINDOW | Win32InteropHelper.SWP_FRAMECHANGED);
 
-        _scale = Math.Max(1.0, Win32InteropHelper.GetScaleFactor(_hwnd));
+        _scale = Math.Max(1.0, monitorScale > 0 ? monitorScale : Win32InteropHelper.GetScaleFactor(_hwnd));
 
         if (_mode == ScreenCaptureMode.Eyedropper)
         {

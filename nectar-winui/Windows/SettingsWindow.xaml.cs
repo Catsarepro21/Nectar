@@ -62,6 +62,16 @@ public sealed partial class SettingsWindow : Window
         RadialRingToggle.IsOn = App.Settings.RadialRingEnabled;
         BrightnessEdgeSliderToggle.IsOn = App.Settings.BrightnessEdgeSliderEnabled;
         IzzyPetToggle.IsOn = App.Settings.IzzyPetEnabled;
+        int dimmerPct = (int)Math.Round(App.FocusDimmer.Intensity * 100.0);
+        FocusDimmerIntensitySlider.Value = Math.Clamp(dimmerPct, 20, 90);
+        FocusDimmerIntensityLabel.Text = $"{(int)FocusDimmerIntensitySlider.Value}%";
+        ShakeShelfToggle.IsOn = App.ShakeShelf.IsEnabled;
+        DownloadCatcherToggle.IsOn = App.RecentFileCatcher.IsEnabled;
+        AutoDeleteScreenshotsToggle.IsOn = App.RecentFileCatcher.AutoDeleteUsedScreenshots;
+        WakeAnchorToggle.IsOn = App.WakeAnchor.IsEnabled;
+        AutoMuteUnplugToggle.IsOn = App.HeadphoneAutoMute.IsEnabled;
+        CleanCopyToggle.IsOn = App.ClipboardHistory.CleanCopyUrlScrubEnabled;
+        DictationEndpointBox.Text = App.Dictation.EndpointUrl;
         SyncKeepAwakeCombo();
         GamingModeToggle.IsOn = App.GamingMode.ManualOverride;
         CalendarIcsUrlsBox.Text = string.Join(Environment.NewLine, App.Calendar.FeedUrls);
@@ -900,6 +910,75 @@ public sealed partial class SettingsWindow : Window
         if (_initializing) return;
         App.Settings.IzzyPetEnabled = IzzyPetToggle.IsOn;
         (Application.Current as App)?.SyncIzzyPetVisibility();
+    }
+
+    private void FocusDimmerIntensitySlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    {
+        if (FocusDimmerIntensityLabel is not null)
+        {
+            FocusDimmerIntensityLabel.Text = $"{(int)Math.Round(e.NewValue)}%";
+        }
+        if (_initializing) return;
+        App.FocusDimmer.SetIntensity(e.NewValue / 100.0);
+        App.Settings.SaveToDisk();
+    }
+
+    private void ShakeShelfToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        App.ShakeShelf.IsEnabled = ShakeShelfToggle.IsOn;
+        App.Settings.SaveToDisk();
+    }
+
+    private void DownloadCatcherToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        App.RecentFileCatcher.IsEnabled = DownloadCatcherToggle.IsOn;
+        App.Settings.SaveToDisk();
+    }
+
+    private void AutoDeleteScreenshotsToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        App.RecentFileCatcher.AutoDeleteUsedScreenshots = AutoDeleteScreenshotsToggle.IsOn;
+        App.Settings.SaveToDisk();
+    }
+
+    private void WakeAnchorToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        App.WakeAnchor.IsEnabled = WakeAnchorToggle.IsOn;
+        App.Settings.SaveToDisk();
+    }
+
+    private void AutoMuteUnplugToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        App.HeadphoneAutoMute.IsEnabled = AutoMuteUnplugToggle.IsOn;
+        App.Settings.SaveToDisk();
+    }
+
+    private void CleanCopyToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        App.ClipboardHistory.CleanCopyUrlScrubEnabled = CleanCopyToggle.IsOn;
+        App.Settings.SaveToDisk();
+    }
+
+    private void ApplyDictationEndpoint_Click(object sender, RoutedEventArgs e)
+    {
+        string raw = DictationEndpointBox.Text?.Trim() ?? string.Empty;
+        if (DictationService.TryNormalizeLocalEndpoint(raw, out string normalized))
+        {
+            App.Dictation.EndpointUrl = normalized;
+            DictationEndpointBox.Text = normalized;
+            DictationEndpointStatusText.Text = "Saved loopback Whisper endpoint.";
+            App.Settings.SaveToDisk();
+        }
+        else
+        {
+            DictationEndpointStatusText.Text = "Blocked: endpoint must be http://127.0.0.1, localhost, or ::1.";
+        }
     }
 
     private void GenerateClipSyncSecret_Click(object sender, RoutedEventArgs e)

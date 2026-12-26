@@ -701,6 +701,22 @@ internal static class Win32InteropHelper
         return GetMonitorInfoOrFallback(monitor);
     }
 
+    [DllImport("shcore.dll")]
+    private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+
+    public static double GetScaleFactorForMonitor(IntPtr hMonitor)
+    {
+        try
+        {
+            if (hMonitor != IntPtr.Zero && GetDpiForMonitor(hMonitor, 0 /* MDT_EFFECTIVE_DPI */, out uint dpiX, out _) == 0 && dpiX >= 48)
+            {
+                return dpiX / 96.0;
+            }
+        }
+        catch { }
+        return 1.0;
+    }
+
     public static MONITORINFO GetMonitorInfoFromCursor()
     {
         if (GetCursorPos(out var pt))
@@ -708,6 +724,20 @@ internal static class Win32InteropHelper
             return GetMonitorInfoFromPoint(pt.X, pt.Y);
         }
         return GetPrimaryMonitorInfo(IntPtr.Zero);
+    }
+
+    public static (MONITORINFO Monitor, double ScaleFactor) GetMonitorAndScaleFromCursor()
+    {
+        IntPtr hMon = IntPtr.Zero;
+        if (GetCursorPos(out var pt))
+        {
+            hMon = MonitorFromPoint(new POINT { X = pt.X, Y = pt.Y }, MONITOR_DEFAULTTOPRIMARY);
+        }
+        if (hMon == IntPtr.Zero)
+        {
+            hMon = MonitorFromPoint(new POINT { X = 0, Y = 0 }, MONITOR_DEFAULTTOPRIMARY);
+        }
+        return (GetMonitorInfoOrFallback(hMon), GetScaleFactorForMonitor(hMon));
     }
 
     private static MONITORINFO GetMonitorInfoOrFallback(IntPtr monitor)

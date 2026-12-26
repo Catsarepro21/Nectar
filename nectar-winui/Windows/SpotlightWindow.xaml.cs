@@ -592,6 +592,12 @@ public sealed partial class SpotlightWindow : Window
         catalog.Add(new PaletteItem("act:delete_last_screenshot", "Quick-Delete Last Used Screenshot", "Move the most recent caught screenshot or snip to Recycle Bin", "\uE74D", PaletteItemKind.Action, "Capture", "delete_last_screenshot"));
         catalog.Add(new PaletteItem("act:toggle_download_catcher", "Toggle Instant Download & Screenshot Catcher", "Auto-stage new Downloads and Screenshots into the Island Drop shelf", "\uE896", PaletteItemKind.Action, "Drop", "toggle_download_catcher"));
         catalog.Add(new PaletteItem("act:toggle_auto_delete_screenshots", "Toggle Auto-Delete Screenshots Once Used", "Automatically recycle screenshots right after dragging them out of Drop", "\uE74D", PaletteItemKind.Action, "Capture", "toggle_auto_delete_screenshots"));
+        catalog.Add(new PaletteItem("act:wake_anchor_restore", "Restore Window Positions (Wake Anchor)", "Restore multi-monitor window positions from the latest Wake Anchor snapshot", "\uE7F4", PaletteItemKind.Action, "Window", "wake_anchor_restore"));
+        catalog.Add(new PaletteItem("act:toggle_wake_anchor", "Toggle Wake Anchor (Auto-Restore on Wake)", "Enable or pause automatic window restoration after display sleep/wake", "\uE7F4", PaletteItemKind.Action, "Window", "toggle_wake_anchor"));
+        catalog.Add(new PaletteItem("act:toggle_auto_mute_unplug", "Toggle Auto-Mute on Headphone Unplug", "Automatically mute fallback speakers when headphones or headset disconnect", "\uE74F", PaletteItemKind.Action, "Audio", "toggle_auto_mute_unplug"));
+        catalog.Add(new PaletteItem("act:toggle_clean_copy", "Toggle Clean Copy (Strip Tracking URLs)", "Automatically remove utm_*, fbclid, gclid, and si params when copying links", "\uE71B", PaletteItemKind.Action, "Clipboard", "toggle_clean_copy"));
+        catalog.Add(new PaletteItem("act:paste_plain_text", "Strip Clipboard Formatting (Plain Text)", "Convert rich text on the clipboard to clean unformatted plain text", "\uE8C8", PaletteItemKind.Action, "Clipboard", "paste_plain_text"));
+        catalog.Add(new PaletteItem("act:file_locksmith", "Unlock Drop — Check What's Locking File", "Identify processes holding an open lock on the most recently copied file", "\uE785", PaletteItemKind.Action, "System", "file_locksmith"));
         catalog.Add(new PaletteItem("act:capture_color", "Pick Screen Color (#HEX)", "Sample any pixel color and copy hex code", "\uEF3C", PaletteItemKind.Action, "Capture", "capture_color"));
         catalog.Add(new PaletteItem("act:snap_left", "Snap Window: Left Half", "Tile active window to left half of work area", "\uE737", PaletteItemKind.Action, "Snap", "snap:left"));
         catalog.Add(new PaletteItem("act:snap_right", "Snap Window: Right Half", "Tile active window to right half of work area", "\uE737", PaletteItemKind.Action, "Snap", "snap:right"));
@@ -1581,6 +1587,12 @@ public sealed partial class SpotlightWindow : Window
             case "delete_last_screenshot": app?.QuickDeleteLastScreenshot(); break;
             case "toggle_download_catcher": app?.ToggleDownloadCatcher(); break;
             case "toggle_auto_delete_screenshots": app?.ToggleAutoDeleteUsedScreenshots(); break;
+            case "wake_anchor_restore": app?.RestoreWakeAnchor(); break;
+            case "toggle_wake_anchor": app?.ToggleWakeAnchor(); break;
+            case "toggle_auto_mute_unplug": app?.ToggleAutoMuteOnUnplug(); break;
+            case "toggle_clean_copy": app?.ToggleCleanCopy(); break;
+            case "paste_plain_text": app?.StripClipboardToPlainText(); break;
+            case "file_locksmith": app?.InspectLockedFileFromClipboardOrDrop(); break;
             case "pet_izzy": app?.PetIzzy(); break;
             case "focus_dimmer": app?.ToggleFocusDimmer(); break;
             case "usb_eject": app?.EjectLatestUsbDrive(); break;

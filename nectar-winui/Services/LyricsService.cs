@@ -185,31 +185,43 @@ public sealed partial class LyricsService : IDisposable
             }
         }
 
-        TrackLyricsResult? fetched = await QueryLrclibGetAsync(key, artist, title, album, durationSeconds, ct);
+        var getOutcome = await QueryLrclibGetAsync(key, artist, title, album, durationSeconds, ct);
+        TrackLyricsResult? fetched = getOutcome.Result;
+        bool definitiveNotFound = getOutcome.IsDefinitiveNotFound;
+
         if (fetched is null)
         {
-            fetched = await QueryLrclibSearchAsync(key, artist, title, durationSeconds, ct);
+            var searchOutcome = await QueryLrclibSearchAsync(key, artist, title, durationSeconds, ct);
+            fetched = searchOutcome.Result;
+            definitiveNotFound = definitiveNotFound && searchOutcome.IsDefinitiveNotFound;
         }
 
-        lock (_sync)
+        // Only populate the 6-hour negative cache when LRCLIB definitively reported no lyrics (404 + empty search).
+        // Transient timeouts, offline errors, or 5xx responses are left uncached so the next check retries.
+        if (fetched is not null || definitiveNotFound)
         {
-            if (_cache.Count >= MaxCacheEntries)
+            lock (_sync)
             {
-                string? oldestKey = _cacheTimes.OrderBy(kv => kv.Value).Select(kv => kv.Key).FirstOrDefault();
-                if (oldestKey is not null)
+                if (_cache.Count >= MaxCacheEntries)
                 {
-                    _cache.Remove(oldestKey);
-                    _cacheTimes.Remove(oldestKey);
+                    string? oldestKey = _cacheTimes.OrderBy(kv => kv.Value).Select(kv => kv.Key).FirstOrDefault();
+                    if (oldestKey is not null)
+                    {
+                        _cache.Remove(oldestKey);
+                        _cacheTimes.Remove(oldestKey);
+                    }
                 }
+                _cache[key] = fetched;
+                _cacheTimes[key] = now;
             }
-            _cache[key] = fetched;
-            _cacheTimes[key] = now;
         }
 
         return fetched;
     }
 
-    private async Task<TrackLyricsResult?> QueryLrclibGetAsync(
+    private readonly record struct LrclibQueryOutcome(TrackLyricsResult? Result, bool IsDefinitiveNotFound);
+
+    private async Task<LrclibQueryOutcome> QueryLrclibGetAsync(
         string key,
         string artist,
         string title,
@@ -235,23 +247,25 @@ public sealed partial class LyricsService : IDisposable
 
             string url = $"https://lrclib.net/api/get?{string.Join("&", qs)}";
             using var resp = await _http.GetAsync(url, ct);
-            if (resp.StatusCode == HttpStatusCode.NotFound || !resp.IsSuccessStatusCode) return null;
+            if (resp.StatusCode == HttpStatusCode.NotFound) return new(null, true);
+            if (!resp.IsSuccessStatusCode) return new(null, false);
             if (resp.Content.Headers.ContentType?.MediaType is string mt && !mt.Contains("json", StringComparison.OrdinalIgnoreCase))
             {
-                return null;
+                return new(null, false);
             }
 
             string json = await resp.Content.ReadAsStringAsync(ct);
             using var doc = JsonDocument.Parse(json);
-            return ParseLrclibElement(key, doc.RootElement);
+            var parsed = ParseLrclibElement(key, doc.RootElement);
+            return new(parsed, parsed is null);
         }
         catch
         {
-            return null;
+            return new(null, false);
         }
     }
 
-    private async Task<TrackLyricsResult?> QueryLrclibSearchAsync(
+    private async Task<LrclibQueryOutcome> QueryLrclibSearchAsync(
         string key,
         string artist,
         string title,
@@ -263,15 +277,16 @@ public sealed partial class LyricsService : IDisposable
             string query = string.IsNullOrWhiteSpace(artist) ? title.Trim() : $"{artist.Trim()} {title.Trim()}";
             string url = $"https://lrclib.net/api/search?q={Uri.EscapeDataString(query)}";
             using var resp = await _http.GetAsync(url, ct);
-            if (!resp.IsSuccessStatusCode) return null;
+            if (resp.StatusCode == HttpStatusCode.NotFound) return new(null, true);
+            if (!resp.IsSuccessStatusCode) return new(null, false);
             if (resp.Content.Headers.ContentType?.MediaType is string mt && !mt.Contains("json", StringComparison.OrdinalIgnoreCase))
             {
-                return null;
+                return new(null, false);
             }
 
             string json = await resp.Content.ReadAsStringAsync(ct);
             using var doc = JsonDocument.Parse(json);
-            if (doc.RootElement.ValueKind != JsonValueKind.Array) return null;
+            if (doc.RootElement.ValueKind != JsonValueKind.Array) return new(null, false);
 
             TrackLyricsResult? bestSynced = null;
             TrackLyricsResult? bestPlain = null;
@@ -290,11 +305,12 @@ public sealed partial class LyricsService : IDisposable
                 }
                 bestPlain ??= parsed;
             }
-            return bestSynced ?? bestPlain;
+            var best = bestSynced ?? bestPlain;
+            return new(best, best is null);
         }
         catch
         {
-            return null;
+            return new(null, false);
         }
     }
 

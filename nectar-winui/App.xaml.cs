@@ -22,6 +22,9 @@ public partial class App : Application
     public static UsbDeviceService UsbDevices { get; } = new();
     public static DictationService Dictation { get; } = new();
     public static RecentFileCatcherService RecentFileCatcher { get; } = new();
+    public static WakeAnchorService WakeAnchor { get; } = new();
+    public static HeadphoneAutoMuteService HeadphoneAutoMute { get; } = new();
+    public static FileLocksmithService FileLocksmith { get; } = new();
     public static LocalBuilderService LocalBuilder { get; } = new();
     public static TaskbarService Taskbar { get; } = new();
     public static WeatherService Weather { get; } = new();
@@ -140,6 +143,11 @@ public partial class App : Application
         UsbDevices.Start();
         RecentFileCatcher.FileCaught += evt => _islandWindow?.StageCaughtFile(evt);
         RecentFileCatcher.Start();
+        WakeAnchor.WindowsRestored += (_, msg) => _islandWindow?.ShowTransientToast("Wake Anchor", msg, "Multi-monitor layout restored");
+        WakeAnchor.Start();
+        HeadphoneAutoMute.SpeakersAutoMuted += (_, msg) => _islandWindow?.ShowTransientToast("Auto-Mute", msg, "Fallback speakers muted");
+        HeadphoneAutoMute.Start(SystemControl.GetMuted, SystemControl.SetMuted);
+        ClipboardHistory.CleanCopyUrlScrubbed += (_, _) => _islandWindow?.ShowTransientToast("Clean Copy", "Stripped tracking params", "Clean URL copied to clipboard");
 
         void SyncActivity()
         {
@@ -443,6 +451,87 @@ public partial class App : Application
         ShowNotchToast(ok ? "Screenshot Recycled" : "Quick-Delete", msg);
     }
 
+    public void RestoreWakeAnchor()
+    {
+        int restored = WakeAnchor.RestoreLatestForCurrentTopology(out string summary);
+        ShowNotchToast("Wake Anchor", summary);
+        if (restored == 0 && WakeAnchor.SnapshotCount == 0)
+        {
+            WakeAnchor.CaptureNow();
+        }
+    }
+
+    public void ToggleWakeAnchor()
+    {
+        WakeAnchor.IsEnabled = !WakeAnchor.IsEnabled;
+        Settings.SaveToDisk();
+        ShowNotchToast("Wake Anchor", WakeAnchor.IsEnabled ? "Auto-restore on display wake enabled" : "Paused");
+    }
+
+    public void ToggleAutoMuteOnUnplug()
+    {
+        HeadphoneAutoMute.IsEnabled = !HeadphoneAutoMute.IsEnabled;
+        Settings.SaveToDisk();
+        ShowNotchToast("Auto-Mute on Unplug", HeadphoneAutoMute.IsEnabled ? "Enabled — speakers mute when headphones unplug" : "Disabled");
+    }
+
+    public void ToggleCleanCopy()
+    {
+        ClipboardHistory.CleanCopyUrlScrubEnabled = !ClipboardHistory.CleanCopyUrlScrubEnabled;
+        Settings.SaveToDisk();
+        ShowNotchToast("Clean Copy", ClipboardHistory.CleanCopyUrlScrubEnabled ? "Stripping URL tracking params" : "Paused");
+    }
+
+    public void StripClipboardToPlainText()
+    {
+        _ = Task.Run(async () =>
+        {
+            var (ok, msg) = await ClipboardHistory.StripFormattingToPlainTextAsync();
+            ShowNotchToast(ok ? "Plain Text Ready" : "Plain Text", msg);
+        });
+    }
+
+    public void InspectLockedFileFromClipboardOrDrop()
+    {
+        string? candidatePath = null;
+        var entries = ClipboardHistory.Entries;
+        foreach (var entry in entries)
+        {
+            if (entry.Kind == "File")
+            {
+                string first = entry.FullContent.Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim() ?? string.Empty;
+                if (!string.IsNullOrWhiteSpace(first) && (File.Exists(first) || Directory.Exists(first)))
+                {
+                    candidatePath = first;
+                    break;
+                }
+            }
+            else if (entry.Kind == "Text")
+            {
+                string trimmed = entry.FullContent.Trim().Trim('"');
+                if (trimmed.Length is >= 3 and <= 260 && (File.Exists(trimmed) || Directory.Exists(trimmed)))
+                {
+                    candidatePath = trimmed;
+                    break;
+                }
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(candidatePath))
+        {
+            ShowNotchToast("File Locksmith", "Copy a file or file path first, then run Unlock Drop");
+            return;
+        }
+
+        string path = candidatePath;
+        _ = Task.Run(() =>
+        {
+            var lockers = FileLocksmith.FindLockingProcesses(path);
+            string summary = FileLocksmithEngine.FormatLockSummary(path, lockers);
+            ShowNotchToast("File Locksmith", summary);
+        });
+    }
+
     public void LaunchScreenCapture(ScreenCaptureMode mode)
     {
         _spotlightWindow?.HidePalette();
@@ -512,6 +601,8 @@ public partial class App : Application
         Cleanup(UsbDevices.Dispose);
         Cleanup(Dictation.Dispose);
         Cleanup(RecentFileCatcher.Dispose);
+        Cleanup(WakeAnchor.Dispose);
+        Cleanup(HeadphoneAutoMute.Dispose);
         Cleanup(AgentHook.Dispose);
         Cleanup(KeepAwake.Dispose);
         Cleanup(Updater.Dispose);

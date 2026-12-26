@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
 using Windows.Storage.Streams;
@@ -27,9 +28,18 @@ public sealed class ClipboardHistoryService : IDisposable
     private bool _subscribed;
     private volatile bool _isRecordingPaused;
     private volatile bool _isPasteStackActive;
+    private volatile bool _cleanCopyUrlScrubEnabled = true;
+    private uint _lastSelfWriteSequence;
 
     public bool IsRecordingPaused => _isRecordingPaused;
     public bool IsPasteStackActive => _isPasteStackActive;
+    public bool CleanCopyUrlScrubEnabled
+    {
+        get => _cleanCopyUrlScrubEnabled;
+        set => _cleanCopyUrlScrubEnabled = value;
+    }
+
+    public event EventHandler<string>? CleanCopyUrlScrubbed;
     public int PasteStackCount { get { lock (_sync) return _pasteStack.Count; } }
 
     public event EventHandler? PasteStackChanged;
@@ -131,10 +141,39 @@ public sealed class ClipboardHistoryService : IDisposable
                 if (!string.IsNullOrWhiteSpace(txt))
                 {
                     string trimmedForUrl = txt.Trim();
-                    bool isWebUrl = Uri.TryCreate(trimmedForUrl, UriKind.Absolute, out var parsedUri)
+                    bool isSingleLine = !txt.Contains('\n') && !txt.Contains('\r');
+                    bool isWebUrl = isSingleLine
+                                    && Uri.TryCreate(trimmedForUrl, UriKind.Absolute, out var parsedUri)
                                     && (parsedUri.Scheme == Uri.UriSchemeHttp || parsedUri.Scheme == Uri.UriSchemeHttps);
                     kind = isWebUrl ? "Link" : "Text";
                     full = txt;
+
+                    if (isWebUrl && _cleanCopyUrlScrubEnabled)
+                    {
+                        uint seq = SafeGetClipboardSequenceNumber();
+                        if (seq == 0 || seq != _lastSelfWriteSequence)
+                        {
+                            string cleaned = SmartLensEngine.StripTrackingParameters(trimmedForUrl);
+                            if (!string.Equals(cleaned, trimmedForUrl, StringComparison.Ordinal))
+                            {
+                                full = cleaned;
+                                try
+                                {
+                                    var cleanPkg = new DataPackage();
+                                    cleanPkg.SetText(cleaned);
+                                    if (Uri.TryCreate(cleaned, UriKind.Absolute, out var cleanUri))
+                                    {
+                                        cleanPkg.SetWebLink(cleanUri);
+                                    }
+                                    Clipboard.SetContent(cleanPkg);
+                                    Clipboard.Flush();
+                                    _lastSelfWriteSequence = SafeGetClipboardSequenceNumber();
+                                    CleanCopyUrlScrubbed?.Invoke(this, cleaned);
+                                }
+                                catch { }
+                            }
+                        }
+                    }
                 }
             }
             else if (view.Contains(StandardDataFormats.WebLink))
@@ -301,6 +340,42 @@ public sealed class ClipboardHistoryService : IDisposable
         _entries.AddRange(pinned);
         _entries.AddRange(unpinned);
     }
+
+    public async Task<(bool Ok, string Message)> StripFormattingToPlainTextAsync()
+    {
+        try
+        {
+            var view = Clipboard.GetContent();
+            if (view is null || !view.Contains(StandardDataFormats.Text))
+            {
+                return (false, "No text on clipboard to strip");
+            }
+            string plain = await view.GetTextAsync();
+            if (string.IsNullOrEmpty(plain))
+            {
+                return (false, "Clipboard text is empty");
+            }
+            var pkg = new DataPackage();
+            pkg.SetText(plain);
+            Clipboard.SetContent(pkg);
+            Clipboard.Flush();
+            _lastSelfWriteSequence = SafeGetClipboardSequenceNumber();
+            return (true, $"Stripped formatting ({plain.Length} chars ready as plain text)");
+        }
+        catch (Exception ex)
+        {
+            return (false, $"Could not strip clipboard formatting: {ex.Message}");
+        }
+    }
+
+    private static uint SafeGetClipboardSequenceNumber()
+    {
+        try { return OperatingSystem.IsWindows() ? GetClipboardSequenceNumber() : 0; }
+        catch { return 0; }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern uint GetClipboardSequenceNumber();
 
     public void Dispose()
     {

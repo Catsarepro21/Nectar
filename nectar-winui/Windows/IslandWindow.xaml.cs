@@ -86,6 +86,8 @@ public sealed partial class IslandWindow : Window
     // Fixed-HWND footprint & zero-hitch critically damped spring state (0% idle CPU)
     private bool _fixedHwndApplied;
     private Win32InteropHelper.DisplayChangeWatcher? _displayWatcher;
+    private CompositionRoundedRectangleGeometry? _notchClipGeometry;
+    private CompositionGeometricClip? _notchGpuClip;
     private int _lastAppliedWidthPx;
     private int _lastAppliedHeightPx;
     private int _lastAppliedRadPx;
@@ -368,6 +370,7 @@ public sealed partial class IslandWindow : Window
             101,
             onDisplayOrDpiChanged: () =>
             {
+                App.WakeAnchor.NotifyDisplayOrWakeEvent();
                 DispatcherQueue.TryEnqueue(() =>
                 {
                     if (!_isInitialized) return;
@@ -378,6 +381,7 @@ public sealed partial class IslandWindow : Window
             },
             onSystemResume: () =>
             {
+                App.WakeAnchor.NotifyDisplayOrWakeEvent();
                 App.Taskbar.EnsureTrayGuardHealthy();
                 App.BlueBubbles.TriggerCatchUpSync();
                 App.Accent.RefreshFromWindows();
@@ -833,6 +837,7 @@ public sealed partial class IslandWindow : Window
             NotchHost.Width = w;
             NotchHost.Height = h;
             NotchOutlinePath.Data = BuildFlushBezelNotchGeometry(w, h, bottomRadDip, EarRadiusDip);
+            UpdateNotchGpuClip(w, h, bottomRadDip);
 
             double scale = Win32InteropHelper.GetScaleFactor(_hwnd);
             int maxWPx = Math.Max(320, (int)Math.Round(FixedHwndWidthDip * scale));
@@ -853,6 +858,29 @@ public sealed partial class IslandWindow : Window
             int pillLeftPx = Math.Max(0, (maxWPx - pillWPx) / 2);
             IntPtr rgn = Win32InteropHelper.CreateNotchRegion(pillLeftPx, pillWPx, pillHPx, radPx, earPx);
             Win32InteropHelper.ApplyWindowRegion(_hwnd, rgn, redraw: true);
+        }
+        catch { }
+    }
+
+    private void UpdateNotchGpuClip(double widthDip, double heightDip, double bottomRadDip)
+    {
+        try
+        {
+            var visual = ElementCompositionPreview.GetElementVisual(NotchHost);
+            if (_notchClipGeometry is null || _notchGpuClip is null)
+            {
+                var comp = visual.Compositor;
+                _notchClipGeometry = comp.CreateRoundedRectangleGeometry();
+                _notchGpuClip = comp.CreateGeometricClip(_notchClipGeometry);
+                visual.Clip = _notchGpuClip;
+            }
+            float w = (float)Math.Max(1.0, widthDip);
+            float h = (float)Math.Max(1.0, heightDip);
+            float r = (float)Math.Clamp(bottomRadDip, 0.0, Math.Min(w, h) * 0.5);
+            // Extend slightly above y=0 so top bezel ears remain unclipped while bottom corners clip on GPU
+            _notchClipGeometry.Offset = new Vector2(0f, -r);
+            _notchClipGeometry.Size = new Vector2(w, h + r);
+            _notchClipGeometry.CornerRadius = new Vector2(r, r);
         }
         catch { }
     }

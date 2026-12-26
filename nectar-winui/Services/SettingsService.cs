@@ -106,6 +106,14 @@ public sealed class NectarSettingsSnapshot
     public string SunshineUrl { get; set; } = string.Empty;
     public List<string> DiscordQuickLinks { get; set; } = [];
     public Dictionary<string, IntegrationConfigEntry>? Integrations { get; set; }
+    public int FocusDimmerIntensityPercent { get; set; } = 68;
+    public bool ShakeShelfEnabled { get; set; } = true;
+    public bool DownloadCatcherEnabled { get; set; } = true;
+    public bool AutoDeleteUsedScreenshots { get; set; }
+    public string DictationEndpointUrl { get; set; } = "http://127.0.0.1:8178/inference";
+    public bool WakeAnchorEnabled { get; set; } = true;
+    public bool AutoMuteOnUnplugEnabled { get; set; } = true;
+    public bool CleanCopyUrlScrubEnabled { get; set; } = true;
 }
 
 public sealed class SettingsService
@@ -533,7 +541,15 @@ public sealed class SettingsService
             AdGuardHomeUsername = AdGuardHomeUsername,
             SunshineUrl = SunshineUrl,
             DiscordQuickLinks = [.. DiscordQuickLinks],
-            Integrations = App.Integrations.ExportConfigs()
+            Integrations = App.Integrations.ExportConfigs(),
+            FocusDimmerIntensityPercent = (int)Math.Round(App.FocusDimmer.Intensity * 100.0),
+            ShakeShelfEnabled = App.ShakeShelf.IsEnabled,
+            DownloadCatcherEnabled = App.RecentFileCatcher.IsEnabled,
+            AutoDeleteUsedScreenshots = App.RecentFileCatcher.AutoDeleteUsedScreenshots,
+            DictationEndpointUrl = App.Dictation.EndpointUrl,
+            WakeAnchorEnabled = App.WakeAnchor.IsEnabled,
+            AutoMuteOnUnplugEnabled = App.HeadphoneAutoMute.IsEnabled,
+            CleanCopyUrlScrubEnabled = App.ClipboardHistory.CleanCopyUrlScrubEnabled
         };
 
         return JsonSerializer.Serialize(snapshot, IndentedJson);
@@ -694,6 +710,18 @@ public sealed class SettingsService
             App.StreamingMode.UseSessionFlag = snap.SunshineUseSessionFlag;
             App.StreamingMode.SetManualOverride(snap.SunshineManualOverride);
             App.Integrations.ImportConfigs(snap.Integrations);
+            App.FocusDimmer.SetIntensity(Math.Clamp(snap.FocusDimmerIntensityPercent, 20, 90) / 100.0);
+            App.ShakeShelf.IsEnabled = snap.ShakeShelfEnabled;
+            App.RecentFileCatcher.IsEnabled = snap.DownloadCatcherEnabled;
+            App.RecentFileCatcher.AutoDeleteUsedScreenshots = snap.AutoDeleteUsedScreenshots;
+            if (!string.IsNullOrWhiteSpace(snap.DictationEndpointUrl) &&
+                DictationService.TryNormalizeLocalEndpoint(snap.DictationEndpointUrl, out string validDictationUrl))
+            {
+                App.Dictation.EndpointUrl = validDictationUrl;
+            }
+            App.WakeAnchor.IsEnabled = snap.WakeAnchorEnabled;
+            App.HeadphoneAutoMute.IsEnabled = snap.AutoMuteOnUnplugEnabled;
+            App.ClipboardHistory.CleanCopyUrlScrubEnabled = snap.CleanCopyUrlScrubEnabled;
 
             imported = true;
             statusMessage = "Imported settings successfully.";

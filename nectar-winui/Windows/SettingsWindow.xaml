@@ -284,6 +284,72 @@
                     </StackPanel>
                 </Border>
 
+                <!-- DAILY DRIVER & POWER TOOLS (WAVES 38-41) -->
+                <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="18,16">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Daily Driver &amp; Power Tools" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
+
+                        <StackPanel Spacing="4">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Grid.Column="0" Text="Focus Dimmer Intensity (Obsidian Spotlight)" FontSize="12.5" Foreground="#DCE3EE" />
+                                <TextBlock x:Name="FocusDimmerIntensityLabel" Grid.Column="1" Text="68%" FontSize="12" Foreground="#B3FFFFFF" />
+                            </Grid>
+                            <Slider x:Name="FocusDimmerIntensitySlider"
+                                    Minimum="20"
+                                    Maximum="90"
+                                    StepFrequency="2"
+                                    Value="68"
+                                    ValueChanged="FocusDimmerIntensitySlider_ValueChanged" />
+                        </StackPanel>
+
+                        <ToggleSwitch x:Name="ShakeShelfToggle"
+                                      Header="Kinetic Shake-Shelf (Shake cursor while dragging to open Radial Drop)"
+                                      OffContent="Paused"
+                                      OnContent="Active"
+                                      Toggled="ShakeShelfToggle_Toggled" />
+
+                        <ToggleSwitch x:Name="DownloadCatcherToggle"
+                                      Header="Instant Download &amp; Screenshot Catcher (Auto-stage to Island Drop)"
+                                      OffContent="Paused"
+                                      OnContent="Watching Downloads &amp; Screenshots"
+                                      Toggled="DownloadCatcherToggle_Toggled" />
+
+                        <ToggleSwitch x:Name="AutoDeleteScreenshotsToggle"
+                                      Header="Auto-Delete Screenshots Once Used (Recycle after drag-out from Drop)"
+                                      OffContent="Keep screenshots (use Trash button)"
+                                      OnContent="Auto-recycle after drag-out"
+                                      Toggled="AutoDeleteScreenshotsToggle_Toggled" />
+
+                        <ToggleSwitch x:Name="WakeAnchorToggle"
+                                      Header="Wake Anchor (Auto-restore window positions after monitor sleep / wake)"
+                                      OffContent="Off"
+                                      OnContent="Active (2s debounced restore)"
+                                      Toggled="WakeAnchorToggle_Toggled" />
+
+                        <ToggleSwitch x:Name="AutoMuteUnplugToggle"
+                                      Header="Auto-Mute on Headphone Unplug (Mute fallback speakers automatically)"
+                                      OffContent="Off"
+                                      OnContent="Active"
+                                      Toggled="AutoMuteUnplugToggle_Toggled" />
+
+                        <ToggleSwitch x:Name="CleanCopyToggle"
+                                      Header="Clean Copy (Strip utm_*, fbclid, gclid, si tracking params on URL copy)"
+                                      OffContent="Off"
+                                      OnContent="Active (skips password managers)"
+                                      Toggled="CleanCopyToggle_Toggled" />
+
+                        <StackPanel Spacing="6">
+                            <TextBox x:Name="DictationEndpointBox"
+                                     Header="Local Whisper Dictation Endpoint (Loopback only — http://127.0.0.1:8178/inference)"
+                                     PlaceholderText="http://127.0.0.1:8178/inference" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="Apply Endpoint" Click="ApplyDictationEndpoint_Click" CornerRadius="8" />
+                                <TextBlock x:Name="DictationEndpointStatusText" Text="" FontSize="12" Foreground="#B3FFFFFF" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
                 <!-- WAVE 2: FANCONTROL, BLUEBUBBLES & SIGNALRGB -->
                 <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="18,16">
                     <StackPanel Spacing="12">

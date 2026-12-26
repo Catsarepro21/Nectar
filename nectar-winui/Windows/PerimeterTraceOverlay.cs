@@ -52,6 +52,10 @@ public sealed class PerimeterTraceOverlay : IDisposable
     private readonly float _diH;
     private readonly float _scale;
 
+    private const uint WM_CLOSE = 0x0010;
+    private const int SW_HIDE = 0;
+
+    private readonly object _nativeSync = new();
     private readonly byte[] _pixels;
     private IntPtr _hwnd;
     private IntPtr _screenDc;
@@ -59,12 +63,13 @@ public sealed class PerimeterTraceOverlay : IDisposable
     private IntPtr _hBitmap;
     private IntPtr _oldBitmap;
     private IntPtr _dibBits;
+    private int _ownerThreadId;
 
     private readonly CancellationTokenSource _cts = new();
     private volatile int _phase; // 0 = notch blob -> Dynamic Island + perimeter trace, 1 = smooth handoff, 2 = abort fade
     private long _phaseStartTick;
     private Task? _renderLoopTask;
-    private bool _disposed;
+    private int _disposed;
 
     public PerimeterTraceOverlay(
         int notchAnchorX,
@@ -112,7 +117,7 @@ public sealed class PerimeterTraceOverlay : IDisposable
 
     public bool Start()
     {
-        if (_disposed) return false;
+        if (Volatile.Read(ref _disposed) != 0) return false;
         if (!CreateOverlayWindow()) return false;
 
         _renderLoopTask = Task.Run(() => RunRenderLoopAsync(_cts.Token));
@@ -121,7 +126,7 @@ public sealed class PerimeterTraceOverlay : IDisposable
 
     public async Task CompleteHandoffAsync()
     {
-        if (_disposed || _hwnd == IntPtr.Zero) return;
+        if (Volatile.Read(ref _disposed) != 0 || _hwnd == IntPtr.Zero) return;
         _phaseStartTick = Stopwatch.GetTimestamp();
         _phase = 1; // Calm obsidian crossfade into live window
         if (_renderLoopTask is not null)
@@ -133,7 +138,7 @@ public sealed class PerimeterTraceOverlay : IDisposable
 
     public async Task AbortFadeOutAsync()
     {
-        if (_disposed || _hwnd == IntPtr.Zero) return;
+        if (Volatile.Read(ref _disposed) != 0 || _hwnd == IntPtr.Zero) return;
         _phaseStartTick = Stopwatch.GetTimestamp();
         _phase = 2; // Clean fade-out on timeout/failure
         if (_renderLoopTask is not null)
@@ -164,6 +169,7 @@ public sealed class PerimeterTraceOverlay : IDisposable
                 IntPtr.Zero);
 
             if (_hwnd == IntPtr.Zero) return false;
+            _ownerThreadId = Environment.CurrentManagedThreadId;
 
             _screenDc = GetDC(IntPtr.Zero);
             if (_screenDc == IntPtr.Zero) return false;
@@ -574,22 +580,25 @@ public sealed class PerimeterTraceOverlay : IDisposable
 
     private void PresentFrame()
     {
-        if (_hwnd == IntPtr.Zero || _dibBits == IntPtr.Zero || _memDc == IntPtr.Zero) return;
-
-        Marshal.Copy(_pixels, 0, _dibBits, _pixels.Length);
-
-        var dstPos = new POINT { X = _winX, Y = _winY };
-        var size = new SIZE { CX = _winW, CY = _winH };
-        var srcPos = new POINT { X = 0, Y = 0 };
-        var blend = new BLENDFUNCTION
+        lock (_nativeSync)
         {
-            BlendOp = AC_SRC_OVER,
-            BlendFlags = 0,
-            SourceConstantAlpha = 255,
-            AlphaFormat = AC_SRC_ALPHA
-        };
+            if (Volatile.Read(ref _disposed) != 0 || _hwnd == IntPtr.Zero || _dibBits == IntPtr.Zero || _memDc == IntPtr.Zero) return;
 
-        UpdateLayeredWindow(_hwnd, _screenDc, ref dstPos, ref size, _memDc, ref srcPos, 0, ref blend, ULW_ALPHA);
+            Marshal.Copy(_pixels, 0, _dibBits, _pixels.Length);
+
+            var dstPos = new POINT { X = _winX, Y = _winY };
+            var size = new SIZE { CX = _winW, CY = _winH };
+            var srcPos = new POINT { X = 0, Y = 0 };
+            var blend = new BLENDFUNCTION
+            {
+                BlendOp = AC_SRC_OVER,
+                BlendFlags = 0,
+                SourceConstantAlpha = 255,
+                AlphaFormat = AC_SRC_ALPHA
+            };
+
+            UpdateLayeredWindow(_hwnd, _screenDc, ref dstPos, ref size, _memDc, ref srcPos, 0, ref blend, ULW_ALPHA);
+        }
     }
 
     private static float SmoothMin(float a, float b, float k)
@@ -627,45 +636,61 @@ public sealed class PerimeterTraceOverlay : IDisposable
 
     private static IntPtr OverlayWndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
     {
+        if (msg == WM_CLOSE)
+        {
+            DestroyWindow(hwnd);
+            return IntPtr.Zero;
+        }
         return DefWindowProcW(hwnd, msg, wParam, lParam);
     }
 
     private void CleanupNativeResources()
     {
-        if (_oldBitmap != IntPtr.Zero && _memDc != IntPtr.Zero)
+        lock (_nativeSync)
         {
-            SelectObject(_memDc, _oldBitmap);
-            _oldBitmap = IntPtr.Zero;
-        }
-        if (_hBitmap != IntPtr.Zero)
-        {
-            DeleteObject(_hBitmap);
-            _hBitmap = IntPtr.Zero;
-            _dibBits = IntPtr.Zero;
-        }
-        if (_memDc != IntPtr.Zero)
-        {
-            DeleteDC(_memDc);
-            _memDc = IntPtr.Zero;
-        }
-        if (_screenDc != IntPtr.Zero)
-        {
-            ReleaseDC(IntPtr.Zero, _screenDc);
-            _screenDc = IntPtr.Zero;
-        }
-        if (_hwnd != IntPtr.Zero)
-        {
-            DestroyWindow(_hwnd);
-            _hwnd = IntPtr.Zero;
+            if (_oldBitmap != IntPtr.Zero && _memDc != IntPtr.Zero)
+            {
+                SelectObject(_memDc, _oldBitmap);
+                _oldBitmap = IntPtr.Zero;
+            }
+            if (_hBitmap != IntPtr.Zero)
+            {
+                DeleteObject(_hBitmap);
+                _hBitmap = IntPtr.Zero;
+                _dibBits = IntPtr.Zero;
+            }
+            if (_memDc != IntPtr.Zero)
+            {
+                DeleteDC(_memDc);
+                _memDc = IntPtr.Zero;
+            }
+            if (_screenDc != IntPtr.Zero)
+            {
+                ReleaseDC(IntPtr.Zero, _screenDc);
+                _screenDc = IntPtr.Zero;
+            }
+            if (_hwnd != IntPtr.Zero)
+            {
+                IntPtr hwnd = _hwnd;
+                _hwnd = IntPtr.Zero;
+                if (Environment.CurrentManagedThreadId == _ownerThreadId)
+                {
+                    DestroyWindow(hwnd);
+                }
+                else
+                {
+                    ShowWindow(hwnd, SW_HIDE);
+                    PostMessageW(hwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+                }
+            }
         }
     }
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         try { _cts.Cancel(); } catch { }
-        try { _renderLoopTask?.Wait(200); } catch { }
+        try { _renderLoopTask?.Wait(250); } catch { }
         CleanupNativeResources();
         _cts.Dispose();
     }
@@ -744,6 +769,10 @@ public sealed class PerimeterTraceOverlay : IDisposable
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DestroyWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PostMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetDC(IntPtr hWnd);

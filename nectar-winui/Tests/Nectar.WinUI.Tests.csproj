@@ -59,5 +59,8 @@
     <Compile Include="..\Services\DictationService.cs" Link="DictationService.cs" />
     <Compile Include="..\Services\SmartLensEngine.cs" Link="SmartLensEngine.cs" />
     <Compile Include="..\Services\RecentFileCatcherService.cs" Link="RecentFileCatcherService.cs" />
+    <Compile Include="..\Services\WakeAnchorService.cs" Link="WakeAnchorService.cs" />
+    <Compile Include="..\Services\HeadphoneAutoMuteService.cs" Link="HeadphoneAutoMuteService.cs" />
+    <Compile Include="..\Services\FileLocksmithService.cs" Link="FileLocksmithService.cs" />
   </ItemGroup>
 </Project>
