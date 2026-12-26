@@ -17,10 +17,6 @@
         PointerMoved="RootGrid_PointerMoved"
         PointerPressed="RootGrid_PointerPressed"
         PointerExited="RootGrid_PointerExited">
-        <Grid.RenderTransform>
-            <ScaleTransform x:Name="RootBloomScale" CenterX="170" CenterY="170" ScaleX="1.0" ScaleY="1.0" />
-        </Grid.RenderTransform>
-
         <!-- Orbit-style circular obsidian frosted glass disc with specular rim -->
         <Border
             x:Name="OuterHaloRing"
@@ -33,9 +29,9 @@
             IsHitTestVisible="False">
             <Border.Background>
                 <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
-                    <GradientStop Color="#D6181C26" Offset="0.0" />
-                    <GradientStop Color="#E211141C" Offset="0.6" />
-                    <GradientStop Color="#E80C0F16" Offset="1.0" />
+                    <GradientStop Color="#BD28282B" Offset="0.0" />
+                    <GradientStop Color="#CD18181B" Offset="0.6" />
+                    <GradientStop Color="#DE0C0C0E" Offset="1.0" />
                 </LinearGradientBrush>
             </Border.Background>
             <Border.BorderBrush>
@@ -46,18 +42,9 @@
                 </LinearGradientBrush>
             </Border.BorderBrush>
 
-            <!-- Subtle inner orbital guide ring (mirrors AltTabWindow) -->
-            <Ellipse
-                Width="228"
-                Height="228"
-                Stroke="#1CFFFFFF"
-                StrokeThickness="1"
-                HorizontalAlignment="Center"
-                VerticalAlignment="Center"
-                IsHitTestVisible="False" />
         </Border>
 
-        <!-- Circular floating action nodes along the orbital track -->
+        <!-- Six directional targets with upright captions -->
         <Canvas
             x:Name="SlicesCanvas"
             Width="340"
@@ -67,12 +54,12 @@
         <!-- Minimalist Center Hub (mirrors Orbit Alt+Tab center metadata stack) -->
         <Border
             x:Name="CenterHub"
-            Width="126"
-            Height="126"
-            CornerRadius="63"
+            Width="128"
+            Height="128"
+            CornerRadius="64"
             HorizontalAlignment="Center"
             VerticalAlignment="Center"
-            Background="#380B0E15"
+            Background="#70101012"
             BorderBrush="#24FFFFFF"
             BorderThickness="1"
             IsHitTestVisible="False">
@@ -84,14 +71,14 @@
                 <FontIcon
                     x:Name="CenterFileIcon"
                     Glyph="&#xE8A5;"
-                    FontSize="18"
+                    FontSize="22"
                     Foreground="#E2E8F0"
                     HorizontalAlignment="Center" />
                 <TextBlock
                     x:Name="CenterFileNameText"
                     Text="Drop a file"
                     FontFamily="Segoe UI Variable"
-                    FontSize="12"
+                    FontSize="13"
                     FontWeight="SemiBold"
                     Foreground="#F8FAFC"
                     TextTrimming="CharacterEllipsis"
@@ -100,10 +87,10 @@
                     HorizontalAlignment="Center" />
                 <TextBlock
                     x:Name="CenterHintText"
-                    Text="Drop to act"
+                    Text="Esc to close"
                     FontFamily="Segoe UI Variable"
-                    FontSize="10.5"
-                    Foreground="#9AA3B2"
+                    FontSize="11.5"
+                    Foreground="#C7C7CC"
                     TextTrimming="CharacterEllipsis"
                     TextAlignment="Center"
                     MaxWidth="102"

@@ -275,6 +275,17 @@ public static class RadialRingEngine
         };
     }
 
+    // Explorer may reveal the filename only after release. Never reinterpret a
+    // displayed sector as the same index in a different file type's menu.
+    public static RadialSliceSpec? ResolveDrop(
+        IReadOnlyList<RadialSliceSpec> displayed, int index, bool converting, string path)
+    {
+        if (index < 0 || index >= displayed.Count) return null;
+        var choice = displayed[index];
+        if (!converting || choice.ActionId == "convert_back") return choice;
+        return BuildConvertSubSlices(path).Any(x => x.ActionId == choice.ActionId) ? choice : null;
+    }
+
     public static int HitTestSlice(
         double dx,
         double dy,

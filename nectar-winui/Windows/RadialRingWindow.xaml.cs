@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Numerics;
 using Microsoft.UI;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Composition.SystemBackdrops;
@@ -32,9 +31,9 @@ public sealed partial class RadialRingWindow : Window
 {
     private const double RingDiameterDip = 340.0;
     private const double CenterDip = RingDiameterDip * 0.5;
-    private const double InnerRadiusDip = 62.0;
-    private const double OuterRadiusDip = 158.0;
-    private const double SliceGapDegrees = 4.6;
+    private const double InnerRadiusDip = 66.0;
+    private const double OuterRadiusDip = 164.0;
+    private const double SliceGapDegrees = 1.6;
     private const int VkLButton = 0x01;
     private const int VkEscape = 0x1B;
 
@@ -56,59 +55,12 @@ public sealed partial class RadialRingWindow : Window
     private string? _stagedFilePath;
     private long _shownAtTickMs;
 
-    private static readonly Color IdleTextColor = Color.FromArgb(228, 228, 235, 245);
-    private static readonly Color HoverTextColor = Color.FromArgb(255, 255, 255, 255);
-    private static readonly SolidColorBrush ActiveNodeBgBrush = new(Color.FromArgb(248, 36, 42, 58));
-    private static readonly SolidColorBrush IdleNodeBgBrush = new(Color.FromArgb(234, 21, 24, 33));
-    private static readonly SolidColorBrush ActiveNodeBorderBrush = new(Color.FromArgb(235, 245, 248, 255));
-    private static readonly SolidColorBrush IdleNodeBorderBrush = new(Color.FromArgb(42, 255, 255, 255));
-    private static readonly SolidColorBrush HoverTextBrush = new(HoverTextColor);
-    private static readonly SolidColorBrush IdleTextBrush = new(IdleTextColor);
-    private static readonly SolidColorBrush IdleLabelBrush = new(Color.FromArgb(196, 203, 213, 225));
-    private bool _isBloomAnimating;
-    private long _bloomStartTick;
-    private const double BloomDurationMs = 220.0;
+    private readonly SolidColorBrush _ink = new(Color.FromArgb(255, 248, 248, 250));
+    private readonly SolidColorBrush _selectedInk = new(Color.FromArgb(255, 24, 24, 27));
+    private readonly SolidColorBrush _frost = new(Color.FromArgb(18, 255, 255, 255));
+    private readonly SolidColorBrush _pearl = new(Color.FromArgb(242, 249, 249, 251));
 
-    private static Brush CreateIdleSliceFill()
-    {
-        var g = new LinearGradientBrush { StartPoint = new Point(0.5, 0), EndPoint = new Point(0.5, 1) };
-        g.GradientStops.Add(new GradientStop { Color = Color.FromArgb(212, 34, 40, 54), Offset = 0.0 });
-        g.GradientStops.Add(new GradientStop { Color = Color.FromArgb(224, 21, 25, 36), Offset = 0.55 });
-        g.GradientStops.Add(new GradientStop { Color = Color.FromArgb(232, 16, 20, 29), Offset = 1.0 });
-        return g;
-    }
-
-    private static Brush CreateHoverSliceFill()
-    {
-        var g = new LinearGradientBrush { StartPoint = new Point(0.5, 0), EndPoint = new Point(0.5, 1) };
-        g.GradientStops.Add(new GradientStop { Color = Color.FromArgb(238, 92, 104, 126), Offset = 0.0 });
-        g.GradientStops.Add(new GradientStop { Color = Color.FromArgb(236, 62, 72, 90), Offset = 0.55 });
-        g.GradientStops.Add(new GradientStop { Color = Color.FromArgb(238, 48, 56, 72), Offset = 1.0 });
-        return g;
-    }
-
-    private static Brush CreateIdleSliceBorder()
-    {
-        var g = new LinearGradientBrush { StartPoint = new Point(0.5, 0), EndPoint = new Point(0.5, 1) };
-        g.GradientStops.Add(new GradientStop { Color = Color.FromArgb(128, 255, 255, 255), Offset = 0.0 });
-        g.GradientStops.Add(new GradientStop { Color = Color.FromArgb(48, 255, 255, 255), Offset = 0.6 });
-        g.GradientStops.Add(new GradientStop { Color = Color.FromArgb(72, 255, 255, 255), Offset = 1.0 });
-        return g;
-    }
-
-    private static Brush CreateHoverSliceBorder()
-    {
-        var g = new LinearGradientBrush { StartPoint = new Point(0.5, 0), EndPoint = new Point(0.5, 1) };
-        g.GradientStops.Add(new GradientStop { Color = Color.FromArgb(245, 255, 255, 255), Offset = 0.0 });
-        g.GradientStops.Add(new GradientStop { Color = Color.FromArgb(160, 226, 236, 250), Offset = 1.0 });
-        return g;
-    }
-
-    private sealed record SliceVisual(
-        Border NodeCircle,
-        FontIcon Icon,
-        TextBlock Label,
-        ScaleTransform Scale);
+    private sealed record SliceVisual(Microsoft.UI.Xaml.Shapes.Path Face, FontIcon Icon, TextBlock Label);
 
     public RadialRingWindow()
     {
@@ -378,73 +330,42 @@ public sealed partial class RadialRingWindow : Window
         SlicesCanvas.Children.Clear();
         _sliceVisuals.Clear();
 
-        int count = slices.Count;
-        if (count == 0) return;
-
-        const double orbitRadiusDip = 114.0;
-        const double nodeSizeDip = 58.0;
-        double stepDeg = 360.0 / count;
-
-        for (int i = 0; i < count; i++)
+        _hoveredIndex = -1;
+        if (slices.Count == 0) return;
+        double step = 360.0 / slices.Count;
+        double half = (step - SliceGapDegrees) / 2;
+        for (int i = 0; i < slices.Count; i++)
         {
-            var spec = slices[i];
-            double centerAngleDeg = -90.0 + (i * stepDeg);
-            double midRad = centerAngleDeg * Math.PI / 180.0;
-            double cx = CenterDip + orbitRadiusDip * Math.Cos(midRad);
-            double cy = CenterDip + orbitRadiusDip * Math.Sin(midRad);
-
-            var scaleTransform = new ScaleTransform
+            // Same clockwise sectors as HitTestSlice. Keep the narrow seams clickable.
+            double angle = -90 + i * step;
+            double radians = angle * Math.PI / 180;
+            var face = new Microsoft.UI.Xaml.Shapes.Path
             {
-                CenterX = nodeSizeDip * 0.5,
-                CenterY = nodeSizeDip * 0.5,
-                ScaleX = 1.0,
-                ScaleY = 1.0
+                Data = BuildAnnularWedgeGeometry(CenterDip, CenterDip, InnerRadiusDip,
+                    OuterRadiusDip, angle - half, angle + half),
+                Fill = _frost,
+                IsHitTestVisible = false
             };
-
             var icon = new FontIcon
             {
-                Glyph = spec.IconGlyph,
-                FontSize = 18,
-                Foreground = new SolidColorBrush(IdleTextColor),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
+                Glyph = slices[i].IconGlyph, FontSize = 22, Foreground = _ink,
+                HorizontalAlignment = HorizontalAlignment.Center
             };
-
-            var nodeCircle = new Border
-            {
-                Width = nodeSizeDip,
-                Height = nodeSizeDip,
-                CornerRadius = new CornerRadius(nodeSizeDip * 0.5),
-                Background = new SolidColorBrush(Color.FromArgb(234, 21, 24, 33)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(42, 255, 255, 255)),
-                BorderThickness = new Thickness(1.25),
-                RenderTransform = scaleTransform,
-                Child = icon,
-                IsHitTestVisible = false
-            };
-
             var label = new TextBlock
             {
-                Text = spec.Label,
-                FontFamily = new FontFamily("Segoe UI Variable"),
-                FontSize = 10,
-                FontWeight = Microsoft.UI.Text.FontWeights.Medium,
-                Foreground = new SolidColorBrush(Color.FromArgb(196, 203, 213, 225)),
-                TextAlignment = TextAlignment.Center,
-                Width = 76,
-                IsHitTestVisible = false
+                Text = slices[i].Label, FontFamily = new FontFamily("Segoe UI Variable"),
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                FontSize = 12, TextAlignment = TextAlignment.Center,
+                Foreground = _ink, TextTrimming = TextTrimming.CharacterEllipsis
             };
-
-            Canvas.SetLeft(nodeCircle, cx - nodeSizeDip * 0.5);
-            Canvas.SetTop(nodeCircle, cy - nodeSizeDip * 0.5);
-            SlicesCanvas.Children.Add(nodeCircle);
-
-            // Tuck concise caption directly under each orbital node
-            Canvas.SetLeft(label, cx - 38.0);
-            Canvas.SetTop(label, cy + nodeSizeDip * 0.5 + 3.0);
-            SlicesCanvas.Children.Add(label);
-
-            _sliceVisuals.Add(new SliceVisual(nodeCircle, icon, label, scaleTransform));
+            var content = new StackPanel { Width = 88, Spacing = 5, IsHitTestVisible = false };
+            content.Children.Add(icon);
+            content.Children.Add(label);
+            Canvas.SetLeft(content, CenterDip + 114 * Math.Cos(radians) - 44);
+            Canvas.SetTop(content, CenterDip + 114 * Math.Sin(radians) - 22);
+            SlicesCanvas.Children.Add(face);
+            SlicesCanvas.Children.Add(content);
+            _sliceVisuals.Add(new SliceVisual(face, icon, label));
         }
     }
 
@@ -485,111 +406,51 @@ public sealed partial class RadialRingWindow : Window
     private void SetHoveredSlice(int index)
     {
         if (_hoveredIndex == index) return;
+        PaintSlice(_hoveredIndex, false);
         _hoveredIndex = index;
-
-        bool reduced = DisplayMotionHelper.IsReducedMotionEnabled();
-        for (int i = 0; i < _sliceVisuals.Count; i++)
-        {
-            bool active = i == index;
-            var v = _sliceVisuals[i];
-            v.NodeCircle.Background = active ? ActiveNodeBgBrush : IdleNodeBgBrush;
-            v.NodeCircle.BorderBrush = active ? ActiveNodeBorderBrush : IdleNodeBorderBrush;
-            v.NodeCircle.BorderThickness = new Thickness(active ? 2.0 : 1.25);
-            v.Icon.Foreground = active ? HoverTextBrush : IdleTextBrush;
-            v.Label.Foreground = active ? HoverTextBrush : IdleLabelBrush;
-
-            float targetScale = active ? 1.14f : 1.0f;
-            if (reduced)
-            {
-                v.Scale.ScaleX = targetScale;
-                v.Scale.ScaleY = targetScale;
-            }
-            else
-            {
-                try
-                {
-                    var visual = ElementCompositionPreview.GetElementVisual(v.NodeCircle);
-                    visual.CenterPoint = new Vector3(29f, 29f, 0f);
-                    var spring = visual.Compositor.CreateSpringVector3Animation();
-                    spring.DampingRatio = 0.74f;
-                    spring.Period = TimeSpan.FromMilliseconds(36);
-                    spring.FinalValue = new Vector3(targetScale, targetScale, 1f);
-                    visual.StartAnimation(nameof(visual.Scale), spring);
-                }
-                catch
-                {
-                    v.Scale.ScaleX = targetScale;
-                    v.Scale.ScaleY = targetScale;
-                }
-            }
-        }
-
+        PaintSlice(index, true);
         UpdateCenterHub(_stagedFilePath, index);
+    }
+
+    private void PaintSlice(int index, bool active)
+    {
+        if (index < 0 || index >= _sliceVisuals.Count) return;
+        var v = _sliceVisuals[index];
+        v.Face.Fill = active ? _pearl : _frost;
+        v.Icon.Foreground = v.Label.Foreground = active ? _selectedInk : _ink;
     }
 
     private void StartBloomAnimation()
     {
         StopBloomAnimation();
-        if (RootBloomScale is null || RootGrid is null || DisplayMotionHelper.IsReducedMotionEnabled()) return;
-        _bloomStartTick = Stopwatch.GetTimestamp();
-        RootBloomScale.ScaleX = 0.90;
-        RootBloomScale.ScaleY = 0.90;
-        RootGrid.Opacity = 0.85;
-        _isBloomAnimating = true;
-        CompositionTarget.Rendering += OnBloomRendering;
+        if (DisplayMotionHelper.IsReducedMotionEnabled()) return;
+        // Keep the root and its hit targets stationary, even during drag entry.
+        var visual = ElementCompositionPreview.GetElementVisual(SlicesCanvas);
+        var fade = visual.Compositor.CreateScalarKeyFrameAnimation();
+        fade.InsertKeyFrame(0, 0.25f);
+        fade.InsertKeyFrame(1, 1f);
+        fade.Duration = TimeSpan.FromMilliseconds(125);
+        visual.StartAnimation(nameof(visual.Opacity), fade);
     }
 
     private void StopBloomAnimation()
     {
-        if (_isBloomAnimating)
-        {
-            CompositionTarget.Rendering -= OnBloomRendering;
-            _isBloomAnimating = false;
-        }
-        if (RootBloomScale is not null)
-        {
-            RootBloomScale.ScaleX = 1.0;
-            RootBloomScale.ScaleY = 1.0;
-        }
-        if (RootGrid is not null)
-        {
-            RootGrid.Opacity = 1.0;
-        }
-    }
-
-    private void OnBloomRendering(object? sender, object e)
-    {
-        double elapsedMs = (Stopwatch.GetTimestamp() - _bloomStartTick) * 1000.0 / Stopwatch.Frequency;
-        double t = Math.Clamp(elapsedMs / BloomDurationMs, 0.0, 1.0);
-        // Subtle OutBack spring overshoot (c1 = 1.25 for crisp Apple-tier snap)
-        const double c1 = 1.25;
-        const double c3 = c1 + 1.0;
-        double eased = 1.0 + c3 * Math.Pow(t - 1.0, 3.0) + c1 * Math.Pow(t - 1.0, 2.0);
-        double scale = 0.90 + 0.10 * eased;
-        RootBloomScale.ScaleX = scale;
-        RootBloomScale.ScaleY = scale;
-        RootGrid.Opacity = Math.Min(1.0, 0.85 + t * 0.25);
-        if (t >= 1.0)
-        {
-            StopBloomAnimation();
-        }
+        var visual = ElementCompositionPreview.GetElementVisual(SlicesCanvas);
+        visual.StopAnimation(nameof(visual.Opacity));
+        visual.Opacity = 1f;
     }
 
     private void UpdateCenterHub(string? filePath, int hoveredIndex)
     {
-        CenterFileNameText.Text = RadialRingEngine.TruncateDisplayFilename(filePath);
-        if (hoveredIndex >= 0 && hoveredIndex < _activeSlices.Count)
-        {
-            CenterHintText.Text = _activeSlices[hoveredIndex].Label;
-            CenterHub.BorderBrush = new SolidColorBrush(Color.FromArgb(130, 255, 255, 255));
-        }
-        else
-        {
-            CenterHintText.Text = _inConvertSubRing
-                ? "Convert format"
-                : (string.IsNullOrWhiteSpace(filePath) ? "Drop to act" : "Cancel");
-            CenterHub.BorderBrush = new SolidColorBrush(Color.FromArgb(72, 255, 255, 255));
-        }
+        var choice = hoveredIndex >= 0 && hoveredIndex < _activeSlices.Count
+            ? _activeSlices[hoveredIndex] : null;
+        bool hasFile = !string.IsNullOrWhiteSpace(filePath);
+        CenterFileIcon.Glyph = choice?.IconGlyph ?? (_inConvertSubRing ? "\uE72B" : "\uE8A5");
+        CenterFileNameText.Text = choice?.Label ?? (_inConvertSubRing ? "Convert to" :
+            RadialRingEngine.TruncateDisplayFilename(filePath, 15));
+        CenterHintText.Text = choice is null
+            ? (_inConvertSubRing ? "Click to go back" : "Esc to close")
+            : (_openedForDrag ? "Release here" : hasFile ? "Click to apply" : "Drop a file here");
     }
 
     private void RootGrid_DragOver(object sender, DragEventArgs e)
@@ -605,9 +466,9 @@ public sealed partial class RadialRingWindow : Window
         SetHoveredSlice(idx);
 
         e.AcceptedOperation = idx >= 0 ? DataPackageOperation.Copy : DataPackageOperation.None;
-        e.DragUIOverride.IsCaptionVisible = true;
+        e.DragUIOverride.IsCaptionVisible = false;
         e.DragUIOverride.IsGlyphVisible = false;
-        e.DragUIOverride.Caption = idx >= 0 ? _activeSlices[idx].Label : "Cancel";
+        e.DragUIOverride.IsContentVisible = false;
     }
 
     private void RootGrid_DragLeave(object sender, DragEventArgs e)
@@ -628,7 +489,11 @@ public sealed partial class RadialRingWindow : Window
                 return;
             }
 
+            // The pointer chose a command, not an index in a future file-specific menu.
+            var menu = _activeSlices;
+            _openedForDrag = false;
             var items = await e.DataView.GetStorageItemsAsync();
+            if (!_isVisible || !ReferenceEquals(menu, _activeSlices)) return;
             var paths = items.Select(i => i.Path).Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
             if (paths.Count == 0)
             {
@@ -636,10 +501,12 @@ public sealed partial class RadialRingWindow : Window
                 return;
             }
 
-            var resolvedSlices = _inConvertSubRing
-                ? RadialRingEngine.BuildConvertSubSlices(paths[0])
-                : RadialRingEngine.BuildSlicesForFile(paths[0]);
-            var chosen = idx < resolvedSlices.Count ? resolvedSlices[idx] : _activeSlices[idx];
+            var chosen = RadialRingEngine.ResolveDrop(menu, idx, _inConvertSubRing, paths[0]);
+            if (chosen is null)
+            {
+                EnterConvertSubRing(paths[0]);
+                return;
+            }
 
             if (chosen.ActionId == "convert_menu")
             {
@@ -684,7 +551,11 @@ public sealed partial class RadialRingWindow : Window
         int idx = RadialRingEngine.HitTestSlice(pt.X - CenterDip, pt.Y - CenterDip, InnerRadiusDip, OuterRadiusDip, _activeSlices.Count);
         if (idx < 0 || idx >= _activeSlices.Count)
         {
-            HideRing();
+            double dx = pt.X - CenterDip, dy = pt.Y - CenterDip;
+            if (_inConvertSubRing && dx * dx + dy * dy < InnerRadiusDip * InnerRadiusDip)
+                ReturnToMainRing();
+            else
+                HideRing();
             return;
         }
 
