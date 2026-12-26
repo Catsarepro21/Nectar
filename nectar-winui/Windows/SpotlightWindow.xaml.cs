@@ -589,6 +589,9 @@ public sealed partial class SpotlightWindow : Window
         catalog.Add(new PaletteItem("act:capture_ocr", "OCR Text from Screen", "Drag over any region to extract & copy text offline", "\uE8D2", PaletteItemKind.Action, "Capture", "capture_ocr"));
         catalog.Add(new PaletteItem("act:smart_lens", "Smart Lens (OCR + Currency, Units, Time, Color, Clean URL)", "Drag over any screen region for offline OCR & instant smart conversions", "\uE721", PaletteItemKind.Action, "Capture", "smart_lens"));
         catalog.Add(new PaletteItem("act:smart_lens_redact", "Smart Lens Redact (Pixelate & Copy Region)", "Drag over sensitive info to mosaic-blur, copy, and stage to Drop", "\uE72E", PaletteItemKind.Action, "Capture", "smart_lens_redact"));
+        catalog.Add(new PaletteItem("act:delete_last_screenshot", "Quick-Delete Last Used Screenshot", "Move the most recent caught screenshot or snip to Recycle Bin", "\uE74D", PaletteItemKind.Action, "Capture", "delete_last_screenshot"));
+        catalog.Add(new PaletteItem("act:toggle_download_catcher", "Toggle Instant Download & Screenshot Catcher", "Auto-stage new Downloads and Screenshots into the Island Drop shelf", "\uE896", PaletteItemKind.Action, "Drop", "toggle_download_catcher"));
+        catalog.Add(new PaletteItem("act:toggle_auto_delete_screenshots", "Toggle Auto-Delete Screenshots Once Used", "Automatically recycle screenshots right after dragging them out of Drop", "\uE74D", PaletteItemKind.Action, "Capture", "toggle_auto_delete_screenshots"));
         catalog.Add(new PaletteItem("act:capture_color", "Pick Screen Color (#HEX)", "Sample any pixel color and copy hex code", "\uEF3C", PaletteItemKind.Action, "Capture", "capture_color"));
         catalog.Add(new PaletteItem("act:snap_left", "Snap Window: Left Half", "Tile active window to left half of work area", "\uE737", PaletteItemKind.Action, "Snap", "snap:left"));
         catalog.Add(new PaletteItem("act:snap_right", "Snap Window: Right Half", "Tile active window to right half of work area", "\uE737", PaletteItemKind.Action, "Snap", "snap:right"));
@@ -1575,6 +1578,9 @@ public sealed partial class SpotlightWindow : Window
             case "capture_lens": app?.LaunchScreenCapture(ScreenCaptureMode.GoogleLens); break;
             case "smart_lens": app?.LaunchScreenCapture(ScreenCaptureMode.SmartLens); break;
             case "smart_lens_redact": app?.LaunchScreenCapture(ScreenCaptureMode.SmartLensRedact); break;
+            case "delete_last_screenshot": app?.QuickDeleteLastScreenshot(); break;
+            case "toggle_download_catcher": app?.ToggleDownloadCatcher(); break;
+            case "toggle_auto_delete_screenshots": app?.ToggleAutoDeleteUsedScreenshots(); break;
             case "pet_izzy": app?.PetIzzy(); break;
             case "focus_dimmer": app?.ToggleFocusDimmer(); break;
             case "usb_eject": app?.EjectLatestUsbDrive(); break;

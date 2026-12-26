@@ -543,12 +543,36 @@ public sealed partial class IslandWindow : Window
     public void StageDropFileAndOpen(string filePath)
     {
         if (string.IsNullOrWhiteSpace(filePath) || !System.IO.File.Exists(filePath)) return;
+        if (RecentFileCatcherEngine.IsScreenshotPath(filePath))
+        {
+            App.RecentFileCatcher.TrackScreenshot(filePath);
+        }
         if (!_queuedDropFiles.Contains(filePath))
         {
             _queuedDropFiles.Add(filePath);
         }
         RenderDropShelf();
         OpenExpandedTab(5, openedExternally: true);
+    }
+
+    public void StageCaughtFile(CaughtFileEvent evt)
+    {
+        if (evt is null || string.IsNullOrWhiteSpace(evt.FullPath)) return;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_closed || !System.IO.File.Exists(evt.FullPath)) return;
+            if (!_queuedDropFiles.Contains(evt.FullPath))
+            {
+                _queuedDropFiles.Insert(0, evt.FullPath);
+                if (_queuedDropFiles.Count > 16) _queuedDropFiles.RemoveAt(_queuedDropFiles.Count - 1);
+            }
+            RenderDropShelf();
+            string title = evt.Kind == CaughtFileKind.Screenshot ? "Screenshot Ready" : "Download Ready";
+            string sub = evt.Kind == CaughtFileKind.Screenshot
+                ? $"{evt.FileName} · Drag from Drop or Trash after use"
+                : $"{evt.FileName} · Staged in Drop shelf";
+            ShowTransientToast(title, evt.FileName, sub);
+        });
     }
 
     private void ConfigureWindowChrome()
@@ -3263,10 +3287,12 @@ public sealed partial class IslandWindow : Window
             string name = System.IO.Path.GetFileName(path);
             string sizeLabel = FormatShortFileSize(path);
 
+            bool isScreenshot = RecentFileCatcherEngine.IsScreenshotPath(path);
             var row = new Grid { ColumnSpacing = 8, Padding = new Thickness(2, 6, 2, 6) };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            if (isScreenshot) row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             var fileIcon = new FontIcon
@@ -3330,19 +3356,82 @@ public sealed partial class IslandWindow : Window
                 _queuedDropFiles.Remove(capturedPath);
                 RenderDropShelf();
             };
-            Grid.SetColumn(removeBtn, 3);
+            if (isScreenshot)
+            {
+                var trashBtn = new Button
+                {
+                    Width = 18,
+                    Height = 18,
+                    Padding = new Thickness(0),
+                    Background = new SolidColorBrush(Colors.Transparent),
+                    BorderThickness = new Thickness(0),
+                    Content = new FontIcon { Glyph = "", FontSize = 9.5, Foreground = new SolidColorBrush(Color.FromArgb(255, 248, 113, 113)) }
+                };
+                ToolTipService.SetToolTip(trashBtn, "Quick-Delete screenshot (Recycle Bin)");
+                trashBtn.Click += (_, _) =>
+                {
+                    bool deleted = App.RecentFileCatcher.QuickDeleteScreenshot(capturedPath, out string msg);
+                    _queuedDropFiles.Remove(capturedPath);
+                    RenderDropShelf();
+                    ShowTransientToast(deleted ? "Screenshot Recycled" : "Quick-Delete", msg, string.Empty);
+                };
+                Grid.SetColumn(trashBtn, 3);
+                row.Children.Add(trashBtn);
+            }
+
+            Grid.SetColumn(removeBtn, isScreenshot ? 4 : 3);
 
             row.Children.Add(fileIcon);
             row.Children.Add(openBtn);
             row.Children.Add(sizeTb);
             row.Children.Add(removeBtn);
 
-            DropShelfPanel.Children.Add(new Border
+            var rowBorder = new Border
             {
+                CanDrag = true,
                 BorderBrush = new SolidColorBrush(Color.FromArgb(i < _queuedDropFiles.Count - 1 ? (byte)16 : (byte)0, 255, 255, 255)),
                 BorderThickness = new Thickness(0, 0, 0, i < _queuedDropFiles.Count - 1 ? 1 : 0),
                 Child = row
-            });
+            };
+            rowBorder.DragStarting += async (_, args) =>
+            {
+                var deferral = args.GetDeferral();
+                try
+                {
+                    if (System.IO.File.Exists(capturedPath))
+                    {
+                        var file = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(capturedPath);
+                        args.Data.SetStorageItems(new global::Windows.Storage.IStorageItem[] { file }, readOnly: false);
+                        args.Data.RequestedOperation = global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy;
+                    }
+                }
+                catch { }
+                finally
+                {
+                    deferral.Complete();
+                }
+            };
+            rowBorder.DropCompleted += (_, args) =>
+            {
+                if (!isScreenshot || args.DropResult == global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.None)
+                    return;
+
+                App.RecentFileCatcher.TrackScreenshot(capturedPath);
+                if (App.RecentFileCatcher.AutoDeleteUsedScreenshots)
+                {
+                    if (App.RecentFileCatcher.QuickDeleteScreenshot(capturedPath, out string msg))
+                    {
+                        _queuedDropFiles.Remove(capturedPath);
+                        RenderDropShelf();
+                        ShowTransientToast("Auto-Deleted Screenshot", msg, string.Empty);
+                    }
+                }
+                else
+                {
+                    ShowTransientToast("Screenshot Used", System.IO.Path.GetFileName(capturedPath), "Click Trash in Drop or run Quick-Delete");
+                }
+            };
+            DropShelfPanel.Children.Add(rowBorder);
         }
     }
 

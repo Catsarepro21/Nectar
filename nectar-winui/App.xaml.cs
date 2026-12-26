@@ -21,6 +21,7 @@ public partial class App : Application
     public static FocusDimmerService FocusDimmer { get; } = new();
     public static UsbDeviceService UsbDevices { get; } = new();
     public static DictationService Dictation { get; } = new();
+    public static RecentFileCatcherService RecentFileCatcher { get; } = new();
     public static LocalBuilderService LocalBuilder { get; } = new();
     public static TaskbarService Taskbar { get; } = new();
     public static WeatherService Weather { get; } = new();
@@ -137,6 +138,8 @@ public partial class App : Application
         UsbDevices.DriveArrived += (_, drv) => _islandWindow?.ShowTransientToast("USB Connected", drv.DisplayTitle, drv.CapacitySubtitle);
         UsbDevices.DriveRemoved += (_, drv) => _islandWindow?.ShowTransientToast("USB Removed", drv.DisplayTitle, "Disconnected");
         UsbDevices.Start();
+        RecentFileCatcher.FileCaught += evt => _islandWindow?.StageCaughtFile(evt);
+        RecentFileCatcher.Start();
 
         void SyncActivity()
         {
@@ -422,6 +425,24 @@ public partial class App : Application
     }
     public void StepVolumeFromWheel(int deltaPercent) => _volumeFlyoutWindow?.StepMasterVolume(deltaPercent);
 
+    public void ToggleDownloadCatcher()
+    {
+        bool enabled = RecentFileCatcher.ToggleEnabled();
+        ShowNotchToast("Download & Screenshot Catcher", enabled ? "Watching Downloads & Screenshots" : "Paused");
+    }
+
+    public void ToggleAutoDeleteUsedScreenshots()
+    {
+        bool enabled = RecentFileCatcher.ToggleAutoDeleteUsedScreenshots();
+        ShowNotchToast("Auto-Delete Screenshots", enabled ? "Enabled — screenshots recycle after drag-out" : "Disabled — use Trash button or Quick-Delete");
+    }
+
+    public void QuickDeleteLastScreenshot()
+    {
+        bool ok = RecentFileCatcher.QuickDeleteScreenshot(null, out string msg);
+        ShowNotchToast(ok ? "Screenshot Recycled" : "Quick-Delete", msg);
+    }
+
     public void LaunchScreenCapture(ScreenCaptureMode mode)
     {
         _spotlightWindow?.HidePalette();
@@ -490,6 +511,7 @@ public partial class App : Application
         Cleanup(FocusDimmer.Dispose);
         Cleanup(UsbDevices.Dispose);
         Cleanup(Dictation.Dispose);
+        Cleanup(RecentFileCatcher.Dispose);
         Cleanup(AgentHook.Dispose);
         Cleanup(KeepAwake.Dispose);
         Cleanup(Updater.Dispose);

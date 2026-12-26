@@ -58,5 +58,6 @@
     <Compile Include="..\Services\UsbDeviceService.cs" Link="UsbDeviceService.cs" />
     <Compile Include="..\Services\DictationService.cs" Link="DictationService.cs" />
     <Compile Include="..\Services\SmartLensEngine.cs" Link="SmartLensEngine.cs" />
+    <Compile Include="..\Services\RecentFileCatcherService.cs" Link="RecentFileCatcherService.cs" />
   </ItemGroup>
 </Project>
