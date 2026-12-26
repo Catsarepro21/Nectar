@@ -34,7 +34,7 @@ public sealed partial class LyricsService : IDisposable
     private readonly Dictionary<string, DateTimeOffset> _cacheTimes = new(StringComparer.OrdinalIgnoreCase);
     private readonly HttpClient _http;
     private readonly bool _ownsHttp;
-    private bool _disposed;
+    private volatile bool _disposed;
 
     public LyricsService(HttpClient? httpClient = null)
     {

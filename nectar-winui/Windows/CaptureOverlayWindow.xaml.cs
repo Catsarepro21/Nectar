@@ -23,6 +23,7 @@ public sealed partial class CaptureOverlayWindow : Window
     private int _originScreenX;
     private int _originScreenY;
     private bool _dragging;
+    private bool _isClosing;
     private global::Windows.Foundation.Point _startDip;
     private global::Windows.Foundation.Point _currentDip;
 
@@ -104,7 +105,7 @@ public sealed partial class CaptureOverlayWindow : Window
         if (e.Key == global::Windows.System.VirtualKey.Escape)
         {
             e.Handled = true;
-            Close();
+            SafeClose();
         }
     }
 
@@ -118,21 +119,32 @@ public sealed partial class CaptureOverlayWindow : Window
         var pt = e.GetCurrentPoint(RootGrid);
         if (pt.Properties.IsRightButtonPressed)
         {
-            Close();
+            SafeClose();
             return;
         }
 
+        if (_isClosing) return;
         if (_mode == ScreenCaptureMode.Eyedropper)
         {
-            int sx = _originScreenX + (int)Math.Round(pt.Position.X * _scale);
-            int sy = _originScreenY + (int)Math.Round(pt.Position.Y * _scale);
-            Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
-            await Task.Delay(25);
-            var col = ScreenCaptureService.SampleScreenPixel(sx, sy);
-            string hex = $"#{col.R:X2}{col.G:X2}{col.B:X2}";
-            CopyTextToClipboard(hex);
-            _onCompletedMessage?.Invoke($"Copied {hex}");
-            Close();
+            try
+            {
+                int sx = _originScreenX + (int)Math.Round(pt.Position.X * _scale);
+                int sy = _originScreenY + (int)Math.Round(pt.Position.Y * _scale);
+                Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+                await Task.Delay(25);
+                var col = ScreenCaptureService.SampleScreenPixel(sx, sy);
+                string hex = $"#{col.R:X2}{col.G:X2}{col.B:X2}";
+                CopyTextToClipboard(hex);
+                _onCompletedMessage?.Invoke($"Copied {hex}");
+            }
+            catch (Exception ex)
+            {
+                Win32InteropHelper.Log($"CaptureOverlayWindow Eyedropper error: {ex.Message}");
+            }
+            finally
+            {
+                SafeClose();
+            }
             return;
         }
 
@@ -180,7 +192,7 @@ public sealed partial class CaptureOverlayWindow : Window
 
         if (wDip < 8 || hDip < 8)
         {
-            Close();
+            SafeClose();
             return;
         }
 
@@ -262,17 +274,26 @@ public sealed partial class CaptureOverlayWindow : Window
                     string? pngPath = await ScreenCaptureService.SaveBgraPngAsync(redacted, sw, sh, "redacted");
                     if (!string.IsNullOrEmpty(pngPath))
                     {
+                        bool copied = false;
                         try
                         {
                             var file = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(pngPath);
                             var pkg = new global::Windows.ApplicationModel.DataTransfer.DataPackage();
                             pkg.SetBitmap(global::Windows.Storage.Streams.RandomAccessStreamReference.CreateFromFile(file));
                             global::Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(pkg);
+                            global::Windows.ApplicationModel.DataTransfer.Clipboard.Flush();
+                            copied = true;
                         }
                         catch { }
                         _onSnipSaved?.Invoke(pngPath);
-                        _onCompletedMessage?.Invoke("Smart Lens · Redacted snip copied & staged to Drop");
+                        _onCompletedMessage?.Invoke(copied
+                            ? "Smart Lens · Redacted snip copied & staged to Drop"
+                            : "Smart Lens · Redacted snip staged to Drop");
                     }
+                }
+                else
+                {
+                    _onCompletedMessage?.Invoke("Smart Lens · Could not capture region");
                 }
             }
         }
@@ -282,7 +303,7 @@ public sealed partial class CaptureOverlayWindow : Window
         }
         finally
         {
-            Close();
+            SafeClose();
         }
     }
 
@@ -307,6 +328,13 @@ public sealed partial class CaptureOverlayWindow : Window
         double maxTop = Math.Max(8, RootGrid.ActualHeight - 36);
         Canvas.SetLeft(CursorPill, Math.Clamp(x + w + 8, 8, maxLeft));
         Canvas.SetTop(CursorPill, Math.Clamp(y, 8, maxTop));
+    }
+
+    private void SafeClose()
+    {
+        if (_isClosing) return;
+        _isClosing = true;
+        try { Close(); } catch { }
     }
 
     private static void CopyTextToClipboard(string text)

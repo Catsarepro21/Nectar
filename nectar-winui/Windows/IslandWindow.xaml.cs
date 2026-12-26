@@ -60,6 +60,7 @@ public sealed partial class IslandWindow : Window
     private List<AudioOutputDevice> _audioDevices = [];
 
     private bool _isInitialized;
+    private volatile bool _closed;
     private bool _isExpanded;
     private bool _openedExternally;
     private long _externalOpenTick;
@@ -318,6 +319,7 @@ public sealed partial class IslandWindow : Window
 
         Closed += (_, _) =>
         {
+            _closed = true;
             _clockTimer.Stop();
             _mediaTickTimer.Stop();
             _focusTimer.Stop();
@@ -542,17 +544,21 @@ public sealed partial class IslandWindow : Window
 
     public void StageDropFileAndOpen(string filePath)
     {
-        if (string.IsNullOrWhiteSpace(filePath) || !System.IO.File.Exists(filePath)) return;
-        if (RecentFileCatcherEngine.IsScreenshotPath(filePath))
+        if (string.IsNullOrWhiteSpace(filePath)) return;
+        DispatcherQueue.TryEnqueue(() =>
         {
-            App.RecentFileCatcher.TrackScreenshot(filePath);
-        }
-        if (!_queuedDropFiles.Contains(filePath))
-        {
-            _queuedDropFiles.Add(filePath);
-        }
-        RenderDropShelf();
-        OpenExpandedTab(5, openedExternally: true);
+            if (_closed || !System.IO.File.Exists(filePath)) return;
+            if (RecentFileCatcherEngine.IsScreenshotPath(filePath))
+            {
+                App.RecentFileCatcher.TrackScreenshot(filePath);
+            }
+            if (!_queuedDropFiles.Contains(filePath))
+            {
+                _queuedDropFiles.Add(filePath);
+            }
+            RenderDropShelf();
+            OpenExpandedTab(5, openedExternally: true);
+        });
     }
 
     public void StageCaughtFile(CaughtFileEvent evt)
@@ -1258,7 +1264,7 @@ public sealed partial class IslandWindow : Window
     {
         DispatcherQueue.TryEnqueue(() =>
         {
-            if (!_isInitialized || _isExpanded) return;
+            if (_closed || !_isInitialized || _isExpanded) return;
             if (_dndEnabled && string.IsNullOrEmpty(OtpCodeExtractor.TryExtract($"{title} {body}"))) return;
 
             _hudDismissTimer.Stop();
@@ -3326,7 +3332,16 @@ public sealed partial class IslandWindow : Window
             {
                 try
                 {
-                    Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{capturedPath}\"") { UseShellExecute = true });
+                    if (System.IO.File.Exists(capturedPath) || System.IO.Directory.Exists(capturedPath))
+                    {
+                        string full = System.IO.Path.GetFullPath(capturedPath);
+                        if (!full.Contains('"'))
+                        {
+                            var psi = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
+                            psi.ArgumentList.Add($"/select,{full}");
+                            Process.Start(psi);
+                        }
+                    }
                 }
                 catch { }
             };
@@ -3371,8 +3386,11 @@ public sealed partial class IslandWindow : Window
                 trashBtn.Click += (_, _) =>
                 {
                     bool deleted = App.RecentFileCatcher.QuickDeleteScreenshot(capturedPath, out string msg);
-                    _queuedDropFiles.Remove(capturedPath);
-                    RenderDropShelf();
+                    if (deleted)
+                    {
+                        _queuedDropFiles.Remove(capturedPath);
+                        RenderDropShelf();
+                    }
                     ShowTransientToast(deleted ? "Screenshot Recycled" : "Quick-Delete", msg, string.Empty);
                 };
                 Grid.SetColumn(trashBtn, 3);
@@ -3419,12 +3437,21 @@ public sealed partial class IslandWindow : Window
                 App.RecentFileCatcher.TrackScreenshot(capturedPath);
                 if (App.RecentFileCatcher.AutoDeleteUsedScreenshots)
                 {
-                    if (App.RecentFileCatcher.QuickDeleteScreenshot(capturedPath, out string msg))
+                    // Delay briefly so async drop targets (browsers, Discord, Slack) finish reading StorageFile
+                    _ = Task.Run(async () =>
                     {
-                        _queuedDropFiles.Remove(capturedPath);
-                        RenderDropShelf();
-                        ShowTransientToast("Auto-Deleted Screenshot", msg, string.Empty);
-                    }
+                        await Task.Delay(2500);
+                        DispatcherQueue.TryEnqueue(() =>
+                        {
+                            if (_closed) return;
+                            if (App.RecentFileCatcher.QuickDeleteScreenshot(capturedPath, out string msg))
+                            {
+                                _queuedDropFiles.Remove(capturedPath);
+                                RenderDropShelf();
+                                ShowTransientToast("Auto-Deleted Screenshot", msg, string.Empty);
+                            }
+                        });
+                    });
                 }
                 else
                 {

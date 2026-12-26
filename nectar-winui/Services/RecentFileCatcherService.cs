@@ -96,7 +96,9 @@ public sealed class RecentFileCatcherService : IDisposable
     private const ushort FOF_SILENT = 0x0004;
     private const ushort FOF_NOCONFIRMATION = 0x0010;
     private const ushort FOF_ALLOWUNDO = 0x0040;
+    private const ushort FOF_FILESONLY = 0x0080;
     private const ushort FOF_NOERRORUI = 0x0400;
+    private const ushort FOF_NORECURSION = 0x1000;
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern int SHFileOperation(ref SHFILEOPSTRUCT FileOp);
@@ -135,10 +137,9 @@ public sealed class RecentFileCatcherService : IDisposable
 
     public void Start()
     {
-        if (_disposed) return;
         lock (_sync)
         {
-            if (_cts is not null) return;
+            if (_disposed || _cts is not null) return;
             _cts = new CancellationTokenSource();
             AddWatcher(ResolveDownloadsFolder(), CaughtFileKind.Download);
             AddWatcher(ResolveScreenshotsFolder(), CaughtFileKind.Screenshot);
@@ -173,10 +174,29 @@ public sealed class RecentFileCatcherService : IDisposable
     /// </summary>
     public bool QuickDeleteScreenshot(string? fullPath, out string message)
     {
-        string? target = string.IsNullOrWhiteSpace(fullPath) ? LastCaughtScreenshotPath : fullPath;
-        if (string.IsNullOrWhiteSpace(target))
+        string? rawTarget = string.IsNullOrWhiteSpace(fullPath) ? LastCaughtScreenshotPath : fullPath;
+        if (string.IsNullOrWhiteSpace(rawTarget) || rawTarget.Contains('\0'))
         {
             message = "No recent screenshot to delete";
+            return false;
+        }
+
+        string target;
+        try { target = Path.GetFullPath(rawTarget); }
+        catch { message = "Invalid screenshot path"; return false; }
+
+        string tempNectarPrefix = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "NectarDrop"))
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        string? shotsDir = ResolveScreenshotsFolder();
+        string shotsPrefix = !string.IsNullOrWhiteSpace(shotsDir)
+            ? Path.GetFullPath(shotsDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar
+            : string.Empty;
+
+        bool inTempDrop = target.StartsWith(tempNectarPrefix, StringComparison.OrdinalIgnoreCase);
+        bool inShots = !string.IsNullOrEmpty(shotsPrefix) && target.StartsWith(shotsPrefix, StringComparison.OrdinalIgnoreCase);
+        if ((!inTempDrop && !inShots) || !RecentFileCatcherEngine.IsScreenshotPath(target))
+        {
+            message = "Refused to delete non-screenshot path";
             return false;
         }
 
@@ -189,11 +209,26 @@ public sealed class RecentFileCatcherService : IDisposable
 
         try
         {
+            var attrs = File.GetAttributes(target);
+            if ((attrs & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
+            {
+                message = "Refused to delete symlink or directory";
+                return false;
+            }
+        }
+        catch
+        {
+            message = "Could not inspect screenshot attributes";
+            return false;
+        }
+
+        try
+        {
             var op = new SHFILEOPSTRUCT
             {
                 wFunc = FO_DELETE,
                 pFrom = target + "\0\0",
-                fFlags = (ushort)(FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI)
+                fFlags = (ushort)(FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOF_FILESONLY | FOF_NORECURSION)
             };
             int result = SHFileOperation(ref op);
             if (result == 0 && !op.fAnyOperationsAborted)
@@ -206,8 +241,7 @@ public sealed class RecentFileCatcherService : IDisposable
         catch { }
 
         // Safe fallback only for ephemeral temp snips created by Nectar itself
-        string tempNectarDir = Path.Combine(Path.GetTempPath(), "NectarDrop");
-        if (target.StartsWith(tempNectarDir, StringComparison.OrdinalIgnoreCase))
+        if (inTempDrop)
         {
             try
             {
@@ -241,9 +275,10 @@ public sealed class RecentFileCatcherService : IDisposable
     private void AddWatcher(string? directory, CaughtFileKind kind)
     {
         if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory)) return;
+        FileSystemWatcher? watcher = null;
         try
         {
-            var watcher = new FileSystemWatcher(directory)
+            watcher = new FileSystemWatcher(directory)
             {
                 IncludeSubdirectories = false,
                 InternalBufferSize = 64 * 1024,
@@ -253,8 +288,13 @@ public sealed class RecentFileCatcherService : IDisposable
             watcher.Created += (_, e) => EnqueueCandidate(e.FullPath, kind);
             watcher.Renamed += (_, e) => EnqueueCandidate(e.FullPath, kind);
             _watchers.Add(watcher);
+            watcher = null;
         }
         catch { }
+        finally
+        {
+            watcher?.Dispose();
+        }
     }
 
     private void EnqueueCandidate(string fullPath, CaughtFileKind kind)
@@ -304,6 +344,7 @@ public sealed class RecentFileCatcherService : IDisposable
             }
         }
         catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
     }
 
     private static async Task<bool> WaitForFileReadyAsync(string path, CancellationToken ct)
@@ -358,19 +399,31 @@ public sealed class RecentFileCatcherService : IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
+        CancellationTokenSource? ctsToDispose;
+        Task? worker;
         lock (_sync)
         {
+            if (_disposed) return;
+            _disposed = true;
             foreach (var w in _watchers)
             {
                 try { w.EnableRaisingEvents = false; w.Dispose(); } catch { }
             }
             _watchers.Clear();
-            _cts?.Cancel();
-            _cts?.Dispose();
+            ctsToDispose = _cts;
             _cts = null;
+            worker = _workerTask;
+            _workerTask = null;
         }
         _queue.Writer.TryComplete();
+        try { ctsToDispose?.Cancel(); } catch { }
+        if (worker is not null)
+        {
+            _ = worker.ContinueWith(_ => { try { ctsToDispose?.Dispose(); } catch { } }, TaskScheduler.Default);
+        }
+        else
+        {
+            try { ctsToDispose?.Dispose(); } catch { }
+        }
     }
 }

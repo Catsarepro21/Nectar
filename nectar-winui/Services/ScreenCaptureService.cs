@@ -167,7 +167,7 @@ public static class ScreenCaptureService
 
     public static async Task<string?> SaveBgraPngAsync(byte[] bgra, int width, int height, string prefix = "snip")
     {
-        if (bgra is null || width <= 1 || height <= 1) return null;
+        if (bgra is null || width <= 1 || height <= 1 || bgra.Length < (long)width * height * 4) return null;
 
         string dir = Path.Combine(Path.GetTempPath(), "NectarDrop");
         Directory.CreateDirectory(dir);
@@ -206,7 +206,7 @@ public static class ScreenCaptureService
 
     public static async Task<string?> RecognizeBgraTextAsync(byte[] bgra, int width, int height)
     {
-        if (bgra is null || width <= 1 || height <= 1) return null;
+        if (bgra is null || width <= 1 || height <= 1 || bgra.Length < (long)width * height * 4) return null;
 
         var engine = OcrEngine.TryCreateFromUserProfileLanguages();
         if (engine is null)

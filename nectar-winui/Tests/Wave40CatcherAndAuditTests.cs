@@ -43,4 +43,38 @@ public class Wave40CatcherAndAuditTests
         Assert.False(svc.QuickDeleteScreenshot(null, out string msg));
         Assert.Contains("No recent screenshot", msg);
     }
+
+    [Fact]
+    public void Catcher_RefusesPathTraversalAndNonScreenshotPaths()
+    {
+        using var svc = new RecentFileCatcherService();
+
+        Assert.False(svc.QuickDeleteScreenshot(@"C:\Windows\System32\notepad.exe", out string msg1));
+        Assert.Contains("Refused", msg1);
+
+        string siblingPrefix = Path.Combine(Path.GetTempPath(), "NectarDrop_evil", "snip_1.png");
+        Assert.False(svc.QuickDeleteScreenshot(siblingPrefix, out string msg2));
+        Assert.Contains("Refused", msg2);
+
+        string traversal = Path.Combine(Path.GetTempPath(), "NectarDrop", "..", "important.png");
+        Assert.False(svc.QuickDeleteScreenshot(traversal, out string msg3));
+        Assert.Contains("Refused", msg3);
+    }
+
+    [Fact]
+    public void AuditHardening_DictationLoopbackAndPercentEncodedUrlScrubbing()
+    {
+        Assert.True(DictationAudioMath.TryNormalizeLocalEndpoint("http://127.0.0.1:8178/inference/", out string okUrl));
+        Assert.Equal("http://127.0.0.1:8178/inference", okUrl);
+
+        Assert.False(DictationAudioMath.TryNormalizeLocalEndpoint("https://evil.example.com/steal", out _));
+        Assert.False(DictationAudioMath.TryNormalizeLocalEndpoint("file:///C:/Windows/win.ini", out _));
+
+        // Percent-encoded tracking param is stripped, OAuth state/code preserved
+        string encodedTracking = "https://example.com/page?id=42&%75tm_source=news";
+        Assert.Equal("https://example.com/page?id=42", SmartLensEngine.StripTrackingParameters(encodedTracking));
+
+        string oauth = "https://app.example.com/cb?code=abc&state=xyz&utm_source=login";
+        Assert.Equal(oauth, SmartLensEngine.StripTrackingParameters(oauth));
+    }
 }

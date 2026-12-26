@@ -107,6 +107,7 @@ public sealed class GlobalMouseShakeService : IDisposable
 {
     private const int VK_LBUTTON = 0x01;
 
+    private readonly object _sync = new();
     private readonly ShakeShelfEngine _engine = new();
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
@@ -126,9 +127,12 @@ public sealed class GlobalMouseShakeService : IDisposable
 
     public void Start()
     {
-        if (_disposed || _loopTask is not null) return;
-        _cts = new CancellationTokenSource();
-        _loopTask = Task.Run(() => RunLoopAsync(_cts.Token));
+        lock (_sync)
+        {
+            if (_disposed || _loopTask is not null) return;
+            _cts = new CancellationTokenSource();
+            _loopTask = Task.Run(() => RunLoopAsync(_cts.Token));
+        }
     }
 
     private async Task RunLoopAsync(CancellationToken ct)

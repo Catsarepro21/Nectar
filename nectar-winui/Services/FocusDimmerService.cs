@@ -61,6 +61,7 @@ public sealed class FocusDimmerService : IDisposable
 
     private readonly object _sync = new();
     private IntPtr _dimmerHwnd;
+    private IntPtr _bgBrush;
     private IntPtr _fgHook;
     private IntPtr _minEndHook;
     private WinEventDelegate? _winEventProc;
@@ -86,24 +87,30 @@ public sealed class FocusDimmerService : IDisposable
 
     public void SetIntensity(double intensity)
     {
-        _intensity = FocusDimmerEngine.ClampIntensity(intensity);
-        if (_isEnabled && !_suppressed && _dimmerHwnd != IntPtr.Zero)
+        lock (_sync)
         {
-            SetLayeredWindowAttributes(_dimmerHwnd, 0, FocusDimmerEngine.ToAlphaByte(_intensity), LWA_ALPHA);
+            _intensity = FocusDimmerEngine.ClampIntensity(intensity);
+            if (_isEnabled && !_suppressed && _dimmerHwnd != IntPtr.Zero)
+            {
+                SetLayeredWindowAttributes(_dimmerHwnd, 0, FocusDimmerEngine.ToAlphaByte(_intensity), LWA_ALPHA);
+            }
         }
     }
 
     public void SetSuppressed(bool suppressed)
     {
-        _suppressed = suppressed;
-        if (_dimmerHwnd == IntPtr.Zero) return;
-        if (suppressed)
+        lock (_sync)
         {
-            ShowWindow(_dimmerHwnd, SW_HIDE);
-        }
-        else if (_isEnabled)
-        {
-            SyncBehindForeground(GetForegroundWindow());
+            _suppressed = suppressed;
+            if (_dimmerHwnd == IntPtr.Zero) return;
+            if (suppressed)
+            {
+                ShowWindow(_dimmerHwnd, SW_HIDE);
+            }
+            else if (_isEnabled)
+            {
+                SyncBehindForeground(GetForegroundWindow());
+            }
         }
     }
 
@@ -136,18 +143,28 @@ public sealed class FocusDimmerService : IDisposable
             IntPtr hInstance = GetModuleHandleW(null);
             if (!_classRegistered)
             {
-                _wndProc = DimmerWndProc;
-                _wndProcPin = GCHandle.Alloc(_wndProc);
-                IntPtr brush = CreateSolidBrush(0x00070505); // BGR for #050507 obsidian
+                _wndProc ??= DimmerWndProc;
+                if (!_wndProcPin.IsAllocated) _wndProcPin = GCHandle.Alloc(_wndProc);
+                if (_bgBrush == IntPtr.Zero) _bgBrush = CreateSolidBrush(0x00070505); // BGR for #050507 obsidian
                 var wc = new WNDCLASSEXW
                 {
                     cbSize = (uint)Marshal.SizeOf<WNDCLASSEXW>(),
                     lpfnWndProc = Marshal.GetFunctionPointerForDelegate(_wndProc),
                     hInstance = hInstance,
-                    hbrBackground = brush,
+                    hbrBackground = _bgBrush,
                     lpszClassName = "NectarFocusDimmerClass"
                 };
-                if (RegisterClassExW(ref wc) != 0) _classRegistered = true;
+                if (RegisterClassExW(ref wc) != 0)
+                {
+                    _classRegistered = true;
+                }
+                else
+                {
+                    if (_bgBrush != IntPtr.Zero) { DeleteObject(_bgBrush); _bgBrush = IntPtr.Zero; }
+                    if (_wndProcPin.IsAllocated) _wndProcPin.Free();
+                    _wndProc = null;
+                    return;
+                }
             }
 
             int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
@@ -182,10 +199,22 @@ public sealed class FocusDimmerService : IDisposable
 
     private void UninstallHooksLocked()
     {
-        if (_fgHook != IntPtr.Zero) { UnhookWinEvent(_fgHook); _fgHook = IntPtr.Zero; }
-        if (_minEndHook != IntPtr.Zero) { UnhookWinEvent(_minEndHook); _minEndHook = IntPtr.Zero; }
-        if (_winEventPin.IsAllocated) _winEventPin.Free();
-        _winEventProc = null;
+        bool unhookedAll = true;
+        if (_fgHook != IntPtr.Zero)
+        {
+            if (UnhookWinEvent(_fgHook)) _fgHook = IntPtr.Zero;
+            else unhookedAll = false;
+        }
+        if (_minEndHook != IntPtr.Zero)
+        {
+            if (UnhookWinEvent(_minEndHook)) _minEndHook = IntPtr.Zero;
+            else unhookedAll = false;
+        }
+        if (unhookedAll)
+        {
+            if (_winEventPin.IsAllocated) _winEventPin.Free();
+            _winEventProc = null;
+        }
     }
 
     private void OnWinEvent(IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime)
@@ -233,7 +262,18 @@ public sealed class FocusDimmerService : IDisposable
                 DestroyWindow(_dimmerHwnd);
                 _dimmerHwnd = IntPtr.Zero;
             }
-            if (_wndProcPin.IsAllocated) _wndProcPin.Free();
+            bool unregistered = true;
+            if (_classRegistered)
+            {
+                unregistered = UnregisterClassW("NectarFocusDimmerClass", GetModuleHandleW(null));
+                if (unregistered) _classRegistered = false;
+            }
+            if (unregistered)
+            {
+                if (_bgBrush != IntPtr.Zero) { DeleteObject(_bgBrush); _bgBrush = IntPtr.Zero; }
+                if (_wndProcPin.IsAllocated) _wndProcPin.Free();
+                _wndProc = null;
+            }
         }
     }
 
@@ -262,6 +302,12 @@ public sealed class FocusDimmerService : IDisposable
 
     [DllImport("gdi32.dll")]
     private static extern IntPtr CreateSolidBrush(uint crColor);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(IntPtr hObject);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool UnregisterClassW(string lpClassName, IntPtr hInstance);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern ushort RegisterClassExW(ref WNDCLASSEXW lpwcx);

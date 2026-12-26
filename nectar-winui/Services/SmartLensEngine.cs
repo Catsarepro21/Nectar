@@ -167,7 +167,7 @@ public static class SmartLensEngine
         string? dominantHex = null;
         double contrastBlack = 0;
         double contrastWhite = 0;
-        if (bgraPixels is not null && width > 0 && height > 0 && bgraPixels.Length >= width * height * 4)
+        if (bgraPixels is not null && width > 0 && height > 0 && bgraPixels.Length >= (long)width * height * 4)
         {
             var (r, g, b) = SampleDominantColor(bgraPixels, width, height);
             dominantHex = $"#{r:X2}{g:X2}{b:X2}";
@@ -196,11 +196,18 @@ public static class SmartLensEngine
         foreach (var part in parts)
         {
             int eq = part.IndexOf('=');
-            string key = eq >= 0 ? part[..eq] : part;
+            string rawKey = eq >= 0 ? part[..eq] : part;
+            string key = Uri.UnescapeDataString(rawKey);
             if (key.Equals("sig", StringComparison.OrdinalIgnoreCase)
                 || key.Equals("signature", StringComparison.OrdinalIgnoreCase)
                 || key.Equals("X-Amz-Signature", StringComparison.OrdinalIgnoreCase)
-                || key.Equals("token", StringComparison.OrdinalIgnoreCase))
+                || key.Equals("X-Goog-Signature", StringComparison.OrdinalIgnoreCase)
+                || key.Equals("oauth_signature", StringComparison.OrdinalIgnoreCase)
+                || key.Equals("token", StringComparison.OrdinalIgnoreCase)
+                || key.Equals("access_token", StringComparison.OrdinalIgnoreCase)
+                || key.Equals("id_token", StringComparison.OrdinalIgnoreCase)
+                || key.Equals("code", StringComparison.OrdinalIgnoreCase)
+                || key.Equals("state", StringComparison.OrdinalIgnoreCase))
             {
                 return rawUrl.Trim();
             }
@@ -211,7 +218,7 @@ public static class SmartLensEngine
         foreach (var part in parts)
         {
             int eq = part.IndexOf('=');
-            string key = eq >= 0 ? part[..eq] : part;
+            string key = Uri.UnescapeDataString(eq >= 0 ? part[..eq] : part);
             if (key.StartsWith("utm_", StringComparison.OrdinalIgnoreCase) || TrackingQueryParams.Contains(key))
             {
                 removedAny = true;
@@ -237,7 +244,7 @@ public static class SmartLensEngine
     public static byte[] PixelateBgra(byte[] sourceBgra, int width, int height, int blockSize = 12)
     {
         if (sourceBgra is null) throw new ArgumentNullException(nameof(sourceBgra));
-        if (width <= 0 || height <= 0 || sourceBgra.Length < width * height * 4)
+        if (width <= 0 || height <= 0 || sourceBgra.Length < (long)width * height * 4)
             return (byte[])sourceBgra.Clone();
 
         int block = Math.Clamp(blockSize, 4, 64);

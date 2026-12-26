@@ -67,10 +67,25 @@ public static class DictationAudioMath
 
     public static string NormalizeEndpoint(string? configuredUrl)
     {
+        return TryNormalizeLocalEndpoint(configuredUrl, out string normalized)
+            ? normalized
+            : "http://127.0.0.1:8178/inference";
+    }
+
+    public static bool TryNormalizeLocalEndpoint(string? configuredUrl, out string normalized)
+    {
         string raw = string.IsNullOrWhiteSpace(configuredUrl)
             ? "http://127.0.0.1:8178/inference"
-            : configuredUrl.Trim();
-        return raw.EndsWith('/') ? raw.TrimEnd('/') : raw;
+            : configuredUrl.Trim().TrimEnd('/');
+        if (Uri.TryCreate(raw, UriKind.Absolute, out var uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+            && uri.IsLoopback)
+        {
+            normalized = uri.AbsoluteUri.TrimEnd('/');
+            return true;
+        }
+        normalized = string.Empty;
+        return false;
     }
 }
 
@@ -87,12 +102,12 @@ public sealed class DictationService : IDisposable
     private const uint WIM_DATA = 0x3C0;
 
     private readonly object _sync = new();
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(15) };
+    private readonly HttpClient _http = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(15) };
     private MemoryStream? _pcmBuffer;
     private IntPtr _hWaveIn;
     private WaveInProc? _callback;
     private GCHandle _callbackPin;
-    private readonly List<(GCHandle HeaderPin, GCHandle DataPin, IntPtr HeaderPtr)> _buffers = [];
+    private readonly List<(GCHandle DataPin, IntPtr HeaderPtr)> _buffers = [];
     private volatile bool _isRecording;
     private volatile bool _disposed;
 
@@ -144,7 +159,7 @@ public sealed class DictationService : IDisposable
                 Marshal.StructureToPtr(hdr, hdrPtr, false);
                 waveInPrepareHeader(_hWaveIn, hdrPtr, (uint)Marshal.SizeOf<WAVEHDR>());
                 waveInAddBuffer(_hWaveIn, hdrPtr, (uint)Marshal.SizeOf<WAVEHDR>());
-                _buffers.Add((default, dataPin, hdrPtr));
+                _buffers.Add((dataPin, hdrPtr));
             }
 
             waveInStart(_hWaveIn);
@@ -155,13 +170,24 @@ public sealed class DictationService : IDisposable
 
     public async Task<(bool Ok, string TextOrError)> StopAndTranscribeAsync(CancellationToken ct = default)
     {
-        byte[] pcm;
+        IntPtr hWaveToStop;
         lock (_sync)
         {
             if (!_isRecording) return (false, "Not recording");
             _isRecording = false;
-            try { waveInStop(_hWaveIn); } catch { }
-            try { waveInReset(_hWaveIn); } catch { }
+            hWaveToStop = _hWaveIn;
+        }
+
+        // Stop & reset OUTSIDE _sync to avoid deadlocking with OnWaveInCallback on the WinMM driver thread.
+        if (hWaveToStop != IntPtr.Zero)
+        {
+            try { waveInStop(hWaveToStop); } catch { }
+            try { waveInReset(hWaveToStop); } catch { }
+        }
+
+        byte[] pcm;
+        lock (_sync)
+        {
             pcm = _pcmBuffer?.ToArray() ?? Array.Empty<byte>();
             CleanupCaptureLocked();
         }
@@ -176,7 +202,10 @@ public sealed class DictationService : IDisposable
         try
         {
             byte[] wav = DictationAudioMath.BuildWavBytes(pcm);
-            string url = DictationAudioMath.NormalizeEndpoint(EndpointUrl);
+            if (!DictationAudioMath.TryNormalizeLocalEndpoint(EndpointUrl, out string url))
+            {
+                return (false, "Local STT endpoint must be a loopback http/https URL");
+            }
             using var form = new MultipartFormDataContent();
             using var fileContent = new ByteArrayContent(wav);
             fileContent.Headers.ContentType = new MediaTypeHeaderValue("audio/wav");
@@ -227,9 +256,12 @@ public sealed class DictationService : IDisposable
                 double rms = DictationAudioMath.ComputeNormalizedRms(chunk);
                 AmplitudeChanged?.Invoke(this, rms);
             }
-            if (_isRecording && _hWaveIn != IntPtr.Zero)
+            lock (_sync)
             {
-                waveInAddBuffer(_hWaveIn, dwParam1, (uint)Marshal.SizeOf<WAVEHDR>());
+                if (_isRecording && _hWaveIn != IntPtr.Zero)
+                {
+                    waveInAddBuffer(_hWaveIn, dwParam1, (uint)Marshal.SizeOf<WAVEHDR>());
+                }
             }
         }
         catch { }
@@ -237,31 +269,65 @@ public sealed class DictationService : IDisposable
 
     private void CleanupCaptureLocked()
     {
+        bool allClosed = true;
         if (_hWaveIn != IntPtr.Zero)
         {
-            foreach (var (_, dataPin, hdrPtr) in _buffers)
+            var remaining = new List<(GCHandle DataPin, IntPtr HeaderPtr)>();
+            foreach (var item in _buffers)
             {
-                try { waveInUnprepareHeader(_hWaveIn, hdrPtr, (uint)Marshal.SizeOf<WAVEHDR>()); } catch { }
-                try { Marshal.FreeHGlobal(hdrPtr); } catch { }
-                if (dataPin.IsAllocated) dataPin.Free();
+                int unprep = -1;
+                try { unprep = waveInUnprepareHeader(_hWaveIn, item.HeaderPtr, (uint)Marshal.SizeOf<WAVEHDR>()); } catch { }
+                if (unprep == 0)
+                {
+                    try { Marshal.FreeHGlobal(item.HeaderPtr); } catch { }
+                    if (item.DataPin.IsAllocated) item.DataPin.Free();
+                }
+                else
+                {
+                    allClosed = false;
+                    remaining.Add(item);
+                }
             }
             _buffers.Clear();
-            try { waveInClose(_hWaveIn); } catch { }
-            _hWaveIn = IntPtr.Zero;
+            _buffers.AddRange(remaining);
+
+            int closeRes = -1;
+            try { closeRes = waveInClose(_hWaveIn); } catch { }
+            if (closeRes == 0)
+            {
+                _hWaveIn = IntPtr.Zero;
+            }
+            else
+            {
+                allClosed = false;
+            }
         }
-        if (_callbackPin.IsAllocated) _callbackPin.Free();
-        _callback = null;
+        if (allClosed)
+        {
+            if (_callbackPin.IsAllocated) _callbackPin.Free();
+            _callback = null;
+        }
         _pcmBuffer?.Dispose();
         _pcmBuffer = null;
     }
 
     public void Dispose()
     {
+        IntPtr hWaveToStop;
         lock (_sync)
         {
             if (_disposed) return;
             _disposed = true;
             _isRecording = false;
+            hWaveToStop = _hWaveIn;
+        }
+        if (hWaveToStop != IntPtr.Zero)
+        {
+            try { waveInStop(hWaveToStop); } catch { }
+            try { waveInReset(hWaveToStop); } catch { }
+        }
+        lock (_sync)
+        {
             CleanupCaptureLocked();
         }
         _http.Dispose();

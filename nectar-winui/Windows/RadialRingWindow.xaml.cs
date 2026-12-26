@@ -289,7 +289,7 @@ public sealed partial class RadialRingWindow : Window
         {
             double scale = Win32InteropHelper.GetScaleFactor(_hwnd);
             int sizePx = (int)Math.Round(RingDiameterDip * scale);
-            var monitor = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
+            var monitor = Win32InteropHelper.GetMonitorInfoFromCursor();
 
             double cursorX = (monitor.rcWork.Left + monitor.rcWork.Right) * 0.5;
             double cursorY = (monitor.rcWork.Top + monitor.rcWork.Bottom) * 0.5;

@@ -402,16 +402,19 @@ public sealed class NotificationService : IDisposable
 
     private void UninstallToastCloakHook()
     {
-        if (_toastShowHook != IntPtr.Zero)
+        lock (_sync)
         {
-            _ = Win32InteropHelper.UnhookWinEvent(_toastShowHook);
-            _toastShowHook = IntPtr.Zero;
+            if (_toastShowHook != IntPtr.Zero)
+            {
+                if (!Win32InteropHelper.UnhookWinEvent(_toastShowHook)) return;
+                _toastShowHook = IntPtr.Zero;
+            }
+            if (_toastShowPin.IsAllocated)
+            {
+                _toastShowPin.Free();
+            }
+            _toastShowProc = null;
         }
-        if (_toastShowPin.IsAllocated)
-        {
-            _toastShowPin.Free();
-        }
-        _toastShowProc = null;
     }
 
     private void OnToastWinEvent(IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime)
