@@ -121,7 +121,11 @@ public sealed class RecentFileCatcherService : IDisposable
     private volatile bool _disposed;
     private string? _lastCaughtScreenshotPath;
 
-    public bool IsEnabled => _enabled;
+    public bool IsEnabled
+    {
+        get => _enabled;
+        set => _enabled = value;
+    }
     public bool AutoDeleteUsedScreenshots
     {
         get => _autoDeleteUsedScreenshots;

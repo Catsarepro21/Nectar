@@ -968,7 +968,7 @@ public sealed partial class SettingsWindow : Window
     private void ApplyDictationEndpoint_Click(object sender, RoutedEventArgs e)
     {
         string raw = DictationEndpointBox.Text?.Trim() ?? string.Empty;
-        if (DictationService.TryNormalizeLocalEndpoint(raw, out string normalized))
+        if (DictationEngine.TryNormalizeLocalEndpoint(raw, out string normalized))
         {
             App.Dictation.EndpointUrl = normalized;
             DictationEndpointBox.Text = normalized;

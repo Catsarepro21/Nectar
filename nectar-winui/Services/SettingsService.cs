@@ -715,7 +715,7 @@ public sealed class SettingsService
             App.RecentFileCatcher.IsEnabled = snap.DownloadCatcherEnabled;
             App.RecentFileCatcher.AutoDeleteUsedScreenshots = snap.AutoDeleteUsedScreenshots;
             if (!string.IsNullOrWhiteSpace(snap.DictationEndpointUrl) &&
-                DictationService.TryNormalizeLocalEndpoint(snap.DictationEndpointUrl, out string validDictationUrl))
+                DictationEngine.TryNormalizeLocalEndpoint(snap.DictationEndpointUrl, out string validDictationUrl))
             {
                 App.Dictation.EndpointUrl = validDictationUrl;
             }
