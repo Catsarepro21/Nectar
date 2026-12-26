@@ -587,6 +587,8 @@ public sealed partial class SpotlightWindow : Window
         catalog.Add(new PaletteItem("act:paste_stack_pop", "Pop Next Item from Paste Stack", "Load the next queued Paste Stack item into the clipboard", "\uE74A", PaletteItemKind.Action, "Clipboard", "paste_stack_pop"));
         catalog.Add(new PaletteItem("act:clipboard_pause", "Pause / Resume Clipboard Recording", "Temporarily pause clipboard history capture", "\uE769", PaletteItemKind.Action, "Clipboard", "clipboard_pause"));
         catalog.Add(new PaletteItem("act:capture_ocr", "OCR Text from Screen", "Drag over any region to extract & copy text offline", "\uE8D2", PaletteItemKind.Action, "Capture", "capture_ocr"));
+        catalog.Add(new PaletteItem("act:smart_lens", "Smart Lens (OCR + Currency, Units, Time, Color, Clean URL)", "Drag over any screen region for offline OCR & instant smart conversions", "\uE721", PaletteItemKind.Action, "Capture", "smart_lens"));
+        catalog.Add(new PaletteItem("act:smart_lens_redact", "Smart Lens Redact (Pixelate & Copy Region)", "Drag over sensitive info to mosaic-blur, copy, and stage to Drop", "\uE72E", PaletteItemKind.Action, "Capture", "smart_lens_redact"));
         catalog.Add(new PaletteItem("act:capture_color", "Pick Screen Color (#HEX)", "Sample any pixel color and copy hex code", "\uEF3C", PaletteItemKind.Action, "Capture", "capture_color"));
         catalog.Add(new PaletteItem("act:snap_left", "Snap Window: Left Half", "Tile active window to left half of work area", "\uE737", PaletteItemKind.Action, "Snap", "snap:left"));
         catalog.Add(new PaletteItem("act:snap_right", "Snap Window: Right Half", "Tile active window to right half of work area", "\uE737", PaletteItemKind.Action, "Snap", "snap:right"));
@@ -1571,6 +1573,8 @@ public sealed partial class SpotlightWindow : Window
             case "capture_snip": app?.LaunchScreenCapture(ScreenCaptureMode.SnipToDrop); break;
             case "google_lens_app": app?.LaunchGoogleLensOrDesktopApp(); break;
             case "capture_lens": app?.LaunchScreenCapture(ScreenCaptureMode.GoogleLens); break;
+            case "smart_lens": app?.LaunchScreenCapture(ScreenCaptureMode.SmartLens); break;
+            case "smart_lens_redact": app?.LaunchScreenCapture(ScreenCaptureMode.SmartLensRedact); break;
             case "pet_izzy": app?.PetIzzy(); break;
             case "focus_dimmer": app?.ToggleFocusDimmer(); break;
             case "usb_eject": app?.EjectLatestUsbDrive(); break;

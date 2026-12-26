@@ -57,5 +57,6 @@
     <Compile Include="..\Services\FocusDimmerService.cs" Link="FocusDimmerService.cs" />
     <Compile Include="..\Services\UsbDeviceService.cs" Link="UsbDeviceService.cs" />
     <Compile Include="..\Services\DictationService.cs" Link="DictationService.cs" />
+    <Compile Include="..\Services\SmartLensEngine.cs" Link="SmartLensEngine.cs" />
   </ItemGroup>
 </Project>

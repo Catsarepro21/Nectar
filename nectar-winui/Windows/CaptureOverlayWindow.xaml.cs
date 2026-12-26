@@ -54,7 +54,7 @@ public sealed partial class CaptureOverlayWindow : Window
         Win32InteropHelper.ApplyBorderlessOverlayStyles(_hwnd, Win32InteropHelper.DWMWCP_DONOTROUND, nonActivating: false);
         Win32InteropHelper.ExtendFrameForAcrylic(_hwnd);
 
-        var monitor = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
+        var monitor = Win32InteropHelper.GetMonitorInfoFromCursor();
         _originScreenX = monitor.rcMonitor.Left;
         _originScreenY = monitor.rcMonitor.Top;
 
@@ -82,6 +82,14 @@ public sealed partial class CaptureOverlayWindow : Window
         else if (_mode == ScreenCaptureMode.GoogleLens)
         {
             HintText.Text = "Drag to snip & search with Google Lens · Esc to cancel";
+        }
+        else if (_mode == ScreenCaptureMode.SmartLens)
+        {
+            HintText.Text = "Smart Lens: drag over any region for OCR + unit/currency/time/color · Esc to cancel";
+        }
+        else if (_mode == ScreenCaptureMode.SmartLensRedact)
+        {
+            HintText.Text = "Smart Lens Redact: drag over sensitive area to pixelate & copy · Esc to cancel";
         }
         else
         {
@@ -224,6 +232,47 @@ public sealed partial class CaptureOverlayWindow : Window
                     catch { }
                     GoogleDesktopLensService.OpenGoogleLensWeb();
                     _onCompletedMessage?.Invoke("Snip copied — press Ctrl+V in Google Lens");
+                }
+            }
+            else if (_mode == ScreenCaptureMode.SmartLens)
+            {
+                byte[]? bgra = ScreenCaptureService.CaptureRegionBgra(sx, sy, sw, sh);
+                if (bgra is not null)
+                {
+                    string? ocrText = await ScreenCaptureService.RecognizeBgraTextAsync(bgra, sw, sh);
+                    var analysis = SmartLensEngine.Analyze(ocrText, bgra, sw, sh);
+                    string copyText = analysis.PrimaryCopyText;
+                    if (!string.IsNullOrWhiteSpace(copyText))
+                    {
+                        CopyTextToClipboard(copyText);
+                    }
+                    _onCompletedMessage?.Invoke($"Smart Lens · {analysis.BuildSummaryToast()}");
+                }
+                else
+                {
+                    _onCompletedMessage?.Invoke("Smart Lens · Could not capture region");
+                }
+            }
+            else if (_mode == ScreenCaptureMode.SmartLensRedact)
+            {
+                byte[]? bgra = ScreenCaptureService.CaptureRegionBgra(sx, sy, sw, sh);
+                if (bgra is not null)
+                {
+                    byte[] redacted = SmartLensEngine.PixelateBgra(bgra, sw, sh, blockSize: 12);
+                    string? pngPath = await ScreenCaptureService.SaveBgraPngAsync(redacted, sw, sh, "redacted");
+                    if (!string.IsNullOrEmpty(pngPath))
+                    {
+                        try
+                        {
+                            var file = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(pngPath);
+                            var pkg = new global::Windows.ApplicationModel.DataTransfer.DataPackage();
+                            pkg.SetBitmap(global::Windows.Storage.Streams.RandomAccessStreamReference.CreateFromFile(file));
+                            global::Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(pkg);
+                        }
+                        catch { }
+                        _onSnipSaved?.Invoke(pngPath);
+                        _onCompletedMessage?.Invoke("Smart Lens · Redacted snip copied & staged to Drop");
+                    }
                 }
             }
         }

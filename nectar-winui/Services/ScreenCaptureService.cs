@@ -12,7 +12,9 @@ public enum ScreenCaptureMode
     SnipToDrop = 0,
     Ocr = 1,
     Eyedropper = 2,
-    GoogleLens = 3
+    GoogleLens = 3,
+    SmartLens = 4,
+    SmartLensRedact = 5
 }
 
 /// <summary>
@@ -160,10 +162,16 @@ public static class ScreenCaptureService
     {
         byte[]? bgra = CaptureRegionBgra(screenX, screenY, width, height);
         if (bgra is null) return null;
+        return await SaveBgraPngAsync(bgra, width, height, "snip");
+    }
+
+    public static async Task<string?> SaveBgraPngAsync(byte[] bgra, int width, int height, string prefix = "snip")
+    {
+        if (bgra is null || width <= 1 || height <= 1) return null;
 
         string dir = Path.Combine(Path.GetTempPath(), "NectarDrop");
         Directory.CreateDirectory(dir);
-        string outPath = Path.Combine(dir, $"snip_{DateTime.Now:yyyyMMdd_HHmmss_fff}.png");
+        string outPath = Path.Combine(dir, $"{prefix}_{DateTime.Now:yyyyMMdd_HHmmss_fff}.png");
 
         using var ras = new InMemoryRandomAccessStream();
         var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, ras);
@@ -193,6 +201,12 @@ public static class ScreenCaptureService
     {
         byte[]? bgra = CaptureRegionBgra(screenX, screenY, width, height);
         if (bgra is null) return null;
+        return await RecognizeBgraTextAsync(bgra, width, height);
+    }
+
+    public static async Task<string?> RecognizeBgraTextAsync(byte[] bgra, int width, int height)
+    {
+        if (bgra is null || width <= 1 || height <= 1) return null;
 
         var engine = OcrEngine.TryCreateFromUserProfileLanguages();
         if (engine is null)
