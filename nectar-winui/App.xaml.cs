@@ -319,6 +319,24 @@ public partial class App : Application
                 await Task.Delay(220);
                 await CaptureAsync("ci-alttab-cycled.png", sx + (sw - cropSize) / 2, sy + (sh - cropSize) / 2, cropSize, cropSize);
                 OnUi(() => _altTabWindow?.CancelAndHide());
+
+                // Exercise the native tools window on the hosted Windows runner.
+                DesktopToolsWindow? tools = null;
+                OnUi(() =>
+                {
+                    try
+                    {
+                        tools = new DesktopToolsWindow();
+                        tools.AddFromSearch(Path.Combine(workspace,"README.md"));
+                        tools.AddFromSearch(Path.Combine(workspace,"SETTINGS.md"));
+                        tools.ShowPage("Basket");
+                        tools.Activate();
+                    }
+                    catch (Exception ex) { Win32InteropHelper.Log("DesktopTools ctor error: " + ex); }
+                });
+                await Task.Delay(420);
+                await CaptureAsync("ci-desktop-tools.png", sx, sy, sw, sh);
+                OnUi(() => tools?.Close());
             }
             catch { }
         });

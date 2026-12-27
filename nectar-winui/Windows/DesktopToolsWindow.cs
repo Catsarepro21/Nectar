@@ -1,3 +1,4 @@
+using FileAttributes = System.IO.FileAttributes;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -20,8 +21,8 @@ internal sealed class DesktopToolsWindow : Window
     private readonly TextBlock status = Note("");
     private readonly TextBlock heading = new() { FontSize = 24, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
     private readonly DispatcherTimer dwell = new() { Interval = TimeSpan.FromMilliseconds(620) };
-    private readonly List<string> basket = [];
-    private readonly List<(string From,string To)> undo = [];
+    private static readonly List<string> basket = [];
+    private static readonly List<(string From,string To,long Size, DateTime Modified)> undo = [];
     private readonly TextBox bindings = new() { AcceptsReturn = true, Height = 150, TextWrapping = TextWrapping.Wrap,
         PlaceholderText = "code.exe,Ctrl+Alt+C,Copy reference\n*,Alt+Shift+N,New item" };
     private readonly TextBlock conflicts = Note("");
@@ -66,13 +67,17 @@ internal sealed class DesktopToolsWindow : Window
         foreach (var tab in new[]{"Files","Basket","Sort","Park","Keys"})
             tabs.Children.Add(Btn(tab,()=>ShowPage(tab)));
         var scroll = scrollView = new ScrollViewer { Content = body, HorizontalScrollMode = ScrollMode.Disabled };
-        foreach (var element in new UIElement[]{tabs,heading,scroll,status})
+        foreach (var element in new FrameworkElement[]{tabs,heading,scroll,status})
         {
             Grid.SetRow(element,root.Children.Count);
             root.Children.Add(element);
         }
         Content = root;
-        AppWindow.Resize(new global::Windows.Graphics.SizeInt32(800,720));
+        var area = Interop.Win32InteropHelper.GetMonitorInfoFromCursor().rcWork;
+        double dpi = Math.Max(1,Interop.Win32InteropHelper.GetDpiForWindow(WindowNative.GetWindowHandle(this))/96d);
+        int width = Math.Min(area.Width,(int)(670*dpi)),height = Math.Min(area.Height,(int)(640*dpi));
+        AppWindow.MoveAndResize(new global::Windows.Graphics.RectInt32(area.Left+(area.Width-width)/2,
+            area.Top+(area.Height-height)/2,width,height));
         dwell.Tick += (_,_) =>
         {
             dwell.Stop();
@@ -85,7 +90,8 @@ internal sealed class DesktopToolsWindow : Window
 
     public void ShowPage(string tab, nint hwnd = 0, string? file = null)
     {
-        if (DesktopTools.Name(hwnd).Length > 0) target = hwnd;
+        if (hwnd!=0) target = DesktopTools.Name(hwnd).Length > 0 ? hwnd : 0;
+        body.KeyboardAccelerators.Clear();
         page = tab;
         generation++;
         pending = null;
@@ -93,6 +99,13 @@ internal sealed class DesktopToolsWindow : Window
         status.Text = "";
         body.Children.Clear();
         heading.Text = tab;
+        if (tab=="Paste" && file!=null)
+        {
+            page="Files";
+            Guard(()=>Browse(file));
+            DispatcherQueue.TryEnqueue(()=>Guard(()=>Paste(file)));
+            return;
+        }
         scrollView?.ChangeView(null,0,null,true);
         Guard(() =>
         {
@@ -130,6 +143,12 @@ internal sealed class DesktopToolsWindow : Window
         var data = new DataPackage();
         data.SetText(path);
         Clipboard.SetContent(data);
+    }
+
+    private static void UpdateCollectedPath(string source, string dest)
+    {
+        int i = basket.FindIndex(f => f.Equals(source,StringComparison.OrdinalIgnoreCase));
+        if (i >= 0) basket[i] = dest;
     }
 
     private void Add(string path)
@@ -194,6 +213,7 @@ internal sealed class DesktopToolsWindow : Window
     {
         if (!Directory.Exists(path)) throw new IOException("Folder unavailable.");
         folder = path;
+        scrollView.ChangeView(null,0,null,true);
         int token = ++generation;
         dwell.Stop();
         pending = null;
@@ -210,10 +230,26 @@ internal sealed class DesktopToolsWindow : Window
             picker.FileTypeFilter.Add("*");
             if (await picker.PickSingleFolderAsync() is StorageFolder pick && page == "Files") Browse(pick.Path);
         })), Btn("Paste PNG…",()=>Paste(path)),Btn("Explorer",()=>{ using var process=Process.Start(new ProcessStartInfo(path){UseShellExecute=true}); })));
-        body.Children.Add(Note("Hover over folders or breadcrumbs while dragging. Drop on a folder to copy files there. Right-click files for actions."));
+        body.Children.Add(Note("Hover through folders while dragging. Drop on a folder to copy files. Right-click for actions or press Ctrl+V here to save a clipboard image."));
+        var pasteKey = new Microsoft.UI.Xaml.Input.KeyboardAccelerator
+        {
+            Key=global::Windows.System.VirtualKey.V,
+            Modifiers=global::Windows.System.VirtualKeyModifiers.Control
+        };
+        pasteKey.Invoked+=(_,e)=>{
+            if (Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(body.XamlRoot) is TextBox) return;
+            if (Clipboard.GetContent().Contains(StandardDataFormats.Bitmap))
+            {
+                e.Handled=true;
+                Guard(()=>Paste(path));
+            }
+        };
+        body.KeyboardAccelerators.Clear();
+        body.KeyboardAccelerators.Add(pasteKey);
         var filter = new TextBox { PlaceholderText = "Filter this folder" };
         body.Children.Add(filter);
-        var list = new StackPanel { Spacing = 4 };
+        var list = new StackPanel { Spacing = 4, MinHeight=80,
+            Background=new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
         body.Children.Add(list);
         Accept(list,path);
         Run(async()=>{
@@ -320,6 +356,7 @@ internal sealed class DesktopToolsWindow : Window
 
     private void Paste(string directory)
     {
+        if (body.XamlRoot == null) return;
         var clip=Clipboard.GetContent();
         if (!clip.Contains(StandardDataFormats.Bitmap)) { status.Text="Copy an image first.";return; }
         var name=new TextBox { Text="Screenshot "+DateTime.Now.ToString("yyyy-MM-dd HHmmss") };
@@ -396,7 +433,8 @@ internal sealed class DesktopToolsWindow : Window
                     var dir=Directory.CreateDirectory(Path.GetDirectoryName(plan.Dest)!);
                     if (dir.Attributes.HasFlag(FileAttributes.ReparsePoint)) { skipped++;continue; }
                     File.Move(plan.Path,plan.Dest,false);
-                    undo.Add((plan.Dest,plan.Path));
+                    undo.Add((plan.Dest,plan.Path,plan.Length,plan.Changed));
+                    UpdateCollectedPath(plan.Path,plan.Dest);
                     moved++;
                 }
                 catch(Exception) { skipped++; }
@@ -410,7 +448,11 @@ internal sealed class DesktopToolsWindow : Window
                 try
                 {
                     if (File.GetAttributes(Path.GetDirectoryName(item.From)!).HasFlag(FileAttributes.ReparsePoint)) continue;
+                    var file = new FileInfo(item.From);
+                    if (!file.Exists || file.Length!=item.Size || file.LastWriteTimeUtc!=item.Modified ||
+                        file.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
                     File.Move(item.From,item.To,false);
+                    UpdateCollectedPath(item.From,item.To);
                     undo.Remove(item);
                 }
                 catch(Exception) { }
@@ -441,6 +483,7 @@ internal sealed class DesktopToolsWindow : Window
         var appName=new TextBox { Header="Notification sender (exact display name, optional)",Text=DesktopTools.Name(target) };
         var phrase=new TextBox { Header="Completion phrase",Text="100%",MaxLength=100 };
         body.Children.Add(Note(title.Length>0?title:"Open Spotlight from the app you want to park."));
+        body.Children.Add(Note($"{DesktopTools.Count} parked this session"));
         body.Children.Add(Note("Minimize until the title or a new notification from this sender contains the phrase. Windows notification access is required for alerts. Restore manually to cancel."));
         body.Children.Add(phrase);
         body.Children.Add(appName);

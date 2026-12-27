@@ -13,8 +13,13 @@ internal static class DesktopTools
 {
     private static DispatcherQueue? queue;
     private static DesktopToolsWindow? panel;
-    private static readonly string Pipe = "Nectar.Files." + Environment.UserName + ".v1";
-    private static readonly string[] Verbs = [@"*\shell\Nectar.FileTools", @"Directory\shell\Nectar.FileTools", @"Directory\Background\shell\Nectar.FileTools"];
+    private static readonly string Pipe = PipeName();
+    private static string PipeName()
+    {
+        using var process = Process.GetCurrentProcess();
+        return "Nectar.Files." + process.SessionId + ".v1";
+    }
+    private static readonly string[] Verbs = [@"*\shell\Nectar.FileTools", @"Directory\shell\Nectar.FileTools", @"Directory\Background\shell\Nectar.FileTools", @"Directory\Background\shell\Nectar.PastePng"];
     private static readonly string[] Flags = ["Explorer", "Ink"];
     private const string SettingsKey = @"Software\Nectar\DesktopTools";
     public static bool InkEnabled { get; private set; }
@@ -35,22 +40,31 @@ internal static class DesktopTools
                 string path = @"Software\Classes\" + verb;
                 if (!enabled) { Registry.CurrentUser.DeleteSubKeyTree(path, false); continue; }
                 using var key = Registry.CurrentUser.CreateSubKey(path);
-                key.SetValue("", "Nectar file actions");
+                bool paste = verb.EndsWith("PastePng", StringComparison.Ordinal);
+                key.SetValue("", paste ? "Paste screenshot here with Nectar…" : "Nectar file actions");
+                string mode = paste ? "--nectar-png" : "--nectar-files";
                 key.SetValue("Icon", exe);
                 string arg = verb.Contains("Background") ? "%V" : "%1";
                 using var command = key.CreateSubKey("command");
-                command.SetValue("", $"\u0022{exe}\u0022 --nectar-files \u0022{arg}\u0022");
+                command.SetValue("", $"\u0022{exe}\u0022 {mode} \u0022{arg}\u0022");
             }
         }
         using var settings = Registry.CurrentUser.CreateSubKey(SettingsKey);
         settings.SetValue(Flags[id], enabled ? 1 : 0);
         if (id == 1) InkEnabled = enabled;
+        if (id == 0 && enabled) StartListener();
     }
 
     private static string? Request()
     {
         var args = Environment.GetCommandLineArgs();
-        return args.Length == 3 && args[1] == "--nectar-files" ? args[2] : null;
+        if (args.Length != 3 || !Path.IsPathFullyQualified(args[2])) return null;
+        return args[1] switch
+        {
+            "--nectar-files" => "F"+args[2],
+            "--nectar-png" => "P"+args[2],
+            _ => null
+        };
     }
 
     public static void Forward()
@@ -70,10 +84,30 @@ internal static class DesktopTools
     {
         queue = dispatcher;
         InkEnabled = Flag(1);
-        App.GamingMode.ForegroundWindowChanged += (_, hwnd) => dispatcher.TryEnqueue(() => panel?.Follow(hwnd));
+        App.GamingMode.ForegroundWindowChanged += (_, hwnd) =>
+        {
+            if (panel != null) dispatcher.TryEnqueue(() => panel?.Follow(hwnd));
+        };
         App.Notifications.NewToastArrived += (_, toast) => dispatcher.TryEnqueue(() => MatchToast(toast));
+        if (ExplorerEnabled) StartListener();
+        if (ExplorerEnabled && Request() is string request) Handle(request);
+    }
+
+    private static void Handle(string request)
+    {
+        if (request.Length<4 || request[0] is not ('F' or 'P')) return;
+        string path=request[1..];
+        if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\") || path.Contains('"')) return;
+        if (request[0]=='P' && !Directory.Exists(path)) return;
+        if (File.Exists(path) || Directory.Exists(path)) Open(request[0]=='P'?"Paste":"Files",file:path);
+    }
+
+    private static bool listening;
+    private static void StartListener()
+    {
+        if (listening) return;
+        listening = true;
         _ = Task.Run(Listen);
-        if (Request() is string path) Open("Files", file: path);
     }
 
     private static async Task Listen()
@@ -96,10 +130,8 @@ internal static class DesktopTools
                 }
                 if (length == bytes.Length) continue;
                 using var reader = new BinaryReader(new MemoryStream(bytes, 0, length));
-                string path = reader.ReadString();
-                if (Path.IsPathFullyQualified(path) && !path.StartsWith(@"\\") &&
-                    (File.Exists(path) || Directory.Exists(path)))
-                    queue?.TryEnqueue(() => Open("Files", file: path));
+                string request = reader.ReadString();
+                if (ExplorerEnabled) queue?.TryEnqueue(() => Handle(request));
             }
             catch (Exception) { await Task.Delay(500); }
         }
