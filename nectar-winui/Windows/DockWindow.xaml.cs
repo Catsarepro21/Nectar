@@ -630,9 +630,27 @@ public sealed partial class DockWindow : Window
             ToolTipService.SetToolTip(btn, item.Title);
 
             var captured = item;
+            AppGrid.EnableImageDrop(btn,captured);
+            bool exposed=false;
+            var hold=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(440)};
+            hold.Tick+=(_,_)=>{
+                hold.Stop();
+                if(_dragActive || !btn.IsLoaded || App.GamingMode.IsActive || (Win32InteropHelper.GetAsyncKeyState(1)&0x8000)==0)return;
+                var group=App.Dock.Group(captured);
+                if(group.Count==0)return;
+                exposed=true;
+                _previewHoverTimer.Stop();
+                _previewWindow.HideImmediate();
+                new AppGrid(group).Activate();
+            };
+            btn.AddHandler(UIElement.PointerReleasedEvent,new PointerEventHandler((_,_)=>hold.Stop()),true);
+            btn.PointerExited+=(_,_)=>hold.Stop();
+            btn.PointerCanceled+=(_,_)=>hold.Stop();
+            btn.Unloaded+=(_,_)=>hold.Stop();
             btn.Tag = item.Key;
             btn.Click += (_, _) =>
             {
+                if(exposed){exposed=false;return;}
                 if (_suppressNextClick)
                 {
                     _suppressNextClick = false;
@@ -678,6 +696,8 @@ public sealed partial class DockWindow : Window
             btn.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((s, e) =>
             {
                 var props = e.GetCurrentPoint(btn).Properties;
+                exposed=false;
+                if(props.IsLeftButtonPressed && captured.IsRunning) hold.Start();
                 if (props.IsMiddleButtonPressed)
                 {
                     _previewHoverTimer.Stop();

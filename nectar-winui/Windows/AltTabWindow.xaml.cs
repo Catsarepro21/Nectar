@@ -163,6 +163,7 @@ public sealed partial class AltTabWindow : Window
                     return;
                 }
 
+                foreach(var handle in tucked.Keys.Where(h=>!Tucked(h)).ToList()) tucked.Remove(handle);
                 _entries = list;
                 _selectedIndex = list.Count > 1
                     ? (delta >= 0 ? 1 : list.Count - 1)
@@ -216,6 +217,39 @@ public sealed partial class AltTabWindow : Window
         });
     }
 
+    private readonly Dictionary<nint,uint> tucked=[];
+    private bool Tucked(nint handle)
+    {
+        Win32InteropHelper.GetWindowThreadProcessId(handle,out uint pid);
+        return tucked.TryGetValue(handle,out uint owner) && owner==pid && Win32InteropHelper.IsIconic(handle);
+    }
+
+    public void ToggleSelectedApp()
+    {
+        DispatcherQueue.TryEnqueue(()=>{
+            if(!_isVisible || _entries.Count==0)return;
+            var selected=_entries[_selectedIndex];
+            var group=_entries.Where(w=>w.Hwnd==selected.Hwnd ||
+                !string.IsNullOrEmpty(selected.ExecutablePath) && string.Equals(w.ExecutablePath,selected.ExecutablePath,StringComparison.OrdinalIgnoreCase)).ToList();
+            bool restore=group.Any(w=>Tucked(w.Hwnd));
+            foreach(var w in group)
+            {
+                if(restore)
+                {
+                    if(Tucked(w.Hwnd))Win32InteropHelper.ShowWindow(w.Hwnd,4);
+                    tucked.Remove(w.Hwnd);
+                }
+                else if(!Win32InteropHelper.IsIconic(w.Hwnd))
+                {
+                    Win32InteropHelper.GetWindowThreadProcessId(w.Hwnd,out uint pid);
+                    tucked[w.Hwnd]=pid;
+                    Win32InteropHelper.ShowWindow(w.Hwnd,7);
+                }
+            }
+            SelectedTitleText.Text=restore?selected.Title:"Hidden · H to restore";
+        });
+    }
+
     public void CommitAndHide()
     {
         DispatcherQueue.TryEnqueue(() =>
@@ -226,6 +260,7 @@ public sealed partial class AltTabWindow : Window
                 target = _entries[_selectedIndex].Hwnd;
             }
 
+            if(Tucked(target))target=0;
             HideOverlayCore();
 
             if (target != IntPtr.Zero)

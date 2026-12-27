@@ -485,6 +485,23 @@ public sealed class DockService : IDisposable
     public IReadOnlyList<DockItem> GetPinnedFallbackSnapshot() =>
         _pinnedApps.Select(p => new DockItem(p.Key, p.Title, IntPtr.Zero, p.LaunchTarget, p.Glyph, true, false, false, p.IconPath, p.IconPath)).ToList();
 
+    internal List<RunningWindowIdentity> Group(DockItem item)
+    {
+        var windows=EnumerateRunningWindows();
+        var pins=_pinnedApps.Select(p=>new PinnedAppIdentity(p.Key,p.Title,p.ExeName,p.Arguments,p.ShortcutAumid,p.IconPath)).ToList();
+        var matches=DockProfileMatcher.MatchWindowsToPins(pins,windows);
+        if(matches.MatchedByPinKey.TryGetValue(item.Key,out var group))return group;
+        var current=windows.FirstOrDefault(w=>w.Hwnd==item.Hwnd);
+        if(current==null)return [];
+        if(DockProfileMatcher.IsChromiumBrowserExe(current.ExeKey))
+        {
+            string? Profile(RunningWindowIdentity w)=>DockProfileMatcher.ExtractProfileDirectory(w.RelaunchCommand)??DockProfileMatcher.ExtractProfileFromAumid(w.WindowAumid);
+            if(Profile(current)==null)return [current];
+            return matches.UnmatchedWindows.Where(w=>w.ExeKey==current.ExeKey && w.WindowAumid==current.WindowAumid && Profile(current)==Profile(w)).ToList();
+        }
+        return windows.Where(w=>w.ExeKey==current.ExeKey && w.WindowAumid==current.WindowAumid).ToList();
+    }
+
     public IReadOnlyList<DockItem> GetSnapshot()
     {
         IntPtr foreground = Win32InteropHelper.GetForegroundWindow();

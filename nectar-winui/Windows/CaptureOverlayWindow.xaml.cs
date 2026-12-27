@@ -94,7 +94,7 @@ public sealed partial class CaptureOverlayWindow : Window
         }
         else
         {
-            HintText.Text = "Drag to snip straight into Drop tray · Esc to cancel";
+            HintText.Text = "Drag to snip · Hold Space to move · Esc to cancel";
         }
 
         RootGrid.Focus(FocusState.Programmatic);
@@ -175,7 +175,14 @@ public sealed partial class CaptureOverlayWindow : Window
         }
 
         if (!_dragging) return;
-        _currentDip = pt;
+        if((Win32InteropHelper.GetAsyncKeyState(0x20)&0x8000)!=0)
+        {
+            var horizontal=ConvenienceRules.Slide(_startDip.X,_currentDip.X,pt.X-_currentDip.X,RootGrid.ActualWidth);
+            var vertical=ConvenienceRules.Slide(_startDip.Y,_currentDip.Y,pt.Y-_currentDip.Y,RootGrid.ActualHeight);
+            _startDip=new(horizontal.start,vertical.start);
+            _currentDip=new(horizontal.end,vertical.end);
+        }
+        else _currentDip = pt;
         UpdateSelectionVisual();
     }
 
@@ -212,6 +219,7 @@ public sealed partial class CaptureOverlayWindow : Window
                 string? pngPath = await ScreenCaptureService.SaveRegionPngAsync(sx, sy, sw, sh);
                 if (!string.IsNullOrEmpty(pngPath))
                 {
+                    SnipCorner.Remember(sx,sy,sw,sh);
                     _onSnipSaved?.Invoke(pngPath);
                     _onCompletedMessage?.Invoke("Snip staged to Drop");
                 }

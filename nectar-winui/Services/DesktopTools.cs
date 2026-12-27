@@ -20,11 +20,13 @@ internal static class DesktopTools
         return "Nectar.Files." + process.SessionId + ".v1";
     }
     private static readonly string[] Verbs = [@"*\shell\Nectar.FileTools", @"Directory\shell\Nectar.FileTools", @"Directory\Background\shell\Nectar.FileTools", @"Directory\Background\shell\Nectar.PastePng"];
-    private static readonly string[] Flags = ["Explorer", "Ink"];
+    private static readonly string[] Flags = ["Explorer", "Ink", "Magnet", "Repeat", "SaveDrop"];
     private const string SettingsKey = @"Software\Nectar\DesktopTools";
     public static bool InkEnabled { get; private set; }
     public static bool ExplorerEnabled => Flag(0);
-    private static bool Flag(int id)
+    internal static bool RepeatEnabled {get;private set;}
+    internal static void Repeat()=>queue?.TryEnqueue(()=>SnipCorner.Repeat());
+    internal static bool Flag(int id)
     {
         try { using var key = Registry.CurrentUser.OpenSubKey(SettingsKey); return key?.GetValue(Flags[id]) is 1; }
         catch { return false; }
@@ -52,6 +54,9 @@ internal static class DesktopTools
         using var settings = Registry.CurrentUser.CreateSubKey(SettingsKey);
         settings.SetValue(Flags[id], enabled ? 1 : 0);
         if (id == 1) InkEnabled = enabled;
+        if (id == 2) MagneticEdges.Enable(enabled);
+        if (id == 3) RepeatEnabled=enabled;
+        if (id == 4) SaveDrop.Configure(enabled);
         if (id == 0 && enabled) StartListener();
     }
 
@@ -84,8 +89,12 @@ internal static class DesktopTools
     {
         queue = dispatcher;
         InkEnabled = Flag(1);
+        RepeatEnabled=Flag(3);
+        MagneticEdges.Enable(Flag(2));
+        SaveDrop.Configure(Flag(4));
         App.GamingMode.ForegroundWindowChanged += (_, hwnd) =>
         {
+            if(SaveDrop.Enabled)dispatcher.TryEnqueue(()=>SaveDrop.Follow(hwnd));
             if (panel != null) dispatcher.TryEnqueue(() => panel?.Follow(hwnd));
         };
         App.Notifications.NewToastArrived += (_, toast) => dispatcher.TryEnqueue(() => MatchToast(toast));
@@ -234,6 +243,7 @@ internal static class DesktopTools
         if (hook.IsEnabled) { yield return "Alt+Tab"; yield return "Alt+Shift+Tab"; }
         if (hook.ReplaceWinKeyWithSpotlight) yield return "Win";
         if (InkEnabled) yield return "Ctrl+Alt+F8";
+        if(RepeatEnabled)yield return "Ctrl+Alt+F9";
         if (App.Settings.EnableWindowSnapHotkeys)
             foreach (var key in new[]{"Left","Right","Up","Down","C"}) yield return "Ctrl+Alt+" + key;
         foreach (var preset in new[]{hook.NotchHotkeyPreset.ToString(),hook.SpotlightHotkeyPreset.ToString()})

@@ -30,6 +30,7 @@ public sealed class AltTabHookService : IDisposable
     private GCHandle _procPin;
     private AltTabWindow? _window;
     private volatile bool _isEnabled = true;
+    private bool _holdingH, _repeatDown;
     private volatile bool _switcherVisible;
     private long _switcherSessionId;
     private volatile bool _winKeyDownAlone;
@@ -80,6 +81,8 @@ public sealed class AltTabHookService : IDisposable
     /// </summary>
     public void EmergencyDisableAllHooks()
     {
+        MagneticEdges.Enable(false);
+        Nectar.WinUI.Windows.SaveDrop.Configure(false);
         _shutdown = true;
         _isEnabled = false;
         ReplaceWinKeyWithSpotlight = false;
@@ -172,6 +175,19 @@ public sealed class AltTabHookService : IDisposable
             bool isKeyDown = msg == Win32InteropHelper.WM_KEYDOWN || msg == Win32InteropHelper.WM_SYSKEYDOWN;
             bool isKeyUp = msg == Win32InteropHelper.WM_KEYUP || msg == Win32InteropHelper.WM_SYSKEYUP;
 
+            if(vk==0x48 && (_holdingH || (_isEnabled && _switcherVisible && isKeyDown)))
+            {
+                if(isKeyDown && !_holdingH)_window?.ToggleSelectedApp();
+                _holdingH=!isKeyUp;
+                return (IntPtr)1;
+            }
+            if(vk==0x78 && (_repeatDown || (DesktopTools.RepeatEnabled && isKeyDown && !App.GamingMode.IsActive
+                && (Win32InteropHelper.GetAsyncKeyState(0x11)&0x8000)!=0 && (Win32InteropHelper.GetAsyncKeyState(0x12)&0x8000)!=0)))
+            {
+                if(isKeyDown && !_repeatDown)DesktopTools.Repeat();
+                _repeatDown=!isKeyUp;
+                return (IntPtr)1;
+            }
             if (vk == 0x77 && DesktopTools.InkEnabled) // F8
             {
                 if (isKeyUp && DesktopTools.Holding)

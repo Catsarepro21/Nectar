@@ -4404,11 +4404,14 @@ public sealed partial class IslandWindow : Window
         }
     }
 
+    private readonly Dictionary<string,DateTimeOffset> snoozed=new(StringComparer.OrdinalIgnoreCase);
+    private static string SenderKey(ToastItem t)=>string.IsNullOrWhiteSpace(t.AppUserModelId)?t.AppName:t.AppUserModelId;
+    private bool Muted(ToastItem toast)=>snoozed.TryGetValue(SenderKey(toast),out var until)&&until>DateTimeOffset.Now;
     private void OnNewToastArrived(object? sender, ToastItem toast)
     {
         DispatcherQueue.TryEnqueue(() =>
         {
-            if (_isExpanded || App.GamingMode.IsActive) return;
+            if (Muted(toast) || _isExpanded || App.GamingMode.IsActive) return;
             EnsureNotchVisible();
             _showingHud = false;
             _hudDismissTimer.Stop();
@@ -5121,6 +5124,21 @@ public sealed partial class IslandWindow : Window
                 Content = new FontIcon { Glyph = "\uE711", FontSize = 9, Foreground = new SolidColorBrush(Color.FromArgb(255, 190, 200, 214)) }
             };
             dismissBtn.Click += (_, _) => App.Notifications.Dismiss(captured.Id);
+            var mute=new MenuFlyout();
+            foreach(var choice in new[]{"Snooze for one hour","Snooze until midnight","Resume alerts"})
+            {
+                var action=new MenuFlyoutItem{Text=choice};
+                action.Click+=(_,_)=>{
+                    var key=SenderKey(captured);
+                    if(choice=="Resume alerts")snoozed.Remove(key);
+                    else snoozed[key]=choice=="Snooze for one hour"?DateTimeOffset.Now.AddHours(1):new DateTimeOffset(DateTime.Today.AddDays(1));
+                    RefreshAlertsView();
+                };
+                mute.Items.Add(action);
+            }
+            var snooze=new Button{Content=Muted(captured)?"Zz":"…",Flyout=mute,Padding=new Thickness(5,2,5,2)};
+            ToolTipService.SetToolTip(snooze,"Snooze Nectar banners from "+captured.AppName);
+            rightActions.Children.Add(snooze);
             rightActions.Children.Add(dismissBtn);
             Grid.SetColumn(rightActions, 1);
 

@@ -244,6 +244,7 @@ internal sealed class DesktopToolsWindow : Window
             picker.FileTypeFilter.Add("*");
             if (await picker.PickSingleFolderAsync() is StorageFolder pick && page == "Files") Browse(pick.Path);
         })), Btn("Paste PNG…",()=>Paste(path)),Btn("Explorer",()=>{ using var process=Process.Start(new ProcessStartInfo(path){UseShellExecute=true}); })));
+        body.Children.Add(Row(Btn("Move here…",()=>Run(()=>MoveHere(path))),Btn("Smart folders",SmartFolders)));
         body.Children.Add(Note("Hover through folders while dragging. Drop on a folder to copy files. Right-click for actions or press Ctrl+V here to save a clipboard image."));
         var pasteKey = new Microsoft.UI.Xaml.Input.KeyboardAccelerator
         {
@@ -310,8 +311,20 @@ internal sealed class DesktopToolsWindow : Window
         });
         Item("Radial actions",()=>((App)Application.Current).ShowRadialRingAtCursor(path));
         menu.Items.Add(new MenuFlyoutSeparator());
-        Item("Copy path",()=>Copy(path));
-        Item("Copy name",()=>Copy(Path.GetFileName(path)));
+        var copy=new MenuFlyoutItem();
+        bool alternate=false;
+        var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(60)};
+        void RefreshCopy()
+        {
+            alternate=(Interop.Win32InteropHelper.GetAsyncKeyState(0x12)&0x8000)!=0;
+            copy.Text=alternate?"Copy path":"Copy name";
+        }
+        ToolTipService.SetToolTip(copy,"Hold Alt to copy the full path");
+        timer.Tick+=(_,_)=>RefreshCopy();
+        menu.Opening+=(_,_)=>{RefreshCopy();timer.Start();};
+        menu.Closed+=(_,_)=>timer.Stop();
+        copy.Click+=(_,_)=>Guard(()=>Copy(alternate?path:Path.GetFileName(path)));
+        menu.Items.Add(copy);
         Item("Copy without extension",()=>Copy(Path.GetFileNameWithoutExtension(path)));
         return menu;
     }
@@ -394,6 +407,84 @@ internal sealed class DesktopToolsWindow : Window
     {
         Add(path);
         status.Text=addCount.Text;
+    }
+
+    private async Task MoveHere(string directory)
+    {
+        var clip=Clipboard.GetContent();
+        if(!clip.Contains(StandardDataFormats.StorageItems))throw new IOException("Copy files first.");
+        var items=await clip.GetStorageItemsAsync();
+        if(items.Count==0 || items.Any(x=>x is not StorageFile || !File.Exists(x.Path)))
+            throw new IOException("Choose local files only.");
+        var plan=items.Select(x=>(From:x.Path,To:Path.Combine(directory,Path.GetFileName(x.Path)))).ToList();
+        if(plan.Any(x=>File.Exists(x.To)||Directory.Exists(x.To)) ||
+            plan.Select(x=>x.To).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=plan.Count)
+            throw new IOException("A name conflicts. Nothing moved.");
+        var dlg=new ContentDialog{Title="Move originals?",XamlRoot=body.XamlRoot,PrimaryButtonText="Move",CloseButtonText="Cancel",
+            Content=new ScrollViewer{MaxHeight=270,Content=Note("To "+directory+Environment.NewLine+string.Join(Environment.NewLine,plan.Select(x=>x.From)))}};
+        if(await dlg.ShowAsync()!=ContentDialogResult.Primary)return;
+        int moved=0;
+        foreach(var pair in plan)
+        {
+            try { await Task.Run(()=>File.Move(pair.From,pair.To,false)); }
+            catch(Exception ex){status.Text=$"Moved {moved} of {plan.Count}. Stopped at {pair.From}: {ex.Message}";return;}
+            UpdateCollectedPath(pair.From,pair.To);
+            moved++;
+        }
+        if(page=="Files" && directory==folder)Browse(folder);
+        status.Text=$"Moved {moved} files.";
+    }
+
+    private sealed record SearchPin(string Root,string Pattern,int Days);
+    private void SmartFolders()
+    {
+        int token=++generation;
+        dwell.Stop();
+        body.Children.Clear();
+        body.KeyboardAccelerators.Clear();
+        heading.Text="Smart folders";
+        string file=Path.ChangeExtension(Storage,"searches.json");
+        var pins=File.Exists(file)?System.Text.Json.JsonSerializer.Deserialize<List<SearchPin>>(File.ReadAllText(file))??[]:new List<SearchPin>();
+        void Save()
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file,System.Text.Json.JsonSerializer.Serialize(pins));
+            SmartFolders();
+        }
+        var pattern=new TextBox{Text="*.pdf",Width=160};
+        var days=new ComboBox{ItemsSource=new[]{"Any date","Last 24 hours","Last 7 days","Last 30 days"},SelectedIndex=2};
+        body.Children.Add(Note("Match files in "+folder+" by name and last edit. Open a pin to refresh."));
+        body.Children.Add(Row(Btn("Back",()=>Browse(folder)),pattern,days,Btn("Pin",()=>{
+            var pin=new SearchPin(folder,pattern.Text.Trim(),new[]{0,1,7,30}[days.SelectedIndex]);
+            if(pin.Pattern.Length==0||pin.Pattern.IndexOfAny(['/',(char)92])>=0) throw new IOException("Use a filename pattern like *.pdf");
+            if(!pins.Contains(pin)) pins.Add(pin);
+            Save();
+        })));
+        var results=new StackPanel{Spacing=5};
+        int search=0;
+        foreach(var pin in pins)
+        {
+            string title=pin.Pattern+" · "+(pin.Days==0?"Any date":pin.Days+"d")+" · "+pin.Root;
+            var open=Btn(title,()=>Run(async()=>{
+                int request=++search;
+                var now=DateTime.UtcNow;
+                var paths=await Task.Run(()=>Directory.EnumerateFiles(pin.Root)
+                    .Where(p=>ConvenienceRules.Matches(p,pin.Pattern,pin.Days,File.GetLastWriteTimeUtc(p),now))
+                    .OrderByDescending(File.GetLastWriteTimeUtc).Take(200).ToList());
+                if(token!=generation||request!=search)return;
+                results.Children.Clear();
+                results.Children.Add(Note(title+" · "+paths.Count+" shown (max 200)"));
+                foreach(var p in paths){
+                    var row=Btn(Path.GetFileName(p),()=>Actions(p));
+                    row.ContextFlyout=FileMenu(p);
+                    results.Children.Add(row);
+                }
+            }));
+            open.MaxWidth=465;
+            ToolTipService.SetToolTip(open,title);
+            body.Children.Add(Row(Btn("Unpin",()=>{pins.Remove(pin);Save();}),open));
+        }
+        body.Children.Add(results);
     }
 
     private void Paste(string directory)
@@ -561,6 +652,12 @@ internal sealed class DesktopToolsWindow : Window
         var shell=new CheckBox { Content="Explorer  ·  Show more options → Nectar file actions", IsChecked=DesktopTools.ExplorerEnabled };
         shell.Click+=(_,_)=>Guard(()=>DesktopTools.Configure(0,shell.IsChecked==true));
         body.Children.Add(shell);
+        foreach(var (id,title) in new[]{(2,"Magnetic window edges"),(3,"Ctrl + Alt + F9 to repeat the last snip"),(4,"Folder drop beside supported Save As dialogs")})
+        {
+            var toggle=new CheckBox{Content=title,IsChecked=DesktopTools.Flag(id)};
+            toggle.Click+=(_,_)=>Guard(()=>DesktopTools.Configure(id,toggle.IsChecked==true));
+            body.Children.Add(toggle);
+        }
         CheckKeys();
     }
 

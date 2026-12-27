@@ -565,13 +565,20 @@ public partial class App : Application
         });
     }
 
+    internal void StageSnip(string path)
+    {
+        _islandWindow?.StageDropFileAndOpen(path);
+        SnipCorner.ShowFile(path);
+    }
+
     public void LaunchScreenCapture(ScreenCaptureMode mode)
     {
+        SnipCorner.Dismiss();
         _spotlightWindow?.HidePalette();
         _islandWindow?.CollapseForCapture();
         var overlay = new CaptureOverlayWindow(
             mode,
-            onSnipSaved: path => _islandWindow?.StageDropFileAndOpen(path),
+            onSnipSaved: StageSnip,
             onCompletedMessage: msg => _islandWindow?.ShowTransientToast("Capture", msg, string.Empty));
         overlay.Activate();
     }
@@ -613,6 +620,8 @@ public partial class App : Application
             try { dispose(); }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
         }
+        Cleanup(()=>MagneticEdges.Enable(false));
+        Cleanup(()=>SaveDrop.Configure(false));
         Cleanup(Taskbar.Dispose);
         Cleanup(AltTabHook.Dispose);
         Cleanup(Notifications.Dispose);
