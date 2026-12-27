@@ -24,6 +24,7 @@ public class ConvenienceTests
     {
         Assert.Equal("box",ConvenienceRules.Shape([(0,0),(40,0),(40,40),(0,40),(0,0)]));
         Assert.Equal("ellipse",ConvenienceRules.Shape([(0,20),(20,0),(40,20),(20,40),(0,20)]));
+        Assert.Equal("ellipse",ConvenienceRules.Shape([(0,20),(6,6),(20,0),(34,6),(40,20),(34,34),(20,40),(6,34),(0,20)]));
         Assert.Equal("arrow",ConvenienceRules.Shape([(0,0),(40,0),(100,0),(80,-12),(100,0),(80,12)]));
         Assert.Equal("ink",ConvenienceRules.Shape([(0,0),(3,2)]));
     }

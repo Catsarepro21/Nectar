@@ -56,6 +56,7 @@ internal sealed class SnipCorner : Window
         var picture=new Image{Source=new BitmapImage(new Uri(path)),Stretch=Stretch.Uniform};
         var card=new Button{Content=picture,CanDrag=true,VerticalAlignment=VerticalAlignment.Stretch,
             HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Stretch};
+        ToolTipService.SetToolTip(card,"Drag to share · Click to edit");
         card.Click+=(_,_)=>Edit();
         card.DragStarting+=async(_,e)=>{
             timeout.Stop();
@@ -65,7 +66,7 @@ internal sealed class SnipCorner : Window
             finally{defer.Complete();}
         };
         card.DropCompleted+=(_,e)=>{if(e.DropResult!=DataPackageOperation.None)Close();else timeout.Start();};
-        var bar=new Button{Content="Drag image · Edit ↗     Dismiss ×",HorizontalAlignment=HorizontalAlignment.Stretch,
+        var bar=new Button{Content="Swipe to dismiss      ×",HorizontalAlignment=HorizontalAlignment.Stretch,
             ManipulationMode=Microsoft.UI.Xaml.Input.ManipulationModes.TranslateX};
         bar.Click+=(_,_)=>Close();
         bar.ManipulationCompleted+=(_,e)=>{if(Math.Abs(e.Cumulative.Translation.X)>40)Close();};
@@ -105,10 +106,14 @@ internal sealed class SnipCorner : Window
             var layer=new Grid{Width=image.PixelWidth*zoom,Height=image.PixelHeight*zoom};
             layer.Children.Add(new Image{Source=image,Stretch=Stretch.Fill});
             layer.Children.Add(canvas);
+            Microsoft.UI.Xaml.Shapes.Polyline? activeLine=null;
             canvas.PointerPressed+=(_,e)=>{
                 if(drawing)return;
                 var p=e.GetCurrentPoint(canvas).Position;
                 strokes.Add(([(p.X,p.Y)],true));
+                activeLine=new Microsoft.UI.Xaml.Shapes.Polyline{StrokeThickness=3,Stroke=new SolidColorBrush(Microsoft.UI.Colors.OrangeRed)};
+                activeLine.Points.Add(p);
+                canvas.Children.Add(activeLine);
                 drawing=true;
                 canvas.CapturePointer(e.Pointer);
             };
@@ -116,7 +121,7 @@ internal sealed class SnipCorner : Window
                 if(!drawing||strokes.Count==0)return;
                 var p=e.GetCurrentPoint(canvas).Position;
                 strokes[^1].Raw.Add((p.X,p.Y));
-                Draw(false);
+                activeLine?.Points.Add(p);
             };
             canvas.PointerReleased+=(_,e)=>{drawing=false;canvas.ReleasePointerCapture(e.Pointer);Draw(true);};
             canvas.PointerCaptureLost+=(_,_)=>drawing=false;
@@ -129,7 +134,7 @@ internal sealed class SnipCorner : Window
             }
             Add("Original / Snap",()=>{if(strokes.Count>0){var s=strokes[^1];strokes[^1]=(s.Raw,!s.Neat);Draw(true);}});
             Add("Undo",()=>{if(strokes.Count>0){strokes.RemoveAt(strokes.Count-1);Draw(true);}});
-            Add("Save copy",()=>Save(layer));
+            Add("Save copy",()=>Save(layer,image.PixelWidth,image.PixelHeight));
             Add("Close",Close);
             Content=new StackPanel{Spacing=10,RequestedTheme=ElementTheme.Dark,Background=new SolidColorBrush(Microsoft.UI.Colors.Black),
                 Children={layer,tools,status}};
@@ -168,12 +173,12 @@ internal sealed class SnipCorner : Window
         }
     }
 
-    private async void Save(Grid layer)
+    private async void Save(Grid layer,int width,int height)
     {
         try
         {
             var bitmap=new RenderTargetBitmap();
-            await bitmap.RenderAsync(layer);
+            await bitmap.RenderAsync(layer,width,height);
             var pixels=await bitmap.GetPixelsAsync();
             var bytes=new byte[pixels.Length];
             using(var reader=global::Windows.Storage.Streams.DataReader.FromBuffer(pixels))reader.ReadBytes(bytes);

@@ -26,6 +26,8 @@ internal sealed class SaveDrop : Window
         W.GetClassNameW(handle,text,text.Capacity);
         return text.ToString();
     }
+    [DllImport("user32.dll")] private static extern bool EnumChildWindows(nint parent,W.EnumWindowsProc callback,nint state);
+    [DllImport("user32.dll")] private static extern int GetDlgCtrlID(nint hwnd);
     private static nint FileField(nint dlg)
     {
         if(Class(dlg)!="#32770")return 0;
@@ -34,7 +36,14 @@ internal sealed class SaveDrop : Window
         if(!caption.ToString().Equals("Save As",StringComparison.OrdinalIgnoreCase))return 0;
         var field=GetDlgItem(dlg,1148);
         if(field==0)field=GetDlgItem(dlg,1152);
-        return field!=0 && W.IsWindowVisible(field) && Class(field) is ("ComboBox" or "Edit")?field:0;
+        if(field!=0 && W.IsWindowVisible(field) && Class(field) is ("ComboBox" or "Edit"))return field;
+        nint nested=0;
+        EnumChildWindows(dlg,(child,_)=>{
+            if(GetDlgCtrlID(child)==1148 && W.IsWindowVisible(child) && Class(child)=="ComboBox")
+            {nested=child;return false;}
+            return true;
+        },0);
+        return nested;
     }
     internal static void Configure(bool value)
     {
@@ -71,7 +80,7 @@ internal sealed class SaveDrop : Window
                 string? path=items[0] is StorageFolder?items[0].Path:Path.GetDirectoryName(items[0].Path);
                 var field=FileField(dialog);
                 if(instance!=this || !Enabled || field==0 || !Path.IsPathFullyQualified(path??"") ||
-                    !Directory.Exists(path) || SendMessageTimeoutW(field,12,0,Path.TrimEndingDirectorySeparator(path)+(char)92,2,300,out var result)==0 || result==0)
+                    !Directory.Exists(path) || SendMessageTimeoutW(field,12,0,path.EndsWith((char)92)?path:path+(char)92,2,300,out var result)==0 || result==0)
                     throw new IOException();
                 label.Text="Press Enter in File name";
             }

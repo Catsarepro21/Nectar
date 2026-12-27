@@ -244,7 +244,7 @@ internal sealed class DesktopToolsWindow : Window
             picker.FileTypeFilter.Add("*");
             if (await picker.PickSingleFolderAsync() is StorageFolder pick && page == "Files") Browse(pick.Path);
         })), Btn("Paste PNG…",()=>Paste(path)),Btn("Explorer",()=>{ using var process=Process.Start(new ProcessStartInfo(path){UseShellExecute=true}); })));
-        body.Children.Add(Row(Btn("Move here…",()=>Run(()=>MoveHere(path))),Btn("Smart folders",SmartFolders)));
+        body.Children.Add(Row(Btn("Paste files",()=>Run(()=>PasteFiles(path,false))),Btn("Move here…",()=>Run(()=>PasteFiles(path,true))),Btn("Smart folders",SmartFolders)));
         body.Children.Add(Note("Hover through folders while dragging. Drop on a folder to copy files. Right-click for actions or press Ctrl+V here to save a clipboard image."));
         var pasteKey = new Microsoft.UI.Xaml.Input.KeyboardAccelerator
         {
@@ -253,7 +253,12 @@ internal sealed class DesktopToolsWindow : Window
         };
         pasteKey.Invoked+=(_,e)=>{
             if (Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(body.XamlRoot) is TextBox) return;
-            if (Clipboard.GetContent().Contains(StandardDataFormats.Bitmap))
+            if (Clipboard.GetContent().Contains(StandardDataFormats.StorageItems))
+            {
+                e.Handled=true;
+                Run(()=>PasteFiles(path,false));
+            }
+            else if (Clipboard.GetContent().Contains(StandardDataFormats.Bitmap))
             {
                 e.Handled=true;
                 Guard(()=>Paste(path));
@@ -409,7 +414,7 @@ internal sealed class DesktopToolsWindow : Window
         status.Text=addCount.Text;
     }
 
-    private async Task MoveHere(string directory)
+    private async Task PasteFiles(string directory,bool move)
     {
         var clip=Clipboard.GetContent();
         if(!clip.Contains(StandardDataFormats.StorageItems))throw new IOException("Copy files first.");
@@ -420,6 +425,23 @@ internal sealed class DesktopToolsWindow : Window
         if(plan.Any(x=>File.Exists(x.To)||Directory.Exists(x.To)) ||
             plan.Select(x=>x.To).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=plan.Count)
             throw new IOException("A name conflicts. Nothing moved.");
+        if(!move)
+        {
+            var dest=await StorageFolder.GetFolderFromPathAsync(directory);
+            int copied=0;
+            try
+            {
+                foreach(var f in items.Cast<StorageFile>())
+                {
+                    await f.CopyAsync(dest,f.Name,NameCollisionOption.FailIfExists);
+                    copied++;
+                }
+            }
+            catch(Exception ex){status.Text=$"Copied {copied} of {items.Count}: {ex.Message}";return;}
+            if(page=="Files" && directory==folder)Browse(folder);
+            status.Text=$"Copied {copied} files.";
+            return;
+        }
         var dlg=new ContentDialog{Title="Move originals?",XamlRoot=body.XamlRoot,PrimaryButtonText="Move",CloseButtonText="Cancel",
             Content=new ScrollViewer{MaxHeight=270,Content=Note("To "+directory+Environment.NewLine+string.Join(Environment.NewLine,plan.Select(x=>x.From)))}};
         if(await dlg.ShowAsync()!=ContentDialogResult.Primary)return;
@@ -475,7 +497,7 @@ internal sealed class DesktopToolsWindow : Window
                 results.Children.Clear();
                 results.Children.Add(Note(title+" · "+paths.Count+" shown (max 200)"));
                 foreach(var p in paths){
-                    var row=Btn(Path.GetFileName(p),()=>Actions(p));
+                    var row=Btn(Path.GetFileName(p),()=>ShowPage("Files",file:p));
                     row.ContextFlyout=FileMenu(p);
                     results.Children.Add(row);
                 }

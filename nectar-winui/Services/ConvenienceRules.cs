@@ -40,6 +40,6 @@ public static class ConvenienceRules
         var normalized=points.Select(p=>(X:Math.Abs((p.X-x)/w*2-1),Y:Math.Abs((p.Y-y)/h*2-1))).ToArray();
         double circle=normalized.Average(p=>Math.Abs(Math.Sqrt(p.X*p.X+p.Y*p.Y)-1));
         double box=normalized.Average(p=>1-Math.Max(p.X,p.Y));
-        return Math.Min(circle,box)>.17?"ink":circle<box?"ellipse":"box";
+        return Math.Min(circle,box)>.17?"ink":circle<=box?"ellipse":"box";
     }
 }
