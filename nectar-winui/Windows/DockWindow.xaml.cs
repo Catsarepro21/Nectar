@@ -632,6 +632,7 @@ public sealed partial class DockWindow : Window
 
             var captured = item;
             AppGrid.EnableImageDrop(btn,captured);
+            if(captured.IsRunning)AppGrid.DragThrough(btn,()=>{var entries=App.Dock.Group(captured);if(entries.Count>0)new AppGrid(entries).Activate();});
             bool exposed=false;
             var hold=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(440)};
             hold.Tick+=(_,_)=>{
@@ -1283,6 +1284,9 @@ public sealed partial class DockWindow : Window
         var browse = new MenuFlyoutItem { Text="Browse Nectar actions" };
         browse.Click += (_,_) => ((App)Application.Current).ShowSpotlight("? ");
         flyout.Items.Add(browse);
+        var desktop=new MenuFlyoutItem{Text="Show or restore desktop"};
+        desktop.Click+=(_,_)=>ExplorerTools.Desktop();
+        flyout.Items.Add(desktop);
         var tools = new MenuFlyoutSubItem { Text="Desktop tools", Icon=new FontIcon { Glyph="\uE8B7" } };
         foreach (var (tab,label) in new[]{("Files","Browse files"),("Basket","File basket"),
             ("Sort","Sort downloads"),("Park","Park a window"),("Keys","Shortcuts & Explorer menu")})

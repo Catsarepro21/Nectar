@@ -109,6 +109,9 @@ public sealed class GlobalMouseShakeService : IDisposable
 
     private readonly object _sync = new();
     private readonly ShakeShelfEngine _engine = new();
+    private readonly ShakeShelfEngine _locator=new(3,540,36,1600);
+    internal volatile bool Locate;
+    internal event Action? Located;
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
     private volatile bool _enabled = true;
@@ -141,7 +144,7 @@ public sealed class GlobalMouseShakeService : IDisposable
         {
             try
             {
-                if (!_enabled || _suppressed)
+                if ((!_enabled && !Locate) || _suppressed)
                 {
                     _engine.Reset();
                     await Task.Delay(250, ct);
@@ -152,10 +155,17 @@ public sealed class GlobalMouseShakeService : IDisposable
                 if (!leftDown)
                 {
                     _engine.Reset();
-                    await Task.Delay(140, ct);
+                    if(Locate && GetCursorPos(out var cursor))
+                    {
+                        if(_locator.RecordSample(cursor.X,cursor.Y,Environment.TickCount64,true))Located?.Invoke();
+                        await Task.Delay(45,ct);
+                    }
+                    else await Task.Delay(140, ct);
                     continue;
                 }
 
+                _locator.Reset();
+                if(!_enabled){await Task.Delay(140,ct);continue;}
                 if (GetCursorPos(out var pt))
                 {
                     long now = Environment.TickCount64;

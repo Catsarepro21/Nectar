@@ -653,6 +653,7 @@ public partial class App : Application
             try { dispose(); }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
         }
+        Cleanup(ExplorerTools.Stop);
         Cleanup(()=>MagneticEdges.Enable(false));
         Cleanup(()=>SaveDrop.Configure(false));
         Cleanup(Taskbar.Dispose);

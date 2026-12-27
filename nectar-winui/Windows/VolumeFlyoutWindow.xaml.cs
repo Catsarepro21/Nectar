@@ -728,6 +728,7 @@ public sealed partial class VolumeFlyoutWindow : Window
                 muteIcon.Foreground = new SolidColorBrush(Color.FromArgb(255, 190, 200, 214));
                 double actualW = track.ActualWidth > 0 ? track.ActualWidth : barW;
                 fillBar.Width = Math.Round(actualW * (appVol / 100.0));
+                VolumeMemory.Remember(captured,appVol);
                 float v = appVol / 100f;
                 _ = Task.Run(() => App.AudioMixer.SetSessionVolumeAndUnmute(captured.ProcessId, v));
             }

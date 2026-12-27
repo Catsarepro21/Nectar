@@ -97,6 +97,7 @@ public sealed class DockService : IDisposable
     {
         // Only react to top-level window events (OBJID_WINDOW = 0)
         if (idObject != 0 || idChild != 0 || hwnd == IntPtr.Zero) return;
+        ExplorerTools.Observe(hwnd,eventType);
         if (eventType == Win32InteropHelper.EVENT_SYSTEM_FOREGROUND)
         {
             App.GamingMode.OnForegroundWindowChanged(hwnd);

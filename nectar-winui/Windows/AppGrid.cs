@@ -43,6 +43,7 @@ internal sealed class AppGrid : Window
                 VerticalContentAlignment=VerticalAlignment.Bottom,CornerRadius=new CornerRadius(12)};
             button.Click+=(_,_)=>{Close();if(W.IsWindow(target.Hwnd)) DockService.FocusWindow(target.Hwnd);};
             ToolTipService.SetToolTip(button,target.Title);
+            DragThrough(button,()=>{if(!closed && W.IsWindow(target.Hwnd)){Close();DockService.FocusWindow(target.Hwnd);}});
             Grid.SetColumn(button,cells.Children.Count%cols);
             Grid.SetRow(button,cells.Children.Count/cols);
             cells.Children.Add(button);
@@ -72,6 +73,28 @@ internal sealed class AppGrid : Window
         var props=new W.DWM_THUMBNAIL_PROPERTIES{dwFlags=W.DWM_TNP_VISIBLE|W.DWM_TNP_RECTDESTINATION,fVisible=true,
             rcDestination=new W.RECT{Left=x,Top=y,Right=x+(int)(size.x*ratio*scale),Bottom=y+(int)(size.y*ratio*scale)}};
         W.DwmUpdateThumbnailProperties(id,ref props);
+    }
+
+    internal static void DragThrough(Button button,Action reveal)
+    {
+        button.AllowDrop=true;
+        var dwell=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(520)};
+        bool fired=false;
+        dwell.Tick+=(_,_)=>{
+            dwell.Stop();
+            if(!DesktopTools.SpringDock || App.GamingMode.IsActive || !button.IsLoaded ||
+                (W.GetAsyncKeyState(1)&0x8000)==0)return;
+            fired=true;
+            reveal();
+        };
+        button.DragOver+=(_,e)=>{
+            if(!DesktopTools.SpringDock||!e.DataView.Contains(StandardDataFormats.StorageItems))return;
+            if(!fired&&!dwell.IsEnabled)dwell.Start();
+            if(e.AcceptedOperation==DataPackageOperation.None)e.DragUIOverride.Caption="Hold here, then drop in the window";
+        };
+        button.DragLeave+=(_,_)=>{dwell.Stop();fired=false;};
+        button.Drop+=(_,_)=>{dwell.Stop();fired=false;};
+        button.Unloaded+=(_,_)=>dwell.Stop();
     }
 
     internal static void EnableImageDrop(Button button,DockItem item)

@@ -23,7 +23,7 @@ public sealed class AudioMixerService
     /// Enumerates active per-app audio sessions strictly on-demand while the Volume Flyout is open.
     /// Zero idle polling, [PreserveSig] on every COM method, deterministic Marshal.ReleaseComObject.
     /// </summary>
-    public List<AudioSessionItem> GetActiveSessions()
+    public List<AudioSessionItem> GetActiveSessions(bool icons=true)
     {
         var results = new List<AudioSessionItem>();
         object? enumeratorObj = null;
@@ -99,7 +99,7 @@ public sealed class AudioMixerService
 
                     byte[]? iconBgra = null;
                     int iconW = 0, iconH = 0;
-                    if (!string.IsNullOrWhiteSpace(exePath) && DockService.TryExtractFileIconBgra(exePath, out var bgra, out int w, out int h))
+                    if (icons && !string.IsNullOrWhiteSpace(exePath) && DockService.TryExtractFileIconBgra(exePath, out var bgra, out int w, out int h))
                     {
                         iconBgra = bgra;
                         iconW = w;

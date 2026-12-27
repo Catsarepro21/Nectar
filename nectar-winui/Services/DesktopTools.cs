@@ -20,7 +20,7 @@ internal static class DesktopTools
         return "Nectar.Files." + process.SessionId + ".v1";
     }
     private static readonly string[] Verbs = [@"*\shell\Nectar.FileTools", @"Directory\shell\Nectar.FileTools", @"Directory\Background\shell\Nectar.FileTools", @"Directory\Background\shell\Nectar.PastePng"];
-    private static readonly string[] Flags = ["Explorer", "Ink", "Magnet", "Repeat", "SaveDrop"];
+    private static readonly string[] Flags = ["Explorer", "Ink", "Magnet", "Repeat", "SaveDrop", "QuickLook", "FolderHistory", "MoveBehind", "Locator", "MixerMemory", "SpringDock"];
     private const string SettingsKey = @"Software\Nectar\DesktopTools";
     public static bool InkEnabled { get; private set; }
     public static bool ExplorerEnabled => Flag(0);
@@ -58,8 +58,17 @@ internal static class DesktopTools
         if (id == 3) RepeatEnabled=enabled;
         if (id == 4) SaveDrop.Configure(enabled);
         if (id == 0 && enabled) StartListener();
+        ApplyExtra(id,enabled);
     }
 
+    internal static bool SpringDock {get;private set;}
+    private static void ApplyExtra(int id,bool enabled)
+    {
+        if(id is >=5 and <=7)ExplorerTools.Configure(id,enabled);
+        if(id==8)App.ShakeShelf.Locate=enabled;
+        if(id==9)VolumeMemory.Enable(enabled);
+        if(id==10)SpringDock=enabled;
+    }
     private static string? Request()
     {
         var args = Environment.GetCommandLineArgs();
@@ -88,12 +97,16 @@ internal static class DesktopTools
     public static void Start(DispatcherQueue dispatcher)
     {
         queue = dispatcher;
+        ExplorerTools.Start(dispatcher);
+        for(int id=5;id<=10;id++)if(Flag(id))ApplyExtra(id,true);
+        App.ShakeShelf.Located+=()=>dispatcher.TryEnqueue(PointerBeacon.ShowHere);
         InkEnabled = Flag(1);
         RepeatEnabled=Flag(3);
         MagneticEdges.Enable(Flag(2));
         SaveDrop.Configure(Flag(4));
         App.GamingMode.ForegroundWindowChanged += (_, hwnd) =>
         {
+            VolumeMemory.Foreground(hwnd);
             if(SaveDrop.Enabled)dispatcher.TryEnqueue(()=>SaveDrop.Follow(hwnd));
             if (panel != null) dispatcher.TryEnqueue(() => panel?.Follow(hwnd));
         };
@@ -252,6 +265,7 @@ internal static class DesktopTools
         if (hook.IsEnabled) { yield return "Alt+Tab"; yield return "Alt+Shift+Tab"; }
         if (hook.ReplaceWinKeyWithSpotlight) yield return "Win";
         if (InkEnabled) yield return "Ctrl+Alt+F8";
+        if(ExplorerTools.Drag)yield return "Ctrl+Alt+F10";
         if(RepeatEnabled)yield return "Ctrl+Alt+F9";
         if (App.Settings.EnableWindowSnapHotkeys)
             foreach (var key in new[]{"Left","Right","Up","Down","C"}) yield return "Ctrl+Alt+" + key;

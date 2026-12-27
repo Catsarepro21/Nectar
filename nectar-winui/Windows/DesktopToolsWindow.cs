@@ -192,6 +192,7 @@ internal sealed class DesktopToolsWindow : Window
         body.Children.Add(Note(path));
         body.Children.Add(Row(Btn("Share…",()=>((App)Application.Current).ShareFiles([path], this)), Btn("Add to basket",()=>{ Add(path); ShowPage("Basket"); }),
             Btn("Open file ring",()=>((App)Application.Current).ShowRadialRingAtCursor(path))));
+        body.Children.Add(Row(Btn("Quick Look",()=>FilePeek.ShowFile(path)),Btn("Rename…",()=>Run(()=>Rename(path)))));
         body.Children.Add(Row(Btn("Copy path",()=>Copy(path)),Btn("Copy name",()=>Copy(Path.GetFileName(path))),
             Btn("Browse folder",()=>ShowPage("Files"))));
     }
@@ -355,6 +356,7 @@ internal sealed class DesktopToolsWindow : Window
             item.Click += (_,_)=>Guard(action);
             menu.Items.Add(item);
         }
+        if (File.Exists(path)) Item("Quick Look",()=>FilePeek.ShowFile(path));
         if (File.Exists(path)) Item("Rename…",()=>Run(()=>Rename(path)));
         if (File.Exists(path)) Item("Share…",()=>((App)Application.Current).ShareFiles([path], this));
         if (page!="Basket") Item("Add to basket",()=>{Add(path);status.Text=addCount.Text;});
@@ -736,10 +738,26 @@ internal sealed class DesktopToolsWindow : Window
         var shell=new CheckBox { Content="Explorer  ·  Show more options → Nectar file actions", IsChecked=DesktopTools.ExplorerEnabled };
         shell.Click+=(_,_)=>Guard(()=>DesktopTools.Configure(0,shell.IsChecked==true));
         body.Children.Add(shell);
-        foreach(var (id,title) in new[]{(2,"Magnetic window edges"),(3,"Ctrl + Alt + F9 to repeat the last snip"),(4,"Folder drop beside supported Save As dialogs")})
+        foreach(var (id,title) in new[]{(2,"Magnetic window edges"),(3,"Ctrl + Alt + F9 to repeat the last snip"),(4,"Folder drop beside supported Save As dialogs"),
+            (5,"Quick Look · Space in Explorer, then ← or → to browse"),
+            (6,"Remember closed Explorer folders for this session"),
+            (7,"Hold Ctrl + Alt + F10 and move the pointer to move a background window"),
+            (8,"Shake the mouse to highlight the pointer"),
+            (9,"Remember Nectar mixer levels for foreground apps · turning off clears them"),
+            (10,"Drag files over running Dock icons to choose a window")})
         {
             var toggle=new CheckBox{Content=title,IsChecked=DesktopTools.Flag(id)};
-            toggle.Click+=(_,_)=>Guard(()=>DesktopTools.Configure(id,toggle.IsChecked==true));
+            toggle.Click+=(_,_)=>Guard(()=>{
+                bool on=toggle.IsChecked==true;
+                DesktopTools.Configure(id,on);
+                if(id!=9)ChangeHistory.Session.Add(title,()=>{
+                    if(DesktopTools.Flag(id)!=on)return false;
+                    DesktopTools.Configure(id,!on);
+                    return true;
+                });
+                status.Text=on?"Enabled · "+title:"Disabled";
+                CheckKeys();
+            });
             body.Children.Add(toggle);
         }
         CheckKeys();
