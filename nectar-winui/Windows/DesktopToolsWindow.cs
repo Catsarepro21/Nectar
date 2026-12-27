@@ -16,6 +16,7 @@ namespace Nectar.WinUI.Windows;
 
 internal sealed class DesktopToolsWindow : Window
 {
+    private readonly Dictionary<string,Button> sections = [];
     private readonly ScrollViewer scrollView;
     private readonly StackPanel body = new() { Spacing = 12 };
     private readonly TextBlock status = Note("");
@@ -65,7 +66,11 @@ internal sealed class DesktopToolsWindow : Window
             root.RowDefinitions.Add(new RowDefinition { Height = size });
         var tabs = Row();
         foreach (var tab in new[]{"Files","Basket","Sort","Park","Keys"})
-            tabs.Children.Add(Btn(tab,()=>ShowPage(tab)));
+        {
+            var button = Btn(tab,()=>ShowPage(tab));
+            sections.Add(tab,button);
+            tabs.Children.Add(button);
+        }
         var scroll = scrollView = new ScrollViewer { Content = body, HorizontalScrollMode = ScrollMode.Disabled };
         foreach (var element in new FrameworkElement[]{tabs,heading,scroll,status})
         {
@@ -73,9 +78,11 @@ internal sealed class DesktopToolsWindow : Window
             root.Children.Add(element);
         }
         Content = root;
+        int dark = 1;
+        Interop.Win32InteropHelper.DwmSetWindowAttribute(WindowNative.GetWindowHandle(this),20,ref dark,sizeof(int));
         var area = Interop.Win32InteropHelper.GetMonitorInfoFromCursor().rcWork;
         double dpi = Math.Max(1,Interop.Win32InteropHelper.GetDpiForWindow(WindowNative.GetWindowHandle(this))/96d);
-        int width = Math.Min(area.Width,(int)(670*dpi)),height = Math.Min(area.Height,(int)(640*dpi));
+        int width = Math.Min(area.Width,(int)(670*dpi)),height = Math.Min(area.Height,(int)(560*dpi));
         AppWindow.MoveAndResize(new global::Windows.Graphics.RectInt32(area.Left+(area.Width-width)/2,
             area.Top+(area.Height-height)/2,width,height));
         dwell.Tick += (_,_) =>
@@ -92,6 +99,13 @@ internal sealed class DesktopToolsWindow : Window
     {
         if (hwnd!=0) target = DesktopTools.Name(hwnd).Length > 0 ? hwnd : 0;
         body.KeyboardAccelerators.Clear();
+        foreach (var (key,button) in sections)
+        {
+            bool selected = key == (tab=="Paste" ? "Files" : tab);
+            button.Background = new SolidColorBrush(global::Windows.UI.Color.FromArgb(
+                (byte)(selected ? 235 : 20),250,250,250));
+            button.Foreground = new SolidColorBrush(selected ? Microsoft.UI.Colors.Black : Microsoft.UI.Colors.White);
+        }
         page = tab;
         generation++;
         pending = null;
@@ -290,7 +304,10 @@ internal sealed class DesktopToolsWindow : Window
             item.Click += (_,_)=>Guard(action);
             menu.Items.Add(item);
         }
-        Item("Add to basket",()=>{Add(path);status.Text=addCount.Text;});
+        if (page!="Basket") Item("Add to basket",()=>{Add(path);status.Text=addCount.Text;});
+        Item("Show in Explorer",()=>{
+            using var proc=Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\""){UseShellExecute=true});
+        });
         Item("Radial actions",()=>((App)Application.Current).ShowRadialRingAtCursor(path));
         menu.Items.Add(new MenuFlyoutSeparator());
         Item("Copy path",()=>Copy(path));
@@ -321,13 +338,16 @@ internal sealed class DesktopToolsWindow : Window
     private void Basket()
     {
         heading.Text="File basket";
+        var callout = new StackPanel { Spacing=5 };
+        callout.Children.Add(new TextBlock { Text="Drop files from any folder", FontSize=17,
+            FontWeight=Microsoft.UI.Text.FontWeights.SemiBold });
+        callout.Children.Add(Note("Drag all into a message, or copy the files together. Removing an item leaves the original in place."));
         var zone = new Border { Padding=new Thickness(20), CornerRadius=new CornerRadius(12),
             Background=new SolidColorBrush(global::Windows.UI.Color.FromArgb(26,255,255,255)),
-            Child=Note("Drop files here from several folders or add them from Spotlight. Drag the collection into a message to attach it.") };
+            Child=callout };
         Accept(zone);
         body.Children.Add(zone);
-        addCount.Text=$"Basket  ·  {basket.Count} files";
-        body.Children.Add(addCount);
+        heading.Text = "File basket  ·  "+basket.Count;
         var drag=Btn("Drag all",()=>status.Text="Hold and drag this button onto a drop target.");
         drag.CanDrag=true;
         drag.DragStarting+=(_,e)=>Drag(e,basket.ToArray());
@@ -341,10 +361,32 @@ internal sealed class DesktopToolsWindow : Window
         })),Btn("Clear basket",()=>{basket.Clear();ShowPage("Basket");})));
         foreach (var path in basket)
         {
-            var b=Btn("−   "+Path.GetFileName(path),()=>{basket.Remove(path); ShowPage("Basket");});
-            b.ContextFlyout=FileMenu(path);
-            body.Children.Add(b);
-            body.Children.Add(Note(path));
+            var row = new Grid { ColumnSpacing=12, Padding=new Thickness(12,10,12,10),
+                CornerRadius=new CornerRadius(10),
+                Background=new SolidColorBrush(global::Windows.UI.Color.FromArgb(13,255,255,255)) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width=GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(1,GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width=GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width=GridLength.Auto });
+            row.Children.Add(new FontIcon { Glyph="\uE8A5", FontSize=20 });
+            var name = new StackPanel { Spacing=3 };
+            name.Children.Add(new TextBlock { Text=Path.GetFileName(path), TextTrimming=TextTrimming.CharacterEllipsis,
+                FontWeight=Microsoft.UI.Text.FontWeights.SemiBold });
+            name.Children.Add(new TextBlock { Text=Path.GetDirectoryName(path)??"", Opacity=.7, FontSize=12,
+                TextTrimming=TextTrimming.CharacterEllipsis });
+            Grid.SetColumn(name,1);
+            row.Children.Add(name);
+            var more = new Button { Content="•••", Flyout=FileMenu(path) };
+            ToolTipService.SetToolTip(more,"File actions");
+            Grid.SetColumn(more,2);
+            row.Children.Add(more);
+            var remove=Btn("Remove",()=>{basket.Remove(path); ShowPage("Basket");});
+            Grid.SetColumn(remove,3);
+            row.Children.Add(remove);
+            row.ContextFlyout=FileMenu(path);
+            name.CanDrag=true;
+            name.DragStarting+=(_,e)=>Drag(e,[path]);
+            body.Children.Add(row);
         }
     }
 

@@ -139,6 +139,7 @@ internal static class DesktopTools
 
     public static void Open(string tab, nint target = 0, string? file = null)
     {
+        (Microsoft.UI.Xaml.Application.Current as App)?.MakeRoomForDesktopTools();
         if (panel is null)
         {
             panel = new DesktopToolsWindow();
@@ -151,6 +152,7 @@ internal static class DesktopTools
     public static volatile bool Holding;
     public static void AddFile(string file)
     {
+        if (Directory.Exists(file)) { Open("Files",file:file); return; }
         Open("Basket");
         panel!.AddFromSearch(file);
         panel.ShowPage("Basket");

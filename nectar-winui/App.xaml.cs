@@ -326,6 +326,7 @@ public partial class App : Application
                 {
                     try
                     {
+                        MakeRoomForDesktopTools();
                         tools = new DesktopToolsWindow();
                         tools.AddFromSearch(Path.Combine(workspace,"README.md"));
                         tools.AddFromSearch(Path.Combine(workspace,"SETTINGS.md"));
@@ -343,6 +344,7 @@ public partial class App : Application
     }
 #endif
 
+    internal void MakeRoomForDesktopTools() => _islandWindow?.CollapseForCapture();
     public void OpenIslandTab(int tabIndex) => _islandWindow?.OpenExpandedTab(tabIndex, openedExternally: true);
     public void OpenCalendarAgenda() => _islandWindow?.OpenCalendarAgenda(openedExternally: true);
     public void OpenAlertsInbox() => _islandWindow?.OpenAlertsInbox(openedExternally: true);
