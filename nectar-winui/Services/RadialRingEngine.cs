@@ -174,46 +174,46 @@ public static class RadialRingEngine
         {
             RadialFileCategory.Image =>
             [
-                new("nekodrop", "NekoDrop", "Send to nearby device", "\uE724"),
+                new("share", "Share", "Windows Share", "\uE72D"),
                 new("convert_menu", "Convert", "PNG, JPG, WebP, ICO, Resize", "\uE8AB"),
                 new("strip_exif", "Strip EXIF", "Save metadata-free copy", "\uE72E"),
-                new("compress", "Compress", "Create compact .zip", "\uF012"),
-                new("shelf_1hr", "1-Hr Shelf", "Temporary 60m hold", "\uE823"),
+                new("compress", "Create ZIP", "Compress a copy", "\uF012"),
+                new("shelf_1hr", "Keep 1 hr", "Save a temporary copy", "\uE823"),
                 new("copy_path", "Copy Path", "Copy file path", "\uE8C8")
             ],
             RadialFileCategory.Video =>
             [
-                new("nekodrop", "NekoDrop", "Send to nearby device", "\uE724"),
+                new("share", "Share", "Windows Share", "\uE72D"),
                 new("convert_menu", "Convert", "MP4, <10MB, GIF, MP3", "\uE8AB"),
-                new("compress", "Compress", "Create compact .zip", "\uF012"),
-                new("shelf_1hr", "1-Hr Shelf", "Temporary 60m hold", "\uE823"),
+                new("compress", "Create ZIP", "Compress a copy", "\uF012"),
+                new("shelf_1hr", "Keep 1 hr", "Save a temporary copy", "\uE823"),
                 new("open_folder", "Open Folder", "Reveal in Explorer", "\uE8B7"),
                 new("copy_path", "Copy Path", "Copy file path", "\uE8C8")
             ],
             RadialFileCategory.Document =>
             [
-                new("nekodrop", "NekoDrop", "Send to nearby device", "\uE724"),
+                new("share", "Share", "Windows Share", "\uE72D"),
                 new("convert_menu", "Convert", "HTML, JSON, CSV, Base64", "\uE8AB"),
                 new("notion_drop", "Notion", "Stage for Notion drop", "\uE70F"),
-                new("compress", "Compress", "Create compact .zip", "\uF012"),
-                new("shelf_1hr", "1-Hr Shelf", "Temporary 60m hold", "\uE823"),
+                new("compress", "Create ZIP", "Compress a copy", "\uF012"),
+                new("shelf_1hr", "Keep 1 hr", "Save a temporary copy", "\uE823"),
                 new("copy_path", "Copy Path", "Copy file path", "\uE8C8")
             ],
             RadialFileCategory.Model3D =>
             [
-                new("inspect_3d", "Inspect Size", "Read STL bounds (mm)", "\uE809"),
+                new("share", "Share", "Windows Share", "\uE72D"),
                 new("convert_menu", "Convert", "Binary / ASCII STL", "\uE8AB"),
-                new("nekodrop", "NekoDrop", "Send to nearby device", "\uE724"),
-                new("compress", "Compress", "Create compact .zip", "\uF012"),
-                new("shelf_1hr", "1-Hr Shelf", "Temporary 60m hold", "\uE823"),
+                new("inspect_3d", "Inspect Size", "Read STL bounds (mm)", "\uE809"),
+                new("compress", "Create ZIP", "Compress a copy", "\uF012"),
+                new("shelf_1hr", "Keep 1 hr", "Save a temporary copy", "\uE823"),
                 new("copy_path", "Copy Path", "Copy file path", "\uE8C8")
             ],
             _ =>
             [
-                new("nekodrop", "NekoDrop", "Send to nearby device", "\uE724"),
+                new("share", "Share", "Windows Share", "\uE72D"),
                 new("convert_menu", "Convert", "Base64, SHA-256, Zip", "\uE8AB"),
-                new("compress", "Compress", "Create compact .zip", "\uF012"),
-                new("shelf_1hr", "1-Hr Shelf", "Temporary 60m hold", "\uE823"),
+                new("compress", "Create ZIP", "Compress a copy", "\uF012"),
+                new("shelf_1hr", "Keep 1 hr", "Save a temporary copy", "\uE823"),
                 new("open_folder", "Open Folder", "Reveal in Explorer", "\uE8B7"),
                 new("copy_path", "Copy Path", "Copy file path", "\uE8C8")
             ]
@@ -260,14 +260,14 @@ public static class RadialRingEngine
                 new("conv_stl_ascii", "ASCII STL", "Readable text mesh", "\uE809"),
                 new("inspect_3d", "Inspect Size", "Read STL bounds (mm)", "\uE9D9"),
                 new("conv_sha256", "SHA-256", "Copy file checksum", "\uE72E"),
-                new("compress", "Compress", "Create compact .zip", "\uF012"),
+                new("compress", "Create ZIP", "Compress a copy", "\uF012"),
                 new("convert_back", "Back", "Return to main ring", "\uE72B")
             ],
             _ =>
             [
                 new("conv_base64", "To Base64", "Save Base64 text", "\uE8C1"),
                 new("conv_sha256", "SHA-256", "Copy file checksum", "\uE72E"),
-                new("compress", "Compress", "Create compact .zip", "\uF012"),
+                new("compress", "Create ZIP", "Compress a copy", "\uF012"),
                 new("stage_drop", "Drop Tray", "Stage in Notch Drop", "\uE896"),
                 new("open_folder", "Open Folder", "Reveal in Explorer", "\uE8B7"),
                 new("convert_back", "Back", "Return to main ring", "\uE72B")

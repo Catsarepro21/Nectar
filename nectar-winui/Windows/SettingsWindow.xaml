@@ -229,10 +229,11 @@
                                       Toggled="ExcludeNotchFromCaptureToggle_Toggled" />
 
                         <ToggleSwitch x:Name="RadialRingToggle"
-                                      Header="Radial Quick-Action Ring (Shake while dragging a file)"
+                                      Header="Shake while dragging a file to open the radial ring"
                                       OffContent="Off"
-                                      OnContent="On (0% idle clutter)"
+                                      OnContent="On"
                                       Toggled="RadialRingToggle_Toggled" />
+                        <TextBlock Text="Choose Share in the ring for Windows Share. For AirDrop, drag files to the notch. You can always open the file ring from Spotlight." TextWrapping="Wrap" Opacity="0.8" />
 
                         <ToggleSwitch x:Name="BrightnessEdgeSliderToggle"
                                       Header="Sub-Zero Dimmer &amp; Unified DDC/CI Right-Edge Slider"
@@ -302,11 +303,7 @@
                                     ValueChanged="FocusDimmerIntensitySlider_ValueChanged" />
                         </StackPanel>
 
-                        <ToggleSwitch x:Name="ShakeShelfToggle"
-                                      Header="Kinetic Shake-Shelf (Shake cursor while dragging to open Radial Drop)"
-                                      OffContent="Paused"
-                                      OnContent="Active"
-                                      Toggled="ShakeShelfToggle_Toggled" />
+                        
 
                         <ToggleSwitch x:Name="DownloadCatcherToggle"
                                       Header="Instant Download &amp; Screenshot Catcher (Auto-stage to Island Drop)"

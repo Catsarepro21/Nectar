@@ -33,7 +33,9 @@ public sealed class Wave26RadialRingTests
         Assert.Equal(6, slices.Count);
         Assert.Equal(6, slices.Select(s => s.ActionId).Distinct().Count());
         Assert.Contains(slices, s => s.ActionId == expectedActionId);
-        Assert.Contains(slices, s => s.ActionId == "nekodrop");
+        Assert.Equal("share", slices[0].ActionId);
+        Assert.Equal("Share", slices[0].Label);
+        Assert.DoesNotContain(slices, s => s.ActionId == "nekodrop");
     }
 
     [Fact]

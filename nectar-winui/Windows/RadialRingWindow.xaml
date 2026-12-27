@@ -86,7 +86,7 @@
                     MaxWidth="102"
                     HorizontalAlignment="Center" />
                 <TextBlock
-                    x:Name="CenterHintText"
+                    x:Name="CenterHintText" TextWrapping="Wrap" MaxLines="2"
                     Text="Esc to close"
                     FontFamily="Segoe UI Variable"
                     FontSize="11.5"

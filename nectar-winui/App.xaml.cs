@@ -366,6 +366,25 @@ public partial class App : Application
     public int GetDockTopPx() => _dockWindow?.GetDockTopPx() ?? 0;
     public void ShowNotchToast(string title, string body) => _islandWindow?.ShowTransientToast("Nectar", title, body);
     public void StageDropFileInNotch(string filePath) => _islandWindow?.StageDropFileAndOpen(filePath);
+    private bool _choosingFiles;
+    internal async void ShareFiles(IReadOnlyList<string>? paths = null, Window? owner = null)
+    {
+        if (_choosingFiles || _islandWindow is null) return;
+        _choosingFiles = true;
+        try { await WindowsShare.ShowAsync(owner ?? _islandWindow, paths); }
+        catch (Exception) { ShowNotchToast("Couldn’t open Windows Share", "Check that the files are available and try again."); }
+        finally { _choosingFiles = false; }
+    }
+
+    internal async Task<string?> ChooseRingFileAsync()
+    {
+        if (_choosingFiles || _islandWindow is null) return null;
+        _choosingFiles = true;
+        try { return await WindowsShare.PickOneAsync(_islandWindow); }
+        catch (Exception) { ShowNotchToast("Couldn’t open the file picker", "Drag a file onto the ring instead."); return null; }
+        finally { _choosingFiles = false; }
+    }
+
     public void ShowRadialRingAtCursor(string? stagedFilePath = null) => _radialRingWindow?.ShowAtCursor(stagedFilePath, openedForDrag: false);
     public void SyncRadialRingEnabled() => _radialRingWindow?.SyncEnabledState();
     public void ToggleBrightnessFlyout() => _brightnessFlyoutWindow?.TogglePinned();
@@ -387,8 +406,10 @@ public partial class App : Application
 
     public void ToggleShakeShelf()
     {
-        ShakeShelf.IsEnabled = !ShakeShelf.IsEnabled;
-        ShowNotchToast("Shake-Shelf", ShakeShelf.IsEnabled ? "Drag-shake shelf enabled" : "Drag-shake shelf paused");
+        Settings.RadialRingEnabled = !Settings.RadialRingEnabled;
+        SyncRadialRingEnabled();
+        _settingsWindow?.RefreshRingToggle();
+        ShowNotchToast("Shake to open file ring", Settings.RadialRingEnabled ? "On" : "Off · Open manually from Spotlight");
     }
 
     private VectorSnapDirection _lastVectorDir = VectorSnapDirection.Center;

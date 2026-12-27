@@ -310,6 +310,7 @@ internal sealed class DesktopToolsWindow : Window
             item.Click += (_,_)=>Guard(action);
             menu.Items.Add(item);
         }
+        if (File.Exists(path)) Item("Share…",()=>((App)Application.Current).ShareFiles([path], this));
         if (page!="Basket") Item("Add to basket",()=>{Add(path);status.Text=addCount.Text;});
         Item("Show in Explorer",()=>{
             using var proc=Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\""){UseShellExecute=true});
@@ -370,7 +371,9 @@ internal sealed class DesktopToolsWindow : Window
         drag.CanDrag=true;
         drag.DragStarting+=(_,e)=>Drag(e,basket.ToArray());
         drag.IsEnabled=basket.Count>0;
-        body.Children.Add(Row(drag,Btn("Copy files",()=>Run(async()=>{
+        var share = Btn("Share…",()=>((App)Application.Current).ShareFiles(basket.ToArray(), this));
+        share.IsEnabled = basket.Count > 0;
+        body.Children.Add(Row(drag,share,Btn("Copy files",()=>Run(async()=>{
             if (basket.Count==0) return;
             var data=new DataPackage();
             data.SetStorageItems(await Collect(basket.ToArray()),true);

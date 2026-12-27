@@ -543,7 +543,7 @@ public sealed class SettingsService
             DiscordQuickLinks = [.. DiscordQuickLinks],
             Integrations = App.Integrations.ExportConfigs(),
             FocusDimmerIntensityPercent = (int)Math.Round(App.FocusDimmer.Intensity * 100.0),
-            ShakeShelfEnabled = App.ShakeShelf.IsEnabled,
+            ShakeShelfEnabled = _radialRingEnabled,
             DownloadCatcherEnabled = App.RecentFileCatcher.IsEnabled,
             AutoDeleteUsedScreenshots = App.RecentFileCatcher.AutoDeleteUsedScreenshots,
             DictationEndpointUrl = App.Dictation.EndpointUrl,
@@ -601,7 +601,7 @@ public sealed class SettingsService
             UseCelsius = snap.UseCelsius;
             ShowDockWindowPreviews = snap.ShowDockWindowPreviews;
             EnableWindowSnapHotkeys = snap.EnableWindowSnapHotkeys;
-            _radialRingEnabled = snap.RadialRingEnabled;
+            _radialRingEnabled = snap.RadialRingEnabled && snap.ShakeShelfEnabled;
             _brightnessEdgeSliderEnabled = snap.BrightnessEdgeSliderEnabled;
             _izzyPetEnabled = snap.IzzyPetEnabled;
 
@@ -711,7 +711,7 @@ public sealed class SettingsService
             App.StreamingMode.SetManualOverride(snap.SunshineManualOverride);
             App.Integrations.ImportConfigs(snap.Integrations);
             App.FocusDimmer.SetIntensity(Math.Clamp(snap.FocusDimmerIntensityPercent, 20, 90) / 100.0);
-            App.ShakeShelf.IsEnabled = snap.ShakeShelfEnabled;
+            App.ShakeShelf.IsEnabled = _radialRingEnabled;
             App.RecentFileCatcher.IsEnabled = snap.DownloadCatcherEnabled;
             App.RecentFileCatcher.AutoDeleteUsedScreenshots = snap.AutoDeleteUsedScreenshots;
             if (!string.IsNullOrWhiteSpace(snap.DictationEndpointUrl) &&

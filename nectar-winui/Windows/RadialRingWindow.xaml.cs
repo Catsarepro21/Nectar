@@ -38,7 +38,6 @@ public sealed partial class RadialRingWindow : Window
     private const int VkEscape = 0x1B;
 
     private readonly IntPtr _hwnd;
-    private readonly DragShakeDetector _shakeDetector = new();
     private readonly DispatcherTimer _pollTimer;
     private DesktopAcrylicController? _acrylicController;
     private SystemBackdropConfiguration? _backdropConfig;
@@ -49,7 +48,6 @@ public sealed partial class RadialRingWindow : Window
     private bool _isVisible;
     private bool _openedForDrag;
     private bool _inConvertSubRing;
-    private bool _wasLeftDown;
     private int _hoveredIndex = -1;
     private int _lastRgnSizePx;
     private string? _stagedFilePath;
@@ -73,10 +71,7 @@ public sealed partial class RadialRingWindow : Window
 
         _pollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(28) };
         _pollTimer.Tick += PollTimer_Tick;
-        if (App.Settings.RadialRingEnabled)
-        {
-            _pollTimer.Start();
-        }
+        SyncEnabledState();
 
         App.Settings.PresetChanged += OnPresetChanged;
         App.GamingMode.GamingModeChanged += OnGamingModeChanged;
@@ -96,26 +91,15 @@ public sealed partial class RadialRingWindow : Window
 
     public void SyncEnabledState()
     {
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            if (App.Settings.RadialRingEnabled)
-            {
-                if (!_pollTimer.IsEnabled) _pollTimer.Start();
-            }
-            else
-            {
-                _pollTimer.Stop();
-                _shakeDetector.Reset();
-                if (_isVisible) HideRing();
-            }
-        });
+        App.ShakeShelf.IsEnabled = App.Settings.RadialRingEnabled;
+        if (!App.Settings.RadialRingEnabled && _openedForDrag) HideRing();
     }
 
     public void ShowAtCursor(string? stagedFilePath = null, bool openedForDrag = false)
     {
         DispatcherQueue.TryEnqueue(() =>
         {
-            if (App.GamingMode.IsActualGamingActive && openedForDrag) return;
+            if (openedForDrag && (_isVisible || !App.Settings.RadialRingEnabled || App.GamingMode.IsActualGamingActive)) return;
 
             _stagedFilePath = stagedFilePath;
             _openedForDrag = openedForDrag;
@@ -130,6 +114,7 @@ public sealed partial class RadialRingWindow : Window
 
             Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNOACTIVATE);
             _isVisible = true;
+            _pollTimer.Start();
             SetHoveredSlice(-1);
             if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true")
             {
@@ -146,6 +131,7 @@ public sealed partial class RadialRingWindow : Window
     {
         if (!_isVisible) return;
         _isVisible = false;
+        _pollTimer.Stop();
         _openedForDrag = false;
         _inConvertSubRing = false;
         _hoveredIndex = -1;
@@ -229,7 +215,6 @@ public sealed partial class RadialRingWindow : Window
         {
             DispatcherQueue.TryEnqueue(() =>
             {
-                _shakeDetector.Reset();
                 if (_isVisible) HideRing();
             });
         }
@@ -274,55 +259,9 @@ public sealed partial class RadialRingWindow : Window
 
     private void PollTimer_Tick(object? sender, object e)
     {
-        if (!App.Settings.RadialRingEnabled || App.GamingMode.IsActualGamingActive)
-        {
-            _shakeDetector.Reset();
-            if (_isVisible) HideRing();
-            return;
-        }
-
-        bool escapeDown = (Win32InteropHelper.GetAsyncKeyState(VkEscape) & 0x8000) != 0;
-        if (_isVisible && escapeDown)
-        {
-            HideRing();
-            return;
-        }
-
-        bool leftDown = (Win32InteropHelper.GetAsyncKeyState(VkLButton) & 0x8000) != 0;
-        var desiredInterval = (_isVisible || leftDown)
-            ? TimeSpan.FromMilliseconds(28)
-            : TimeSpan.FromMilliseconds(200);
-        if (_pollTimer.Interval != desiredInterval) _pollTimer.Interval = desiredInterval;
-        long nowMs = Environment.TickCount64;
-
-        if (_isVisible && _openedForDrag && !leftDown && (nowMs - _shownAtTickMs) > 180)
-        {
-            HideRing();
-            _wasLeftDown = false;
-            _shakeDetector.Reset();
-            return;
-        }
-
-        if (!leftDown)
-        {
-            if (_wasLeftDown)
-            {
-                _wasLeftDown = false;
-                _shakeDetector.Reset();
-            }
-            return;
-        }
-
-        _wasLeftDown = true;
-
-        if (!_isVisible && Win32InteropHelper.GetCursorPos(out var pt))
-        {
-            double scale = Win32InteropHelper.GetScaleFactor(_hwnd);
-            if (_shakeDetector.AddSample(pt.X, pt.Y, nowMs, scale))
-            {
-                ShowAtCursor(stagedFilePath: null, openedForDrag: true);
-            }
-        }
+        if ((Win32InteropHelper.GetAsyncKeyState(VkEscape) & 0x8000) != 0 ||
+            (_openedForDrag && (Win32InteropHelper.GetAsyncKeyState(VkLButton) & 0x8000) == 0 &&
+             Environment.TickCount64 - _shownAtTickMs > 180)) HideRing();
     }
 
     private void RebuildSliceVisuals(IReadOnlyList<RadialSliceSpec> slices)
@@ -448,9 +387,9 @@ public sealed partial class RadialRingWindow : Window
         CenterFileIcon.Glyph = choice?.IconGlyph ?? (_inConvertSubRing ? "\uE72B" : "\uE8A5");
         CenterFileNameText.Text = choice?.Label ?? (_inConvertSubRing ? "Convert to" :
             RadialRingEngine.TruncateDisplayFilename(filePath, 15));
-        CenterHintText.Text = choice is null
-            ? (_inConvertSubRing ? "Click to go back" : "Esc to close")
-            : (_openedForDrag ? "Release here" : hasFile ? "Click to apply" : "Drop a file here");
+        CenterHintText.Text = choice?.Subtitle ??
+            (_inConvertSubRing ? "Click to go back" : hasFile ? "Esc to close" :
+             _openedForDrag ? "Drop on an action" : "Click an action to pick a file");
     }
 
     private void RootGrid_DragOver(object sender, DragEventArgs e)
@@ -495,8 +434,9 @@ public sealed partial class RadialRingWindow : Window
             var items = await e.DataView.GetStorageItemsAsync();
             if (!_isVisible || !ReferenceEquals(menu, _activeSlices)) return;
             var paths = items.Select(i => i.Path).Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
-            if (paths.Count == 0)
+            if (paths.Count == 0 || paths.Count != items.Count || items.Any(i => i is not StorageFile))
             {
+                (Application.Current as App)?.ShowNotchToast("Choose files", "Folders can be shared after you zip them.");
                 HideRing();
                 return;
             }
@@ -508,6 +448,12 @@ public sealed partial class RadialRingWindow : Window
                 return;
             }
 
+            if (paths.Count > 1 && chosen.ActionId is not ("share" or "copy_path"))
+            {
+                HideRing();
+                (Application.Current as App)?.ShowNotchToast("Choose one file", "Share and Copy Path accept multiple files.");
+                return;
+            }
             if (chosen.ActionId == "convert_menu")
             {
                 EnterConvertSubRing(paths[0]);
@@ -560,25 +506,23 @@ public sealed partial class RadialRingWindow : Window
         }
 
         var chosen = _activeSlices[idx];
-        if (chosen.ActionId == "convert_menu")
-        {
-            EnterConvertSubRing(_stagedFilePath);
-            return;
-        }
-        if (chosen.ActionId == "convert_back")
-        {
-            ReturnToMainRing();
-            return;
-        }
-
-        if (string.IsNullOrWhiteSpace(_stagedFilePath))
+        if (chosen.ActionId == "convert_back") { ReturnToMainRing(); return; }
+        var path = _stagedFilePath;
+        if (string.IsNullOrWhiteSpace(path))
         {
             HideRing();
-            (Application.Current as App)?.ShowNotchToast("Radial Ring", "Drag a file over the ring to run " + chosen.Label);
-            return;
+            var app = (App)Application.Current;
+            if (chosen.ActionId == "share") { app.ShareFiles(); return; }
+            path = await app.ChooseRingFileAsync();
+            if (string.IsNullOrWhiteSpace(path) || _isVisible) return;
+            if (chosen.ActionId == "convert_menu")
+            {
+                ShowAtCursor(path);
+                DispatcherQueue.TryEnqueue(() => { if (_isVisible && _stagedFilePath == path) EnterConvertSubRing(path); });
+                return;
+            }
         }
-
-        string path = _stagedFilePath;
+        if (chosen.ActionId == "convert_menu") { EnterConvertSubRing(path); return; }
         HideRing();
         await ExecuteSliceActionAsync(chosen, [path]);
     }
@@ -590,9 +534,8 @@ public sealed partial class RadialRingWindow : Window
 
         switch (slice.ActionId)
         {
-            case "nekodrop":
-                var (ok, status) = await App.NekoDrop.SendStagedFilesAsync(paths);
-                app?.ShowNotchToast(ok ? "NekoDrop" : "NekoDrop Ready", status);
+            case "share":
+                app?.ShareFiles(paths);
                 break;
 
             case "strip_exif":

@@ -65,7 +65,7 @@ public sealed partial class SettingsWindow : Window
         int dimmerPct = (int)Math.Round(App.FocusDimmer.Intensity * 100.0);
         FocusDimmerIntensitySlider.Value = Math.Clamp(dimmerPct, 20, 90);
         FocusDimmerIntensityLabel.Text = $"{(int)FocusDimmerIntensitySlider.Value}%";
-        ShakeShelfToggle.IsOn = App.ShakeShelf.IsEnabled;
+
         DownloadCatcherToggle.IsOn = App.RecentFileCatcher.IsEnabled;
         AutoDeleteScreenshotsToggle.IsOn = App.RecentFileCatcher.AutoDeleteUsedScreenshots;
         WakeAnchorToggle.IsOn = App.WakeAnchor.IsEnabled;
@@ -923,12 +923,7 @@ public sealed partial class SettingsWindow : Window
         App.Settings.SaveToDisk();
     }
 
-    private void ShakeShelfToggle_Toggled(object sender, RoutedEventArgs e)
-    {
-        if (_initializing) return;
-        App.ShakeShelf.IsEnabled = ShakeShelfToggle.IsOn;
-        App.Settings.SaveToDisk();
-    }
+    internal void RefreshRingToggle() => RadialRingToggle.IsOn = App.Settings.RadialRingEnabled;
 
     private void DownloadCatcherToggle_Toggled(object sender, RoutedEventArgs e)
     {
