@@ -86,6 +86,7 @@ public partial class App : Application
         _singleInstanceMutex = new Mutex(initiallyOwned: true, @"Local\Nectar.WinUI.SingleInstance", out bool createdNew);
         if (!createdNew)
         {
+            DesktopTools.Forward();
             _singleInstanceMutex.Dispose();
             _singleInstanceMutex = null;
             Exit();
@@ -165,6 +166,7 @@ public partial class App : Application
         GamingMode.SetStreamingSuppression(StreamingMode.IsActive);
         SyncActivity();
         StreamingMode.Initialize();
+        DesktopTools.Start(_islandWindow.DispatcherQueue);
 #if CI_SMOKE || DEBUG
         StartSmokeControlWatcherIfEnabled();
 #endif

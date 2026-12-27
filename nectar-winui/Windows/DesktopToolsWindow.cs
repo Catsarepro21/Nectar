@@ -1,0 +1,495 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Nectar.WinUI.Services;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Graphics.Imaging;
+using Windows.Storage;
+using Windows.Storage.Pickers;
+using Windows.Storage.Streams;
+using WinRT.Interop;
+
+namespace Nectar.WinUI.Windows;
+
+internal sealed class DesktopToolsWindow : Window
+{
+    private readonly ScrollViewer scrollView;
+    private readonly StackPanel body = new() { Spacing = 12 };
+    private readonly TextBlock status = Note("");
+    private readonly TextBlock heading = new() { FontSize = 24, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
+    private readonly DispatcherTimer dwell = new() { Interval = TimeSpan.FromMilliseconds(620) };
+    private readonly List<string> basket = [];
+    private readonly List<(string From,string To)> undo = [];
+    private readonly TextBox bindings = new() { AcceptsReturn = true, Height = 150, TextWrapping = TextWrapping.Wrap,
+        PlaceholderText = "code.exe,Ctrl+Alt+C,Copy reference\n*,Alt+Shift+N,New item" };
+    private readonly TextBlock conflicts = Note("");
+    private readonly TextBlock addCount = Note("");
+    private string page = "", folder = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+    private string? pending;
+    private nint target;
+    private int generation;
+    private bool closed;
+    private static readonly string Storage = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Nectar","shortcuts.csv");
+
+    private static TextBlock Note(string value) => new() { Text = value, TextWrapping = TextWrapping.Wrap, Opacity = .82 };
+    private static StackPanel Row(params UIElement[] items)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        foreach (var item in items) row.Children.Add(item);
+        return row;
+    }
+    private Button Btn(string label, Action action)
+    {
+        var button = new Button { Content = label, CornerRadius = new CornerRadius(8) };
+        button.Click += (_,_) => Guard(action);
+        return button;
+    }
+    private void Guard(Action action)
+    {
+        try { action(); } catch(Exception e) { status.Text = e.Message; }
+    }
+    private async void Run(Func<Task> action)
+    {
+        try { await action(); } catch(Exception e) { if (!closed) status.Text = e.Message; }
+    }
+
+    public DesktopToolsWindow()
+    {
+        Title = "Nectar  ·  Desktop tools";
+        var root = new Grid { Padding = new Thickness(22), RowSpacing = 14, RequestedTheme = ElementTheme.Dark,
+            Background = new SolidColorBrush(global::Windows.UI.Color.FromArgb(255,23,23,26)) };
+        foreach (var size in new[]{GridLength.Auto, GridLength.Auto, new GridLength(1,GridUnitType.Star),GridLength.Auto})
+            root.RowDefinitions.Add(new RowDefinition { Height = size });
+        var tabs = Row();
+        foreach (var tab in new[]{"Files","Basket","Sort","Park","Keys"})
+            tabs.Children.Add(Btn(tab,()=>ShowPage(tab)));
+        var scroll = scrollView = new ScrollViewer { Content = body, HorizontalScrollMode = ScrollMode.Disabled };
+        foreach (var element in new UIElement[]{tabs,heading,scroll,status})
+        {
+            Grid.SetRow(element,root.Children.Count);
+            root.Children.Add(element);
+        }
+        Content = root;
+        AppWindow.Resize(new global::Windows.Graphics.SizeInt32(800,720));
+        dwell.Tick += (_,_) =>
+        {
+            dwell.Stop();
+            if (pending is string path && page == "Files") Guard(()=>Browse(path));
+        };
+        Closed += (_,_) => { closed = true; generation++; dwell.Stop(); };
+        Guard(()=>{ if (File.Exists(Storage)) bindings.Text = File.ReadAllText(Storage); });
+        bindings.TextChanged += (_,_) => CheckKeys();
+    }
+
+    public void ShowPage(string tab, nint hwnd = 0, string? file = null)
+    {
+        if (DesktopTools.Name(hwnd).Length > 0) target = hwnd;
+        page = tab;
+        generation++;
+        pending = null;
+        dwell.Stop();
+        status.Text = "";
+        body.Children.Clear();
+        heading.Text = tab;
+        scrollView?.ChangeView(null,0,null,true);
+        Guard(() =>
+        {
+            switch(tab)
+            {
+                case "Files":
+                    if (file != null && File.Exists(file))
+                    {
+                        folder = Path.GetDirectoryName(file)!;
+                        Actions(file);
+                    }
+                    else Browse(file ?? folder);
+                    break;
+                case "Basket": Basket(); break;
+                case "Sort": Run(Preview); break;
+                case "Keys": Keys(); break;
+                case "Park": Park(); break;
+            }
+        });
+    }
+
+    private void Actions(string path)
+    {
+        heading.Text = Path.GetFileName(path);
+        heading.TextTrimming = TextTrimming.CharacterEllipsis;
+        body.Children.Add(Note(path));
+        body.Children.Add(Row(Btn("Add to basket",()=>{ Add(path); ShowPage("Basket"); }),
+            Btn("Radial menu",()=>((App)Application.Current).ShowRadialRingAtCursor(path))));
+        body.Children.Add(Row(Btn("Copy path",()=>Copy(path)),Btn("Copy name",()=>Copy(Path.GetFileName(path))),
+            Btn("Browse folder",()=>ShowPage("Files"))));
+    }
+
+    private static void Copy(string path)
+    {
+        var data = new DataPackage();
+        data.SetText(path);
+        Clipboard.SetContent(data);
+    }
+
+    private void Add(string path)
+    {
+        if (File.Exists(path) && !basket.Contains(path,StringComparer.OrdinalIgnoreCase)) basket.Add(path);
+        addCount.Text = $"Basket  ·  {basket.Count} files";
+    }
+
+    private void Accept(FrameworkElement item, string? directory = null)
+    {
+        item.AllowDrop = true;
+        item.DragOver += (_,e) =>
+        {
+            if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+            e.AcceptedOperation = DataPackageOperation.Copy;
+            e.Handled = true;
+            if (directory != null && pending != directory)
+            {
+                dwell.Stop();
+                pending = directory;
+                dwell.Start();
+            }
+        };
+        item.DragLeave += (_,_) => { if (pending == directory) { dwell.Stop(); pending = null; } };
+        item.Drop += async (_,e) =>
+        {
+            e.Handled = true;
+            pending = null;
+            dwell.Stop();
+            var deferral = e.GetDeferral();
+            try
+            {
+                if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+                var files = (await e.DataView.GetStorageItemsAsync()).OfType<StorageFile>().ToList();
+                if (directory == null)
+                {
+                    foreach (var f in files) Add(f.Path);
+                    ShowPage("Basket");
+                }
+                else
+                {
+                    var dest = await StorageFolder.GetFolderFromPathAsync(directory);
+                    foreach (var f in files) await f.CopyAsync(dest,f.Name,NameCollisionOption.FailIfExists);
+                    if (page == "Files") Browse(folder);
+                    status.Text = $"Copied {files.Count} files to {directory}";
+                }
+            }
+            catch(Exception ex) { status.Text = ex.Message; }
+            finally { deferral.Complete(); }
+        };
+    }
+
+    private Button FolderButton(string dir, string title)
+    {
+        var button = Btn(title,()=>Browse(dir));
+        Accept(button,dir);
+        ToolTipService.SetToolTip(button,dir);
+        return button;
+    }
+
+    private void Browse(string path)
+    {
+        if (!Directory.Exists(path)) throw new IOException("Folder unavailable.");
+        folder = path;
+        int token = ++generation;
+        dwell.Stop();
+        pending = null;
+        body.Children.Clear();
+        heading.Text = "Files";
+        var crumbs = Row();
+        for (DirectoryInfo? d = new(path); d != null; d = d.Parent)
+            crumbs.Children.Insert(0,FolderButton(d.FullName,d.Name));
+        body.Children.Add(new ScrollViewer { Content = crumbs, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollMode = ScrollMode.Enabled, VerticalScrollMode = ScrollMode.Disabled });
+        body.Children.Add(Row(Btn("Choose folder",()=>Run(async()=>{
+            var picker = new FolderPicker();
+            InitializeWithWindow.Initialize(picker,WindowNative.GetWindowHandle(this));
+            picker.FileTypeFilter.Add("*");
+            if (await picker.PickSingleFolderAsync() is StorageFolder pick && page == "Files") Browse(pick.Path);
+        })), Btn("Paste PNG…",()=>Paste(path)),Btn("Explorer",()=>{ using var process=Process.Start(new ProcessStartInfo(path){UseShellExecute=true}); })));
+        body.Children.Add(Note("Hover over folders or breadcrumbs while dragging. Drop on a folder to copy files there. Right-click files for actions."));
+        var filter = new TextBox { PlaceholderText = "Filter this folder" };
+        body.Children.Add(filter);
+        var list = new StackPanel { Spacing = 4 };
+        body.Children.Add(list);
+        Accept(list,path);
+        Run(async()=>{
+            var entries = await Task.Run(()=>Directory.EnumerateFileSystemEntries(path)
+                .Select(p=>(Path:p,Dir:Directory.Exists(p))).OrderByDescending(x=>x.Dir).ThenBy(x=>x.Path).ToList());
+            if (generation != token) return;
+            void Render()
+            {
+                list.Children.Clear();
+                foreach (var entry in entries.Where(x=>Path.GetFileName(x.Path).Contains(filter.Text,StringComparison.OrdinalIgnoreCase)).Take(100))
+                {
+                    string p = entry.Path;
+                    string name = Path.GetFileName(p);
+                    var btn = entry.Dir ? FolderButton(p,"›   "+name) : Btn("+   "+name,()=>{Add(p);status.Text=addCount.Text;});
+                    btn.HorizontalAlignment = HorizontalAlignment.Stretch;
+                    btn.HorizontalContentAlignment = HorizontalAlignment.Left;
+                    if (!entry.Dir)
+                    {
+                        btn.ContextFlyout = FileMenu(p);
+                        btn.CanDrag = true;
+                        btn.DragStarting += (_,e) => Drag(e,[p]);
+                    }
+                    list.Children.Add(btn);
+                }
+            }
+            filter.TextChanged += (_,_)=>Render();
+            Render();
+            status.Text = $"{entries.Count} items · First 100 matches shown · Click a file to collect it";
+        });
+    }
+
+    private MenuFlyout FileMenu(string path)
+    {
+        var menu = new MenuFlyout();
+        void Item(string title, Action action)
+        {
+            var item = new MenuFlyoutItem { Text=title };
+            item.Click += (_,_)=>Guard(action);
+            menu.Items.Add(item);
+        }
+        Item("Add to basket",()=>{Add(path);status.Text=addCount.Text;});
+        Item("Radial actions",()=>((App)Application.Current).ShowRadialRingAtCursor(path));
+        menu.Items.Add(new MenuFlyoutSeparator());
+        Item("Copy path",()=>Copy(path));
+        Item("Copy name",()=>Copy(Path.GetFileName(path)));
+        Item("Copy without extension",()=>Copy(Path.GetFileNameWithoutExtension(path)));
+        return menu;
+    }
+
+    private async Task<List<StorageFile>> Collect(string[] paths)
+    {
+        var result = new List<StorageFile>();
+        foreach (var path in paths) result.Add(await StorageFile.GetFileFromPathAsync(path));
+        return result;
+    }
+
+    private async void Drag(DragStartingEventArgs e,string[] paths)
+    {
+        var deferral=e.GetDeferral();
+        try
+        {
+            e.AllowedOperations=DataPackageOperation.Copy;
+            e.Data.SetStorageItems(await Collect(paths),true);
+        }
+        catch(Exception ex) { e.Cancel=true; status.Text=ex.Message; }
+        finally { deferral.Complete(); }
+    }
+
+    private void Basket()
+    {
+        heading.Text="File basket";
+        var zone = new Border { Padding=new Thickness(20), CornerRadius=new CornerRadius(12),
+            Background=new SolidColorBrush(global::Windows.UI.Color.FromArgb(26,255,255,255)),
+            Child=Note("Drop files here from several folders or add them from Spotlight. Drag the collection into a message to attach it.") };
+        Accept(zone);
+        body.Children.Add(zone);
+        addCount.Text=$"Basket  ·  {basket.Count} files";
+        body.Children.Add(addCount);
+        var drag=Btn("Drag all",()=>status.Text="Hold and drag this button onto a drop target.");
+        drag.CanDrag=true;
+        drag.DragStarting+=(_,e)=>Drag(e,basket.ToArray());
+        drag.IsEnabled=basket.Count>0;
+        body.Children.Add(Row(drag,Btn("Copy files",()=>Run(async()=>{
+            if (basket.Count==0) return;
+            var data=new DataPackage();
+            data.SetStorageItems(await Collect(basket.ToArray()),true);
+            Clipboard.SetContent(data);
+            status.Text="Ready to paste into apps that accept files.";
+        })),Btn("Clear basket",()=>{basket.Clear();ShowPage("Basket");})));
+        foreach (var path in basket)
+        {
+            var b=Btn("−   "+Path.GetFileName(path),()=>{basket.Remove(path); ShowPage("Basket");});
+            b.ContextFlyout=FileMenu(path);
+            body.Children.Add(b);
+            body.Children.Add(Note(path));
+        }
+    }
+
+    public void AddFromSearch(string path)
+    {
+        Add(path);
+        status.Text=addCount.Text;
+    }
+
+    private void Paste(string directory)
+    {
+        var clip=Clipboard.GetContent();
+        if (!clip.Contains(StandardDataFormats.Bitmap)) { status.Text="Copy an image first.";return; }
+        var name=new TextBox { Text="Screenshot "+DateTime.Now.ToString("yyyy-MM-dd HHmmss") };
+        var dialog=new ContentDialog { XamlRoot=body.XamlRoot, Title="Save clipboard image",Content=name,
+            PrimaryButtonText="Save PNG",CloseButtonText="Cancel",DefaultButton=ContentDialogButton.Primary };
+        dialog.Opened+=(_,_)=>{name.Focus(FocusState.Programmatic);name.SelectAll();};
+        Run(async()=>{
+            if (await dialog.ShowAsync()!=ContentDialogResult.Primary) return;
+            string dest=Path.Combine(directory,DesktopRules.PngName(name.Text));
+            using var source=await (await clip.GetBitmapAsync()).OpenReadAsync();
+            using var bitmap=await (await BitmapDecoder.CreateAsync(source)).GetSoftwareBitmapAsync();
+            using var memory=new InMemoryRandomAccessStream();
+            var encoder=await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId,memory);
+            encoder.SetSoftwareBitmap(bitmap);
+            await encoder.FlushAsync();
+            memory.Seek(0);
+            using var input=memory.AsStreamForRead();
+            await using(var output=new FileStream(dest,FileMode.CreateNew,FileAccess.Write,FileShare.None,81920,true))
+                await input.CopyToAsync(output);
+            if (page=="Files" && directory==folder) Browse(folder);
+            status.Text="Saved "+dest;
+        });
+    }
+
+    [DllImport("shell32.dll")]
+    private static extern int SHGetKnownFolderPath(in Guid id,uint flags,nint token,out nint result);
+    private static string Downloads()
+    {
+        Guid key=new("374DE290-123F-4565-9164-39C4925E467B");
+        Marshal.ThrowExceptionForHR(SHGetKnownFolderPath(in key,0,0,out var ptr));
+        try { return Marshal.PtrToStringUni(ptr)!; }
+        finally { Marshal.FreeCoTaskMem(ptr); }
+    }
+
+    private static string? Host(string path)
+    {
+        try
+        {
+            using var input=new StreamReader(path+":Zone.Identifier");
+            foreach (var i in Enumerable.Range(0,16))
+            {
+                if (input.ReadLine() is not string line) break;
+                if (line.StartsWith("HostUrl=",StringComparison.OrdinalIgnoreCase) &&
+                    Uri.TryCreate(line[8..],UriKind.Absolute,out var uri)) return uri.Host;
+            }
+        }
+        catch(IOException) { }
+        catch(UnauthorizedAccessException) { }
+        return null;
+    }
+
+    private async Task Preview()
+    {
+        int token=generation;
+        heading.Text="Sort downloads";
+        string root=Downloads();
+        body.Children.Add(Note(root+" · Suggestions use filename, type and origin when available. Originals move only after approval."));
+        var files=await Task.Run(()=>new DirectoryInfo(root).EnumerateFiles()
+            .Where(f=>(f.Attributes & (FileAttributes.ReparsePoint|FileAttributes.Hidden|FileAttributes.System))==0)
+            .OrderByDescending(f=>f.LastWriteTimeUtc).Take(150)
+            .Select(f=>(File:f,Origin:Host(f.FullName))).ToList());
+        if (token!=generation) return;
+        var plans=new List<(CheckBox Box,string Path,string Dest,long Length,DateTime Changed)>();
+        var apply=Btn("Move selected",()=>
+        {
+            int moved=0, skipped=0;
+            foreach (var plan in plans.Where(x=>x.Box.IsChecked==true))
+            {
+                try
+                {
+                    var src=new FileInfo(plan.Path);
+                    if (!src.Exists || src.Length!=plan.Length || src.LastWriteTimeUtc!=plan.Changed ||
+                        src.Attributes.HasFlag(FileAttributes.ReparsePoint)) { skipped++;continue; }
+                    var dir=Directory.CreateDirectory(Path.GetDirectoryName(plan.Dest)!);
+                    if (dir.Attributes.HasFlag(FileAttributes.ReparsePoint)) { skipped++;continue; }
+                    File.Move(plan.Path,plan.Dest,false);
+                    undo.Add((plan.Dest,plan.Path));
+                    moved++;
+                }
+                catch(Exception) { skipped++; }
+            }
+            ShowPage("Sort");
+            status.Text=$"{moved} moved · {skipped} skipped";
+        });
+        var back=Btn("Undo moves",()=>{
+            foreach(var item in undo.ToArray())
+            {
+                try
+                {
+                    if (File.GetAttributes(Path.GetDirectoryName(item.From)!).HasFlag(FileAttributes.ReparsePoint)) continue;
+                    File.Move(item.From,item.To,false);
+                    undo.Remove(item);
+                }
+                catch(Exception) { }
+            }
+            ShowPage("Sort");
+            status.Text=undo.Count==0?"Restored.":$"{undo.Count} could not be restored.";
+        });
+        back.IsEnabled=undo.Count>0;
+        body.Children.Add(Row(apply,back));
+        foreach(var (file,origin) in files)
+        {
+            string category=DesktopRules.Category(file.Name,origin);
+            if(category.Length==0) continue;
+            string dest=Path.Combine(root,category,file.Name);
+            var check=new CheckBox { Content=Note(file.Name+"   →   "+category+"\\"+file.Name+
+                (string.IsNullOrEmpty(origin)?"":"  ·  "+origin)) };
+            if(File.Exists(dest)) { check.IsEnabled=false; check.Content=Note(file.Name+"   ·   Destination exists"); }
+            plans.Add((check,file.FullName,dest,file.Length,file.LastWriteTimeUtc));
+            body.Children.Add(check);
+        }
+        body.Children.Add(Note($"{plans.Count} suggestions from the newest 150 files"));
+    }
+
+    private void Park()
+    {
+        heading.Text="Park a window";
+        string title=DesktopTools.Caption(target);
+        var appName=new TextBox { Header="Notification sender (exact display name, optional)",Text=DesktopTools.Name(target) };
+        var phrase=new TextBox { Header="Completion phrase",Text="100%",MaxLength=100 };
+        body.Children.Add(Note(title.Length>0?title:"Open Spotlight from the app you want to park."));
+        body.Children.Add(Note("Minimize until the title or a new notification from this sender contains the phrase. Windows notification access is required for alerts. Restore manually to cancel."));
+        body.Children.Add(phrase);
+        body.Children.Add(appName);
+        body.Children.Add(Row(Btn("Park",()=>{
+            DesktopTools.Park(target,appName.Text,phrase.Text);
+            status.Text="Parked. You can close this panel.";
+        }),Btn("Restore all",()=>{ DesktopTools.Check(true); status.Text="Parking stopped."; })));
+    }
+
+    private void Keys()
+    {
+        heading.Text="Shortcut conflicts";
+        body.Children.Add(Note("Paste CSV rows or import a local file. Use app.exe,shortcut,action or * for all apps. Switch apps to check their shortcuts."));
+        body.Children.Add(bindings);
+        body.Children.Add(Row(Btn("Import CSV",()=>Run(async()=>{
+            var picker=new FileOpenPicker();
+            InitializeWithWindow.Initialize(picker,WindowNative.GetWindowHandle(this));
+            picker.FileTypeFilter.Add(".csv");
+            if(await picker.PickSingleFileAsync() is StorageFile file)
+            {
+                if ((await file.GetBasicPropertiesAsync()).Size>262144) throw new IOException("Limit CSV to 256 KB.");
+                bindings.Text=await FileIO.ReadTextAsync(file);
+            }
+        })),Btn("Save locally",()=>{
+            Directory.CreateDirectory(Path.GetDirectoryName(Storage)!);
+            File.WriteAllText(Storage,bindings.Text);
+            status.Text="Bindings saved.";
+        })));
+        body.Children.Add(conflicts);
+        var ink=new CheckBox { Content="Hold Ctrl + Alt + F8 to zoom and draw arrows", IsChecked=DesktopTools.InkEnabled };
+        ink.Click+=(_,_)=>Guard(()=>{ DesktopTools.Configure(1,ink.IsChecked==true);CheckKeys(); });
+        body.Children.Add(ink);
+        var shell=new CheckBox { Content="Explorer  ·  Show more options → Nectar file actions", IsChecked=DesktopTools.ExplorerEnabled };
+        shell.Click+=(_,_)=>Guard(()=>DesktopTools.Configure(0,shell.IsChecked==true));
+        body.Children.Add(shell);
+        CheckKeys();
+    }
+
+    public void Follow(nint hwnd)
+    {
+        if(page!="Keys" || DesktopTools.Name(hwnd)=="") return;
+        target=hwnd;
+        CheckKeys();
+    }
+
+    private void CheckKeys()
+    {
+        string app=DesktopTools.Name(target);
+        var hits=DesktopRules.Conflicts(bindings.Text,app,DesktopTools.Bindings()).ToArray();
+        conflicts.Text=(app.Length==0?"Global":app)+"  ·  "+hits.Length+" matching bindings\n"+string.Join("\n",hits.Take(12));
+    }
+}

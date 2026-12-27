@@ -1259,6 +1259,14 @@ public sealed partial class DockWindow : Window
     {
         var flyout = TrackFlyout(new MenuFlyout());
 
+        var tools = new MenuFlyoutSubItem { Text="Desktop tools", Icon=new FontIcon { Glyph="\uE8B7" } };
+        foreach (string tab in new[]{"Files","Basket","Sort","Keys"})
+        {
+            var cmd = new MenuFlyoutItem { Text=tab };
+            cmd.Click += (_,_)=>DesktopTools.Open(tab);
+            tools.Items.Add(cmd);
+        }
+        flyout.Items.Add(tools);
         var findMyItem = new MenuFlyoutItem
         {
             Text = "Find My (Devices & AirTags)",

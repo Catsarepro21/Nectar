@@ -570,6 +570,15 @@ public sealed partial class SpotlightWindow : Window
         catalog.Add(new PaletteItem("act:mute", "Toggle System Mute", "Mute or unmute default audio output", "\uE74F", PaletteItemKind.Action, "System", "mute"));
         catalog.Add(new PaletteItem("act:mic_mute", "Toggle Microphone Mute", "Hardware mute/unmute default capture mic", "\uE720", PaletteItemKind.Action, "Audio", "mic_mute"));
         catalog.Add(new PaletteItem("act:power_plan", $"Power Plan: Cycle ({App.SystemControl.GetActivePowerPlanName()})", "Switch Windows Power Saver / Balanced / High Performance", "\uE945", PaletteItemKind.Action, "Power", "power_plan"));
+        foreach (var (tab, title, description) in new[]
+        {
+            ("Files","Nectar Files","Browse folders, paste PNG screenshots and collect files"),
+            ("Basket","File Basket","Attach files from several folders together"),
+            ("Sort","Sort Downloads","Review suggestions and undo moves"),
+            ("Park","Park Window","Minimize until a completion phrase appears"),
+            ("Keys","Shortcut Conflicts","Import keys, enable zoom arrows and Explorer right-click actions")
+        })
+            catalog.Add(new PaletteItem("act:tools"+tab,title,description,"\uE8B7",PaletteItemKind.Action,"Desktop","tools:"+tab));
         catalog.Add(new PaletteItem("act:radial_ring", "Radial Quick-Action Ring", "Summon the 6-slice file drop & convert ring at your cursor", "\uE9D9", PaletteItemKind.Action, "Drop", "radial_ring"));
         catalog.Add(new PaletteItem("act:brightness_flyout", "Display Brightness & Sub-Zero Dimmer", "Open unified DDC/CI monitor slider, Sub-Zero veil & input switch", "\uE706", PaletteItemKind.Action, "Display", "brightness_flyout"));
         catalog.Add(new PaletteItem("act:reset_veil", "Reset Sub-Zero Dimmer Veil", "Clear software night-dimming veil and restore visibility", "\uE708", PaletteItemKind.Action, "Display", "reset_veil"));
@@ -1253,6 +1262,21 @@ public sealed partial class SpotlightWindow : Window
                 }
             };
 
+            if (item.Payload.StartsWith("openpath:", StringComparison.Ordinal))
+            {
+                string path = item.Payload["openpath:".Length..];
+                var menu = new MenuFlyout();
+                void Entry(string title, Action action)
+                {
+                    var entry = new MenuFlyoutItem { Text=title };
+                    entry.Click += (_,_)=>{ HidePalette(); action(); };
+                    menu.Items.Add(entry);
+                }
+                Entry("Nectar file actions",()=>DesktopTools.Open("Files",file:path));
+                Entry("Add to basket",()=>DesktopTools.AddFile(path));
+                Entry("Radial actions",()=>((App)Application.Current).ShowRadialRingAtCursor(path));
+                row.ContextFlyout = menu;
+            }
             _rowContainers.Add(row);
             ResultsPanel.Children.Add(row);
 
@@ -1573,6 +1597,9 @@ public sealed partial class SpotlightWindow : Window
             case "settings": app?.OpenSettings(); break;
             case "findmy": app?.OpenFindMy(); break;
             case "volume": app?.ToggleVolumeFlyout(); break;
+            case string command when command.StartsWith("tools:",StringComparison.Ordinal):
+                DesktopTools.Open(command[6..],targetHwnd);
+                break;
             case "radial_ring": app?.ShowRadialRingAtCursor(); break;
             case "brightness_flyout": app?.ToggleBrightnessFlyout(); break;
             case "reset_veil":

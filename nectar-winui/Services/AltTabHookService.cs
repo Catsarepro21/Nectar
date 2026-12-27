@@ -145,6 +145,7 @@ public sealed class AltTabHookService : IDisposable
         }
         _proc = null;
         _switcherVisible = false;
+        DesktopTools.Holding = false;
         _winKeyDownAlone = false;
         _winKeyHeld = false;
     }
@@ -171,6 +172,24 @@ public sealed class AltTabHookService : IDisposable
             bool isKeyDown = msg == Win32InteropHelper.WM_KEYDOWN || msg == Win32InteropHelper.WM_SYSKEYDOWN;
             bool isKeyUp = msg == Win32InteropHelper.WM_KEYUP || msg == Win32InteropHelper.WM_SYSKEYUP;
 
+            if (vk == 0x77 && DesktopTools.InkEnabled) // F8
+            {
+                if (isKeyUp && DesktopTools.Holding)
+                {
+                    DesktopTools.Holding = false;
+                    return (IntPtr)1;
+                }
+                if (isKeyDown && (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_CONTROL) & 0x8000) != 0
+                    && (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_MENU) & 0x8000) != 0)
+                {
+                    if (!DesktopTools.Holding)
+                    {
+                        DesktopTools.Holding = true;
+                        DesktopTools.Ink();
+                    }
+                    return (IntPtr)1;
+                }
+            }
             // 1. Bare Win key tap detection (reveals Dock or opens Spotlight without stuck Win modifier)
             if (vk == Win32InteropHelper.VK_NONAME)
             {

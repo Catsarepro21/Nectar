@@ -44,6 +44,7 @@
     <Compile Include="..\Services\Integrations\NotchAndDockIntegrations.cs" Link="Integrations\NotchAndDockIntegrations.cs" />
     <Compile Include="..\Services\Integrations\SpotlightAndControlsIntegrations.cs" Link="Integrations\SpotlightAndControlsIntegrations.cs" />
     <Compile Include="..\Services\Integrations\DropAndAlertsIntegrations.cs" Link="Integrations\DropAndAlertsIntegrations.cs" />
+    <Compile Include="..\Services\DesktopRules.cs" Link="DesktopRules.cs" />
     <Compile Include="..\Services\RadialRingEngine.cs" Link="RadialRingEngine.cs" />
     <Compile Include="..\Services\DisplayBrightnessEngine.cs" Link="DisplayBrightnessEngine.cs" />
     <Compile Include="..\Services\IzzyPetEngine.cs" Link="IzzyPetEngine.cs" />
