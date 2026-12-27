@@ -33,3 +33,28 @@ code.exe,Ctrl+Alt+C,Copy reference
 ```
 
 Switch to the app with Keys open. Matching imported shortcuts appear in the panel. Save locally to persist the list. This does not discover app shortcuts automatically or change them.
+
+## Everyday shortcuts
+
+In **Desktop tools → Keys**, turn on the individual options you want. Magnetic window edges, Save As folder drops and the repeat capture shortcut start off.
+
+- Hold a running Dock icon for about half a second to pick a window from its grid. Drag sideways to reorder a pin. Browser grouping depends on the profile identity Windows provides. Ambiguous unpinned browser windows get individual previews.
+- Drop one image onto a compatible desktop editor pin to open it once. Supported targets include traditional Paint, Paint.NET, Krita, Photoshop, GIMP, Inkscape, Affinity Photo and ImageGlass executables. A compatible icon shows an Open image caption. Packaged launchers and pins without a known executable may not accept drops.
+- With Nectar's Alt+Tab switcher open, press **H** to minimize the selected app's windows. Press H on that app again to restore just the windows Nectar minimized. This groups by executable, including all browser profiles. Windows can also restore them individually.
+- With magnetic edges enabled, move a window within about 9 logical pixels of another window's facing edge. Keep pulling past that distance to release.
+
+## Files and alerts
+
+In Nectar Files, copy files in Explorer, navigate to a destination and choose **Paste files** or **Move here**. Move shows a confirmation with all original paths. Only files are supported. Name collisions stop the operation. If an error occurs partway through, earlier transfers remain in place.
+
+Open **Smart folders** inside the folder to search. Pin a wildcard such as `*.pdf` and a rolling date range. Select the pin to run it again. Each search checks that directory only and shows the newest 200 matches. Pin definitions are saved locally. There is no background index.
+
+In the Files and Basket right-click menus, hold **Alt** for Copy path in place of Copy name. In Alerts, use the menu beside a Windows notification to snooze Nectar banners from that sender for an hour or until local midnight. History and native Windows settings stay intact. Snoozes last for the current Nectar session.
+
+With Save As drops enabled, supported English Windows Save As dialogs get a separate drop target. Switch to Explorer and drop one local folder or file there. Nectar tries to open the folder through the dialog’s address bar. If that control is unavailable, click the fallback button to replace the File name with the folder path, then press Enter in the field to navigate. Check the destination and filename before saving. Nectar never presses Save. Custom and elevated dialogs may be unavailable.
+
+## Screenshots
+
+In **Snip to Drop**, hold Space during selection to shift the rectangle. Release Space to resize again. If enabled, **Ctrl+Alt+F9** repeats the last ordinary snip at its original screen coordinates. Check your screen contents before repeating after a display change.
+
+Drag the corner image into a chat or click the image to edit. Swipe the lower strip sideways or click it to dismiss. Draw a box, ellipse or arrow in a single stroke. Use **Original / Snap** to toggle smoothing on the latest stroke. **Save copy** stages a new PNG in Drop and keeps the original.

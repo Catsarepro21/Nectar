@@ -3,6 +3,14 @@ using Xunit;
 namespace Nectar.WinUI.Tests;
 public class ConvenienceTests
 {
+    [Theory]
+    [InlineData("CabinetWClass",true)]
+    [InlineData("WorkerW",true)]
+    [InlineData("UnrelatedWindow",false)]
+    [InlineData("#32770",false)]
+    public void KeepTargetForExplorerButReevaluateNewDialogs(string foreground, bool expected)
+        => Assert.Equal(expected,ConvenienceRules.KeepFolderTarget(foreground));
+
     [Fact] public void ReleaseBeyondSnapRadius()
     {
         Assert.Equal(120,ConvenienceRules.Align(117,[124,120],8));

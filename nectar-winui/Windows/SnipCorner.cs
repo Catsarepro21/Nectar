@@ -58,14 +58,16 @@ internal sealed class SnipCorner : Window
             HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Stretch};
         ToolTipService.SetToolTip(card,"Drag to share · Click to edit");
         card.Click+=(_,_)=>Edit();
+        bool dragging=false;
         card.DragStarting+=async(_,e)=>{
+            dragging=true;
             timeout.Stop();
             var defer=e.GetDeferral();
             try{e.Data.SetStorageItems(new[]{await StorageFile.GetFileFromPathAsync(path)});e.AllowedOperations=DataPackageOperation.Copy;}
-            catch{e.Cancel=true;timeout.Start();}
+            catch{dragging=false;e.Cancel=true;timeout.Start();}
             finally{defer.Complete();}
         };
-        card.DropCompleted+=(_,e)=>{if(e.DropResult!=DataPackageOperation.None)Close();else timeout.Start();};
+        card.DropCompleted+=(_,e)=>{dragging=false;if(e.DropResult!=DataPackageOperation.None)Close();else timeout.Start();};
         var bar=new Button{Content="Swipe to dismiss      ×",HorizontalAlignment=HorizontalAlignment.Stretch,
             ManipulationMode=Microsoft.UI.Xaml.Input.ManipulationModes.TranslateX};
         bar.Click+=(_,_)=>Close();
@@ -77,7 +79,7 @@ internal sealed class SnipCorner : Window
         root.Children.Add(card);root.Children.Add(bar);
         Content=root;
         root.PointerEntered+=(_,_)=>timeout.Stop();
-        root.PointerExited+=(_,_)=>{if(!editing)timeout.Start();};
+        root.PointerExited+=(_,_)=>{if(!editing&&!dragging)timeout.Start();};
         timeout.Tick+=(_,_)=>Close();
         Closed+=(_,_)=>{timeout.Stop();if(current==this)current=null;};
         if(AppWindow.Presenter is OverlappedPresenter p){p.SetBorderAndTitleBar(false,false);p.IsResizable=false;}

@@ -7,6 +7,8 @@ internal static class MagneticEdges
 {
     private static readonly W.WinEventDelegate Handler=OnEvent;
     private static nint lifecycle,location,drag;
+    private static Microsoft.UI.Dispatching.DispatcherQueue? ownerQueue;
+    private static volatile bool active;
     private static W.RECT initial;
     private static readonly List<W.RECT> others=[];
     [DllImport("dwmapi.dll",EntryPoint="DwmGetWindowAttribute")]
@@ -17,6 +19,13 @@ internal static class MagneticEdges
 
     internal static void Enable(bool enabled)
     {
+        active=enabled;
+        if(ownerQueue is {HasThreadAccess:false} ui)
+        {
+            ui.TryEnqueue(()=>Enable(active));
+            return;
+        }
+        ownerQueue??=Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
         Stop();
         if(lifecycle!=0)W.UnhookWinEvent(lifecycle);
         lifecycle=enabled?W.SetWinEventHook(10,11,0,Handler,0,0,2):0;
@@ -32,6 +41,7 @@ internal static class MagneticEdges
     {
         try
         {
+            if(!active || hook==0 || (hook!=lifecycle && hook!=location))return;
             if(evt==11){Stop();return;}
             if(evt==10)
             {

@@ -2,6 +2,9 @@ namespace Nectar.WinUI.Services;
 
 public static class ConvenienceRules
 {
+    public static bool KeepFolderTarget(string foregroundClass)
+        => foregroundClass is "CabinetWClass" or "ExploreWClass" or "Progman" or "WorkerW";
+
     public static int Align(int edge, IEnumerable<int> targets, int radius)
         => targets.Where(t => Math.Abs(t - edge) <= radius)
             .OrderBy(t => Math.Abs(t - edge)).FirstOrDefault(edge);
