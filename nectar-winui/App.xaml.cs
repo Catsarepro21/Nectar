@@ -259,6 +259,7 @@ public partial class App : Application
 
                 // Exercise the native tools window on the hosted Windows runner.
                 DesktopToolsWindow? tools = null;
+                var toolsReady = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 OnUi(() =>
                 {
                     try
@@ -268,12 +269,17 @@ public partial class App : Application
                         tools.AddFromSearch(Path.Combine(workspace,"README.md"));
                         tools.AddFromSearch(Path.Combine(workspace,"SETTINGS.md"));
                         tools.ShowPage("Basket");
+                        ((FrameworkElement)tools.Content).Loaded += (_, _) => toolsReady.TrySetResult(true);
                         tools.Activate();
                     }
                     catch (Exception ex) { Win32InteropHelper.Log("DesktopTools ctor error: " + ex); }
                 });
-                await Task.Delay(420);
-                await CaptureAsync("ci-desktop-tools.png", sx, sy, sw, sh);
+                if (await Task.WhenAny(toolsReady.Task,Task.Delay(3000)) == toolsReady.Task)
+                {
+                    await Task.Delay(950); // allow DWM to present the first composed frame
+                    await CaptureAsync("ci-desktop-tools.png", sx, sy, sw, sh);
+                }
+                else Win32InteropHelper.Log("DesktopTools ctor error: panel did not load");
                 OnUi(() => tools?.Close());
                 await Task.Delay(140);
 
