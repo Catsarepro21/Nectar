@@ -78,7 +78,7 @@
                                        FontSize="11"
                                        Foreground="#9AA3B2"
                                        TextTrimming="CharacterEllipsis"
-                                       MaxWidth="148" />
+                                       MaxWidth="90" />
                             <TextBlock x:Name="CounterText"
                                        Text="1 / 1"
                                        FontFamily="Segoe UI Variable"

@@ -176,7 +176,7 @@ public static class RadialRingEngine
             [
                 new("share", "Share", "Windows Share", "\uE72D"),
                 new("convert_menu", "Convert", "PNG, JPG, WebP, ICO, Resize", "\uE8AB"),
-                new("strip_exif", "Strip EXIF", "Save metadata-free copy", "\uE72E"),
+                new("strip_exif", "Clean photo", "Copy without metadata", "\uE72E"),
                 new("compress", "Create ZIP", "Compress a copy", "\uF012"),
                 new("shelf_1hr", "Keep 1 hr", "Save a temporary copy", "\uE823"),
                 new("copy_path", "Copy Path", "Copy file path", "\uE8C8")
@@ -194,7 +194,7 @@ public static class RadialRingEngine
             [
                 new("share", "Share", "Windows Share", "\uE72D"),
                 new("convert_menu", "Convert", "HTML, JSON, CSV, Base64", "\uE8AB"),
-                new("notion_drop", "Notion", "Stage for Notion drop", "\uE70F"),
+                new("notion_drop", "Notion", "Send to Notion", "\uE70F"),
                 new("compress", "Create ZIP", "Compress a copy", "\uF012"),
                 new("shelf_1hr", "Keep 1 hr", "Save a temporary copy", "\uE823"),
                 new("copy_path", "Copy Path", "Copy file path", "\uE8C8")
@@ -242,7 +242,7 @@ public static class RadialRingEngine
                 new("conv_fit10mb", "Fit <10 MB", "Discord-ready shrink", "\uE73F"),
                 new("conv_gif", "To GIF", "12fps loopable GIF", "\uF4A9"),
                 new("conv_mp3", "To MP3", "Extract audio track", "\uE8D6"),
-                new("media_encoder", "Media Queue", "Open in Media Encoder", "\uE768"),
+                new("media_encoder", "Play video", "Open in default app", "\uE768"),
                 new("convert_back", "Back", "Return to main ring", "\uE72B")
             ],
             RadialFileCategory.Document =>

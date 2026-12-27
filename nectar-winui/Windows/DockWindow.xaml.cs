@@ -627,7 +627,8 @@ public sealed partial class DockWindow : Window
                 BorderThickness = new Thickness(item.IsFocused ? 1 : 0)
             };
 
-            ToolTipService.SetToolTip(btn, item.Title);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(btn, item.Title);
+            ToolTipService.SetToolTip(btn, item.IsRunning ? item.Title + " · Hold to see windows" : item.Title);
 
             var captured = item;
             AppGrid.EnableImageDrop(btn,captured);

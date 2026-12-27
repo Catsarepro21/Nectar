@@ -67,7 +67,8 @@ internal sealed class DesktopToolsWindow : Window
         var tabs = Row();
         foreach (var tab in new[]{"Files","Basket","Sort","Park","Keys"})
         {
-            var button = Btn(tab,()=>ShowPage(tab));
+            var label = tab switch { "Sort" => "Sort downloads", "Park" => "Park window", "Keys" => "Shortcuts", _ => tab };
+            var button = Btn(label,()=>ShowPage(tab));
             sections.Add(tab,button);
             tabs.Children.Add(button);
         }
@@ -146,7 +147,7 @@ internal sealed class DesktopToolsWindow : Window
         heading.Text = Path.GetFileName(path);
         heading.TextTrimming = TextTrimming.CharacterEllipsis;
         body.Children.Add(Note(path));
-        body.Children.Add(Row(Btn("Add to basket",()=>{ Add(path); ShowPage("Basket"); }),
+        body.Children.Add(Row(Btn("Share…",()=>((App)Application.Current).ShareFiles([path], this)), Btn("Add to basket",()=>{ Add(path); ShowPage("Basket"); }),
             Btn("Open file ring",()=>((App)Application.Current).ShowRadialRingAtCursor(path))));
         body.Children.Add(Row(Btn("Copy path",()=>Copy(path)),Btn("Copy name",()=>Copy(Path.GetFileName(path))),
             Btn("Browse folder",()=>ShowPage("Files"))));
@@ -398,6 +399,8 @@ internal sealed class DesktopToolsWindow : Window
             Grid.SetColumn(name,1);
             row.Children.Add(name);
             var more = new Button { Content="•••", Flyout=FileMenu(path) };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(more,"Actions for "+Path.GetFileName(path));
+            ToolTipService.SetToolTip(more,"Share, show in Explorer or copy a path");
             ToolTipService.SetToolTip(more,"File actions");
             Grid.SetColumn(more,2);
             row.Children.Add(more);
@@ -619,6 +622,14 @@ internal sealed class DesktopToolsWindow : Window
             status.Text=undo.Count==0?"Restored.":$"{undo.Count} could not be restored.";
         });
         back.IsEnabled=undo.Count>0;
+        back.Content = undo.Count > 0 ? $"Undo moves ({undo.Count})" : "Undo moves";
+        apply.IsEnabled=false;
+        void UpdateSelection()
+        {
+            int count=plans.Count(x=>x.Box.IsChecked==true);
+            apply.Content=count==0 ? "Move selected" : $"Move selected ({count})";
+            apply.IsEnabled=count>0;
+        }
         body.Children.Add(Row(apply,back));
         foreach(var (file,origin) in files)
         {
@@ -628,6 +639,7 @@ internal sealed class DesktopToolsWindow : Window
             var check=new CheckBox { Content=Note(file.Name+"   →   "+category+"\\"+file.Name+
                 (string.IsNullOrEmpty(origin)?"":"  ·  "+origin)) };
             if(File.Exists(dest)) { check.IsEnabled=false; check.Content=Note(file.Name+"   ·   Destination exists"); }
+            check.Click+=(_,_)=>UpdateSelection();
             plans.Add((check,file.FullName,dest,file.Length,file.LastWriteTimeUtc));
             body.Children.Add(check);
         }
@@ -653,7 +665,7 @@ internal sealed class DesktopToolsWindow : Window
 
     private void Keys()
     {
-        heading.Text="Shortcut conflicts";
+        heading.Text="Shortcuts, gestures & Explorer";
         body.Children.Add(Note("Paste CSV rows or import a local file. Use app.exe,shortcut,action or * for all apps. Switch apps to check their shortcuts."));
         body.Children.Add(bindings);
         body.Children.Add(Row(Btn("Import CSV",()=>Run(async()=>{

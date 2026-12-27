@@ -605,6 +605,18 @@ public partial class App : Application
     }
 
 
+    internal void OpenIntegrationSettings(string id)
+    {
+        OpenSettings();
+        _settingsWindow?.ShowIntegration(id);
+    }
+
+    internal void OpenBlueBubblesSettings()
+    {
+        OpenSettings();
+        _settingsWindow?.ShowBlueBubbles();
+    }
+
     public void OpenSettings()
     {
         if (_settingsWindow is not null)

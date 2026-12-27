@@ -577,7 +577,7 @@ public sealed partial class FindMyWindow : Window
         OpenUrl(FindMyProtocol.ICloudFindMyUrl);
 
     private void OpenSettings_Click(object sender, RoutedEventArgs e) =>
-        (Application.Current as App)?.OpenSettings();
+        (Application.Current as App)?.OpenBlueBubblesSettings();
 
     private static void OpenUrl(string url)
     {

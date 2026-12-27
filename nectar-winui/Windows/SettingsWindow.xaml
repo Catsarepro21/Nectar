@@ -112,11 +112,11 @@
                 <!-- INTEGRATIONS -->
                 <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="18,16">
                     <StackPanel Spacing="12">
-                        <TextBlock Text="Integrations" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
+                        <TextBlock Text="AirDrop &amp; weather" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
 
                         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
                             <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                <TextBlock Text="NekoDrop Companion (\\.\pipe\nekodrop-nectar-v1)" FontSize="13" FontWeight="SemiBold" Foreground="#FFFFFFFF" />
+                                <TextBlock Text="NekoDrop · AirDrop from the notch" FontSize="13" FontWeight="SemiBold" Foreground="#FFFFFFFF" />
                                 <TextBlock x:Name="SettingsNekoStatusText" Text="Checking..." FontSize="11.5" Foreground="#B3FFFFFF" />
                             </StackPanel>
                             <Button Grid.Column="1" Content="Launch" Click="LaunchNekoDrop_Click" CornerRadius="8" />
@@ -372,7 +372,7 @@
                         </StackPanel>
 
                         <StackPanel Spacing="6">
-                            <TextBlock Text="BlueBubbles iMessage (dormant until URL &amp; password set)" FontSize="12" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                            <TextBlock Text="BlueBubbles · Connect your Mac for iMessage and Find My" FontSize="12" FontWeight="SemiBold" Foreground="#DCE3EE" />
                             <TextBox x:Name="BlueBubblesUrlBox" Header="Server URL" PlaceholderText="http://100.x.x.x:1234" />
                             <PasswordBox x:Name="BlueBubblesPasswordBox" Header="Server Password / API Key (DPAPI-encrypted locally)" />
                             <TextBox x:Name="BlueBubblesPollBox" Header="Poll Interval in Seconds (0 = manual on-demand only)" PlaceholderText="0" Width="220" HorizontalAlignment="Left" />

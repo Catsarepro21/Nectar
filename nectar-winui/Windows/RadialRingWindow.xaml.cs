@@ -386,7 +386,7 @@ public sealed partial class RadialRingWindow : Window
         bool hasFile = !string.IsNullOrWhiteSpace(filePath);
         CenterFileIcon.Glyph = choice?.IconGlyph ?? (_inConvertSubRing ? "\uE72B" : "\uE8A5");
         CenterFileNameText.Text = choice?.Label ?? (_inConvertSubRing ? "Convert to" :
-            RadialRingEngine.TruncateDisplayFilename(filePath, 15));
+            !hasFile ? "File actions" : RadialRingEngine.TruncateDisplayFilename(filePath, 15));
         CenterHintText.Text = choice?.Subtitle ??
             (_inConvertSubRing ? "Click to go back" : hasFile ? "Esc to close" :
              _openedForDrag ? "Drop on an action" : "Click an action to pick a file");
@@ -563,7 +563,7 @@ public sealed partial class RadialRingWindow : Window
 
             case "copy_path":
                 CopyTextToClipboard(string.Join(Environment.NewLine, paths));
-                app?.ShowNotchToast("Copied Path", System.IO.Path.GetFileName(primary));
+                app?.ShowNotchToast("Copied", paths.Count == 1 ? System.IO.Path.GetFileName(primary) : $"{paths.Count} file paths");
                 break;
 
             case "open_folder":
@@ -659,9 +659,9 @@ public sealed partial class RadialRingWindow : Window
                 try
                 {
                     Process.Start(new ProcessStartInfo(primary) { UseShellExecute = true });
-                    app?.ShowNotchToast("Media Queue", $"Opened {System.IO.Path.GetFileName(primary)}");
+                    app?.ShowNotchToast("Default app", $"Opened {System.IO.Path.GetFileName(primary)}");
                 }
-                catch (Exception ex) { app?.ShowNotchToast("Media Queue", ex.Message); }
+                catch (Exception ex) { app?.ShowNotchToast("Couldn’t open video", ex.Message); }
                 break;
 
             case "stage_drop":

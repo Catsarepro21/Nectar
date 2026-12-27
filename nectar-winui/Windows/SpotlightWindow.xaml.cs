@@ -565,10 +565,18 @@ public sealed partial class SpotlightWindow : Window
             ("dc","Discord channels"), ("ts","Tailscale devices"), ("wt","Windows Terminal profiles"),
             ("ssh","SSH hosts"), ("port","Listening ports"), ("kill","Find a running process"),
             ("sunshine","Sunshine streaming"), ("adguard","AdGuard Home"),
-            ("meet","Google Meet controls"), ("obs","OBS Studio"), ("todo","Todoist"),
-            ("gtask","Google Tasks"), ("cal","Calendar commands"), ("fig","Figma"), ("unity","Unity projects") })
+            ("meet","Google Meet controls"), ("obs","Obsidian daily note"), ("todo","Todoist"),
+            ("gtask","Google Tasks"), ("cal","Create a Google Calendar event"), ("fig","Figma"), ("unity","Unity projects") })
             catalog.Add(new PaletteItem("act:search:"+prefix, title, $"Open search · shortcut: {prefix} ",
                 "\uE721", PaletteItemKind.Action, "Search", "search:"+prefix));
+
+        foreach (var (key,title,tip) in new[] {
+            ("draw","Draw on the screen","Enable Ctrl+Alt+F8 to zoom and draw arrows"),
+            ("magnet","Magnetic window edges","Enable alignment as you drag windows"),
+            ("repeat","Repeat the last screenshot","Enable Ctrl+Alt+F9 to snip the same area again"),
+            ("save","Jump to a Save As folder","Enable folder drops beside supported Save As dialogs"),
+            ("explorer","Explorer right-click menu","Set up Nectar actions on files and folders") })
+            catalog.Add(new PaletteItem("act:setup:"+key,title,tip,"\uE713",PaletteItemKind.Action,"Set up","tools:Keys"));
 
         // 2. Built-in Nectar & Windows shell actions
         catalog.Add(new PaletteItem("act:notch_status", "Notch: Status & Weather", "Open expanded Status overview", "\uE706", PaletteItemKind.Action, "Notch", "tab:0"));
@@ -587,7 +595,7 @@ public sealed partial class SpotlightWindow : Window
         catalog.Add(new PaletteItem("act:power_plan", $"Power Plan: Cycle ({App.SystemControl.GetActivePowerPlanName()})", "Switch Windows Power Saver / Balanced / High Performance", "\uE945", PaletteItemKind.Action, "Power", "power_plan"));
         foreach (var (tab, title, description) in new[]
         {
-            ("Files","Nectar Files","Browse folders, paste PNG screenshots and collect files"),
+            ("Files","Nectar Files","Browse smart folders, paste screenshots or move copied files"),
             ("Basket","File Basket","Attach files from several folders together"),
             ("Sort","Sort Downloads","Review suggestions and undo moves"),
             ("Park","Park Window","Minimize until a completion phrase appears"),
@@ -597,16 +605,16 @@ public sealed partial class SpotlightWindow : Window
         catalog.Add(new PaletteItem("act:radial_ring", "Radial file ring", "Choose an action, then pick a file to share, convert or zip", "\uE9D9", PaletteItemKind.Action, "Drop", "radial_ring"));
         catalog.Add(new PaletteItem("act:brightness_flyout", "Display Brightness & Sub-Zero Dimmer", "Open unified DDC/CI monitor slider, Sub-Zero veil & input switch", "\uE706", PaletteItemKind.Action, "Display", "brightness_flyout"));
         catalog.Add(new PaletteItem("act:reset_veil", "Reset Sub-Zero Dimmer Veil", "Clear software night-dimming veil and restore visibility", "\uE708", PaletteItemKind.Action, "Display", "reset_veil"));
-        catalog.Add(new PaletteItem("act:capture_snip", "Snip to Drop (Screenshot)", "Capture region straight into AirDrop / NekoDrop tray", "\uE722", PaletteItemKind.Action, "Capture", "capture_snip"));
+        catalog.Add(new PaletteItem("act:capture_snip", "Snip to Drop (Screenshot)", "Drag to select an area. Hold Space to move it before releasing.", "\uE722", PaletteItemKind.Action, "Capture", "capture_snip"));
         catalog.Add(new PaletteItem("act:google_lens_app", "Google Lens & AI Mode (Google App)", "Open Google App for Windows (built-in Lens & AI Mode) or Snip-to-Lens", "\uE721", PaletteItemKind.Action, "Capture", "google_lens_app"));
         catalog.Add(new PaletteItem("act:capture_lens", "Snip to Google Lens", "Drag over any region to copy & search on Google Lens", "\uE722", PaletteItemKind.Action, "Capture", "capture_lens"));
         catalog.Add(new PaletteItem("act:pet_izzy", "Pet Izzy (Notch Cat)", "Say hi to Izzy perched on the Notch", "\uEB51", PaletteItemKind.Action, "Companion", "pet_izzy"));
-        catalog.Add(new PaletteItem("act:focus_dimmer", "Toggle Focus Dimmer (Obsidian Spotlight)", "Dim background windows behind the active app", "\uE708", PaletteItemKind.Action, "Focus", "focus_dimmer"));
+        catalog.Add(new PaletteItem("act:focus_dimmer", "Toggle focus dimming", "Dim background windows behind the active app", "\uE708", PaletteItemKind.Action, "Focus", "focus_dimmer"));
         catalog.Add(new PaletteItem("act:usb_eject", "Safe-Eject Latest USB Drive", "Lock, dismount, and safely eject connected removable media", "\uE836", PaletteItemKind.Action, "Hardware", "usb_eject"));
         catalog.Add(new PaletteItem("act:dictate", "Toggle Island Dictation (Local Whisper)", "Start/stop 16kHz local speech-to-text dictation", "\uE720", PaletteItemKind.Action, "AI", "dictate"));
         catalog.Add(new PaletteItem("act:shake_shelf", "Toggle shake to open the file ring", "Shake while dragging a file to see actions", "\uE7C2", PaletteItemKind.Action, "Spatial", "shake_shelf"));
-        catalog.Add(new PaletteItem("act:vector_left", "Vector Snap Left (Cycles 50% / 66% / 33%)", "Snap active window left and cycle split ratios on repeat", "\uE76B", PaletteItemKind.Action, "Window", "vector_left"));
-        catalog.Add(new PaletteItem("act:vector_right", "Vector Snap Right (Cycles 50% / 66% / 33%)", "Snap active window right and cycle split ratios on repeat", "\uE76C", PaletteItemKind.Action, "Window", "vector_right"));
+        catalog.Add(new PaletteItem("act:vector_left", "Cycle left window size", "Snap left at 50%, 66% or 33% with each press", "\uE76B", PaletteItemKind.Action, "Window", "vector_left"));
+        catalog.Add(new PaletteItem("act:vector_right", "Cycle right window size", "Snap right at 50%, 66% or 33% with each press", "\uE76C", PaletteItemKind.Action, "Window", "vector_right"));
         catalog.Add(new PaletteItem("act:paste_stack_toggle", "Toggle paste queue", "Keep copied items in order for pasting", "\uE77F", PaletteItemKind.Action, "Clipboard", "paste_stack_toggle"));
         catalog.Add(new PaletteItem("act:paste_stack_pop", "Copy next queued item", "Load the next queued Paste Stack item into the clipboard", "\uE74A", PaletteItemKind.Action, "Clipboard", "paste_stack_pop"));
         catalog.Add(new PaletteItem("act:clipboard_pause", "Pause / Resume Clipboard Recording", "Temporarily pause clipboard history capture", "\uE769", PaletteItemKind.Action, "Clipboard", "clipboard_pause"));
@@ -614,8 +622,8 @@ public sealed partial class SpotlightWindow : Window
         catalog.Add(new PaletteItem("act:smart_lens", "Smart Lens (OCR + Currency, Units, Time, Color, Clean URL)", "Drag over any screen region for offline OCR & instant smart conversions", "\uE721", PaletteItemKind.Action, "Capture", "smart_lens"));
         catalog.Add(new PaletteItem("act:smart_lens_redact", "Smart Lens Redact (Pixelate & Copy Region)", "Drag over sensitive info to mosaic-blur, copy, and stage to Drop", "\uE72E", PaletteItemKind.Action, "Capture", "smart_lens_redact"));
         catalog.Add(new PaletteItem("act:delete_last_screenshot", "Quick-Delete Last Used Screenshot", "Move the most recent caught screenshot or snip to Recycle Bin", "\uE74D", PaletteItemKind.Action, "Capture", "delete_last_screenshot"));
-        catalog.Add(new PaletteItem("act:toggle_download_catcher", "Toggle Instant Download & Screenshot Catcher", "Auto-stage new Downloads and Screenshots into the Island Drop shelf", "\uE896", PaletteItemKind.Action, "Drop", "toggle_download_catcher"));
-        catalog.Add(new PaletteItem("act:toggle_auto_delete_screenshots", "Toggle Auto-Delete Screenshots Once Used", "Automatically recycle screenshots right after dragging them out of Drop", "\uE74D", PaletteItemKind.Action, "Capture", "toggle_auto_delete_screenshots"));
+        catalog.Add(new PaletteItem("act:toggle_download_catcher", "Toggle new downloads and screenshots on the shelf", "Auto-stage new Downloads and Screenshots into the Island Drop shelf", "\uE896", PaletteItemKind.Action, "Drop", "toggle_download_catcher"));
+        catalog.Add(new PaletteItem("act:toggle_auto_delete_screenshots", "Toggle recycling screenshots after dragging them out", "Automatically recycle screenshots right after dragging them out of Drop", "\uE74D", PaletteItemKind.Action, "Capture", "toggle_auto_delete_screenshots"));
         catalog.Add(new PaletteItem("act:wake_anchor_restore", "Restore Window Positions (Wake Anchor)", "Restore multi-monitor window positions from the latest Wake Anchor snapshot", "\uE7F4", PaletteItemKind.Action, "Window", "wake_anchor_restore"));
         catalog.Add(new PaletteItem("act:toggle_wake_anchor", "Toggle Wake Anchor (Auto-Restore on Wake)", "Enable or pause automatic window restoration after display sleep/wake", "\uE7F4", PaletteItemKind.Action, "Window", "toggle_wake_anchor"));
         catalog.Add(new PaletteItem("act:toggle_auto_mute_unplug", "Toggle Auto-Mute on Headphone Unplug", "Automatically mute fallback speakers when headphones or headset disconnect", "\uE74F", PaletteItemKind.Action, "Audio", "toggle_auto_mute_unplug"));
@@ -985,7 +993,7 @@ public sealed partial class SpotlightWindow : Window
         if (trimmed.Equals("meet", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("meet ", StringComparison.OrdinalIgnoreCase))
         {
             if (!App.Integrations.IsEnabled("google_meet"))
-                return [new PaletteItem("int:meet:off", "Google Meet (Disabled)", "Enable in Settings → Integrations", "\uE717", PaletteItemKind.Action, "Settings", "settings")];
+                return [new PaletteItem("int:meet:off", "Google Meet (Disabled)", "Enable in Settings → App catalog", "\uE717", PaletteItemKind.Action, "Set up", "setup:google_meet")];
             return
             [
                 new PaletteItem("int:meet:jump", "Google Meet · Jump to Active Tab", "Switch straight to your active meeting tab", "\uE717", PaletteItemKind.Action, "Meet", "int:meet:jump_active_tab"),
@@ -996,7 +1004,7 @@ public sealed partial class SpotlightWindow : Window
         if (trimmed.Equals("obs", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("obs ", StringComparison.OrdinalIgnoreCase))
         {
             if (!App.Integrations.IsEnabled("obsidian"))
-                return [new PaletteItem("int:obs:off", "Obsidian Daily Note (Disabled)", "Enable and set Vault Path in Settings → Integrations", "\uE70F", PaletteItemKind.Action, "Settings", "settings")];
+                return [new PaletteItem("int:obs:off", "Obsidian Daily Note (Disabled)", "Enable and set Vault Path in Settings → App catalog", "\uE70F", PaletteItemKind.Action, "Set up", "setup:obsidian")];
             string thought = trimmed.Length > 3 ? trimmed[3..].Trim() : string.Empty;
             string preview = string.IsNullOrEmpty(thought) ? "Type: obs <timestamped thought>" : ObsidianDailyNoteEngine.FormatTimestampedThought(thought, DateTimeOffset.Now);
             return [new PaletteItem("int:obs:append", "Obsidian · Append to Today's Daily Note", preview, "\uE70F", PaletteItemKind.Action, "Obsidian", $"int:obs:{thought}")];
@@ -1005,7 +1013,7 @@ public sealed partial class SpotlightWindow : Window
         if (trimmed.Equals("todo", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("todo ", StringComparison.OrdinalIgnoreCase))
         {
             if (!App.Integrations.IsEnabled("todoist"))
-                return [new PaletteItem("int:todo:off", "Todoist Quick Capture (Disabled)", "Enable in Settings → Integrations", "\uE73E", PaletteItemKind.Action, "Settings", "settings")];
+                return [new PaletteItem("int:todo:off", "Todoist Quick Capture (Disabled)", "Enable in Settings → App catalog", "\uE73E", PaletteItemKind.Action, "Set up", "setup:todoist")];
             string raw = trimmed.Length > 4 ? trimmed[4..].Trim() : string.Empty;
             var parsed = TodoistQuickCaptureEngine.ParseOneLine(raw);
             string sub = string.IsNullOrEmpty(parsed.Content)
@@ -1017,7 +1025,7 @@ public sealed partial class SpotlightWindow : Window
         if (trimmed.Equals("gtask", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("gtask ", StringComparison.OrdinalIgnoreCase))
         {
             if (!App.Integrations.IsEnabled("google_tasks"))
-                return [new PaletteItem("int:gtask:off", "Google Tasks (Disabled)", "Enable in Settings → Integrations", "\uE762", PaletteItemKind.Action, "Settings", "settings")];
+                return [new PaletteItem("int:gtask:off", "Google Tasks (Disabled)", "Enable in Settings → App catalog", "\uE762", PaletteItemKind.Action, "Set up", "setup:google_tasks")];
             string raw = trimmed.Length > 5 ? trimmed[5..].Trim() : string.Empty;
             string? clip = App.ClipboardHistory.Entries.FirstOrDefault()?.FullContent;
             var parsed = GoogleTasksSpotlightEngine.ParseCapture(raw, clip, App.Integrations.GetConfig("google_tasks").TargetPathOrId);
@@ -1030,7 +1038,7 @@ public sealed partial class SpotlightWindow : Window
         if (trimmed.Equals("cal", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("cal ", StringComparison.OrdinalIgnoreCase))
         {
             if (!App.Integrations.IsEnabled("google_calendar"))
-                return [new PaletteItem("int:cal:off", "Google Calendar Create (Disabled)", "Enable in Settings → Integrations", "\uE787", PaletteItemKind.Action, "Settings", "settings")];
+                return [new PaletteItem("int:cal:off", "Google Calendar Create (Disabled)", "Enable in Settings → App catalog", "\uE787", PaletteItemKind.Action, "Set up", "setup:google_calendar")];
             string raw = trimmed.Length > 3 ? trimmed[3..].Trim() : string.Empty;
             var parsed = GoogleCalendarSpotlightEngine.ParseEventCommand(raw, DateTimeOffset.Now);
             string guestPart = parsed.Guests.Count > 0 ? $" · {parsed.Guests.Count} guest(s)" : string.Empty;
@@ -1043,7 +1051,7 @@ public sealed partial class SpotlightWindow : Window
         if (trimmed.Equals("fig", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("fig ", StringComparison.OrdinalIgnoreCase))
         {
             if (!App.Integrations.IsEnabled("figma"))
-                return [new PaletteItem("int:fig:off", "Figma Frames (Disabled)", "Enable & pin frames in Settings → Integrations", "\uE790", PaletteItemKind.Action, "Settings", "settings")];
+                return [new PaletteItem("int:fig:off", "Figma Frames (Disabled)", "Enable & pin frames in Settings → App catalog", "\uE790", PaletteItemKind.Action, "Set up", "setup:figma")];
             string filter = trimmed.Length > 3 ? trimmed[3..].Trim() : string.Empty;
             var pins = FigmaSpotlightEngine.SearchFrames(FigmaSpotlightEngine.ParsePinnedFrames(App.Integrations.GetConfig("figma").TargetPathOrId), filter);
             if (pins.Count == 0)
@@ -1061,7 +1069,7 @@ public sealed partial class SpotlightWindow : Window
         if (trimmed.Equals("unity", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("unity ", StringComparison.OrdinalIgnoreCase))
         {
             if (!App.Integrations.IsEnabled("unity_hub"))
-                return [new PaletteItem("int:unity:off", "Unity Hub Projects (Disabled)", "Enable in Settings → Integrations", "\uE7FC", PaletteItemKind.Action, "Settings", "settings")];
+                return [new PaletteItem("int:unity:off", "Unity Hub Projects (Disabled)", "Enable in Settings → App catalog", "\uE7FC", PaletteItemKind.Action, "Set up", "setup:unity_hub")];
             string filter = trimmed.Length > 5 ? trimmed[5..].Trim() : string.Empty;
             var projects = App.Integrations.LoadUnityProjects()
                 .Where(p => string.IsNullOrEmpty(filter) || p.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))
@@ -1554,6 +1562,11 @@ public sealed partial class SpotlightWindow : Window
 
     private static void ExecuteActionPayload(string payload, App? app, IntPtr targetHwnd, bool runAsAdmin = false)
     {
+        if (payload.StartsWith("setup:", StringComparison.Ordinal))
+        {
+            app?.OpenIntegrationSettings(payload[6..]);
+            return;
+        }
         if (payload.StartsWith("search:", StringComparison.Ordinal))
         {
             app?.ShowSpotlight(payload[7..] + " ");

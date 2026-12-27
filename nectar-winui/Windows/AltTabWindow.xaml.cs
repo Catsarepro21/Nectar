@@ -406,7 +406,7 @@ public sealed partial class AltTabWindow : Window
         SelectedAppText.Text = !string.IsNullOrWhiteSpace(sel.ExecutablePath)
             ? System.IO.Path.GetFileNameWithoutExtension(sel.ExecutablePath)
             : "Window";
-        CounterText.Text = $"{_selectedIndex + 1} / {_entries.Count}";
+        CounterText.Text = $"{_selectedIndex + 1}/{_entries.Count} · H hide/restore";
 
         UpdateCentralThumbnail(sel.Hwnd, scale);
     }

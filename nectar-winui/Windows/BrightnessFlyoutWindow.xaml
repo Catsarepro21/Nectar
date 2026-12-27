@@ -55,7 +55,7 @@
 
                     <Grid Grid.Row="0">
                         <TextBlock
-                            Text="Displays &amp; Sub-Zero"
+                            Text="Display controls"
                             FontFamily="Segoe UI Variable"
                             FontSize="12"
                             FontWeight="SemiBold"
@@ -81,7 +81,7 @@
 
                     <StackPanel Grid.Row="2" Spacing="5">
                         <TextBlock
-                            Text="DDC/CI Input Source"
+                            Text="Monitor input"
                             FontFamily="Segoe UI Variable"
                             FontSize="10.5"
                             Foreground="#98A6BA" />
@@ -143,7 +143,7 @@
                         Background="#14FFFFFF"
                         BorderThickness="0"
                         Click="ExpandDisplays_Click"
-                        ToolTipService.ToolTip="Monitors &amp; DDC/CI Inputs">
+                        ToolTipService.ToolTip="Choose a monitor, input or refresh rate">
                         <FontIcon x:Name="ExpandDisplaysIcon" Glyph="&#xE7F4;" FontSize="12" Foreground="#DCE3EE" />
                     </Button>
 
@@ -153,7 +153,7 @@
                         Grid.Row="1"
                         Width="28"
                         Height="148"
-                        ToolTipService.ToolTip="Drag or scroll (-80 Sub-Zero to 100 Hardware)"
+                        ToolTipService.ToolTip="Drag or scroll to adjust brightness. Below zero adds extra dimming."
                         HorizontalAlignment="Center"
                         CornerRadius="14"
                         Background="#22FFFFFF"
@@ -208,7 +208,7 @@
                         Background="#16FFFFFF"
                         BorderThickness="0"
                         Click="SubZeroQuick_Click"
-                        ToolTipService.ToolTip="Toggle Sub-Zero Night Veil (-35%)">
+                        ToolTipService.ToolTip="Toggle extra dimming (35%)">
                         <FontIcon x:Name="BrightnessModeIcon" Glyph="&#xE706;" FontSize="13" Foreground="#F5F7FA" />
                     </Button>
                 </Grid>

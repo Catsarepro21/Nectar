@@ -138,6 +138,29 @@ public sealed partial class SettingsWindow : Window
         _initializing = false;
     }
 
+    internal void ShowIntegration(string id)
+    {
+        SettingsSearchBox.Text = "App catalog";
+        IntegrationCategoryCombo.SelectedIndex = 0;
+        IntegrationEnabledOnlyCheck.IsChecked = false;
+        IntegrationCatalogSearchBox.Text = IntegrationCatalog.FindById(id)?.DisplayName ?? "";
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            IntegrationCatalogSearchBox.Focus(FocusState.Programmatic);
+            IntegrationCatalogSearchBox.StartBringIntoView();
+        });
+    }
+
+    internal void ShowBlueBubbles()
+    {
+        SettingsSearchBox.Text = "BlueBubbles";
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            BlueBubblesUrlBox.Focus(FocusState.Programmatic);
+            BlueBubblesUrlBox.StartBringIntoView();
+        });
+    }
+
     public void BringToFront()
     {
         Activate();
@@ -779,7 +802,7 @@ public sealed partial class SettingsWindow : Window
             if (match) visible++;
         }
         NothingFound.Visibility = visible == 0 ? Visibility.Visible : Visibility.Collapsed;
-        SettingsScroll.ChangeView(null, 0, null, true);
+        if (SettingsScroll.IsLoaded) SettingsScroll.ChangeView(null, 0, null, true);
     }
 
     // Walk declared controls even when their templates haven't loaded. Never search editable values.

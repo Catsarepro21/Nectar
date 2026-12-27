@@ -52,7 +52,7 @@
                         FontFamily="Segoe UI Variable"
                         FontSize="11.5"
                         Content="Retry Map" />
-                <Button x:Name="PrivacyMapButton"
+                <Button x:Name="PrivacyMapButton" ToolTipService.ToolTip="Switch between online map tiles and an offline view. Location updates still use your Mac."
                         Click="TogglePrivacyMap_Click"
                         Background="Transparent"
                         Foreground="#CBD5E1"
@@ -84,7 +84,7 @@
                         Padding="12,5"
                         FontFamily="Segoe UI Variable"
                         FontSize="11.5"
-                        Content="Refresh (45s)" />
+                        Content="Refresh" ToolTipService.ToolTip="Ask your Mac for a new location. This can take up to 45 seconds." />
                 <Button Click="OpenICloudFallback_Click"
                         Background="Transparent"
                         Foreground="#CBD5E1"
