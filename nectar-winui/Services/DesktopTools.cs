@@ -146,7 +146,10 @@ internal static class DesktopTools
             panel.Closed += (_, _) => panel = null;
         }
         panel.ShowPage(tab, target, file);
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(panel);
+        if (W.IsIconic(hwnd)) W.ShowWindow(hwnd,W.SW_RESTORE);
         panel.Activate();
+        W.SetForegroundWindow(hwnd);
     }
 
     public static volatile bool Holding;

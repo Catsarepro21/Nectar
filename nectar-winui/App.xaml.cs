@@ -271,6 +271,10 @@ public partial class App : Application
                         tools.ShowPage("Basket");
                         ((FrameworkElement)tools.Content).Loaded += (_, _) => toolsReady.TrySetResult(true);
                         tools.Activate();
+                        // Keep the runner console behind this capture, even if it steals focus.
+                        Win32InteropHelper.SetWindowPos(WinRT.Interop.WindowNative.GetWindowHandle(tools),
+                            Win32InteropHelper.HWND_TOPMOST, 0,0,0,0, Win32InteropHelper.SWP_NOMOVE |
+                            Win32InteropHelper.SWP_NOSIZE | Win32InteropHelper.SWP_SHOWWINDOW);
                     }
                     catch (Exception ex) { Win32InteropHelper.Log("DesktopTools ctor error: " + ex); }
                 });
