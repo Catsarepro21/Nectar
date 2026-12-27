@@ -194,7 +194,7 @@ public partial class App : Application
                 Directory.CreateDirectory(artifactsDir);
                 string framesDir = Path.Combine(artifactsDir, "frames");
                 Directory.CreateDirectory(framesDir);
-                await Task.Delay(1200);
+                await Task.Delay(640);
 
                 var mon = Win32InteropHelper.GetPrimaryMonitorInfo(IntPtr.Zero);
                 int sx = mon.rcMonitor.Left;
@@ -256,6 +256,26 @@ public partial class App : Application
                 }
 
                 void OnUi(Action action) => _islandWindow?.DispatcherQueue.TryEnqueue(() => { try { action(); } catch { } });
+
+                // Exercise the native tools window on the hosted Windows runner.
+                DesktopToolsWindow? tools = null;
+                OnUi(() =>
+                {
+                    try
+                    {
+                        MakeRoomForDesktopTools();
+                        tools = new DesktopToolsWindow();
+                        tools.AddFromSearch(Path.Combine(workspace,"README.md"));
+                        tools.AddFromSearch(Path.Combine(workspace,"SETTINGS.md"));
+                        tools.ShowPage("Basket");
+                        tools.Activate();
+                    }
+                    catch (Exception ex) { Win32InteropHelper.Log("DesktopTools ctor error: " + ex); }
+                });
+                await Task.Delay(420);
+                await CaptureAsync("ci-desktop-tools.png", sx, sy, sw, sh);
+                OnUi(() => tools?.Close());
+                await Task.Delay(140);
 
                 // Scene 1: Collapsed Notch with Izzy -> expand Phone tab -> Media tab -> collapse
                 int notchW = Math.Min(380, sw);
@@ -319,25 +339,6 @@ public partial class App : Application
                 await Task.Delay(220);
                 await CaptureAsync("ci-alttab-cycled.png", sx + (sw - cropSize) / 2, sy + (sh - cropSize) / 2, cropSize, cropSize);
                 OnUi(() => _altTabWindow?.CancelAndHide());
-
-                // Exercise the native tools window on the hosted Windows runner.
-                DesktopToolsWindow? tools = null;
-                OnUi(() =>
-                {
-                    try
-                    {
-                        MakeRoomForDesktopTools();
-                        tools = new DesktopToolsWindow();
-                        tools.AddFromSearch(Path.Combine(workspace,"README.md"));
-                        tools.AddFromSearch(Path.Combine(workspace,"SETTINGS.md"));
-                        tools.ShowPage("Basket");
-                        tools.Activate();
-                    }
-                    catch (Exception ex) { Win32InteropHelper.Log("DesktopTools ctor error: " + ex); }
-                });
-                await Task.Delay(420);
-                await CaptureAsync("ci-desktop-tools.png", sx, sy, sw, sh);
-                OnUi(() => tools?.Close());
             }
             catch { }
         });
