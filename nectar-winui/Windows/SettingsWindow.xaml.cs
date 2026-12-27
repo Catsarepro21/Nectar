@@ -26,7 +26,7 @@ public sealed partial class SettingsWindow : Window
         foreach (var card in SettingsCardsPanel.Children.OfType<Border>())
             SectionPicker.Items.Add(Labels(card).FirstOrDefault() ?? "Settings");
         SectionPicker.SelectedIndex = 0;
-        SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop();
+        ToolGlass.Attach(this, (FrameworkElement)Content);
         AppWindow.Resize(new SizeInt32(760, 740));
         if (Microsoft.UI.Windowing.AppWindowTitleBar.IsCustomizationSupported())
         {
@@ -395,12 +395,35 @@ public sealed partial class SettingsWindow : Window
 
     private void GlassPresetCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_initializing || GlassPresetCombo is null) return;
+        if (GlassPresetCombo is null || GlassSample is null) return;
         int idx = GlassPresetCombo.SelectedIndex;
         if (idx is >= 0 and <= 2)
         {
-            App.Settings.SelectPreset((GlassPresetId)idx);
+            var spec = SettingsService.AllPresets[idx];
+            GlassSample.Background = new SolidColorBrush(spec.TintColor);
+            GlassSample.BorderBrush = new SolidColorBrush(spec.SpecularBorder);
+            SampleText.Foreground = new SolidColorBrush(DisplayMotionHelper.ResolveEffectiveTheme(spec)==ElementTheme.Light ? Colors.Black : Colors.White);
+            SampleText.Text=spec.DisplayName;
+            ApplyGlassButton.IsEnabled = idx!=(int)App.Settings.ActivePresetId;
         }
+    }
+
+    private void Undo_Click(object sender,RoutedEventArgs e) => DesktopTools.Undo();
+
+    private void ApplyGlass_Click(object sender,RoutedEventArgs e)
+    {
+        int index=GlassPresetCombo.SelectedIndex;
+        if(index is <0 or >2)return;
+        var before=App.Settings.ActivePresetId;
+        var after=(GlassPresetId)index;
+        if(before==after)return;
+        App.Settings.SelectPreset(after);
+        ApplyGlassButton.IsEnabled=false;
+        ChangeHistory.Session.Add("glass style",()=>{
+            if(App.Settings.ActivePresetId!=after)return false;
+            App.Settings.SelectPreset(before);
+            return true;
+        });
     }
 
     private void DropTabStyleCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)

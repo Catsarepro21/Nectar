@@ -199,12 +199,19 @@
                         <TextBlock Text="Glass, focus &amp; gestures" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
 
                         <StackPanel Spacing="6">
-                            <TextBlock Text="Glass Preset (updates Dock, Notch, Alt+Tab &amp; Volume Flyout live)" FontSize="12" Foreground="#B3FFFFFF" />
+                            <TextBlock Text="Preview a glass style, then apply it to Nectar" FontSize="12" Foreground="#B3FFFFFF" />
                             <ComboBox x:Name="GlassPresetCombo" Width="240" SelectionChanged="GlassPresetCombo_SelectionChanged">
                                 <ComboBoxItem Content="Deep Obsidian" />
                                 <ComboBoxItem Content="Frosted Glass" />
                                 <ComboBoxItem Content="Daylight" />
                             </ComboBox>
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <Border x:Name="GlassSample" Width="240" CornerRadius="14" Padding="16,10" BorderThickness="1">
+                                    <TextBlock x:Name="SampleText" Text="Nectar" FontWeight="SemiBold" />
+                                </Border>
+                                <Button x:Name="ApplyGlassButton" Content="Apply style" IsEnabled="False" Click="ApplyGlass_Click" />
+                                <Button Content="Undo last change" Click="Undo_Click" />
+                            </StackPanel>
                         </StackPanel>
 
                         <Grid ColumnDefinitions="*,*" ColumnSpacing="16">

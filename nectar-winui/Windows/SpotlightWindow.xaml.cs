@@ -578,6 +578,7 @@ public sealed partial class SpotlightWindow : Window
             ("explorer","Explorer right-click menu","Set up Nectar actions on files and folders") })
             catalog.Add(new PaletteItem("act:setup:"+key,title,tip,"\uE713",PaletteItemKind.Action,"Set up","tools:Keys"));
 
+        catalog.Add(new PaletteItem("act:undo","Undo last Nectar change","Restore a file move, rename, snap or glass style","\uE7A7",PaletteItemKind.Action,"Undo","undo_change"));
         // 2. Built-in Nectar & Windows shell actions
         catalog.Add(new PaletteItem("act:notch_status", "Notch: Status & Weather", "Open expanded Status overview", "\uE706", PaletteItemKind.Action, "Notch", "tab:0"));
         catalog.Add(new PaletteItem("act:notch_media", "Notch: Media & Audio Output", "Play, pause or switch speakers", "\uE8D6", PaletteItemKind.Action, "Notch", "tab:1"));
@@ -1692,6 +1693,7 @@ public sealed partial class SpotlightWindow : Window
 
         switch (payload)
         {
+            case "undo_change": DesktopTools.Undo(); break;
             case "share_files": app?.ShareFiles(); break;
             case "settings": app?.OpenSettings(); break;
             case "findmy": app?.OpenFindMy(); break;

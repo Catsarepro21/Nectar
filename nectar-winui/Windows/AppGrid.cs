@@ -24,6 +24,7 @@ internal sealed class AppGrid : Window
         handle=WindowNative.GetWindowHandle(this);
         Title="Nectar · App Exposé";
         Content=cells;
+        ToolGlass.Attach(this,cells);
         var area=W.GetMonitorInfoFromCursor().rcWork;
         int cols=Math.Min(4,(int)Math.Ceiling(Math.Sqrt(windows.Count)));
         int rows=(windows.Count+cols-1)/cols;

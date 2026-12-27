@@ -78,7 +78,9 @@ internal sealed class DesktopToolsWindow : Window
             Grid.SetRow(element,root.Children.Count);
             root.Children.Add(element);
         }
+        tabs.Children.Add(Btn("Undo",DesktopTools.Undo));
         Content = root;
+        ToolGlass.Attach(this,root);
         int dark = 1;
         Interop.Win32InteropHelper.DwmSetWindowAttribute(WindowNative.GetWindowHandle(this),20,ref dark,sizeof(int));
         var area = Interop.Win32InteropHelper.GetMonitorInfoFromCursor().rcWork;
@@ -140,6 +142,47 @@ internal sealed class DesktopToolsWindow : Window
                 case "Park": Park(); break;
             }
         });
+    }
+
+    internal void AfterUndo(string message)
+    {
+        if(page is "Files" or "Sort" or "Basket" or "Keys")ShowPage(page);
+        status.Text=message;
+    }
+
+    private static void TrackMove(string source,string dest)
+    {
+        var file=new FileInfo(dest);
+        if(!file.Exists)return;
+        long length=file.Length;
+        var stamp=file.LastWriteTimeUtc;
+        ChangeHistory.Session.Add("file move",()=>{
+            if(!EverydayRules.CanRestore(dest,source,length,stamp))return false;
+            File.Move(dest,source,false);
+            undo.RemoveAll(x=>x.From==dest && x.To==source);
+            UpdateCollectedPath(dest,source);
+            return true;
+        });
+    }
+
+    private async Task Rename(string source)
+    {
+        var file=new FileInfo(source);
+        if(!file.Exists)return;
+        var name=new TextBox{Text=file.Name,Header="File name"};
+        name.Loaded+=(_,_)=>{name.Focus(FocusState.Programmatic);name.Select(0,EverydayRules.NameLength(name.Text));};
+        var dialog=new ContentDialog{XamlRoot=body.XamlRoot,Title="Rename file",Content=name,PrimaryButtonText="Rename",CloseButtonText="Cancel"};
+        if(await dialog.ShowAsync()!=ContentDialogResult.Primary)return;
+        var value=name.Text.Trim();
+        if(value==file.Name)return;
+        if(value.Length==0 || value.EndsWith('.') || value.IndexOfAny(Path.GetInvalidFileNameChars())>=0)
+            throw new IOException("Choose a valid file name.");
+        var dest=Path.Combine(file.DirectoryName!,value);
+        File.Move(source,dest,false);
+        TrackMove(source,dest);
+        UpdateCollectedPath(source,dest);
+        ShowPage(page);
+        status.Text="Renamed to "+value+" · Undo available";
     }
 
     private void Actions(string path)
@@ -295,6 +338,7 @@ internal sealed class DesktopToolsWindow : Window
                     }
                     list.Children.Add(btn);
                 }
+                if(list.Children.Count==0)list.Children.Add(Note(filter.Text.Length>0?"No matches. Clear the filter to see all files.":"This folder is empty. Drop files here or paste a screenshot."));
             }
             filter.TextChanged += (_,_)=>Render();
             Render();
@@ -311,6 +355,7 @@ internal sealed class DesktopToolsWindow : Window
             item.Click += (_,_)=>Guard(action);
             menu.Items.Add(item);
         }
+        if (File.Exists(path)) Item("Rename…",()=>Run(()=>Rename(path)));
         if (File.Exists(path)) Item("Share…",()=>((App)Application.Current).ShareFiles([path], this));
         if (page!="Basket") Item("Add to basket",()=>{Add(path);status.Text=addCount.Text;});
         Item("Show in Explorer",()=>{
@@ -456,6 +501,7 @@ internal sealed class DesktopToolsWindow : Window
         {
             try { await Task.Run(()=>File.Move(pair.From,pair.To,false)); }
             catch(Exception ex){status.Text=$"Moved {moved} of {plan.Count}. Stopped at {pair.From}: {ex.Message}";return;}
+            TrackMove(pair.From,pair.To);
             UpdateCollectedPath(pair.From,pair.To);
             moved++;
         }
@@ -594,6 +640,7 @@ internal sealed class DesktopToolsWindow : Window
                     var dir=Directory.CreateDirectory(Path.GetDirectoryName(plan.Dest)!);
                     if (dir.Attributes.HasFlag(FileAttributes.ReparsePoint)) { skipped++;continue; }
                     File.Move(plan.Path,plan.Dest,false);
+                    TrackMove(plan.Path,plan.Dest);
                     undo.Add((plan.Dest,plan.Path,plan.Length,plan.Changed));
                     UpdateCollectedPath(plan.Path,plan.Dest);
                     moved++;

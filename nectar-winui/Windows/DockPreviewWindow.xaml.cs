@@ -109,10 +109,7 @@ public sealed partial class DockPreviewWindow : Window
     {
         if (_acrylicController is not null)
         {
-            _acrylicController.TintColor = spec.TintColor;
-            _acrylicController.TintOpacity = spec.DockTintOpacity;
-            _acrylicController.LuminosityOpacity = spec.DockLuminosityOpacity;
-            _acrylicController.FallbackColor = spec.FallbackColor;
+            DisplayMotionHelper.ApplyLiquidGlassMaterial(_acrylicController,_backdropConfig,spec,GlassSurfaceKind.Dock,App.GamingMode.IsActive);
         }
 
         if (PreviewSurface is not null)

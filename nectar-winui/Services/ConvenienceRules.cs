@@ -46,3 +46,51 @@ public static class ConvenienceRules
         return Math.Min(circle,box)>.17?"ink":circle<=box?"ellipse":"box";
     }
 }
+
+public static class EverydayRules
+{
+    public static int NameLength(string name)
+    {
+        int dot = name.LastIndexOf('.');
+        return dot > 0 && dot < name.Length-1 ? dot : name.Length;
+    }
+
+    public static bool CanRestore(string current, string original, long size, DateTime modified)
+    {
+        var f = new FileInfo(current);
+        return f.Exists && !File.Exists(original) && !Directory.Exists(original) &&
+            f.Length == size && f.LastWriteTimeUtc == modified &&
+            (f.Attributes & FileAttributes.ReparsePoint)==0 &&
+            new DirectoryInfo(Path.GetDirectoryName(original)!) is { Exists:true } dir &&
+            !dir.Attributes.HasFlag(FileAttributes.ReparsePoint);
+    }
+
+    public static bool CanPreviewText(string path) => Path.GetExtension(path).ToLowerInvariant() is
+        ".txt" or ".md" or ".json" or ".csv" or ".cs" or ".py" or ".js" or ".xml" or ".log" or ".yaml" or ".yml";
+
+    public static string[] Neighbors(IEnumerable<string> paths, string selected)
+    {
+        var files = paths.Take(500).Append(selected).Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(p=>p,StringComparer.OrdinalIgnoreCase).ToArray();
+        return files;
+    }
+}
+
+public sealed class ChangeHistory
+{
+    private readonly List<(string Label,Func<bool> Restore)> stack = [];
+    public string? Latest => stack.Count==0 ? null : stack[^1].Label;
+    public void Add(string label, Func<bool> restore)
+    {
+        if(stack.Count>=20) stack.RemoveAt(0);
+        stack.Add((label,restore));
+    }
+    public bool Undo()
+    {
+        if(stack.Count==0) return false;
+        var last=stack[^1];
+        stack.RemoveAt(stack.Count-1);
+        try { return last.Restore(); } catch { return false; }
+    }
+    public static ChangeHistory Session {get;} = new();
+}

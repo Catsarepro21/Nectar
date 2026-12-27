@@ -161,6 +161,15 @@ internal static class DesktopTools
         W.SetForegroundWindow(hwnd);
     }
 
+    internal static void Undo()
+    {
+        var history=ChangeHistory.Session;
+        var label=history.Latest;
+        string message=label==null?"No recent changes":history.Undo()?"Restored "+label:"Couldn’t restore "+label+" because it changed.";
+        (Microsoft.UI.Xaml.Application.Current as App)?.ShowNotchToast("Undo",message);
+        panel?.AfterUndo(message);
+    }
+
     public static volatile bool Holding;
     public static void AddFile(string file)
     {

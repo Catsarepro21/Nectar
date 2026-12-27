@@ -82,14 +82,35 @@ public static class WindowSnapService
         return new SnapRect(cx, cy, cw, ch);
     }
 
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(nint hwnd,out uint pid);
+
+    private static Action BeforeMove(nint handle)
+    {
+        if(!GetWindowRectNative(handle,out var r))return ()=>{};
+        GetWindowThreadProcessId(handle,out uint owner);
+        bool zoom=IsZoomedNative(handle), minimized=IsIconicNative(handle);
+        return ()=>ChangeHistory.Session.Add("window position",()=>{
+            if(!IsWindow(handle)||GetWindowThreadProcessId(handle,out uint pid)==0||pid!=owner)return false;
+            if(minimized||zoom)
+            {
+                ShowWindowNative(handle,zoom?SW_MAXIMIZE:6);
+                return true;
+            }
+            if(IsZoomedNative(handle)||IsIconicNative(handle))ShowWindowNative(handle,SW_RESTORE);
+            return SetWindowPosNative(handle,0,r.Left,r.Top,r.Right-r.Left,r.Bottom-r.Top,SWP_NOZORDER|0x10);
+        });
+    }
+
     public static bool SnapWindow(IntPtr hwnd, SnapLayout layout, int gapPx = DefaultGapPx)
     {
         if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) return false;
+        var remember=BeforeMove(hwnd);
 
         if (layout == SnapLayout.Maximize)
         {
             bool maxed = ShowWindowNative(hwnd, SW_MAXIMIZE);
-            if (maxed) SetForegroundWindowNative(hwnd);
+            if (maxed) {remember(); SetForegroundWindowNative(hwnd);}
             return maxed;
         }
 
@@ -113,7 +134,7 @@ public static class WindowSnapService
             target.Width + inL + inR,
             target.Height + inT + inB,
             SWP_NOZORDER | SWP_SHOWWINDOW);
-        if (ok) SetForegroundWindowNative(hwnd);
+        if (ok) {remember(); SetForegroundWindowNative(hwnd);}
         return ok;
     }
 
@@ -126,6 +147,7 @@ public static class WindowSnapService
     public static bool MoveWindowToNextMonitor(IntPtr hwnd)
     {
         if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) return false;
+        var remember=BeforeMove(hwnd);
 
         var monitors = new List<(IntPtr Handle, RECT Work)>();
         IntPtr currentMon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
@@ -179,7 +201,7 @@ public static class WindowSnapService
             target.Width + inL + inR,
             target.Height + inT + inB,
             SWP_NOZORDER | SWP_SHOWWINDOW);
-        if (ok) SetForegroundWindowNative(hwnd);
+        if (ok) {remember(); SetForegroundWindowNative(hwnd);}
         return ok;
     }
 

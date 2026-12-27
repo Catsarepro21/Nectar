@@ -39,7 +39,7 @@ public sealed partial class FindMyWindow : Window
     public FindMyWindow()
     {
         InitializeComponent();
-        SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop();
+        ToolGlass.Attach(this, (FrameworkElement)Content);
         ExtendsContentIntoTitleBar = true;
         _hwnd = WindowNative.GetWindowHandle(this);
 

@@ -633,7 +633,7 @@ public sealed class DockService : IDisposable
         if (string.IsNullOrWhiteSpace(target)) return;
         try
         {
-            Process.Start(new ProcessStartInfo { FileName = target, UseShellExecute = true });
+            using var launched = Process.Start(new ProcessStartInfo { FileName = target, UseShellExecute = true });
         }
         catch { }
     }
