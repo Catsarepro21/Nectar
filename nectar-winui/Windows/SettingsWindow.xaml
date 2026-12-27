@@ -7,28 +7,36 @@
 
     <Grid RequestedTheme="Dark" Background="#FF0B0E14" Padding="24,20" PreviewKeyDown="RootGrid_PreviewKeyDown">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-
-        <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="10" MaxWidth="680" Margin="0,0,0,14">
+            <Grid>
+                <TextBlock Text="Settings" FontSize="24" FontWeight="SemiBold" />
+                <Button HorizontalAlignment="Right" Content="Browse Nectar actions" Click="Explore_Click" />
+            </Grid>
+            <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="215" />
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="SettingsSearchBox" AutomationProperties.Name="Search settings"
+                         PlaceholderText="Search settings and integrations (Ctrl+F)"
+                         TextChanged="SettingsSearchBox_TextChanged" />
+                <ComboBox x:Name="SectionPicker" HorizontalAlignment="Stretch" Grid.Column="1"
+                          AutomationProperties.Name="Settings section" SelectionChanged="SectionPicker_SelectionChanged" />
+            </Grid>
+            <TextBlock x:Name="NothingFound" Visibility="Collapsed" TextWrapping="Wrap"
+                       Text="No matching settings. Try a shorter search or press Esc to clear." />
+        </StackPanel>
+        <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto">
             <StackPanel x:Name="SettingsCardsPanel" Spacing="18" MaxWidth="680" HorizontalAlignment="Stretch">
-                <StackPanel Spacing="8">
-                    <StackPanel Spacing="2">
-                        <TextBlock Text="Nectar Shell Settings" FontSize="24" FontWeight="Bold" Foreground="#FFFFFFFF" />
-                        <TextBlock Text="Native WinUI 3 Dynamic Island, Curved Dock, Alt+Tab Switcher &amp; Local Builder" FontSize="12.5" Foreground="#B3FFFFFF" />
-                    </StackPanel>
-                    <TextBox x:Name="SettingsSearchBox"
-                             PlaceholderText="Search settings (e.g. Find My, SignalRGB, Sunshine, BlueBubbles, Dock, Update)..."
-                             TextChanged="SettingsSearchBox_TextChanged" />
-                </StackPanel>
-
-                <!-- APPEARANCE -->
                 <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="18,16">
                     <StackPanel Spacing="12">
                         <TextBlock Text="Appearance" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
                         <ToggleSwitch x:Name="MatchAccentToggle"
-                                      Header="Match Windows 11 DWM Accent Color"
+                                      Header="Use the Windows accent color"
                                       Toggled="MatchAccentToggle_Toggled" />
                         <StackPanel Spacing="6">
                             <TextBlock Text="Accent Presets" FontSize="12" Foreground="#B3FFFFFF" />
@@ -40,15 +48,15 @@
                 <!-- SHELL & BEHAVIOR -->
                 <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="18,16">
                     <StackPanel Spacing="10">
-                        <TextBlock Text="Shell &amp; Behavior" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
+                        <TextBlock Text="Dock, notch &amp; shortcuts" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
                         <ToggleSwitch x:Name="HideTaskbarToggle"
                                       Header="Hide Native Windows Taskbar (Emergency Restore: Ctrl+Alt+Shift+T)"
                                       Toggled="HideTaskbarToggle_Toggled" />
                         <ToggleSwitch x:Name="AltTabToggle"
-                                      Header="Custom Native Alt+Tab Switcher (Live DWM Previews)"
+                                      Header="Use Nectar for Alt+Tab with live previews"
                                       Toggled="AltTabToggle_Toggled" />
                         <ToggleSwitch x:Name="ReplaceWinKeyToggle"
-                                      Header="Enhanced Windows Key Search (replaces bare Win tap; preserves Win+D/E/L/V/Shift+S)"
+                                      Header="Open Spotlight when I tap the Windows key (other shortcuts still work)"
                                       Toggled="ReplaceWinKeyToggle_Toggled" />
                         <ComboBox x:Name="DockVisibilityCombo"
                                   Header="Dock Visibility Mode"
@@ -59,7 +67,7 @@
                             <ComboBoxItem Content="Always Visible" Tag="2" />
                         </ComboBox>
                         <ToggleSwitch x:Name="DockPreviewsToggle"
-                                      Header="Live DWM Window Previews on Dock Hover"
+                                      Header="Preview windows when I hover over the Dock"
                                       Toggled="DockPreviewsToggle_Toggled" />
                         <ToggleSwitch x:Name="WindowSnapHotkeysToggle"
                                       Header="Global Window Snap Hotkeys (Ctrl+Alt+Arrows / C)"
@@ -159,7 +167,7 @@
                 <!-- LOCAL SOURCE BUILDER (DEVELOPER) -->
                 <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="18,16">
                     <StackPanel Spacing="10">
-                        <TextBlock Text="Local Source Builder (Developer)" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
+                        <TextBlock Text="Developer builds" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
                         <TextBox x:Name="RepoPathBox"
                                  Header="Local Nectar Repository Path"
                                  PlaceholderText="C:\path\to\Nectar" />
@@ -188,7 +196,7 @@
                 <!-- GLASS PRESETS, GAMING MODE, NOTIFICATIONS, CALENDAR & BACKUP -->
                 <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="18,16">
                     <StackPanel Spacing="12">
-                        <TextBlock Text="Shell Material, Focus &amp; Feeds" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
+                        <TextBlock Text="Glass, focus &amp; gestures" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
 
                         <StackPanel Spacing="6">
                             <TextBlock Text="Glass Preset (updates Dock, Notch, Alt+Tab &amp; Volume Flyout live)" FontSize="12" Foreground="#B3FFFFFF" />
@@ -236,7 +244,7 @@
                         <TextBlock Text="Choose Share in the ring for Windows Share. For AirDrop, drag files to the notch. You can always open the file ring from Spotlight." TextWrapping="Wrap" Opacity="0.8" />
 
                         <ToggleSwitch x:Name="BrightnessEdgeSliderToggle"
-                                      Header="Sub-Zero Dimmer &amp; Unified DDC/CI Right-Edge Slider"
+                                      Header="Adjust brightness at the right edge, including extra dimming"
                                       OffContent="Off"
                                       OnContent="On (Right-edge hover)"
                                       Toggled="BrightnessEdgeSliderToggle_Toggled" />
@@ -288,7 +296,7 @@
                 <!-- DAILY DRIVER & POWER TOOLS (WAVES 38-41) -->
                 <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="18,16">
                     <StackPanel Spacing="12">
-                        <TextBlock Text="Daily Driver &amp; Power Tools" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
+                        <TextBlock Text="Everyday tools" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
 
                         <StackPanel Spacing="4">
                             <Grid ColumnDefinitions="*,Auto">
@@ -306,7 +314,7 @@
                         
 
                         <ToggleSwitch x:Name="DownloadCatcherToggle"
-                                      Header="Instant Download &amp; Screenshot Catcher (Auto-stage to Island Drop)"
+                                      Header="Add new downloads and screenshots to the notch shelf"
                                       OffContent="Paused"
                                       OnContent="Watching Downloads &amp; Screenshots"
                                       Toggled="DownloadCatcherToggle_Toggled" />
@@ -318,7 +326,7 @@
                                       Toggled="AutoDeleteScreenshotsToggle_Toggled" />
 
                         <ToggleSwitch x:Name="WakeAnchorToggle"
-                                      Header="Wake Anchor (Auto-restore window positions after monitor sleep / wake)"
+                                      Header="Restore window positions when the monitor wakes"
                                       OffContent="Off"
                                       OnContent="Active (2s debounced restore)"
                                       Toggled="WakeAnchorToggle_Toggled" />
@@ -330,7 +338,7 @@
                                       Toggled="AutoMuteUnplugToggle_Toggled" />
 
                         <ToggleSwitch x:Name="CleanCopyToggle"
-                                      Header="Clean Copy (Strip utm_*, fbclid, gclid, si tracking params on URL copy)"
+                                      Header="Clean Copy · Remove tracking parameters from copied links"
                                       OffContent="Off"
                                       OnContent="Active (skips password managers)"
                                       Toggled="CleanCopyToggle_Toggled" />
@@ -350,7 +358,7 @@
                 <!-- WAVE 2: FANCONTROL, BLUEBUBBLES & SIGNALRGB -->
                 <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="18,16">
                     <StackPanel Spacing="12">
-                        <TextBlock Text="Integrations (Dormant Until Configured)" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
+                        <TextBlock Text="Devices &amp; sync" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
 
                         <StackPanel Spacing="6">
                             <TextBlock Text="FanControl (CLI / Local HTTP API — zero background polling)" FontSize="12" FontWeight="SemiBold" Foreground="#DCE3EE" />
@@ -441,7 +449,7 @@
                 <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="18,16">
                     <StackPanel Spacing="12">
                         <Grid>
-                            <TextBlock Text="App Integrations &amp; Power Tools" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" VerticalAlignment="Center" />
+                            <TextBlock Text="Apps &amp; streaming" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" VerticalAlignment="Center" />
                             <Button Content="Refresh Status" Click="RefreshIntegrationsHealth_Click" CornerRadius="8" HorizontalAlignment="Right" />
                         </Grid>
                         <TextBlock Text="All Spotlight integrations are strictly lazy on demand (0 B/s idle disk I/O, zero background daemons)." FontSize="11.5" Foreground="#B3FFFFFF" TextWrapping="Wrap" />
@@ -551,8 +559,8 @@
                     <StackPanel Spacing="12">
                         <Grid>
                             <StackPanel Spacing="2">
-                                <TextBlock Text="Opt-In App Integrations Hub (31 Apps)" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
-                                <TextBlock Text="Every integration starts disabled (0% idle CPU, zero Notch/Drop clutter). Toggle only the apps you use." FontSize="11.5" Foreground="#B3FFFFFF" TextWrapping="Wrap" />
+                                <TextBlock Text="App catalog" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
+                                <TextBlock Text="Turn on the apps you use. Search by app name or browse by category." FontSize="11.5" Foreground="#B3FFFFFF" TextWrapping="Wrap" />
                             </StackPanel>
                             <TextBlock x:Name="IntegrationsEnabledCountText" Text="0 / 31 enabled" FontSize="11.5" Foreground="{StaticResource StatusMonochromeBrush}" HorizontalAlignment="Right" VerticalAlignment="Top" />
                         </Grid>
@@ -608,7 +616,7 @@
                 <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="18,16">
                     <StackPanel Spacing="12">
                         <Grid>
-                            <TextBlock Text="Adaptive Engine (Bounded On-Device Learner)" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" VerticalAlignment="Center" />
+                            <TextBlock Text="Adaptive suggestions" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" VerticalAlignment="Center" />
                             <TextBlock x:Name="AdaptiveSampleSummaryText" Text="0 samples" FontSize="12" Foreground="{StaticResource StatusMonochromeBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
                         </Grid>
                         <TextBlock Text="Learns coarse activity patterns only from explicit confirmations (zero background polling, zero idle disk writes)." FontSize="11.5" Foreground="#B3FFFFFF" TextWrapping="Wrap" />
@@ -648,7 +656,7 @@
                 <!-- PERFORMANCE & DIAGNOSTICS INSPECTOR (ZERO OVERHEAD WHEN CLOSED) -->
                 <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="18,16">
                     <StackPanel Spacing="10">
-                        <TextBlock Text="Performance &amp; Diagnostics Inspector" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
+                        <TextBlock Text="Performance &amp; diagnostics" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
                         <TextBlock x:Name="DiagnosticsMetricsText"
                                    Text="Click Refresh to sample live CPU, RAM, handle count, and integration health."
                                    FontSize="12"
@@ -682,7 +690,7 @@
         </ScrollViewer>
 
         <!-- COMPILE-TIME FOOTER WATERMARK -->
-        <Grid Grid.Row="1" Margin="0,12,0,0">
+        <Grid Grid.Row="2" Margin="0,12,0,0">
             <TextBlock x:Name="BuildWatermarkText"
                        Text="Build: local"
                        FontSize="11"

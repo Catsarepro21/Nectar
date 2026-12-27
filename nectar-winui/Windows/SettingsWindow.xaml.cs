@@ -22,6 +22,10 @@ public sealed partial class SettingsWindow : Window
     public SettingsWindow()
     {
         InitializeComponent();
+        SectionPicker.Items.Add("All settings");
+        foreach (var card in SettingsCardsPanel.Children.OfType<Border>())
+            SectionPicker.Items.Add(Labels(card).FirstOrDefault() ?? "Settings");
+        SectionPicker.SelectedIndex = 0;
         SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop();
         AppWindow.Resize(new SizeInt32(760, 740));
         if (Microsoft.UI.Windowing.AppWindowTitleBar.IsCustomizationSupported())
@@ -506,9 +510,19 @@ public sealed partial class SettingsWindow : Window
 
     private void RootGrid_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
+        if (e.Key == global::Windows.System.VirtualKey.F &&
+            (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_CONTROL) & 0x8000) != 0)
+        {
+            SettingsSearchBox.Focus(FocusState.Keyboard);
+            SettingsSearchBox.SelectAll();
+            e.Handled = true;
+        }
         if (e.Key == global::Windows.System.VirtualKey.Escape)
         {
-            Close();
+            if (SectionPicker.IsDropDownOpen) return;
+            if (SettingsSearchBox.Text.Length > 0) SettingsSearchBox.Text = "";
+            else if (SectionPicker.SelectedIndex > 0) SectionPicker.SelectedIndex = 0;
+            else Close();
             e.Handled = true;
         }
     }
@@ -730,36 +744,71 @@ public sealed partial class SettingsWindow : Window
         }
     }
 
+    private void Explore_Click(object sender, RoutedEventArgs e) =>
+        ((App)Application.Current).ShowSpotlight("? ");
+
     private void SettingsSearchBox_TextChanged(object sender, TextChangedEventArgs e)
     {
-        string q = (SettingsSearchBox.Text ?? string.Empty).Trim();
-        foreach (var child in SettingsCardsPanel.Children)
-        {
-            if (child is not Border card) continue;
-            if (string.IsNullOrEmpty(q))
-            {
-                card.Visibility = Visibility.Visible;
-                continue;
-            }
-            card.Visibility = ContainsTextRecursive(card, q) ? Visibility.Visible : Visibility.Collapsed;
-        }
+        if (SectionPicker is null || SettingsCardsPanel is null) return;
+        if (SettingsSearchBox.Text.Length > 0 && SectionPicker.SelectedIndex > 0)
+            SectionPicker.SelectedIndex = 0;
+        FilterSettings();
     }
 
-    private static bool ContainsTextRecursive(DependencyObject root, string query)
+    private void SectionPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (root is TextBlock tb && tb.Text.Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
-        if (root is ToggleSwitch ts && ts.Header is string tsh && tsh.Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
-        if (root is TextBox box && box.Header is string bh && bh.Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
-        if (root is ComboBox cb && cb.Header is string ch && ch.Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
-        int count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root);
-        for (int i = 0; i < count; i++)
+        if (SettingsCardsPanel is null) return;
+        if (SectionPicker.SelectedIndex > 0) SettingsSearchBox.Text = "";
+        FilterSettings();
+    }
+
+    private void FilterSettings()
+    {
+        var terms = SettingsSearchBox.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        int index = 0, visible = 0;
+        foreach (var card in SettingsCardsPanel.Children.OfType<Border>())
         {
-            if (ContainsTextRecursive(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(root, i), query))
+            index++;
+            bool match = SectionPicker.SelectedIndex <= 0 || SectionPicker.SelectedIndex == index;
+            if (match && terms.Length > 0)
             {
-                return true;
+                var labels = string.Join(" ", Labels(card));
+                match = terms.All(term => labels.Contains(term, StringComparison.OrdinalIgnoreCase));
             }
+            card.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
+            if (match) visible++;
         }
-        return false;
+        NothingFound.Visibility = visible == 0 ? Visibility.Visible : Visibility.Collapsed;
+        SettingsScroll.ChangeView(null, 0, null, true);
+    }
+
+    // Walk declared controls even when their templates haven't loaded. Never search editable values.
+    private static IEnumerable<string> Labels(UIElement root)
+    {
+        object? label = root switch
+        {
+            TextBlock text => text.Text,
+            ToggleSwitch toggle => toggle.Header,
+            TextBox box => box.Header,
+            PasswordBox secret => secret.Header,
+            ComboBox combo => combo.Header,
+            ContentControl button => button.Content,
+            _ => null
+        };
+        if (label is string value && !string.IsNullOrWhiteSpace(value)) yield return value;
+        if (root is Panel panel)
+        {
+            foreach (var child in panel.Children)
+                foreach (var item in Labels(child)) yield return item;
+        }
+        else if (root is Border border && border.Child is UIElement inner)
+        {
+            foreach (var item in Labels(inner)) yield return item;
+        }
+        else if (root is ScrollViewer scroll && scroll.Content is UIElement content)
+        {
+            foreach (var item in Labels(content)) yield return item;
+        }
     }
 
     private void SaveIPhoneLink_Click(object sender, RoutedEventArgs e)

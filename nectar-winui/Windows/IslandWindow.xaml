@@ -169,7 +169,7 @@
                         <Border Grid.Column="0" Width="32" Height="32" CornerRadius="10" Background="#1AFFFFFF" VerticalAlignment="Center">
                             <FontIcon x:Name="BannerGlyph" Glyph="&#xEA8F;" FontSize="14" Foreground="#B8FFFFFF" />
                         </Border>
-                        <Button Grid.Column="1" Click="NotifBannerOpen_Click" Background="Transparent" BorderThickness="0" Padding="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+                        <Button AutomationProperties.Name="Open notification" ToolTipService.ToolTip="Open notification" Grid.Column="1" Click="NotifBannerOpen_Click" Background="Transparent" BorderThickness="0" Padding="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
                             <StackPanel Spacing="1">
                                 <TextBlock x:Name="BannerAppNameText" Text="App" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#B8FFFFFF" />
                                 <TextBlock x:Name="BannerTitleText" Text="Notification" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Foreground="#F5F7FA" TextTrimming="CharacterEllipsis" MaxLines="1" />
@@ -177,7 +177,7 @@
                             </StackPanel>
                         </Button>
                         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                            <Button x:Name="BannerOtpBtn"
+                            <Button AutomationProperties.Name="Copy code" ToolTipService.ToolTip="Copy code" x:Name="BannerOtpBtn"
                                     Click="BannerOtpCopy_Click"
                                     Visibility="Collapsed"
                                     Height="24"
@@ -652,7 +652,7 @@
 
                             <!-- Compact Bottom Quick-Jump Micro-Row -->
                             <StackPanel Orientation="Horizontal" Spacing="6">
-                                <Button Click="StatusFocusCard_Click"
+                                <Button AutomationProperties.Name="Open focus timer" ToolTipService.ToolTip="Open focus timer" Click="StatusFocusCard_Click"
                                         Background="#0DFFFFFF"
                                         BorderThickness="0"
                                         CornerRadius="7"
@@ -663,7 +663,7 @@
                                     </StackPanel>
                                 </Button>
 
-                                <Button Click="StatusMediaCard_Click"
+                                <Button AutomationProperties.Name="Open media controls" ToolTipService.ToolTip="Open media controls" Click="StatusMediaCard_Click"
                                         Background="#0DFFFFFF"
                                         BorderThickness="0"
                                         CornerRadius="7"
@@ -713,7 +713,7 @@
                                                    VerticalAlignment="Center" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                                        <Button x:Name="AdaptiveApplyBtn"
+                                        <Button AutomationProperties.Name="Apply suggestion" ToolTipService.ToolTip="Apply suggestion" x:Name="AdaptiveApplyBtn"
                                                 Click="AdaptiveApply_Click"
                                                 Visibility="Collapsed"
                                                 Height="24"
@@ -723,7 +723,7 @@
                                                 BorderThickness="0">
                                             <TextBlock Text="Apply" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#0B0D12" />
                                         </Button>
-                                        <Button x:Name="AdaptiveDismissBtn"
+                                        <Button AutomationProperties.Name="Dismiss suggestion" ToolTipService.ToolTip="Dismiss suggestion" x:Name="AdaptiveDismissBtn"
                                                 Click="AdaptiveDismiss_Click"
                                                 Visibility="Collapsed"
                                                 Height="24"
@@ -781,13 +781,13 @@
                                     </StackPanel>
 
                                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                        <Button Click="MediaPrev_Click" Width="32" Height="32" Padding="0" CornerRadius="16" Background="#12FFFFFF" BorderThickness="0">
+                                        <Button AutomationProperties.Name="Previous track" ToolTipService.ToolTip="Previous track" Click="MediaPrev_Click" Width="32" Height="32" Padding="0" CornerRadius="16" Background="#12FFFFFF" BorderThickness="0">
                                             <FontIcon Glyph="&#xE892;" FontSize="12" Foreground="#E6ECF5" />
                                         </Button>
-                                        <Button x:Name="MediaPlayPauseButton" Click="MediaPlayPause_Click" Width="36" Height="36" Padding="0" CornerRadius="18" Background="#F5F7FA" BorderThickness="0">
+                                        <Button AutomationProperties.Name="Play or pause" ToolTipService.ToolTip="Play or pause" x:Name="MediaPlayPauseButton" Click="MediaPlayPause_Click" Width="36" Height="36" Padding="0" CornerRadius="18" Background="#F5F7FA" BorderThickness="0">
                                             <FontIcon x:Name="MediaPlayPauseIcon" Glyph="&#xE768;" FontSize="14" Foreground="#0B0E14" />
                                         </Button>
-                                        <Button Click="MediaNext_Click" Width="32" Height="32" Padding="0" CornerRadius="16" Background="#12FFFFFF" BorderThickness="0">
+                                        <Button AutomationProperties.Name="Next track" ToolTipService.ToolTip="Next track" Click="MediaNext_Click" Width="32" Height="32" Padding="0" CornerRadius="16" Background="#12FFFFFF" BorderThickness="0">
                                             <FontIcon Glyph="&#xE893;" FontSize="12" Foreground="#E6ECF5" />
                                         </Button>
                                     </StackPanel>
@@ -931,42 +931,42 @@
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
 
-                                <Button x:Name="CtrlWifiBtn" Grid.Column="0" Click="CtrlWifi_Click" HorizontalAlignment="Stretch" Height="46" Padding="4,6" CornerRadius="12" Background="#0DFFFFFF" BorderThickness="0">
+                                <Button AutomationProperties.Name="Toggle Wi-Fi" ToolTipService.ToolTip="Toggle Wi-Fi" x:Name="CtrlWifiBtn" Grid.Column="0" Click="CtrlWifi_Click" HorizontalAlignment="Stretch" Height="46" Padding="4,6" CornerRadius="12" Background="#0DFFFFFF" BorderThickness="0">
                                     <StackPanel Spacing="3" HorizontalAlignment="Center" VerticalAlignment="Center">
                                         <FontIcon Glyph="&#xE701;" FontSize="13" Foreground="#F5F7FA" HorizontalAlignment="Center" />
                                         <TextBlock Text="Wi-Fi" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#DCE3EE" HorizontalAlignment="Center" />
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="CtrlBtBtn" Grid.Column="1" Click="CtrlBt_Click" HorizontalAlignment="Stretch" Height="46" Padding="4,6" CornerRadius="12" Background="#0DFFFFFF" BorderThickness="0">
+                                <Button AutomationProperties.Name="Toggle Bluetooth" ToolTipService.ToolTip="Toggle Bluetooth" x:Name="CtrlBtBtn" Grid.Column="1" Click="CtrlBt_Click" HorizontalAlignment="Stretch" Height="46" Padding="4,6" CornerRadius="12" Background="#0DFFFFFF" BorderThickness="0">
                                     <StackPanel Spacing="3" HorizontalAlignment="Center" VerticalAlignment="Center">
                                         <FontIcon Glyph="&#xE702;" FontSize="13" Foreground="#F5F7FA" HorizontalAlignment="Center" />
                                         <TextBlock Text="BT" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#DCE3EE" HorizontalAlignment="Center" />
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="CtrlDndBtn" Grid.Column="2" Click="CtrlDnd_Click" HorizontalAlignment="Stretch" Height="46" Padding="4,6" CornerRadius="12" Background="#0DFFFFFF" BorderThickness="0">
+                                <Button AutomationProperties.Name="Toggle Do Not Disturb" ToolTipService.ToolTip="Toggle Do Not Disturb" x:Name="CtrlDndBtn" Grid.Column="2" Click="CtrlDnd_Click" HorizontalAlignment="Stretch" Height="46" Padding="4,6" CornerRadius="12" Background="#0DFFFFFF" BorderThickness="0">
                                     <StackPanel Spacing="3" HorizontalAlignment="Center" VerticalAlignment="Center">
                                         <FontIcon Glyph="&#xE708;" FontSize="13" Foreground="#F5F7FA" HorizontalAlignment="Center" />
                                         <TextBlock Text="DND" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#DCE3EE" HorizontalAlignment="Center" />
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="CtrlDockAutoHideBtn" Grid.Column="3" Click="CtrlDockAutoHide_Click" HorizontalAlignment="Stretch" Height="46" Padding="4,6" CornerRadius="12" Background="#0DFFFFFF" BorderThickness="0">
+                                <Button AutomationProperties.Name="Toggle Dock auto-hide" ToolTipService.ToolTip="Toggle Dock auto-hide" x:Name="CtrlDockAutoHideBtn" Grid.Column="3" Click="CtrlDockAutoHide_Click" HorizontalAlignment="Stretch" Height="46" Padding="4,6" CornerRadius="12" Background="#0DFFFFFF" BorderThickness="0">
                                     <StackPanel Spacing="3" HorizontalAlignment="Center" VerticalAlignment="Center">
                                         <FontIcon Glyph="&#xE75C;" FontSize="13" Foreground="#F5F7FA" HorizontalAlignment="Center" />
                                         <TextBlock x:Name="CtrlDockLabel" Text="Dock" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#DCE3EE" HorizontalAlignment="Center" />
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="CtrlTaskbarBtn" Grid.Column="4" Click="CtrlTaskbar_Click" HorizontalAlignment="Stretch" Height="46" Padding="4,6" CornerRadius="12" Background="#0DFFFFFF" BorderThickness="0">
+                                <Button AutomationProperties.Name="Toggle Windows taskbar" ToolTipService.ToolTip="Toggle Windows taskbar" x:Name="CtrlTaskbarBtn" Grid.Column="4" Click="CtrlTaskbar_Click" HorizontalAlignment="Stretch" Height="46" Padding="4,6" CornerRadius="12" Background="#0DFFFFFF" BorderThickness="0">
                                     <StackPanel Spacing="3" HorizontalAlignment="Center" VerticalAlignment="Center">
                                         <FontIcon Glyph="&#xE73F;" FontSize="13" Foreground="#F5F7FA" HorizontalAlignment="Center" />
                                         <TextBlock Text="Taskbar" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#DCE3EE" HorizontalAlignment="Center" />
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="CtrlGamingBtn" Grid.Column="5" Click="CtrlGaming_Click" HorizontalAlignment="Stretch" Height="46" Padding="4,6" CornerRadius="12" Background="#0DFFFFFF" BorderThickness="0">
+                                <Button AutomationProperties.Name="Toggle Gaming Mode" ToolTipService.ToolTip="Toggle Gaming Mode" x:Name="CtrlGamingBtn" Grid.Column="5" Click="CtrlGaming_Click" HorizontalAlignment="Stretch" Height="46" Padding="4,6" CornerRadius="12" Background="#0DFFFFFF" BorderThickness="0">
                                     <StackPanel Spacing="3" HorizontalAlignment="Center" VerticalAlignment="Center">
                                         <FontIcon Glyph="&#xE7FC;" FontSize="13" Foreground="#F5F7FA" HorizontalAlignment="Center" />
                                         <TextBlock Text="Gaming" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#DCE3EE" HorizontalAlignment="Center" />
@@ -1146,7 +1146,7 @@
                                     </TextBox>
                                 </Grid>
                             </Border>
-                            <Button x:Name="ClipsClearBtn" Grid.Column="2" Click="ClipsClear_Click" HorizontalAlignment="Right" Background="#0DFFFFFF" BorderThickness="0" CornerRadius="8" Padding="8,3">
+                            <Button AutomationProperties.Name="Clear clipboard history" ToolTipService.ToolTip="Clear clipboard history" x:Name="ClipsClearBtn" Grid.Column="2" Click="ClipsClear_Click" HorizontalAlignment="Right" Background="#0DFFFFFF" BorderThickness="0" CornerRadius="8" Padding="8,3">
                                 <TextBlock Text="Clear Unpinned" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#9AA3B2" />
                             </Button>
                         </Grid>
@@ -1208,7 +1208,7 @@
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <Button x:Name="FocusStartPauseBtn" Click="FocusStartPause_Click" Content="Start" Height="30" Padding="18,0" Background="#F5F7FA" Foreground="#0B0E14" FontSize="11.5" FontWeight="SemiBold" CornerRadius="15" BorderThickness="0" />
                                 <Button Click="FocusReset_Click" Content="Reset" Height="30" Padding="12,0" Background="#0EFFFFFF" Foreground="#DCE3EE" FontSize="11" CornerRadius="15" BorderThickness="0" />
-                                <Button x:Name="FocusDndToggleBtn" Click="CtrlDnd_Click" Content="DND" Height="30" Padding="12,0" Background="#0EFFFFFF" Foreground="#DCE3EE" FontSize="11" CornerRadius="15" BorderThickness="0" />
+                                <Button AutomationProperties.Name="Toggle Do Not Disturb" ToolTipService.ToolTip="Toggle Do Not Disturb" x:Name="FocusDndToggleBtn" Click="CtrlDnd_Click" Content="DND" Height="30" Padding="12,0" Background="#0EFFFFFF" Foreground="#DCE3EE" FontSize="11" CornerRadius="15" BorderThickness="0" />
                             </StackPanel>
                         </StackPanel>
                     </Grid>
@@ -1261,7 +1261,7 @@
                                     </Button>
                                 </StackPanel>
 
-                                <Button x:Name="DropClearBtn" Click="DropClearShelf_Click" HorizontalAlignment="Right" Background="Transparent" BorderThickness="0" Padding="4,2" Visibility="Collapsed">
+                                <Button AutomationProperties.Name="Clear the file shelf" ToolTipService.ToolTip="Clear the file shelf" x:Name="DropClearBtn" Click="DropClearShelf_Click" HorizontalAlignment="Right" Background="Transparent" BorderThickness="0" Padding="4,2" Visibility="Collapsed">
                                     <TextBlock Text="Clear" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#A8B4C6" />
                                 </Button>
                             </Grid>
@@ -1287,7 +1287,7 @@
 
                                     <StackPanel x:Name="DropPeerAvatarsPanel" Grid.Column="0" Orientation="Horizontal" Spacing="14" HorizontalAlignment="Center" VerticalAlignment="Center" />
 
-                                    <Button x:Name="DropSendBtn"
+                                    <Button AutomationProperties.Name="Send staged files with NekoDrop" ToolTipService.ToolTip="Send staged files with NekoDrop" x:Name="DropSendBtn"
                                             Grid.Column="1"
                                             Click="DropSend_Click"
                                             Height="32"
@@ -1316,10 +1316,10 @@
                                                VerticalAlignment="Center"
                                                TextTrimming="CharacterEllipsis" />
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                        <Button x:Name="DropStartServiceBtn" Click="DropStartService_Click" Visibility="Collapsed" Background="Transparent" BorderThickness="0" Padding="2,1">
+                                        <Button AutomationProperties.Name="Start NekoDrop" ToolTipService.ToolTip="Start NekoDrop" x:Name="DropStartServiceBtn" Click="DropStartService_Click" Visibility="Collapsed" Background="Transparent" BorderThickness="0" Padding="2,1">
                                             <TextBlock Text="Start" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#CBD5E1" />
                                         </Button>
-                                        <Button x:Name="DropOpenAppBtn" Click="DropOpenApp_Click" Background="Transparent" BorderThickness="0" Padding="2,1">
+                                        <Button AutomationProperties.Name="Open NekoDrop" ToolTipService.ToolTip="Open NekoDrop" x:Name="DropOpenAppBtn" Click="DropOpenApp_Click" Background="Transparent" BorderThickness="0" Padding="2,1">
                                             <TextBlock Text="Open" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#94A3B8" />
                                         </Button>
                                         <Button x:Name="DropRefreshBtn" Click="DropRefresh_Click" Background="Transparent" BorderThickness="0" Padding="2,1" ToolTipService.ToolTip="Refresh nearby devices">
@@ -1352,7 +1352,7 @@
                                                VerticalAlignment="Center"
                                                TextTrimming="CharacterEllipsis" />
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                        <Button x:Name="DropRippleSendBtn"
+                                        <Button AutomationProperties.Name="Send staged files with NekoDrop" ToolTipService.ToolTip="Send staged files with NekoDrop" x:Name="DropRippleSendBtn"
                                                 Click="DropSend_Click"
                                                 Visibility="Collapsed"
                                                 Height="22"
@@ -1362,7 +1362,7 @@
                                                 BorderThickness="0">
                                             <TextBlock Text="Send" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#0A0C10" />
                                         </Button>
-                                        <Button Click="DropOpenApp_Click" Background="Transparent" BorderThickness="0" Padding="2,1">
+                                        <Button AutomationProperties.Name="Open NekoDrop" ToolTipService.ToolTip="Open NekoDrop" Click="DropOpenApp_Click" Background="Transparent" BorderThickness="0" Padding="2,1">
                                             <TextBlock Text="Open" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#B8C2D4" />
                                         </Button>
                                         <Button Click="DropRefresh_Click" Background="Transparent" BorderThickness="0" Padding="2,1" ToolTipService.ToolTip="Refresh nearby devices">
@@ -1383,10 +1383,10 @@
                         <Grid Grid.Row="0">
                             <TextBlock x:Name="AlertsHeaderText" Text="Notifications" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Foreground="#F5F7FA" VerticalAlignment="Center" />
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6">
-                                <Button x:Name="AlertsSuppressBtn" Click="AlertsSuppressToggle_Click" Height="24" Padding="8,0" CornerRadius="8" Background="#0DFFFFFF" BorderThickness="0">
+                                <Button AutomationProperties.Name="Toggle Windows notification banners" ToolTipService.ToolTip="Toggle Windows notification banners" x:Name="AlertsSuppressBtn" Click="AlertsSuppressToggle_Click" Height="24" Padding="8,0" CornerRadius="8" Background="#0DFFFFFF" BorderThickness="0">
                                     <TextBlock x:Name="AlertsSuppressText" Text="Native Toasts: Shown" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#A0AABA" />
                                 </Button>
-                                <Button Click="AlertsClearAll_Click" Height="24" Padding="8,0" CornerRadius="8" Background="#0DFFFFFF" BorderThickness="0">
+                                <Button AutomationProperties.Name="Clear notifications" ToolTipService.ToolTip="Clear notifications" Click="AlertsClearAll_Click" Height="24" Padding="8,0" CornerRadius="8" Background="#0DFFFFFF" BorderThickness="0">
                                     <TextBlock Text="Clear All" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#E6ECF5" />
                                 </Button>
                             </StackPanel>
@@ -1394,10 +1394,10 @@
                         <StackPanel x:Name="AlertsPermissionPanel" Grid.Row="1" Spacing="8" VerticalAlignment="Center" Visibility="Collapsed">
                             <TextBlock x:Name="AlertsPermissionStatusText" Text="Grant notification access to receive live alerts in the Notch." FontFamily="Segoe UI Variable" FontSize="11.5" Foreground="#A0AABA" TextWrapping="Wrap" />
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button Click="AlertsGrantAccess_Click" Height="28" Padding="12,0" CornerRadius="8" Background="#24FFFFFF" BorderThickness="0">
+                                <Button AutomationProperties.Name="Request notification access" ToolTipService.ToolTip="Request notification access" Click="AlertsGrantAccess_Click" Height="28" Padding="12,0" CornerRadius="8" Background="#24FFFFFF" BorderThickness="0">
                                     <TextBlock Text="Grant Notification Access" FontFamily="Segoe UI Variable" FontSize="11" FontWeight="SemiBold" Foreground="#F5F7FA" />
                                 </Button>
-                                <Button Click="AlertsOpenPrivacy_Click" Height="28" Padding="12,0" CornerRadius="8" Background="#0DFFFFFF" BorderThickness="0">
+                                <Button AutomationProperties.Name="Open notification privacy settings" ToolTipService.ToolTip="Open notification privacy settings" Click="AlertsOpenPrivacy_Click" Height="28" Padding="12,0" CornerRadius="8" Background="#0DFFFFFF" BorderThickness="0">
                                     <TextBlock Text="Open Privacy Settings" FontFamily="Segoe UI Variable" FontSize="11" Foreground="#B8FFFFFF" />
                                 </Button>
                             </StackPanel>
@@ -1417,10 +1417,10 @@
                         <Grid Grid.Row="0">
                             <TextBlock x:Name="CalendarMonthTitleText" Text="December 2026" FontFamily="Segoe UI Variable" FontSize="12.5" FontWeight="SemiBold" Foreground="#F5F7FA" VerticalAlignment="Center" />
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6">
-                                <Button Click="CalendarRefresh_Click" Height="24" Padding="8,0" CornerRadius="8" Background="#0DFFFFFF" BorderThickness="0">
+                                <Button AutomationProperties.Name="Refresh calendar" ToolTipService.ToolTip="Refresh calendar" Click="CalendarRefresh_Click" Height="24" Padding="8,0" CornerRadius="8" Background="#0DFFFFFF" BorderThickness="0">
                                     <TextBlock Text="Refresh" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#A0AABA" />
                                 </Button>
-                                <Button Click="OpenSettings_Click" Height="24" Padding="8,0" CornerRadius="8" Background="#0DFFFFFF" BorderThickness="0">
+                                <Button AutomationProperties.Name="Open Nectar settings" ToolTipService.ToolTip="Open Nectar settings" Click="OpenSettings_Click" Height="24" Padding="8,0" CornerRadius="8" Background="#0DFFFFFF" BorderThickness="0">
                                     <TextBlock Text="Feeds" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#B8FFFFFF" />
                                 </Button>
                             </StackPanel>
@@ -1452,7 +1452,7 @@
                                                  CornerRadius="8"
                                                  LostFocus="PhoneCustomPathBox_LostFocus"
                                                  KeyDown="PhoneCustomPathBox_KeyDown" />
-                                        <Button Grid.Column="1" Click="PhoneBrowseExe_Click" Height="30" Padding="10,0" CornerRadius="8">
+                                        <Button AutomationProperties.Name="Choose iPhone Link app" ToolTipService.ToolTip="Choose iPhone Link app" Grid.Column="1" Click="PhoneBrowseExe_Click" Height="30" Padding="10,0" CornerRadius="8">
                                             <TextBlock Text="Browse" FontFamily="Segoe UI Variable" FontSize="11" FontWeight="SemiBold" />
                                         </Button>
                                     </Grid>
@@ -1532,7 +1532,7 @@
                                 </StackPanel>
 
                                 <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                    <Button x:Name="PhoneStartMirrorBtn"
+                                    <Button AutomationProperties.Name="Start iPhone mirroring" ToolTipService.ToolTip="Start iPhone mirroring" x:Name="PhoneStartMirrorBtn"
                                             Click="PhoneStartMirror_Click"
                                             Height="34"
                                             Padding="18,0"
@@ -1608,7 +1608,7 @@
                             </StackPanel>
 
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                <Button x:Name="PhoneCompactMirrorBtn"
+                                <Button AutomationProperties.Name="Start iPhone mirroring" ToolTipService.ToolTip="Start iPhone mirroring" x:Name="PhoneCompactMirrorBtn"
                                         Click="PhoneStartMirror_Click"
                                         Height="32"
                                         Padding="16,0"

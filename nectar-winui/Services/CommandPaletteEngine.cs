@@ -1939,3 +1939,25 @@ public static partial class CommandPaletteEngine
         return true;
     }
 }
+
+public static class ActionGuide
+{
+    // Keep guide searches local. Never enumerate private histories or invoke integrations to browse.
+    public static PaletteItem[] Find(IEnumerable<PaletteItem> catalog, string query)
+    {
+        var words = query.TrimStart('?').Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return catalog.Where(x => x.Kind == PaletteItemKind.Action &&
+            x.Id.StartsWith("act:", StringComparison.Ordinal) &&
+            words.All(w => $"{x.Title} {x.Badge} {x.Subtitle}".Contains(w, StringComparison.OrdinalIgnoreCase)))
+            .ToArray();
+    }
+
+    public static string CopyText(PaletteItem item)
+    {
+        if (item.Kind == PaletteItemKind.Window) return item.Title;
+        if (item.Kind != PaletteItemKind.Action) return item.Payload;
+        foreach (var prefix in new[] { "openpath:", "copy:", "url:" })
+            if (item.Payload.StartsWith(prefix, StringComparison.Ordinal)) return item.Payload[prefix.Length..];
+        return item.Title;
+    }
+}

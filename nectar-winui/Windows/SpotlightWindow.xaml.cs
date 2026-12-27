@@ -184,6 +184,7 @@ public sealed partial class SpotlightWindow : Window
             EnsureLocalFilesIndexedAsync();
             _cachedCatalog = BuildCatalog();
             _isVisible = true;
+            _guidePage = 0;
             _lastOpenedTick = Stopwatch.GetTimestamp();
             _selectedIndex = 0;
 
@@ -555,13 +556,27 @@ public sealed partial class SpotlightWindow : Window
         }
         catch { }
 
+        catalog.Add(new PaletteItem("act:share", "Share files…", "Choose files and open Windows Share", "\uE72D", PaletteItemKind.Action, "Files", "share_files"));
+        catalog.Add(new PaletteItem("act:notch_alerts", "Notifications & alerts", "See recent messages and notifications", "\uEA8F", PaletteItemKind.Action, "Notch", "tab:6"));
+        catalog.Add(new PaletteItem("act:notch_calendar", "Calendar & agenda", "View upcoming events", "\uE787", PaletteItemKind.Action, "Notch", "tab:7"));
+        foreach (var (prefix, title) in new[] {
+            ("f","Search files with Everything"), ("bm","Browser bookmarks"), ("code","VS Code projects"),
+            ("snip","Text snippets"), ("ql","Quick links"), ("game","Playnite games"),
+            ("dc","Discord channels"), ("ts","Tailscale devices"), ("wt","Windows Terminal profiles"),
+            ("ssh","SSH hosts"), ("port","Listening ports"), ("kill","Find a running process"),
+            ("sunshine","Sunshine streaming"), ("adguard","AdGuard Home"),
+            ("meet","Google Meet controls"), ("obs","OBS Studio"), ("todo","Todoist"),
+            ("gtask","Google Tasks"), ("cal","Calendar commands"), ("fig","Figma"), ("unity","Unity projects") })
+            catalog.Add(new PaletteItem("act:search:"+prefix, title, $"Open search · shortcut: {prefix} ",
+                "\uE721", PaletteItemKind.Action, "Search", "search:"+prefix));
+
         // 2. Built-in Nectar & Windows shell actions
         catalog.Add(new PaletteItem("act:notch_status", "Notch: Status & Weather", "Open expanded Status overview", "\uE706", PaletteItemKind.Action, "Notch", "tab:0"));
-        catalog.Add(new PaletteItem("act:notch_media", "Notch: Media & Audio Output", "Open SMTC player & audio switcher", "\uE8D6", PaletteItemKind.Action, "Notch", "tab:1"));
+        catalog.Add(new PaletteItem("act:notch_media", "Notch: Media & Audio Output", "Play, pause or switch speakers", "\uE8D6", PaletteItemKind.Action, "Notch", "tab:1"));
         catalog.Add(new PaletteItem("act:notch_controls", "Notch: Controls & Hardware", "Wi-Fi, Bluetooth, FanControl, SignalRGB", "\uE713", PaletteItemKind.Action, "Notch", "tab:2"));
         catalog.Add(new PaletteItem("act:notch_clips", "Notch: Clipboard History", "Browse recent text, links & files", "\uE8C8", PaletteItemKind.Action, "Notch", "tab:3"));
         catalog.Add(new PaletteItem("act:notch_focus", "Notch: Focus Timer", "Open Pomodoro ring & DND session", "\uE916", PaletteItemKind.Action, "Notch", "tab:4"));
-        catalog.Add(new PaletteItem("act:notch_drop", "Notch: Drop & NekoDrop Radar", "Stage files or send via NekoDrop", "\uE898", PaletteItemKind.Action, "Notch", "tab:5"));
+        catalog.Add(new PaletteItem("act:notch_drop", "AirDrop & nearby devices", "Drag files to the notch to send with NekoDrop", "\uE898", PaletteItemKind.Action, "Notch", "tab:5"));
         catalog.Add(new PaletteItem("act:notch_phone", "Notch: Phone Mirroring", "Open iPhone Link tab", "\uE8EA", PaletteItemKind.Action, "Notch", $"tab:{(int)IslandTab.Phone}"));
 
         catalog.Add(new PaletteItem("act:settings", "Nectar Settings", "Configure hotkeys, glass, integrations & dock", "\uE713", PaletteItemKind.Action, "Action", "settings"));
@@ -579,7 +594,7 @@ public sealed partial class SpotlightWindow : Window
             ("Keys","Shortcut Conflicts","Import keys, enable zoom arrows and Explorer right-click actions")
         })
             catalog.Add(new PaletteItem("act:tools"+tab,title,description,"\uE8B7",PaletteItemKind.Action,"Desktop","tools:"+tab));
-        catalog.Add(new PaletteItem("act:radial_ring", "Radial Quick-Action Ring", "Summon the 6-slice file drop & convert ring at your cursor", "\uE9D9", PaletteItemKind.Action, "Drop", "radial_ring"));
+        catalog.Add(new PaletteItem("act:radial_ring", "Radial file ring", "Choose an action, then pick a file to share, convert or zip", "\uE9D9", PaletteItemKind.Action, "Drop", "radial_ring"));
         catalog.Add(new PaletteItem("act:brightness_flyout", "Display Brightness & Sub-Zero Dimmer", "Open unified DDC/CI monitor slider, Sub-Zero veil & input switch", "\uE706", PaletteItemKind.Action, "Display", "brightness_flyout"));
         catalog.Add(new PaletteItem("act:reset_veil", "Reset Sub-Zero Dimmer Veil", "Clear software night-dimming veil and restore visibility", "\uE708", PaletteItemKind.Action, "Display", "reset_veil"));
         catalog.Add(new PaletteItem("act:capture_snip", "Snip to Drop (Screenshot)", "Capture region straight into AirDrop / NekoDrop tray", "\uE722", PaletteItemKind.Action, "Capture", "capture_snip"));
@@ -589,11 +604,11 @@ public sealed partial class SpotlightWindow : Window
         catalog.Add(new PaletteItem("act:focus_dimmer", "Toggle Focus Dimmer (Obsidian Spotlight)", "Dim background windows behind the active app", "\uE708", PaletteItemKind.Action, "Focus", "focus_dimmer"));
         catalog.Add(new PaletteItem("act:usb_eject", "Safe-Eject Latest USB Drive", "Lock, dismount, and safely eject connected removable media", "\uE836", PaletteItemKind.Action, "Hardware", "usb_eject"));
         catalog.Add(new PaletteItem("act:dictate", "Toggle Island Dictation (Local Whisper)", "Start/stop 16kHz local speech-to-text dictation", "\uE720", PaletteItemKind.Action, "AI", "dictate"));
-        catalog.Add(new PaletteItem("act:shake_shelf", "Toggle Kinetic Shake-Shelf", "Shake cursor while dragging to summon Radial Drop Shelf", "\uE7C2", PaletteItemKind.Action, "Spatial", "shake_shelf"));
+        catalog.Add(new PaletteItem("act:shake_shelf", "Toggle shake to open the file ring", "Shake while dragging a file to see actions", "\uE7C2", PaletteItemKind.Action, "Spatial", "shake_shelf"));
         catalog.Add(new PaletteItem("act:vector_left", "Vector Snap Left (Cycles 50% / 66% / 33%)", "Snap active window left and cycle split ratios on repeat", "\uE76B", PaletteItemKind.Action, "Window", "vector_left"));
         catalog.Add(new PaletteItem("act:vector_right", "Vector Snap Right (Cycles 50% / 66% / 33%)", "Snap active window right and cycle split ratios on repeat", "\uE76C", PaletteItemKind.Action, "Window", "vector_right"));
-        catalog.Add(new PaletteItem("act:paste_stack_toggle", "Toggle Clipboard Paste Stack (FIFO)", "Queue copied items and pop them sequentially", "\uE77F", PaletteItemKind.Action, "Clipboard", "paste_stack_toggle"));
-        catalog.Add(new PaletteItem("act:paste_stack_pop", "Pop Next Item from Paste Stack", "Load the next queued Paste Stack item into the clipboard", "\uE74A", PaletteItemKind.Action, "Clipboard", "paste_stack_pop"));
+        catalog.Add(new PaletteItem("act:paste_stack_toggle", "Toggle paste queue", "Keep copied items in order for pasting", "\uE77F", PaletteItemKind.Action, "Clipboard", "paste_stack_toggle"));
+        catalog.Add(new PaletteItem("act:paste_stack_pop", "Copy next queued item", "Load the next queued Paste Stack item into the clipboard", "\uE74A", PaletteItemKind.Action, "Clipboard", "paste_stack_pop"));
         catalog.Add(new PaletteItem("act:clipboard_pause", "Pause / Resume Clipboard Recording", "Temporarily pause clipboard history capture", "\uE769", PaletteItemKind.Action, "Clipboard", "clipboard_pause"));
         catalog.Add(new PaletteItem("act:capture_ocr", "OCR Text from Screen", "Drag over any region to extract & copy text offline", "\uE8D2", PaletteItemKind.Action, "Capture", "capture_ocr"));
         catalog.Add(new PaletteItem("act:smart_lens", "Smart Lens (OCR + Currency, Units, Time, Color, Clean URL)", "Drag over any screen region for offline OCR & instant smart conversions", "\uE721", PaletteItemKind.Action, "Capture", "smart_lens"));
@@ -722,6 +737,9 @@ public sealed partial class SpotlightWindow : Window
         if (string.IsNullOrWhiteSpace(query)) return null;
         string trimmed = query.Trim();
 
+        if (trimmed.Equals("f", StringComparison.OrdinalIgnoreCase) && query.EndsWith(' '))
+            return [new PaletteItem("hint:files", "Type a file name after f", "Search with Everything or press Enter to browse folders",
+                "\uE8B7", PaletteItemKind.Action, "Files", "tools:Files")];
         if (trimmed.StartsWith("f ", StringComparison.OrdinalIgnoreCase))
         {
             string term = trimmed[2..].Trim();
@@ -1066,14 +1084,54 @@ public sealed partial class SpotlightWindow : Window
         return null;
     }
 
+    private int _guidePage;
+    private int _guidePages;
+    private bool Browsing => SearchBox.Text.StartsWith('?');
+    private void Browse_Click(object sender, RoutedEventArgs e) => ToggleGuide();
+    private void ToggleGuide()
+    {
+        SearchBox.Text = Browsing ? string.Empty : "? ";
+        FocusSearch();
+    }
+    private void FocusSearch()
+    {
+        SearchBox.Focus(FocusState.Programmatic);
+        SearchBox.Select(SearchBox.Text.Length, 0);
+    }
+    private void PreviousPage_Click(object sender, RoutedEventArgs e) => TurnPage(-1);
+    private void NextPage_Click(object sender, RoutedEventArgs e) => TurnPage(1);
+    private void TurnPage(int delta)
+    {
+        _guidePage = Math.Clamp(_guidePage + delta, 0, Math.Max(0, _guidePages - 1));
+        _selectedIndex = 0;
+        RefreshResults(SearchBox.Text);
+        FocusSearch();
+    }
+
     private void RefreshResults(string query)
     {
         var catalog = _cachedCatalog ??= BuildCatalog();
-        var dynamicResults = TryBuildPrefixResults(query);
-        _currentResults = dynamicResults ?? WindowsSearchEngine.SearchUnified(
-            query, catalog, _cachedLocalFiles, _frecency, DateTimeOffset.UtcNow, MaxResults);
+        _guidePages = 0;
+        if (Browsing)
+        {
+            var actions = ActionGuide.Find(catalog, query);
+            _guidePages = (actions.Length + MaxResults - 1) / MaxResults;
+            _guidePage = Math.Clamp(_guidePage, 0, Math.Max(0, _guidePages - 1));
+            _currentResults = actions.Skip(_guidePage * MaxResults).Take(MaxResults).ToArray();
+        }
+        else
+        {
+            _currentResults = TryBuildPrefixResults(query) ?? WindowsSearchEngine.SearchUnified(
+                query, catalog, _cachedLocalFiles, _frecency, DateTimeOffset.UtcNow, MaxResults);
+        }
+        BrowseButton.Content = Browsing ? "Done" : "Browse";
+        PreviousPage.Visibility = NextPage.Visibility = _guidePages > 1 ? Visibility.Visible : Visibility.Collapsed;
+        PreviousPage.IsEnabled = _guidePage > 0;
+        NextPage.IsEnabled = _guidePage + 1 < _guidePages;
         _selectedIndex = Math.Clamp(_selectedIndex, 0, Math.Max(0, _currentResults.Count - 1));
         RenderResults();
+        UpdateSelectionHighlight();
+        if (_guidePages > 1) ResultCountText.Text = $"{_guidePage + 1} / {_guidePages}";
         PositionCentered();
     }
 
@@ -1099,7 +1157,7 @@ public sealed partial class SpotlightWindow : Window
             });
             emptyStack.Children.Add(new TextBlock
             {
-                Text = "Try: sqrt(144) · 0xFF to bin · pw 24 · json {…} · clip · g <query>",
+                Text = Browsing ? "Try a shorter word like share, sound or file. Esc returns to search." : "Try: sqrt(144) · 0xFF to bin · pw 24 · json {…} · clip · g <query>",
                 FontFamily = new FontFamily("Segoe UI Variable"),
                 FontSize = 11,
                 Foreground = new SolidColorBrush(Color.FromArgb(180, 148, 163, 184)),
@@ -1272,9 +1330,10 @@ public sealed partial class SpotlightWindow : Window
                     entry.Click += (_,_)=>{ HidePalette(); action(); };
                     menu.Items.Add(entry);
                 }
+                if (File.Exists(path)) Entry("Share…",()=>((App)Application.Current).ShareFiles([path]));
                 Entry("Nectar file actions",()=>DesktopTools.Open("Files",file:path));
                 Entry("Add to basket",()=>DesktopTools.AddFile(path));
-                Entry("Radial actions",()=>((App)Application.Current).ShowRadialRingAtCursor(path));
+                Entry("Open file ring",()=>((App)Application.Current).ShowRadialRingAtCursor(path));
                 row.ContextFlyout = menu;
             }
             _rowContainers.Add(row);
@@ -1314,6 +1373,14 @@ public sealed partial class SpotlightWindow : Window
 
     private void UpdateSelectionHighlight()
     {
+        var current = _currentResults.ElementAtOrDefault(_selectedIndex);
+        FooterStatusText.Text = Browsing ? "Type to filter · PgUp/PgDn to browse · Esc to return" :
+            current is null ? "F1 Browse actions · Esc Close" :
+            current.Payload.StartsWith("openpath:", StringComparison.Ordinal) && current.Kind == PaletteItemKind.Action ?
+                "Right-click for file actions · Shift+Enter Show folder · Ctrl+C Copy path" :
+            current.Kind == PaletteItemKind.App ? "Enter Open · Ctrl+Enter Admin · Shift+Enter Folder · Ctrl+C Copy path" :
+            current.Kind is PaletteItemKind.Clipboard or PaletteItemKind.Calculator ? "Enter Copy · Esc Close" :
+            "↑↓ Select · Enter Run · F1 Browse actions · Esc Close";
         for (int i = 0; i < _rowContainers.Count; i++)
         {
             bool sel = i == _selectedIndex;
@@ -1325,12 +1392,25 @@ public sealed partial class SpotlightWindow : Window
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (!_isInitialized || _suppressTextChanged) return;
+        _guidePage = 0;
         _selectedIndex = 0;
         RefreshResults(SearchBox.Text);
     }
 
     private void RootGrid_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
+        if (e.Key == VirtualKey.F1 || (Browsing && e.Key == VirtualKey.Escape))
+        {
+            ToggleGuide();
+            e.Handled = true;
+            return;
+        }
+        if (Browsing && e.Key is VirtualKey.PageDown or VirtualKey.PageUp)
+        {
+            TurnPage(e.Key == VirtualKey.PageDown ? 1 : -1);
+            e.Handled = true;
+            return;
+        }
         if (e.Key == VirtualKey.Escape)
         {
             HidePalette();
@@ -1378,7 +1458,7 @@ public sealed partial class SpotlightWindow : Window
             int idx = Math.Clamp(_selectedIndex, 0, _currentResults.Count - 1);
             var selItem = _currentResults[idx];
             var pkg = new DataPackage();
-            pkg.SetText(selItem.Payload);
+            pkg.SetText(ActionGuide.CopyText(selItem));
             Clipboard.SetContent(pkg);
             (Application.Current as App)?.ShowNotchToast("Copied", selItem.Title);
             HidePalette();
@@ -1474,6 +1554,11 @@ public sealed partial class SpotlightWindow : Window
 
     private static void ExecuteActionPayload(string payload, App? app, IntPtr targetHwnd, bool runAsAdmin = false)
     {
+        if (payload.StartsWith("search:", StringComparison.Ordinal))
+        {
+            app?.ShowSpotlight(payload[7..] + " ");
+            return;
+        }
         if (payload.StartsWith("tab:", StringComparison.Ordinal) &&
             int.TryParse(payload[4..], out int tabIdx))
         {
@@ -1594,6 +1679,7 @@ public sealed partial class SpotlightWindow : Window
 
         switch (payload)
         {
+            case "share_files": app?.ShareFiles(); break;
             case "settings": app?.OpenSettings(); break;
             case "findmy": app?.OpenFindMy(); break;
             case "volume": app?.ToggleVolumeFlyout(); break;

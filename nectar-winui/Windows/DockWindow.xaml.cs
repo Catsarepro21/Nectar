@@ -1279,10 +1279,14 @@ public sealed partial class DockWindow : Window
     {
         var flyout = TrackFlyout(new MenuFlyout());
 
+        var browse = new MenuFlyoutItem { Text="Browse Nectar actions" };
+        browse.Click += (_,_) => ((App)Application.Current).ShowSpotlight("? ");
+        flyout.Items.Add(browse);
         var tools = new MenuFlyoutSubItem { Text="Desktop tools", Icon=new FontIcon { Glyph="\uE8B7" } };
-        foreach (string tab in new[]{"Files","Basket","Sort","Keys"})
+        foreach (var (tab,label) in new[]{("Files","Browse files"),("Basket","File basket"),
+            ("Sort","Sort downloads"),("Park","Park a window"),("Keys","Shortcuts & Explorer menu")})
         {
-            var cmd = new MenuFlyoutItem { Text=tab };
+            var cmd = new MenuFlyoutItem { Text=label };
             cmd.Click += (_,_)=>DesktopTools.Open(tab);
             tools.Items.Add(cmd);
         }

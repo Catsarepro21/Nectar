@@ -147,7 +147,7 @@ internal sealed class DesktopToolsWindow : Window
         heading.TextTrimming = TextTrimming.CharacterEllipsis;
         body.Children.Add(Note(path));
         body.Children.Add(Row(Btn("Add to basket",()=>{ Add(path); ShowPage("Basket"); }),
-            Btn("Radial menu",()=>((App)Application.Current).ShowRadialRingAtCursor(path))));
+            Btn("Open file ring",()=>((App)Application.Current).ShowRadialRingAtCursor(path))));
         body.Children.Add(Row(Btn("Copy path",()=>Copy(path)),Btn("Copy name",()=>Copy(Path.GetFileName(path))),
             Btn("Browse folder",()=>ShowPage("Files"))));
     }
@@ -315,7 +315,7 @@ internal sealed class DesktopToolsWindow : Window
         Item("Show in Explorer",()=>{
             using var proc=Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\""){UseShellExecute=true});
         });
-        Item("Radial actions",()=>((App)Application.Current).ShowRadialRingAtCursor(path));
+        Item("Open file ring",()=>((App)Application.Current).ShowRadialRingAtCursor(path));
         menu.Items.Add(new MenuFlyoutSeparator());
         var copy=new MenuFlyoutItem();
         bool alternate=false;

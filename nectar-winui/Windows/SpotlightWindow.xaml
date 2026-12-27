@@ -51,7 +51,7 @@
                               Margin="4,0,0,0" />
                     <TextBox x:Name="SearchBox"
                              Grid.Column="1"
-                             PlaceholderText="Search apps, files, Windows settings, or type a path..."
+                             PlaceholderText="Search apps, files and actions…"
                              FontFamily="Segoe UI Variable"
                              FontSize="15"
                              Foreground="#F5F7FA"
@@ -71,20 +71,8 @@
                             <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="Transparent" />
                         </TextBox.Resources>
                     </TextBox>
-                    <Border Grid.Column="2"
-                            CornerRadius="7"
-                            Background="#16FFFFFF"
-                            BorderBrush="#1EFFFFFF"
-                            BorderThickness="1"
-                            Padding="7,3"
-                            VerticalAlignment="Center">
-                        <TextBlock x:Name="ShortcutHintText"
-                                   Text="ESC"
-                                   FontFamily="Segoe UI Variable"
-                                   FontSize="10"
-                                   FontWeight="SemiBold"
-                                   Foreground="#94A3B8" />
-                    </Border>
+                    <Button Grid.Column="2" x:Name="BrowseButton" Content="Browse" Padding="10,4"
+                            ToolTipService.ToolTip="Browse Nectar actions (F1)" Click="Browse_Click" />
                 </Grid>
 
                 <!-- Footer Hint Bar -->
@@ -100,6 +88,8 @@
                                FontSize="10.5"
                                Foreground="{StaticResource TextTertiary}"
                                VerticalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" Grid.Column="1" Spacing="6">
+                    <Button x:Name="PreviousPage" Content="‹" Padding="5,0" MinHeight="18" Visibility="Collapsed" AutomationProperties.Name="Previous actions" Click="PreviousPage_Click" />
                     <TextBlock x:Name="ResultCountText" Typography.NumeralAlignment="Tabular"
                                Grid.Column="1"
                                Text=""
@@ -107,6 +97,8 @@
                                FontSize="10.5"
                                Foreground="#8E98AA"
                                VerticalAlignment="Center" />
+                    <Button x:Name="NextPage" Content="›" Padding="5,0" MinHeight="18" Visibility="Collapsed" AutomationProperties.Name="More actions" Click="NextPage_Click" />
+                    </StackPanel>
                 </Grid>
             </Grid>
         </Border>
