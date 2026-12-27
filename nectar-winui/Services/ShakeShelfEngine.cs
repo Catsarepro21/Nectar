@@ -100,7 +100,7 @@ public sealed class ShakeShelfEngine
 }
 
 /// <summary>
-/// Adaptive drag-shake monitor: sleeps at 160ms when idle (0% CPU) and ramps to 18ms
+/// Adaptive drag-shake monitor: suspends when disabled and ramps to 18ms
 /// only while the left mouse button is actively held down outside fullscreen games.
 /// </summary>
 public sealed class GlobalMouseShakeService : IDisposable
@@ -110,7 +110,13 @@ public sealed class GlobalMouseShakeService : IDisposable
     private readonly object _sync = new();
     private readonly ShakeShelfEngine _engine = new();
     private readonly ShakeShelfEngine _locator=new(3,540,36,1600);
-    internal volatile bool Locate;
+    private readonly SemaphoreSlim resume=new(0,1);
+    private volatile bool locate;
+    private void Wake()
+    {
+        try{resume.Release();}catch(SemaphoreFullException){}
+    }
+    internal bool Locate {get=>locate;set{locate=value;if(value)Wake();}}
     internal event Action? Located;
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
@@ -121,12 +127,12 @@ public sealed class GlobalMouseShakeService : IDisposable
     public bool IsEnabled
     {
         get => _enabled;
-        set => _enabled = value;
+        set { _enabled=value; if(value)Wake(); }
     }
 
     public event EventHandler<(int X, int Y)>? ShakeDetected;
 
-    public void SetSuppressed(bool suppressed) => _suppressed = suppressed;
+    public void SetSuppressed(bool suppressed){_suppressed=suppressed;if(!suppressed)Wake();}
 
     public void Start()
     {
@@ -134,7 +140,8 @@ public sealed class GlobalMouseShakeService : IDisposable
         {
             if (_disposed || _loopTask is not null) return;
             _cts = new CancellationTokenSource();
-            _loopTask = Task.Run(() => RunLoopAsync(_cts.Token));
+            var token=_cts.Token;
+            _loopTask = Task.Run(() => RunLoopAsync(token));
         }
     }
 
@@ -147,7 +154,8 @@ public sealed class GlobalMouseShakeService : IDisposable
                 if ((!_enabled && !Locate) || _suppressed)
                 {
                     _engine.Reset();
-                    await Task.Delay(250, ct);
+                    _locator.Reset();
+                    await resume.WaitAsync(ct);
                     continue;
                 }
 

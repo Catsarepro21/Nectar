@@ -268,7 +268,7 @@ public partial class App : Application
                         tools = new DesktopToolsWindow();
                         tools.AddFromSearch(Path.Combine(workspace,"README.md"));
                         tools.AddFromSearch(Path.Combine(workspace,"SETTINGS.md"));
-                        tools.ShowPage("Basket");
+                        tools.ExerciseNavigation();
                         ((FrameworkElement)tools.Content).Loaded += (_, _) => toolsReady.TrySetResult(true);
                         tools.Activate();
                         // Keep the runner console behind this capture, even if it steals focus.
@@ -312,10 +312,18 @@ public partial class App : Application
                 await Task.Delay(80);
                 string? searchLast = await CaptureBurstAsync(5, 120);
                 CopyStill(searchLast, "ci-search-dock.png");
-                OnUi(() => _spotlightWindow?.HidePalette());
+                OnUi(() => _spotlightWindow?.ShowPalette("? share"));
+                await Task.Delay(240);
+                await CaptureAsync("ci-browse-share.png",sx,sy,sw,sh);
+                OnUi(() =>
+                {
+                    try{_spotlightWindow?.ExerciseGuide();}
+                    catch(Exception ex){Win32InteropHelper.Log("Guide navigation error: "+ex);}
+                    _spotlightWindow?.HidePalette();
+                });
                 await Task.Delay(140);
 
-                // Scene 3: Orbit-style Radial Quick-Action Ring with hover highlight on NekoDrop
+                // Scene 3: Orbit-style Radial Quick-Action Ring with hover highlight on Windows Share
                 SetCursorPos(sx + sw / 2, sy + sh / 2);
                 OnUi(() => _radialRingWindow?.ShowAtCursor(null, openedForDrag: false));
                 await Task.Delay(250);

@@ -181,7 +181,12 @@ public sealed class WakeAnchorService : IDisposable
         get => _isEnabled;
         set
         {
-            _isEnabled = value;
+            lock (_sync)
+            {
+                if(_disposed || value==_isEnabled)return;
+                _isEnabled=value;
+                _snapshotTimer?.Change(value?5000:Timeout.Infinite,value?30000:Timeout.Infinite);
+            }
             if (!value)
             {
                 lock (_sync)
@@ -207,7 +212,7 @@ public sealed class WakeAnchorService : IDisposable
                 {
                     try { CaptureNow(); } catch { }
                 }
-            }, null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30));
+            }, null, _isEnabled?5000:Timeout.Infinite, _isEnabled?30000:Timeout.Infinite);
         }
     }
 

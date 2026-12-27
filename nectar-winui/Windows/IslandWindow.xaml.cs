@@ -3278,7 +3278,7 @@ public sealed partial class IslandWindow : Window
             });
             innerRow.Children.Add(new TextBlock
             {
-                Text = "Drop files or paste",
+                Text = "Click, paste or drag files for AirDrop",
                 FontFamily = new FontFamily("Segoe UI Variable"),
                 FontSize = 11.5,
                 Foreground = new SolidColorBrush(Color.FromArgb(255, 180, 190, 204))
@@ -3367,7 +3367,7 @@ public sealed partial class IslandWindow : Window
                         {
                             var psi = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
                             psi.ArgumentList.Add($"/select,{full}");
-                            Process.Start(psi);
+                            using var launched = Process.Start(psi);
                         }
                     }
                 }

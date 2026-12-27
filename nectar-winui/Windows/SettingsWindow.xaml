@@ -14,7 +14,10 @@
         <StackPanel Spacing="10" MaxWidth="680" Margin="0,0,0,14">
             <Grid>
                 <TextBlock Text="Settings" FontSize="24" FontWeight="SemiBold" />
-                <Button HorizontalAlignment="Right" Content="Browse Nectar actions" Click="Explore_Click" />
+                <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
+                    <Button Content="Shortcuts &amp; gestures" Click="Gestures_Click" />
+                    <Button Content="Browse actions" Click="Explore_Click" />
+                </StackPanel>
             </Grid>
             <Grid ColumnSpacing="10">
                 <Grid.ColumnDefinitions>

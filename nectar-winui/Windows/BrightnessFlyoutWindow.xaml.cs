@@ -79,7 +79,7 @@ public sealed partial class BrightnessFlyoutWindow : Window
 
         _edgePollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
         _edgePollTimer.Tick += (_, _) => EvaluateRightEdgeHover();
-        if (App.Settings.BrightnessEdgeSliderEnabled)
+        if (App.Settings.BrightnessEdgeSliderEnabled && !App.GamingMode.IsActive)
         {
             _edgePollTimer.Start();
         }
@@ -110,7 +110,7 @@ public sealed partial class BrightnessFlyoutWindow : Window
     {
         DispatcherQueue.TryEnqueue(() =>
         {
-            if (App.Settings.BrightnessEdgeSliderEnabled)
+            if (App.Settings.BrightnessEdgeSliderEnabled && !App.GamingMode.IsActive)
             {
                 if (!_edgePollTimer.IsEnabled) _edgePollTimer.Start();
             }
@@ -325,13 +325,7 @@ public sealed partial class BrightnessFlyoutWindow : Window
 
     private void OnGamingModeChanged(object? sender, bool isGaming)
     {
-        if (isGaming)
-        {
-            DispatcherQueue.TryEnqueue(() =>
-            {
-                if (_isVisible) HideFlyout();
-            });
-        }
+        SyncEnabledState();
     }
 
     private void OnBrightnessChanged(object? sender, UnifiedBrightnessSplit split)

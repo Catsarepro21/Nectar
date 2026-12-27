@@ -790,6 +790,8 @@ public sealed partial class SettingsWindow : Window
         }
     }
 
+    private void Gestures_Click(object sender,RoutedEventArgs e)=>DesktopTools.Open("Keys");
+
     private void Explore_Click(object sender, RoutedEventArgs e) =>
         ((App)Application.Current).ShowSpotlight("? ");
 

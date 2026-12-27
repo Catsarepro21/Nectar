@@ -571,7 +571,7 @@ public sealed partial class SpotlightWindow : Window
                 "\uE721", PaletteItemKind.Action, "Search", "search:"+prefix));
 
         foreach (var (key,title,tip) in new[] {
-            ("peek","Quick Look file previews","Enable Space in Explorer, then use arrow keys"),
+            ("peek","Quick Look file previews","Preview text and images with Space in Explorer"),
             ("locate","Find my pointer","Shake the mouse to highlight the cursor"),
             ("movebehind","Move background windows","Hold Ctrl+Alt+F10 to move a window without focusing it"),
             ("levels","Remember app volume","Restore Nectar mixer levels when apps return"),
@@ -611,8 +611,8 @@ public sealed partial class SpotlightWindow : Window
         })
             catalog.Add(new PaletteItem("act:tools"+tab,title,description,"\uE8B7",PaletteItemKind.Action,"Desktop","tools:"+tab));
         catalog.Add(new PaletteItem("act:radial_ring", "Radial file ring", "Choose an action, then pick a file to share, convert or zip", "\uE9D9", PaletteItemKind.Action, "Drop", "radial_ring"));
-        catalog.Add(new PaletteItem("act:brightness_flyout", "Display Brightness & Sub-Zero Dimmer", "Open unified DDC/CI monitor slider, Sub-Zero veil & input switch", "\uE706", PaletteItemKind.Action, "Display", "brightness_flyout"));
-        catalog.Add(new PaletteItem("act:reset_veil", "Reset Sub-Zero Dimmer Veil", "Clear software night-dimming veil and restore visibility", "\uE708", PaletteItemKind.Action, "Display", "reset_veil"));
+        catalog.Add(new PaletteItem("act:brightness_flyout", "Brightness & extra dimming", "Adjust brightness, refresh rate or monitor input", "\uE706", PaletteItemKind.Action, "Display", "brightness_flyout"));
+        catalog.Add(new PaletteItem("act:reset_veil", "Turn off extra dimming", "Restore normal screen brightness", "\uE708", PaletteItemKind.Action, "Display", "reset_veil"));
         catalog.Add(new PaletteItem("act:capture_snip", "Snip to Drop (Screenshot)", "Drag to select an area. Hold Space to move it before releasing.", "\uE722", PaletteItemKind.Action, "Capture", "capture_snip"));
         catalog.Add(new PaletteItem("act:google_lens_app", "Google Lens & AI Mode (Google App)", "Open Google App for Windows (built-in Lens & AI Mode) or Snip-to-Lens", "\uE721", PaletteItemKind.Action, "Capture", "google_lens_app"));
         catalog.Add(new PaletteItem("act:capture_lens", "Snip to Google Lens", "Drag over any region to copy & search on Google Lens", "\uE722", PaletteItemKind.Action, "Capture", "capture_lens"));
@@ -1100,6 +1100,20 @@ public sealed partial class SpotlightWindow : Window
         return null;
     }
 
+#if CI_SMOKE || DEBUG
+    internal void ExerciseGuide()
+    {
+        SearchBox.Text="? share";
+        RefreshResults(SearchBox.Text);
+        if(!_currentResults.Any(item=>item.Payload=="share_files"))throw new InvalidOperationException("Windows Share missing");
+        SearchBox.Text="? ";
+        RefreshResults(SearchBox.Text);
+        TurnPage(1);
+        if(_guidePage!=1 || _currentResults.Count==0)throw new InvalidOperationException("Next page missing");
+        ToggleGuide();
+        if(Browsing)throw new InvalidOperationException("Cannot return to search");
+    }
+#endif
     private int _guidePage;
     private int _guidePages;
     private bool Browsing => SearchBox.Text.StartsWith('?');
@@ -1553,7 +1567,7 @@ public sealed partial class SpotlightWindow : Window
                     {
                         psi.Verb = "runas";
                     }
-                    Process.Start(psi);
+                    using var launched = Process.Start(psi);
                     break;
                 }
                 case PaletteItemKind.Action:

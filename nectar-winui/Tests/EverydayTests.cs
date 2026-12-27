@@ -51,4 +51,43 @@ public class EverydayTests
         }
         finally{dir.Delete(true);}
     }
+
+    [Fact]
+    public void ShakeSuppressionAndReenableAreIndependent()
+    {
+        using var service=new GlobalMouseShakeService();
+        service.IsEnabled=false;
+        service.Locate=true;
+        service.SetSuppressed(true);
+        service.SetSuppressed(false);
+        Assert.True(service.Locate);
+        Assert.False(service.IsEnabled);
+        service.Locate=false;
+        service.IsEnabled=true;
+        Assert.False(service.Locate);
+    }
+
+    [Fact]
+    public void PointerHighlightHasCooldownAndDragResetsHistory()
+    {
+        var detector=new ShakeShelfEngine(3,540,36,1600);
+        int count=0;
+        for(int i=0;i<12;i++)
+            if(detector.RecordSample(i%2*70,0,i*45,true))count++;
+        Assert.Equal(1,count);
+        detector.Reset();
+        Assert.False(detector.RecordSample(100,0,3000,true));
+    }
+
+    [Fact]
+    public void AStaleUndoDoesNotBlockEarlierActions()
+    {
+        var history=new ChangeHistory();
+        bool restored=false;
+        history.Add("valid",()=>restored=true);
+        history.Add("missing",()=>throw new IOException());
+        Assert.False(history.Undo());
+        Assert.True(history.Undo());
+        Assert.True(restored);
+    }
 }

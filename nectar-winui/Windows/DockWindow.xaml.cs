@@ -232,10 +232,14 @@ public sealed partial class DockWindow : Window
         _acrylicController.SetSystemBackdropConfiguration(_backdropConfig);
     }
 
+    private int _refreshPending;
     private void OnWindowsChanged(object? sender, EventArgs e)
     {
+        if (App.GamingMode.IsActive && App.Dock.VisibilityMode!=DockVisibilityMode.AlwaysVisible)return;
+        if (Interlocked.Exchange(ref _refreshPending,1)!=0)return;
         DispatcherQueue.TryEnqueue(() =>
         {
+            Interlocked.Exchange(ref _refreshPending,0);
             if (!_winEventDebounceTimer.IsEnabled)
             {
                 _winEventDebounceTimer.Start();
@@ -279,6 +283,11 @@ public sealed partial class DockWindow : Window
             ApplyGlassPreset(App.Settings.CurrentPreset);
             if (active)
             {
+                if(App.Dock.VisibilityMode!=DockVisibilityMode.AlwaysVisible)
+                {
+                    _reconcileTimer.Stop();
+                    _winEventDebounceTimer.Stop();
+                }
                 if (App.Dock.VisibilityMode != DockVisibilityMode.AlwaysVisible && !_isAutoHidden && !_isPointerInside)
                 {
                     StartHwndSlide(hide: true);
@@ -287,6 +296,8 @@ public sealed partial class DockWindow : Window
             }
             else
             {
+                _reconcileTimer.Start();
+                RefreshDockItems();
                 UpdateAutoHideTimerState();
             }
         });

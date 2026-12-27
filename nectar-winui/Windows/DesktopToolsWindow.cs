@@ -98,6 +98,20 @@ internal sealed class DesktopToolsWindow : Window
         bindings.TextChanged += (_,_) => CheckKeys();
     }
 
+    private static readonly HashSet<string> shown=[];
+    private void FirstHint(string key,string tip)
+    {
+        if(!shown.Add(key))return;
+        try
+        {
+            using var prefs=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Nectar\Hints");
+            if(prefs.GetValue(key) is 1)return;
+            status.Text=tip;
+            prefs.SetValue(key,1);
+        }
+        catch{}
+    }
+
     public void ShowPage(string tab, nint hwnd = 0, string? file = null)
     {
         if (hwnd!=0) target = DesktopTools.Name(hwnd).Length > 0 ? hwnd : 0;
@@ -109,11 +123,21 @@ internal sealed class DesktopToolsWindow : Window
                 (byte)(selected ? 235 : 20),250,250,250));
             button.Foreground = new SolidColorBrush(selected ? Microsoft.UI.Colors.Black : Microsoft.UI.Colors.White);
         }
+        if(page!=tab && body.IsLoaded && !App.GamingMode.IsActive)
+        {
+            var visual=Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(body);
+            visual.StopAnimation("Opacity");
+            visual.Opacity=.65f;
+            Interop.DisplayMotionHelper.AnimateElementOpacity(body,1f,TimeSpan.FromMilliseconds(115));
+        }
         page = tab;
         generation++;
         pending = null;
         dwell.Stop();
         status.Text = "";
+        if(tab=="Basket")FirstHint("Basket","Drag all into a chat, or use Share to choose an app.");
+        if(tab=="Files")FirstHint("Files","Right-click a file for Quick Look, Share and Rename. Hold Alt for Copy Path.");
+        if(tab=="Keys")FirstHint("Keys","Enable a gesture here. Search for its name in Spotlight to find it again.");
         body.Children.Clear();
         heading.Text = tab;
         if (tab=="Paste" && file!=null)
@@ -144,6 +168,17 @@ internal sealed class DesktopToolsWindow : Window
         });
     }
 
+#if CI_SMOKE || DEBUG
+    internal void ExerciseNavigation()
+    {
+        ShowPage("Keys");
+        if(!body.Children.Contains(bindings) || body.Children.OfType<CheckBox>().Count()<10)
+            throw new InvalidOperationException("Gesture choices missing");
+        ShowPage("Basket");
+        if(!heading.Text.Contains("basket",StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Basket did not reopen");
+    }
+#endif
     internal void AfterUndo(string message)
     {
         if(page is "Files" or "Sort" or "Basket" or "Keys")ShowPage(page);
@@ -715,23 +750,7 @@ internal sealed class DesktopToolsWindow : Window
     private void Keys()
     {
         heading.Text="Shortcuts, gestures & Explorer";
-        body.Children.Add(Note("Paste CSV rows or import a local file. Use app.exe,shortcut,action or * for all apps. Switch apps to check their shortcuts."));
-        body.Children.Add(bindings);
-        body.Children.Add(Row(Btn("Import CSV",()=>Run(async()=>{
-            var picker=new FileOpenPicker();
-            InitializeWithWindow.Initialize(picker,WindowNative.GetWindowHandle(this));
-            picker.FileTypeFilter.Add(".csv");
-            if(await picker.PickSingleFileAsync() is StorageFile file)
-            {
-                if ((await file.GetBasicPropertiesAsync()).Size>262144) throw new IOException("Limit CSV to 256 KB.");
-                bindings.Text=await FileIO.ReadTextAsync(file);
-            }
-        })),Btn("Save locally",()=>{
-            Directory.CreateDirectory(Path.GetDirectoryName(Storage)!);
-            File.WriteAllText(Storage,bindings.Text);
-            status.Text="Bindings saved.";
-        })));
-        body.Children.Add(conflicts);
+        body.Children.Add(Note("Choose the gestures you want. Hold the keys to try them, or use Undo to reverse a recent change."));
         var ink=new CheckBox { Content="Hold Ctrl + Alt + F8 to zoom and draw arrows", IsChecked=DesktopTools.InkEnabled };
         ink.Click+=(_,_)=>Guard(()=>{ DesktopTools.Configure(1,ink.IsChecked==true);CheckKeys(); });
         body.Children.Add(ink);
@@ -760,6 +779,24 @@ internal sealed class DesktopToolsWindow : Window
             });
             body.Children.Add(toggle);
         }
+        body.Children.Add(new TextBlock{Text="Check shortcut conflicts",FontSize=18});
+        body.Children.Add(Note("Paste CSV rows or import a local file. Use app.exe,shortcut,action or * for all apps. Switch apps to check their shortcuts."));
+        body.Children.Add(bindings);
+        body.Children.Add(Row(Btn("Import CSV",()=>Run(async()=>{
+            var picker=new FileOpenPicker();
+            InitializeWithWindow.Initialize(picker,WindowNative.GetWindowHandle(this));
+            picker.FileTypeFilter.Add(".csv");
+            if(await picker.PickSingleFileAsync() is StorageFile file)
+            {
+                if ((await file.GetBasicPropertiesAsync()).Size>262144) throw new IOException("Limit CSV to 256 KB.");
+                bindings.Text=await FileIO.ReadTextAsync(file);
+            }
+        })),Btn("Save locally",()=>{
+            Directory.CreateDirectory(Path.GetDirectoryName(Storage)!);
+            File.WriteAllText(Storage,bindings.Text);
+            status.Text="Bindings saved.";
+        })));
+        body.Children.Add(conflicts);
         CheckKeys();
     }
 

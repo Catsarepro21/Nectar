@@ -58,3 +58,21 @@ With Save As drops enabled, supported English Windows Save As dialogs get a sepa
 In **Snip to Drop**, hold Space during selection to shift the rectangle. Release Space to resize again. If enabled, **Ctrl+Alt+F9** repeats the last ordinary snip at its original screen coordinates. Check your screen contents before repeating after a display change.
 
 Drag the corner image into a chat or click the image to edit. Swipe the lower strip sideways or click it to dismiss. Draw a box, ellipse or arrow in a single stroke. Use **Original / Snap** to toggle smoothing on the latest stroke. **Save copy** stages a new PNG in Drop and keeps the original.
+
+## Everyday controls
+
+Open **Settings → Shortcuts & gestures**. Explorer previews, folder history, background dragging, pointer location, mixer memory and drag-through Dock start off. The switches take effect immediately. Press F1 in Spotlight to browse commands.
+
+- Select one file in a single-tab Explorer file list and press Space. In Quick Look, use Left and Right for adjacent files and Esc or Space to close. You can also right-click a file in Spotlight or Nectar Files. Local images up to 32 MB and the first 32K characters of supported text files have previews. Other formats show details. Folder browsing is limited to 500 files plus the selected file.
+- **Reopen closed Explorer folder** uses the last local path Nectar observed for a closed Explorer window. This is a session-only list of up to 12 windows. Closing a tab alone does not close its window.
+- Point at a normal window, then hold Ctrl+Alt+F10 while moving the mouse. Release F10 to stop. Maximized windows are skipped.
+- Shake the pointer sideways without holding a mouse button to highlight it. Shaking while dragging still opens the file ring if enabled. Choose **Share** there for Windows Share. Drag onto the notch for AirDrop.
+- Hold a file over a running app on the Dock, pause over a preview, then drop into the actual app. A direct image drop on a supported editor still opens the image.
+- Mixer memory records levels changed in Nectar and looks for a matching audio session when the app comes to the foreground. It preserves mute. Disabling memory erases saved levels.
+- Use **Show or restore desktop** from Spotlight or the Dock menu. Windows controls the transition.
+- In Nectar Files, right-click **Rename** to select the name before the final extension. **Undo** in Desktop tools and **Undo last Nectar change** in Spotlight share the last 20 supported changes. Each file move is a separate entry. Undo skips unavailable or conflicting destinations. Download sorting retains its separate batch undo.
+- In Settings, choose a glass style to preview its tint. Select **Apply style** to update Nectar.
+
+## Windows verification
+
+The CI smoke path opens Shortcuts and returns to the basket. It searches Browse for Share, advances to another page, and exits Browse. On a desktop, also check rename and Space inside Explorer text fields, a cancelled share, a live cross-window drag, disconnecting a monitor, restarting Explorer and waking from sleep. Check the shortcut switches after a restart and use the performance harness for a multi-hour idle run.
