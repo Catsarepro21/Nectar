@@ -29,8 +29,6 @@ public sealed partial class VolumeFlyoutWindow : Window
 
     private readonly IntPtr _hwnd;
     private readonly DispatcherTimer _autoHideTimer;
-    private readonly DispatcherTimer _edgePollTimer;
-    private long _leftEdgeEnterTick;
     private DesktopAcrylicController? _acrylicController;
     private SystemBackdropConfiguration? _backdropConfig;
     private IReadOnlyList<AudioOutputDevice> _outputDevices = [];
@@ -74,14 +72,8 @@ public sealed partial class VolumeFlyoutWindow : Window
             }
         };
 
-        // Lightweight left-center edge hover reveal (0 B/s disk I/O, <0.05% CPU, suppressed in Gaming Mode)
-        _edgePollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
-        _edgePollTimer.Tick += (_, _) => EvaluateLeftEdgeHover();
-        _edgePollTimer.Start();
-
         App.Settings.PresetChanged += OnPresetChanged;
         App.GamingMode.GamingModeChanged += OnGamingModeChanged;
-        App.AltTabHook.HardwareVolumeKeyPressed += OnHardwareVolumeKeyPressed;
 
         Activated += (_, _) =>
         {
@@ -104,10 +96,8 @@ public sealed partial class VolumeFlyoutWindow : Window
             displayWatcher.Dispose();
             StopSlideAnimation();
             _autoHideTimer.Stop();
-            _edgePollTimer.Stop();
             App.Settings.PresetChanged -= OnPresetChanged;
             App.GamingMode.GamingModeChanged -= OnGamingModeChanged;
-            App.AltTabHook.HardwareVolumeKeyPressed -= OnHardwareVolumeKeyPressed;
             _acrylicController?.Dispose();
             _acrylicController = null;
         };
@@ -167,7 +157,7 @@ public sealed partial class VolumeFlyoutWindow : Window
         }
     }
 
-    private void OnHardwareVolumeKeyPressed(object? sender, int vk)
+    internal void HandleVolumeKey(int vk)
     {
         _ = Task.Run(() =>
         {
@@ -255,71 +245,24 @@ public sealed partial class VolumeFlyoutWindow : Window
 
     private void OnGamingModeChanged(object? sender, bool active)
     {
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            if (!_isInitialized) return;
-            if (active)
-            {
-                _leftEdgeEnterTick = 0;
-                if (_edgePollTimer.IsEnabled) _edgePollTimer.Stop();
-                if (_isVisible && !_isPinned) HideFlyout();
-            }
-            else
-            {
-                if (!_edgePollTimer.IsEnabled) _edgePollTimer.Start();
-            }
-        });
+        if (active) DispatcherQueue.TryEnqueue(() => { if (_isVisible && !_isPinned) HideFlyout(); });
     }
 
-    private void EvaluateLeftEdgeHover()
+    internal void ShowFromEdge()
     {
-        if (!_isInitialized) return;
-        if (App.GamingMode.IsActive)
-        {
-            _leftEdgeEnterTick = 0;
-            return;
-        }
+        if (_isVisible || !_isInitialized || App.GamingMode.IsActive) return;
+        _isPinned = _isExpanded = false;
+        AppMixerPanel.Visibility = Visibility.Collapsed;
+        RefreshMasterAndMixerAsync();
+        ShowFlyout();
+        _autoHideTimer.Stop();
+        _autoHideTimer.Interval = TimeSpan.FromMilliseconds(900);
+    }
 
-        if (!Win32InteropHelper.GetCursorPos(out var pt)) return;
-        var monitor = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
-        int workH = monitor.rcWork.Bottom - monitor.rcWork.Top;
-        if (workH <= 0) return;
-
-        if (!_isVisible)
-        {
-            // Adaptive poll cadence: 200ms when cursor is far from left edge (~70% fewer idle wakeups),
-            // 60ms when approaching the edge for instant hover trigger.
-            bool nearLeftEdge = pt.X <= monitor.rcWork.Left + 80;
-            var desiredInterval = nearLeftEdge ? TimeSpan.FromMilliseconds(60) : TimeSpan.FromMilliseconds(200);
-            if (_edgePollTimer.Interval != desiredInterval) _edgePollTimer.Interval = desiredInterval;
-
-            int centerY = monitor.rcWork.Top + workH / 2;
-            bool atLeftCenterEdge = pt.X <= monitor.rcWork.Left + 3 && Math.Abs(pt.Y - centerY) <= 140;
-            if (atLeftCenterEdge)
-            {
-                long nowTick = Stopwatch.GetTimestamp();
-                if (_leftEdgeEnterTick == 0)
-                {
-                    _leftEdgeEnterTick = nowTick;
-                }
-                else if ((nowTick - _leftEdgeEnterTick) * 1000.0 / Stopwatch.Frequency >= 90.0)
-                {
-                    _leftEdgeEnterTick = 0;
-                    _isPinned = false;
-                    _isExpanded = false;
-                    AppMixerPanel.Visibility = Visibility.Collapsed;
-                    RefreshMasterAndMixerAsync();
-                    ShowFlyout();
-                    _autoHideTimer.Stop();
-                    _autoHideTimer.Interval = TimeSpan.FromMilliseconds(900);
-                }
-            }
-            else
-            {
-                _leftEdgeEnterTick = 0;
-            }
-        }
-        else if (!_isPinned && !_isAnimating)
+    internal bool TrackPointer(Win32InteropHelper.POINT pt)
+    {
+        if (!_isVisible || _isPinned) return false;
+        if (!_isAnimating)
         {
             bool comboOpen = OutputDeviceCombo?.IsDropDownOpen ?? false;
             bool insideRect = Win32InteropHelper.GetWindowRect(_hwnd, out var rect)
@@ -336,6 +279,7 @@ public sealed partial class VolumeFlyoutWindow : Window
                 _autoHideTimer.Start();
             }
         }
+        return true;
     }
 
     private void ShowFlyout()
@@ -436,7 +380,7 @@ public sealed partial class VolumeFlyoutWindow : Window
     {
         try
         {
-            var monitor = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
+            var monitor = Win32InteropHelper.GetPrimaryMonitorInfo(IntPtr.Zero);
             double scale = Win32InteropHelper.GetScaleFactor(_hwnd);
             double widthDip = _isExpanded ? ExpandedWidthDip : CompactWidthDip;
 

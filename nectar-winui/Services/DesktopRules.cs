@@ -92,3 +92,44 @@ public static class DesktopRules
         }
     }
 }
+
+// Shares the notch's pointer sample. A second monitor past the edge is not a hover.
+internal sealed class ScreenEdgeIntent
+{
+    public enum Side { None, Volume, Brightness }
+    private Side _edge;
+    private long _entered;
+    private bool _fired;
+
+    public void Reset()
+    {
+        _edge = Side.None;
+        _fired = false;
+    }
+
+    public (bool Near, Side Open) Sample(int x, int y, int left, int top, int right, int bottom,
+        bool brightnessEnabled, long now)
+    {
+        if (x < left || x >= right || y < top || y >= bottom)
+        {
+            Reset();
+            return (false, Side.None);
+        }
+        int centerOffset = Math.Abs(y - (top + (bottom - top) / 2));
+        bool volumeBand = centerOffset <= 140;
+        bool lightBand = brightnessEnabled && centerOffset <= Math.Max(80, (bottom - top) / 5);
+        bool near = volumeBand && x < left + 80 || lightBand && x >= right - 80;
+        Side side = volumeBand && x <= left + 3 ? Side.Volume
+            : lightBand && x >= right - 4 ? Side.Brightness : Side.None;
+        if (side != _edge)
+        {
+            _edge = side;
+            _entered = now;
+            _fired = false;
+        }
+        if (side == Side.None || _fired || now - _entered < (side == Side.Volume ? 90 : 120))
+            return (near, Side.None);
+        _fired = true;
+        return (near, side);
+    }
+}

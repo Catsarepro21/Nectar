@@ -29,7 +29,6 @@ public sealed partial class BrightnessFlyoutWindow : Window
 
     private readonly IntPtr _hwnd;
     private readonly DispatcherTimer _autoHideTimer;
-    private readonly DispatcherTimer _edgePollTimer;
     private DesktopAcrylicController? _acrylicController;
     private SystemBackdropConfiguration? _backdropConfig;
 
@@ -39,7 +38,6 @@ public sealed partial class BrightnessFlyoutWindow : Window
     private bool _isExpanded;
     private bool _isPointerInside;
     private bool _isScrubbing;
-    private long _rightEdgeEnterTick;
     private int _lastRgnW;
     private int _lastRgnH;
     private int _lastRgnRad;
@@ -77,13 +75,6 @@ public sealed partial class BrightnessFlyoutWindow : Window
             }
         };
 
-        _edgePollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
-        _edgePollTimer.Tick += (_, _) => EvaluateRightEdgeHover();
-        if (App.Settings.BrightnessEdgeSliderEnabled && !App.GamingMode.IsActive)
-        {
-            _edgePollTimer.Start();
-        }
-
         App.Settings.PresetChanged += OnPresetChanged;
         App.GamingMode.GamingModeChanged += OnGamingModeChanged;
         App.DisplayBrightness.BrightnessChanged += OnBrightnessChanged;
@@ -92,7 +83,6 @@ public sealed partial class BrightnessFlyoutWindow : Window
         {
             StopMotionAnimation();
             _autoHideTimer.Stop();
-            _edgePollTimer.Stop();
             App.Settings.PresetChanged -= OnPresetChanged;
             App.GamingMode.GamingModeChanged -= OnGamingModeChanged;
             App.DisplayBrightness.BrightnessChanged -= OnBrightnessChanged;
@@ -110,15 +100,7 @@ public sealed partial class BrightnessFlyoutWindow : Window
     {
         DispatcherQueue.TryEnqueue(() =>
         {
-            if (App.Settings.BrightnessEdgeSliderEnabled && !App.GamingMode.IsActive)
-            {
-                if (!_edgePollTimer.IsEnabled) _edgePollTimer.Start();
-            }
-            else
-            {
-                _edgePollTimer.Stop();
-                if (_isVisible) HideFlyout();
-            }
+            if (_isVisible && (!App.Settings.BrightnessEdgeSliderEnabled || App.GamingMode.IsActive)) HideFlyout();
         });
     }
 
@@ -351,35 +333,10 @@ public sealed partial class BrightnessFlyoutWindow : Window
         BrightnessModeIcon.Glyph = split.IsSubZero ? "\uE708" : "\uE706"; // Crescent moon vs Sun
     }
 
-    private void EvaluateRightEdgeHover()
+    internal void ShowFromEdge()
     {
-        if (!_isInitialized || !App.Settings.BrightnessEdgeSliderEnabled || App.GamingMode.IsActualGamingActive) return;
-        if (_isVisible) return;
-        if (!Win32InteropHelper.GetCursorPos(out var pt)) return;
-
-        var monitor = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
-        bool approachingRightEdge = pt.X >= monitor.rcWork.Right - 80;
-        var desiredInterval = approachingRightEdge ? TimeSpan.FromMilliseconds(60) : TimeSpan.FromMilliseconds(200);
-        if (_edgePollTimer.Interval != desiredInterval) _edgePollTimer.Interval = desiredInterval;
-        int workH = monitor.rcWork.Bottom - monitor.rcWork.Top;
-        int midY = monitor.rcWork.Top + workH / 2;
-        int bandHalf = Math.Max(80, workH / 5);
-
-        bool nearRightEdge = pt.X >= monitor.rcWork.Right - 4 && Math.Abs(pt.Y - midY) <= bandHalf;
-        if (nearRightEdge)
-        {
-            long now = Environment.TickCount64;
-            if (_rightEdgeEnterTick == 0) _rightEdgeEnterTick = now;
-            if ((now - _rightEdgeEnterTick) >= 120)
-            {
-                _rightEdgeEnterTick = 0;
-                ShowFlyout(expandPanel: false);
-            }
-        }
-        else
-        {
-            _rightEdgeEnterTick = 0;
-        }
+        if (_isInitialized && !_isVisible && App.Settings.BrightnessEdgeSliderEnabled && !App.GamingMode.IsActive)
+            ShowFlyout(expandPanel: false);
     }
 
     private void PositionWindow()
@@ -393,7 +350,7 @@ public sealed partial class BrightnessFlyoutWindow : Window
             int marginPx = (int)Math.Round(RightMarginDip * scale);
             int radPx = (int)Math.Round(22.0 * scale);
 
-            var monitor = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
+            var monitor = Win32InteropHelper.GetPrimaryMonitorInfo(IntPtr.Zero);
             int shownX = monitor.rcWork.Right - wPx - marginPx;
             int hiddenX = monitor.rcWork.Right + marginPx;
             int x = (int)Math.Round(hiddenX + (shownX - hiddenX) * _slideProgress);

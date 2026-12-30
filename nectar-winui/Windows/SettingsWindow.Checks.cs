@@ -43,7 +43,20 @@ public sealed partial class SettingsWindow
 
     private async Task<string> CheckMotion(CancellationToken token)
     {
-        if(DisplayMotionHelper.IsReducedMotionEnabled())return "Reduced motion · skipped";
+        // Sample dispatcher latency even on RDP and machines that disable animation.
+        var delays = new List<double>();
+        for (int i = 0; i < 20; i++)
+        {
+            await Task.Delay(15, token);
+            var sent = Stopwatch.GetTimestamp();
+            var done = new TaskCompletionSource<double>(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (!DispatcherQueue.TryEnqueue(() => done.TrySetResult(Stopwatch.GetElapsedTime(sent).TotalMilliseconds)))
+                return "UI dispatcher unavailable";
+            delays.Add(await done.Task.WaitAsync(token));
+        }
+        delays.Sort();
+        string latency = $"UI queue p95 {delays[18]:0.00} ms (20 samples)";
+        if (DisplayMotionHelper.IsReducedMotionEnabled()) return latency + " · fade skipped for reduced motion";
         var visual=ElementCompositionPreview.GetElementVisual(SessionProgress);
         var anim=visual.Compositor.CreateScalarKeyFrameAnimation();
         anim.InsertKeyFrame(0f,.45f);
@@ -70,7 +83,7 @@ public sealed partial class SettingsWindow
             visual.StopAnimation("Opacity");
             visual.Opacity=1;
         }
-        return intervals>0?$"UI callbacks · longest gap {longest:0.0} ms over {intervals} intervals":"No visible animation samples";
+        return latency + (intervals > 0 ? $" · fade max gap {longest:0.0} ms over {intervals} intervals" : " · no visible animation samples");
     }
 
     private static async Task<string> CheckRestore(CancellationToken token)
@@ -110,6 +123,32 @@ public sealed partial class SettingsWindow
         catch(Exception) when(!token.IsCancellationRequested){return "server unreachable";}
     }
 
+    // One optional per-process GPU sample, taken after the CPU measurement ends.
+    private static string ReadGpuEngine()
+    {
+        try
+        {
+            string prefix = $"pid_{Environment.ProcessId}_";
+            using var query = new System.Management.ManagementObjectSearcher(
+                "SELECT Name, UtilizationPercentage FROM Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine");
+            query.Options.Timeout = TimeSpan.FromSeconds(3);
+            using var results = query.Get();
+            double? peak = null;
+            foreach (System.Management.ManagementObject row in results)
+            {
+                using (row)
+                {
+                    if (row["Name"] is string name && name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                        && row["UtilizationPercentage"] is object value)
+                        peak = Math.Max(peak ?? 0, Convert.ToDouble(value));
+                }
+            }
+            if (peak.HasValue) return $"Busiest Nectar GPU engine at finish: {peak.Value:0.#}%";
+        }
+        catch (Exception) { /* WDDM counters are optional. */ }
+        return "Per-process GPU counters unavailable";
+    }
+
     private async void Session_Click(object sender,RoutedEventArgs e)
     {
         if(_session!=null){_session.Cancel();return;}
@@ -139,23 +178,28 @@ public sealed partial class SettingsWindow
             var clock=Stopwatch.StartNew();
             using var proc=Process.GetCurrentProcess();
             var cpu=proc.TotalProcessorTime;
+            double peakWorkingSet = start.WorkingSetMb;
             int n=0;
             while(clock.Elapsed.TotalSeconds<seconds)
             {
                 await Task.Delay(TimeSpan.FromSeconds(Math.Min(seconds==30?2:15,Math.Max(.1,seconds-clock.Elapsed.TotalSeconds))),token);
                 proc.Refresh();
+                peakWorkingSet = Math.Max(peakWorkingSet, proc.WorkingSet64 / 1048576d);
                 var elapsed=clock.Elapsed;
                 double avg=100*(proc.TotalProcessorTime-cpu).TotalMilliseconds/(elapsed.TotalMilliseconds*Environment.ProcessorCount);
                 double mb=proc.PrivateMemorySize64/1048576d;
                 SessionProgress.Value=Math.Min(100,100*elapsed.TotalSeconds/seconds);
                 SessionReport.Text=$"{elapsed:hh\\:mm\\:ss} · {++n} samples · Nectar CPU {avg:0.00}% average\n"+
-                    $"Private {mb:0.0} MB ({mb-start.PrivateMemoryMb:+0.0;-0.0;0.0}) · Handles {proc.HandleCount} ({proc.HandleCount-start.HandleCount:+0;-0;0})\n"+
+                    $"Peak working set {peakWorkingSet:0.0} MB · Private {mb:0.0} MB ({mb-start.PrivateMemoryMb:+0.0;-0.0;0.0}) · Handles {proc.HandleCount} ({proc.HandleCount-start.HandleCount:+0;-0;0})\n"+
                     $"{start.DisplayRefreshHz:0.#} Hz · {start.FrameBudgetMs:0.0} ms budget · {motion}\n"+
                     $"{restore} · Explorer taskbar {(W.FindWindowW("Shell_TrayWnd",null)!=0?"present":"missing")}\n"+
                     $"NekoDrop at start · {bridge} · BlueBubbles · {bubbles} · Weather {(App.Weather.Current.IsLoaded?"loaded":"unavailable")}";
             }
             SessionProgress.Value=100;
-            SessionReport.Text="Finished · "+SessionReport.Text;
+            string gpu;
+            try { gpu = await Task.Run(ReadGpuEngine, token).WaitAsync(TimeSpan.FromSeconds(4), token); }
+            catch (TimeoutException) { gpu = "GPU sample timed out"; }
+            SessionReport.Text = "Finished · " + SessionReport.Text + "\n" + gpu;
             RefreshDiagnosticsUi();
         }
         catch(OperationCanceledException){SessionReport.Text=SessionProgress.Value<=2?"Checks stopped.":"Stopped · "+SessionReport.Text;}

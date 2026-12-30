@@ -50,6 +50,7 @@ public sealed partial class IslandWindow : Window
     private readonly DispatcherTimer _hoverExpandTimer;
     private readonly DispatcherTimer _collapseDelayTimer;
     private readonly DispatcherTimer _edgePollTimer;
+    private readonly ScreenEdgeIntent _sideEdges = new();
     private bool _isRetracted;
     private long _topEdgeEnterTick;
     private long _lastRetractCheckTick;
@@ -1641,7 +1642,12 @@ public sealed partial class IslandWindow : Window
         // Adaptive idle poll cadence: 200ms when collapsed & cursor is far from top edge (~70% fewer wakeups),
         // 60ms when expanded or approaching the top edge for responsive hover/reveal.
         var monFast = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
-        bool fastPoll = _isExpanded || _showingHud || _showingBanner || pt.Y <= monFast.rcMonitor.Top + 90;
+        var work = monFast.rcWork;
+        var hover = _sideEdges.Sample(pt.X, pt.Y, work.Left, work.Top, work.Right, work.Bottom,
+            App.Settings.BrightnessEdgeSliderEnabled, Environment.TickCount64);
+        bool volumeOpen = ((App)Application.Current).SampleFlyouts(hover.Open, pt);
+        bool fastPoll = _isExpanded || _showingHud || _showingBanner || hover.Near || volumeOpen ||
+            (pt.Y >= monFast.rcMonitor.Top && pt.Y <= monFast.rcMonitor.Top + 90);
         var desiredEdgeInterval = fastPoll ? TimeSpan.FromMilliseconds(60) : TimeSpan.FromMilliseconds(200);
         if (_edgePollTimer.Interval != desiredEdgeInterval) _edgePollTimer.Interval = desiredEdgeInterval;
 
@@ -1649,7 +1655,7 @@ public sealed partial class IslandWindow : Window
         if (_isRetracted && !_isExpanded)
         {
             int centerX = monFast.rcMonitor.Left + monFast.rcMonitor.Width / 2;
-            bool atTopCenter = pt.Y <= monFast.rcMonitor.Top + 3 && Math.Abs(pt.X - centerX) <= 110;
+            bool atTopCenter = pt.Y >= monFast.rcMonitor.Top && pt.Y <= monFast.rcMonitor.Top + 3 && Math.Abs(pt.X - centerX) <= 110;
             if (atTopCenter)
             {
                 if (_topEdgeEnterTick == 0)
@@ -3995,6 +4001,8 @@ public sealed partial class IslandWindow : Window
             if (active)
             {
                 _hoverExpandTimer.Stop();
+                _sideEdges.Reset();
+                _topEdgeEnterTick = 0;
                 if (_edgePollTimer.IsEnabled) _edgePollTimer.Stop();
                 _pendingBlueBubblesBanners.Clear();
                 _overflowBlueBubblesCount = 0;

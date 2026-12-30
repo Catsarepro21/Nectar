@@ -47,19 +47,12 @@ public sealed partial class SubZeroVeilWindow : Window
         Win32InteropHelper.SetWindowLongPtr(_hwnd, Win32InteropHelper.GWL_EXSTYLE, new IntPtr(exStyle));
         _ = SetWindowDisplayAffinity(_hwnd, WdaExcludeFromCapture);
 
-        App.DisplayBrightness.BrightnessChanged += OnBrightnessChanged;
         Closed += (_, _) =>
         {
-            App.DisplayBrightness.BrightnessChanged -= OnBrightnessChanged;
             HideVeil();
         };
 
         Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
-    }
-
-    private void OnBrightnessChanged(object? sender, UnifiedBrightnessSplit split)
-    {
-        DispatcherQueue.TryEnqueue(() => ApplyAlpha(split.VeilAlphaByte));
     }
 
     public void ApplyAlpha(byte alpha)

@@ -65,6 +65,12 @@ public partial class App : Application
     private SubZeroVeilWindow? _subZeroVeilWindow;
     private BrightnessFlyoutWindow? _brightnessFlyoutWindow;
 
+    // Construct auxiliary WinUI windows only on first use, always on the UI queue.
+    private VolumeFlyoutWindow VolumePanel => _volumeFlyoutWindow ??= new VolumeFlyoutWindow();
+    private BrightnessFlyoutWindow LightPanel => _brightnessFlyoutWindow ??= new BrightnessFlyoutWindow();
+    private SpotlightWindow SearchPanel => _spotlightWindow ??= new SpotlightWindow();
+    private RadialRingWindow FileRing => _radialRingWindow ??= new RadialRingWindow();
+
     public App()
     {
         InitializeComponent();
@@ -114,16 +120,18 @@ public partial class App : Application
         _altTabWindow = new AltTabWindow();
         AltTabHook.Initialize(_altTabWindow, enabledByDefault: AltTabHook.IsEnabled);
         AltTabHook.NotchToggleHotkeyPressed += (_, _) => _islandWindow?.ToggleNotchFromHotkey();
-        _spotlightWindow = new SpotlightWindow();
-        AltTabHook.SpotlightHotkeyPressed += (_, _) => _spotlightWindow?.TogglePalette();
+        var ui = _islandWindow.DispatcherQueue;
+        AltTabHook.SpotlightHotkeyPressed += (_, _) => ui.TryEnqueue(ToggleSpotlight);
+        AltTabHook.HardwareVolumeKeyPressed += (_, vk) => ui.TryEnqueue(() => VolumePanel.HandleVolumeKey(vk));
         HardwareHud.Initialize();
         Adaptive.Initialize();
         Privacy.Initialize();
 
-        _volumeFlyoutWindow = new VolumeFlyoutWindow();
-        _radialRingWindow = new RadialRingWindow();
-        _subZeroVeilWindow = new SubZeroVeilWindow();
-        _brightnessFlyoutWindow = new BrightnessFlyoutWindow();
+        DisplayBrightness.BrightnessChanged += (_, split) => ui.TryEnqueue(() =>
+        {
+            if (split.VeilAlphaByte > 0) _subZeroVeilWindow ??= new SubZeroVeilWindow();
+            _subZeroVeilWindow?.ApplyAlpha(split.VeilAlphaByte);
+        });
         DisplayBrightness.InitializeFromHardware();
         ClipboardHistory.Initialize();
         ClipboardSync.RemoteClipboardApplied += (_, msg) => _islandWindow?.ShowTransientToast("Universal Clipboard", msg, "Synced via Mac");
@@ -137,7 +145,8 @@ public partial class App : Application
             _islandWindow?.ShowTransientToast("Nectar Update Verified", $"{rel.TagName} ready to install", "Open Settings to restart & install");
         };
         Updater.StartBackgroundChecks();
-        ShakeShelf.ShakeDetected += (_, _) => _radialRingWindow?.ShowAtCursor(stagedFilePath: null, openedForDrag: true);
+        ShakeShelf.IsEnabled = Settings.RadialRingEnabled;
+        ShakeShelf.ShakeDetected += (_, _) => ui.TryEnqueue(() => FileRing.ShowAtCursor(openedForDrag: true));
         ShakeShelf.Start();
         UsbDevices.DriveArrived += (_, drv) => _islandWindow?.ShowTransientToast("USB Connected", drv.DisplayTitle, drv.CapacitySubtitle);
         UsbDevices.DriveRemoved += (_, drv) => _islandWindow?.ShowTransientToast("USB Removed", drv.DisplayTitle, "Disconnected");
@@ -176,9 +185,9 @@ public partial class App : Application
     public void OpenIslandTab(int tabIndex) => _islandWindow?.OpenExpandedTab(tabIndex, openedExternally: true);
     public void OpenCalendarAgenda() => _islandWindow?.OpenCalendarAgenda(openedExternally: true);
     public void OpenAlertsInbox() => _islandWindow?.OpenAlertsInbox(openedExternally: true);
-    public void ToggleVolumeFlyout() => _volumeFlyoutWindow?.TogglePinned();
-    public void ToggleSpotlight() => _spotlightWindow?.TogglePalette();
-    public void ShowSpotlight(string? initialQuery = null) => _spotlightWindow?.ShowPalette(initialQuery);
+    public void ToggleVolumeFlyout() => VolumePanel.TogglePinned();
+    public void ToggleSpotlight() => SearchPanel.TogglePalette();
+    public void ShowSpotlight(string? initialQuery = null) => SearchPanel.ShowPalette(initialQuery);
     public void RevealDockForSearch() => _dockWindow?.RevealForSearch();
     public int GetDockTopPx() => _dockWindow?.GetDockTopPx() ?? 0;
     public void ShowNotchToast(string title, string body) => _islandWindow?.ShowTransientToast("Nectar", title, body);
@@ -202,9 +211,20 @@ public partial class App : Application
         finally { _choosingFiles = false; }
     }
 
-    public void ShowRadialRingAtCursor(string? stagedFilePath = null) => _radialRingWindow?.ShowAtCursor(stagedFilePath, openedForDrag: false);
-    public void SyncRadialRingEnabled() => _radialRingWindow?.SyncEnabledState();
-    public void ToggleBrightnessFlyout() => _brightnessFlyoutWindow?.TogglePinned();
+    public void ShowRadialRingAtCursor(string? stagedFilePath = null) => FileRing.ShowAtCursor(stagedFilePath, openedForDrag: false);
+    public void SyncRadialRingEnabled()
+    {
+        ShakeShelf.IsEnabled = Settings.RadialRingEnabled;
+        _radialRingWindow?.SyncEnabledState();
+    }
+
+    internal bool SampleFlyouts(ScreenEdgeIntent.Side edge, Win32InteropHelper.POINT pt)
+    {
+        if (edge == ScreenEdgeIntent.Side.Volume) VolumePanel.ShowFromEdge();
+        else if (edge == ScreenEdgeIntent.Side.Brightness) LightPanel.ShowFromEdge();
+        return _volumeFlyoutWindow?.TrackPointer(pt) == true;
+    }
+    public void ToggleBrightnessFlyout() => LightPanel.TogglePinned();
     public void SyncBrightnessEdgeSliderEnabled() => _brightnessFlyoutWindow?.SyncEnabledState();
     public void SyncIzzyPetVisibility() => _islandWindow?.SyncIzzyPetVisibility();
     public void PetIzzy() => _islandWindow?.PetIzzyFromCommand();
@@ -302,7 +322,7 @@ public partial class App : Application
             LaunchScreenCapture(ScreenCaptureMode.GoogleLens);
         }
     }
-    public void StepVolumeFromWheel(int deltaPercent) => _volumeFlyoutWindow?.StepMasterVolume(deltaPercent);
+    public void StepVolumeFromWheel(int deltaPercent) => VolumePanel.StepMasterVolume(deltaPercent);
 
     public void ToggleDownloadCatcher()
     {

@@ -35,7 +35,7 @@ public sealed partial class DockWindow : Window
     private readonly DispatcherTimer _clockTimer;
     private readonly DispatcherTimer _autoHideTimer;
     private readonly DispatcherTimer _previewHoverTimer;
-    private readonly DockPreviewWindow _previewWindow;
+    private DockPreviewWindow? _previewWindow;
     private DockItem? _pendingPreviewItem;
     private Button? _pendingPreviewBtn;
     private readonly List<Button> _dockButtons = [];
@@ -81,7 +81,6 @@ public sealed partial class DockWindow : Window
         InitializeComponent();
         _hwnd = WindowNative.GetWindowHandle(this);
 
-        _previewWindow = new DockPreviewWindow();
         _previewHoverTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(260) };
         _previewHoverTimer.Tick += (_, _) =>
         {
@@ -174,7 +173,7 @@ public sealed partial class DockWindow : Window
             _previewHoverTimer.Stop();
             _displayWatcher?.Dispose();
             _displayWatcher = null;
-            _previewWindow.Close();
+            _previewWindow?.Close();
             StopHwndSlideRendering();
             App.Accent.AccentChanged -= OnAccentChanged;
             App.Dock.VisibilityModeChanged -= OnVisibilityModeChanged;
@@ -336,14 +335,14 @@ public sealed partial class DockWindow : Window
         _lastPointerInsideTime = DateTimeOffset.UtcNow;
         ApplyParabolicHover(-1);
         _previewHoverTimer.Stop();
-        _previewWindow.ScheduleHide();
+        _previewWindow?.ScheduleHide();
     }
 
     private void DockItemsPanel_PointerExited(object sender, PointerRoutedEventArgs e)
     {
         ApplyParabolicHover(-1);
         _previewHoverTimer.Stop();
-        _previewWindow.ScheduleHide();
+        _previewWindow?.ScheduleHide();
     }
 
     private void EvaluateAutoHide()
@@ -360,7 +359,7 @@ public sealed partial class DockWindow : Window
             }
 
             // Never auto-hide while a right-click context menu, Windows tray overflow, or Start/Search is open
-            if (_openFlyoutCount > 0 || _startRevealPinned || _previewWindow.IsPointerInsideOrVisible || App.GamingMode.IsStartOrSearchOpen || App.Taskbar.IsTrayOverflowVisible())
+            if (_openFlyoutCount > 0 || _startRevealPinned || _previewWindow?.IsPointerInsideOrVisible == true || App.GamingMode.IsStartOrSearchOpen || App.Taskbar.IsTrayOverflowVisible())
             {
                 _lastPointerInsideTime = DateTimeOffset.UtcNow;
                 if (_isAutoHidden) StartHwndSlide(hide: false);
@@ -653,7 +652,7 @@ public sealed partial class DockWindow : Window
                 if(group.Count==0)return;
                 exposed=true;
                 _previewHoverTimer.Stop();
-                _previewWindow.HideImmediate();
+                _previewWindow?.HideImmediate();
                 new AppGrid(group).Activate();
             };
             btn.AddHandler(UIElement.PointerReleasedEvent,new PointerEventHandler((_,_)=>hold.Stop()),true);
@@ -670,7 +669,7 @@ public sealed partial class DockWindow : Window
                     return;
                 }
                 _previewHoverTimer.Stop();
-                _previewWindow.HideImmediate();
+                _previewWindow?.HideImmediate();
                 PlayDockLaunchBounce(btn);
                 bool shiftDown = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_SHIFT) & 0x8000) != 0;
                 if (shiftDown)
@@ -694,14 +693,14 @@ public sealed partial class DockWindow : Window
                     {
                         _pendingPreviewItem = captured;
                         _pendingPreviewBtn = btn;
-                        _previewWindow.CancelPendingHide();
+                        _previewWindow?.CancelPendingHide();
                         _previewHoverTimer.Stop();
                         _previewHoverTimer.Start();
                     }
                     else
                     {
                         _previewHoverTimer.Stop();
-                        _previewWindow.ScheduleHide();
+                        _previewWindow?.ScheduleHide();
                     }
                 }
             };
@@ -714,7 +713,7 @@ public sealed partial class DockWindow : Window
                 if (props.IsMiddleButtonPressed)
                 {
                     _previewHoverTimer.Stop();
-                    _previewWindow.HideImmediate();
+                    _previewWindow?.HideImmediate();
                     PlayDockLaunchBounce(btn);
                     App.Dock.LaunchNewWindow(captured);
                     e.Handled = true;
@@ -819,7 +818,7 @@ public sealed partial class DockWindow : Window
 
             var ptDip = btn.TransformToVisual(RootGrid).TransformPoint(new global::Windows.Foundation.Point(btn.ActualWidth * 0.5, 0));
             int anchorX = dockRect.Left + (int)Math.Round(ptDip.X * scale);
-            _previewWindow.ShowForItem(item, anchorX, dockRect.Top, _hwnd);
+            (_previewWindow ??= new DockPreviewWindow()).ShowForItem(item, anchorX, dockRect.Top, _hwnd);
         }
         catch { }
     }

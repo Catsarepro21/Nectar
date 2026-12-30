@@ -710,7 +710,7 @@
                             <Button Click="CopySession_Click" Content="Copy results"/>
                         </StackPanel>
                         <ProgressBar x:Name="SessionProgress" Maximum="100"/>
-                        <TextBlock x:Name="SessionReport" TextWrapping="Wrap" IsTextSelectionEnabled="True" Text="Checks CPU, private memory, handles, animation timing, window recovery and service status."/>
+                        <TextBlock x:Name="SessionReport" TextWrapping="Wrap" IsTextSelectionEnabled="True" Text="Measures CPU, memory, handles and UI timing. Samples GPU use at the end if Windows reports it. Checks window recovery and service status."/>
                         <TextBlock x:Name="DiagnosticsMetricsText"
                                    Text="Click Refresh to sample live CPU, RAM, handle count, and integration health."
                                    FontSize="12"

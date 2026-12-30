@@ -36,9 +36,6 @@ public partial class App
     {
         var island = _islandWindow ?? throw new InvalidOperationException("Missing notch");
         var dock = _dockWindow ?? throw new InvalidOperationException("Missing Dock");
-        var search = _spotlightWindow ?? throw new InvalidOperationException("Missing Spotlight");
-        var ring = _radialRingWindow ?? throw new InvalidOperationException("Missing file ring");
-        var brightness = _brightnessFlyoutWindow ?? throw new InvalidOperationException("Missing brightness flyout");
         var switcher = _altTabWindow ?? throw new InvalidOperationException("Missing switcher");
         var bounds = W.GetPrimaryMonitorInfo(IntPtr.Zero).rcMonitor;
         int width = bounds.Width, height = bounds.Height;
@@ -137,6 +134,7 @@ public partial class App
         island.CollapseForCapture();
         await Task.Delay(350);
 
+        var search = SearchPanel;
         dock.RevealForSearch();
         search.ShowPalette("blu");
         await Burst("ci-search-dock.png", 6);
@@ -149,6 +147,7 @@ public partial class App
         await Task.Delay(350);
 
         SetCursorPos(cx, cy);
+        var ring = FileRing;
         ring.ShowAtCursor(null, openedForDrag: false);
         await Task.Delay(340);
         SetCursorPos(cx, cy - 114);
@@ -156,6 +155,12 @@ public partial class App
         ring.HideRing();
         SetCursorPos(cx, cy);
         await Task.Delay(350);
+        VolumePanel.ShowFromEdge();
+        await Task.Delay(450);
+        await Capture("ci-volume.png");
+        VolumePanel.HideFlyout();
+        await Task.Delay(350);
+        var brightness = LightPanel;
         brightness.ShowCompactPreview();
         await Burst("ci-brightness-compact.png", 3);
         brightness.ExpandFromCompact();
