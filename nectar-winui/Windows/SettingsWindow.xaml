@@ -15,9 +15,10 @@
             <Grid>
                 <TextBlock Text="Settings" FontSize="24" FontWeight="SemiBold" />
                 <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
-                    <Button Content="Get started" Click="Tour_Click" />
+                    <Button Content="Setup" Click="Setup_Click" />
+                    <Button Content="Practice" Click="Tour_Click" />
                     <Button Content="Shortcuts &amp; gestures" Click="Gestures_Click" />
-                    <Button Content="Browse actions" Click="Explore_Click" />
+                    <Button Content="Actions" Click="Explore_Click" />
                 </StackPanel>
             </Grid>
             <Grid ColumnSpacing="10">
@@ -32,8 +33,8 @@
                           AutomationProperties.Name="Settings section" SelectionChanged="SectionPicker_SelectionChanged" />
             </Grid>
             <StackPanel x:Name="WelcomeStrip" Orientation="Horizontal" Spacing="10" Visibility="Collapsed">
-                <TextBlock VerticalAlignment="Center" Text="New to Nectar? Try the Dock and pointer gestures."/>
-                <Button Content="Practice" Click="Tour_Click"/>
+                <TextBlock VerticalAlignment="Center" Text="New to Nectar? Choose Practice above to try two gestures."/>
+
                 <Button Content="Skip" Click="Skip_Click"/>
             </StackPanel>
             <TextBlock x:Name="NothingFound" Visibility="Collapsed" TextWrapping="Wrap"
@@ -44,6 +45,21 @@
                 <StackPanel x:Name="GestureResults" Spacing="6" Visibility="Collapsed">
                     <TextBlock Text="Shortcuts &amp; gestures" FontSize="15" FontWeight="SemiBold" />
                 </StackPanel>
+                <Border x:Name="SetupCard" Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="18,16">
+                    <StackPanel Spacing="12">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <StackPanel VerticalAlignment="Center" Spacing="3">
+                                <TextBlock Text="Integration setup" FontSize="16" FontWeight="SemiBold" />
+                                <TextBlock x:Name="SetupSummary" TextWrapping="Wrap" FontSize="12" Foreground="#CEFFFFFF" />
+                            </StackPanel>
+                            <Button x:Name="RefreshSetup" Grid.Column="1" Content="Check status" Click="RefreshSetup_Click" />
+                        </Grid>
+                        <StackPanel x:Name="SetupRows" Spacing="12" />
+                        <TextBlock Text="Check status tests the saved server address and the local transfer service. It sends no messages and leaves hardware settings alone."
+                                   TextWrapping="Wrap" FontSize="12" Foreground="#B3FFFFFF" />
+                    </StackPanel>
+                </Border>
+
                 <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="18,16">
                     <StackPanel Spacing="12">
                         <TextBlock Text="Appearance" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
@@ -136,9 +152,9 @@
                         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
                             <StackPanel Grid.Column="0" VerticalAlignment="Center">
                                 <TextBlock Text="NekoDrop · AirDrop from the notch" FontSize="13" FontWeight="SemiBold" Foreground="#FFFFFFFF" />
-                                <TextBlock x:Name="SettingsNekoStatusText" Text="Checking..." FontSize="11.5" Foreground="#B3FFFFFF" />
+                                <TextBlock x:Name="SettingsNekoStatusText" TextWrapping="Wrap" Text="Checking..." FontSize="11.5" Foreground="#B3FFFFFF" />
                             </StackPanel>
-                            <Button Grid.Column="1" Content="Launch" Click="LaunchNekoDrop_Click" CornerRadius="8" />
+                            <Button Grid.Column="1" x:Name="NekoLaunch" Content="Launch" Click="LaunchNekoDrop_Click" CornerRadius="8" />
                             <Button Grid.Column="2" Content="Refresh" Click="RefreshNekoDrop_Click" CornerRadius="8" />
                         </Grid>
 
@@ -405,9 +421,9 @@
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Button Content="Apply BlueBubbles" Click="ApplyBlueBubbles_Click" CornerRadius="8" />
                                 <Button Content="Open Find My" Click="OpenFindMy_Click" CornerRadius="8" />
-                                <Button Content="Test Find My" Click="TestFindMy_Click" CornerRadius="8" />
-                                <TextBlock x:Name="BlueBubblesStatusText" Text="" FontSize="12" Foreground="{StaticResource StatusMonochromeBrush}" VerticalAlignment="Center" />
+                                <Button x:Name="FindMyTest" Content="Test Find My" Click="TestFindMy_Click" CornerRadius="8" />
                             </StackPanel>
+                            <TextBlock x:Name="BlueBubblesStatusText" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource StatusMonochromeBrush}" />
                             <TextBlock x:Name="FindMyDiagStatusText" Text="" FontSize="11.5" Foreground="#94A3B8" TextWrapping="Wrap" />
                         </StackPanel>
 
@@ -449,8 +465,8 @@
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Button Content="Save SignalRGB" Click="SaveSignalRgb_Click" CornerRadius="8" />
                                 <Button Content="Test UDP Packet" Click="TestSignalRgbUdp_Click" CornerRadius="8" />
-                                <TextBlock x:Name="SignalRgbStatusText" Text="" FontSize="12" Foreground="{StaticResource StatusMonochromeBrush}" VerticalAlignment="Center" />
                             </StackPanel>
+                            <TextBlock x:Name="SignalRgbStatusText" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource StatusMonochromeBrush}" />
                         </StackPanel>
 
                         <StackPanel Spacing="6">

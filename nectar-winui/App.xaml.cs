@@ -422,6 +422,12 @@ public partial class App : Application
     }
 
 
+    internal void OpenSetup()
+    {
+        OpenSettings();
+        _settingsWindow?.ShowSetup();
+    }
+
     internal void OpenChecks()
     {
         OpenSettings();

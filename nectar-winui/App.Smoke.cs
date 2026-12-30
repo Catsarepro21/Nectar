@@ -107,6 +107,9 @@ public partial class App
         {
             Present(settings);
             await WaitFor(() => ((FrameworkElement)settings.Content).IsLoaded, "Settings");
+            settings.ExerciseSetup();
+            await Task.Delay(450);
+            await Capture("ci-setup.png");
             settings.ExerciseDashboard();
             await Task.Delay(420);
             await Capture("ci-diagnostics.png");

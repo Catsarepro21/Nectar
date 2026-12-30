@@ -57,7 +57,11 @@ public sealed partial class SettingsWindow : Window
         }
         SectionPicker.SelectedIndex = 0;
         ToolGlass.Attach(this, (FrameworkElement)Content);
-        AppWindow.Resize(new SizeInt32(760, 740));
+        var work = Win32InteropHelper.GetMonitorInfoFromCursor().rcWork;
+        double scale = Win32InteropHelper.GetDpiForWindow(WindowNative.GetWindowHandle(this)) / 96d;
+        int width = Math.Min(work.Width, (int)(760 * Math.Max(1, scale)));
+        int height = Math.Min(work.Height, (int)(740 * Math.Max(1, scale)));
+        AppWindow.MoveAndResize(new RectInt32(work.Left + (work.Width - width) / 2, work.Top + (work.Height - height) / 2, width, height));
         if (Microsoft.UI.Windowing.AppWindowTitleBar.IsCustomizationSupported())
         {
             var tb = AppWindow.TitleBar;
@@ -135,6 +139,7 @@ public sealed partial class SettingsWindow : Window
         WallpaperToggle.IsOn=App.Settings.WallpaperTint;
         UpdateWallpaperHint();
         BuildAccentSwatches();
+        BuildSetupRows();
         ApplyNekoStatus(App.NekoDrop.Current);
         ApplyWeatherStatus(App.Weather.Current);
 
@@ -153,6 +158,9 @@ public sealed partial class SettingsWindow : Window
 
         Closed += (_, _) =>
         {
+            _setupClosed = true;
+            _setupCancellation.Cancel();
+            _setupCancellation.Dispose();
             _session?.Cancel();
             App.Accent.AccentChanged -= OnAccentChanged;
             App.Taskbar.HideTaskbarChanged -= OnHideTaskbarChanged;
@@ -198,12 +206,7 @@ public sealed partial class SettingsWindow : Window
 
     internal void ShowBlueBubbles()
     {
-        SettingsSearchBox.Text = "BlueBubbles";
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            BlueBubblesUrlBox.Focus(FocusState.Programmatic);
-            BlueBubblesUrlBox.StartBringIntoView();
-        });
+        FocusSetting(BlueBubblesUrlBox);
     }
 
     public void BringToFront()
@@ -279,6 +282,8 @@ public sealed partial class SettingsWindow : Window
 
     private void ApplyNekoStatus(NekoSnapshot snapshot)
     {
+        if (_setupClosed) return;
+        UpdateTransferRow(snapshot);
         SettingsNekoStatusText.Text = snapshot.Connected
             ? $"Connected • {snapshot.Devices.Count} nearby device(s) ({snapshot.State})"
             : snapshot.StatusText;
@@ -631,6 +636,7 @@ public sealed partial class SettingsWindow : Window
         FanControlStatusText.Text = App.Telemetry.IsFanControlDetected
             ? $"Saved ({App.Telemetry.FanProfiles.Count} profile(s))"
             : "Saved (FanControl exe/API not detected)";
+        UpdateSetupRows();
     }
 
     private void SyncKeepAwakeCombo()
@@ -734,6 +740,10 @@ public sealed partial class SettingsWindow : Window
         string pwd = BlueBubblesPasswordBox.Password ?? string.Empty;
         int pollSec = int.TryParse((BlueBubblesPollBox.Text ?? "0").Trim(), out int p) ? p : 0;
         App.BlueBubbles.Configure(url, pwd, pollSec);
+        _serverRevision++;
+        _reachability = _findMyResult = null;
+        FindMyDiagStatusText.Text = "";
+        UpdateSetupRows();
         BlueBubblesPollBox.Text = App.BlueBubbles.PollSeconds.ToString();
         App.Settings.SaveToDisk();
         BlueBubblesStatusText.Text = App.BlueBubbles.StatusMessage;
@@ -784,6 +794,7 @@ public sealed partial class SettingsWindow : Window
         });
         App.Settings.SaveToDisk();
         LoadAdaptiveSettingsUi();
+        UpdateSetupRows();
         SignalRgbStatusText.Text = $"Saved · {App.SignalRgb.StatusMessage} ({App.SignalRgb.Presets.Count} preset(s))";
     }
 
@@ -799,11 +810,21 @@ public sealed partial class SettingsWindow : Window
 
     private async void TestFindMy_Click(object sender, RoutedEventArgs e)
     {
-        FindMyDiagStatusText.Text = "Checking BlueBubbles Find My endpoint...";
-        var res = await App.FindMy.FetchDevicesAsync();
-        FindMyDiagStatusText.Text = res.Ok
-            ? $"Find My OK: {res.StatusMessage}"
-            : $"Find My ({res.Capability.State}): {res.Capability.Headline} — {res.Capability.Guidance}";
+        if (!App.BlueBubbles.IsConfigured) { ShowBlueBubbles(); return; }
+        int revision = _serverRevision;
+        FindMyTest.IsEnabled = false;
+        FindMyDiagStatusText.Text = "Checking Find My on your Mac…";
+        try
+        {
+            var res = await App.FindMy.FetchDevicesAsync(_setupCancellation.Token);
+            if (_setupClosed || revision != _serverRevision) return;
+            _findMyResult = res.Ok
+                ? res.Capability.State == FindMyResponseState.Empty ? "Connected · no devices returned" : "Connected · open the map to view devices"
+                : res.Capability.Headline;
+            FindMyDiagStatusText.Text = res.Ok ? _findMyResult : $"{_findMyResult} · {res.Capability.Guidance}";
+            UpdateSetupRows();
+        }
+        finally { if (!_setupClosed) FindMyTest.IsEnabled = true; }
     }
 
     private void StreamingManualOverrideToggle_Toggled(object sender, RoutedEventArgs e)
@@ -891,7 +912,7 @@ public sealed partial class SettingsWindow : Window
             bool match = SectionPicker.SelectedIndex <= 0 || SectionPicker.SelectedIndex == index;
             if (match && terms.Length > 0)
             {
-                var labels = string.Join(" ", Labels(card));
+                var labels = card == SetupCard ? "Integration setup checklist connect devices" : string.Join(" ", Labels(card));
                 match = terms.All(term => labels.Contains(term, StringComparison.OrdinalIgnoreCase));
             }
             card.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
