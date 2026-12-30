@@ -159,7 +159,7 @@ internal static class DesktopTools
         }
     }
 
-    public static void Open(string tab, nint target = 0, string? file = null)
+    public static void Open(string tab, nint target = 0, string? file = null,string? gesture=null)
     {
         (Microsoft.UI.Xaml.Application.Current as App)?.MakeRoomForDesktopTools();
         if (panel is null)
@@ -171,6 +171,7 @@ internal static class DesktopTools
         var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(panel);
         if (W.IsIconic(hwnd)) W.ShowWindow(hwnd,W.SW_RESTORE);
         panel.Activate();
+        if(gesture!=null)panel.FocusGesture(gesture);
         W.SetForegroundWindow(hwnd);
     }
 

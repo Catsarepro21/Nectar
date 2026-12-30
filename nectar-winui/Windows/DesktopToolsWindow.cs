@@ -23,7 +23,17 @@ internal sealed class DesktopToolsWindow : Window
     private readonly TextBlock heading = new() { FontSize = 24, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
     private readonly DispatcherTimer dwell = new() { Interval = TimeSpan.FromMilliseconds(620) };
     private static readonly List<string> basket = [];
-    private static readonly List<(string From,string To,long Size, DateTime Modified)> undo = [];
+    private readonly Dictionary<int,CheckBox> choices=[];
+    internal void FocusGesture(string key)
+    {
+        int id=EverydayRules.GestureId(key);
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,()=>{
+            if(closed||page!="Keys"||!choices.TryGetValue(id,out var control))return;
+            control.Focus(FocusState.Keyboard);
+            control.StartBringIntoView(new BringIntoViewOptions{VerticalAlignmentRatio=.4,AnimationDesired=false});
+            status.Text=(control.IsChecked==true?"On · ":"Off · ")+control.Content;
+        });
+    }
     private readonly TextBox bindings = new() { AcceptsReturn = true, Height = 150, TextWrapping = TextWrapping.Wrap,
         PlaceholderText = "code.exe,Ctrl+Alt+C,Copy reference\n*,Alt+Shift+N,New item" };
     private readonly TextBlock conflicts = Note("");
@@ -194,7 +204,7 @@ internal sealed class DesktopToolsWindow : Window
         ChangeHistory.Session.Add("file move",()=>{
             if(!EverydayRules.CanRestore(dest,source,length,stamp))return false;
             File.Move(dest,source,false);
-            undo.RemoveAll(x=>x.From==dest && x.To==source);
+
             UpdateCollectedPath(dest,source);
             return true;
         });
@@ -666,6 +676,7 @@ internal sealed class DesktopToolsWindow : Window
         var plans=new List<(CheckBox Box,string Path,string Dest,long Length,DateTime Changed)>();
         var apply=Btn("Move selected",()=>
         {
+            var batch=new List<(string From,string To,long Size,DateTime Modified)>();
             int moved=0, skipped=0;
             foreach (var plan in plans.Where(x=>x.Box.IsChecked==true))
             {
@@ -677,36 +688,30 @@ internal sealed class DesktopToolsWindow : Window
                     var dir=Directory.CreateDirectory(Path.GetDirectoryName(plan.Dest)!);
                     if (dir.Attributes.HasFlag(FileAttributes.ReparsePoint)) { skipped++;continue; }
                     File.Move(plan.Path,plan.Dest,false);
-                    TrackMove(plan.Path,plan.Dest);
-                    undo.Add((plan.Dest,plan.Path,plan.Length,plan.Changed));
+                    batch.Add((plan.Dest,plan.Path,plan.Length,plan.Changed));
                     UpdateCollectedPath(plan.Path,plan.Dest);
                     moved++;
                 }
                 catch(Exception) { skipped++; }
             }
+            if(batch.Count>0)ChangeHistory.Session.Add($"download sort ({batch.Count})",()=>{
+                int restored=0;
+                foreach(var item in batch)
+                {
+                    try
+                    {
+                        if(!EverydayRules.CanRestore(item.From,item.To,item.Size,item.Modified))continue;
+                        File.Move(item.From,item.To,false);
+                        UpdateCollectedPath(item.From,item.To);
+                        restored++;
+                    }catch(IOException){}catch(UnauthorizedAccessException){}
+                }
+                return restored==batch.Count;
+            });
             ShowPage("Sort");
             status.Text=$"{moved} moved · {skipped} skipped";
         });
-        var back=Btn("Undo moves",()=>{
-            foreach(var item in undo.ToArray())
-            {
-                try
-                {
-                    if (File.GetAttributes(Path.GetDirectoryName(item.From)!).HasFlag(FileAttributes.ReparsePoint)) continue;
-                    var file = new FileInfo(item.From);
-                    if (!file.Exists || file.Length!=item.Size || file.LastWriteTimeUtc!=item.Modified ||
-                        file.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
-                    File.Move(item.From,item.To,false);
-                    UpdateCollectedPath(item.From,item.To);
-                    undo.Remove(item);
-                }
-                catch(Exception) { }
-            }
-            ShowPage("Sort");
-            status.Text=undo.Count==0?"Restored.":$"{undo.Count} could not be restored.";
-        });
-        back.IsEnabled=undo.Count>0;
-        back.Content = undo.Count > 0 ? $"Undo moves ({undo.Count})" : "Undo moves";
+;
         apply.IsEnabled=false;
         void UpdateSelection()
         {
@@ -714,7 +719,7 @@ internal sealed class DesktopToolsWindow : Window
             apply.Content=count==0 ? "Move selected" : $"Move selected ({count})";
             apply.IsEnabled=count>0;
         }
-        body.Children.Add(Row(apply,back));
+        body.Children.Add(Row(apply,Note("Use Undo above to reverse the last sort.")));
         foreach(var (file,origin) in files)
         {
             string category=DesktopRules.Category(file.Name,origin);
@@ -751,11 +756,14 @@ internal sealed class DesktopToolsWindow : Window
     {
         heading.Text="Shortcuts, gestures & Explorer";
         body.Children.Add(Note("Choose the gestures you want. Hold the keys to try them, or use Undo to reverse a recent change."));
+        choices.Clear();
         var ink=new CheckBox { Content="Hold Ctrl + Alt + F8 to zoom and draw arrows", IsChecked=DesktopTools.InkEnabled };
         ink.Click+=(_,_)=>Guard(()=>{ DesktopTools.Configure(1,ink.IsChecked==true);CheckKeys(); });
+        choices[1]=ink;
         body.Children.Add(ink);
         var shell=new CheckBox { Content="Explorer  ·  Show more options → Nectar file actions", IsChecked=DesktopTools.ExplorerEnabled };
         shell.Click+=(_,_)=>Guard(()=>DesktopTools.Configure(0,shell.IsChecked==true));
+        choices[0]=shell;
         body.Children.Add(shell);
         foreach(var (id,title) in new[]{(2,"Magnetic window edges"),(3,"Ctrl + Alt + F9 to repeat the last snip"),(4,"Folder drop beside supported Save As dialogs"),
             (5,"Quick Look · Space in Explorer, then ← or → to browse"),
@@ -777,6 +785,7 @@ internal sealed class DesktopToolsWindow : Window
                 status.Text=on?"Enabled · "+title:"Disabled";
                 CheckKeys();
             });
+            choices[id]=toggle;
             body.Children.Add(toggle);
         }
         body.Children.Add(new TextBlock{Text="Check shortcut conflicts",FontSize=18});

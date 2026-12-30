@@ -317,8 +317,12 @@ public partial class App : Application
                 await CaptureAsync("ci-browse-share.png",sx,sy,sw,sh);
                 OnUi(() =>
                 {
-                    try{_spotlightWindow?.ExerciseGuide();}
-                    catch(Exception ex){Win32InteropHelper.Log("Guide navigation error: "+ex);}
+                    try{(_spotlightWindow??throw new InvalidOperationException("Missing Spotlight")).ExerciseGuide();}
+                    catch(Exception ex)
+                    {
+                        Win32InteropHelper.Log("Guide navigation error: "+ex);
+                        Environment.Exit(1);
+                    }
                     _spotlightWindow?.HidePalette();
                 });
                 await Task.Delay(140);

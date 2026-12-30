@@ -49,6 +49,8 @@ public static class ConvenienceRules
 
 public static class EverydayRules
 {
+    public static readonly string[] GestureKeys=["explorer","draw","magnet","repeat","save","peek","folders","movebehind","locate","levels","spring"];
+    public static int GestureId(string key)=>Array.IndexOf(GestureKeys,key);
     public static int NameLength(string name)
     {
         int dot = name.LastIndexOf('.');

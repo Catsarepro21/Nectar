@@ -20,6 +20,14 @@ public class EverydayTests
         Assert.False(EverydayRules.CanPreviewText("a.txt.exe"));
     }
 
+    [Theory]
+    [InlineData("explorer",0)]
+    [InlineData("peek",5)]
+    [InlineData("spring",10)]
+    [InlineData("folders",6)]
+    [InlineData("unknown",-1)]
+    public void LinkTargetsSpecificControl(string key,int id)=>Assert.Equal(id,EverydayRules.GestureId(key));
+
     [Fact]
     public void HistoryIsBoundedAndSkipsStaleChanges()
     {

@@ -184,6 +184,7 @@ public sealed partial class SpotlightWindow : Window
             EnsureLocalFilesIndexedAsync();
             _cachedCatalog = BuildCatalog();
             _isVisible = true;
+            _beforeGuide="";
             _guidePage = 0;
             _lastOpenedTick = Stopwatch.GetTimestamp();
             _selectedIndex = 0;
@@ -581,7 +582,7 @@ public sealed partial class SpotlightWindow : Window
             ("repeat","Repeat the last screenshot","Enable Ctrl+Alt+F9 to snip the same area again"),
             ("save","Jump to a Save As folder","Enable folder drops beside supported Save As dialogs"),
             ("explorer","Explorer right-click menu","Set up Nectar actions on files and folders") })
-            catalog.Add(new PaletteItem("act:setup:"+key,title,tip,"\uE713",PaletteItemKind.Action,"Set up","tools:Keys"));
+            catalog.Add(new PaletteItem("act:setup:"+key,title,tip,"\uE713",PaletteItemKind.Action,"Set up","gesture:"+key));
 
         catalog.Add(new PaletteItem("act:undo","Undo last Nectar change","Restore a file move, rename, snap or glass style","\uE7A7",PaletteItemKind.Action,"Undo","undo_change"));
         catalog.Add(new PaletteItem("act:desktop","Show or restore desktop","Run again to bring your windows back","\uE7F4",PaletteItemKind.Action,"Windows","show_desktop"));
@@ -1103,6 +1104,10 @@ public sealed partial class SpotlightWindow : Window
 #if CI_SMOKE || DEBUG
     internal void ExerciseGuide()
     {
+        SearchBox.Text="sample";
+        ToggleGuide();
+        ToggleGuide();
+        if(SearchBox.Text!="sample")throw new InvalidOperationException("Prior search lost");
         SearchBox.Text="? share";
         RefreshResults(SearchBox.Text);
         if(!_currentResults.Any(item=>item.Payload=="share_files"))throw new InvalidOperationException("Windows Share missing");
@@ -1118,9 +1123,11 @@ public sealed partial class SpotlightWindow : Window
     private int _guidePages;
     private bool Browsing => SearchBox.Text.StartsWith('?');
     private void Browse_Click(object sender, RoutedEventArgs e) => ToggleGuide();
+    private string _beforeGuide="";
     private void ToggleGuide()
     {
-        SearchBox.Text = Browsing ? string.Empty : "? ";
+        if(!Browsing)_beforeGuide=SearchBox.Text;
+        SearchBox.Text = Browsing ? _beforeGuide : "? ";
         FocusSearch();
     }
     private void FocusSearch()
@@ -1716,7 +1723,11 @@ public sealed partial class SpotlightWindow : Window
         switch (payload)
         {
             case "show_desktop": ExplorerTools.Desktop(); break;
-            case "reopen_folder": ExplorerTools.Reopen(); break;
+            case string setting when setting.StartsWith("gesture:",StringComparison.Ordinal):
+                DesktopTools.Open("Keys",gesture:setting[8..]);break;
+            case "reopen_folder":
+                if(ExplorerTools.History)ExplorerTools.Reopen();else DesktopTools.Open("Keys",gesture:"folders");
+                break;
             case "undo_change": DesktopTools.Undo(); break;
             case "share_files": app?.ShareFiles(); break;
             case "settings": app?.OpenSettings(); break;
