@@ -767,7 +767,11 @@ public sealed partial class IslandWindow : Window
         _targetWidthDip = Math.Clamp(targetW, 144.0, FixedHwndWidthDip);
         _targetHeightDip = Math.Clamp(targetH, 28.0, FixedHwndHeightDip);
 
-        if (immediate)
+        if (!immediate && !_springActive &&
+            Math.Abs(_curWidthDip - _targetWidthDip) < 0.01 &&
+            Math.Abs(_curHeightDip - _targetHeightDip) < 0.01) return;
+
+        if (immediate || DisplayMotionHelper.IsReducedMotionEnabled())
         {
             StopNotchSpring();
             _curWidthDip = _targetWidthDip;

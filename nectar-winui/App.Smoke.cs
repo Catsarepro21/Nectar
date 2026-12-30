@@ -36,7 +36,7 @@ public partial class App
     {
         var island = _islandWindow ?? throw new InvalidOperationException("Missing notch");
         var dock = _dockWindow ?? throw new InvalidOperationException("Missing Dock");
-        var switcher = _altTabWindow ?? throw new InvalidOperationException("Missing switcher");
+        if (AltTabHook.SurfaceCreated) throw new InvalidOperationException("Switcher constructed before first use");
         var bounds = W.GetPrimaryMonitorInfo(IntPtr.Zero).rcMonitor;
         int width = bounds.Width, height = bounds.Height;
         int cx = bounds.Left + width / 2, cy = bounds.Top + height / 2, frame = 0;
@@ -179,7 +179,10 @@ public partial class App
         await Burst("ci-brightness-flyout.png", 4);
         brightness.DismissSmokePreview();
         await Task.Delay(380);
-        switcher.ShowAndCycle(1);
+        AltTabHook.OpenForSmoke();
+        await WaitFor(() => AltTabHook.SurfaceCreated, "first switcher request");
+        var switcher = AltTabHook.SmokeSurface ?? throw new InvalidOperationException("Missing switcher");
+        await WaitFor(() => W.IsWindowVisible(WinRT.Interop.WindowNative.GetWindowHandle(switcher)), "visible switcher");
         await Task.Delay(380);
         await Capture("ci-alttab.png");
         int size = Math.Min(540, Math.Min(width, height));

@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$BuildDir,
-    [Parameter(Mandatory)][string]$OutDir
+    [Parameter(Mandatory)][string]$OutDir,
+    [ValidateRange(30,1800)][int]$IdleSeconds = 90
 )
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
@@ -37,10 +38,15 @@ try {
     $start.Environment.Remove('NECTAR_VISUAL_SMOKE') | Out-Null
     $process = [Diagnostics.Process]::Start($start)
     $report = Join-Path $OutDir 'hosted-idle.json'
-    & (Join-Path $install 'scripts/measure-nectar-perf.ps1') -ProcessId $process.Id -Profile quick -WarmupSeconds 10 -OutJsonPath $report
+    & (Join-Path $install 'scripts/measure-nectar-perf.ps1') -ProcessId $process.Id -Profile quick -DurationSeconds $IdleSeconds -WarmupSeconds 10 -OutJsonPath $report
     $perf = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
     if (-not $perf.ValidRun -or $process.HasExited) { throw 'Packaged app did not survive the idle check.' }
     Write-Host "Verified extracted payload and startup of $($asset.AssetName)"
+    $process.Kill()
+    $process.WaitForExit(5000) | Out-Null
+    $process.Dispose()
+    $process = $null
+    & "$PSScriptRoot/test-crash-recovery.ps1" -InstallDir $install -ReportPath (Join-Path $OutDir 'crash-recovery.json')
 } finally {
     if ($process) {
         if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit(5000) | Out-Null }

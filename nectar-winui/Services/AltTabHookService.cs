@@ -29,6 +29,7 @@ public sealed class AltTabHookService : IDisposable
     private Win32InteropHelper.LowLevelKeyboardProc? _proc;
     private GCHandle _procPin;
     private AltTabWindow? _window;
+    private Microsoft.UI.Dispatching.DispatcherQueue? _ui;
     private volatile bool _isEnabled = true;
     private bool _holdingH, _repeatDown, _peekDown, _moveDown;
     private volatile bool _switcherVisible;
@@ -65,15 +66,41 @@ public sealed class AltTabHookService : IDisposable
         }
     }
 
-    public void Initialize(AltTabWindow window, bool enabledByDefault = true)
+    public void Initialize(Microsoft.UI.Dispatching.DispatcherQueue ui, bool enabledByDefault = true)
     {
-        _window = window;
+        _ui = ui;
         _isEnabled = enabledByDefault;
         lock (_hookLock)
         {
             if (!_shutdown) InstallHook();
         }
     }
+
+    // The low-level keyboard callback must return promptly. Construct the surface
+    // and run each command on the owning UI queue in input order.
+    private void QueueSwitcher(Action<AltTabWindow> command, bool create = false, long sessionId = 0)
+    {
+        if (_ui?.TryEnqueue(() =>
+        {
+            if (_shutdown || !_isEnabled || App.GamingMode.IsActive) return;
+            try
+            {
+                if (create) _window ??= new AltTabWindow();
+                if (_window is { } window) command(window);
+            }
+            catch (Exception ex)
+            {
+                NotifyHidden(sessionId);
+                Win32InteropHelper.Log($"Switcher request failed: {ex.Message}");
+            }
+        }) != true) NotifyHidden(sessionId);
+    }
+
+#if CI_SMOKE || DEBUG
+    internal bool SurfaceCreated => _window is not null;
+    internal AltTabWindow? SmokeSurface => _window;
+    internal void OpenForSmoke() => QueueSwitcher(w => w.ShowAndCycle(1), create: true);
+#endif
 
     /// <summary>
     /// Emergency recovery: completely unregisters Nectar's global WH_KEYBOARD_LL hook
@@ -87,9 +114,8 @@ public sealed class AltTabHookService : IDisposable
         InterceptVolumeKeys = false;
         NotchHotkeyPreset = NotchHotkeyPreset.Disabled;
         SpotlightHotkeyPreset = SpotlightHotkeyPreset.Disabled;
-        bool dismiss = _switcherVisible;
         UninstallHook();
-        if (dismiss) _window?.CancelAndHide();
+        _ui?.TryEnqueue(() => _window?.CancelAndHide());
         ExplorerTools.Stop();
         MagneticEdges.Enable(false);
         Nectar.WinUI.Windows.SaveDrop.Configure(false);
@@ -197,7 +223,7 @@ public sealed class AltTabHookService : IDisposable
             }
             if(vk==0x48 && (_holdingH || (_isEnabled && _switcherVisible && isKeyDown)))
             {
-                if(isKeyDown && !_holdingH)_window?.ToggleSelectedApp();
+                if(isKeyDown && !_holdingH)QueueSwitcher(w => w.ToggleSelectedApp());
                 _holdingH=!isKeyUp;
                 return (IntPtr)1;
             }
@@ -273,7 +299,7 @@ public sealed class AltTabHookService : IDisposable
                 string keyName = vk == Win32InteropHelper.VK_CAPITAL ? "Caps Lock" : "Num Lock";
                 // Toggle state flips immediately after this keydown is processed; read on UI/dispatcher thread when available
                 // so GetKeyState queries a thread with a live message queue instead of a thread-pool worker.
-                var dq = _window?.DispatcherQueue;
+                var dq = _ui;
                 if (dq is not null)
                 {
                     _ = Task.Run(async () =>
@@ -383,7 +409,7 @@ public sealed class AltTabHookService : IDisposable
             }
 
             // 4. Kinetic Orbit Alt+Tab interception
-            if (_isEnabled && _window is not null)
+            if (_isEnabled && _ui is not null)
             {
                 bool altDown = (info.flags & 0x20) != 0 || (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_MENU) & 0x8000) != 0;
                 bool ctrlDown = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_CONTROL) & 0x8000) != 0;
@@ -396,11 +422,11 @@ public sealed class AltTabHookService : IDisposable
                     {
                         _switcherVisible = true;
                         long sid = Interlocked.Increment(ref _switcherSessionId);
-                        _window.ShowAndCycle(delta, sid);
+                        QueueSwitcher(w => w.ShowAndCycle(delta, sid), create: true, sessionId: sid);
                     }
                     else
                     {
-                        _window.CycleSelection(delta);
+                        QueueSwitcher(w => w.CycleSelection(delta));
                     }
                     return (IntPtr)1;
                 }
@@ -414,7 +440,7 @@ public sealed class AltTabHookService : IDisposable
                         if (!lAltDown && !rAltDown)
                         {
                             _switcherVisible = false;
-                            _window.CommitAndHide();
+                            QueueSwitcher(w => w.CommitAndHide());
                         }
                     }
                     else if (isKeyDown)
@@ -423,28 +449,28 @@ public sealed class AltTabHookService : IDisposable
                         {
                             // Alt keyup was lost (e.g. UAC / elevated window); recover cleanly without swallowing user keys
                             _switcherVisible = false;
-                            _window.CommitAndHide();
+                            QueueSwitcher(w => w.CommitAndHide());
                         }
                         else if (vk == Win32InteropHelper.VK_ESCAPE)
                         {
                             _switcherVisible = false;
-                            _window.CancelAndHide();
+                            QueueSwitcher(w => w.CancelAndHide());
                             return (IntPtr)1;
                         }
                         else if (vk == Win32InteropHelper.VK_RETURN)
                         {
                             _switcherVisible = false;
-                            _window.CommitAndHide();
+                            QueueSwitcher(w => w.CommitAndHide());
                             return (IntPtr)1;
                         }
                         else if (vk == Win32InteropHelper.VK_LEFT || vk == Win32InteropHelper.VK_UP)
                         {
-                            _window.CycleSelection(-1);
+                            QueueSwitcher(w => w.CycleSelection(-1));
                             return (IntPtr)1;
                         }
                         else if (vk == Win32InteropHelper.VK_RIGHT || vk == Win32InteropHelper.VK_DOWN)
                         {
-                            _window.CycleSelection(1);
+                            QueueSwitcher(w => w.CycleSelection(1));
                             return (IntPtr)1;
                         }
                     }

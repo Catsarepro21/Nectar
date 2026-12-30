@@ -152,6 +152,7 @@ public sealed partial class AltTabWindow : Window
         {
             try
             {
+                if (sessionId != 0 && (App.AltTabHook.InterceptionStopped || !App.AltTabHook.IsEnabled || App.GamingMode.IsActive)) { App.AltTabHook.NotifyHidden(sessionId); return; }
                 _sessionId = sessionId;
                 _wheelAccum = 0;
                 UnregisterActiveThumbnail();
@@ -480,6 +481,9 @@ public sealed partial class AltTabWindow : Window
     {
         UnregisterActiveThumbnail();
         _isVisible = false;
+        OrbitNodesCanvas.Children.Clear();
+        _nodeContainers.Clear();
+        _entries = [];
         Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
         App.AltTabHook.NotifyHidden(_sessionId);
     }

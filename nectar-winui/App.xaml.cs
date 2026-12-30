@@ -56,7 +56,6 @@ public partial class App : Application
 
     private IslandWindow? _islandWindow;
     private DockWindow? _dockWindow;
-    private AltTabWindow? _altTabWindow;
     private VolumeFlyoutWindow? _volumeFlyoutWindow;
     private SpotlightWindow? _spotlightWindow;
     private SettingsWindow? _settingsWindow;
@@ -117,8 +116,7 @@ public partial class App : Application
         _dockWindow = new DockWindow();
         _dockWindow.Activate();
 
-        _altTabWindow = new AltTabWindow();
-        AltTabHook.Initialize(_altTabWindow, enabledByDefault: AltTabHook.IsEnabled);
+        AltTabHook.Initialize(_islandWindow.DispatcherQueue, enabledByDefault: AltTabHook.IsEnabled);
         AltTabHook.NotchToggleHotkeyPressed += (_, _) => _islandWindow?.ToggleNotchFromHotkey();
         var ui = _islandWindow.DispatcherQueue;
         AltTabHook.SpotlightHotkeyPressed += (_, _) => ui.TryEnqueue(ToggleSpotlight);

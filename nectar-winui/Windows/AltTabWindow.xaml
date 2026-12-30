@@ -88,6 +88,9 @@
                                        Foreground="#8E98AA" />
                         </StackPanel>
                     </StackPanel>
+                    <TextBlock Text="H Hide / restore · Esc Cancel"
+                               FontSize="10.5" Foreground="#9AA3B2"
+                               HorizontalAlignment="Center"/>
                 </StackPanel>
             </Grid>
         </Border>
