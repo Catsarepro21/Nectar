@@ -22,7 +22,13 @@ public sealed record WindowAnchorRecord(
     int NormalRight,
     int NormalBottom,
     int ShowCmd,
-    string MonitorKey);
+    string MonitorKey,
+    uint OwnerPid = 0,
+    uint OwnerThread = 0)
+{
+    public bool MatchesOwner(uint pid, uint thread) =>
+        pid != 0 && thread != 0 && pid == OwnerPid && thread == OwnerThread;
+}
 
 public sealed record WindowAnchorSnapshot(
     DateTimeOffset CapturedAtUtc,
@@ -83,16 +89,20 @@ public sealed class WakeAnchorEngine
             _snapshots.Add(snap);
             while (_snapshots.Count > MaxSnapshots)
             {
-                _snapshots.RemoveAt(0);
+                // Retain a recent layout for disconnected screens even during a long laptop-only session.
+                int duplicate = _snapshots.FindIndex(first => _snapshots.Any(other =>
+                    !ReferenceEquals(first, other) && other.TopologySignature == first.TopologySignature));
+                _snapshots.RemoveAt(duplicate < 0 ? 0 : duplicate);
             }
         }
 
         return snap;
     }
 
-    public WindowAnchorSnapshot? FindBestSnapshotForTopology(IReadOnlyList<MonitorAnchorTopology> currentMonitors)
+    public WindowAnchorSnapshot? FindBestSnapshotForTopology(IReadOnlyList<MonitorAnchorTopology> currentMonitors, bool exactOnly = false)
     {
         string targetSig = BuildTopologySignature(currentMonitors);
+        if (targetSig.Length == 0) return null;
         lock (_sync)
         {
             if (_snapshots.Count == 0) return null;
@@ -105,6 +115,7 @@ public sealed class WakeAnchorEngine
                 }
             }
 
+            if (exactOnly) return null;
             for (int i = _snapshots.Count - 1; i >= 0; i--)
             {
                 if (_snapshots[i].Windows.Count > 0) return _snapshots[i];
@@ -123,8 +134,9 @@ public sealed class WakeAnchorEngine
     {
         int w = Math.Max(120, right - left);
         int h = Math.Max(80, bottom - top);
-        int workW = Math.Max(120, workArea.WorkRight - workArea.WorkLeft);
-        int workH = Math.Max(80, workArea.WorkBottom - workArea.WorkTop);
+        int workW = workArea.WorkRight - workArea.WorkLeft;
+        int workH = workArea.WorkBottom - workArea.WorkTop;
+        if (workW <= 0 || workH <= 0) return (left, top, right, bottom);
 
         w = Math.Min(w, workW);
         h = Math.Min(h, workH);
@@ -143,6 +155,7 @@ public sealed class WakeAnchorEngine
         for (int i = 0; i < a.Count; i++)
         {
             if (a[i].Hwnd != b[i].Hwnd ||
+                a[i].OwnerPid != b[i].OwnerPid || a[i].OwnerThread != b[i].OwnerThread ||
                 a[i].NormalLeft != b[i].NormalLeft ||
                 a[i].NormalTop != b[i].NormalTop ||
                 a[i].NormalRight != b[i].NormalRight ||
@@ -174,7 +187,10 @@ public sealed class WakeAnchorService : IDisposable
     private Timer? _snapshotTimer;
     private Timer? _restoreDebounceTimer;
     private volatile bool _isEnabled = true;
-    private bool _disposed;
+    private volatile bool _disposed;
+    private long _layoutGeneration;
+    private long _restoreDue;
+    private bool _restoring;
 
     public bool IsEnabled
     {
@@ -183,16 +199,12 @@ public sealed class WakeAnchorService : IDisposable
         {
             lock (_sync)
             {
-                if(_disposed || value==_isEnabled)return;
-                _isEnabled=value;
-                _snapshotTimer?.Change(value?5000:Timeout.Infinite,value?30000:Timeout.Infinite);
-            }
-            if (!value)
-            {
-                lock (_sync)
-                {
-                    _restoreDebounceTimer?.Change(Timeout.Infinite, Timeout.Infinite);
-                }
+                if (_disposed || value == _isEnabled) return;
+                _isEnabled = value;
+                _layoutGeneration++;
+                _restoreDue = 0;
+                _restoreDebounceTimer?.Change(Timeout.Infinite, Timeout.Infinite);
+                _snapshotTimer?.Change(value ? 5000 : Timeout.Infinite, value ? 30000 : Timeout.Infinite);
             }
         }
     }
@@ -218,46 +230,64 @@ public sealed class WakeAnchorService : IDisposable
 
     public void NotifyDisplayOrWakeEvent()
     {
-        if (!_isEnabled || _disposed) return;
         lock (_sync)
         {
-            if (_disposed) return;
-            if (_restoreDebounceTimer is null)
-            {
-                _restoreDebounceTimer = new Timer(_ =>
-                {
-                    if (_isEnabled && !_disposed)
-                    {
-                        try
-                        {
-                            int restored = RestoreLatestForCurrentTopology(out string summary);
-                            if (restored > 0)
-                            {
-                                WindowsRestored?.Invoke(this, summary);
-                            }
-                        }
-                        catch { }
-                    }
-                }, null, WakeAnchorEngine.DefaultRestoreDebounce, Timeout.InfiniteTimeSpan);
-            }
-            else
-            {
-                _restoreDebounceTimer.Change(WakeAnchorEngine.DefaultRestoreDebounce, Timeout.InfiniteTimeSpan);
-            }
+            if (!_isEnabled || _disposed) return;
+            _layoutGeneration++;
+            _restoreDue = Environment.TickCount64 + (long)WakeAnchorEngine.DefaultRestoreDebounce.TotalMilliseconds;
+            _restoreDebounceTimer ??= new Timer(RestoreAfterSettle);
+            _restoreDebounceTimer.Change(WakeAnchorEngine.DefaultRestoreDebounce, Timeout.InfiniteTimeSpan);
         }
+    }
+
+    private void RestoreAfterSettle(object? state)
+    {
+        long generation;
+        lock (_sync)
+        {
+            if (_disposed || !_isEnabled || _restoreDue == 0) return;
+            long remaining = _restoreDue - Environment.TickCount64;
+            if (remaining > 0 || _restoring)
+            {
+                _restoreDebounceTimer?.Change(Math.Max(50L, remaining), Timeout.Infinite);
+                return;
+            }
+            generation = _layoutGeneration;
+            _restoreDue = 0;
+            _restoring = true;
+        }
+        try
+        {
+            if (RestoreLayout(out string summary, generation) > 0)
+                WindowsRestored?.Invoke(this, summary);
+        }
+        catch (Exception ex) { Debug.WriteLine(ex); }
+        finally { lock (_sync) _restoring = false; }
     }
 
     public int CaptureNow()
     {
         if (!OperatingSystem.IsWindows()) return 0;
+        long generation;
+        lock (_sync)
+        {
+            if (_disposed || _restoreDue != 0 || _restoring) return 0;
+            generation = _layoutGeneration;
+        }
         var monitors = EnumerateMonitors();
         if (monitors.Count == 0) return 0;
         var windows = EnumerateRestorableWindows();
-        _engine.CaptureSnapshot(monitors, windows, DateTimeOffset.UtcNow);
+        lock (_sync)
+        {
+            if (_disposed || generation != _layoutGeneration || _restoreDue != 0 || _restoring) return 0;
+            _engine.CaptureSnapshot(monitors, windows, DateTimeOffset.UtcNow);
+        }
         return windows.Count;
     }
 
-    public int RestoreLatestForCurrentTopology(out string summary)
+    public int RestoreLatestForCurrentTopology(out string summary) => RestoreLayout(out summary, null);
+
+    private int RestoreLayout(out string summary, long? generation)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -266,7 +296,7 @@ public sealed class WakeAnchorService : IDisposable
         }
 
         var monitors = EnumerateMonitors();
-        var snap = _engine.FindBestSnapshotForTopology(monitors);
+        var snap = _engine.FindBestSnapshotForTopology(monitors, exactOnly: generation.HasValue);
         if (snap is null || snap.Windows.Count == 0)
         {
             summary = "No window snapshot captured yet";
@@ -279,8 +309,11 @@ public sealed class WakeAnchorService : IDisposable
 
         foreach (var rec in snap.Windows)
         {
+            if (_disposed || (generation.HasValue && (!_isEnabled || generation.Value != Interlocked.Read(ref _layoutGeneration)))) break;
             IntPtr hwnd = rec.Hwnd;
             if (hwnd == IntPtr.Zero || !IsWindow(hwnd) || !IsWindowVisible(hwnd)) continue;
+            uint thread = GetWindowThreadProcessId(hwnd, out uint pid);
+            if (!rec.MatchesOwner(pid, thread)) continue;
 
             var placement = new WinPlacement { Length = Marshal.SizeOf<WinPlacement>() };
             if (!GetWindowPlacement(hwnd, ref placement)) continue;
@@ -363,7 +396,7 @@ public sealed class WakeAnchorService : IDisposable
                 return true;
             }
 
-            _ = GetWindowThreadProcessId(hwnd, out uint pid);
+            uint thread = GetWindowThreadProcessId(hwnd, out uint pid);
             if (pid == 0 || (int)pid == _ownPid) return true;
 
             var placement = new WinPlacement { Length = Marshal.SizeOf<WinPlacement>() };
@@ -392,7 +425,7 @@ public sealed class WakeAnchorService : IDisposable
                 placement.NormalPosition.Right,
                 placement.NormalPosition.Bottom,
                 placement.ShowCmd,
-                monKey));
+                monKey, pid, thread));
             return true;
         }, IntPtr.Zero);
         return list;

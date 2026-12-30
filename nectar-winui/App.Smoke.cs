@@ -171,6 +171,45 @@ public partial class App
         await Task.Delay(270);
         await Capture("ci-alttab-cycled.png", size, size, (height - size) / 2);
         switcher.CancelAndHide();
+        await Task.Delay(240);
+
+        if (Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted") return;
+        // Only the disposable hosted desktop may exercise taskbar ownership and recovery.
+        int display = 0, wake = 0;
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(island);
+        using var probe = new W.DisplayChangeWatcher(hwnd, 909, () => { },
+            onSystemResume: () => wake++, onTopologyChanged: () => display++);
+        W.PostMessageW(hwnd, W.WM_DISPLAYCHANGE, 32, (height << 16) | width);
+        W.PostMessageW(hwnd, 0x0218, 0x0012, 0); // WM_POWERBROADCAST / PBT_APMRESUMEAUTOMATIC
+        await WaitFor(() => display > 0 && wake > 0, "display change and resume messages");
+
+        const int conflict = 0x4E51;
+        if (!W.RegisterHotKey(0, conflict, W.MOD_ALT | W.MOD_SHIFT, 0x4E))
+            throw new InvalidOperationException("Could not set up a shortcut conflict");
+        try
+        {
+            if (!DesktopTools.CheckWindowsShortcuts().Contains("Alt+Shift+N"))
+                throw new InvalidOperationException("Missed a Windows shortcut conflict");
+        }
+        finally { W.UnregisterHotKey(0, conflict); }
+
+        var tray = W.FindWindowW("Shell_TrayWnd", null);
+        if (tray == 0 || !Taskbar.RecoveryAvailable || !AltTabHook.HookInstalled)
+            throw new InvalidOperationException("Taskbar or recovery shortcut unavailable");
+        try
+        {
+            Taskbar.HideTaskbar = true;
+            await WaitFor(() => Taskbar.HideTaskbar && !W.IsWindowVisible(tray), "taskbar takeover");
+            int generation = Taskbar.GuardGeneration;
+            W.PostMessageW(hwnd, W.DisplayChangeWatcher.TaskbarCreated, 0, 0);
+            await WaitFor(() => Taskbar.GuardGeneration > generation, "Explorer taskbar reattachment");
+            if (!Taskbar.SendEmergencyTestMessage()) throw new InvalidOperationException("Emergency hotkey listener unavailable");
+            await WaitFor(() => !Taskbar.HideTaskbar && W.IsWindowVisible(tray) && !AltTabHook.HookInstalled &&
+                !AltTabHook.IsEnabled && !AltTabHook.ReplaceWinKeyWithSpotlight, "Windows keyboard and taskbar recovery");
+            File.WriteAllText(Path.Combine(output, "recovery.txt"),
+                "Display, resume and TaskbarCreated messages simulated. Windows shortcut conflict, taskbar takeover, emergency listener and hook release passed.");
+        }
+        finally { Taskbar.HideTaskbar = false; }
     }
 }
 #endif

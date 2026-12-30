@@ -909,6 +909,9 @@ internal sealed class DesktopToolsWindow : Window
             body.Children.Add(toggle);
         }
         body.Children.Add(new TextBlock{Text="Check shortcut conflicts",FontSize=18});
+        var registrations = Note("Check active Alt shortcuts against Windows. Other apps’ in-window shortcuts require a list below.");
+        body.Children.Add(Btn("Check Windows shortcuts", () => registrations.Text = DesktopTools.CheckWindowsShortcuts()));
+        body.Children.Add(registrations);
         body.Children.Add(Note("Paste CSV rows or import a local file. Use app.exe,shortcut,action or * for all apps. Switch apps to check their shortcuts."));
         body.Children.Add(bindings);
         body.Children.Add(Row(Btn("Import CSV",()=>Run(async()=>{

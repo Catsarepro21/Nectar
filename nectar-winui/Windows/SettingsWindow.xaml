@@ -86,6 +86,7 @@
                         <ToggleSwitch x:Name="HideTaskbarToggle"
                                       Header="Hide Native Windows Taskbar (Emergency Restore: Ctrl+Alt+Shift+T)"
                                       Toggled="HideTaskbarToggle_Toggled" />
+                        <TextBlock x:Name="RecoveryStatus" TextWrapping="Wrap" FontSize="12" Foreground="#CEFFFFFF" />
                         <ToggleSwitch x:Name="AltTabToggle"
                                       Header="Use Nectar for Alt+Tab with live previews"
                                       Toggled="AltTabToggle_Toggled" />

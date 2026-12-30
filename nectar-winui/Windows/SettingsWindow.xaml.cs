@@ -176,6 +176,7 @@ public sealed partial class SettingsWindow : Window
             App.Updater.StateChanged -= OnUpdaterStateChanged;
         };
 
+        RefreshRecoveryStatus();
         _initializing = false;
         try
         {
@@ -266,6 +267,7 @@ public sealed partial class SettingsWindow : Window
         {
             _initializing = true;
             HideTaskbarToggle.IsOn = hidden;
+            RefreshRecoveryStatus();
             _initializing = false;
         });
     }
@@ -304,11 +306,29 @@ public sealed partial class SettingsWindow : Window
         BuildAccentSwatches();
     }
 
+    private void RefreshRecoveryStatus()
+    {
+        bool stopped = App.AltTabHook.InterceptionStopped;
+        HideTaskbarToggle.IsEnabled = !stopped && App.Taskbar.RecoveryAvailable;
+        RecoveryStatus.Text = stopped ? "Windows controls restored. Restart Nectar to use global shortcuts again."
+            : !App.Taskbar.RecoveryAvailable ? "Taskbar stays visible. Check Ctrl+Alt+Shift+T for conflicts and keep Restore-Taskbar.exe beside Nectar."
+            : !App.AltTabHook.HookInstalled ? "Global shortcuts unavailable. Restart Nectar to try again."
+            : "Emergency shortcut ready. You can also run Restore-Taskbar.exe after closing Nectar.";
+        if (!stopped) return;
+        AltTabToggle.IsOn = ReplaceWinKeyToggle.IsOn = false;
+        NotchHotkeyCombo.SelectedIndex = SpotlightHotkeyCombo.SelectedIndex = 3;
+        AltTabToggle.IsEnabled = ReplaceWinKeyToggle.IsEnabled = NotchHotkeyCombo.IsEnabled =
+            SpotlightHotkeyCombo.IsEnabled = WindowSnapHotkeysToggle.IsEnabled = false;
+    }
+
     private void HideTaskbarToggle_Toggled(object sender, RoutedEventArgs e)
     {
         if (_initializing || HideTaskbarToggle is null) return;
-        App.Taskbar.HideTaskbar = HideTaskbarToggle.IsOn;
+        bool requested = HideTaskbarToggle.IsOn;
+        App.Taskbar.HideTaskbar = requested;
         HideTaskbarToggle.IsOn = App.Taskbar.HideTaskbar;
+        if (requested && !App.Taskbar.HideTaskbar)
+            RecoveryStatus.Text = "The recovery helper could not start. Windows taskbar stays visible.";
         App.Settings.SaveToDisk();
     }
 
@@ -890,8 +910,6 @@ public sealed partial class SettingsWindow : Window
     private void SettingsSearchBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (SectionPicker is null || SettingsCardsPanel is null) return;
-        if (SettingsSearchBox.Text.Length > 0 && SectionPicker.SelectedIndex > 0)
-            SectionPicker.SelectedIndex = 0;
         FilterSettings();
     }
 
@@ -905,6 +923,12 @@ public sealed partial class SettingsWindow : Window
     private void FilterSettings()
     {
         var terms = SettingsSearchBox.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        // Programmatic searches can run before the deferred TextChanged event.
+        if (terms.Length > 0 && SectionPicker.SelectedIndex > 0)
+        {
+            SectionPicker.SelectedIndex = 0;
+            // SelectionChanged may run synchronously or be posted by XAML.
+        }
         int index = 0, visible = 0;
         foreach (var card in SettingsCardsPanel.Children.OfType<Border>())
         {

@@ -28,6 +28,12 @@ public sealed class TaskbarService : IDisposable
     private bool _explorerRecoverySubscribed;
 
     public event EventHandler<bool>? HideTaskbarChanged;
+    public bool RecoveryAvailable => _recoveryAvailable && File.Exists(Path.Combine(AppContext.BaseDirectory, "Restore-Taskbar.exe"));
+#if CI_SMOKE || DEBUG
+    internal int GuardGeneration { get; private set; }
+    internal bool SendEmergencyTestMessage() => _recoveryAvailable && Win32InteropHelper.PostThreadMessageW(
+        _hotkeyThreadId, Win32InteropHelper.WM_HOTKEY, (IntPtr)EmergencyHotkeyId, IntPtr.Zero);
+#endif
 
     public bool HideTaskbar
     {
@@ -66,8 +72,14 @@ public sealed class TaskbarService : IDisposable
     /// Event-driven recovery after explorer.exe restarts: if Shell_TrayWnd has a new HWND
     /// or explorer PID, re-installs the WinEvent hooks and re-hides the taskbar.
     /// </summary>
-    public void EnsureTrayGuardHealthy()
+    public void EnsureTrayGuardHealthy(bool force = false)
     {
+        if (!_hideTaskbar) return;
+        if (_dispatcher is { HasThreadAccess: false } dispatcher)
+        {
+            dispatcher.TryEnqueue(() => EnsureTrayGuardHealthy(force));
+            return;
+        }
         if (!_hideTaskbar || Volatile.Read(ref _suppressTaskbarRehide) != 0) return;
         IntPtr currentTray = Win32InteropHelper.FindWindowW("Shell_TrayWnd", null);
         if (currentTray == IntPtr.Zero) return;
@@ -78,7 +90,7 @@ public sealed class TaskbarService : IDisposable
         lock (_sync)
         {
             if (!_hideTaskbar) return;
-            needsRehook = currentTray != _primaryTrayHwnd
+            needsRehook = force || currentTray != _primaryTrayHwnd
                 || currentPid != _hookedExplorerPid
                 || _trayShowHook == IntPtr.Zero
                 || !Win32InteropHelper.IsWindow(_primaryTrayHwnd);
@@ -163,11 +175,29 @@ public sealed class TaskbarService : IDisposable
 
     public void EmergencyRestore()
     {
+        // The hotkey listener has its own message loop. Release input immediately, even
+        // if the XAML thread is busy. Only the owning thread may tear down its timers.
+        _hideTaskbar = false;
+        App.AltTabHook.StopIntercepting();
+        if (_dispatcher is { HasThreadAccess: false } dispatcher)
+        {
+            SetTaskbarsVisible(true);
+            dispatcher.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.High, FinishEmergencyRestore);
+            return;
+        }
+        FinishEmergencyRestore();
+    }
+
+    private void FinishEmergencyRestore()
+    {
         _hideTaskbar = false;
         Restore();
         try { App.AltTabHook.EmergencyDisableAllHooks(); }
-        finally { _dispatcher?.TryEnqueue(() => App.Settings.SaveToDisk()); }
-        HideTaskbarChanged?.Invoke(this, false);
+        finally
+        {
+            App.Settings.SaveToDisk();
+            HideTaskbarChanged?.Invoke(this, false);
+        }
     }
 
     private void InstallTrayVisibilityGuard()
@@ -181,6 +211,9 @@ public sealed class TaskbarService : IDisposable
             _ = Win32InteropHelper.GetWindowThreadProcessId(primary, out uint explorerPid);
             if (explorerPid == 0) return;
             _hookedExplorerPid = explorerPid;
+#if CI_SMOKE || DEBUG
+            GuardGeneration++;
+#endif
 
             _trayEventProc = OnExplorerTrayEvent;
             if (!_trayEventPin.IsAllocated)
@@ -511,6 +544,7 @@ public sealed class TaskbarService : IDisposable
             uint modifiers = Win32InteropHelper.MOD_CONTROL | Win32InteropHelper.MOD_ALT | Win32InteropHelper.MOD_SHIFT;
             if (!Win32InteropHelper.RegisterHotKey(IntPtr.Zero, EmergencyHotkeyId, modifiers, VkT))
             {
+                _hotkeyThreadId = 0;
                 registered.TrySetResult(false);
                 return;
             }
@@ -527,7 +561,10 @@ public sealed class TaskbarService : IDisposable
             }
             finally
             {
+                _recoveryAvailable = false;
+                _hotkeyThreadId = 0;
                 _ = Win32InteropHelper.UnregisterHotKey(IntPtr.Zero, EmergencyHotkeyId);
+                if (_hideTaskbar) EmergencyRestore();
             }
         })
         {

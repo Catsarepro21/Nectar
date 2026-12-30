@@ -259,6 +259,25 @@ internal static class DesktopTools
         if (restore && pid == p.Pid && W.IsIconic(p.Window)) W.ShowWindow(p.Window, W.SW_RESTORE);
     }
 
+    internal static string CheckWindowsShortcuts()
+    {
+        int checkedCount = 0;
+        var unavailable = new List<string>();
+        foreach (var chord in Bindings().Distinct())
+        {
+            if (DesktopRules.ProbeChord(chord) is not { } binding) continue;
+            const int probeId = 0x4E50;
+            checkedCount++;
+            if (!W.RegisterHotKey(0, probeId, binding.Modifiers, binding.Key))
+                unavailable.Add(chord);
+            else if (!W.UnregisterHotKey(0, probeId))
+                return "Could not release the test shortcut. Restart Nectar.";
+        }
+        string result = unavailable.Count == 0 ? $"No Windows registration conflicts in {checkedCount} shortcuts."
+            : "Reserved or already registered: " + string.Join(", ", unavailable);
+        return result + (App.Taskbar.RecoveryAvailable ? " Recovery shortcut ready." : " Check taskbar recovery in Settings.");
+    }
+
     public static IEnumerable<string> Bindings()
     {
         yield return "Ctrl+Alt+Shift+T";

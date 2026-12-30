@@ -1144,6 +1144,11 @@ internal static class Win32InteropHelper
     /// </summary>
     public sealed class DisplayChangeWatcher : IDisposable
     {
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern uint RegisterWindowMessageW(string name);
+        internal static readonly uint TaskbarCreated = RegisterWindowMessageW("TaskbarCreated");
+        private readonly Action? _onExplorerRestart;
+        private readonly Action? _onTopologyChanged;
         private const uint WM_POWERBROADCAST = 0x0218;
         private const int PBT_APMRESUMESUSPEND = 0x0007;
         private const int PBT_APMRESUMEAUTOMATIC = 0x0012;
@@ -1156,12 +1161,15 @@ internal static class Win32InteropHelper
         private GCHandle _pin;
         private bool _attached;
 
-        public DisplayChangeWatcher(IntPtr hwnd, uint subclassId, Action onDisplayOrDpiChanged, Action? onSystemResume = null)
+        public DisplayChangeWatcher(IntPtr hwnd, uint subclassId, Action onDisplayOrDpiChanged, Action? onSystemResume = null,
+            Action? onExplorerRestart = null, Action? onTopologyChanged = null)
         {
             _hwnd = hwnd;
             _id = new UIntPtr(subclassId);
             _onDisplayOrDpiChanged = onDisplayOrDpiChanged;
             _onSystemResume = onSystemResume;
+            _onExplorerRestart = onExplorerRestart;
+            _onTopologyChanged = onTopologyChanged;
 
             if (_hwnd == IntPtr.Zero) return;
             _proc = OnMessage;
@@ -1179,6 +1187,14 @@ internal static class Win32InteropHelper
             if (uMsg == 0x0016 && wParam != IntPtr.Zero) // WM_ENDSESSION
                 App.CleanupGlobalHooks();
             IntPtr res = DefSubclassProc(hWnd, uMsg, wParam, lParam);
+            if (uMsg == TaskbarCreated && TaskbarCreated != 0)
+            {
+                try { _onExplorerRestart?.Invoke(); } catch { }
+            }
+            if (uMsg == WM_DISPLAYCHANGE)
+            {
+                try { _onTopologyChanged?.Invoke(); } catch { }
+            }
             if (uMsg == WM_DISPLAYCHANGE || uMsg == WM_DPICHANGED || uMsg == WM_SETTINGCHANGE)
             {
                 try { _onDisplayOrDpiChanged(); } catch { }

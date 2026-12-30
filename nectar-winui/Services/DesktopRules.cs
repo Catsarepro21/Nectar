@@ -53,6 +53,33 @@ public static class DesktopRules
         }).OrderBy(x => x, StringComparer.Ordinal));
     }
 
+    // Only probe Nectar's configurable Alt chords. Do not register shell shortcuts,
+    // the live recovery binding or any arbitrary shortcut from an imported file.
+    public static (uint Modifiers, uint Key)? ProbeChord(string chord)
+    {
+        var parts = Chord(chord).Split('+');
+        if (!parts.Contains("alt") || parts.Distinct().Count() != parts.Length) return null;
+        uint modifiers = 0, key = 0;
+        foreach (var part in parts)
+        {
+            if (part == "alt") modifiers |= 1;
+            else if (part == "ctrl") modifiers |= 2;
+            else if (part == "shift") modifiers |= 4;
+            else
+            {
+                if (key != 0) return null;
+                key = part switch
+                {
+                    "n" => 0x4E, "p" => 0x50, "c" => 0x43, "space" => 0x20,
+                    "f8" => 0x77, "f9" => 0x78, "f10" => 0x79, "left" => 0x25,
+                    "right" => 0x27, "up" => 0x26, "down" => 0x28, _ => 0
+                };
+                if (key == 0) return null;
+            }
+        }
+        return key == 0 ? null : (modifiers, key);
+    }
+
     public static IEnumerable<string> Conflicts(string rows, string app, IEnumerable<string> shortcuts)
     {
         var active = shortcuts.Select(Chord).ToHashSet();

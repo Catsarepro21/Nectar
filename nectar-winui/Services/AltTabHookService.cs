@@ -81,21 +81,23 @@ public sealed class AltTabHookService : IDisposable
     /// </summary>
     public void EmergencyDisableAllHooks()
     {
-        ExplorerTools.Stop();
-        MagneticEdges.Enable(false);
-        Nectar.WinUI.Windows.SaveDrop.Configure(false);
-        _shutdown = true;
+        StopIntercepting();
         _isEnabled = false;
         ReplaceWinKeyWithSpotlight = false;
         InterceptVolumeKeys = false;
         NotchHotkeyPreset = NotchHotkeyPreset.Disabled;
         SpotlightHotkeyPreset = SpotlightHotkeyPreset.Disabled;
-        try
-        {
-            if (_switcherVisible) _window?.CancelAndHide();
-        }
-        finally { UninstallHook(); }
+        bool dismiss = _switcherVisible;
+        UninstallHook();
+        if (dismiss) _window?.CancelAndHide();
+        ExplorerTools.Stop();
+        MagneticEdges.Enable(false);
+        Nectar.WinUI.Windows.SaveDrop.Configure(false);
     }
+
+    internal void StopIntercepting() => _shutdown = true;
+    internal bool InterceptionStopped => _shutdown;
+    internal bool HookInstalled => _hookId != IntPtr.Zero;
 
     private void InstallHook()
     {

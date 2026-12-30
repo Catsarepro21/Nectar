@@ -370,7 +370,6 @@ public sealed partial class IslandWindow : Window
             101,
             onDisplayOrDpiChanged: () =>
             {
-                App.WakeAnchor.NotifyDisplayOrWakeEvent();
                 DispatcherQueue.TryEnqueue(() =>
                 {
                     if (!_isInitialized) return;
@@ -393,7 +392,9 @@ public sealed partial class IslandWindow : Window
                     EnsureFixedHwndFootprint();
                     ResizeAndPositionIsland(immediate: true);
                 });
-            });
+            },
+            onExplorerRestart: () => DispatcherQueue.TryEnqueue(() => App.Taskbar.EnsureTrayGuardHealthy(force: true)),
+            onTopologyChanged: App.WakeAnchor.NotifyDisplayOrWakeEvent);
     }
 
     public void ToggleNotchFromHotkey()
