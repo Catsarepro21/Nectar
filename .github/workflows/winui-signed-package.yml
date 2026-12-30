@@ -1,0 +1,61 @@
+name: WinUI signed package preparation
+on:
+  push:
+    branches: [feat/winui3-shell]
+    paths: ['.github/workflows/winui-signed-package.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  signing-readiness:
+    runs-on: windows-latest
+    steps:
+      - name: Check whether signing is configured (do not expose secret values)
+        shell: pwsh
+        env:
+          WINUI_SIGN_CERT_BASE64: ${{ secrets.WINUI_SIGN_CERT_BASE64 }}
+          WINUI_SIGN_CERT_PASSWORD: ${{ secrets.WINUI_SIGN_CERT_PASSWORD }}
+        run: |
+          $ready = (-not [string]::IsNullOrWhiteSpace($env:WINUI_SIGN_CERT_BASE64)) -and (-not [string]::IsNullOrWhiteSpace($env:WINUI_SIGN_CERT_PASSWORD))
+          if ($ready) { Write-Host 'Signing credentials configured; certificate validity is checked during packaging.' }
+          else { Write-Host 'Signing blocked: repository signing credentials are missing.' }
+          "Signing credentials configured: $ready" >> $env:GITHUB_STEP_SUMMARY
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and -not $ready) { throw 'Signing requires certificate credentials.' }
+  signed-package:
+    if: github.event_name == 'workflow_dispatch'
+    needs: signing-readiness
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet test nectar-winui/Tests/Nectar.WinUI.Tests.csproj -c Release --verbosity normal
+      - run: dotnet restore nectar-winui/Nectar.WinUI.csproj -r win-x64
+      - run: dotnet build nectar-winui/Nectar.WinUI.csproj -c Release -p:Platform=x64 --no-restore
+      - name: Create verified Authenticode package
+        shell: pwsh
+        env:
+          WINUI_SIGN_CERT_BASE64: ${{ secrets.WINUI_SIGN_CERT_BASE64 }}
+          WINUI_SIGN_CERT_PASSWORD: ${{ secrets.WINUI_SIGN_CERT_PASSWORD }}
+          WINUI_TIMESTAMP_URL: ${{ secrets.WINUI_TIMESTAMP_URL }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = ([xml](Get-Content nectar-winui/Nectar.WinUI.csproj -Raw)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          $channel = if ($version.Contains('-')) { 'prerelease' } else { 'stable' }
+          $out = Get-ChildItem nectar-winui/bin -Recurse -Filter Nectar.exe | Select-Object -First 1 -ExpandProperty DirectoryName
+          if (-not $out) { throw 'Nectar.exe missing' }
+          ./nectar-winui/release-pipeline/build-winui-release.ps1 -Version $version -Channel $channel -CommitSha (git rev-parse HEAD) -BuildDir $out -OutDir signed-package
+          $manifest = Get-Content signed-package/nectar-winui-manifest.json -Raw | ConvertFrom-Json
+          if (-not $manifest.Signed -or $manifest.Channel -eq 'dev-unsigned') { throw 'Refusing unsigned artifact.' }
+          $asset = $manifest.Assets[0]
+          if ((Get-FileHash (Join-Path signed-package $asset.AssetName)).Hash -ne $asset.Sha256) { throw 'Signed archive checksum mismatch.' }
+          ./nectar-winui/release-pipeline/test-install-lifecycle.ps1 -Package (Join-Path signed-package $asset.AssetName) -Sha256 $asset.Sha256 -ReportPath signed-package/install-lifecycle.json
+          Copy-Item nectar-winui/release-pipeline/install-portable.ps1 signed-package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nectar-signed-winui-x64
+          path: signed-package/
+          if-no-files-found: error
+          retention-days: 14

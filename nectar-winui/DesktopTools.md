@@ -110,3 +110,19 @@ Run the same command with `-Action Upgrade` for another verified development ZIP
 The two-hour hosted workflow records real process CPU, working set, private memory, handles, I/O and GPU counters when available. A successful process survival check does not imply that all hardware, live integrations, or the idle memory target passed. For real-device testing, use the included performance script after a normal startup.
 
 Paired-server requests do not follow redirects. Configure the final BlueBubbles endpoint (HTTPS when accessible over the Internet). Live weather estimates your location using HTTPS IP-geolocation providers, requests forecasts over HTTPS, keeps coordinates in memory, and displays unavailable or cached data when lookup fails. Clipboard sync remains opt-in and named-pipe access is restricted to the current Windows user.
+
+## Release candidate check on your PC
+
+The hosted Windows runner cannot verify your paired Mac, actual displays, or peripheral hardware. Use the portable candidate in a separate folder, and stop if a check fails. Do not send credentials or private message contents in a bug report.
+
+| Check | Expected result |
+| --- | --- |
+| BlueBubbles | A notification from a known contact appears once, unread state clears when opened, and a new message arrives after a short server disconnect and reconnect. |
+| Find My | A known device loads with a last-updated time; disconnecting the server does not replace its last known position with fabricated coordinates. |
+| NekoDrop | Stage a harmless local test file twice, then send it to your own device. The shelf stays open, shows one copy, and reports delivery or failure. |
+| Windows Share | Open the file ring and choose Share. Windows offers installed destinations, independent of NekoDrop. Cancel without sharing if you prefer. |
+| SignalRGB | Select an already configured preset and restore the previous effect. On a free account or disconnected service, the app must not claim success when the provider rejects the request. |
+| Displays and recovery | Check Dock and Notch with your real monitor scaling and sleep/wake, then test the emergency shortcut before enabling taskbar replacement. |
+| Idle memory | Close auxiliary surfaces and allow the app to settle; use the included performance script with the Nectar process ID. Compare peak and private memory, not just Task Manager's instantaneous reading. |
+
+The signed-package workflow is artifact-only and does not publish a release. It requires a valid Authenticode certificate and repository signing credentials. The unsigned candidate remains for manual testing only.
