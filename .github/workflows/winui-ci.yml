@@ -314,3 +314,15 @@ jobs:
           path: smoke-artifacts/
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Verify portable installation and measure warm idle
+        shell: pwsh
+        run: ./nectar-winui/release-pipeline/test-portable.ps1 -BuildDir nectar-winui-dist -OutDir candidate
+
+      - name: Upload unsigned portable candidate and measurements
+        uses: actions/upload-artifact@v4
+        with:
+          name: nectar-portable-test-x64
+          path: candidate/
+          retention-days: 14
+          if-no-files-found: error

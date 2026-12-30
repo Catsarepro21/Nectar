@@ -38,11 +38,14 @@ function Get-DescendantProcessMap {
     }
     $result = New-Object System.Collections.Generic.List[object]
     $queue = New-Object System.Collections.Generic.Queue[int]
+    $visited = [System.Collections.Generic.HashSet[int]]::new()
+    [void]$visited.Add($RootPid)
     $queue.Enqueue($RootPid)
     while ($queue.Count -gt 0) {
         $cur = $queue.Dequeue()
         if ($byParent.ContainsKey($cur)) {
             foreach ($child in $byParent[$cur]) {
+                if (-not $visited.Add([int]$child.ProcessId)) { continue }
                 $result.Add($child)
                 $queue.Enqueue([int]$child.ProcessId)
             }
@@ -54,7 +57,7 @@ function Get-DescendantProcessMap {
 function Get-Percentile {
     param([double[]]$Values, [double]$Pct)
     if (-not $Values -or $Values.Count -eq 0) { return $null }
-    $sorted = $Values | Sort-Object
+    $sorted = @($Values | Sort-Object)
     $idx = [Math]::Ceiling(($Pct / 100.0) * $sorted.Count) - 1
     $idx = [Math]::Max(0, [Math]::Min($sorted.Count - 1, [int]$idx))
     return [Math]::Round($sorted[$idx], 3)
@@ -158,7 +161,7 @@ for ($due = $SampleIntervalSeconds; $due -le $DurationSeconds; $due += $SampleIn
     try {
         $gpuCounter = Get-Counter "\GPU Engine(pid_$($mainProc.Id)_*)\Utilization Percentage" -ErrorAction SilentlyContinue
         if ($gpuCounter -and $gpuCounter.CounterSamples.Count -gt 0) {
-            $gpuPct = [Math]::Round(($gpuCounter.CounterSamples | Measure-Object -Property CookedValue -Sum).Sum, 2)
+            $gpuPct = [Math]::Round(($gpuCounter.CounterSamples | Measure-Object -Property CookedValue -Maximum).Maximum, 2)
         }
     } catch { }
 
@@ -190,6 +193,7 @@ $wsVals  = @($samples | ForEach-Object { [double]$_.MainWorkingSetMb })
 $aggVals = @($samples | ForEach-Object { [double]$_.AggregateWsMb })
 $wrVals  = @($samples | Where-Object { $null -ne $_.DiskWriteBytesDelta } | ForEach-Object { [int64]$_.DiskWriteBytesDelta })
 
+$gpuVals = @($samples | Where-Object { $null -ne $_.GpuPercent } | ForEach-Object { [double]$_.GpuPercent })
 $avgCpu = if ($cpuVals.Count -gt 0) { [Math]::Round(($cpuVals | Measure-Object -Average).Average, 3) } else { $null }
 $medCpu = Get-Percentile -Values $cpuVals -Pct 50
 $p95Cpu = Get-Percentile -Values $cpuVals -Pct 95
@@ -226,6 +230,10 @@ $summary = [ordered]@{
     ExitedEarly             = $exitedEarly
     ValidRun                = $validRun
     InvalidReason           = if ($validRun) { $null } elseif ($exitedEarly) { "Process exited early" } else { "Insufficient samples ($($samples.Count) < $minRequiredSamples)" }
+    GpuSampleCount          = $gpuVals.Count
+    BusiestGpuEngineAvgPct  = if ($gpuVals.Count) { [Math]::Round(($gpuVals | Measure-Object -Average).Average, 2) } else { $null }
+    BusiestGpuEngineP95Pct  = Get-Percentile -Values $gpuVals -Pct 95
+    MainPrivateMemoryPeakMb = if ($samples.Count) { ($samples | ForEach-Object { $_.MainPrivateMemoryMb } | Measure-Object -Maximum).Maximum } else { $null }
     MainCpuAvgPercent       = $avgCpu
     MainCpuMedianPercent    = $medCpu
     MainCpuP95Percent       = $p95Cpu

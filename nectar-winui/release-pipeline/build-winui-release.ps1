@@ -26,6 +26,10 @@ if ($AllowUnsignedDev -and $Channel -ne "dev-unsigned") {
     throw "-AllowUnsignedDev is strictly forbidden on '$Channel'. Unsigned packages are permitted ONLY with -Channel dev-unsigned."
 }
 
+if ($Channel -eq "dev-unsigned" -and -not $AllowUnsignedDev) {
+    throw "Unsigned test packages require explicit -AllowUnsignedDev."
+}
+
 if (-not (Test-Path $BuildDir)) {
     throw "WinUI build directory not found: $BuildDir"
 }
@@ -33,6 +37,7 @@ if (-not (Test-Path $BuildDir)) {
 $requiredFiles = @(
     "Nectar.exe", "Nectar.dll", "Nectar.deps.json", "Nectar.runtimeconfig.json",
     "Restore-Taskbar.exe", "hostfxr.dll", "coreclr.dll", "Microsoft.ui.xaml.dll", "WebView2Loader.dll",
+    "scripts\measure-nectar-perf.ps1",
     "Assets\Map\leaflet.css",
     "Assets\Map\map.html",
     "Assets\Map\leaflet.js"
