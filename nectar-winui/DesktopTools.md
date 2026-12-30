@@ -61,7 +61,7 @@ Drag the corner image into a chat or click the image to edit. Swipe the lower st
 
 ## Everyday controls
 
-Open **Settings → Shortcuts & gestures**. You can also search Settings for “preview files”, “find cursor” or “snap windows”. Choose a result to focus its switch without changing it. Explorer previews, folder history, background dragging, pointer location, mixer memory and drag-through Dock start off. The switches take effect immediately. Press F1 in Spotlight to browse commands.
+Open **Settings → Shortcuts & gestures**. You can also search Settings for “preview files”, “find cursor” or “snap windows”. Choose a result to focus its switch without changing it. Explorer previews, folder history, background dragging, pointer location, mixer memory and drag-through Dock start off. The switches take effect immediately. Press F1 in Spotlight to browse commands. Search by what you want to do: “spacebar preview,” “move here,” “connect services,” “hotkey conflicts,” and “notification center” are recognized in both normal search and Browse.
 
 - Select one file in a single-tab Explorer file list and press Space. In Quick Look, use Left and Right for adjacent files and Esc or Space to close. You can also right-click a file in Spotlight or Nectar Files. Local images up to 32 MB and the first 32K characters of supported text files have previews. Other formats show details. Folder browsing is limited to 500 files plus the selected file.
 - **Reopen closed Explorer folder** uses the last local path Nectar observed for a closed Explorer window. This is a session-only list of up to 12 windows. Closing a tab alone does not close its window.
@@ -85,7 +85,7 @@ Search for **Integration setup** in Spotlight. Open each row you want to configu
 
 ## Windows verification
 
-CI extracts the portable archive, compares the installed files with the build and measures a warm launch. The update tests use fixture files to check replacement and rollback with a locked DLL. A separate test executable checks all nine notch tabs and exercises taskbar recovery on a disposable Windows desktop. It simulates the display, resume and Explorer notifications.
+CI extracts the portable archive, compares the installed files with the build and measures a warm launch. The update tests use fixture files to check replacement and rollback with a locked DLL. A separate test executable checks all nine notch tabs and exercises taskbar recovery on a disposable Windows desktop. It simulates the display, resume and Explorer notifications. The packaged application also takes ownership of the taskbar on the isolated runner, verifies a duplicate instance exits, gets forcibly terminated, and starts again. The watchdog must restore the taskbar after both exits. The visual test repeats notch and switcher openings to exercise resource cleanup.
 
 The CI smoke path opens Shortcuts and returns to the basket. It searches Browse for Share, advances to another page, and exits Browse. On a desktop, also check rename and Space inside Explorer text fields, a cancelled share, a live cross-window drag, disconnecting a monitor, restarting Explorer and waking from sleep. Check the shortcut switches after a restart and use the performance harness for a multi-hour idle run.
 

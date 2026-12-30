@@ -42,7 +42,7 @@ public sealed class DockService : IDisposable
     };
 
     private readonly uint _selfPid = (uint)Environment.ProcessId;
-    private readonly Dictionary<string, WriteableBitmap?> _iconCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly WeightedLruCache<string, WriteableBitmap> _iconCache = new(96, 8 * 1024 * 1024, StringComparer.OrdinalIgnoreCase);
 
     private Win32InteropHelper.WinEventDelegate? _winEventProc;
     private GCHandle _winEventPin;
@@ -568,14 +568,14 @@ public sealed class DockService : IDisposable
         return items;
     }
 
-    public IReadOnlyList<AltTabEntry> GetAltTabWindows()
+    public IReadOnlyList<AltTabEntry> GetAltTabWindows(int iconLimit = 0)
     {
         var running = EnumerateRunningWindows();
         var result = new List<AltTabEntry>(running.Count);
         foreach (var w in running)
         {
             var dummy = new DockItem(w.ExeKey, w.Title, w.Hwnd, w.ExePath, "\uE737", false, true, false, w.ExePath);
-            result.Add(new AltTabEntry(w.Hwnd, w.Title, w.ExePath, GetOrExtractIcon(dummy)));
+            result.Add(new AltTabEntry(w.Hwnd, w.Title, w.ExePath, result.Count < iconLimit ? GetOrExtractIcon(dummy) : null));
         }
         return result;
     }
@@ -712,7 +712,7 @@ public sealed class DockService : IDisposable
         string cacheKey = hasCustomIconFile
             ? $"custom:{item.IconPath}"
             : (!string.IsNullOrWhiteSpace(pathForIcon) ? pathForIcon : item.Key);
-        if (_iconCache.TryGetValue(cacheKey, out WriteableBitmap? cached)) return cached;
+        if (_iconCache.TryGetValue(cacheKey, out WriteableBitmap cached)) return cached;
 
         IntPtr hIcon = IntPtr.Zero;
         bool shouldDestroy = false;
@@ -738,7 +738,7 @@ public sealed class DockService : IDisposable
             finally { if (shouldDestroy) _ = Win32InteropHelper.DestroyIcon(hIcon); }
         }
 
-        if (bitmap is not null) _iconCache[cacheKey] = bitmap;
+        if (bitmap is not null) _iconCache.Put(cacheKey, bitmap, (long)bitmap.PixelWidth * bitmap.PixelHeight * 4);
         return bitmap;
     }
 

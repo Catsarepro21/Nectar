@@ -191,6 +191,28 @@ public partial class App
         await Task.Delay(270);
         await Capture("ci-alttab-cycled.png", size, size, (height - size) / 2);
         switcher.CancelAndHide();
+        var switcherHwnd = WinRT.Interop.WindowNative.GetWindowHandle(switcher);
+        await WaitFor(() => !W.IsWindowVisible(switcherHwnd), "switcher closed");
+        using (var process = System.Diagnostics.Process.GetCurrentProcess())
+        {
+            process.Refresh();
+            int handlesBefore = process.HandleCount;
+            long wsBefore = process.WorkingSet64;
+            for (int i = 0; i < 6; i++)
+            {
+                island.OpenExpandedTab(i % 2 == 0 ? 0 : 5, openedExternally: true);
+                await WaitFor(() => island.SmokeTabVisible(i % 2 == 0 ? 0 : 5), "repeated notch opening");
+                island.CollapseForCapture();
+                AltTabHook.OpenForSmoke();
+                await WaitFor(() => W.IsWindowVisible(switcherHwnd), "repeated switcher opening");
+                switcher.CycleSelection(1);
+                switcher.CancelAndHide();
+                await WaitFor(() => !W.IsWindowVisible(switcherHwnd), "repeated switcher closing");
+            }
+            process.Refresh();
+            File.WriteAllText(Path.Combine(output, "repeat-scenes.txt"),
+                $"Six notch/switcher cycles passed. Handles {handlesBefore} → {process.HandleCount}; working set {wsBefore / 1048576.0:F1} → {process.WorkingSet64 / 1048576.0:F1} MiB. Short exercise, not a leak verdict.");
+        }
         await Task.Delay(240);
 
         if (Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted") return;

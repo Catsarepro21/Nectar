@@ -493,7 +493,7 @@ public static class WindowsSearchEngine
 
             int baseScore = isInstantComputed
                 ? 15_000
-                : CommandPaletteEngine.ScoreMatch(query, item.Title, item.Subtitle);
+                : CommandPaletteEngine.ScoreItem(query, item);
 
             int kindBias = item.Kind switch
             {

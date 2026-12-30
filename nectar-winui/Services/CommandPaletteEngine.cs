@@ -318,7 +318,7 @@ public static partial class CommandPaletteEngine
             }
             else
             {
-                score = ScoreMatch(effectiveQuery, item.Title, item.Subtitle);
+                score = ScoreItem(effectiveQuery, item);
                 if (score <= 0) continue;
             }
 
@@ -345,6 +345,9 @@ public static partial class CommandPaletteEngine
 
         return results;
     }
+
+    public static int ScoreItem(string query, PaletteItem item)
+        => Math.Max(ScoreMatch(query, item.Title, item.Subtitle), ActionGuide.AliasScore(query, item));
 
     public static int ScoreMatch(string query, string title, string subtitle)
     {
@@ -1942,13 +1945,64 @@ public static partial class CommandPaletteEngine
 
 public static class ActionGuide
 {
+    // Aliases describe existing actions. They are searchable without creating duplicate commands.
+    private static readonly Dictionary<string, string[]> Aliases = new(StringComparer.Ordinal)
+    {
+        ["share_files"] = ["send file", "send attachment", "windows share sheet"],
+        ["tab:5"] = ["nearby share", "airdrop", "send to phone", "transfer file"],
+        ["gesture:peek"] = ["quicklook", "spacebar preview", "file preview"],
+        ["gesture:locate"] = ["lost cursor", "find mouse", "shake cursor"],
+        ["gesture:movebehind"] = ["move unfocused window", "drag background window"],
+        ["gesture:spring"] = ["drag to app", "drop onto app", "spring loaded dock"],
+        ["gesture:magnet"] = ["magnetic snap", "align windows", "window snapping"],
+        ["gesture:save"] = ["save dialog folder", "jump to folder", "save as drag"],
+        ["gesture:explorer"] = ["context menu", "show more options", "right click"],
+        ["gesture:draw"] = ["screen annotation", "draw arrow", "zoom screen"],
+        ["gesture:repeat"] = ["repeat snip", "last screenshot"],
+        ["gesture:levels"] = ["per app loudness", "volume memory"],
+        ["tools:Files"] = ["smart folders", "paste screenshot as file", "move here", "cut after copy"],
+        ["tools:Basket"] = ["collect files", "select multiple folders", "pick files"],
+        ["tools:Sort"] = ["organize downloads", "clean downloads"],
+        ["tools:Park"] = ["park until done", "minimize until finished"],
+        ["tools:Keys"] = ["hotkey conflicts", "keyboard shortcuts", "shortcut checker"],
+        ["tools:Tour"] = ["onboarding", "tutorial", "learn gestures", "help"],
+        ["integration_checklist"] = ["connect services", "enable integrations", "integration checklist"],
+        ["session_dashboard"] = ["performance monitor", "resource usage", "memory usage", "cpu usage", "diagnostics"],
+        ["tab:6"] = ["notification center", "notification history", "message inbox"],
+        ["tab:7"] = ["schedule", "appointments", "upcoming events"],
+        ["tab:4"] = ["pomodoro", "work timer", "study timer"],
+        ["capture_snip"] = ["screen capture", "snipping tool"],
+        ["wake_anchor_restore"] = ["monitor reconnect", "restore window layout", "restore after sleep"],
+        ["brightness_flyout"] = ["dim screen", "screen brightness", "refresh rate"],
+        ["reset_veil"] = ["screen too dark", "remove dimming"],
+        ["radial_ring"] = ["file actions", "file wheel", "file ring"],
+        ["taskbar"] = ["restore windows taskbar", "show taskbar", "hide taskbar"],
+        ["findmy"] = ["locate device", "find phone", "find airtag"],
+        ["show_desktop"] = ["minimize all windows", "show desktop"]
+    };
+
+    private static bool IsPublicAction(PaletteItem item) =>
+        item.Kind == PaletteItemKind.Action && item.Id.StartsWith("act:", StringComparison.Ordinal);
+
+    public static int AliasScore(string query, PaletteItem item)
+    {
+        if (!IsPublicAction(item) || !Aliases.TryGetValue(item.Payload, out var phrases)) return 0;
+        string clean = string.Join(" ", query.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (clean.Length < 3) return 0;
+        if (phrases.Any(p => p.Equals(clean, StringComparison.OrdinalIgnoreCase))) return 420;
+        if (phrases.Any(p => p.StartsWith(clean, StringComparison.OrdinalIgnoreCase))) return 250;
+        return 0;
+    }
+
     // Keep guide searches local. Never enumerate private histories or invoke integrations to browse.
     public static PaletteItem[] Find(IEnumerable<PaletteItem> catalog, string query)
     {
-        var words = query.TrimStart('?').Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        return catalog.Where(x => x.Kind == PaletteItemKind.Action &&
-            x.Id.StartsWith("act:", StringComparison.Ordinal) &&
-            words.All(w => $"{x.Title} {x.Badge} {x.Subtitle}".Contains(w, StringComparison.OrdinalIgnoreCase)))
+        string clean = query.TrimStart('?').Trim();
+        var words = clean.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return catalog.Where(x => IsPublicAction(x) &&
+            (words.All(w => $"{x.Title} {x.Badge} {x.Subtitle}".Contains(w, StringComparison.OrdinalIgnoreCase)) ||
+             AliasScore(clean, x) > 0))
+            .OrderByDescending(x => string.IsNullOrEmpty(clean) ? 0 : CommandPaletteEngine.ScoreItem(clean, x))
             .ToArray();
     }
 

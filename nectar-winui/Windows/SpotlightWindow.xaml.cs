@@ -1114,6 +1114,16 @@ public sealed partial class SpotlightWindow : Window
         SearchBox.Text="? share";
         RefreshResults(SearchBox.Text);
         if(!_currentResults.Any(item=>item.Payload=="share_files"))throw new InvalidOperationException("Windows Share missing");
+        foreach (var (query, payload) in new[] {
+            ("spacebar preview", "gesture:peek"), ("move here", "tools:Files"),
+            ("hotkey conflicts", "tools:Keys"), ("connect services", "integration_checklist"),
+            ("notification center", "tab:6"), ("monitor reconnect", "wake_anchor_restore") })
+        {
+            SearchBox.Text = "? " + query;
+            RefreshResults(SearchBox.Text);
+            if (!_currentResults.Any(item => item.Payload == payload))
+                throw new InvalidOperationException("Missing action for " + query);
+        }
         SearchBox.Text="? ";
         RefreshResults(SearchBox.Text);
         TurnPage(1);

@@ -157,7 +157,7 @@ public sealed partial class AltTabWindow : Window
                 _wheelAccum = 0;
                 UnregisterActiveThumbnail();
 
-                var list = App.Dock.GetAltTabWindows().ToList();
+                var list = App.Dock.GetAltTabWindows(MaxVisibleSlots).ToList();
                 if (list.Count == 0)
                 {
                     App.AltTabHook.NotifyHidden(sessionId);
@@ -381,6 +381,8 @@ public sealed partial class AltTabWindow : Window
 
             if (!shouldAnimate)
             {
+                visual.StopAnimation(nameof(visual.Offset));
+                visual.StopAnimation(nameof(visual.Scale));
                 visual.Offset = new Vector3(x, y, 0f);
                 visual.Scale = new Vector3(nodeScale, nodeScale, 1f);
             }
@@ -407,7 +409,7 @@ public sealed partial class AltTabWindow : Window
         SelectedAppText.Text = !string.IsNullOrWhiteSpace(sel.ExecutablePath)
             ? System.IO.Path.GetFileNameWithoutExtension(sel.ExecutablePath)
             : "Window";
-        CounterText.Text = $"{_selectedIndex + 1}/{_entries.Count} · H hide/restore";
+        CounterText.Text = $"{_selectedIndex + 1}/{_entries.Count}";
 
         UpdateCentralThumbnail(sel.Hwnd, scale);
     }
