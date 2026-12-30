@@ -35,6 +35,15 @@ public sealed partial class AltTabWindow : Window
     private long _sessionId;
     private int _wheelAccum;
     private int _lastRgnSizePx;
+#if CI_SMOKE || DEBUG
+    private double _smokeThumbnailBottom;
+    internal bool SmokePreviewFits()
+    {
+        var title = SelectedTitleText.TransformToVisual(OrbitCircleSurface).TransformPoint(new global::Windows.Foundation.Point(0, 0));
+        return _activeThumb != IntPtr.Zero && _smokeThumbnailBottom > 0 &&
+            title.Y > _smokeThumbnailBottom;
+    }
+#endif
     private bool _isInitialized;
     private static readonly SolidColorBrush MonochromeActiveBorder = new(Color.FromArgb(242, 255, 255, 255));
     private static readonly SolidColorBrush MonochromeActiveBg = new(Color.FromArgb(245, 28, 32, 44));
@@ -426,14 +435,23 @@ public sealed partial class AltTabWindow : Window
 
         _activeThumb = thumb;
 
-        double slotW = PreviewFrame.ActualWidth > 40 ? PreviewFrame.ActualWidth : 202.0;
-        double slotH = PreviewFrame.ActualHeight > 40 ? PreviewFrame.ActualHeight : 124.0;
+        // The central slot is fixed in XAML, so the fallback is valid even on
+        // the first show before the layout pass has populated ActualWidth.
+        const double inset = 2.0;
+        double slotW = 210.0 - 2 * inset;
+        double slotH = 132.0 - 2 * inset;
         double slotX = (OrbitSizeDip - slotW) / 2.0;
-        double slotY = 172.0;
+        double slotY = 149.0 + inset;
+        OrbitCircleSurface.UpdateLayout();
         try
         {
             var t = PreviewFrame.TransformToVisual(OrbitCircleSurface).TransformPoint(new global::Windows.Foundation.Point(0, 0));
-            if (t.X > 0 && t.Y > 0) { slotX = t.X; slotY = t.Y; }
+            if (t.X > 0 && t.Y > 0 && PreviewFrame.ActualWidth > 40 && PreviewFrame.ActualHeight > 40)
+            {
+                slotX = t.X + inset; slotY = t.Y + inset;
+                slotW = PreviewFrame.ActualWidth - 2 * inset;
+                slotH = PreviewFrame.ActualHeight - 2 * inset;
+            }
         }
         catch { }
 
@@ -477,6 +495,9 @@ public sealed partial class AltTabWindow : Window
         };
 
         Win32InteropHelper.DwmUpdateThumbnailProperties(thumb, ref props);
+#if CI_SMOKE || DEBUG
+        _smokeThumbnailBottom = drawY + drawH;
+#endif
     }
 
     private void HideOverlayCore()

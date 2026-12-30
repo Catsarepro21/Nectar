@@ -184,6 +184,7 @@ public partial class App
         var switcher = AltTabHook.SmokeSurface ?? throw new InvalidOperationException("Missing switcher");
         await WaitFor(() => W.IsWindowVisible(WinRT.Interop.WindowNative.GetWindowHandle(switcher)), "visible switcher");
         await Task.Delay(380);
+        if (!switcher.SmokePreviewFits()) throw new InvalidOperationException("Switcher thumbnail overlaps title or is unavailable");
         await Capture("ci-alttab.png");
         int size = Math.Min(540, Math.Min(width, height));
         await Capture("ci-alttab-closeup.png", size, size, (height - size) / 2);
