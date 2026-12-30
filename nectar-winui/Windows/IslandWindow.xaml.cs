@@ -513,10 +513,10 @@ public sealed partial class IslandWindow : Window
         });
     }
 
-    public void OpenExpandedTab(int tabIndex, bool openedExternally = false)
+    public void OpenExpandedTab(int tabIndex, bool openedExternally = false, bool toggleIfAlreadyOpen = true)
     {
         int clamped = Math.Clamp(tabIndex, 0, 8);
-        if (openedExternally && _isExpanded && _openedExternally && _activeTab == clamped)
+        if (toggleIfAlreadyOpen && openedExternally && _isExpanded && _openedExternally && _activeTab == clamped)
         {
             _openedExternally = false;
             SetExpanded(false);
@@ -563,7 +563,7 @@ public sealed partial class IslandWindow : Window
                 _queuedDropFiles.Add(filePath);
             }
             RenderDropShelf();
-            OpenExpandedTab(5, openedExternally: true);
+            OpenExpandedTab(5, openedExternally: true, toggleIfAlreadyOpen: false);
         });
     }
 
@@ -573,7 +573,7 @@ public sealed partial class IslandWindow : Window
         DispatcherQueue.TryEnqueue(() =>
         {
             if (_closed || !System.IO.File.Exists(evt.FullPath)) return;
-            if (!_queuedDropFiles.Contains(evt.FullPath))
+            if (!_queuedDropFiles.Contains(evt.FullPath, StringComparer.OrdinalIgnoreCase))
             {
                 _queuedDropFiles.Insert(0, evt.FullPath);
                 if (_queuedDropFiles.Count > 16) _queuedDropFiles.RemoveAt(_queuedDropFiles.Count - 1);
