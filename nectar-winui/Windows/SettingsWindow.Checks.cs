@@ -15,10 +15,15 @@ public sealed partial class SettingsWindow
 #if CI_SMOKE || DEBUG
     internal void ExerciseDashboard()
     {
+        SettingsSearchBox.Text="quicklook";
+        FilterSettings();
+        var result = GestureResults.Children.OfType<Button>().Single(x => x.Visibility == Visibility.Visible);
+        if (result.Tag is not 5 || GestureResults.Visibility != Visibility.Visible || NothingFound.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("Quick Look search did not target the preview gesture");
         SettingsSearchBox.Text="Performance & diagnostics";
         FilterSettings();
         if(SettingsCardsPanel.Children.OfType<Border>().Count(x=>x.Visibility==Visibility.Visible)!=1 ||
-            SessionLength.Items.Count!=4 || _session!=null)throw new InvalidOperationException("Dashboard filter or idle state invalid");
+            GestureResults.Visibility!=Visibility.Collapsed || SessionLength.Items.Count!=4 || _session!=null)throw new InvalidOperationException("Dashboard filter or idle state invalid");
     }
 #endif
     private CancellationTokenSource? _session;

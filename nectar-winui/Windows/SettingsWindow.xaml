@@ -26,7 +26,7 @@
                     <ColumnDefinition Width="215" />
                 </Grid.ColumnDefinitions>
                 <TextBox x:Name="SettingsSearchBox" AutomationProperties.Name="Search settings"
-                         PlaceholderText="Search settings and integrations (Ctrl+F)"
+                         PlaceholderText="Search settings, gestures and integrations (Ctrl+F)"
                          TextChanged="SettingsSearchBox_TextChanged" />
                 <ComboBox x:Name="SectionPicker" HorizontalAlignment="Stretch" Grid.Column="1"
                           AutomationProperties.Name="Settings section" SelectionChanged="SectionPicker_SelectionChanged" />
@@ -41,6 +41,9 @@
         </StackPanel>
         <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto">
             <StackPanel x:Name="SettingsCardsPanel" Spacing="18" MaxWidth="680" HorizontalAlignment="Stretch">
+                <StackPanel x:Name="GestureResults" Spacing="6" Visibility="Collapsed">
+                    <TextBlock Text="Shortcuts &amp; gestures" FontSize="15" FontWeight="SemiBold" />
+                </StackPanel>
                 <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="18,16">
                     <StackPanel Spacing="12">
                         <TextBlock Text="Appearance" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />

@@ -66,6 +66,28 @@ public static class EverydayRules
         _=>throw new ArgumentOutOfRangeException(nameof(id))
     };
     public static int GestureId(string key)=>Array.IndexOf(GestureKeys,key);
+
+    public static bool MatchesGesture(int id, string[] terms)
+    {
+        if (terms.Length == 0) return false;
+        string aliases = id switch
+        {
+            0 => "context menu right click",
+            1 => "annotate screen",
+            2 => "snap align windows",
+            3 => "screenshot capture",
+            4 => "save dialog",
+            5 => "preview files quicklook spacebar",
+            6 => "reopen folder history",
+            7 => "move behind",
+            8 => "find cursor locator",
+            9 => "audio mixer memory",
+            10 => "drag drop spring",
+            _ => ""
+        };
+        string keywords = $"shortcuts gestures {GestureTitle(id)} {aliases}";
+        return terms.All(term => keywords.Contains(term, StringComparison.OrdinalIgnoreCase));
+    }
     public static byte Tint(byte basis,byte sample)=>(byte)Math.Min(74,(basis*85+sample*15)/100);
     public static int NameLength(string name)
     {

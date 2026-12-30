@@ -22,6 +22,21 @@ public sealed partial class SettingsWindow : Window
     public SettingsWindow()
     {
         InitializeComponent();
+        foreach (string key in EverydayRules.GestureKeys)
+        {
+            int id = EverydayRules.GestureId(key);
+            string title = EverydayRules.GestureTitle(id);
+            var link = new Button
+            {
+                Tag = id,
+                Content = new TextBlock { Text = title + "  →", TextWrapping = TextWrapping.Wrap },
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Left
+            };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(link, "Show gesture setting: " + title);
+            link.Click += (_, _) => DesktopTools.Open("Keys", gesture: key);
+            GestureResults.Children.Add(link);
+        }
         SectionPicker.Items.Add("All settings");
         foreach (var card in SettingsCardsPanel.Children.OfType<Border>())
         {
@@ -882,7 +897,16 @@ public sealed partial class SettingsWindow : Window
             card.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
             if (match) visible++;
         }
-        NothingFound.Visibility = visible == 0 ? Visibility.Visible : Visibility.Collapsed;
+        bool hasGestures = false;
+        foreach (var link in GestureResults.Children.OfType<Button>())
+        {
+            bool match = SectionPicker.SelectedIndex <= 0 && link.Tag is int id &&
+                         EverydayRules.MatchesGesture(id, terms);
+            link.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
+            hasGestures |= match;
+        }
+        GestureResults.Visibility = hasGestures ? Visibility.Visible : Visibility.Collapsed;
+        NothingFound.Visibility = visible == 0 && !hasGestures ? Visibility.Visible : Visibility.Collapsed;
         if (SettingsScroll.IsLoaded)
         {
             SettingsScroll.ChangeView(null,0,null,true);

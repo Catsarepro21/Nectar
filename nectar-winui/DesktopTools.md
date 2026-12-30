@@ -61,7 +61,7 @@ Drag the corner image into a chat or click the image to edit. Swipe the lower st
 
 ## Everyday controls
 
-Open **Settings → Shortcuts & gestures**. Explorer previews, folder history, background dragging, pointer location, mixer memory and drag-through Dock start off. The switches take effect immediately. Press F1 in Spotlight to browse commands.
+Open **Settings → Shortcuts & gestures**. You can also search Settings for “preview files”, “find cursor” or “snap windows”. Choose a result to focus its switch without changing it. Explorer previews, folder history, background dragging, pointer location, mixer memory and drag-through Dock start off. The switches take effect immediately. Press F1 in Spotlight to browse commands.
 
 - Select one file in a single-tab Explorer file list and press Space. In Quick Look, use Left and Right for adjacent files and Esc or Space to close. You can also right-click a file in Spotlight or Nectar Files. Local images up to 32 MB and the first 32K characters of supported text files have previews. Other formats show details. Folder browsing is limited to 500 files plus the selected file.
 - **Reopen closed Explorer folder** uses the last local path Nectar observed for a closed Explorer window. This is a session-only list of up to 12 windows. Closing a tab alone does not close its window.

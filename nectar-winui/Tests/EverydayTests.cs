@@ -5,6 +5,32 @@ namespace Nectar.WinUI.Tests;
 public class EverydayTests
 {
     [Theory]
+    [InlineData("quicklook", "peek")]
+    [InlineData("PREVIEW explorer", "peek")]
+    [InlineData("snap windows", "magnet")]
+    [InlineData("find cursor", "locate")]
+    [InlineData("mixer volume", "levels")]
+    [InlineData("drag dock", "spring")]
+    [InlineData("F9 screenshot", "repeat")]
+    public void GestureSearchTargetsOneSwitch(string query, string key)
+    {
+        var matches = EverydayRules.GestureKeys.Where(k =>
+            EverydayRules.MatchesGesture(EverydayRules.GestureId(k), query.Split(' ')));
+        Assert.Equal(key, Assert.Single(matches));
+    }
+
+    [Fact]
+    public void GestureResultsStayHiddenForEmptyOrUnrelatedSearch()
+    {
+        foreach (string key in EverydayRules.GestureKeys)
+        {
+            int id = EverydayRules.GestureId(key);
+            Assert.False(EverydayRules.MatchesGesture(id, []));
+            Assert.False(EverydayRules.MatchesGesture(id, ["quick", "mixer"]));
+        }
+    }
+
+    [Theory]
     [InlineData(".env",4)]
     [InlineData("image.png",5)]
     [InlineData("a.tar.gz",5)]
