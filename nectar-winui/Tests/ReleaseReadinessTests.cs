@@ -37,6 +37,39 @@ public sealed class ReleaseReadinessTests
     }
 
     [Fact]
+    public async Task WeatherRetainsLastSnapshotOfflineAndRefreshesAfterReconnect()
+    {
+        bool offline = false;
+        int temperature = 71;
+        using var handler = new FixtureHandler(request =>
+        {
+            if (offline) return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            string json = request.RequestUri!.Host == "ipwho.is"
+                ? """{"success":true,"latitude":35.0,"longitude":-78.0,"city":"Fixture City"}"""
+                : System.Text.Json.JsonSerializer.Serialize(new { current = new { temperature_2m = temperature, weather_code = 0, is_day = 1 } });
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) };
+        });
+        using var http = new HttpClient(handler);
+        using var weather = new WeatherService(http, false);
+        await weather.RefreshAsync(force: true);
+        Assert.True(weather.Current.IsLoaded);
+        Assert.Equal(71, weather.Current.TempFahrenheit);
+        Assert.Equal("Fixture City", weather.Current.Location);
+        offline = true;
+        await weather.RefreshAsync(force: true);
+        await weather.RefreshAsync(force: true);
+        Assert.True(weather.Current.IsLoaded);
+        Assert.Equal(71, weather.Current.TempFahrenheit);
+        Assert.EndsWith(" (cached)", weather.Current.Condition);
+        Assert.DoesNotContain("(cached) (cached)", weather.Current.Condition);
+        offline = false;
+        temperature = 74;
+        await weather.RefreshAsync(force: true);
+        Assert.Equal(74, weather.Current.TempFahrenheit);
+        Assert.DoesNotContain("(cached)", weather.Current.Condition);
+    }
+
+    [Fact]
     public async Task AgentPipeRejectsOversizedCarriageReturns()
     {
         using var s = new MemoryStream(Encoding.UTF8.GetBytes(new string('\r', 8192) + "{\"agent\":\"ok\"}\n"));
