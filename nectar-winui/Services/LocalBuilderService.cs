@@ -134,7 +134,7 @@ public sealed class LocalBuilderService
             return (false, $"git pull failed (exit {pullExit}).");
         }
 
-        const string buildArgs = "build nectar-winui/Nectar.WinUI.csproj -c Release -r win-x64 --no-self-contained";
+        const string buildArgs = "build nectar-winui/Nectar.WinUI.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained true";
         onLog($"$ dotnet {buildArgs}");
         int buildExit = await RunHiddenStreamingAsync("dotnet", buildArgs, repoPath, onLog, ct);
         if (buildExit != 0)
@@ -144,10 +144,10 @@ public sealed class LocalBuilderService
         }
 
         string? builtDir = LocateBuildOutput(repoPath);
-        if (builtDir is null)
+        if (builtDir is null || !ReliabilityHelpers.HasDesktopPayload(builtDir))
         {
-            onLog("[error] Could not locate built Nectar.exe output directory.");
-            return (false, "Built output directory not found.");
+            onLog("[error] Built WinUI desktop payload is incomplete.");
+            return (false, "Desktop payload incomplete.");
         }
 
         onLog($"[ok] Build succeeded: {builtDir}");
@@ -171,7 +171,7 @@ public sealed class LocalBuilderService
 
     private static void LaunchSwapScript(string sourceDir, string targetDir, int currentPid)
     {
-        string scriptPath = Path.Combine(Path.GetTempPath(), "nectar-winui-swap.ps1");
+        string scriptPath = Path.Combine(Path.GetTempPath(), $"nectar-winui-swap-{Guid.NewGuid():N}.ps1");
         string logDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Nectar");
         Directory.CreateDirectory(logDir);
         string logPath = Path.Combine(logDir, "swap.log");

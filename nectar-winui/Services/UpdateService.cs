@@ -39,7 +39,7 @@ public sealed class UpdateService : IDisposable
     private long _channelGeneration;
     private int _checkIntervalHours = 6; // 0 = manual only
     private ReleaseUpdateInfo? _availableUpdate;
-    private string? _downloadedFilePath;
+    private string? _downloadedFilePath, _downloadedDigest;
     private string _status = "Up to date (WinUI 3 release channel)";
     private double _downloadProgress; // 0..1
 
@@ -81,7 +81,7 @@ public sealed class UpdateService : IDisposable
                     Interlocked.Increment(ref _channelGeneration);
                     // Invalidate any previously discovered or downloaded update from the other channel
                     _availableUpdate = null;
-                    _downloadedFilePath = null;
+                    _downloadedFilePath = _downloadedDigest = null;
                     _downloadProgress = 0.0;
                     _status = $"Channel set to {value} — click Check for Updates.";
                 }
@@ -171,7 +171,7 @@ public sealed class UpdateService : IDisposable
                 if (channelGen != Volatile.Read(ref _channelGeneration)) return null;
                 _consecutiveFailures = 0;
                 _availableUpdate = found;
-                _downloadedFilePath = null;
+                _downloadedFilePath = _downloadedDigest = null;
                 _downloadProgress = 0.0;
                 _status = found is not null
                     ? $"WinUI update available: {found.TagName} ({found.AssetName})"
@@ -230,7 +230,7 @@ public sealed class UpdateService : IDisposable
         string updateDir = Path.Combine(Path.GetTempPath(), "NectarUpdates");
         Directory.CreateDirectory(updateDir);
         string destPath = Path.Combine(updateDir, update.AssetName);
-        string tmpPath = destPath + ".part";
+        string tmpPath = Path.Combine(updateDir, $"{Guid.NewGuid():N}.part{Path.GetExtension(destPath)}");
 
         try
         {
@@ -313,18 +313,10 @@ public sealed class UpdateService : IDisposable
                 try
                 {
                     ZipFile.ExtractToDirectory(tmpPath, verifyDir, overwriteFiles: true);
-                    string extractedExe = Path.Combine(verifyDir, "Nectar.exe");
-                    if (!File.Exists(extractedExe))
+                    if (!TrustedPortable(verifyDir))
                     {
                         SafeDeleteFile(tmpPath);
-                        SetStatus("Update rejected: portable archive does not contain Nectar.exe.");
-                        return (false, StatusMessage);
-                    }
-                    var (sigStatus, sigSubject) = CheckAuthenticodeSignature(extractedExe);
-                    if (!ReliabilityHelpers.IsTrustedAuthenticodeSignature(sigStatus, sigSubject))
-                    {
-                        SafeDeleteFile(tmpPath);
-                        SetStatus($"Update rejected: untrusted portable binary signature ({sigStatus}).");
+                        SetStatus("Update rejected: incomplete package or untrusted desktop or recovery executable.");
                         return (false, StatusMessage);
                     }
                 }
@@ -351,6 +343,7 @@ public sealed class UpdateService : IDisposable
                     return (false, "Update canceled because the update channel changed.");
                 }
                 _downloadedFilePath = destPath;
+                _downloadedDigest = expectedHash;
                 _downloadProgress = 1.0;
                 _status = $"Verified & ready to install {update.TagName} (SHA-256 + Valid publisher signature)";
             }
@@ -367,38 +360,47 @@ public sealed class UpdateService : IDisposable
         }
     }
 
+    private static bool TrustedPortable(string directory)
+    {
+        if (!ReliabilityHelpers.HasDesktopPayload(directory)) return false;
+        foreach (string name in new[] { "Nectar.exe", "Restore-Taskbar.exe" })
+        {
+            var (status, subject) = CheckAuthenticodeSignature(Path.Combine(directory, name));
+            if (!ReliabilityHelpers.IsTrustedAuthenticodeSignature(status, subject)) return false;
+        }
+        return true;
+    }
+
     public (bool Ok, string Message) InstallDownloadedUpdateAndRestart()
     {
-        string? file = DownloadedFilePath;
-        if (string.IsNullOrWhiteSpace(file) || !File.Exists(file))
-        {
+        string? file, digest;
+        lock (_sync) { file = _downloadedFilePath; digest = _downloadedDigest; }
+        if (string.IsNullOrWhiteSpace(file) || digest is null || !File.Exists(file))
             return (false, "No verified update file ready.");
-        }
 
+        string? cleanup = null;
         try
         {
+            using var package = ReliabilityHelpers.OpenVerifiedUpdate(file, digest);
             if (file.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
             {
                 string extractDir = Path.Combine(Path.GetTempPath(), "NectarUpdates", "extracted-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(extractDir);
-                ZipFile.ExtractToDirectory(file, extractDir, overwriteFiles: true);
+                cleanup = extractDir;
+                ZipFile.ExtractToDirectory(package, extractDir, overwriteFiles: false);
 
-                string extractedExe = Path.Combine(extractDir, "Nectar.exe");
-                var (zStatus, zSubject) = File.Exists(extractedExe) ? CheckAuthenticodeSignature(extractedExe) : ("Missing", string.Empty);
-                if (!File.Exists(extractedExe) || !ReliabilityHelpers.IsTrustedAuthenticodeSignature(zStatus, zSubject))
-                {
-                    try { Directory.Delete(extractDir, recursive: true); } catch { }
-                    return (false, "Update rejected: extracted portable binary failed signature & publisher verification.");
-                }
+                if (!TrustedPortable(extractDir))
+                    return (false, "Update rejected: desktop files or signed recovery helper missing or untrusted.");
 
                 string logDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Nectar");
                 Directory.CreateDirectory(logDir);
                 string logPath = Path.Combine(logDir, "update-swap.log");
-                string scriptPath = Path.Combine(Path.GetTempPath(), "nectar-portable-update.ps1");
+                string scriptPath = Path.Combine(Path.GetTempPath(), $"nectar-portable-update-{Guid.NewGuid():N}.ps1");
                 string script = ReliabilityHelpers.BuildLocalBuilderSwapScript(extractDir, AppContext.BaseDirectory, Environment.ProcessId, logPath);
                 File.WriteAllText(scriptPath, script, Encoding.UTF8);
 
-                Process.Start(new ProcessStartInfo
+                if (!StillCurrent()) return (false, "Update selection changed. Check for updates again.");
+                using var swap = Process.Start(new ProcessStartInfo
                 {
                     FileName = "powershell.exe",
                     Arguments = $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{scriptPath}\"",
@@ -406,6 +408,8 @@ public sealed class UpdateService : IDisposable
                     CreateNoWindow = true,
                     WindowStyle = ProcessWindowStyle.Hidden
                 });
+                if (swap == null) return (false, "Could not start the update helper.");
+                cleanup = null;
                 return (true, "Applying verified portable update with rollback protection...");
             }
 
@@ -415,17 +419,28 @@ public sealed class UpdateService : IDisposable
                 return (false, "Update rejected: installer signature or publisher is no longer valid.");
             }
 
-            Process.Start(new ProcessStartInfo
+            if (!StillCurrent()) return (false, "Update selection changed. Check for updates again.");
+            using var installer = Process.Start(new ProcessStartInfo
             {
                 FileName = file,
                 UseShellExecute = true
             });
+            if (installer == null) return (false, "Could not start the installer.");
             return (true, "Launched verified Nectar installer. Closing current session...");
         }
         catch (Exception ex)
         {
             SetStatus($"Install launch failed: {ex.Message}");
             return (false, StatusMessage);
+        }
+        finally
+        {
+            if (cleanup != null) { try { Directory.Delete(cleanup, true); } catch { } }
+        }
+
+        bool StillCurrent()
+        {
+            lock (_sync) return _downloadedFilePath == file && _downloadedDigest == digest;
         }
     }
 

@@ -345,9 +345,13 @@ public static partial class ReliabilityHelpers
         return $$"""
             $ErrorActionPreference = 'Continue'
             $log = '{{escapedLog}}'
-            function Write-SwapLog($m) { Add-Content -Path $log -Value ("[" + (Get-Date -Format 'u') + "] " + $m) }
+            function Write-SwapLog($m) { Add-Content -LiteralPath $log -Value ("[" + (Get-Date -Format 'u') + "] " + $m) }
             Write-SwapLog "Swap started for PID {{currentPid}}"
             try { Wait-Process -Id {{currentPid}} -Timeout 30 -ErrorAction SilentlyContinue } catch {}
+            if (Get-Process -Id {{currentPid}} -ErrorAction SilentlyContinue) {
+                Write-SwapLog "Nectar did not exit. Installation unchanged."
+                exit 1
+            }
             Start-Sleep -Milliseconds 400
             $src = '{{escapedSource}}'
             $dst = '{{escapedTarget}}'
@@ -365,7 +369,7 @@ public static partial class ReliabilityHelpers
                 try {
                     New-Item -ItemType Directory -Path $backup -Force -ErrorAction Stop | Out-Null
                     if (Test-Path -LiteralPath $dst) {
-                        Copy-Item -Path (Join-Path $dst '*') -Destination $backup -Recurse -Force -ErrorAction Stop
+                        Get-ChildItem -LiteralPath $dst -Force -ErrorAction Stop | Copy-Item -Destination $backup -Recurse -Force -ErrorAction Stop
                     }
                     $backupOk = $true
                     Write-SwapLog "Backed up existing installation to $backup"
@@ -376,7 +380,8 @@ public static partial class ReliabilityHelpers
                 if ($backupOk) {
                     for ($attempt = 1; $attempt -le 15; $attempt++) {
                         try {
-                            Copy-Item -Path (Join-Path $src '*') -Destination $dst -Recurse -Force -ErrorAction Stop
+                            Get-ChildItem -LiteralPath $src -Force -ErrorAction Stop | Copy-Item -Destination $dst -Recurse -Force -ErrorAction Stop
+                            if (-not (Test-Path -LiteralPath (Join-Path $dst 'Nectar.exe') -PathType Leaf)) { throw 'No executable after copy' }
                             $copied = $true
                             Write-SwapLog "Copied binaries on attempt $attempt"
                             break
@@ -392,12 +397,12 @@ public static partial class ReliabilityHelpers
                             # Remove ONLY partially installed files that came from the attempted update ($src)
                             # and did not exist in $backup — never touch unrelated files in $dst.
                             $backupSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-                            Get-ChildItem -LiteralPath $backup -Recurse -Force -File -ErrorAction SilentlyContinue | ForEach-Object {
+                            Get-ChildItem -LiteralPath $backup -Recurse -Force -File -ErrorAction Stop | ForEach-Object {
                                 $rel = $_.FullName.Substring($backup.Length).TrimStart('\')
                                 [void]$backupSet.Add($rel)
                             }
                             $attemptedSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-                            Get-ChildItem -LiteralPath $srcNorm -Recurse -Force -File -ErrorAction SilentlyContinue | ForEach-Object {
+                            Get-ChildItem -LiteralPath $srcNorm -Recurse -Force -File -ErrorAction Stop | ForEach-Object {
                                 $rel = $_.FullName.Substring($srcNorm.Length).TrimStart('\')
                                 [void]$attemptedSet.Add($rel)
                             }
@@ -405,13 +410,18 @@ public static partial class ReliabilityHelpers
                                 $candidate = Join-Path $dstNorm $rel
                                 if (-not $backupSet.Contains($rel)) {
                                     if (Test-Path -LiteralPath $candidate -PathType Leaf) {
-                                        Remove-Item -LiteralPath $candidate -Force -ErrorAction SilentlyContinue
+                                        Remove-Item -LiteralPath $candidate -Force -ErrorAction Stop
                                     }
                                 } else {
                                     $backupFile = Join-Path $backup $rel
                                     $parentDir = Split-Path -Path $candidate -Parent
                                     if ($parentDir -and -not (Test-Path -LiteralPath $parentDir)) {
                                         New-Item -ItemType Directory -Path $parentDir -Force -ErrorAction Stop | Out-Null
+                                    }
+                                    # An unchanged locked runtime file does not need to be overwritten.
+                                    if ((Test-Path -LiteralPath $candidate -PathType Leaf) -and
+                                        (Get-FileHash -LiteralPath $candidate -ErrorAction Stop).Hash -eq (Get-FileHash -LiteralPath $backupFile -ErrorAction Stop).Hash) {
+                                        continue
                                     }
                                     Copy-Item -LiteralPath $backupFile -Destination $candidate -Force -ErrorAction Stop
                                 }
@@ -514,10 +524,33 @@ public static partial class ReliabilityHelpers
         if (string.IsNullOrWhiteSpace(assetName)) return false;
         string lower = assetName.Trim().ToLowerInvariant();
         if (!lower.EndsWith(".exe") && !lower.EndsWith(".zip")) return false;
-        if (lower.Contains("tauri")) return false;
+        if (lower.Contains("tauri") || lower.Contains("unsigned") || lower.IndexOfAny(['/', '\\', ':']) >= 0) return false;
         bool hasWinUi = lower.Contains("winui");
         bool hasX64 = lower.Contains("x64") || lower.Contains("win-x64");
         return hasWinUi && hasX64;
+    }
+
+    public static FileStream OpenVerifiedUpdate(string path, string expectedDigest)
+    {
+        // Keep a single read handle from the install-time check through extraction.
+        var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        try
+        {
+            string digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
+            if (!string.Equals(digest, expectedDigest, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Update file changed after download. Please download it again.");
+            stream.Position = 0;
+            return stream;
+        }
+        catch { stream.Dispose(); throw; }
+    }
+
+    public static bool HasDesktopPayload(string directory)
+    {
+        string[] files = ["Nectar.exe", "Nectar.dll", "Nectar.deps.json", "Nectar.runtimeconfig.json",
+            "Restore-Taskbar.exe", "hostfxr.dll", "coreclr.dll", "Microsoft.ui.xaml.dll", "WebView2Loader.dll",
+            "Assets/Map/map.html", "Assets/Map/leaflet.js", "Assets/Map/leaflet.css", "scripts/measure-nectar-perf.ps1"];
+        return files.All(file => new FileInfo(Path.Combine(directory, file)) is { Exists: true, Length: > 0 });
     }
 
     public static bool TryValidateWinUiManifest(

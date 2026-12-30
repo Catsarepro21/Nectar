@@ -1512,9 +1512,13 @@ public sealed partial class SettingsWindow : Window
         }
     }
 
-    private void ConsumerInstallUpdate_Click(object sender, RoutedEventArgs e)
+    private async void ConsumerInstallUpdate_Click(object sender, RoutedEventArgs e)
     {
-        var (ok, msg) = App.Updater.InstallDownloadedUpdateAndRestart();
+        ConsumerInstallUpdateBtn.IsEnabled = ConsumerCheckUpdateBtn.IsEnabled = ConsumerDownloadUpdateBtn.IsEnabled = false;
+        ConsumerUpdateStatusText.Text = "Checking the package and recovery helper…";
+        var (ok, msg) = await Task.Run(App.Updater.InstallDownloadedUpdateAndRestart);
+        ConsumerCheckUpdateBtn.IsEnabled = true;
+        RefreshConsumerUpdaterUi();
         ConsumerUpdateStatusText.Text = msg;
         if (ok)
         {
