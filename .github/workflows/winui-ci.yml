@@ -99,7 +99,7 @@ jobs:
           if (-not $exe) { throw 'Missing visual test executable' }
           $process = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru -RedirectStandardOutput "$out/stdout.log" -RedirectStandardError "$out/stderr.log"
           try {
-            $deadline = [DateTime]::UtcNow.AddSeconds(90)
+            $deadline = [DateTime]::UtcNow.AddSeconds(300)
             while (-not (Test-Path "$out/complete.txt")) {
               if (Test-Path "$out/failed.txt") { throw (Get-Content "$out/failed.txt" -Raw) }
               if ($process.HasExited) { throw "Exited before capture completed ($($process.ExitCode))" }
@@ -118,7 +118,7 @@ jobs:
             if ($process.HasExited) { throw "Nectar exited during verification ($($process.ExitCode))" }
             Write-Host "Failure Count: 0"
             "### Visual checks passed — nine distinct tabs, gesture layout and Settings" >> $env:GITHUB_STEP_SUMMARY
-            Get-Content "$out/motion.txt","$out/recovery.txt" >> $env:GITHUB_STEP_SUMMARY
+            Get-Content "$out/motion.txt","$out/recovery.txt","$out/repeat-scenes.txt" >> $env:GITHUB_STEP_SUMMARY
           } catch {
             Write-Host "Failure Count: 1"
             throw

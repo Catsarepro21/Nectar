@@ -196,23 +196,66 @@ public partial class App
         await WaitFor(() => !W.IsWindowVisible(switcherHwnd), "switcher closed");
         using (var process = System.Diagnostics.Process.GetCurrentProcess())
         {
-            process.Refresh();
-            int handlesBefore = process.HandleCount;
-            long wsBefore = process.WorkingSet64;
-            for (int i = 0; i < 6; i++)
+            string fixture = Path.Combine(output, "stress-fixture.txt");
+            File.WriteAllText(fixture, "Local stress fixture only. Never transmitted.");
+            var samples = new List<object>();
+            long started = System.Diagnostics.Stopwatch.GetTimestamp();
+            void Sample(int cycle)
             {
-                island.OpenExpandedTab(i % 2 == 0 ? 0 : 5, openedExternally: true);
-                await WaitFor(() => island.SmokeTabVisible(i % 2 == 0 ? 0 : 5), "repeated notch opening");
-                island.CollapseForCapture();
-                AltTabHook.OpenForSmoke();
-                await WaitFor(() => W.IsWindowVisible(switcherHwnd), "repeated switcher opening");
-                switcher.CycleSelection(1);
-                switcher.CancelAndHide();
-                await WaitFor(() => !W.IsWindowVisible(switcherHwnd), "repeated switcher closing");
+                process.Refresh();
+                samples.Add(new { Cycle = cycle, WorkingSetMiB = process.WorkingSet64 / 1048576.0,
+                    PrivateMiB = process.PrivateMemorySize64 / 1048576.0,
+                    ManagedMiB = GC.GetTotalMemory(false) / 1048576.0, Handles = process.HandleCount });
             }
-            process.Refresh();
-            File.WriteAllText(Path.Combine(output, "repeat-scenes.txt"),
-                $"Six notch/switcher cycles passed. Handles {handlesBefore} → {process.HandleCount}; working set {wsBefore / 1048576.0:F1} → {process.WorkingSet64 / 1048576.0:F1} MiB. Short exercise, not a leak verdict.");
+            Sample(0);
+            var searchHwnd = WinRT.Interop.WindowNative.GetWindowHandle(search);
+            var ringHwnd = WinRT.Interop.WindowNative.GetWindowHandle(ring);
+            const int cycles = 50;
+            try
+            {
+                for (int i = 0; i < cycles; i++)
+                {
+                    // Four actual surface interactions per cycle, with a local staged-file check.
+                    island.StageDropFileAndOpen(fixture);
+                    await WaitFor(() => island.SmokeDropContains(fixture), "staging on cycle " + i);
+                    island.StageDropFileAndOpen(fixture); // retry should not duplicate
+                    await Task.Delay(50);
+                    if (!island.SmokeDropContains(fixture)) throw new InvalidOperationException("Duplicate staged file");
+                    island.ClearSmokeDrop();
+                    if (!island.SmokeDropEmpty) throw new InvalidOperationException("File shelf did not clear");
+                    island.CollapseForCapture();
+
+                    search.ShowPalette("notification center");
+                    await WaitFor(() => search.SmokeQueryVisible("notification center", "tab:6"), "search cycle " + i);
+                    search.HidePalette();
+                    await WaitFor(() => search.SmokeResultsReleased && !W.IsWindowVisible(searchHwnd), "search close cycle " + i);
+
+                    ring.ShowAtCursor(fixture, openedForDrag: false);
+                    await WaitFor(() => W.IsWindowVisible(ringHwnd), "file ring cycle " + i);
+                    ring.HideRing();
+                    await WaitFor(() => !W.IsWindowVisible(ringHwnd), "ring close cycle " + i);
+
+                    AltTabHook.OpenForSmoke();
+                    await WaitFor(() => W.IsWindowVisible(switcherHwnd), "switcher cycle " + i);
+                    switcher.CycleSelection(1);
+                    switcher.CancelAndHide();
+                    await WaitFor(() => !W.IsWindowVisible(switcherHwnd), "switcher close cycle " + i);
+                    if ((i + 1) % 5 == 0) Sample(i + 1);
+                }
+                await Task.Delay(1000);
+                Sample(cycles);
+                File.WriteAllText(Path.Combine(output, "repeat-scenes.txt"),
+                    $"{cycles} cycles, {cycles * 4} surface interactions passed. Local file staging and duplicate checks only; no files sent.");
+            }
+            finally
+            {
+                File.WriteAllText(Path.Combine(output, "active-stress.json"), System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    ElapsedSeconds = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds,
+                    Samples = samples
+                }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+                File.Delete(fixture);
+            }
         }
         await Task.Delay(240);
 

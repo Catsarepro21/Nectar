@@ -558,7 +558,7 @@ public sealed partial class IslandWindow : Window
             {
                 App.RecentFileCatcher.TrackScreenshot(filePath);
             }
-            if (!_queuedDropFiles.Contains(filePath))
+            if (!_queuedDropFiles.Contains(filePath, StringComparer.OrdinalIgnoreCase))
             {
                 _queuedDropFiles.Add(filePath);
             }
@@ -1120,6 +1120,10 @@ public sealed partial class IslandWindow : Window
     }
 
 #if CI_SMOKE || DEBUG
+    internal bool SmokeDropContains(string path) => _queuedDropFiles.Count(f =>
+        string.Equals(f, path, StringComparison.OrdinalIgnoreCase)) == 1 && SmokeTabVisible(5);
+    internal void ClearSmokeDrop() => DropClearShelf_Click(DropClearBtn, new RoutedEventArgs());
+    internal bool SmokeDropEmpty => _queuedDropFiles.Count == 0;
     internal void InvokeSmokeTab(int index)
     {
         Button[] buttons = [TabBtnStatus, TabBtnMedia, TabBtnControls, TabBtnClips, TabBtnFocus,

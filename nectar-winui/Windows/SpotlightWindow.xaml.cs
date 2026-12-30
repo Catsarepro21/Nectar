@@ -43,6 +43,7 @@ public sealed partial class SpotlightWindow : Window
     private List<PaletteItem>? _cachedPackagedApps;
     private bool _packagedAppsIndexing;
     private List<LocalFileEntry> _cachedLocalFiles = [];
+    private bool _localFilesIndexing;
     private DateTimeOffset _lastLocalFileIndexUtc = DateTimeOffset.MinValue;
     private readonly WindowsSearchFrecency _frecency = new();
     private bool _frecencyLoaded;
@@ -232,7 +233,7 @@ public sealed partial class SpotlightWindow : Window
             var timing = DisplayMotionHelper.QueryPrimaryDisplayTiming();
             if (timing.ReducedMotionEnabled)
             {
-                Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+                FinishHidingPalette();
                 return;
             }
             try
@@ -263,16 +264,36 @@ public sealed partial class SpotlightWindow : Window
                 {
                     if (gen == _paletteAnimGen && !_isVisible)
                     {
-                        Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+                        FinishHidingPalette();
                     }
                 };
             }
             catch
             {
-                Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+                FinishHidingPalette();
             }
         });
     }
+
+    private void FinishHidingPalette()
+    {
+        Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+        ResultsPanel.Children.Clear();
+        _rowContainers.Clear();
+        _currentResults = Array.Empty<PaletteItem>();
+        _cachedCatalog = null;
+        _beforeGuide = "";
+        _suppressTextChanged = true;
+        try { SearchBox.Text = ""; }
+        finally { _suppressTextChanged = false; }
+    }
+
+#if CI_SMOKE || DEBUG
+    internal bool SmokeQueryVisible(string query, string payload) =>
+        _isVisible && SearchBox.Text == query && _currentResults.Any(item => item.Payload == payload);
+    internal bool SmokeResultsReleased => !_isVisible && _currentResults.Count == 0 &&
+        _rowContainers.Count == 0 && _cachedCatalog is null;
+#endif
 
     private void PlayOpenAnimation()
     {
@@ -500,10 +521,11 @@ public sealed partial class SpotlightWindow : Window
     private void EnsureLocalFilesIndexedAsync()
     {
         var now = DateTimeOffset.UtcNow;
-        if (_cachedLocalFiles.Count > 0 && (now - _lastLocalFileIndexUtc) < TimeSpan.FromSeconds(60))
+        if (_localFilesIndexing || (now - _lastLocalFileIndexUtc) < TimeSpan.FromSeconds(60))
         {
             return;
         }
+        _localFilesIndexing = true;
         _lastLocalFileIndexUtc = now;
 
         _ = Task.Run(() =>
@@ -522,9 +544,16 @@ public sealed partial class SpotlightWindow : Window
             AddIfExists(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos));
             AddIfExists(Environment.GetEnvironmentVariable("OneDrive"));
 
-            var indexed = WindowsSearchEngine.IndexLocalFiles(roots, maxDepth: 2, maxFiles: 600);
+            List<LocalFileEntry> indexed;
+            try { indexed = WindowsSearchEngine.IndexLocalFiles(roots, maxDepth: 2, maxFiles: 600); }
+            catch (Exception ex)
+            {
+                Win32InteropHelper.Log($"Local file indexing unavailable: {ex.GetType().Name}");
+                indexed = [];
+            }
             DispatcherQueue.TryEnqueue(() =>
             {
+                _localFilesIndexing = false;
                 _cachedLocalFiles = indexed;
                 if (_isVisible && !string.IsNullOrWhiteSpace(SearchBox.Text))
                 {
@@ -1443,7 +1472,7 @@ public sealed partial class SpotlightWindow : Window
 
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
     {
-        if (!_isInitialized || _suppressTextChanged) return;
+        if (!_isInitialized || _suppressTextChanged || !_isVisible) return;
         _guidePage = 0;
         _selectedIndex = 0;
         RefreshResults(SearchBox.Text);
