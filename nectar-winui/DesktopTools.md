@@ -70,7 +70,7 @@ Open **Settings → Shortcuts & gestures**. Explorer previews, folder history, b
 - Hold a file over a running app on the Dock, pause over a preview, then drop into the actual app. A direct image drop on a supported editor still opens the image.
 - Mixer memory records levels changed in Nectar and looks for a matching audio session when the app comes to the foreground. It preserves mute. Disabling memory erases saved levels.
 - Use **Show or restore desktop** from Spotlight or the Dock menu. Windows controls the transition.
-- In Nectar Files, right-click **Rename** to select the name before the final extension. **Undo** in Desktop tools and **Undo last Nectar change** in Spotlight share the last 20 supported changes. Each file move is a separate entry. Undo skips unavailable or conflicting destinations. Download sorting retains its separate batch undo.
+- In Nectar Files, right-click **Rename** to select the name before the final extension. **Undo** in Desktop tools and **Undo last Nectar change** in Spotlight share the last 20 supported changes. Each ordinary move is a separate entry. A download sort is one entry for the whole batch. Undo skips unavailable or conflicting destinations.
 - In Settings, choose a glass style to preview its tint. Select **Apply style** to update Nectar.
 
 ## Windows verification
@@ -81,4 +81,4 @@ The CI smoke path opens Shortcuts and returns to the basket. It searches Browse 
 
 Open **Get started** in Settings or Spotlight to practice a long press and a pointer shake. The three optional switches change real settings. Right-click a gesture to reset it. Wallpaper tint uses a local image at startup or when enabled. Choose **Resample** after changing your background.
 
-Search Spotlight for **Run performance checks**, select a duration and start. A temporary window appears briefly. The results include UI callback timing during a fade and a minimize/restore check. They do not measure GPU frame presentation, restart Explorer, or simulate sleep. NekoDrop is queried once, BlueBubbles reports configuration, and weather reports cached availability. Leave Settings open and the PC idle to measure idle use. Copy results before closing the window.
+Search Spotlight for **Run performance checks**, select a duration and start. A temporary window appears briefly. The results include UI callback timing during a fade and a minimize/restore check. They do not measure GPU frame presentation, restart Explorer, or simulate sleep. NekoDrop is queried once, BlueBubbles checks TCP reachability of the configured server without sending credentials, and weather reports cached availability. Leave Settings open and the PC idle to measure idle use. Copy results before closing the window.

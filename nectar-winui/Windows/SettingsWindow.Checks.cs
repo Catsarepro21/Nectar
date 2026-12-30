@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Media;
 using Nectar.WinUI.Interop;
 using System.Diagnostics;
 using Windows.ApplicationModel.DataTransfer;
@@ -11,6 +12,15 @@ namespace Nectar.WinUI.Windows;
 
 public sealed partial class SettingsWindow
 {
+#if CI_SMOKE || DEBUG
+    internal void ExerciseDashboard()
+    {
+        SettingsSearchBox.Text="Performance & diagnostics";
+        FilterSettings();
+        if(SettingsCardsPanel.Children.OfType<Border>().Count(x=>x.Visibility==Visibility.Visible)!=1 ||
+            SessionLength.Items.Count!=4 || _session!=null)throw new InvalidOperationException("Dashboard filter or idle state invalid");
+    }
+#endif
     private CancellationTokenSource? _session;
     private void CopySession_Click(object sender,RoutedEventArgs e)
     {
@@ -77,6 +87,22 @@ public sealed partial class SettingsWindow
         finally{probe.Close();}
     }
 
+    private static async Task<string> CheckBlueBubbles(CancellationToken token)
+    {
+        if(!App.BlueBubbles.IsConfigured)return "off";
+        if(!Uri.TryCreate(App.BlueBubbles.ServerUrl,UriKind.Absolute,out var uri)||
+            uri.Scheme is not ("https" or "http"))return "check server URL";
+        using var limit=CancellationTokenSource.CreateLinkedTokenSource(token);
+        limit.CancelAfter(TimeSpan.FromSeconds(4));
+        try
+        {
+            using var client=new System.Net.Sockets.TcpClient();
+            await client.ConnectAsync(uri.Host,uri.Port,limit.Token);
+            return "server reachable (TCP only)";
+        }
+        catch(Exception) when(!token.IsCancellationRequested){return "server unreachable";}
+    }
+
     private async void Session_Click(object sender,RoutedEventArgs e)
     {
         if(_session!=null){_session.Cancel();return;}
@@ -100,6 +126,8 @@ public sealed partial class SettingsWindow
             }
             catch(Exception) when(!token.IsCancellationRequested){bridge="check unavailable";}
             token.ThrowIfCancellationRequested();
+            var bubbles=await CheckBlueBubbles(token);
+            token.ThrowIfCancellationRequested();
             var start=App.Diagnostics.CaptureSnapshot();
             var clock=Stopwatch.StartNew();
             using var proc=Process.GetCurrentProcess();
@@ -117,13 +145,13 @@ public sealed partial class SettingsWindow
                     $"Private {mb:0.0} MB ({mb-start.PrivateMemoryMb:+0.0;-0.0;0.0}) · Handles {proc.HandleCount} ({proc.HandleCount-start.HandleCount:+0;-0;0})\n"+
                     $"{start.DisplayRefreshHz:0.#} Hz · {start.FrameBudgetMs:0.0} ms budget · {motion}\n"+
                     $"{restore} · Explorer taskbar {(W.FindWindowW("Shell_TrayWnd",null)!=0?"present":"missing")}\n"+
-                    $"NekoDrop at start · {bridge} · BlueBubbles {(App.BlueBubbles.IsConfigured?"configured":"off")} · Weather {(App.Weather.Current.IsLoaded?"loaded":"unavailable")}";
+                    $"NekoDrop at start · {bridge} · BlueBubbles · {bubbles} · Weather {(App.Weather.Current.IsLoaded?"loaded":"unavailable")}";
             }
             SessionProgress.Value=100;
             SessionReport.Text="Finished · "+SessionReport.Text;
             RefreshDiagnosticsUi();
         }
-        catch(OperationCanceledException){SessionReport.Text="Stopped · "+SessionReport.Text;}
+        catch(OperationCanceledException){SessionReport.Text=SessionProgress.Value<=2?"Checks stopped.":"Stopped · "+SessionReport.Text;}
         catch(Exception){SessionReport.Text="Could not complete the checks. Try again with Settings visible.";}
         finally{_session=null;SessionButton.Content="Start checks";SessionLength.IsEnabled=true;}
     }

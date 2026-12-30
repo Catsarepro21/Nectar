@@ -24,7 +24,22 @@ public sealed partial class SettingsWindow : Window
         InitializeComponent();
         SectionPicker.Items.Add("All settings");
         foreach (var card in SettingsCardsPanel.Children.OfType<Border>())
-            SectionPicker.Items.Add(Labels(card).FirstOrDefault() ?? "Settings");
+        {
+            var title=Labels(card).FirstOrDefault() ?? "Settings";
+            int position=SectionPicker.Items.Count;
+            SectionPicker.Items.Add(title);
+            var menu=new MenuFlyout();
+            void Entry(string label,Action action)
+            {
+                var cmd=new MenuFlyoutItem{Text=label};
+                cmd.Click+=(_,_)=>action();
+                menu.Items.Add(cmd);
+            }
+            Entry("Show only this section",()=>{SettingsSearchBox.Text="";SectionPicker.SelectedIndex=position;});
+            Entry("Show all settings",()=>{SettingsSearchBox.Text="";SectionPicker.SelectedIndex=0;});
+            Entry("Browse Nectar actions",()=>((App)Application.Current).ShowSpotlight("? "));
+            card.ContextFlyout=menu;
+        }
         SectionPicker.SelectedIndex = 0;
         ToolGlass.Attach(this, (FrameworkElement)Content);
         AppWindow.Resize(new SizeInt32(760, 740));

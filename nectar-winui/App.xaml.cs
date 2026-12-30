@@ -282,9 +282,26 @@ public partial class App : Application
                 {
                     await Task.Delay(950); // allow DWM to present the first composed frame
                     await CaptureAsync("ci-desktop-tools.png", sx, sy, sw, sh);
+                    OnUi(()=>tools?.ShowPage("Tour"));
+                    await Task.Delay(320);
+                    await CaptureAsync("ci-gesture-practice.png", sx, sy, sw, sh);
                 }
                 else Win32InteropHelper.Log("DesktopTools ctor error: panel did not load");
-                OnUi(() => tools?.Close());
+                OnUi(() =>
+                {
+                    tools?.Close();
+                    try
+                    {
+                        var checks=new SettingsWindow();
+                        try { checks.ExerciseDashboard(); }
+                        finally { checks.Close(); }
+                    }
+                    catch(Exception ex)
+                    {
+                        Win32InteropHelper.Log("Settings ctor error: "+ex);
+                        Environment.Exit(1);
+                    }
+                });
                 await Task.Delay(140);
 
                 // Scene 1: Collapsed Notch with Izzy -> expand Phone tab -> Media tab -> collapse
