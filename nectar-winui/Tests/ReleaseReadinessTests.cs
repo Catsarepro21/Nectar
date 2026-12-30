@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Text;
 using Nectar.WinUI.Services;
 using Xunit;
@@ -47,6 +48,29 @@ public sealed class ReleaseReadinessTests
     {
         using var s = new MemoryStream(Encoding.UTF8.GetBytes("{\"agent\":\"ok\"}\r\n"));
         Assert.Equal("{\"agent\":\"ok\"}", await AgentHookService.ReadBoundedLineAsync(s, 8192, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task PairedServerDoesNotFollowRedirectWithPrivatePayload()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var server = Task.Run(async () =>
+        {
+            using var connection = await listener.AcceptTcpClientAsync(deadline.Token);
+            using var stream = connection.GetStream();
+            using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
+            while (await reader.ReadLineAsync(deadline.Token) is { Length: > 0 }) { }
+            byte[] redirect = Encoding.ASCII.GetBytes($"HTTP/1.1 307 Temporary Redirect\r\nLocation: http://127.0.0.1:{port}/other\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            await stream.WriteAsync(redirect, deadline.Token);
+        });
+        using var client = PairedServerTransport.Create(TimeSpan.FromSeconds(5));
+        using var response = await client.GetAsync($"http://127.0.0.1:{port}/private?password=fixture", deadline.Token);
+        await server;
+        Assert.Equal(HttpStatusCode.TemporaryRedirect, response.StatusCode);
+        Assert.False(listener.Pending());
     }
 
     private sealed class FixtureHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler

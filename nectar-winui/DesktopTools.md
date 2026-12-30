@@ -94,3 +94,17 @@ The CI smoke path opens Shortcuts and returns to the basket. It searches Browse 
 Open **Get started** in Settings or Spotlight to practice a long press and a pointer shake. The three optional switches change real settings. Right-click a gesture to reset it. Wallpaper tint uses a local image at startup or when enabled. Choose **Resample** after changing your background.
 
 Search Spotlight for **Run performance checks**, select a duration and start. A temporary window appears briefly. The results include memory use, UI queue timing, a GPU sample when available and a minimize/restore check. Fade timing is skipped when reduced motion is enabled. They do not measure GPU frame presentation, restart Explorer, or simulate sleep. NekoDrop is queried once, BlueBubbles checks TCP reachability of the configured server without sending credentials, and weather reports cached availability. Leave Settings open and the PC idle to measure idle use. Copy results before closing the window.
+
+### Managed portable installation (development package)
+
+The portable candidate artifact includes `install-portable.ps1`. Its optional manual Windows installer keeps the executable in a dedicated `app` subfolder and records installed files. It checks the ZIP's SHA-256 against the supplied checksum before extracting, upgrades through a separate staging directory, and refuses to remove modified or extra files in the managed folder. Keep personal files outside the managed `app` folder. Close Nectar before upgrading or uninstalling.
+
+From PowerShell in the extracted candidate artifact folder, pass the full ZIP filename and the checksum in SHA256SUMS.txt:
+
+```powershell
+.\install-portable.ps1 -Action Install -InstallDir "$env:LOCALAPPDATA\NectarPortable" -Package ".\Nectar-2.0.0-winui.1-winui3-x64-portable-unsigned-dev.zip" -Sha256 "<checksum>"
+```
+
+Run the same command with `-Action Upgrade` for another verified development ZIP. Use `-Action Uninstall -InstallDir "$env:LOCALAPPDATA\NectarPortable"` to remove the managed files and retain profile settings. This is a manual development installer. Signed publishing and production updater verification remain separate.
+
+The two-hour hosted workflow records real process CPU, working set, private memory, handles, I/O and GPU counters when available. A successful process survival check does not imply that all hardware, live integrations, or the idle memory target passed. For real-device testing, use the included performance script after a normal startup.

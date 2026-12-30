@@ -49,6 +49,8 @@ try {
     $process.Dispose()
     $process = $null
     & "$PSScriptRoot/test-crash-recovery.ps1" -InstallDir $install -ReportPath (Join-Path $OutDir 'crash-recovery.json')
+    & "$PSScriptRoot/test-install-lifecycle.ps1" -Package $zip -Sha256 $asset.Sha256 -ReportPath (Join-Path $OutDir 'install-lifecycle.json')
+    Copy-Item -LiteralPath "$PSScriptRoot/install-portable.ps1" -Destination $OutDir
 } finally {
     if ($process) {
         if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit(5000) | Out-Null }

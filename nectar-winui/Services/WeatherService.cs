@@ -80,6 +80,8 @@ public sealed class WeatherService : IDisposable
                 var coordinates = await ResolveCoordinatesAsync();
                 if (coordinates is not { } location) throw new HttpRequestException("Weather location unavailable.");
                 (lat, lon, city) = location;
+                if (!double.IsFinite(lat) || !double.IsFinite(lon) || Math.Abs(lat) > 90 || Math.Abs(lon) > 180)
+                    throw new InvalidDataException("Invalid forecast coordinates.");
                 _cachedCoords = (lat, lon, city, DateTimeOffset.UtcNow);
             }
 
@@ -89,8 +91,10 @@ public sealed class WeatherService : IDisposable
             string json = await resp.Content.ReadAsStringAsync();
 
             using var doc = JsonDocument.Parse(json);
-            if (!doc.RootElement.TryGetProperty("current", out var current)) return;
-            int tempF = current.TryGetProperty("temperature_2m", out var tempEl) ? (int)Math.Round(tempEl.GetDouble()) : 0;
+            if (!doc.RootElement.TryGetProperty("current", out var current) ||
+                !current.TryGetProperty("temperature_2m", out var tempEl) || !tempEl.TryGetDouble(out double measuredTemperature))
+                throw new InvalidDataException("Forecast is missing the current temperature.");
+            int tempF = (int)Math.Round(measuredTemperature);
             int feelsF = current.TryGetProperty("apparent_temperature", out var appEl)
                 ? (int)Math.Round(appEl.GetDouble())
                 : tempF;
