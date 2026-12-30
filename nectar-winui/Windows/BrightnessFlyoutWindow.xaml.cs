@@ -192,6 +192,10 @@ public sealed partial class BrightnessFlyoutWindow : Window
         }
     }
 
+#if CI_SMOKE || DEBUG
+    internal void DismissSmokePreview() => HideFlyout();
+#endif
+
     private void HideFlyout()
     {
         if (!_isVisible) return;

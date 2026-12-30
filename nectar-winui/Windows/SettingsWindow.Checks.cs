@@ -13,6 +13,8 @@ namespace Nectar.WinUI.Windows;
 public sealed partial class SettingsWindow
 {
 #if CI_SMOKE || DEBUG
+    internal Task<string> ExerciseMotionAsync() => CheckMotion(CancellationToken.None);
+
     internal void ExerciseDashboard()
     {
         SettingsSearchBox.Text="quicklook";

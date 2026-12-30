@@ -20,6 +20,7 @@ internal sealed class DesktopToolsWindow : Window
     private readonly ScrollViewer scrollView;
     private readonly StackPanel body = new() { Spacing = 12 };
     private readonly TextBlock status = Note("");
+    private readonly StackPanel tourFooter = Row();
     private readonly TextBlock heading = new() { FontSize = 24, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
     private readonly DispatcherTimer dwell = new() { Interval = TimeSpan.FromMilliseconds(620) };
     private static readonly List<string> basket = [];
@@ -72,7 +73,7 @@ internal sealed class DesktopToolsWindow : Window
         Title = "Nectar  ·  Desktop tools";
         var root = new Grid { Padding = new Thickness(22), RowSpacing = 14, RequestedTheme = ElementTheme.Dark,
             Background = new SolidColorBrush(global::Windows.UI.Color.FromArgb(255,23,23,26)) };
-        foreach (var size in new[]{GridLength.Auto, GridLength.Auto, new GridLength(1,GridUnitType.Star),GridLength.Auto})
+        foreach (var size in new[]{GridLength.Auto, GridLength.Auto, new GridLength(1,GridUnitType.Star),GridLength.Auto,GridLength.Auto})
             root.RowDefinitions.Add(new RowDefinition { Height = size });
         var tabs = Row();
         foreach (var tab in new[]{"Files","Basket","Sort","Park","Keys"})
@@ -83,7 +84,11 @@ internal sealed class DesktopToolsWindow : Window
             tabs.Children.Add(button);
         }
         var scroll = scrollView = new ScrollViewer { Content = body, HorizontalScrollMode = ScrollMode.Disabled };
-        foreach (var element in new FrameworkElement[]{tabs,heading,scroll,status})
+        tourFooter.Visibility = Visibility.Collapsed;
+        tourFooter.Children.Add(Btn("All gestures", () => ShowPage("Keys")));
+        tourFooter.Children.Add(Btn("Find actions", () => ((App)Application.Current).ShowSpotlight("? ")));
+        tourFooter.Children.Add(Btn("Done", Close));
+        foreach (var element in new FrameworkElement[]{tabs,heading,scroll,status,tourFooter})
         {
             Grid.SetRow(element,root.Children.Count);
             root.Children.Add(element);
@@ -145,6 +150,7 @@ internal sealed class DesktopToolsWindow : Window
         pending = null;
         dwell.Stop();
         status.Text = "";
+        tourFooter.Visibility = tab == "Tour" ? Visibility.Visible : Visibility.Collapsed;
         if(tab=="Basket")FirstHint("Basket","Drag all into a chat, or use Share to choose an app.");
         if(tab=="Files")FirstHint("Files","Right-click a file for Quick Look, Share and Rename. Hold Alt for Copy Path.");
         if(tab=="Keys")FirstHint("Keys","Enable a gesture here. Search for its name in Spotlight to find it again.");
@@ -180,6 +186,18 @@ internal sealed class DesktopToolsWindow : Window
     }
 
 #if CI_SMOKE || DEBUG
+    internal void VerifyTourLayout()
+    {
+        var root = (FrameworkElement)Content;
+        root.UpdateLayout();
+        var origin = tourFooter.TransformToVisual(root).TransformPoint(new(0, 0));
+        if (page != "Tour" || tourFooter.Visibility != Visibility.Visible ||
+            tourFooter.ActualHeight < 28 || origin.Y + tourFooter.ActualHeight > root.ActualHeight + 1 ||
+            tourFooter.Children.Cast<FrameworkElement>().Any(b => b.ActualWidth <= 0 ||
+                b.TransformToVisual(root).TransformPoint(new(0, 0)).X + b.ActualWidth > root.ActualWidth + 1))
+            throw new InvalidOperationException("Gesture practice actions are clipped.");
+    }
+
     internal void ExerciseNavigation()
     {
         ShowPage("Tour");
@@ -757,33 +775,91 @@ internal sealed class DesktopToolsWindow : Window
 
     private void Tour()
     {
-        heading.Text="Make Nectar yours";
-        body.Children.Add(Note("Try these gestures here. The previews leave your files and windows alone."));
-        var demo=new TextBlock{Text="Hold the app icon or shake the pointer inside the practice area.",TextWrapping=TextWrapping.Wrap};
-        var sample=Btn("▣   Hold me",()=>{});
-        var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(440)};
-        timer.Tick+=(_,_)=>{
+        heading.Text = "Try two gestures";
+        var sample = Btn("Hold Notes", () => { });
+        var progress = new ProgressBar { Maximum = 440, Width = 104, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) };
+        var holdHint = Note("Hold for half a second to see an app’s windows.");
+        var shakeHint = Note("Move the pointer quickly left and right here to find it.");
+        var detector = new ShakeShelfEngine(3, 540, 36, 1600);
+        var clock = new Stopwatch();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(32) };
+        bool held = false, found = false;
+
+        void StopHold()
+        {
             timer.Stop();
-            if(sample.IsLoaded)demo.Text="▤  Notes     ▤  Draft     ▤  Ideas     ·     Hold a running Dock icon to see its windows.";
+            clock.Reset();
+            if (!held) progress.Value = 0;
+        }
+        void StartHold()
+        {
+            if (held || timer.IsEnabled) return;
+            clock.Restart();
+            timer.Start();
+        }
+        void Reset()
+        {
+            held = found = false;
+            StopHold();
+            detector = new ShakeShelfEngine(3, 540, 36, 1600);
+            sample.Content = "Hold Notes";
+            holdHint.Text = "Hold for half a second to see an app’s windows.";
+            shakeHint.Text = "Move the pointer quickly left and right here to find it.";
+            status.Text = "";
+        }
+        void Report()
+        {
+            status.Text = held && found ? "Both complete. Try these on your desktop." :
+                held ? "1 of 2 complete. Try the pointer next." : "1 of 2 complete. Try holding Notes.";
+        }
+        timer.Tick += (_, _) =>
+        {
+            if (!sample.IsLoaded) { StopHold(); return; }
+            progress.Value = Math.Min(progress.Maximum, clock.ElapsedMilliseconds);
+            if (progress.Value < progress.Maximum) return;
+            held = true;
+            StopHold();
+            sample.Content = "✓  Notes";
+            holdHint.Text = "▤ Draft     ▤ Ideas     ▤ Lists    ·    Hold an app on the Dock to pick a window.";
+            Report();
         };
-        sample.AddHandler(UIElement.PointerPressedEvent,new Microsoft.UI.Xaml.Input.PointerEventHandler((_,_)=>timer.Start()),true);
-        sample.AddHandler(UIElement.PointerReleasedEvent,new Microsoft.UI.Xaml.Input.PointerEventHandler((_,_)=>timer.Stop()),true);
-        sample.PointerExited+=(_,_)=>timer.Stop();
-        sample.Unloaded+=(_,_)=>timer.Stop();
-        var practice=new Border{CornerRadius=new CornerRadius(12),Padding=new Thickness(18),
-            Background=new SolidColorBrush(global::Windows.UI.Color.FromArgb(26,255,255,255)),Child=demo,MinHeight=84};
-        var detector=new ShakeShelfEngine(3,540,36,1600);
-        practice.PointerMoved+=(_,e)=>{
-            var pos=e.GetCurrentPoint(practice).Position;
-            if(detector.RecordSample((int)pos.X,(int)pos.Y,Environment.TickCount64,true))
-                demo.Text="◎   Pointer found. Shake while dragging a file to open the ring instead.";
+        sample.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, e) =>
+        {
+            if (e.GetCurrentPoint(sample).Properties.IsLeftButtonPressed) StartHold();
+        }), true);
+        sample.AddHandler(UIElement.PointerReleasedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => StopHold()), true);
+        sample.AddHandler(UIElement.KeyDownEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler((_, e) =>
+        {
+            if (e.Key == global::Windows.System.VirtualKey.Space) StartHold();
+        }), true);
+        sample.AddHandler(UIElement.KeyUpEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler((_, e) =>
+        {
+            if (e.Key == global::Windows.System.VirtualKey.Space) StopHold();
+        }), true);
+        sample.PointerExited += (_, _) => StopHold();
+        sample.PointerCanceled += (_, _) => StopHold();
+        sample.PointerCaptureLost += (_, _) => StopHold();
+        sample.LostFocus += (_, _) => StopHold();
+        sample.Unloaded += (_, _) => StopHold();
+
+        var practice = new Border { CornerRadius = new CornerRadius(12), Padding = new Thickness(14),
+            Background = new SolidColorBrush(global::Windows.UI.Color.FromArgb(26,255,255,255)), Child = shakeHint, MinHeight = 58 };
+        practice.PointerMoved += (_, e) =>
+        {
+            var pos = e.GetCurrentPoint(practice).Position;
+            if (!found && detector.RecordSample((int)pos.X, (int)pos.Y, Environment.TickCount64, true))
+            {
+                found = true;
+                shakeHint.Text = "◎  Pointer found. Shake while dragging a file to open the file ring.";
+                Report();
+            }
         };
-        practice.PointerExited+=(_,_)=>detector.Reset();
-        body.Children.Add(Row(sample,Btn("Try again",()=>{detector.Reset();demo.Text="Shake left and right here, or hold the app icon.";})));
+        practice.PointerExited += (_, _) => detector.Reset();
+        body.Children.Add(Row(sample, progress, Btn("Try again", Reset)));
+        body.Children.Add(holdHint);
         body.Children.Add(practice);
-        body.Children.Add(Note("Choose optional features. Each switch takes effect immediately."));
-        foreach(var id in new[]{5,8,10})body.Children.Add(GestureChoice(id));
-        body.Children.Add(Row(Btn("All gestures",()=>ShowPage("Keys")),Btn("Find actions",()=>((App)Application.Current).ShowSpotlight("? ")),Btn("Done",Close)));
+        body.Children.Add(Note("Practice is a preview. These optional switches change your desktop immediately."));
+        foreach (var id in new[] { 5, 8, 10 }) body.Children.Add(GestureChoice(id));
     }
 
     private CheckBox GestureChoice(int id)

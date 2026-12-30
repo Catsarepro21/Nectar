@@ -70,6 +70,8 @@ public sealed class Wave23ComprehensiveTests
         Directory.CreateDirectory(buildDir);
         File.WriteAllText(Path.Combine(buildDir, "Nectar.exe"), "synthetic-winui-binary-placeholder");
         File.WriteAllText(Path.Combine(buildDir, "Nectar.deps.json"), "{}");
+        Directory.CreateDirectory(Path.Combine(buildDir, "scripts"));
+        File.WriteAllText(Path.Combine(buildDir, "scripts", "measure-nectar-perf.ps1"), "# test");
         Directory.CreateDirectory(Path.Combine(buildDir, "Assets", "Map"));
         File.WriteAllText(Path.Combine(buildDir, "Assets", "Map", "map.html"), "<html></html>");
         File.WriteAllText(Path.Combine(buildDir, "Assets", "Map", "leaflet.js"), "//");
@@ -97,9 +99,13 @@ public sealed class Wave23ComprehensiveTests
             Assert.True(File.Exists(sumsPath));
 
             Assert.Equal((byte)'{', File.ReadAllBytes(manifestPath)[0]);
+            var (denied, _, detail) = RunPowerShell(
+                $"-NoProfile -ExecutionPolicy Bypass -File \"{scriptPath}\" -Version \"{version}\" -Channel dev-unsigned -BuildDir \"{buildDir}\" -OutDir \"{outDir}\"");
+            Assert.NotEqual(0, denied);
+            Assert.Contains("AllowUnsignedDev", detail);
             File.Delete(Path.Combine(buildDir, "coreclr.dll"));
             var (missingExit, _, missingError) = RunPowerShell(
-                $"-NoProfile -ExecutionPolicy Bypass -File \"{scriptPath}\" -Version \"{version}\" -Channel dev-unsigned -BuildDir \"{buildDir}\" -OutDir \"{outDir}\"");
+                $"-NoProfile -ExecutionPolicy Bypass -File \"{scriptPath}\" -Version \"{version}\" -Channel dev-unsigned -AllowUnsignedDev -BuildDir \"{buildDir}\" -OutDir \"{outDir}\"");
             Assert.NotEqual(0, missingExit);
             Assert.Contains("coreclr.dll", missingError);
             string manifestJson = File.ReadAllText(manifestPath);
@@ -145,6 +151,8 @@ public sealed class Wave23ComprehensiveTests
         string outDir = Path.Combine(tempRoot, "out");
         Directory.CreateDirectory(buildDir);
         File.WriteAllText(Path.Combine(buildDir, "Nectar.exe"), "synthetic");
+        Directory.CreateDirectory(Path.Combine(buildDir, "scripts"));
+        File.WriteAllText(Path.Combine(buildDir, "scripts", "measure-nectar-perf.ps1"), "# test");
         Directory.CreateDirectory(Path.Combine(buildDir, "Assets", "Map"));
         File.WriteAllText(Path.Combine(buildDir, "Assets", "Map", "map.html"), "<html></html>");
         File.WriteAllText(Path.Combine(buildDir, "Assets", "Map", "leaflet.js"), "//");

@@ -1113,6 +1113,27 @@ public sealed partial class IslandWindow : Window
         }
     }
 
+#if CI_SMOKE || DEBUG
+    internal void InvokeSmokeTab(int index)
+    {
+        Button[] buttons = [TabBtnStatus, TabBtnMedia, TabBtnControls, TabBtnClips, TabBtnFocus,
+                            TabBtnDrop, TabBtnAlerts, TabBtnCalendar, TabBtnPhone];
+        var peer = new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(buttons[index]);
+        var pattern = peer.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke);
+        ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)pattern).Invoke();
+    }
+
+    internal bool SmokeTabVisible(int index)
+    {
+        Grid[] panels = [PanelStatus, PanelMedia, PanelControls, PanelClips, PanelFocus,
+                         PanelDrop, PanelAlerts, PanelCalendar, PanelPhone];
+        return _isExpanded && _activeTab == index && ExpandedView.Visibility == Visibility.Visible
+            && panels[index].IsLoaded && panels[index].ActualWidth > 0 && panels[index].ActualHeight > 0
+            && panels[index].Visibility == Visibility.Visible
+            && panels.Count(panel => panel.Visibility == Visibility.Visible) == 1;
+    }
+#endif
+
     private void TabButton_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button btn && int.TryParse(btn.Tag?.ToString(), out int idx))

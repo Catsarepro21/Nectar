@@ -1,0 +1,173 @@
+#if CI_SMOKE || DEBUG
+using Microsoft.UI.Xaml;
+using Nectar.WinUI.Services;
+using Nectar.WinUI.Windows;
+using W = Nectar.WinUI.Interop.Win32InteropHelper;
+
+namespace Nectar.WinUI;
+
+public partial class App
+{
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool SetCursorPos(int x, int y);
+
+    // One UI-thread sequence owns the desktop. The workflow waits for a positive completion signal.
+    private async void StartSmokeControlWatcherIfEnabled()
+    {
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
+            Environment.GetEnvironmentVariable("NECTAR_VISUAL_SMOKE") != "1") return;
+        string? workspace = Environment.GetEnvironmentVariable("GITHUB_WORKSPACE");
+        if (string.IsNullOrWhiteSpace(workspace)) return;
+        string output = Path.Combine(workspace, "smoke-artifacts");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(output, "frames"));
+            await RunVisualChecksAsync(workspace, output);
+            File.WriteAllText(Path.Combine(output, "complete.txt"), "All scenes passed");
+        }
+        catch (Exception ex)
+        {
+            File.WriteAllText(Path.Combine(output, "failed.txt"), ex.ToString());
+            Environment.Exit(1);
+        }
+    }
+
+    private async Task RunVisualChecksAsync(string workspace, string output)
+    {
+        var island = _islandWindow ?? throw new InvalidOperationException("Missing notch");
+        var dock = _dockWindow ?? throw new InvalidOperationException("Missing Dock");
+        var search = _spotlightWindow ?? throw new InvalidOperationException("Missing Spotlight");
+        var ring = _radialRingWindow ?? throw new InvalidOperationException("Missing file ring");
+        var brightness = _brightnessFlyoutWindow ?? throw new InvalidOperationException("Missing brightness flyout");
+        var switcher = _altTabWindow ?? throw new InvalidOperationException("Missing switcher");
+        var bounds = W.GetPrimaryMonitorInfo(IntPtr.Zero).rcMonitor;
+        int width = bounds.Width, height = bounds.Height;
+        int cx = bounds.Left + width / 2, cy = bounds.Top + height / 2, frame = 0;
+
+        async Task Capture(string name, int w = 0, int h = 0, int top = 0)
+        {
+            w = w == 0 ? width : Math.Min(w, width);
+            h = h == 0 ? height : Math.Min(h, height);
+            string? file = await Task.Run(() => ScreenCaptureService.SaveRegionPngAsync(cx - w / 2, bounds.Top + top, w, h));
+            if (file is null || !File.Exists(file)) throw new IOException("Missing capture " + name);
+            File.Move(file, Path.Combine(output, name), true);
+        }
+
+        async Task Burst(string name, int count)
+        {
+            string last = "";
+            for (int i = 0; i < count; i++)
+            {
+                await Task.Delay(110);
+                last = Path.Combine("frames", $"vid_{frame++:D3}.png");
+                await Capture(last);
+            }
+            File.Copy(Path.Combine(output, last), Path.Combine(output, name), true);
+        }
+
+        static async Task WaitFor(Func<bool> ready, string scene)
+        {
+            for (int i = 0; i < 60; i++)
+            {
+                if (ready()) return;
+                await Task.Delay(50);
+            }
+            throw new TimeoutException("Scene did not become visible: " + scene);
+        }
+
+        static void Present(Window window)
+        {
+            window.Activate();
+            W.SetWindowPos(WinRT.Interop.WindowNative.GetWindowHandle(window), W.HWND_TOPMOST, 0, 0, 0, 0,
+                W.SWP_NOMOVE | W.SWP_NOSIZE | W.SWP_SHOWWINDOW);
+        }
+
+        await Task.Delay(700);
+        SetCursorPos(cx, cy);
+        MakeRoomForDesktopTools();
+        var tools = new DesktopToolsWindow();
+        try
+        {
+            tools.AddFromSearch(Path.Combine(workspace, "README.md"));
+            tools.AddFromSearch(Path.Combine(workspace, "SETTINGS.md"));
+            tools.ExerciseNavigation();
+            Present(tools);
+            await WaitFor(() => ((FrameworkElement)tools.Content).IsLoaded, "Desktop tools");
+            await Task.Delay(450);
+            await Capture("ci-desktop-tools.png");
+            tools.ShowPage("Tour");
+            await Task.Delay(350);
+            tools.VerifyTourLayout();
+            await Capture("ci-gesture-practice.png");
+        }
+        finally { tools.Close(); }
+
+        var settings = new SettingsWindow();
+        try
+        {
+            Present(settings);
+            await WaitFor(() => ((FrameworkElement)settings.Content).IsLoaded, "Settings");
+            settings.ExerciseDashboard();
+            await Task.Delay(420);
+            await Capture("ci-diagnostics.png");
+            File.WriteAllText(Path.Combine(output, "motion.txt"), await settings.ExerciseMotionAsync());
+        }
+        finally { settings.Close(); }
+
+        island.CollapseForCapture();
+        await Task.Delay(450);
+        await Capture("desktop-full.png");
+        await Capture("ci-izzy-notch.png", 380, 96);
+        await Capture("island-collapsed.png", 800, 260);
+        island.OpenExpandedTab(0, openedExternally: true);
+        string[] names = ["status", "media", "controls", "clips", "focus", "drop", "alerts", "calendar", "phone"];
+        for (int index = 0; index < names.Length; index++)
+        {
+            if (index != 0) island.InvokeSmokeTab(index);
+            await WaitFor(() => island.SmokeTabVisible(index), names[index]);
+            await Task.Delay(420);
+            await Capture($"island-tab-{names[index]}.png", 900, 360);
+            if (index == 0) await Capture("island-expanded.png", 900, 520);
+            if (index == 8) await Burst("ci-notch-phone.png", 4);
+            if (!island.SmokeTabVisible(index)) throw new InvalidOperationException("Tab changed during " + names[index]);
+        }
+        island.CollapseForCapture();
+        await Task.Delay(350);
+
+        dock.RevealForSearch();
+        search.ShowPalette("blu");
+        await Burst("ci-search-dock.png", 6);
+        await Capture("dock-bottom.png", 1200, 180, Math.Max(0, height - 180));
+        search.ShowPalette("? share");
+        await Task.Delay(400);
+        await Capture("ci-browse-share.png");
+        search.ExerciseGuide();
+        search.HidePalette();
+        await Task.Delay(350);
+
+        SetCursorPos(cx, cy);
+        ring.ShowAtCursor(null, openedForDrag: false);
+        await Task.Delay(340);
+        SetCursorPos(cx, cy - 114);
+        await Burst("ci-radial-ring.png", 4);
+        ring.HideRing();
+        SetCursorPos(cx, cy);
+        await Task.Delay(350);
+        brightness.ShowCompactPreview();
+        await Burst("ci-brightness-compact.png", 3);
+        brightness.ExpandFromCompact();
+        await Burst("ci-brightness-flyout.png", 4);
+        brightness.DismissSmokePreview();
+        await Task.Delay(380);
+        switcher.ShowAndCycle(1);
+        await Task.Delay(380);
+        await Capture("ci-alttab.png");
+        int size = Math.Min(540, Math.Min(width, height));
+        await Capture("ci-alttab-closeup.png", size, size, (height - size) / 2);
+        switcher.CycleSelection(1);
+        await Task.Delay(270);
+        await Capture("ci-alttab-cycled.png", size, size, (height - size) / 2);
+        switcher.CancelAndHide();
+    }
+}
+#endif
