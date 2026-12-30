@@ -102,6 +102,8 @@ public sealed partial class SettingsWindow : Window
         LoadAdaptiveSettingsUi();
         LoadWave13IntegrationsUi();
 
+        WallpaperToggle.IsOn=App.Settings.WallpaperTint;
+        UpdateWallpaperHint();
         BuildAccentSwatches();
         ApplyNekoStatus(App.NekoDrop.Current);
         ApplyWeatherStatus(App.Weather.Current);
@@ -121,6 +123,7 @@ public sealed partial class SettingsWindow : Window
 
         Closed += (_, _) =>
         {
+            _session?.Cancel();
             App.Accent.AccentChanged -= OnAccentChanged;
             App.Taskbar.HideTaskbarChanged -= OnHideTaskbarChanged;
             App.NekoDrop.SnapshotChanged -= OnNekoDropChanged;
@@ -136,6 +139,18 @@ public sealed partial class SettingsWindow : Window
         };
 
         _initializing = false;
+        try
+        {
+            using var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Nectar\Hints");
+            if(key?.GetValue("Tour") is not 1)WelcomeStrip.Visibility=Visibility.Visible;
+        }
+        catch{}
+    }
+
+    internal void ShowChecks()
+    {
+        SettingsSearchBox.Text="Performance & diagnostics";
+        DispatcherQueue.TryEnqueue(()=>SessionButton.StartBringIntoView());
     }
 
     internal void ShowIntegration(string id)
@@ -399,7 +414,7 @@ public sealed partial class SettingsWindow : Window
         int idx = GlassPresetCombo.SelectedIndex;
         if (idx is >= 0 and <= 2)
         {
-            var spec = SettingsService.AllPresets[idx];
+            var spec = App.Settings.Preview((GlassPresetId)idx);
             GlassSample.Background = new SolidColorBrush(spec.TintColor);
             GlassSample.BorderBrush = new SolidColorBrush(spec.SpecularBorder);
             SampleText.Foreground = new SolidColorBrush(DisplayMotionHelper.ResolveEffectiveTheme(spec)==ElementTheme.Light ? Colors.Black : Colors.White);
@@ -632,7 +647,10 @@ public sealed partial class SettingsWindow : Window
         DispatcherQueue.TryEnqueue(() =>
         {
             _initializing = true;
+            WallpaperToggle.IsOn=App.Settings.WallpaperTint;
+            UpdateWallpaperHint();
             GlassPresetCombo.SelectedIndex = (int)App.Settings.ActivePresetId;
+            GlassPresetCombo_SelectionChanged(GlassPresetCombo,null!);
             _initializing = false;
         });
     }
@@ -790,6 +808,29 @@ public sealed partial class SettingsWindow : Window
         }
     }
 
+    private void ResetUnits_Click(object sender,RoutedEventArgs e){Use24HourClockToggle.IsOn=false;UseCelsiusToggle.IsOn=false;}
+    private void ResetGlass_Click(object sender,RoutedEventArgs e)
+    {
+        WallpaperToggle.IsOn=false;
+        GlassPresetCombo.SelectedIndex=(int)GlassPresetId.FrostedGlass;
+        ApplyGlass_Click(sender,e);
+    }
+    private void Wallpaper_Toggled(object sender,RoutedEventArgs e)
+    {
+        if(!_initializing)App.Settings.SetWallpaperTint(WallpaperToggle.IsOn);
+    }
+    private void Resample_Click(object sender,RoutedEventArgs e)
+    {
+        if(WallpaperToggle.IsOn)App.Settings.SetWallpaperTint(true,false);
+        else WallpaperHint.Text="Turn on tint first.";
+    }
+    private void UpdateWallpaperHint()=>WallpaperHint.Text=!App.Settings.WallpaperTint?"Uses a local image only":App.Settings.HasWallpaperSample?"Tint applied":"No local wallpaper available";
+    private void Skip_Click(object sender,RoutedEventArgs e)
+    {
+        WelcomeStrip.Visibility=Visibility.Collapsed;
+        try{using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Nectar\Hints");key.SetValue("Tour",1);}catch{}
+    }
+    private void Tour_Click(object sender,RoutedEventArgs e){Skip_Click(sender,e);DesktopTools.Open("Tour");}
     private void Gestures_Click(object sender,RoutedEventArgs e)=>DesktopTools.Open("Keys");
 
     private void Explore_Click(object sender, RoutedEventArgs e) =>
@@ -827,7 +868,17 @@ public sealed partial class SettingsWindow : Window
             if (match) visible++;
         }
         NothingFound.Visibility = visible == 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (SettingsScroll.IsLoaded) SettingsScroll.ChangeView(null, 0, null, true);
+        if (SettingsScroll.IsLoaded)
+        {
+            SettingsScroll.ChangeView(null,0,null,true);
+            if(terms.Length==0 && !App.GamingMode.IsActive)
+            {
+                var visual=Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(SettingsCardsPanel);
+                visual.StopAnimation("Opacity");
+                visual.Opacity=.7f;
+                DisplayMotionHelper.AnimateElementOpacity(SettingsCardsPanel,1,TimeSpan.FromMilliseconds(125));
+            }
+        }
     }
 
     // Walk declared controls even when their templates haven't loaded. Never search editable values.

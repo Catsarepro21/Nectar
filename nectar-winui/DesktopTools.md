@@ -76,3 +76,9 @@ Open **Settings → Shortcuts & gestures**. Explorer previews, folder history, b
 ## Windows verification
 
 The CI smoke path opens Shortcuts and returns to the basket. It searches Browse for Share, advances to another page, and exits Browse. On a desktop, also check rename and Space inside Explorer text fields, a cancelled share, a live cross-window drag, disconnecting a monitor, restarting Explorer and waking from sleep. Check the shortcut switches after a restart and use the performance harness for a multi-hour idle run.
+
+## Getting started and diagnostics
+
+Open **Get started** in Settings or Spotlight to practice a long press and a pointer shake. The three optional switches change real settings. Right-click a gesture to reset it. Wallpaper tint uses a local image at startup or when enabled. Choose **Resample** after changing your background.
+
+Search Spotlight for **Run performance checks**, select a duration and start. A temporary window appears briefly. The results include UI callback timing during a fade and a minimize/restore check. They do not measure GPU frame presentation, restart Explorer, or simulate sleep. NekoDrop is queried once, BlueBubbles reports configuration, and weather reports cached availability. Leave Settings open and the PC idle to measure idle use. Copy results before closing the window.

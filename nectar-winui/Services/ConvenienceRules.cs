@@ -50,7 +50,23 @@ public static class ConvenienceRules
 public static class EverydayRules
 {
     public static readonly string[] GestureKeys=["explorer","draw","magnet","repeat","save","peek","folders","movebehind","locate","levels","spring"];
+    public static string GestureTitle(int id)=>id switch
+    {
+        0=>"Explorer · Show more options → Nectar file actions",
+        1=>"Hold Ctrl + Alt + F8 to zoom and draw arrows",
+        2=>"Magnetic window edges",
+        3=>"Ctrl + Alt + F9 to repeat the last snip",
+        4=>"Drop folders beside supported Save As dialogs",
+        5=>"Quick Look · Space in Explorer, then ← or → to browse",
+        6=>"Remember closed Explorer folders for this session",
+        7=>"Hold Ctrl + Alt + F10 to move a background window",
+        8=>"Shake the mouse to highlight the pointer",
+        9=>"Remember app volume · switching off clears saved levels",
+        10=>"Drag files over running Dock icons to choose a window",
+        _=>throw new ArgumentOutOfRangeException(nameof(id))
+    };
     public static int GestureId(string key)=>Array.IndexOf(GestureKeys,key);
+    public static byte Tint(byte basis,byte sample)=>(byte)Math.Min(74,(basis*85+sample*15)/100);
     public static int NameLength(string name)
     {
         int dot = name.LastIndexOf('.');

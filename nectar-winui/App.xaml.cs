@@ -617,6 +617,12 @@ public partial class App : Application
     }
 
 
+    internal void OpenChecks()
+    {
+        OpenSettings();
+        _settingsWindow?.ShowChecks();
+    }
+
     internal void OpenIntegrationSettings(string id)
     {
         OpenSettings();

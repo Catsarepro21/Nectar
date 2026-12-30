@@ -587,6 +587,8 @@ public sealed partial class SpotlightWindow : Window
         catalog.Add(new PaletteItem("act:undo","Undo last Nectar change","Restore a file move, rename, snap or glass style","\uE7A7",PaletteItemKind.Action,"Undo","undo_change"));
         catalog.Add(new PaletteItem("act:desktop","Show or restore desktop","Run again to bring your windows back","\uE7F4",PaletteItemKind.Action,"Windows","show_desktop"));
         catalog.Add(new PaletteItem("act:reopen","Reopen closed Explorer folder",ExplorerTools.History?"Restore the last closed folder this session":"Enable folder history in Shortcuts","\uE8B7",PaletteItemKind.Action,"Files","reopen_folder"));
+        catalog.Add(new PaletteItem("act:tour","Get started with Nectar","Practice gestures and choose optional features","\uE897",PaletteItemKind.Action,"Help","tools:Tour"));
+        catalog.Add(new PaletteItem("act:checks","Run performance checks","Open diagnostics for CPU, memory and window recovery","\uE9D9",PaletteItemKind.Action,"Settings","session_dashboard"));
         // 2. Built-in Nectar & Windows shell actions
         catalog.Add(new PaletteItem("act:notch_status", "Notch: Status & Weather", "Open expanded Status overview", "\uE706", PaletteItemKind.Action, "Notch", "tab:0"));
         catalog.Add(new PaletteItem("act:notch_media", "Notch: Media & Audio Output", "Play, pause or switch speakers", "\uE8D6", PaletteItemKind.Action, "Notch", "tab:1"));
@@ -1728,6 +1730,7 @@ public sealed partial class SpotlightWindow : Window
             case "reopen_folder":
                 if(ExplorerTools.History)ExplorerTools.Reopen();else DesktopTools.Open("Keys",gesture:"folders");
                 break;
+            case "session_dashboard": app?.OpenChecks();break;
             case "undo_change": DesktopTools.Undo(); break;
             case "share_files": app?.ShareFiles(); break;
             case "settings": app?.OpenSettings(); break;

@@ -15,6 +15,7 @@
             <Grid>
                 <TextBlock Text="Settings" FontSize="24" FontWeight="SemiBold" />
                 <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
+                    <Button Content="Get started" Click="Tour_Click" />
                     <Button Content="Shortcuts &amp; gestures" Click="Gestures_Click" />
                     <Button Content="Browse actions" Click="Explore_Click" />
                 </StackPanel>
@@ -30,6 +31,11 @@
                 <ComboBox x:Name="SectionPicker" HorizontalAlignment="Stretch" Grid.Column="1"
                           AutomationProperties.Name="Settings section" SelectionChanged="SectionPicker_SelectionChanged" />
             </Grid>
+            <StackPanel x:Name="WelcomeStrip" Orientation="Horizontal" Spacing="10" Visibility="Collapsed">
+                <TextBlock VerticalAlignment="Center" Text="New to Nectar? Try the Dock and pointer gestures."/>
+                <Button Content="Practice" Click="Tour_Click"/>
+                <Button Content="Skip" Click="Skip_Click"/>
+            </StackPanel>
             <TextBlock x:Name="NothingFound" Visibility="Collapsed" TextWrapping="Wrap"
                        Text="No matching settings. Try a shorter search or press Esc to clear." />
         </StackPanel>
@@ -38,6 +44,12 @@
                 <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="18,16">
                     <StackPanel Spacing="12">
                         <TextBlock Text="Appearance" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
+                        <ToggleSwitch x:Name="WallpaperToggle" Header="Tint glass from my wallpaper" Toggled="Wallpaper_Toggled" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="Resample" Click="Resample_Click" />
+                            <Button Content="Reset glass" Click="ResetGlass_Click" />
+                            <TextBlock VerticalAlignment="Center" x:Name="WallpaperHint" FontSize="12" />
+                        </StackPanel>
                         <ToggleSwitch x:Name="MatchAccentToggle"
                                       Header="Use the Windows accent color"
                                       Toggled="MatchAccentToggle_Toggled" />
@@ -103,6 +115,7 @@
                             <ComboBoxItem Content="Alt + Shift + P" Tag="2" />
                             <ComboBoxItem Content="Disabled (Default — use Win key)" Tag="3" />
                         </ComboBox>
+                        <Button Content="Reset time and temperature units" Click="ResetUnits_Click" />
                         <ToggleSwitch x:Name="Use24HourClockToggle"
                                       Header="Use 24-Hour Clock (Dock &amp; Notch)"
                                       Toggled="Use24HourClockToggle_Toggled" />
@@ -667,6 +680,17 @@
                 <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="18,16">
                     <StackPanel Spacing="10">
                         <TextBlock Text="Performance &amp; diagnostics" FontSize="15" FontWeight="SemiBold" Foreground="#F5F7FA" />
+                        <TextBlock Text="Run a session with other apps idle. Keep Settings open until it finishes." TextWrapping="Wrap"/>
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <ComboBox x:Name="SessionLength" SelectedIndex="0" AutomationProperties.Name="Session length">
+                                <ComboBoxItem Content="30 seconds" /><ComboBoxItem Content="30 minutes" />
+                                <ComboBoxItem Content="2 hours" /><ComboBoxItem Content="8 hours" />
+                            </ComboBox>
+                            <Button x:Name="SessionButton" Click="Session_Click" Content="Start checks"/>
+                            <Button Click="CopySession_Click" Content="Copy results"/>
+                        </StackPanel>
+                        <ProgressBar x:Name="SessionProgress" Maximum="100"/>
+                        <TextBlock x:Name="SessionReport" TextWrapping="Wrap" IsTextSelectionEnabled="True" Text="Checks CPU, private memory, handles, animation timing, window recovery and service status."/>
                         <TextBlock x:Name="DiagnosticsMetricsText"
                                    Text="Click Refresh to sample live CPU, RAM, handle count, and integration health."
                                    FontSize="12"

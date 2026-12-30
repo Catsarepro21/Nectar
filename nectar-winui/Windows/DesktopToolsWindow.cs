@@ -31,7 +31,7 @@ internal sealed class DesktopToolsWindow : Window
             if(closed||page!="Keys"||!choices.TryGetValue(id,out var control))return;
             control.Focus(FocusState.Keyboard);
             control.StartBringIntoView(new BringIntoViewOptions{VerticalAlignmentRatio=.4,AnimationDesired=false});
-            status.Text=(control.IsChecked==true?"On · ":"Off · ")+control.Content;
+            status.Text=(control.IsChecked==true?"On · ":"Off · ")+EverydayRules.GestureTitle(id);
         });
     }
     private readonly TextBox bindings = new() { AcceptsReturn = true, Height = 150, TextWrapping = TextWrapping.Wrap,
@@ -173,6 +173,7 @@ internal sealed class DesktopToolsWindow : Window
                 case "Basket": Basket(); break;
                 case "Sort": Run(Preview); break;
                 case "Keys": Keys(); break;
+                case "Tour": Tour(); break;
                 case "Park": Park(); break;
             }
         });
@@ -181,6 +182,8 @@ internal sealed class DesktopToolsWindow : Window
 #if CI_SMOKE || DEBUG
     internal void ExerciseNavigation()
     {
+        ShowPage("Tour");
+        if(body.Children.OfType<CheckBox>().Count()!=3)throw new InvalidOperationException("Missing optional setup");
         ShowPage("Keys");
         if(!body.Children.Contains(bindings) || body.Children.OfType<CheckBox>().Count()<10)
             throw new InvalidOperationException("Gesture choices missing");
@@ -191,7 +194,7 @@ internal sealed class DesktopToolsWindow : Window
 #endif
     internal void AfterUndo(string message)
     {
-        if(page is "Files" or "Sort" or "Basket" or "Keys")ShowPage(page);
+        if(page is "Files" or "Sort" or "Basket" or "Keys" or "Tour")ShowPage(page);
         status.Text=message;
     }
 
@@ -752,39 +755,80 @@ internal sealed class DesktopToolsWindow : Window
         }),Btn("Restore all",()=>{ DesktopTools.Check(true); status.Text="Parking stopped."; })));
     }
 
-    private void Keys()
+    private void Tour()
     {
-        heading.Text="Shortcuts, gestures & Explorer";
-        body.Children.Add(Note("Choose the gestures you want. Hold the keys to try them, or use Undo to reverse a recent change."));
-        choices.Clear();
-        var ink=new CheckBox { Content="Hold Ctrl + Alt + F8 to zoom and draw arrows", IsChecked=DesktopTools.InkEnabled };
-        ink.Click+=(_,_)=>Guard(()=>{ DesktopTools.Configure(1,ink.IsChecked==true);CheckKeys(); });
-        choices[1]=ink;
-        body.Children.Add(ink);
-        var shell=new CheckBox { Content="Explorer  ·  Show more options → Nectar file actions", IsChecked=DesktopTools.ExplorerEnabled };
-        shell.Click+=(_,_)=>Guard(()=>DesktopTools.Configure(0,shell.IsChecked==true));
-        choices[0]=shell;
-        body.Children.Add(shell);
-        foreach(var (id,title) in new[]{(2,"Magnetic window edges"),(3,"Ctrl + Alt + F9 to repeat the last snip"),(4,"Folder drop beside supported Save As dialogs"),
-            (5,"Quick Look · Space in Explorer, then ← or → to browse"),
-            (6,"Remember closed Explorer folders for this session"),
-            (7,"Hold Ctrl + Alt + F10 and move the pointer to move a background window"),
-            (8,"Shake the mouse to highlight the pointer"),
-            (9,"Remember Nectar mixer levels for foreground apps · turning off clears them"),
-            (10,"Drag files over running Dock icons to choose a window")})
+        heading.Text="Make Nectar yours";
+        body.Children.Add(Note("Try these gestures here. The previews leave your files and windows alone."));
+        var demo=new TextBlock{Text="Hold the app icon or shake the pointer inside the practice area.",TextWrapping=TextWrapping.Wrap};
+        var sample=Btn("▣   Hold me",()=>{});
+        var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(440)};
+        timer.Tick+=(_,_)=>{
+            timer.Stop();
+            if(sample.IsLoaded)demo.Text="▤  Notes     ▤  Draft     ▤  Ideas     ·     Hold a running Dock icon to see its windows.";
+        };
+        sample.AddHandler(UIElement.PointerPressedEvent,new Microsoft.UI.Xaml.Input.PointerEventHandler((_,_)=>timer.Start()),true);
+        sample.AddHandler(UIElement.PointerReleasedEvent,new Microsoft.UI.Xaml.Input.PointerEventHandler((_,_)=>timer.Stop()),true);
+        sample.PointerExited+=(_,_)=>timer.Stop();
+        sample.Unloaded+=(_,_)=>timer.Stop();
+        var practice=new Border{CornerRadius=new CornerRadius(12),Padding=new Thickness(18),
+            Background=new SolidColorBrush(global::Windows.UI.Color.FromArgb(26,255,255,255)),Child=demo,MinHeight=84};
+        var detector=new ShakeShelfEngine(3,540,36,1600);
+        practice.PointerMoved+=(_,e)=>{
+            var pos=e.GetCurrentPoint(practice).Position;
+            if(detector.RecordSample((int)pos.X,(int)pos.Y,Environment.TickCount64,true))
+                demo.Text="◎   Pointer found. Shake while dragging a file to open the ring instead.";
+        };
+        practice.PointerExited+=(_,_)=>detector.Reset();
+        body.Children.Add(Row(sample,Btn("Try again",()=>{detector.Reset();demo.Text="Shake left and right here, or hold the app icon.";})));
+        body.Children.Add(practice);
+        body.Children.Add(Note("Choose optional features. Each switch takes effect immediately."));
+        foreach(var id in new[]{5,8,10})body.Children.Add(GestureChoice(id));
+        body.Children.Add(Row(Btn("All gestures",()=>ShowPage("Keys")),Btn("Find actions",()=>((App)Application.Current).ShowSpotlight("? ")),Btn("Done",Close)));
+    }
+
+    private CheckBox GestureChoice(int id)
+    {
+        string title=EverydayRules.GestureTitle(id);
+        var toggle=new CheckBox{Content=new TextBlock{Text=title,TextWrapping=TextWrapping.Wrap},IsChecked=DesktopTools.Flag(id)};
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(toggle,title);
+        void Set(bool on)
         {
-            var toggle=new CheckBox{Content=title,IsChecked=DesktopTools.Flag(id)};
-            toggle.Click+=(_,_)=>Guard(()=>{
-                bool on=toggle.IsChecked==true;
+            bool before=DesktopTools.Flag(id);
+            if(before==on)return;
+            try
+            {
                 DesktopTools.Configure(id,on);
+                toggle.IsChecked=on;
                 if(id!=9)ChangeHistory.Session.Add(title,()=>{
                     if(DesktopTools.Flag(id)!=on)return false;
                     DesktopTools.Configure(id,!on);
                     return true;
                 });
-                status.Text=on?"Enabled · "+title:"Disabled";
-                CheckKeys();
-            });
+                status.Text=on?"Enabled · "+title:"Disabled · "+title;
+                if(page=="Keys")CheckKeys();
+            }
+            catch(Exception ex){toggle.IsChecked=before;status.Text=ex.Message;}
+        }
+        toggle.Click+=(_,_)=>Set(toggle.IsChecked==true);
+        var menu=new MenuFlyout();
+        var reset=new MenuFlyoutItem{Text=id==9?"Disable and clear saved levels":"Reset to off"};
+        reset.Click+=(_,_)=>Set(false);
+        menu.Items.Add(reset);
+        var practice=new MenuFlyoutItem{Text="Try gesture examples"};
+        practice.Click+=(_,_)=>ShowPage("Tour");
+        menu.Items.Add(practice);
+        toggle.ContextFlyout=menu;
+        return toggle;
+    }
+
+    private void Keys()
+    {
+        heading.Text="Shortcuts, gestures & Explorer";
+        body.Children.Add(Note("Choose the gestures you want. Hold the keys to try them, or use Undo to reverse a recent change."));
+        choices.Clear();
+        foreach(int id in new[]{1,0,2,3,4,5,6,7,8,9,10})
+        {
+            var toggle=GestureChoice(id);
             choices[id]=toggle;
             body.Children.Add(toggle);
         }

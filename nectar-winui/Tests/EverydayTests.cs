@@ -29,6 +29,25 @@ public class EverydayTests
     public void LinkTargetsSpecificControl(string key,int id)=>Assert.Equal(id,EverydayRules.GestureId(key));
 
     [Fact]
+    public void EveryGestureHasOneSearchKeyAndTitle()
+    {
+        var keys=EverydayRules.GestureKeys;
+        Assert.Equal(11,keys.Distinct().Count());
+        for(int i=0;i<keys.Length;i++)
+        {
+            Assert.Equal(i,EverydayRules.GestureId(keys[i]));
+            Assert.NotEmpty(EverydayRules.GestureTitle(i));
+        }
+    }
+
+    [Fact]
+    public void WallpaperHighlightsStayDarkEnoughForWhiteControls()
+    {
+        Assert.Equal(74,(int)EverydayRules.Tint(255,255));
+        Assert.True(EverydayRules.Tint(12,255)>EverydayRules.Tint(12,0));
+    }
+
+    [Fact]
     public void HistoryIsBoundedAndSkipsStaleChanges()
     {
         var history=new ChangeHistory();

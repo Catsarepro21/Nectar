@@ -48,6 +48,7 @@ public sealed record GlassPresetSpec(
 
 public sealed class NectarSettingsSnapshot
 {
+    public bool WallpaperTint {get;set;}
     public string GlassPreset { get; set; } = nameof(GlassPresetId.FrostedGlass);
     public bool MatchWindowsAccent { get; set; } = false;
     public string ManualAccentHex { get; set; } = string.Empty;
@@ -339,7 +340,22 @@ public sealed class SettingsService
         FormatTime(dto.LocalDateTime);
 
     public GlassPresetId ActivePresetId => _activePreset;
-    public GlassPresetSpec CurrentPreset => AllPresets[(int)_activePreset];
+    public bool WallpaperTint {get;private set;}
+    private Color? wallpaper;
+    private int wallpaperVersion;
+    public GlassPresetSpec CurrentPreset => Preview(_activePreset);
+    public GlassPresetSpec Preview(GlassPresetId id)=>WallpaperGlass.Apply(AllPresets[(int)id],wallpaper);
+    public bool HasWallpaperSample=>wallpaper.HasValue;
+    public async void SetWallpaperTint(bool enabled,bool persist=true)
+    {
+        int version=++wallpaperVersion;
+        WallpaperTint=enabled;
+        if(persist)SaveToDisk();
+        Color? next=enabled?await WallpaperGlass.Sample():null;
+        if(version!=wallpaperVersion)return;
+        wallpaper=next;
+        PresetChanged?.Invoke(this,CurrentPreset);
+    }
 
     public NotchVisibilityMode NotchVisibilityMode
     {
@@ -484,6 +500,7 @@ public sealed class SettingsService
     {
         var snapshot = new NectarSettingsSnapshot
         {
+            WallpaperTint=WallpaperTint,
             GlassPreset = _activePreset.ToString(),
             MatchWindowsAccent = App.Accent.MatchWindowsAccent,
             ManualAccentHex = App.Accent.ManualAccentHex,
@@ -572,6 +589,7 @@ public sealed class SettingsService
                 return false;
             }
 
+            SetWallpaperTint(snap.WallpaperTint,false);
             if (Enum.TryParse<GlassPresetId>(snap.GlassPreset, ignoreCase: true, out var preset))
             {
                 SelectPreset(preset);
