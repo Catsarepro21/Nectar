@@ -52,6 +52,7 @@
                     <TextBox x:Name="SearchBox"
                              Grid.Column="1"
                              PlaceholderText="Search apps, files and actions…"
+                             AutomationProperties.Name="Search apps, files and actions"
                              FontFamily="Segoe UI Variable"
                              FontSize="15"
                              Foreground="#F5F7FA"
@@ -71,7 +72,7 @@
                             <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="Transparent" />
                         </TextBox.Resources>
                     </TextBox>
-                    <Button Grid.Column="2" x:Name="BrowseButton" Content="Browse" Padding="10,4"
+                    <Button Grid.Column="2" x:Name="BrowseButton" Content="Browse" Padding="10,4" AutomationProperties.Name="Browse or return to search"
                             ToolTipService.ToolTip="Browse Nectar actions (F1)" Click="Browse_Click" />
                 </Grid>
 

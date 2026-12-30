@@ -100,12 +100,11 @@ public partial class App : Application
         _ownsSingleInstance = 1;
         KeepAwake.Initialize();
 
-        Telemetry.RefreshDiscoveredFanProfiles();
-        Settings.LoadFromDisk();
+        if (!Settings.LoadFromDisk())
+            _ = Task.Run(() => Telemetry.RefreshDiscoveredFanProfiles());
         Accent.RefreshFromWindows();
         Taskbar.Initialize(hideByDefault: Taskbar.HideTaskbar);
         _ = Media.InitializeAsync();
-        _ = Weather.RefreshAsync();
         _ = Notifications.InitializeAsync();
         NekoDrop.StartPluginBridgeListener();
         _ = NekoDrop.RefreshSnapshotAsync();
@@ -115,6 +114,7 @@ public partial class App : Application
 
         _dockWindow = new DockWindow();
         _dockWindow.Activate();
+        _ = Task.Run(() => Weather.RefreshAsync());
 
         AltTabHook.Initialize(_islandWindow.DispatcherQueue, enabledByDefault: AltTabHook.IsEnabled);
         AltTabHook.NotchToggleHotkeyPressed += (_, _) => _islandWindow?.ToggleNotchFromHotkey();

@@ -3,7 +3,7 @@
 param(
     [Parameter(Mandatory)][string]$BuildDir,
     [Parameter(Mandatory)][string]$OutDir,
-    [ValidateRange(30,1800)][int]$IdleSeconds = 90
+    [ValidateRange(30,7200)][int]$IdleSeconds = 90
 )
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
@@ -38,7 +38,9 @@ try {
     $start.Environment.Remove('NECTAR_VISUAL_SMOKE') | Out-Null
     $process = [Diagnostics.Process]::Start($start)
     $report = Join-Path $OutDir 'hosted-idle.json'
-    & (Join-Path $install 'scripts/measure-nectar-perf.ps1') -ProcessId $process.Id -Profile quick -DurationSeconds $IdleSeconds -WarmupSeconds 10 -OutJsonPath $report
+    $interval = if ($IdleSeconds -ge 1800) { 30 } else { 5 }
+    $profile = if ($IdleSeconds -eq 7200) { '2h' } elseif ($IdleSeconds -eq 1800) { '30m' } else { 'quick' }
+    & (Join-Path $install 'scripts/measure-nectar-perf.ps1') -ProcessId $process.Id -Profile $profile -DurationSeconds $IdleSeconds -SampleIntervalSeconds $interval -WarmupSeconds 10 -OutJsonPath $report
     $perf = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
     if (-not $perf.ValidRun -or $process.HasExited) { throw 'Packaged app did not survive the idle check.' }
     Write-Host "Verified extracted payload and startup of $($asset.AssetName)"

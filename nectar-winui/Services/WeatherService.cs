@@ -20,17 +20,22 @@ public sealed record WeatherSnapshot(
 
 public sealed class WeatherService : IDisposable
 {
-    private static readonly HttpClient Http = new(new SocketsHttpHandler
+    private static readonly HttpClient DefaultHttp = new(new SocketsHttpHandler
     {
         PooledConnectionLifetime = TimeSpan.FromMinutes(10)
     }) { Timeout = TimeSpan.FromSeconds(6) };
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
-    private readonly Timer _autoRefreshTimer;
+    private readonly Timer? _autoRefreshTimer;
+    private readonly HttpClient _http;
     private DateTimeOffset _lastUpdated = DateTimeOffset.MinValue;
     private (double Lat, double Lon, string City, DateTimeOffset ResolvedAtUtc)? _cachedCoords;
 
-    public WeatherService()
+    public WeatherService() : this(DefaultHttp, true) { }
+
+    internal WeatherService(HttpClient http, bool automaticRefresh)
     {
+        _http = http;
+        if (!automaticRefresh) return;
         // RAM-only lazy 30-minute auto-refresh (retries in 2m if initial boot was offline; zero disk I/O)
         _autoRefreshTimer = new Timer(
             _ => _ = RefreshAsync(force: false),
@@ -72,12 +77,14 @@ public sealed class WeatherService : IDisposable
             }
             else
             {
-                (lat, lon, city) = await ResolveCoordinatesAsync();
+                var coordinates = await ResolveCoordinatesAsync();
+                if (coordinates is not { } location) throw new HttpRequestException("Weather location unavailable.");
+                (lat, lon, city) = location;
                 _cachedCoords = (lat, lon, city, DateTimeOffset.UtcNow);
             }
 
-            string url = $"https://api.open-meteo.com/v1/forecast?latitude={lat:F4}&longitude={lon:F4}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,uv_index,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset&timezone=auto&forecast_days=1&temperature_unit=fahrenheit&wind_speed_unit=mph";
-            using var resp = await Http.GetAsync(url);
+            string url = FormattableString.Invariant($"https://api.open-meteo.com/v1/forecast?latitude={lat:F4}&longitude={lon:F4}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,uv_index,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset&timezone=auto&forecast_days=1&temperature_unit=fahrenheit&wind_speed_unit=mph");
+            using var resp = await _http.GetAsync(url);
             resp.EnsureSuccessStatusCode();
             string json = await resp.Content.ReadAsStringAsync();
 
@@ -117,7 +124,13 @@ public sealed class WeatherService : IDisposable
         }
         catch
         {
-            if (!Current.IsLoaded)
+            if (Current.IsLoaded)
+            {
+                if (!Current.Condition.EndsWith(" (cached)", StringComparison.Ordinal))
+                    Current = Current with { Condition = Current.Condition + " (cached)" };
+                WeatherChanged?.Invoke(this, Current);
+            }
+            else
             {
                 bool isNight = DateTime.Now.Hour < 6 || DateTime.Now.Hour >= 19;
                 Current = new WeatherSnapshot(false, 0, 0, 0, 0, "Unavailable", "Offline", isNight ? "\uE708" : "\uE753");
@@ -130,11 +143,11 @@ public sealed class WeatherService : IDisposable
         }
     }
 
-    private static async Task<(double Lat, double Lon, string City)> ResolveCoordinatesAsync()
+    private async Task<(double Lat, double Lon, string City)?> ResolveCoordinatesAsync()
     {
         try
         {
-            using var resp = await Http.GetAsync("https://ipwho.is/");
+            using var resp = await _http.GetAsync("https://ipwho.is/");
             if (resp.IsSuccessStatusCode)
             {
                 using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
@@ -155,7 +168,7 @@ public sealed class WeatherService : IDisposable
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, "https://ipapi.co/json/");
             req.Headers.UserAgent.ParseAdd("NectarWinUI/1.0");
-            using var resp = await Http.SendAsync(req);
+            using var resp = await _http.SendAsync(req);
             if (resp.IsSuccessStatusCode)
             {
                 using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
@@ -171,25 +184,7 @@ public sealed class WeatherService : IDisposable
         }
         catch { }
 
-        try
-        {
-            using var resp = await Http.GetAsync("http://ip-api.com/json/");
-            if (resp.IsSuccessStatusCode)
-            {
-                using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
-                if (doc.RootElement.TryGetProperty("lat", out var latEl) &&
-                    doc.RootElement.TryGetProperty("lon", out var lonEl))
-                {
-                    string city = doc.RootElement.TryGetProperty("city", out var c) && !string.IsNullOrWhiteSpace(c.GetString())
-                        ? c.GetString()!
-                        : "Local Weather";
-                    return (latEl.GetDouble(), lonEl.GetDouble(), city);
-                }
-            }
-        }
-        catch { }
-
-        return (35.8235, -78.8256, "Local Weather");
+        return null;
     }
 
     private static (string Condition, string Glyph) MapWmoCode(int code, bool isDay) => code switch
@@ -206,6 +201,6 @@ public sealed class WeatherService : IDisposable
 
     public void Dispose()
     {
-        _autoRefreshTimer.Dispose();
+        _autoRefreshTimer?.Dispose();
     }
 }

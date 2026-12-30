@@ -9,15 +9,8 @@ namespace Nectar.WinUI.Services;
 /// </summary>
 public sealed class FindMyService
 {
-    private static readonly HttpClient FetchHttp = new(new SocketsHttpHandler
-    {
-        PooledConnectionLifetime = TimeSpan.FromMinutes(10)
-    }) { Timeout = FindMyProtocol.FetchRequestTimeout };
-
-    private static readonly HttpClient RefreshHttp = new(new SocketsHttpHandler
-    {
-        PooledConnectionLifetime = TimeSpan.FromMinutes(10)
-    }) { Timeout = FindMyProtocol.RefreshRequestTimeout };
+    private static readonly HttpClient FetchHttp = PairedServerTransport.Create(FindMyProtocol.FetchRequestTimeout);
+    private static readonly HttpClient RefreshHttp = PairedServerTransport.Create(FindMyProtocol.RefreshRequestTimeout);
 
     public async Task<FindMyFetchResult> FetchDevicesAsync(CancellationToken ct = default)
     {

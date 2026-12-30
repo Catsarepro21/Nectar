@@ -1,0 +1,40 @@
+name: WinUI two-hour soak
+
+on:
+  push:
+    branches: [feat/winui3-shell]
+    paths: ['.github/workflows/winui-soak.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: winui-soak-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  soak:
+    runs-on: windows-latest
+    timeout-minutes: 155
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet restore nectar-winui/Nectar.WinUI.csproj -r win-x64
+      - run: dotnet build nectar-winui/Nectar.WinUI.csproj -c Release -p:Platform=x64 --no-restore
+      - name: Package and exercise the real executable for two hours
+        shell: pwsh
+        run: |
+          $out = Get-ChildItem nectar-winui/bin -Recurse -Filter Nectar.exe | Select-Object -First 1 -ExpandProperty DirectoryName
+          if (-not $out) { throw 'Nectar.exe missing' }
+          ./nectar-winui/release-pipeline/test-portable.ps1 -BuildDir $out -OutDir soak-results -IdleSeconds 7200
+      - name: Upload measurements and verified development package
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nectar-winui-two-hour-soak
+          path: soak-results/
+          if-no-files-found: warn
+          retention-days: 14

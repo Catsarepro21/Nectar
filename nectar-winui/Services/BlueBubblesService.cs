@@ -16,12 +16,8 @@ public sealed record BlueBubblesMessage(
 
 public sealed class BlueBubblesService : IDisposable
 {
-    private static readonly HttpClient Http = new(new SocketsHttpHandler
-    {
-        PooledConnectionLifetime = TimeSpan.FromMinutes(10)
-    }) { Timeout = TimeSpan.FromSeconds(10) };
-
-    private static readonly HttpClient ReplyHttp = new() { Timeout = TimeSpan.FromSeconds(65) };
+    private static readonly HttpClient Http = PairedServerTransport.Create(TimeSpan.FromSeconds(10));
+    private static readonly HttpClient ReplyHttp = PairedServerTransport.Create(TimeSpan.FromSeconds(65));
     private readonly object _sync = new();
     private string _serverUrl = string.Empty;
     private string _password = string.Empty;

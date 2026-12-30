@@ -320,8 +320,6 @@ public sealed partial class SpotlightWindow : Window
         IntPtr targetHwnd = _lastExternalHwnd != IntPtr.Zero ? _lastExternalHwnd : _hwnd;
         double scale = (Win32InteropHelper.GetDpiForWindow(targetHwnd) is > 0 and var d ? d / 96.0 : 1.0);
         var mon = Win32InteropHelper.GetPrimaryMonitorInfo(targetHwnd);
-        int workW = mon.rcWork.Right - mon.rcWork.Left;
-        int workH = mon.rcWork.Bottom - mon.rcWork.Top;
 
         int rows = Math.Max(1, _currentResults.Count);
         double heightDip = BaseHeightDip + (rows * RowHeightDip);
@@ -330,14 +328,17 @@ public sealed partial class SpotlightWindow : Window
 
         const double DockHeightDip = 66.0;
         const double DockGapDip = 10.0;
-        int xPx = mon.rcWork.Left + (workW - wPx) / 2;
         int dockTopPx = (Application.Current as App)?.GetDockTopPx() ?? 0;
         int anchorBottomPx = (dockTopPx > mon.rcMonitor.Top && dockTopPx < mon.rcMonitor.Bottom)
             ? dockTopPx - (int)Math.Round(DockGapDip * scale)
             : mon.rcMonitor.Bottom - (int)Math.Round((DockHeightDip + DockGapDip) * scale);
-        int yPx = Math.Max(mon.rcWork.Top + 12, anchorBottomPx - hPx);
+        var fit = PalettePlacement.Fit(mon.rcWork.Left, mon.rcWork.Top, mon.rcWork.Right, mon.rcWork.Bottom,
+            wPx, hPx, anchorBottomPx, (int)Math.Round(8 * scale));
+        int xPx = fit.X, yPx = fit.Y;
+        wPx = fit.Width;
+        hPx = fit.Height;
 
-        int rPx = (int)Math.Round(36.0 * scale);
+        int rPx = Math.Min((int)Math.Round(36.0 * scale), Math.Min(wPx, hPx));
         if (xPx != _lastRgnX || yPx != _lastRgnY || wPx != _lastRgnW || hPx != _lastRgnH)
         {
             Win32InteropHelper.SetWindowPos(

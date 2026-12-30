@@ -115,7 +115,9 @@ public sealed class AgentHookService : IDisposable
 
                 await server.WaitForConnectionAsync(ct);
 
-                string? line = await ReadBoundedLineAsync(server, maxBytes: 8192, ct);
+                using var requestDeadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                requestDeadline.CancelAfter(TimeSpan.FromSeconds(5));
+                string? line = await ReadBoundedLineAsync(server, maxBytes: 8192, requestDeadline.Token);
                 if (!string.IsNullOrWhiteSpace(line))
                 {
                     var ev = ParseAgentEvent(line);
@@ -124,15 +126,16 @@ public sealed class AgentHookService : IDisposable
                         ApplyEventForState(ev);
                         AgentEventReceived?.Invoke(this, ev);
                         byte[] ack = Encoding.UTF8.GetBytes("{\"ok\":true}\n");
-                        await server.WriteAsync(ack, ct);
-                        await server.FlushAsync(ct);
+                        await server.WriteAsync(ack, requestDeadline.Token);
+                        await server.FlushAsync(requestDeadline.Token);
                     }
                 }
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 break;
             }
+            catch (OperationCanceledException) { /* timed-out client; accept the next one */ }
             catch
             {
                 try { await Task.Delay(500, ct); } catch { break; }
@@ -140,19 +143,21 @@ public sealed class AgentHookService : IDisposable
         }
     }
 
-    private static async Task<string?> ReadBoundedLineAsync(Stream stream, int maxBytes, CancellationToken ct)
+    internal static async Task<string?> ReadBoundedLineAsync(Stream stream, int maxBytes, CancellationToken ct)
     {
         var oneByte = new byte[1];
         using var ms = new MemoryStream(Math.Min(maxBytes, 1024));
-        while (ms.Length < maxBytes)
+        int bytesRead = 0;
+        while (bytesRead < maxBytes)
         {
             int n = await stream.ReadAsync(oneByte.AsMemory(0, 1), ct);
             if (n == 0) break;
+            bytesRead++;
             byte b = oneByte[0];
             if (b == 0x0A) break;
             if (b != 0x0D) ms.WriteByte(b);
         }
-        if (ms.Length == 0 || ms.Length >= maxBytes) return null;
+        if (ms.Length == 0 || bytesRead >= maxBytes) return null;
         return Encoding.UTF8.GetString(ms.ToArray());
     }
 
