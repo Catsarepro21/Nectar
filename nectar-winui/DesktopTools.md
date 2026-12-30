@@ -108,3 +108,5 @@ From PowerShell in the extracted candidate artifact folder, pass the full ZIP fi
 Run the same command with `-Action Upgrade` for another verified development ZIP. Use `-Action Uninstall -InstallDir "$env:LOCALAPPDATA\NectarPortable"` to remove the managed files and retain profile settings. This is a manual development installer. Signed publishing and production updater verification remain separate.
 
 The two-hour hosted workflow records real process CPU, working set, private memory, handles, I/O and GPU counters when available. A successful process survival check does not imply that all hardware, live integrations, or the idle memory target passed. For real-device testing, use the included performance script after a normal startup.
+
+Paired-server requests do not follow redirects. Configure the final BlueBubbles endpoint (HTTPS when accessible over the Internet). Live weather estimates your location using HTTPS IP-geolocation providers, requests forecasts over HTTPS, keeps coordinates in memory, and displays unavailable or cached data when lookup fails. Clipboard sync remains opt-in and named-pipe access is restricted to the current Windows user.

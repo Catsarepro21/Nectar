@@ -85,7 +85,7 @@ function Expand-Checked([string]$archive, [string]$dest, [string]$checksum) {
                 } else {
                     [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target)) | Out-Null
                     $output = [IO.File]::Open($target, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
-                    try { $input = $entry.Open(); try { $input.CopyTo($output) } finally { $input.Dispose() } } finally { $output.Dispose() }
+                    try { $entryStream = $entry.Open(); try { $entryStream.CopyTo($output) } finally { $entryStream.Dispose() } } finally { $output.Dispose() }
                 }
             }
         } finally { $zip.Dispose() }

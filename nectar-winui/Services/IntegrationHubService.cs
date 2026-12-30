@@ -16,7 +16,7 @@ public sealed class IntegrationHubService : IDisposable
 {
     private readonly object _sync = new();
     private readonly Dictionary<string, IntegrationConfigEntry> _configs = new(StringComparer.OrdinalIgnoreCase);
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(5) };
+    private readonly HttpClient _http = PairedServerTransport.Create(TimeSpan.FromSeconds(5));
 
     private readonly Dictionary<string, SteamDownloadState> _lastSteamStates = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, EpicManifestItem> _lastEpicStates = new(StringComparer.OrdinalIgnoreCase);
@@ -41,8 +41,7 @@ public sealed class IntegrationHubService : IDisposable
         {
             _configs[desc.Id] = new IntegrationConfigEntry
             {
-                Enabled = false,
-                HasSavedSecret = HasSecretOnDisk(desc.Id)
+                Enabled = false
             };
         }
     }
@@ -166,8 +165,7 @@ public sealed class IntegrationHubService : IDisposable
             {
                 _configs[desc.Id] = new IntegrationConfigEntry
                 {
-                    Enabled = false,
-                    HasSavedSecret = HasSecretOnDisk(desc.Id)
+                    Enabled = false
                 };
             }
             if (imported is not null)

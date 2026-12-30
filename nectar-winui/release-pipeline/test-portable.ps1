@@ -39,8 +39,8 @@ try {
     $process = [Diagnostics.Process]::Start($start)
     $report = Join-Path $OutDir 'hosted-idle.json'
     $interval = if ($IdleSeconds -ge 1800) { 30 } else { 5 }
-    $profile = if ($IdleSeconds -eq 7200) { '2h' } elseif ($IdleSeconds -eq 1800) { '30m' } else { 'quick' }
-    & (Join-Path $install 'scripts/measure-nectar-perf.ps1') -ProcessId $process.Id -Profile $profile -DurationSeconds $IdleSeconds -SampleIntervalSeconds $interval -WarmupSeconds 10 -OutJsonPath $report
+    $sampleProfile = if ($IdleSeconds -eq 7200) { '2h' } elseif ($IdleSeconds -eq 1800) { '30m' } else { 'quick' }
+    & (Join-Path $install 'scripts/measure-nectar-perf.ps1') -ProcessId $process.Id -Profile $sampleProfile -DurationSeconds $IdleSeconds -SampleIntervalSeconds $interval -WarmupSeconds 10 -OutJsonPath $report
     $perf = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
     if (-not $perf.ValidRun -or $process.HasExited) { throw 'Packaged app did not survive the idle check.' }
     Write-Host "Verified extracted payload and startup of $($asset.AssetName)"
