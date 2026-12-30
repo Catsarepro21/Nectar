@@ -175,15 +175,10 @@ public sealed partial class IslandWindow : Window
             UpdateClock();
             ApplyCachedSystemMetrics();
             ApplyCachedControlCenterState();
-            RefreshClipsList();
             LoadFocusGoal();
             UpdateFocusPresetVisuals();
             UpdateFocusText();
-            RenderFocusRing();
-            RenderDropShelf();
-            ApplyNekoDrop(App.NekoDrop.Current);
             RefreshAlertsView();
-            RefreshCalendarView();
             UpdateGamingModeVisual();
             SetExpanded(false);
             _isInitialized = true;
@@ -558,12 +553,17 @@ public sealed partial class IslandWindow : Window
             {
                 App.RecentFileCatcher.TrackScreenshot(filePath);
             }
-            if (!_queuedDropFiles.Contains(filePath, StringComparer.OrdinalIgnoreCase))
+            bool added = !_queuedDropFiles.Contains(filePath, StringComparer.OrdinalIgnoreCase);
+            if (added) _queuedDropFiles.Add(filePath);
+            if (_isExpanded && _activeTab == 5)
             {
-                _queuedDropFiles.Add(filePath);
+                if (added) RenderDropShelf();
+                _openedExternally = true;
+                _externalOpenTick = Stopwatch.GetTimestamp();
+                _prevLeftDown = (GetAsyncKeyState(0x01) & 0x8000) != 0;
+                _collapseDelayTimer.Stop();
             }
-            RenderDropShelf();
-            OpenExpandedTab(5, openedExternally: true, toggleIfAlreadyOpen: false);
+            else OpenExpandedTab(5, openedExternally: true, toggleIfAlreadyOpen: false);
         });
     }
 
@@ -1080,6 +1080,7 @@ public sealed partial class IslandWindow : Window
             ApplyCachedSystemMetrics();
             RefreshSystemMetricsAsync();
             RefreshAdaptiveStatusUi();
+            RefreshStatusUpNext();
             _ = RefreshBluetoothBatteryAsync();
         }
         else if (_activeTab == 1)
@@ -1100,9 +1101,14 @@ public sealed partial class IslandWindow : Window
         {
             RefreshClipsList();
         }
+        else if (_activeTab == 4)
+        {
+            RenderFocusRing();
+        }
         else if (_activeTab == 5)
         {
             RenderDropShelf();
+            ApplyNekoDrop(App.NekoDrop.Current);
             _ = App.NekoDrop.RefreshSnapshotAsync();
         }
         else if (_activeTab == 6)
@@ -3086,7 +3092,7 @@ public sealed partial class IslandWindow : Window
 
     private void RenderFocusRing()
     {
-        if (FocusRingCanvas is null) return;
+        if (FocusRingCanvas is null || !_isExpanded || _activeTab != 4) return;
         FocusRingCanvas.Children.Clear();
 
         double size = 116;
@@ -3179,8 +3185,11 @@ public sealed partial class IslandWindow : Window
         if (PhoneLockscreenView is not null) PhoneLockscreenView.Visibility = compactPhone ? Visibility.Collapsed : Visibility.Visible;
         if (PhoneCompactView is not null) PhoneCompactView.Visibility = compactPhone ? Visibility.Visible : Visibility.Collapsed;
 
-        RenderDropShelf();
-        ApplyNekoDrop(App.NekoDrop.Current);
+        if (_isExpanded && _activeTab == 5)
+        {
+            RenderDropShelf();
+            ApplyNekoDrop(App.NekoDrop.Current);
+        }
     }
 
     private void SetDropStatusText(string text)
@@ -3288,7 +3297,7 @@ public sealed partial class IslandWindow : Window
 
     private void RenderDropShelf()
     {
-        if (DropShelfPanel is null) return;
+        if (DropShelfPanel is null || !_isExpanded || _activeTab != 5) return;
         DropShelfPanel.Children.Clear();
         UpdateDropSendControls();
         RefreshDropIntegrationsRow();
@@ -5348,8 +5357,8 @@ public sealed partial class IslandWindow : Window
 
     private void RefreshCalendarViewCore()
     {
-        RefreshStatusUpNext();
-        if (CalendarDayStripGrid is null || CalendarEventsListPanel is null) return;
+        if (_isExpanded && _activeTab == 0) RefreshStatusUpNext();
+        if (!_isExpanded || _activeTab != 7 || CalendarDayStripGrid is null || CalendarEventsListPanel is null) return;
 
         var today = DateTime.Today;
         CalendarMonthTitleText.Text = today.ToString("MMMM yyyy");
@@ -5596,7 +5605,7 @@ public sealed partial class IslandWindow : Window
 
     private void RefreshDropIntegrationsRow()
     {
-        if (DropIntegrationsRow is null) return;
+        if (DropIntegrationsRow is null || !_isExpanded || _activeTab != 5) return;
         DropIntegrationsRow.Children.Clear();
 
         string? imagePath = _queuedDropFiles.FirstOrDefault(PhotoshopDropEngine.IsSupportedImageFile);

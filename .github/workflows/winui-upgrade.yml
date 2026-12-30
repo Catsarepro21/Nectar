@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          ref: b9889c009a82f1fd2bd934a2f0ec77cda7ba19b3
+          ref: 6a2ca8cbaf4acf526c87f4491e720fa145310298
           path: previous-release
           persist-credentials: false
       - uses: actions/setup-dotnet@v4

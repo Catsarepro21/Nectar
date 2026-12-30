@@ -1,0 +1,58 @@
+name: WinUI extended active-use soak
+on:
+  push:
+    branches: [feat/winui3-shell]
+    paths:
+      - '.github/workflows/winui-active-soak.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  active-soak:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet restore nectar-winui/Nectar.WinUI.csproj -r win-x64
+      - run: dotnet build nectar-winui/Nectar.WinUI.csproj -c Release -p:Platform=x64 -p:NectarVisualSmoke=true --no-restore
+      - name: Exercise 2400 real surface interactions and measure recovery
+        shell: pwsh
+        env:
+          NECTAR_VISUAL_SMOKE: '1'
+          NECTAR_ACTIVE_SOAK: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $PWD 'smoke-artifacts'
+          New-Item -ItemType Directory -Path $out -Force | Out-Null
+          $exe = Get-ChildItem nectar-winui/bin -Recurse -Filter Nectar.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Missing test executable' }
+          $process = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru -RedirectStandardOutput "$out/stdout.log" -RedirectStandardError "$out/stderr.log"
+          try {
+            $deadline = [DateTime]::UtcNow.AddMinutes(25)
+            while (-not (Test-Path "$out/complete.txt")) {
+              if (Test-Path "$out/failed.txt") { throw (Get-Content "$out/failed.txt" -Raw) }
+              if ($process.HasExited) { throw "Exited before active soak completed ($($process.ExitCode))" }
+              if ([DateTime]::UtcNow -ge $deadline) { throw 'Timed out waiting for active soak' }
+              Start-Sleep -Seconds 1
+            }
+            $report = Get-Content "$out/active-stress.json" -Raw | ConvertFrom-Json
+            if ($report.Samples[-1].Cycle -ne 600 -or $report.Samples[-1].Phase -ne 'diagnostic-gc') { throw 'Incomplete extended measurement' }
+            Get-Content "$out/repeat-scenes.txt" >> $env:GITHUB_STEP_SUMMARY
+            $report.Samples | Select-Object -First 1 | ConvertTo-Json >> $env:GITHUB_STEP_SUMMARY
+            $report.Samples | Select-Object -Last 2 | ConvertTo-Json >> $env:GITHUB_STEP_SUMMARY
+          } finally {
+            if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit(5000) | Out-Null }
+            $process.Dispose()
+            $log = Join-Path $env:LOCALAPPDATA 'Nectar/winui.log'
+            if (Test-Path $log) { Copy-Item $log "$out/winui.log" }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nectar-active-soak
+          path: smoke-artifacts/
+          if-no-files-found: warn
+          retention-days: 14

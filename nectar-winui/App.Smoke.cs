@@ -11,6 +11,10 @@ public partial class App
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool SetCursorPos(int x, int y);
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetGuiResources(IntPtr process, uint flags);
+
+
     // One UI-thread sequence owns the desktop. The workflow waits for a positive completion signal.
     private async void StartSmokeControlWatcherIfEnabled()
     {
@@ -200,17 +204,22 @@ public partial class App
             File.WriteAllText(fixture, "Local stress fixture only. Never transmitted.");
             var samples = new List<object>();
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
-            void Sample(int cycle)
+            void Sample(int cycle, string phase = "active")
             {
                 process.Refresh();
-                samples.Add(new { Cycle = cycle, WorkingSetMiB = process.WorkingSet64 / 1048576.0,
+                samples.Add(new { Cycle = cycle, Phase = phase, WorkingSetMiB = process.WorkingSet64 / 1048576.0,
                     PrivateMiB = process.PrivateMemorySize64 / 1048576.0,
-                    ManagedMiB = GC.GetTotalMemory(false) / 1048576.0, Handles = process.HandleCount });
+                    ManagedMiB = GC.GetTotalMemory(false) / 1048576.0, Handles = process.HandleCount,
+                    GdiObjects = GetGuiResources(process.Handle, 0), UserObjects = GetGuiResources(process.Handle, 1),
+                    Gen0 = GC.CollectionCount(0), Gen1 = GC.CollectionCount(1), Gen2 = GC.CollectionCount(2) });
             }
             Sample(0);
             var searchHwnd = WinRT.Interop.WindowNative.GetWindowHandle(search);
             var ringHwnd = WinRT.Interop.WindowNative.GetWindowHandle(ring);
-            const int cycles = 50;
+            int cycles = 50;
+            bool extended = Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted"
+                && Environment.GetEnvironmentVariable("NECTAR_ACTIVE_SOAK") == "1";
+            if (extended) cycles = 600;
             try
             {
                 for (int i = 0; i < cycles; i++)
@@ -240,10 +249,27 @@ public partial class App
                     switcher.CycleSelection(1);
                     switcher.CancelAndHide();
                     await WaitFor(() => !W.IsWindowVisible(switcherHwnd), "switcher close cycle " + i);
-                    if ((i + 1) % 5 == 0) Sample(i + 1);
+                    if ((i + 1) % (extended ? 10 : 5) == 0) Sample(i + 1);
+                    if (extended) await Task.Delay(500);
+
                 }
                 await Task.Delay(1000);
-                Sample(cycles);
+                Sample(cycles, "after-active");
+                if (extended)
+                {
+                    // Let natural GC and native animation/dispatcher cleanup settle first.
+                    for (int second = 15; second <= 90; second += 15)
+                    {
+                        await Task.Delay(TimeSpan.FromSeconds(15));
+                        Sample(cycles, $"cooldown-{second}s");
+                    }
+                    // Diagnostic only: separate retained objects from pending collection.
+                    GC.Collect();
+                    GC.WaitForPendingFinalizers();
+                    GC.Collect();
+                    await Task.Delay(1000);
+                    Sample(cycles, "diagnostic-gc");
+                }
                 File.WriteAllText(Path.Combine(output, "repeat-scenes.txt"),
                     $"{cycles} cycles, {cycles * 4} surface interactions passed. Local file staging and duplicate checks only; no files sent.");
             }

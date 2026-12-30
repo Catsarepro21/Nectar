@@ -43,6 +43,7 @@ public sealed partial class RadialRingWindow : Window
     private SystemBackdropConfiguration? _backdropConfig;
 
     private readonly List<SliceVisual> _sliceVisuals = [];
+    private IReadOnlyList<RadialSliceSpec> _renderedSlices = [];
     private IReadOnlyList<RadialSliceSpec> _activeSlices = RadialRingEngine.BuildSlicesForFile(null);
 
     private bool _isVisible;
@@ -127,7 +128,9 @@ public sealed partial class RadialRingWindow : Window
         _pollTimer.Stop();
         _openedForDrag = false;
         _inConvertSubRing = false;
+        PaintSlice(_hoveredIndex, false);
         _hoveredIndex = -1;
+        _stagedFilePath = null;
         StopBloomAnimation();
         Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
     }
@@ -259,6 +262,13 @@ public sealed partial class RadialRingWindow : Window
 
     private void RebuildSliceVisuals(IReadOnlyList<RadialSliceSpec> slices)
     {
+        if (_renderedSlices.SequenceEqual(slices))
+        {
+            PaintSlice(_hoveredIndex, false);
+            _hoveredIndex = -1;
+            return;
+        }
+        _renderedSlices = slices;
         SlicesCanvas.Children.Clear();
         _sliceVisuals.Clear();
 
