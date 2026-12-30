@@ -360,6 +360,21 @@ public static partial class ReliabilityHelpers
             $copied = $false
             $rolledBack = $false
             $backup = $null
+            function Install-SwapFile($sourceFile, $destinationFile) {
+                $folder = [IO.Path]::GetDirectoryName($destinationFile)
+                [void][IO.Directory]::CreateDirectory($folder)
+                $pending = Join-Path $folder ('.nectar-' + [guid]::NewGuid().ToString('N') + '.tmp')
+                try {
+                    [IO.File]::Copy($sourceFile, $pending)
+                    if ([IO.File]::Exists($destinationFile)) {
+                        [IO.File]::Replace($pending, $destinationFile, [System.Management.Automation.Language.NullString]::Value)
+                    } else {
+                        [IO.File]::Move($pending, $destinationFile)
+                    }
+                } finally {
+                    if ([IO.File]::Exists($pending)) { Remove-Item -LiteralPath $pending -Force -ErrorAction SilentlyContinue }
+                }
+            }
             if ($srcNorm.Equals($dstNorm, [System.StringComparison]::OrdinalIgnoreCase)) {
                 $copied = $true
                 Write-SwapLog "Source and target directories match ($dstNorm); skipping self-copy."
@@ -371,6 +386,8 @@ public static partial class ReliabilityHelpers
                     if (Test-Path -LiteralPath $dst) {
                         Get-ChildItem -LiteralPath $dst -Force -ErrorAction Stop | Copy-Item -Destination $backup -Recurse -Force -ErrorAction Stop
                     }
+                    $sources = @(Get-ChildItem -LiteralPath $srcNorm -Recurse -Force -File -ErrorAction Stop | Sort-Object FullName)
+                    if (-not [IO.File]::Exists((Join-Path $srcNorm 'Nectar.exe'))) { throw 'Missing staged Nectar.exe' }
                     $backupOk = $true
                     Write-SwapLog "Backed up existing installation to $backup"
                 } catch {
@@ -378,9 +395,15 @@ public static partial class ReliabilityHelpers
                 }
 
                 if ($backupOk) {
+                    $attemptedSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
                     for ($attempt = 1; $attempt -le 15; $attempt++) {
                         try {
-                            Get-ChildItem -LiteralPath $src -Force -ErrorAction Stop | Copy-Item -Destination $dst -Recurse -Force -ErrorAction Stop
+                            foreach ($sourceFile in $sources) {
+                                $rel = $sourceFile.FullName.Substring($srcNorm.Length).TrimStart('\')
+                                if ($attemptedSet.Contains($rel)) { continue }
+                                Install-SwapFile $sourceFile.FullName (Join-Path $dstNorm $rel)
+                                [void]$attemptedSet.Add($rel)
+                            }
                             if (-not (Test-Path -LiteralPath (Join-Path $dst 'Nectar.exe') -PathType Leaf)) { throw 'No executable after copy' }
                             $copied = $true
                             Write-SwapLog "Copied binaries on attempt $attempt"
@@ -401,11 +424,6 @@ public static partial class ReliabilityHelpers
                                 $rel = $_.FullName.Substring($backup.Length).TrimStart('\')
                                 [void]$backupSet.Add($rel)
                             }
-                            $attemptedSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-                            Get-ChildItem -LiteralPath $srcNorm -Recurse -Force -File -ErrorAction Stop | ForEach-Object {
-                                $rel = $_.FullName.Substring($srcNorm.Length).TrimStart('\')
-                                [void]$attemptedSet.Add($rel)
-                            }
                             foreach ($rel in $attemptedSet) {
                                 $candidate = Join-Path $dstNorm $rel
                                 if (-not $backupSet.Contains($rel)) {
@@ -414,16 +432,7 @@ public static partial class ReliabilityHelpers
                                     }
                                 } else {
                                     $backupFile = Join-Path $backup $rel
-                                    $parentDir = Split-Path -Path $candidate -Parent
-                                    if ($parentDir -and -not (Test-Path -LiteralPath $parentDir)) {
-                                        New-Item -ItemType Directory -Path $parentDir -Force -ErrorAction Stop | Out-Null
-                                    }
-                                    # An unchanged locked runtime file does not need to be overwritten.
-                                    if ((Test-Path -LiteralPath $candidate -PathType Leaf) -and
-                                        (Get-FileHash -LiteralPath $candidate -ErrorAction Stop).Hash -eq (Get-FileHash -LiteralPath $backupFile -ErrorAction Stop).Hash) {
-                                        continue
-                                    }
-                                    Copy-Item -LiteralPath $backupFile -Destination $candidate -Force -ErrorAction Stop
+                                    Install-SwapFile $backupFile $candidate
                                 }
                             }
                             $rolledBack = $true

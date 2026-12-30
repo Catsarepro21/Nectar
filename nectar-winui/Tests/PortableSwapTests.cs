@@ -72,7 +72,9 @@ public sealed class PortableSwapTests
             catch (TimeoutException) { process.Kill(true); throw; }
             string report = File.ReadAllText(log);
             Assert.True(process.ExitCode == 0, report);
-            Assert.Contains(locked ? "Rollback succeeded" : "Copied binaries on attempt 1", report);
+            if (!report.Contains(locked ? "Rollback succeeded" : "Copied binaries on attempt 1"))
+                throw new Xunit.Sdk.XunitException(report);
+            Assert.Empty(Directory.GetFiles(old, ".nectar-*.tmp"));
             Assert.Equal(locked ? "old" : "new", File.ReadAllText(Path.Combine(old, "launched.txt")));
             Assert.Equal(locked ? "old library" : "new library", File.ReadAllText(runtime));
             Assert.Equal(!locked, File.Exists(Path.Combine(old, "added.dll")));
