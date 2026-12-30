@@ -79,6 +79,18 @@ public partial class App
                 W.SWP_NOMOVE | W.SWP_NOSIZE | W.SWP_SHOWWINDOW);
         }
 
+        // Keep the hosted runner's terminal output out of desktop captures.
+        if (Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted")
+        {
+            W.EnumWindows((window, _) =>
+            {
+                var name = new System.Text.StringBuilder(128);
+                W.GetClassNameW(window, name, name.Capacity);
+                if (name.ToString() is "ConsoleWindowClass" or "CASCADIA_HOSTING_WINDOW_CLASS")
+                    W.ShowWindow(window, W.SW_MINIMIZE);
+                return true;
+            }, IntPtr.Zero);
+        }
         await Task.Delay(700);
         SetCursorPos(cx, cy);
         MakeRoomForDesktopTools();

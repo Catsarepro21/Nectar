@@ -73,7 +73,19 @@ Open **Settings → Shortcuts & gestures**. You can also search Settings for “
 - In Nectar Files, right-click **Rename** to select the name before the final extension. **Undo** in Desktop tools and **Undo last Nectar change** in Spotlight share the last 20 supported changes. Each ordinary move is a separate entry. A download sort is one entry for the whole batch. Undo skips unavailable or conflicting destinations.
 - In Settings, choose a glass style to preview its tint. Select **Apply style** to update Nectar.
 
+## Trying the portable build
+
+Exit any previous Nectar session. Extract the entire Windows x64 archive into a new folder and run **Nectar.exe** there. Keep the previous folder until you finish testing. To switch back, exit Nectar and launch the previous copy. Both builds use the same user settings. The unsigned test archive is for manual installation only.
+
+If the taskbar disappears, press **Ctrl+Alt+Shift+T**. If Nectar has stopped responding, run **Restore-Taskbar.exe** in the extracted folder.
+
+## Integration setup
+
+Search for **Integration setup** in Spotlight. Open each row you want to configure. Check the BlueBubbles server address and credentials, run the separate Find My test, check NekoDrop for nearby transfers and review the hardware provider. A reachable port only confirms a network connection. Verify messages with a real incoming attachment and check the time on a device location before relying on it. The file ring uses Windows Share. Drag files to the notch for nearby transfer.
+
 ## Windows verification
+
+CI extracts the portable archive, compares the installed files with the build and measures a warm launch. The update tests use fixture files to check replacement and rollback with a locked DLL. A separate test executable checks all nine notch tabs and exercises taskbar recovery on a disposable Windows desktop. It simulates the display, resume and Explorer notifications.
 
 The CI smoke path opens Shortcuts and returns to the basket. It searches Browse for Share, advances to another page, and exits Browse. On a desktop, also check rename and Space inside Explorer text fields, a cancelled share, a live cross-window drag, disconnecting a monitor, restarting Explorer and waking from sleep. Check the shortcut switches after a restart and use the performance harness for a multi-hour idle run.
 
@@ -81,4 +93,4 @@ The CI smoke path opens Shortcuts and returns to the basket. It searches Browse 
 
 Open **Get started** in Settings or Spotlight to practice a long press and a pointer shake. The three optional switches change real settings. Right-click a gesture to reset it. Wallpaper tint uses a local image at startup or when enabled. Choose **Resample** after changing your background.
 
-Search Spotlight for **Run performance checks**, select a duration and start. A temporary window appears briefly. The results include UI callback timing during a fade and a minimize/restore check. They do not measure GPU frame presentation, restart Explorer, or simulate sleep. NekoDrop is queried once, BlueBubbles checks TCP reachability of the configured server without sending credentials, and weather reports cached availability. Leave Settings open and the PC idle to measure idle use. Copy results before closing the window.
+Search Spotlight for **Run performance checks**, select a duration and start. A temporary window appears briefly. The results include memory use, UI queue timing, a GPU sample when available and a minimize/restore check. Fade timing is skipped when reduced motion is enabled. They do not measure GPU frame presentation, restart Explorer, or simulate sleep. NekoDrop is queried once, BlueBubbles checks TCP reachability of the configured server without sending credentials, and weather reports cached availability. Leave Settings open and the PC idle to measure idle use. Copy results before closing the window.

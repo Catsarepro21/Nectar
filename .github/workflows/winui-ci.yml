@@ -83,6 +83,9 @@ jobs:
         shell: pwsh
         run: ./nectar-winui/release-pipeline/test-portable.ps1 -BuildDir nectar-winui-dist -OutDir candidate
 
+      - name: Build separate visual test executable
+        run: dotnet build nectar-winui/Nectar.WinUI.csproj -c Release -p:Platform=x64 -p:NectarVisualSmoke=true --no-restore --no-incremental
+
       - name: Visual smoke test & screenshot capture
         shell: pwsh
         env:
@@ -92,7 +95,8 @@ jobs:
           $out = Join-Path $PWD 'smoke-artifacts'
           New-Item -ItemType Directory -Path $out -Force | Out-Null
           $log = Join-Path $env:LOCALAPPDATA 'Nectar/winui.log'
-          $exe = Get-Item 'nectar-winui-dist/Nectar.exe'
+          $exe = Get-ChildItem 'nectar-winui/bin' -Recurse -Filter 'Nectar.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'Missing visual test executable' }
           $process = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru -RedirectStandardOutput "$out/stdout.log" -RedirectStandardError "$out/stderr.log"
           try {
             $deadline = [DateTime]::UtcNow.AddSeconds(90)
@@ -105,7 +109,7 @@ jobs:
             $tabs = 'status','media','controls','clips','focus','drop','alerts','calendar','phone'
             $hashes = foreach ($tab in $tabs) { (Get-FileHash -LiteralPath "$out/island-tab-$tab.png").Hash }
             if (($hashes | Sort-Object -Unique).Count -ne $tabs.Count) { throw 'Duplicate notch panels captured' }
-            foreach ($name in 'ci-gesture-practice','ci-setup','ci-diagnostics','ci-desktop-tools','ci-search-dock','ci-browse-share','ci-radial-ring','ci-alttab','ci-brightness-flyout','island-collapsed','dock-bottom') {
+            foreach ($name in 'ci-gesture-practice','ci-setup','ci-diagnostics','ci-desktop-tools','ci-search-dock','ci-browse-share','ci-radial-ring','ci-alttab','ci-brightness-flyout','ci-volume','island-collapsed','dock-bottom') {
               if ((Get-Item "$out/$name.png").Length -eq 0) { throw "Empty capture $name" }
             }
             if ((Test-Path $log) -and (Select-String -LiteralPath $log -Pattern 'UnhandledException|ctor error:' -Quiet)) {

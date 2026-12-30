@@ -21,7 +21,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>12.0</LangVersion>
     <DefaultItemExcludes>$(DefaultItemExcludes);Tests\**</DefaultItemExcludes>
-    <DefineConstants Condition="'$(GITHUB_ACTIONS)' == 'true'">$(DefineConstants);CI_SMOKE</DefineConstants>
+    <DefineConstants Condition="'$(NectarVisualSmoke)' == 'true'">$(DefineConstants);CI_SMOKE</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
@@ -33,6 +33,7 @@
 
   <ItemGroup>
     <Content Include="Assets\Map\**" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="DesktopTools.md" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="scripts\measure-nectar-perf.ps1" CopyToOutputDirectory="PreserveNewest" />
     <Compile Remove="Restore-Taskbar.cs" />
     <Content Include="$(BaseIntermediateOutputPath)recovery\$(Configuration)\Restore-Taskbar.exe" Link="Restore-Taskbar.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

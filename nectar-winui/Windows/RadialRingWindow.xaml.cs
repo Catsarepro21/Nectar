@@ -116,14 +116,7 @@ public sealed partial class RadialRingWindow : Window
             _isVisible = true;
             _pollTimer.Start();
             SetHoveredSlice(-1);
-            if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true")
-            {
-                StartBloomAnimation();
-            }
-            else
-            {
-                StopBloomAnimation();
-            }
+            StartBloomAnimation();
         });
     }
 
