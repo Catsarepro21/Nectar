@@ -1,0 +1,12 @@
+# Physical choreography and handoff
+- Phone: one intent worker; second toggle cancels the current phase and reverses the proxy from its last interpolated screen rectangle. DWM source cloak is owned by a disposable lease and always released on completion, exception, cancellation, timeout and process cleanup. The external HWND is positioned once; only the temporary proxy has bounded native rectangle updates because public DWM thumbnail registration is HWND-bound, not a Composition Visual.
+- A 240 ms damped trajectory (expand 0.78, dismiss 0.98) uses a 0.88 footprint at the trigger; connecting content uses a compositor spring and shimmer. Thumbnail opacity is updated during the short crossfade, with native show/minimize fallback for unsupported DWM surfaces. Reduced motion and gaming bypass the proxy.
+- Notch: phone pill specular sweep uses composition-only opacity and translation while connecting; compact badge is clickable even with media and uses the actual button bounds. The existing active-only geometry/HRGN spring is capped at 480 ms per retarget and unsubscribes when settled or closed.
+- Dock: initial slide keyframes only when HWND is genuinely hidden; generation gates completion; bottom anchor.
+- Dock preview: bottom anchor, short compositor fade/rise, immediate thumbnail release and animation reset at hide.
+- Spotlight: bottom anchor, Translation rather than layout Offset, no opening reset on interrupted hide, generation-gated close.
+- Alt+Tab: orbit nodes stay at 0.90 or above; near-critical scale spring, centered on each node.
+- Radial ring: pointer-centered stationary targets during drag, no scale-to-zero, no reset on sub-ring transition; hide immediately releases visuals.
+- Volume: left-edge center, compositor slide/opacity/scale from current state, stale close protection.
+- Brightness: right-edge center, compositor slide/opacity/scale, one native layout placement per target; removed per-frame HWND moves and rendering subscription.
+- CI: pure geometry/lease/accessibility tests; disposable local DWM source exercise, reversal and uncloaking; rapid flyout reopening; existing visual and repeated interaction checks. Actual foreign iPhone Link video, protected-frame behavior and 180 Hz timing require physical device testing.

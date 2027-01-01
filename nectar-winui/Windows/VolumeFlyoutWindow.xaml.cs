@@ -217,7 +217,7 @@ public sealed partial class VolumeFlyoutWindow : Window
                 {
                     MotionKit.EnsureCenterPoint(MasterMuteButton);
                     var v = ElementCompositionPreview.GetElementVisual(MasterMuteButton);
-                    v.Scale = new Vector3(0.84f, 0.84f, 1f);
+                    v.Scale = new Vector3(0.88f, 0.88f, 1f);
                     v.StartAnimation(nameof(v.Scale), MotionKit.IslandExpandSpring(v.Compositor, Vector3.One));
                 }
             });
@@ -322,9 +322,10 @@ public sealed partial class VolumeFlyoutWindow : Window
 
     private void ShowFlyout()
     {
+        bool initializeShow = !Win32InteropHelper.IsWindowVisible(_hwnd);
         _isVisible = true;
         Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNOACTIVATE);
-        StartSlideAnimation(show: true);
+        StartSlideAnimation(show: true, initializeShow);
     }
 
     public void HideFlyout()
@@ -335,7 +336,7 @@ public sealed partial class VolumeFlyoutWindow : Window
         StartSlideAnimation(show: false);
     }
 
-    private void StartSlideAnimation(bool show)
+    private void StartSlideAnimation(bool show, bool initializeShow = false)
     {
         int gen = Interlocked.Increment(ref _slideGen);
         if (show) PositionAtCurrentSlide();
@@ -347,12 +348,15 @@ public sealed partial class VolumeFlyoutWindow : Window
             double widthDip = _isExpanded ? ExpandedWidthDip : CompactWidthDip;
             float offX = -(float)(widthDip + 16.0);
 
-            var duration = DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(show ? 200.0 : 155.0));
+            visual.CenterPoint = new Vector3(0, (float)(FlyoutHeightDip / 2), 0);
+            var duration = App.GamingMode.IsActive ? TimeSpan.Zero : DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(show ? 200.0 : 155.0));
             if (duration <= TimeSpan.Zero)
             {
                 _isAnimating = false;
                 visual.StopAnimation("Translation");
                 visual.StopAnimation("Opacity");
+                visual.StopAnimation("Scale");
+                visual.Scale = show ? Vector3.One : new Vector3(.94f, .94f, 1);
                 visual.Properties.InsertVector3("Translation", show ? Vector3.Zero : new Vector3(offX, 0f, 0f));
                 visual.Opacity = show ? 1f : 0f;
                 if (!show) Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
@@ -365,27 +369,16 @@ public sealed partial class VolumeFlyoutWindow : Window
 
             DisplayMotionHelper.BeginCompositorClockBoost();
             var batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
-            if (show)
-            {
-                MotionKit.EnsureCenterPoint(FlyoutCard);
-                visual.Properties.InsertVector3("Translation", new Vector3(offX, 0f, 0f));
-                visual.Scale = new Vector3(0.96f, 0.96f, 1f);
-                visual.StartAnimation("Translation", MotionKit.SnappySpring(compositor, Vector3.Zero));
-                visual.StartAnimation(nameof(visual.Scale), MotionKit.SnappySpring(compositor, Vector3.One));
-            }
-            else
-            {
-                var slideAnim = compositor.CreateVector3KeyFrameAnimation();
-                slideAnim.Duration = duration;
-                slideAnim.InsertKeyFrame(1f, new Vector3(offX, 0f, 0f), ease);
-                visual.StartAnimation("Translation", slideAnim);
-            }
+            var slideAnim = compositor.CreateVector3KeyFrameAnimation();
+            slideAnim.Duration = duration;
+            if (initializeShow) slideAnim.InsertKeyFrame(0f, new Vector3(offX, 0f, 0f));
+            slideAnim.InsertKeyFrame(1f, show ? Vector3.Zero : new Vector3(offX, 0f, 0f), ease);
 
             var fadeAnim = compositor.CreateScalarKeyFrameAnimation();
             fadeAnim.Duration = duration;
             if (show)
             {
-                fadeAnim.InsertKeyFrame(0f, 0f);
+                if (initializeShow) fadeAnim.InsertKeyFrame(0f, 0f);
                 fadeAnim.InsertKeyFrame(1f, 1f, ease);
             }
             else
@@ -393,6 +386,12 @@ public sealed partial class VolumeFlyoutWindow : Window
                 fadeAnim.InsertKeyFrame(1f, 0f, ease);
             }
 
+            var scaleAnim = compositor.CreateVector3KeyFrameAnimation();
+            scaleAnim.Duration = duration;
+            if (initializeShow) scaleAnim.InsertKeyFrame(0, new Vector3(.94f, .94f, 1));
+            scaleAnim.InsertKeyFrame(1, show ? Vector3.One : new Vector3(.94f, .94f, 1), ease);
+            visual.StartAnimation("Scale", scaleAnim);
+            visual.StartAnimation("Translation", slideAnim);
             visual.StartAnimation("Opacity", fadeAnim);
             batch.Completed += (_, _) =>
             {

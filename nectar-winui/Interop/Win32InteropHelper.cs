@@ -181,7 +181,8 @@ internal static class Win32InteropHelper
         public int cyBottomHeight;
     }
 
-    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    // Native BOOL fields are 4-byte aligned after the opacity BYTE (48-byte struct).
+    [StructLayout(LayoutKind.Sequential)]
     public struct DWM_THUMBNAIL_PROPERTIES
     {
         public uint dwFlags;
@@ -409,6 +410,9 @@ internal static class Win32InteropHelper
 
     [DllImport("dwmapi.dll")]
     public static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref MARGINS pMarInset);
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmFlush();
 
     [DllImport("dwmapi.dll")]
     public static extern int DwmRegisterThumbnail(IntPtr dest, IntPtr src, out IntPtr thumb);

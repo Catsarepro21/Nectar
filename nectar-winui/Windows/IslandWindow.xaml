@@ -239,7 +239,7 @@
                 <!-- COLLAPSED COMPACT VIEW -->
                 <Grid x:Name="CollapsedView"
                       PointerPressed="CollapsedView_PointerPressed"
-                      Background="Transparent">
+                      Background="Transparent" ColumnDefinitions="*,Auto">
 
                     <!-- Idle Compact Pill (Matte obsidian, zero glowing dot, tight tabular readout) -->
                     <Grid x:Name="CompactIdlePanel" Visibility="Visible">
@@ -420,6 +420,16 @@
                             <Border x:Name="EqBar4" Width="2.5" Height="14" CornerRadius="1.5" Background="#DCE3EE" VerticalAlignment="Bottom" />
                         </StackPanel>
                     </Grid>
+                    <Button x:Name="PhoneContinuityBadge" Grid.Column="1" Visibility="Collapsed"
+                            Height="24" Padding="7,0" Margin="4,0,0,0" CornerRadius="12"
+                            BorderThickness="1" BorderBrush="#2DFFFFFF" Background="#18FFFFFF"
+                            Click="PhoneContinuityBadge_Click" AutomationProperties.Name="Toggle iPhone mirroring"
+                            ToolTipService.ToolTip="Toggle iPhone mirroring" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <Ellipse Width="6" Height="6" Fill="#F1F3F6" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="PhoneContinuityText" Text="Mirroring" FontSize="10.5" FontWeight="SemiBold" Foreground="#F1F3F6" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
                 </Grid>
 
                 <!-- EXPANDED 6-TAB BORDERLESS OBSIDIAN SHELL -->
@@ -485,10 +495,22 @@
                                 </StackPanel>
                             </Button>
                             <Button x:Name="TabBtnPhone" Tag="8" Click="TabButton_Click" RightTapped="TabBtnPhone_RightTapped" Height="30" Width="34" Padding="0" CornerRadius="15" BorderThickness="0" ToolTipService.ToolTip="Phone (Ctrl+7 · right-click to switch layout)">
-                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" HorizontalAlignment="Center">
-                                    <FontIcon x:Name="TabIconPhone" Glyph="&#xE8EA;" FontSize="13" />
-                                    <TextBlock x:Name="TabLabelPhone" Text="Phone" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Visibility="Collapsed" />
-                                </StackPanel>
+                                <Grid>
+                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                        <FontIcon x:Name="TabIconPhone" Glyph="&#xE8EA;" FontSize="13" />
+                                        <TextBlock x:Name="TabLabelPhone" Text="Phone" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Visibility="Collapsed" />
+                                    </StackPanel>
+                                    <Border x:Name="PhoneSpecularSweep" Width="18" Height="2" CornerRadius="1" Margin="0,0,0,1"
+                                            VerticalAlignment="Bottom" HorizontalAlignment="Center" Opacity="0" IsHitTestVisible="False">
+                                        <Border.Background>
+                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                                <GradientStop Color="#00FFFFFF" Offset="0"/>
+                                                <GradientStop Color="#D0FFFFFF" Offset=".5"/>
+                                                <GradientStop Color="#00FFFFFF" Offset="1"/>
+                                            </LinearGradientBrush>
+                                        </Border.Background>
+                                    </Border>
+                                </Grid>
                             </Button>
                             </StackPanel>
                         </Grid>

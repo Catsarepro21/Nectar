@@ -214,10 +214,11 @@ public sealed partial class SpotlightWindow : Window
             RefreshResults(SearchBox.Text);
             PositionCentered();
 
+            bool initializeShow = !Win32InteropHelper.IsWindowVisible(_hwnd);
             Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOW);
             Win32InteropHelper.SetForegroundWindow(_hwnd);
             _paletteAnimGen++;
-            PlayOpenAnimation();
+            PlayOpenAnimation(initializeShow);
 
             SearchBox.Focus(FocusState.Programmatic);
             SearchBox.Select(SearchBox.Text.Length, 0);
@@ -244,7 +245,7 @@ public sealed partial class SpotlightWindow : Window
             _isVisible = false;
             int gen = ++_paletteAnimGen;
             var timing = DisplayMotionHelper.QueryPrimaryDisplayTiming();
-            if (timing.ReducedMotionEnabled)
+            if (timing.ReducedMotionEnabled || App.GamingMode.IsActive)
             {
                 FinishHidingPalette();
                 return;
@@ -270,9 +271,8 @@ public sealed partial class SpotlightWindow : Window
                 opacityAnim.Duration = dur;
 
                 visual.StartAnimation("Scale", scaleAnim);
-                visual.StartAnimation("Offset", offsetAnim);
+                visual.StartAnimation("Translation", offsetAnim);
                 visual.StartAnimation("Opacity", opacityAnim);
-                batch.End();
                 batch.Completed += (_, _) =>
                 {
                     if (gen == _paletteAnimGen && !_isVisible)
@@ -280,6 +280,7 @@ public sealed partial class SpotlightWindow : Window
                         FinishHidingPalette();
                     }
                 };
+                batch.End();
             }
             catch
             {
@@ -309,9 +310,9 @@ public sealed partial class SpotlightWindow : Window
         _rowContainers.Count == 0 && _cachedCatalog is null;
 #endif
 
-    private void PlayOpenAnimation()
+    private void PlayOpenAnimation(bool initializeShow)
     {
-        MotionKit.AnimateSurfaceEnter(PaletteSurface, new Vector3(0f, 10f, 0f), fromScale: 0.96f);
+        MotionKit.AnimateSurfaceEnter(PaletteSurface, new Vector3(0f, 10f, 0f), fromScale: 0.96f, initialize: initializeShow, originY: 1f);
     }
 
     private void PositionCentered()

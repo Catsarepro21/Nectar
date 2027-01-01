@@ -212,6 +212,11 @@ public sealed partial class DockPreviewWindow : Window
         UnregisterActiveThumbnail();
         if (!_isVisible) return;
         _isVisible = false;
+        var visual = ElementCompositionPreview.GetElementVisual(PreviewSurface);
+        visual.StopAnimation("Opacity");
+        visual.StopAnimation("Translation");
+        visual.Opacity = 1;
+        visual.Properties.InsertVector3("Translation", Vector3.Zero);
         Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
     }
 
@@ -280,7 +285,7 @@ public sealed partial class DockPreviewWindow : Window
 
     private void PlayFadeUp()
     {
-        MotionKit.AnimateSurfaceEnter(PreviewSurface, new Vector3(0f, 10f, 0f), fromScale: 0.94f);
+        MotionKit.AnimateSurfaceEnter(PreviewSurface, new Vector3(0f, 10f, 0f), fromScale: 0.94f, originY: 1f);
     }
 
     private void RootGrid_PointerEntered(object sender, PointerRoutedEventArgs e)

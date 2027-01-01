@@ -31,7 +31,26 @@ public sealed class IPhoneLinkService : IDisposable
 
     private string _customPath = string.Empty;
     private bool _autoClickStartMirroring = true;
-    private int _launchInFlight;
+    private readonly CancellationTokenSource _lifetime = new();
+    private CancellationTokenSource? _phaseCancellation;
+    private Task<(bool Ok, string Status)>? _transition;
+    private PhoneCloakLease? _ownedCloak;
+    private IntPtr _activePhone;
+    private bool _busy, _wantVisible, _disposed;
+    public bool IsConnecting => _busy && _wantVisible;
+    public bool IsTransitioning => _busy;
+    public bool IsMirroringVisible => _activePhone != IntPtr.Zero &&
+        Win32InteropHelper.IsWindow(_activePhone) && Win32InteropHelper.IsWindowVisible(_activePhone) &&
+        !Win32InteropHelper.IsIconic(_activePhone);
+    public event Action? TransitionChanged;
+
+    private void PublishTransition()
+    {
+        try { TransitionChanged?.Invoke(); } catch { }
+    }
+
+    private static bool AllowProxy() => PhoneHandoffMath.UseProxy(
+        DisplayMotionHelper.IsReducedMotionEnabled(), App.GamingMode.IsActive);
 
     public string CustomPath
     {
@@ -233,113 +252,277 @@ public sealed class IPhoneLinkService : IDisposable
         double scale = anchorHwnd != IntPtr.Zero ? Win32InteropHelper.GetScaleFactor(anchorHwnd) : 1.0;
         if (scale < 0.75 || scale > 4.0) scale = 1.0;
 
-        int w = (int)Math.Round(DefaultPhoneWidthDip * scale);
-        int h = (int)Math.Round(DefaultPhoneHeightDip * scale);
-        int workH = Math.Max(400, mon.rcWork.Bottom - mon.rcWork.Top);
-        if (h > workH - (int)Math.Round(120.0 * scale))
-        {
-            h = Math.Max(520, workH - (int)Math.Round(120.0 * scale));
-        }
-
-        int rightPadPx = (int)Math.Round(20.0 * scale);
-        int dockGapPx = (int)Math.Round(84.0 * scale);
-        int left = mon.rcWork.Right - w - rightPadPx;
-        int top = Math.Max(mon.rcWork.Top + (int)Math.Round(42.0 * scale), mon.rcWork.Bottom - h - dockGapPx);
+        int workW = Math.Max(1, mon.rcWork.Width);
+        int workH = Math.Max(1, mon.rcWork.Height);
+        int w = Math.Clamp((int)Math.Round(DefaultPhoneWidthDip * scale), 1, workW);
+        int gap = (int)Math.Round(84 * scale);
+        int h = Math.Clamp((int)Math.Round(DefaultPhoneHeightDip * scale), 1, Math.Max(1, workH - gap));
+        int left = Math.Clamp(mon.rcWork.Right - w - (int)Math.Round(20 * scale), mon.rcWork.Left, mon.rcWork.Right - w);
+        int top = Math.Clamp(mon.rcWork.Bottom - h - gap, mon.rcWork.Top, mon.rcWork.Bottom - h);
         return (left, top, w, h, scale);
     }
 
-    public async Task<(bool Ok, string Status)> LaunchOrConnectAsync(IntPtr anchorHwnd = default)
+    // Invoked on the shell dispatcher. Rapid toggles change intent, never start a second
+    // launch worker or create competing proxy windows.
+    public Task<(bool Ok, string Status)> LaunchOrConnectAsync(IntPtr anchorHwnd = default, PhoneRect? triggerRect = null)
     {
-        if (Interlocked.Exchange(ref _launchInFlight, 1) != 0) return (false, "Already connecting");
+        if (_disposed) return Task.FromResult((false, "Phone service closed"));
+        if (_busy && _transition is not null)
+        {
+            _wantVisible = !_wantVisible;
+            _phaseCancellation?.Cancel();
+            PublishTransition();
+            return _transition;
+        }
+        using var running = FindRunningProcess();
+        IntPtr hwnd = running is not null ? ResolveWindowHandle(running) : IntPtr.Zero;
+        if (IsMirroringVisible) hwnd = _activePhone;
+        _wantVisible = !(hwnd != IntPtr.Zero && Win32InteropHelper.IsWindowVisible(hwnd) &&
+            !Win32InteropHelper.IsIconic(hwnd) &&
+            (hwnd == _activePhone || Win32InteropHelper.GetForegroundWindow() == hwnd));
+        _busy = true;
+        if (_wantVisible && hwnd != IntPtr.Zero && _autoClickStartMirroring && running is not null)
+            _ = TryTriggerLocalMirrorStartAsync();
+        PublishTransition();
+        _transition = RunHandoffAsync(hwnd, anchorHwnd, triggerRect);
+        return _transition;
+    }
+
+    private async Task<(bool Ok, string Status)> RunHandoffAsync(IntPtr hwnd, IntPtr anchorHwnd, PhoneRect? triggerRect)
+    {
+        PhoneTransitionWindow? proxy = null;
+        Task<IntPtr>? windowTask = null;
+        bool staged = false, proxyFailed = false;
+        var native = ComputeTargetPhoneRect(anchorHwnd != IntPtr.Zero ? anchorHwnd : hwnd);
+        var target = new PhoneRect(native.Left, native.Top, native.Width, native.Height);
+        var monitor = Win32InteropHelper.GetPrimaryMonitorInfo(anchorHwnd != IntPtr.Zero ? anchorHwnd : hwnd);
+        var work = ToRect(monitor.rcWork);
+        var trigger = triggerRect is { Valid: true } actual ? actual :
+            new PhoneRect(work.Left + work.Width / 2 - 18, work.Top, 36, 30);
+        var anchor = PhoneHandoffMath.NearAnchor(trigger, target, work);
+
+        void CloseProxy()
+        {
+            try { proxy?.TearDown(); } catch { }
+            proxy = null;
+        }
+        void ReleaseCloak() => Interlocked.Exchange(ref _ownedCloak, null)?.Dispose();
+        bool TryCloak()
+        {
+            if (_disposed) return false;
+            if (_ownedCloak is not null) return true;
+            if (Win32InteropHelper.IsWindowCloaked(hwnd)) return false;
+            IntPtr ownedWindow = hwnd;
+            Win32InteropHelper.GetWindowThreadProcessId(ownedWindow, out uint ownerPid);
+            var lease = new PhoneCloakLease(cloak =>
+            {
+                if (!Win32InteropHelper.IsWindow(ownedWindow)) return !cloak;
+                Win32InteropHelper.GetWindowThreadProcessId(ownedWindow, out uint currentPid);
+                if (ownerPid != currentPid || ownerPid == 0) return !cloak;
+                int value = cloak ? 1 : 0;
+                return Win32InteropHelper.DwmSetWindowAttribute(ownedWindow, Win32InteropHelper.DWMWA_CLOAK, ref value, sizeof(int)) == 0;
+            });
+            _ownedCloak = lease;
+            if (lease.TryAcquire() && !_disposed) return true;
+            ReleaseCloak();
+            return false;
+        }
+        void Stage()
+        {
+            if (staged) return;
+            if (Win32InteropHelper.IsIconic(hwnd)) Win32InteropHelper.ShowWindow(hwnd, SwRestore);
+            else if (!Win32InteropHelper.IsWindowVisible(hwnd)) Win32InteropHelper.ShowWindow(hwnd, Win32InteropHelper.SW_SHOWNOACTIVATE);
+            // The source HWND moves exactly once per show, never as part of the flight.
+            Win32InteropHelper.SetWindowPos(hwnd, IntPtr.Zero, target.Left, target.Top, 0, 0,
+                Win32InteropHelper.SWP_NOSIZE | Win32InteropHelper.SWP_NOZORDER | Win32InteropHelper.SWP_NOACTIVATE | Win32InteropHelper.SWP_SHOWWINDOW);
+            staged = true;
+            if (Win32InteropHelper.GetWindowRect(hwnd, out var actualRect) && ToRect(actualRect).Valid)
+                target = ToRect(actualRect);
+            anchor = PhoneHandoffMath.NearAnchor(trigger, target, work);
+        }
+        void Complete(bool visible)
+        {
+            if (visible)
+            {
+                ReleaseCloak();
+                DockService.FocusWindow(hwnd);
+                _activePhone = hwnd;
+            }
+            else
+            {
+                if (hwnd != IntPtr.Zero) Win32InteropHelper.ShowWindow(hwnd, SwMinimize);
+                ReleaseCloak(); // minimize before uncloak, so the hidden window never flashes
+                _activePhone = IntPtr.Zero;
+            }
+            try { Win32InteropHelper.DwmFlush(); } catch { }
+            CloseProxy();
+        }
+
         try
         {
-            using var running = FindRunningProcess();
-            IntPtr hwnd = running is not null ? ResolveWindowHandle(running) : IntPtr.Zero;
-
-            // Toggle dismiss if already visible & foregrounded
-            if (hwnd != IntPtr.Zero &&
-                Win32InteropHelper.IsWindowVisible(hwnd) &&
-                !Win32InteropHelper.IsIconic(hwnd) &&
-                Win32InteropHelper.GetForegroundWindow() == hwnd)
+            while (!_disposed)
             {
-                Win32InteropHelper.ShowWindow(hwnd, SwMinimize);
-                return (true, "iPhone Link hidden");
-            }
-
-            var target = ComputeTargetPhoneRect(anchorHwnd != IntPtr.Zero ? anchorHwnd : hwnd);
-            bool launchedNew = false;
-            using var startedHolder = new ProcessDisposableHolder();
-            string? exe = null;
-
-            if (running is null)
-            {
-                exe = FindExecutable();
-                if (exe is null)
+                bool show = _wantVisible;
+                bool animated = AllowProxy() && !proxyFailed;
+                using var phase = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+                _phaseCancellation = phase;
+                var ct = phase.Token;
+                Task? glide = null;
+                try
                 {
-                    return (false, "iPhone Link.exe not found — set path in Phone tab");
-                }
-            }
-
-            var launchClock = Stopwatch.StartNew();
-
-            if (running is null && exe is not null)
-            {
-                string launchArgs = BuildLaunchArguments(_autoClickStartMirroring, phoneOnly: true);
-                startedHolder.Replace(StartProcessSafe(exe, launchArgs));
-                launchedNew = true;
-            }
-            else if (running is not null && _autoClickStartMirroring)
-            {
-                _ = TryTriggerLocalMirrorStartAsync();
-            }
-
-            // Bounded wait (<= 8.5s) for the main window HWND to become ready, with clean fallback if CLI flags unsupported
-            bool retriedWithoutFlags = false;
-            var deadline = DateTimeOffset.UtcNow.AddMilliseconds(LaunchTimeoutMs);
-            while (hwnd == IntPtr.Zero && DateTimeOffset.UtcNow < deadline)
-            {
-                await Task.Delay(70);
-
-                if (launchedNew && !retriedWithoutFlags && startedHolder.Current is not null && exe is not null)
-                {
-                    try
+                    if (show)
                     {
-                        if (startedHolder.Current.HasExited && startedHolder.Current.ExitCode != 0 && launchClock.ElapsedMilliseconds < 1800)
+                        if (hwnd == IntPtr.Zero)
                         {
-                            retriedWithoutFlags = true;
-                            startedHolder.Replace(StartProcessSafe(exe, string.Empty));
-                            continue;
+                            if (windowTask is null)
+                            {
+                                if (FindExecutable() is null)
+                                    return (false, "iPhone Link.exe not found — configure it in the Phone tab");
+                                windowTask = WaitForPhoneWindowAsync(_lifetime.Token);
+                            }
+                            if (animated && proxy is null)
+                            {
+                                proxy = new PhoneTransitionWindow();
+                                proxy.ShowAt(anchor, connecting: true);
+                            }
+                            if (animated && proxy is not null) glide = proxy.GlideAsync(target, false, ct);
+                            hwnd = await windowTask.WaitAsync(ct);
+                            if (hwnd == IntPtr.Zero) return (false, "Timed out waiting for iPhone Link — check path or unlock iPhone");
                         }
+
+                        // A running source must be cloaked before restore/position. If DWM
+                        // rejects it, fall back without hiding the source or flashing a proxy.
+                        if (animated && AllowProxy())
+                        {
+                            if (!TryCloak()) throw new InvalidOperationException("DWM cloak unavailable");
+                            Stage();
+                            if (glide is not null) { await glide; glide = null; }
+                            if (proxy is null)
+                            {
+                                proxy = new PhoneTransitionWindow();
+                                proxy.ShowAt(anchor, connecting: true);
+                            }
+                            if (!proxy.BindThumbnail(hwnd, immediatelyVisible: false))
+                                throw new InvalidOperationException("DWM thumbnail unavailable");
+                            await proxy.GlideAsync(target, false, ct);
+                            await proxy.RevealThumbnailAsync(ct);
+                        }
+                        else
+                        {
+                            ReleaseCloak();
+                            CloseProxy();
+                            Stage();
+                        }
+                        ct.ThrowIfCancellationRequested();
+                        if (!Win32InteropHelper.IsWindow(hwnd)) return (false, "iPhone Link window closed");
+                        Complete(true);
+                        return (true, "iPhone Link mirroring");
                     }
-                    catch { }
+
+                    // Reversal while the executable is still starting: retract the proxy
+                    // immediately, then intercept the eventual HWND within the original deadline.
+                    if (hwnd == IntPtr.Zero && windowTask is not null)
+                    {
+                        if (proxy is not null && animated) await proxy.GlideAsync(anchor, true, ct);
+                        CloseProxy();
+                        hwnd = await windowTask.WaitAsync(ct);
+                    }
+                    if (hwnd != IntPtr.Zero && animated && AllowProxy())
+                    {
+                        if (Win32InteropHelper.GetWindowRect(hwnd, out var real) && ToRect(real).Valid)
+                        {
+                            target = ToRect(real);
+                            anchor = PhoneHandoffMath.NearAnchor(trigger, target, work);
+                        }
+                        if (proxy is null)
+                        {
+                            proxy = new PhoneTransitionWindow();
+                            proxy.ShowAt(target, connecting: false);
+                        }
+                        if (!proxy.BindThumbnail(hwnd, immediatelyVisible: true) || !TryCloak())
+                            throw new InvalidOperationException("DWM dismiss unavailable");
+                        await proxy.GlideAsync(anchor, true, ct);
+                    }
+                    ct.ThrowIfCancellationRequested();
+                    Complete(false);
+                    return (true, "iPhone Link hidden");
                 }
-
-                using var p = FindRunningProcess();
-                if (p is not null) hwnd = ResolveWindowHandle(p);
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    // Keep the same proxy and its last rendered rect for the reverse.
+                }
+                catch (Exception) when (animated)
+                {
+                    proxyFailed = true;
+                    // DWM may not expose a thumbnail for protected/cloaked surfaces.
+                    // Continue with the native uncloaked path, never leave a blank proxy.
+                    ReleaseCloak();
+                    CloseProxy();
+                }
+                finally
+                {
+                    phase.Cancel();
+                    if (glide is not null) { try { await glide; } catch { } }
+                    _phaseCancellation = null;
+                }
             }
-
-            if (hwnd == IntPtr.Zero)
-                return (false, "Timed out waiting for iPhone Link — check path or unlock iPhone");
-
-            if (launchedNew && _autoClickStartMirroring)
-                _ = TryTriggerLocalMirrorStartAsync();
-
-            // Let Windows own the transition. Layering a foreign DirectComposition
-            // video window or moving it every frame causes flashes and stutter.
-            if (Win32InteropHelper.IsIconic(hwnd)) Win32InteropHelper.ShowWindow(hwnd, SwRestore);
-            if (launchedNew)
-                Win32InteropHelper.SetWindowPos(hwnd, IntPtr.Zero, target.Left, target.Top, 0, 0,
-                    Win32InteropHelper.SWP_NOSIZE | Win32InteropHelper.SWP_NOZORDER | Win32InteropHelper.SWP_SHOWWINDOW);
-            else if (!Win32InteropHelper.IsWindowVisible(hwnd))
-                Win32InteropHelper.ShowWindow(hwnd, Win32InteropHelper.SW_SHOW);
-            DockService.FocusWindow(hwnd);
-            return (true, launchedNew ? "iPhone Link mirroring" : "iPhone Link ready");
+            return (false, "Phone service closed");
         }
-        catch (Exception ex)
+        catch (OperationCanceledException) { return (false, "Phone transition cancelled"); }
+        catch (Exception ex) { return (false, $"Launch failed: {ex.Message}"); }
+        finally
         {
-            return (false, $"Launch failed: {ex.Message}");
+            ReleaseCloak();
+            CloseProxy();
+            _busy = false;
+            PublishTransition();
         }
-        finally { Interlocked.Exchange(ref _launchInFlight, 0); }
+    }
+
+    private static PhoneRect ToRect(Win32InteropHelper.RECT rect) => new(rect.Left, rect.Top, rect.Width, rect.Height);
+
+    private async Task<IntPtr> WaitForPhoneWindowAsync(CancellationToken ct)
+    {
+        using var running = FindRunningProcess();
+        using var started = new ProcessDisposableHolder();
+        string? exe = null;
+        bool launchedNew = running is null;
+        var clock = Stopwatch.StartNew();
+        if (launchedNew)
+        {
+            exe = FindExecutable();
+            if (exe is null) return IntPtr.Zero;
+            started.Replace(StartProcessSafe(exe, BuildLaunchArguments(_autoClickStartMirroring, phoneOnly: true)));
+        }
+        else if (_autoClickStartMirroring) _ = TryTriggerLocalMirrorStartAsync();
+
+        bool retried = false;
+        while (clock.ElapsedMilliseconds < LaunchTimeoutMs)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!retried && exe is not null && started.Current is not null)
+            {
+                try
+                {
+                    if (started.Current.HasExited && started.Current.ExitCode != 0 && clock.ElapsedMilliseconds < 1800)
+                    {
+                        retried = true;
+                        started.Replace(StartProcessSafe(exe, string.Empty));
+                    }
+                }
+                catch { }
+            }
+            using var p = FindRunningProcess();
+            IntPtr hwnd = p is not null ? ResolveWindowHandle(p) : IntPtr.Zero;
+            if (hwnd == IntPtr.Zero && started.Current is not null) hwnd = ResolveWindowHandle(started.Current);
+            if (hwnd != IntPtr.Zero)
+            {
+                if (launchedNew && _autoClickStartMirroring && _wantVisible) _ = TryTriggerLocalMirrorStartAsync();
+                return hwnd;
+            }
+            await Task.Delay(70, ct);
+        }
+        return IntPtr.Zero;
     }
 
     private sealed class ProcessDisposableHolder : IDisposable
@@ -383,7 +566,7 @@ public sealed class IPhoneLinkService : IDisposable
 
     private static Process? FindRunningProcess()
     {
-        foreach (var name in new[] { "iPhone Link", "iphone-link-v4", "iphone-link", "iPhoneLink" })
+        foreach (var name in new[] { "iPhone Link", "iphone-link-v4", "iphone-link", "iPhoneLink", "iphone-link-phone-only" })
         {
             try
             {
@@ -410,5 +593,10 @@ public sealed class IPhoneLinkService : IDisposable
         return IntPtr.Zero;
     }
 
-    public void Dispose() { }
+    public void Dispose()
+    {
+        _disposed = true;
+        try { _lifetime.Cancel(); } catch { }
+        Interlocked.Exchange(ref _ownedCloak, null)?.Dispose();
+    }
 }

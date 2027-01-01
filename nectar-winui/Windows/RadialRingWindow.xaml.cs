@@ -112,13 +112,14 @@ public sealed partial class RadialRingWindow : Window
             RebuildSliceVisuals(_activeSlices);
             UpdateCenterHub(stagedFilePath, hoveredIndex: -1);
 
+            bool initializeShow = !_isVisible;
             PositionAtCursor();
 
             Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNOACTIVATE);
             _isVisible = true;
             _pollTimer.Start();
             SetHoveredSlice(-1);
-            StartBloomAnimation();
+            StartBloomAnimation(initializeShow);
         });
     }
 
@@ -388,15 +389,17 @@ public sealed partial class RadialRingWindow : Window
         MotionKit.AnimateSpringTranslation(v.Label, pull, useSelectionGlide: true);
     }
 
-    private void StartBloomAnimation()
+    private void StartBloomAnimation(bool initializeShow = false)
     {
-        StopBloomAnimation();
-        if (DisplayMotionHelper.IsReducedMotionEnabled()) return;
-        // Spring outward petal bloom on SlicesCanvas while keeping root hit targets stationary.
+        if (DisplayMotionHelper.IsReducedMotionEnabled() || App.GamingMode.IsActive) { StopBloomAnimation(); return; }
+        // Keep the root and its hit targets stationary, even during drag entry.
         var visual = ElementCompositionPreview.GetElementVisual(SlicesCanvas);
         visual.CenterPoint = new Vector3((float)CenterDip, (float)CenterDip, 0f);
-        visual.Scale = new Vector3(0.86f, 0.86f, 1f);
-        visual.Opacity = 0.25f;
+        if (initializeShow && !_openedForDrag)
+        {
+            visual.Scale = new Vector3(.88f, .88f, 1f);
+            visual.Opacity = .65f;
+        }
 
         DisplayMotionHelper.BeginCompositorClockBoost();
         var batch = visual.Compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
@@ -404,7 +407,7 @@ public sealed partial class RadialRingWindow : Window
 
         var scaleSpring = MotionKit.IslandExpandSpring(visual.Compositor, Vector3.One);
         var fade = visual.Compositor.CreateScalarKeyFrameAnimation();
-        fade.InsertKeyFrame(0, 0.25f);
+        if (initializeShow && !_openedForDrag) fade.InsertKeyFrame(0, .65f);
         fade.InsertKeyFrame(1, 1f);
         fade.Duration = DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(140));
 

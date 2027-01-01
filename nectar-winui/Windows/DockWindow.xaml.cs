@@ -462,6 +462,7 @@ public sealed partial class DockWindow : Window
     private void StartHwndSlide(bool hide)
     {
         StopHwndSlideRendering();
+        bool initializeShow = !hide && !Win32InteropHelper.IsWindowVisible(_hwnd);
         _isAutoHidden = hide;
         int gen = Interlocked.Increment(ref _dockSlideGen);
 
@@ -482,7 +483,7 @@ public sealed partial class DockWindow : Window
                 _ = Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNA);
             }
 
-            var duration = DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(hide ? AutoHideHideMs : AutoHideShowMs));
+            var duration = App.GamingMode.IsActive ? TimeSpan.Zero : DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(hide ? AutoHideHideMs : AutoHideShowMs));
             if (duration <= TimeSpan.Zero)
             {
                 rootVisual.StopAnimation("Translation");
@@ -503,7 +504,7 @@ public sealed partial class DockWindow : Window
             trans.Duration = duration;
             if (!hide)
             {
-                trans.InsertKeyFrame(0f, new Vector3(0f, offY, 0f));
+                if (initializeShow) trans.InsertKeyFrame(0f, new Vector3(0f, offY, 0f));
                 trans.InsertKeyFrame(1f, Vector3.Zero, ease);
             }
             else
@@ -515,7 +516,7 @@ public sealed partial class DockWindow : Window
             fade.Duration = duration;
             if (!hide)
             {
-                fade.InsertKeyFrame(0f, 0f);
+                if (initializeShow) fade.InsertKeyFrame(0f, 0f);
                 fade.InsertKeyFrame(1f, 1f, ease);
             }
             else
@@ -527,7 +528,7 @@ public sealed partial class DockWindow : Window
             scale.Duration = duration;
             if (!hide)
             {
-                scale.InsertKeyFrame(0f, new Vector3(1f, 0.94f, 1f));
+                if (initializeShow) scale.InsertKeyFrame(0f, new Vector3(1f, 0.94f, 1f));
                 scale.InsertKeyFrame(1f, Vector3.One, ease);
             }
             else

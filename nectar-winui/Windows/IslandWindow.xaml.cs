@@ -60,6 +60,8 @@ public sealed partial class IslandWindow : Window
     private readonly List<string> _queuedDropFiles = [];
     private List<AudioOutputDevice> _audioDevices = [];
 
+    private bool _phoneBadgeVisible, _phoneSweepActive;
+    private int _phoneUiRevision;
     private bool _isInitialized;
     private volatile bool _closed;
     private bool _isExpanded;
@@ -101,6 +103,7 @@ public sealed partial class IslandWindow : Window
     private double _springOmega = 19.0;
     private bool _springActive;
     private long _lastSpringTick;
+    private long _springDeadline;
 
     // Ephemeral HUD & Live Notification Banner state (strictly RAM-only)
     private readonly DispatcherTimer _hudDismissTimer;
@@ -226,6 +229,7 @@ public sealed partial class IslandWindow : Window
         App.SignalRgb.PresetsChanged += OnControlsWave2DataChanged;
         App.Telemetry.FanProfilesChanged += OnControlsWave2DataChanged;
         App.KeepAwake.StateChanged += OnKeepAwakeStateChanged;
+        App.IPhoneLink.TransitionChanged += OnPhoneTransitionChanged;
         ApplyKeepAwakeIndicator();
 
         // Low-overhead clock tick (only touches UI when minute changes; CPU/RAM only when expanded on Status tab)
@@ -233,6 +237,7 @@ public sealed partial class IslandWindow : Window
         _clockTimer.Tick += (_, _) =>
         {
             UpdateClock();
+            if (_phoneBadgeVisible && !App.IPhoneLink.IsTransitioning && !App.IPhoneLink.IsMirroringVisible) UpdatePhoneContinuity();
             if (_isExpanded && _activeTab == 0)
             {
                 RefreshSystemMetricsAsync();
@@ -264,7 +269,7 @@ public sealed partial class IslandWindow : Window
         _hoverExpandTimer.Tick += (_, _) =>
         {
             _hoverExpandTimer.Stop();
-            if (_isPointerInside && !_isExpanded && !App.GamingMode.IsActive)
+            if (_isPointerInside && !_isExpanded && !App.GamingMode.IsActive && !IsCursorOnPhoneBadge())
             {
                 _activeTab = App.Media.Current.HasSession ? 1 : 0;
                 SetExpanded(true);
@@ -363,6 +368,8 @@ public sealed partial class IslandWindow : Window
             App.SignalRgb.PresetsChanged -= OnControlsWave2DataChanged;
             App.Telemetry.FanProfilesChanged -= OnControlsWave2DataChanged;
             App.KeepAwake.StateChanged -= OnKeepAwakeStateChanged;
+            App.IPhoneLink.TransitionChanged -= OnPhoneTransitionChanged;
+            MotionKit.SweepAcross(PhoneSpecularSweep, false);
             _displayWatcher?.Dispose();
             _displayWatcher = null;
             _acrylicController?.Dispose();
@@ -750,7 +757,7 @@ public sealed partial class IslandWindow : Window
         }
         else
         {
-            targetW = App.Media.Current.HasSession ? CollapsedMediaWidth : (_focusRunning ? CollapsedIdleWidth + 68.0 : CollapsedIdleWidth);
+            targetW = (App.Media.Current.HasSession ? CollapsedMediaWidth : (_focusRunning ? CollapsedIdleWidth + 68.0 : CollapsedIdleWidth)) + (_phoneBadgeVisible ? 106 : 0);
             targetH = CollapsedHeight;
         }
 
@@ -772,14 +779,19 @@ public sealed partial class IslandWindow : Window
             _springZeta = SpringMath.MorphZeta;
         }
 
-        _targetWidthDip = Math.Clamp(targetW, 144.0, FixedHwndWidthDip);
-        _targetHeightDip = Math.Clamp(targetH, 28.0, FixedHwndHeightDip);
+        double width = Math.Clamp(targetW, 144.0, FixedHwndWidthDip);
+        double height = Math.Clamp(targetH, 28.0, FixedHwndHeightDip);
+        bool changed = Math.Abs(width - _targetWidthDip) > .01 || Math.Abs(height - _targetHeightDip) > .01;
+        _targetWidthDip = width;
+        _targetHeightDip = height;
+        if (changed || !_springActive)
+            _springDeadline = Stopwatch.GetTimestamp() + (long)(Stopwatch.Frequency * .48);
 
         if (!immediate && !_springActive &&
             Math.Abs(_curWidthDip - _targetWidthDip) < 0.01 &&
             Math.Abs(_curHeightDip - _targetHeightDip) < 0.01) return;
 
-        if (immediate || DisplayMotionHelper.IsReducedMotionEnabled())
+        if (immediate || App.GamingMode.IsActive || DisplayMotionHelper.IsReducedMotionEnabled())
         {
             StopNotchSpring();
             _curWidthDip = _targetWidthDip;
@@ -821,10 +833,10 @@ public sealed partial class IslandWindow : Window
 
         ApplyNotchGeometryFrame(_curWidthDip, _curHeightDip);
 
-        if (Math.Abs(_curWidthDip - _targetWidthDip) < 0.35 &&
+        if (now >= _springDeadline || (Math.Abs(_curWidthDip - _targetWidthDip) < 0.35 &&
             Math.Abs(_curHeightDip - _targetHeightDip) < 0.35 &&
             Math.Abs(_velWidthDip) < 0.5 &&
-            Math.Abs(_velHeightDip) < 0.5)
+            Math.Abs(_velHeightDip) < 0.5))
         {
             _curWidthDip = _targetWidthDip;
             _curHeightDip = _targetHeightDip;
@@ -1393,6 +1405,7 @@ public sealed partial class IslandWindow : Window
     private void CollapsedView_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
         _hoverExpandTimer.Stop();
+        if (IsCursorOnPhoneBadge()) return;
         if (!_isExpanded)
         {
             _activeTab = App.Media.Current.HasSession ? 1 : 0;
@@ -1563,7 +1576,7 @@ public sealed partial class IslandWindow : Window
     {
         if (_isExpanded || _showingHud || _showingBanner || _isPointerInside) return false;
         if (App.GamingMode.IsActive) return true;
-        if (App.Settings.NotchVisibilityMode == NotchVisibilityMode.AlwaysVisible) return false;
+        if (_phoneBadgeVisible || App.Settings.NotchVisibilityMode == NotchVisibilityMode.AlwaysVisible) return false;
 
         IntPtr fg = Win32InteropHelper.GetForegroundWindow();
         if (fg == IntPtr.Zero || fg == _hwnd) return false;
@@ -1730,7 +1743,7 @@ public sealed partial class IslandWindow : Window
             int centerX = monFast.rcMonitor.Left + monFast.rcMonitor.Width / 2;
             bool inCollapsedPill = pt.Y >= monFast.rcMonitor.Top && pt.Y <= monFast.rcMonitor.Top + pillH &&
                                    Math.Abs(pt.X - centerX) <= pillHalfW;
-            if (inCollapsedPill)
+            if (inCollapsedPill && !IsCursorOnPhoneBadge())
             {
                 if (_topEdgeEnterTick == 0)
                 {
@@ -4106,6 +4119,7 @@ public sealed partial class IslandWindow : Window
         DispatcherQueue.TryEnqueue(() =>
         {
             UpdateGamingModeVisual();
+            if (_phoneBadgeVisible) UpdatePhoneContinuity();
             ApplyGlassPreset(App.Settings.CurrentPreset);
             if (active)
             {
@@ -4654,6 +4668,8 @@ public sealed partial class IslandWindow : Window
             }
 
             var snap = await App.IPhoneLink.ProbePhoneStateAsync();
+            if (_closed) return;
+            if (App.IPhoneLink.IsTransitioning) { UpdatePhoneContinuity(); return; }
 
             var dotColor = snap.IsRunning
                 ? Color.FromArgb(255, 52, 211, 153)
@@ -4857,15 +4873,15 @@ public sealed partial class IslandWindow : Window
 
     private void PhoneStartMirror_Click(object sender, RoutedEventArgs e)
     {
-        if (App.IPhoneLink.FindExecutable() is null)
+        if (!App.IPhoneLink.IsTransitioning && !App.IPhoneLink.IsMirroringVisible && App.IPhoneLink.FindExecutable() is null)
         {
             PhoneBrowseExe_Click(sender, e);
             return;
         }
-        _ = LaunchIPhoneMirroringWithTraceAsync();
+        _ = LaunchIPhoneMirroringAsync(sender as FrameworkElement);
     }
 
-    private void IPhoneLinkLaunch_Click(object sender, RoutedEventArgs e) => _ = LaunchIPhoneMirroringWithTraceAsync();
+    private void IPhoneLinkLaunch_Click(object sender, RoutedEventArgs e) => _ = LaunchIPhoneMirroringAsync(sender as FrameworkElement);
 
     private void SideStoreRefresh_Click(object sender, RoutedEventArgs e)
     {
@@ -4885,35 +4901,80 @@ public sealed partial class IslandWindow : Window
         ToolTipService.SetToolTip(SideStoreRefreshBtn, st.Tooltip);
     }
 
-    private async Task LaunchIPhoneMirroringWithTraceAsync()
+    private PhoneRect? ScreenRectFor(FrameworkElement? element)
     {
-        if (StatusIPhoneText is not null) StatusIPhoneText.Text = "Opening…";
-        if (PhoneStartMirrorBtn is not null) PhoneStartMirrorBtn.IsEnabled = false;
-        if (PhoneCompactMirrorBtn is not null) PhoneCompactMirrorBtn.IsEnabled = false;
-        if (PhoneStartMirrorText is not null) PhoneStartMirrorText.Text = "Opening…";
-        if (PhoneCompactMirrorText is not null) PhoneCompactMirrorText.Text = "Opening…";
-        if (PhoneStatusDetailText is not null) PhoneStatusDetailText.Text = "Connecting to iPhone…";
-        if (PhoneCompactSubtitleText is not null) PhoneCompactSubtitleText.Text = "Connecting to iPhone…";
+        if (element is null || element.ActualWidth <= 0 || element.ActualHeight <= 0 ||
+            !Win32InteropHelper.GetWindowRect(_hwnd, out var window)) return null;
+        try
+        {
+            var point = element.TransformToVisual(RootGrid).TransformPoint(new global::Windows.Foundation.Point(0, 0));
+            double dpi = Win32InteropHelper.GetScaleFactor(_hwnd);
+            return new PhoneRect(window.Left + (int)Math.Round(point.X * dpi),
+                window.Top + (int)Math.Round(point.Y * dpi), (int)Math.Round(element.ActualWidth * dpi),
+                (int)Math.Round(element.ActualHeight * dpi));
+        }
+        catch { return null; }
+    }
 
-        var (ok, status) = await App.IPhoneLink.LaunchOrConnectAsync(anchorHwnd: _hwnd);
+    private bool IsCursorOnPhoneBadge() => !_isExpanded && _phoneBadgeVisible &&
+        ScreenRectFor(PhoneContinuityBadge) is { } badge && Win32InteropHelper.GetCursorPos(out var pt) &&
+        pt.X >= badge.Left && pt.X < badge.Right && pt.Y >= badge.Top && pt.Y < badge.Bottom;
 
+    private void OnPhoneTransitionChanged() => DispatcherQueue.TryEnqueue(UpdatePhoneContinuity);
+
+    private void UpdatePhoneContinuity()
+    {
+        if (_closed) return;
+        bool connecting = App.IPhoneLink.IsConnecting;
+        bool transitioning = App.IPhoneLink.IsTransitioning;
+        bool visible = transitioning || App.IPhoneLink.IsMirroringVisible;
+        bool sweep = connecting && !App.GamingMode.IsActive && !DisplayMotionHelper.IsReducedMotionEnabled();
+        if (_phoneSweepActive != sweep)
+        {
+            _phoneSweepActive = sweep;
+            MotionKit.SweepAcross(PhoneSpecularSweep, sweep);
+        }
+        PhoneContinuityText.Text = connecting ? "Connecting…" : transitioning ? "Closing…" : "Mirroring";
+        if (visible != _phoneBadgeVisible)
+        {
+            _phoneBadgeVisible = visible;
+            PhoneContinuityBadge.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            if (!_isExpanded) { UpdateRetractedState(); ResizeAndPositionIsland(); }
+        }
+        if (transitioning)
+        {
+            string state = connecting ? "Cancel" : "Reopen";
+            PhoneStartMirrorText.Text = state;
+            PhoneCompactMirrorText.Text = state;
+            PhoneStatusDetailText.Text = connecting ? "Connecting to iPhone…" : "Closing mirroring…";
+            PhoneCompactSubtitleText.Text = PhoneStatusDetailText.Text;
+        }
+    }
+
+    private void PhoneContinuityBadge_Click(object sender, RoutedEventArgs e)
+    {
+        _hoverExpandTimer.Stop();
+        _ = LaunchIPhoneMirroringAsync(PhoneContinuityBadge);
+    }
+
+    private async Task LaunchIPhoneMirroringAsync(FrameworkElement? trigger)
+    {
+        int revision = ++_phoneUiRevision;
+        // Prefer the Phone pill when launched from the expanded Phone tab; a collapsed
+        // continuity badge and other status actions use their own actual screen bounds.
+        var origin = _isExpanded && _activeTab == 8 ? TabBtnPhone : trigger;
+        var task = App.IPhoneLink.LaunchOrConnectAsync(_hwnd, ScreenRectFor(origin));
+        UpdatePhoneContinuity();
+        var (ok, status) = await task;
+        if (_closed || revision != _phoneUiRevision) return;
+        UpdatePhoneContinuity();
         if (StatusIPhoneBtn is not null) ToolTipService.SetToolTip(StatusIPhoneBtn, status);
-        if (StatusIPhoneText is not null) StatusIPhoneText.Text = ok ? "iPhone" : "Missing";
-        if (PhoneStartMirrorBtn is not null) PhoneStartMirrorBtn.IsEnabled = true;
-        if (PhoneCompactMirrorBtn is not null) PhoneCompactMirrorBtn.IsEnabled = true;
-
-        if (!ok)
-        {
-            // Timeout or missing executable fallback: return cleanly to the Notch Phone tab
-            OpenExpandedTab(8);
-            await RefreshPhoneViewAsync();
-            if (PhoneStatusDetailText is not null) PhoneStatusDetailText.Text = status;
-        }
-        else
-        {
-            await RefreshPhoneViewAsync();
-            if (PhoneStatusDetailText is not null) PhoneStatusDetailText.Text = status;
-        }
+        if (StatusIPhoneText is not null) StatusIPhoneText.Text = ok ? "iPhone" : "Unavailable";
+        if (!ok) OpenExpandedTab(8);
+        await RefreshPhoneViewAsync();
+        if (_closed || revision != _phoneUiRevision) return;
+        PhoneStatusDetailText.Text = status;
+        PhoneCompactSubtitleText.Text = status;
     }
 
     private void NotifBannerOpen_Click(object sender, RoutedEventArgs e)

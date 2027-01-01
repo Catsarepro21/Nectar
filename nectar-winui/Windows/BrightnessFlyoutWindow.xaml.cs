@@ -1,6 +1,6 @@
+using System.Diagnostics;
 using System.Numerics;
 using Microsoft.UI.Xaml.Hosting;
-using System.Diagnostics;
 using Microsoft.UI;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Composition.SystemBackdrops;
@@ -45,16 +45,12 @@ public sealed partial class BrightnessFlyoutWindow : Window
     private int _lastRgnRad;
     private int _lastPositiveLevel = 70;
 
-    // CompositionTarget.Rendering smooth right-edge slide + width morph (mirror of VolumeFlyoutWindow)
+    // Right-edge choreography: one HWND placement per layout, compositor-only slide.
     private bool _isMotionAnimating;
     private bool _targetShow;
-    private double _slideProgress;      // 0 = off-screen right, 1 = on-screen right - RightMarginDip
-    private double _slideStart;
     private double _currentWidthDip = CompactWidthDip;
-    private double _widthStartDip = CompactWidthDip;
     private double _widthTargetDip = CompactWidthDip;
-    private double _motionDurationMs = 190.0;
-    private long _motionStartTick;
+    private int _motionGeneration;
 
     public BrightnessFlyoutWindow()
     {
@@ -159,18 +155,10 @@ public sealed partial class BrightnessFlyoutWindow : Window
         if (!_isVisible)
         {
             _currentWidthDip = desiredWidth;
-            _slideProgress = 0.0;
             PositionWindow();
             Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNOACTIVATE);
             _isVisible = true;
-            if (!DisplayMotionHelper.IsReducedMotionEnabled() && FlyoutCard is not null)
-            {
-                MotionKit.EnsureCenterPoint(FlyoutCard);
-                var v = ElementCompositionPreview.GetElementVisual(FlyoutCard);
-                v.Scale = new Vector3(0.96f, 0.96f, 1f);
-                v.StartAnimation(nameof(v.Scale), MotionKit.SnappySpring(v.Compositor, Vector3.One));
-            }
-            StartMotionAnimation(show: true, targetWidthDip: desiredWidth, durationMs: 190.0);
+            StartMotionAnimation(show: true, targetWidthDip: desiredWidth, durationMs: 190.0, initializeShow: true);
         }
         else if (Math.Abs(_widthTargetDip - desiredWidth) > 0.5 || !_targetShow)
         {
@@ -189,89 +177,87 @@ public sealed partial class BrightnessFlyoutWindow : Window
 
     private void HideFlyout()
     {
-        if (!_isVisible) return;
+        if (!_isVisible || (_isMotionAnimating && !_targetShow)) return;
         _isPinned = false;
         StartMotionAnimation(show: false, targetWidthDip: _currentWidthDip, durationMs: 165.0);
     }
 
-    private void StartMotionAnimation(bool show, double targetWidthDip, double durationMs)
+    private void StartMotionAnimation(bool show, double targetWidthDip, double durationMs, bool initializeShow = false)
     {
+        int gen = ++_motionGeneration;
         _targetShow = show;
         _widthTargetDip = targetWidthDip;
-        var effectiveDur = DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(durationMs));
-        if (effectiveDur <= TimeSpan.Zero)
+        _currentWidthDip = targetWidthDip;
+        PositionWindow();
+        ElementCompositionPreview.SetIsTranslationEnabled(FlyoutCard, true);
+        var visual = ElementCompositionPreview.GetElementVisual(FlyoutCard);
+        visual.CenterPoint = new Vector3((float)targetWidthDip, (float)(FlyoutHeightDip / 2), 0);
+        var hidden = new Vector3((float)(targetWidthDip + RightMarginDip), 0, 0);
+        var target = show ? Vector3.Zero : hidden;
+        var endScale = show ? Vector3.One : new Vector3(.94f, .94f, 1);
+        TimeSpan duration = App.GamingMode.IsActive ? TimeSpan.Zero :
+            DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(durationMs));
+        void Complete()
         {
-            StopMotionAnimation();
-            _slideProgress = show ? 1.0 : 0.0;
-            _currentWidthDip = show ? targetWidthDip : CompactWidthDip;
-            PositionWindow();
+            if (gen != _motionGeneration) return;
+            _isMotionAnimating = false;
             if (!show)
             {
                 _isVisible = false;
-                if (_isExpanded)
-                {
-                    _isExpanded = false;
-                    DisplayPanel.Visibility = Visibility.Collapsed;
-                }
+                _isExpanded = false;
+                DisplayPanel.Visibility = Visibility.Collapsed;
+                _currentWidthDip = CompactWidthDip;
                 Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
             }
-            else if (!_isExpanded)
-            {
-                DisplayPanel.Visibility = Visibility.Collapsed;
-            }
-            return;
+            else if (!_isExpanded) DisplayPanel.Visibility = Visibility.Collapsed;
         }
-
-        _slideStart = _slideProgress;
-        _widthStartDip = _currentWidthDip;
-        _motionDurationMs = effectiveDur.TotalMilliseconds;
-        _motionStartTick = Stopwatch.GetTimestamp();
-        if (!_isMotionAnimating)
+        try
         {
+            if (duration <= TimeSpan.Zero)
+            {
+                foreach (string property in new[] { "Translation", "Opacity", "Scale" }) visual.StopAnimation(property);
+                visual.Properties.InsertVector3("Translation", target);
+                visual.Opacity = show ? 1 : 0;
+                visual.Scale = endScale;
+                Complete();
+                return;
+            }
             _isMotionAnimating = true;
-            CompositionTarget.Rendering += OnMotionRendering;
+            var comp = visual.Compositor;
+            var ease = comp.CreateCubicBezierEasingFunction(new Vector2(.22f, 1), new Vector2(.36f, 1));
+            var batch = comp.CreateScopedBatch(CompositionBatchTypes.Animation);
+            var slide = comp.CreateVector3KeyFrameAnimation();
+            var fade = comp.CreateScalarKeyFrameAnimation();
+            var scale = comp.CreateVector3KeyFrameAnimation();
+            slide.Duration = fade.Duration = scale.Duration = duration;
+            if (initializeShow)
+            {
+                slide.InsertKeyFrame(0, hidden);
+                fade.InsertKeyFrame(0, 0);
+                scale.InsertKeyFrame(0, new Vector3(.94f, .94f, 1));
+            }
+            slide.InsertKeyFrame(1, target, ease);
+            fade.InsertKeyFrame(1, show ? 1 : 0, ease);
+            scale.InsertKeyFrame(1, endScale, ease);
+            visual.StartAnimation("Translation", slide);
+            visual.StartAnimation("Opacity", fade);
+            visual.StartAnimation("Scale", scale);
+            batch.Completed += (_, _) => Complete();
+            batch.End();
+        }
+        catch
+        {
+            visual.Properties.InsertVector3("Translation", target);
+            visual.Opacity = show ? 1 : 0;
+            visual.Scale = endScale;
+            Complete();
         }
     }
 
     private void StopMotionAnimation()
     {
-        if (_isMotionAnimating)
-        {
-            CompositionTarget.Rendering -= OnMotionRendering;
-            _isMotionAnimating = false;
-        }
-    }
-
-    private void OnMotionRendering(object? sender, object e)
-    {
-        double elapsedMs = (Stopwatch.GetTimestamp() - _motionStartTick) * 1000.0 / Stopwatch.Frequency;
-        double t = Math.Clamp(elapsedMs / _motionDurationMs, 0.0, 1.0);
-        double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
-
-        double targetSlide = _targetShow ? 1.0 : 0.0;
-        _slideProgress = _slideStart + (targetSlide - _slideStart) * eased;
-        _currentWidthDip = _widthStartDip + (_widthTargetDip - _widthStartDip) * eased;
-        PositionWindow();
-
-        if (t >= 1.0)
-        {
-            StopMotionAnimation();
-            if (!_targetShow)
-            {
-                _isVisible = false;
-                if (_isExpanded)
-                {
-                    _isExpanded = false;
-                    DisplayPanel.Visibility = Visibility.Collapsed;
-                }
-                _currentWidthDip = CompactWidthDip;
-                Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
-            }
-            else if (!_isExpanded)
-            {
-                DisplayPanel.Visibility = Visibility.Collapsed;
-            }
-        }
+        ++_motionGeneration;
+        _isMotionAnimating = false;
     }
 
     private void ConfigureWindowChrome()
@@ -374,7 +360,7 @@ public sealed partial class BrightnessFlyoutWindow : Window
 
     internal void ShowFromEdge()
     {
-        if (_isInitialized && !_isVisible && App.Settings.BrightnessEdgeSliderEnabled && !App.GamingMode.IsActive)
+        if (_isInitialized && (!_isVisible || !_targetShow) && App.Settings.BrightnessEdgeSliderEnabled && !App.GamingMode.IsActive)
             ShowFlyout(expandPanel: false);
     }
 
@@ -391,8 +377,7 @@ public sealed partial class BrightnessFlyoutWindow : Window
 
             var monitor = Win32InteropHelper.GetPrimaryMonitorInfo(IntPtr.Zero);
             int shownX = monitor.rcWork.Right - wPx - marginPx;
-            int hiddenX = monitor.rcWork.Right + marginPx;
-            int x = (int)Math.Round(hiddenX + (shownX - hiddenX) * _slideProgress);
+            int x = shownX;
             int y = monitor.rcWork.Top + ((monitor.rcWork.Bottom - monitor.rcWork.Top) - hPx) / 2;
 
             Win32InteropHelper.SetWindowPos(

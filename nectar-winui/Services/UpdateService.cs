@@ -59,7 +59,7 @@ public sealed class UpdateService : IDisposable
                 return plus >= 0 ? infoAttr[..plus] : infoAttr;
             }
             var ver = Assembly.GetExecutingAssembly().GetName().Version;
-            return ver is null ? "2.0.0-winui.6" : $"{ver.Major}.{ver.Minor}.{Math.Max(0, ver.Build)}";
+            return ver is null ? "2.0.0-winui.7" : $"{ver.Major}.{ver.Minor}.{Math.Max(0, ver.Build)}";
         }
     }
 

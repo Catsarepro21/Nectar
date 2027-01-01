@@ -395,7 +395,7 @@ public sealed partial class AltTabWindow : Window
         var activeBg = MonochromeActiveBg;
         var idleBorder = MonochromeIdleBorder;
         var idleBg = MonochromeIdleBg;
-        bool shouldAnimate = animate && !DisplayMotionHelper.IsReducedMotionEnabled();
+        bool shouldAnimate = animate && !App.GamingMode.IsActive && !DisplayMotionHelper.IsReducedMotionEnabled();
 
         bool hadPrevAngles = _nodeAnglesRad.Length == count;
         double[] nextAngles = new double[count];
@@ -417,8 +417,8 @@ public sealed partial class AltTabWindow : Window
             double angNorm = Math.Abs(MotionMath.ShortestArcDeltaRadians(targetRad, -Math.PI / 2.0)) / Math.PI;
             float x = (float)(CenterDip + OrbitRadiusDip * Math.Cos(targetRad) - NodeSlotDip / 2.0);
             float y = (float)(CenterDip + OrbitRadiusDip * Math.Sin(targetRad) - NodeSlotDip / 2.0);
-            float baseScale = count > 9 ? 0.82f : 0.86f;
-            float nodeScale = isApex ? 1.0f : (float)(baseScale - 0.14 * angNorm);
+            float baseScale = count > 9 ? 0.94f : 0.98f;
+            float nodeScale = isApex ? 1.0f : (float)Math.Max(.90, baseScale - .04 * angNorm);
             float nodeOpacity = isApex ? 1.0f : (float)(0.92 - 0.28 * angNorm);
 
             node.BorderBrush = isApex ? activeBorder : idleBorder;
@@ -462,7 +462,10 @@ public sealed partial class AltTabWindow : Window
                     visual.StartAnimation(nameof(visual.Offset), offsetSpring);
                 }
 
-                var scaleSpring = MotionKit.IslandExpandSpring(compositor, new Vector3(nodeScale, nodeScale, 1f));
+                var scaleSpring = compositor.CreateSpringVector3Animation();
+                scaleSpring.FinalValue = new Vector3(nodeScale, nodeScale, 1f);
+                scaleSpring.DampingRatio = 0.98f;
+                scaleSpring.Period = TimeSpan.FromMilliseconds(36);
                 visual.StartAnimation(nameof(visual.Scale), scaleSpring);
 
                 var opAnim = compositor.CreateScalarKeyFrameAnimation();

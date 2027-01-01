@@ -97,6 +97,72 @@ public partial class App
         }
         await Task.Delay(700);
         SetCursorPos(cx, cy);
+        // The runner has no iPhone. Exercise the real proxy and DWM resource ownership
+        // against a disposable, local WinUI source without invoking the companion.
+        var phoneSource = new Window
+        {
+            Title = "Nectar phone handoff test",
+            Content = new Microsoft.UI.Xaml.Controls.Grid
+            {
+                Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.DarkSlateGray),
+                Children = { new Microsoft.UI.Xaml.Controls.TextBlock
+                {
+                    Text = "Local thumbnail fixture", HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center, FontSize = 19
+                } }
+            }
+        };
+        PhoneTransitionWindow? phoneProxy = null;
+        var sourceHwnd = WinRT.Interop.WindowNative.GetWindowHandle(phoneSource);
+        var phoneTarget = new PhoneRect(bounds.Right - 260, bounds.Top + 85, 240, Math.Min(480, height - 120));
+        var phoneAnchor = new PhoneRect(cx - 120, bounds.Top + 36, (int)(phoneTarget.Width * .88), (int)(phoneTarget.Height * .88));
+        try
+        {
+            if (System.Runtime.InteropServices.Marshal.SizeOf<W.DWM_THUMBNAIL_PROPERTIES>() != 48)
+                throw new InvalidOperationException("Incorrect native thumbnail structure alignment");
+            Present(phoneSource);
+            W.SetWindowPos(sourceHwnd, W.HWND_TOPMOST, phoneTarget.Left, phoneTarget.Top,
+                phoneTarget.Width, phoneTarget.Height, W.SWP_NOACTIVATE);
+            phoneProxy = new PhoneTransitionWindow();
+            phoneProxy.ShowAt(phoneAnchor, connecting: true);
+            await Task.Delay(80);
+            await Capture("ci-phone-connecting.png");
+            using (var cancel = new CancellationTokenSource(65))
+            {
+                try { await phoneProxy.GlideAsync(phoneTarget, false, cancel.Token); }
+                catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+            }
+            await phoneProxy.GlideAsync(phoneAnchor, true, CancellationToken.None);
+            if (phoneProxy.CurrentRect != phoneAnchor) throw new InvalidOperationException("Phone proxy reversal did not settle");
+            await phoneProxy.GlideAsync(phoneTarget, false, CancellationToken.None);
+            if (phoneProxy.CurrentRect != phoneTarget) throw new InvalidOperationException("Phone proxy did not settle at target");
+            bool thumbnail = phoneProxy.BindThumbnail(sourceHwnd, immediatelyVisible: false);
+            bool cloaked;
+            using (var lease = new PhoneCloakLease(cloak =>
+            {
+                int value = cloak ? 1 : 0;
+                return W.DwmSetWindowAttribute(sourceHwnd, W.DWMWA_CLOAK, ref value, sizeof(int)) == 0;
+            }))
+            {
+                cloaked = lease.TryAcquire();
+                if (thumbnail && cloaked)
+                {
+                    await phoneProxy.RevealThumbnailAsync(CancellationToken.None);
+                    await Capture("ci-phone-thumbnail.png");
+                    await phoneProxy.GlideAsync(phoneAnchor, true, CancellationToken.None);
+                }
+            }
+            W.DwmFlush();
+            if (W.IsWindowCloaked(sourceHwnd)) throw new InvalidOperationException("Phone handoff left source cloaked");
+            File.WriteAllText(Path.Combine(output, "phone-handoff.txt"),
+                $"Proxy reversal and exact target passed; thumbnail registered={thumbnail}; DWM cloak supported={cloaked}; source uncloaked.");
+        }
+        finally
+        {
+            phoneProxy?.TearDown();
+            phoneSource.Close();
+        }
+        await Task.Delay(250);
         MakeRoomForDesktopTools();
         var tools = new DesktopToolsWindow();
         try
@@ -188,7 +254,14 @@ public partial class App
         SetCursorPos(cx, cy);
         await Task.Delay(350);
         VolumePanel.ShowFromEdge();
-        await Task.Delay(450);
+        await Task.Delay(120);
+        VolumePanel.HideFlyout();
+        await Task.Delay(45);
+        VolumePanel.ShowFromEdge();
+        await Task.Delay(320);
+        if (!W.IsWindowVisible(WinRT.Interop.WindowNative.GetWindowHandle(VolumePanel)))
+            throw new InvalidOperationException("Volume flyout was hidden by stale close completion");
+        await Task.Delay(130);
         await Capture("ci-volume.png");
         VolumePanel.HideFlyout();
         await Task.Delay(350);
@@ -196,7 +269,13 @@ public partial class App
         brightness.ShowCompactPreview();
         await Burst("ci-brightness-compact.png", 3);
         brightness.ExpandFromCompact();
+        await Task.Delay(100);
+        brightness.DismissSmokePreview();
+        await Task.Delay(45);
+        brightness.ExpandFromCompact();
         await Burst("ci-brightness-flyout.png", 4);
+        if (!W.IsWindowVisible(WinRT.Interop.WindowNative.GetWindowHandle(brightness)))
+            throw new InvalidOperationException("Brightness flyout was hidden by stale close completion");
         brightness.DismissSmokePreview();
         await Task.Delay(380);
         AltTabHook.OpenForSmoke();

@@ -153,15 +153,15 @@ internal static class MotionKit
         UIElement element,
         Vector3 fromOffset,
         float fromScale = 0.96f,
-        bool useIslandExpand = false)
+        bool useIslandExpand = false, bool initialize = true, float originY = .5f)
     {
         try
         {
             ElementCompositionPreview.SetIsTranslationEnabled(element, true);
             var visual = ElementCompositionPreview.GetElementVisual(element);
-            EnsureCenterPoint(element);
+            EnsureCenterPoint(element, .5f, originY);
 
-            if (DisplayMotionHelper.IsReducedMotionEnabled())
+            if (DisplayMotionHelper.IsReducedMotionEnabled() || App.GamingMode.IsActive)
             {
                 visual.StopAnimation("Translation");
                 visual.StopAnimation("Scale");
@@ -175,9 +175,13 @@ internal static class MotionKit
 
             var compositor = visual.Compositor;
             element.Opacity = 1.0;
-            visual.Properties.InsertVector3("Translation", fromOffset);
-            visual.Scale = new Vector3(fromScale, fromScale, 1f);
-            visual.Opacity = 0f;
+            if (initialize)
+            {
+                visual.Properties.InsertVector3("Translation", fromOffset);
+                float boundedScale = Math.Clamp(fromScale, .88f, 1f);
+                visual.Scale = new Vector3(boundedScale, boundedScale, 1f);
+                visual.Opacity = 0f;
+            }
 
             DisplayMotionHelper.BeginCompositorClockBoost();
             var batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
@@ -282,7 +286,7 @@ internal static class MotionKit
             incoming.Visibility = Visibility.Visible;
             ElementCompositionPreview.SetIsTranslationEnabled(incoming, true);
             var visual = ElementCompositionPreview.GetElementVisual(incoming);
-            EnsureCenterPoint(incoming);
+            EnsureCenterPoint(incoming, .5f, 0f);
 
             if (DisplayMotionHelper.IsReducedMotionEnabled())
             {
@@ -400,5 +404,71 @@ internal static class MotionKit
             visual.StartAnimation("Translation", spring);
         }
         catch { }
+    }
+    public static void SpringContent(UIElement element, bool show, Vector3 origin, TimeSpan duration, bool initialize = false)
+    {
+        var visual = ElementCompositionPreview.GetElementVisual(element);
+        visual.CenterPoint = origin;
+        float scale = show ? 1f : (float)PhoneHandoffMath.MinimumScale;
+        if (duration <= TimeSpan.Zero)
+        {
+            visual.StopAnimation("Scale");
+            visual.StopAnimation("Opacity");
+            visual.Scale = new Vector3(scale, scale, 1);
+            visual.Opacity = show ? 1 : 0;
+            return;
+        }
+        if (initialize)
+        {
+            visual.Scale = new Vector3((float)PhoneHandoffMath.MinimumScale, (float)PhoneHandoffMath.MinimumScale, 1);
+            visual.Opacity = 0;
+        }
+        var spring = visual.Compositor.CreateSpringVector3Animation();
+        spring.FinalValue = new Vector3(scale, scale, 1);
+        spring.DampingRatio = show ? (float)SpringMath.ExpandZeta : (float)SpringMath.CollapseZeta;
+        spring.Period = TimeSpan.FromMilliseconds(65);
+        visual.StartAnimation("Scale", spring);
+        var fade = visual.Compositor.CreateScalarKeyFrameAnimation();
+        fade.Duration = duration;
+        fade.InsertKeyFrame(1, show ? 1 : 0);
+        visual.StartAnimation("Opacity", fade);
+    }
+
+    public static void SweepAcross(UIElement element, bool active)
+    {
+        ElementCompositionPreview.SetIsTranslationEnabled(element, true);
+        var visual = ElementCompositionPreview.GetElementVisual(element);
+        visual.StopAnimation("Translation");
+        element.Opacity = 1;
+        Sweep(element, active);
+        if (!active || DisplayMotionHelper.IsReducedMotionEnabled() || App.GamingMode.IsActive)
+        {
+            visual.Properties.InsertVector3("Translation", Vector3.Zero);
+            return;
+        }
+        var glide = visual.Compositor.CreateVector3KeyFrameAnimation();
+        glide.Duration = TimeSpan.FromMilliseconds(1150);
+        glide.IterationBehavior = AnimationIterationBehavior.Forever;
+        glide.InsertKeyFrame(0, new Vector3(-7, 0, 0));
+        glide.InsertKeyFrame(1, new Vector3(7, 0, 0));
+        visual.StartAnimation("Translation", glide);
+    }
+
+    public static void Sweep(UIElement element, bool active)
+    {
+        var visual = ElementCompositionPreview.GetElementVisual(element);
+        visual.StopAnimation("Opacity");
+        if (!active || DisplayMotionHelper.IsReducedMotionEnabled() || App.GamingMode.IsActive)
+        {
+            visual.Opacity = 0;
+            return;
+        }
+        var pulse = visual.Compositor.CreateScalarKeyFrameAnimation();
+        pulse.Duration = TimeSpan.FromMilliseconds(1150);
+        pulse.IterationBehavior = AnimationIterationBehavior.Forever;
+        pulse.InsertKeyFrame(0, .08f);
+        pulse.InsertKeyFrame(.5f, .72f);
+        pulse.InsertKeyFrame(1, .08f);
+        visual.StartAnimation("Opacity", pulse);
     }
 }
