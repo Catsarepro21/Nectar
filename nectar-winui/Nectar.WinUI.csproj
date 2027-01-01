@@ -5,10 +5,10 @@
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <RootNamespace>Nectar.WinUI</RootNamespace>
     <AssemblyName>Nectar</AssemblyName>
-    <Version>2.0.0-winui.7</Version>
-    <AssemblyVersion>2.0.0.7</AssemblyVersion>
-    <FileVersion>2.0.0.7</FileVersion>
-    <InformationalVersion>2.0.0-winui.7</InformationalVersion>
+    <Version>2.0.0-winui.8</Version>
+    <AssemblyVersion>2.0.0.8</AssemblyVersion>
+    <FileVersion>2.0.0.8</FileVersion>
+    <InformationalVersion>2.0.0-winui.8</InformationalVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Platforms>x64</Platforms>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>

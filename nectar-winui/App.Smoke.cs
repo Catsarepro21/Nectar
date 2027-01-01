@@ -293,6 +293,26 @@ public partial class App
         switcher.CancelAndHide();
         var switcherHwnd = WinRT.Interop.WindowNative.GetWindowHandle(switcher);
         await WaitFor(() => !W.IsWindowVisible(switcherHwnd), "switcher closed");
+        // Exercise the native Windows file payload, not just a simulated string.
+        string badgeFixture = Path.Combine(output, "Sample download.pdf");
+        string archiveFixture = Path.Combine(output, "Sample archive.zip");
+        string imageFixture = Path.Combine(output, "Sample image.png");
+        File.WriteAllText(badgeFixture, "%PDF-1.4\n% Local badge fixture");
+        File.WriteAllText(archiveFixture, "Local badge fixture");
+        File.Copy(Path.Combine(output, "ci-phone-connecting.png"), imageFixture, true);
+        foreach (string file in new[] { badgeFixture, archiveFixture, imageFixture })
+        {
+            if (!string.Equals(Nectar.WinUI.Interop.ShellFileDrag.ReadHdropForSmoke(file), file, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Native CF_HDROP did not contain the full staged path");
+            island.StageDropFileAndOpen(file);
+            await WaitFor(() => island.SmokeDropContains(file), "file badge shelf");
+        }
+        await Task.Delay(650);
+        await Capture("ci-file-badge-shelf.png");
+        island.ClearSmokeDrop();
+        if (!island.SmokeDropEmpty || !File.Exists(badgeFixture)) throw new InvalidOperationException("Clearing shelf removed a file");
+        File.WriteAllText(Path.Combine(output, "file-badges.txt"), "PDF, archive, and image rows staged; real shell CF_HDROP returned all three absolute paths; clear kept files.");
+        island.CollapseForCapture();
         using (var process = System.Diagnostics.Process.GetCurrentProcess())
         {
             string fixture = Path.Combine(output, "stress-fixture.txt");

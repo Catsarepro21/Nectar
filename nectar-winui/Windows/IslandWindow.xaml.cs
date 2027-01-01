@@ -58,6 +58,9 @@ public sealed partial class IslandWindow : Window
     private double _hudTargetWidthDip = 192.0;
     private readonly DispatcherTimer _focusGoalSaveTimer;
     private readonly List<string> _queuedDropFiles = [];
+    private readonly FileBadgeService _fileBadges = new();
+    private readonly List<GlassChromeAttachment> _shelfChrome = [];
+    private bool _shelfDragActive, _shelfRenderPending;
     private List<AudioOutputDevice> _audioDevices = [];
 
     private bool _phoneBadgeVisible, _phoneSweepActive;
@@ -331,6 +334,7 @@ public sealed partial class IslandWindow : Window
         Closed += (_, _) =>
         {
             _closed = true;
+            DisposeShelfChrome();
             _clockTimer.Stop();
             _mediaTickTimer.Stop();
             _focusTimer.Stop();
@@ -646,6 +650,7 @@ public sealed partial class IslandWindow : Window
 
     private void SetExpanded(bool expanded)
     {
+        if (!expanded && _shelfDragActive) return;
         _isExpanded = expanded;
         UpdateMediaTimer();
         if (!expanded)
@@ -1539,7 +1544,7 @@ public sealed partial class IslandWindow : Window
 
     private bool IsInteractingWithExpandedNotch()
     {
-        if (_scrubbingCtrlVol || _scrubbingMediaVol || _scrubbingBrightness || _scrubbingTimeline)
+        if (_shelfDragActive || _scrubbingCtrlVol || _scrubbingMediaVol || _scrubbingBrightness || _scrubbingTimeline)
         {
             return true;
         }
@@ -1780,6 +1785,8 @@ public sealed partial class IslandWindow : Window
             _prevPasteChordDown = false;
         }
 
+        // OLE owns Escape and mouse release during a shelf drag. Never collapse its source.
+        if (_shelfDragActive) return;
         // 2. Keep expanded notch open continuously while interacting or externally latched; collapse 280ms after leaving
         if (_isExpanded)
         {
@@ -3356,19 +3363,6 @@ public sealed partial class IslandWindow : Window
         }
     }
 
-    private static string GetDropFileGlyph(string path)
-    {
-        string ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
-        return ext switch
-        {
-            ".png" or ".jpg" or ".jpeg" or ".webp" or ".gif" or ".bmp" or ".heic" => "\uEB9F",
-            ".mp4" or ".mov" or ".mkv" or ".webm" or ".avi" => "\uE714",
-            ".mp3" or ".wav" or ".flac" or ".m4a" or ".ogg" => "\uE8D6",
-            ".zip" or ".rar" or ".7z" or ".tar" or ".gz" => "\uE8B7",
-            _ => "\uE8A5"
-        };
-    }
-
     private static string FormatShortFileSize(string path)
     {
         try
@@ -3387,6 +3381,9 @@ public sealed partial class IslandWindow : Window
     private void RenderDropShelf()
     {
         if (DropShelfPanel is null || !_isExpanded || _activeTab != 5) return;
+        if (_shelfDragActive) { _shelfRenderPending = true; return; }
+        _shelfRenderPending = false;
+        DisposeShelfChrome();
         DropShelfPanel.Children.Clear();
         UpdateDropSendControls();
         RefreshDropIntegrationsRow();
@@ -3456,58 +3453,39 @@ public sealed partial class IslandWindow : Window
             string sizeLabel = FormatShortFileSize(path);
 
             bool isScreenshot = RecentFileCatcherEngine.IsScreenshotPath(path);
-            var row = new Grid { ColumnSpacing = 8, Padding = new Thickness(2, 6, 2, 6) };
+            var row = new Grid { ColumnSpacing = 7, Padding = new Thickness(3, 3, 3, 3) };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             if (isScreenshot) row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var fileIcon = new FontIcon
-            {
-                Glyph = GetDropFileGlyph(path),
-                FontSize = 12,
-                Foreground = new SolidColorBrush(Color.FromArgb(255, 203, 213, 225)),
-                VerticalAlignment = VerticalAlignment.Center
-            };
+            string capturedPath = path;
+            var fileIcon = _fileBadges.Create(path);
+            // The icon is a deliberate native drag handle; the filename and row remain WinUI drag sources.
+            ToolTipService.SetToolTip(fileIcon, "Drag file to another Windows app");
             Grid.SetColumn(fileIcon, 0);
 
-            var openBtn = new Button
+            var nameText = new TextBlock
             {
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Left,
-                Background = new SolidColorBrush(Colors.Transparent),
-                BorderThickness = new Thickness(0),
-                Padding = new Thickness(0),
-                Content = new TextBlock
-                {
-                    Text = name,
-                    FontFamily = new FontFamily("Segoe UI Variable"),
-                    FontSize = 11.5,
-                    Foreground = new SolidColorBrush(Color.FromArgb(255, 241, 245, 249)),
-                    TextTrimming = TextTrimming.CharacterEllipsis
-                }
+                Text = !ShelfFileExists(path) && FileBadgeRules.Resolve(path).Kind != FileBadgeKind.Link ? name + " (missing)" : name, FontFamily = new FontFamily("Segoe UI Variable"), FontSize = 12,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 241, 245, 249)),
+                TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center
             };
-            ToolTipService.SetToolTip(openBtn, $"Reveal {path}");
-            string capturedPath = path;
-            openBtn.Click += (_, _) =>
+            ToolTipService.SetToolTip(nameText, $"Drag or click to reveal {path}");
+            nameText.Tapped += (_, _) =>
             {
                 try
                 {
-                    if (System.IO.File.Exists(capturedPath) || System.IO.Directory.Exists(capturedPath))
-                    {
-                        string full = System.IO.Path.GetFullPath(capturedPath);
-                        if (!full.Contains('"'))
-                        {
-                            var psi = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
-                            psi.ArgumentList.Add($"/select,{full}");
-                            using var launched = Process.Start(psi);
-                        }
-                    }
+                    if (!ShelfFileExists(capturedPath)) { ReportMissingShelfFile(capturedPath); return; }
+                    string full = System.IO.Path.GetFullPath(capturedPath);
+                    var psi = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
+                    psi.ArgumentList.Add($"/select,{full}");
+                    using var launched = Process.Start(psi);
                 }
-                catch { }
+                catch { SetDropStatusText("Could not reveal this file"); }
             };
-            Grid.SetColumn(openBtn, 1);
+            Grid.SetColumn(nameText, 1);
 
             var sizeTb = new TextBlock
             {
@@ -3562,66 +3540,206 @@ public sealed partial class IslandWindow : Window
             Grid.SetColumn(removeBtn, isScreenshot ? 4 : 3);
 
             row.Children.Add(fileIcon);
-            row.Children.Add(openBtn);
+            row.Children.Add(nameText);
             row.Children.Add(sizeTb);
             row.Children.Add(removeBtn);
 
+            var sheenHost = new Grid { IsHitTestVisible = false };
+            var rowContent = new Grid();
+            rowContent.Children.Add(row);
+            rowContent.Children.Add(sheenHost);
             var rowBorder = new Border
             {
-                CanDrag = true,
+                CanDrag = true, CornerRadius = new CornerRadius(7),
+                Background = new SolidColorBrush(Colors.Transparent),
                 BorderBrush = new SolidColorBrush(Color.FromArgb(i < _queuedDropFiles.Count - 1 ? (byte)16 : (byte)0, 255, 255, 255)),
                 BorderThickness = new Thickness(0, 0, 0, i < _queuedDropFiles.Count - 1 ? 1 : 0),
-                Child = row
+                Child = rowContent
             };
+            var chrome = GlassChromeHelper.Attach(null, rowBorder, sheenHost,
+                isLightTheme: DisplayMotionHelper.ResolveEffectiveTheme(App.Settings.CurrentPreset) == ElementTheme.Light,
+                lightweightMode: App.GamingMode.IsActive || DisplayMotionHelper.IsReducedMotionEnabled());
+            _shelfChrome.Add(chrome);
+            void Motion(float scale, float lift)
+            {
+                bool instant = App.GamingMode.IsActive || DisplayMotionHelper.IsReducedMotionEnabled();
+                if (instant)
+                {
+                    ElementCompositionPreview.SetIsTranslationEnabled(row, true);
+                    var visual = ElementCompositionPreview.GetElementVisual(row);
+                    visual.StopAnimation("Translation");
+                    visual.Properties.InsertVector3("Translation", Vector3.Zero);
+                    var badge = ElementCompositionPreview.GetElementVisual(fileIcon);
+                    badge.StopAnimation("Scale");
+                    badge.Scale = Vector3.One;
+                    return;
+                }
+                MotionKit.AnimateSpringScale(fileIcon, new Vector3(scale, scale, 1), useMicroPress: true);
+                MotionKit.AnimateSpringTranslation(row, new Vector3(0, lift, 0));
+            }
+            rowBorder.PointerEntered += (_, _) =>
+            {
+                chrome.UpdateState(DisplayMotionHelper.ResolveEffectiveTheme(App.Settings.CurrentPreset) == ElementTheme.Light,
+                    App.GamingMode.IsActive || DisplayMotionHelper.IsReducedMotionEnabled());
+                if (!_shelfDragActive) Motion(1.02f, -1);
+            };
+            rowBorder.PointerExited += (_, _) => { if (!_shelfDragActive) Motion(1, 0); };
+
+            // Native OLE drag is armed exclusively by an icon mouse gesture. No attempt is
+            // made to start a second drag after a WinUI drag already consumed the gesture.
+            uint? nativePointer = null;
+            global::Windows.Foundation.Point nativeStart = default;
+            fileIcon.PointerPressed += (_, e) =>
+            {
+                var point = e.GetCurrentPoint(fileIcon);
+                if (_shelfDragActive || point.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse ||
+                    !point.Properties.IsLeftButtonPressed) return;
+                if (!ShelfFileExists(capturedPath)) { ReportMissingShelfFile(capturedPath); e.Handled = true; return; }
+                if (fileIcon.CapturePointer(e.Pointer))
+                {
+                    nativePointer = e.Pointer.PointerId;
+                    nativeStart = point.Position;
+                    Motion(.96f, 0);
+                    e.Handled = true;
+                }
+            };
+            fileIcon.PointerMoved += (_, e) =>
+            {
+                if (nativePointer != e.Pointer.PointerId) return;
+                e.Handled = true;
+                var pt = e.GetCurrentPoint(fileIcon);
+                if (!pt.Properties.IsLeftButtonPressed) { nativePointer = null; fileIcon.ReleasePointerCapture(e.Pointer); Motion(1, 0); return; }
+                if (Math.Abs(pt.Position.X - nativeStart.X) < 5 && Math.Abs(pt.Position.Y - nativeStart.Y) < 5) return;
+                nativePointer = null;
+                BeginShelfDrag();
+                Motion(1.04f, -1);
+                fileIcon.ReleasePointerCapture(e.Pointer);
+                if (!DispatcherQueue.TryEnqueue(() =>
+                {
+                    DataPackageOperation result = DataPackageOperation.None;
+                    try
+                    {
+                        if (_closed || (GetAsyncKeyState(0x01) & 0x8000) == 0) return;
+                        if (!ShelfFileExists(capturedPath)) { ReportMissingShelfFile(capturedPath); return; }
+                        // Copy is the safe default even on the same disk. Shift at start opts in to moving non-screenshots.
+                        bool move = !isScreenshot && (GetAsyncKeyState(0x10) & 0x8000) != 0;
+                        result = ShellFileDrag.Start(capturedPath, move);
+                    }
+                    catch (Exception ex)
+                    {
+                        Win32InteropHelper.Log($"Native shelf drag failed: {ex.Message}");
+                        SetDropStatusText("Windows drag unavailable — drag the filename instead");
+                    }
+                    finally { Motion(1, 0); FinishShelfDrag(capturedPath, isScreenshot, result); }
+                }))
+                { Motion(1, 0); FinishShelfDrag(capturedPath, isScreenshot, DataPackageOperation.None); }
+            };
+            fileIcon.PointerReleased += (_, e) =>
+            {
+                if (nativePointer != e.Pointer.PointerId) return;
+                nativePointer = null;
+                fileIcon.ReleasePointerCapture(e.Pointer);
+                Motion(1, 0);
+                e.Handled = true;
+            };
+            fileIcon.PointerCaptureLost += (_, _) =>
+            {
+                nativePointer = null;
+                if (!_shelfDragActive) Motion(1, 0);
+            };
+            fileIcon.PointerCanceled += (_, _) => { nativePointer = null; if (!_shelfDragActive) Motion(1, 0); };
+
             rowBorder.DragStarting += async (_, args) =>
             {
+                if (_shelfDragActive || nativePointer.HasValue) { args.Cancel = true; return; }
+                if (!ShelfFileExists(capturedPath)) { args.Cancel = true; ReportMissingShelfFile(capturedPath); return; }
+                BeginShelfDrag();
+                Motion(1.04f, -1);
                 var deferral = args.GetDeferral();
                 try
                 {
-                    if (System.IO.File.Exists(capturedPath))
-                    {
-                        var file = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(capturedPath);
-                        args.Data.SetStorageItems(new global::Windows.Storage.IStorageItem[] { file }, readOnly: false);
-                        args.Data.RequestedOperation = global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy;
-                    }
+                    IStorageItem item = Directory.Exists(capturedPath)
+                        ? await StorageFolder.GetFolderFromPathAsync(capturedPath)
+                        : await StorageFile.GetFileFromPathAsync(capturedPath);
+                    args.Data.SetStorageItems(new[] { item }, readOnly: isScreenshot);
+                    args.AllowedOperations = isScreenshot ? DataPackageOperation.Copy : DataPackageOperation.Copy | DataPackageOperation.Move;
+                    args.Data.RequestedOperation = DataPackageOperation.Copy;
+                    try { args.DragUI.SetContentFromDataPackage(); } catch { }
                 }
-                catch { }
-                finally
+                catch
                 {
-                    deferral.Complete();
+                    args.Cancel = true;
+                    ReportMissingShelfFile(capturedPath);
+                    Motion(1, 0);
+                    FinishShelfDrag(capturedPath, isScreenshot, DataPackageOperation.None);
                 }
+                finally { deferral.Complete(); }
             };
-            rowBorder.DropCompleted += (senderEl, args) =>
+            rowBorder.DropCompleted += (_, args) =>
             {
-                if (!isScreenshot || args.DropResult == global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.None)
-                    return;
-
-                App.RecentFileCatcher.TrackScreenshot(capturedPath);
-                if (App.RecentFileCatcher.AutoDeleteUsedScreenshots)
-                {
-                    // Delay briefly so async drop targets (browsers, Discord, Slack) finish reading StorageFile
-                    _ = Task.Run(async () =>
-                    {
-                        await Task.Delay(2500);
-                        DispatcherQueue.TryEnqueue(() =>
-                        {
-                            if (_closed) return;
-                            if (App.RecentFileCatcher.QuickDeleteScreenshot(capturedPath, out string msg))
-                            {
-                                _queuedDropFiles.Remove(capturedPath);
-                                RenderDropShelf();
-                                ShowTransientToast("Auto-Deleted Screenshot", msg, string.Empty);
-                            }
-                        });
-                    });
-                }
-                else
-                {
-                    ShowTransientToast("Screenshot Used", System.IO.Path.GetFileName(capturedPath), "Click Trash in Drop or run Quick-Delete");
-                }
+                Motion(1, 0);
+                if (_shelfDragActive) FinishShelfDrag(capturedPath, isScreenshot, args.DropResult);
             };
             DropShelfPanel.Children.Add(rowBorder);
         }
+    }
+
+    private void DisposeShelfChrome()
+    {
+        foreach (var chrome in _shelfChrome) chrome.Dispose();
+        _shelfChrome.Clear();
+    }
+
+    private static bool ShelfFileExists(string path) => File.Exists(path) || Directory.Exists(path);
+
+    private void ReportMissingShelfFile(string path) =>
+        SetDropStatusText($"File missing: {System.IO.Path.GetFileName(path)}");
+
+    private void BeginShelfDrag()
+    {
+        _shelfDragActive = true;
+        _collapseDelayTimer.Stop();
+        SetDropStatusText("Drag to an app • Esc to cancel");
+    }
+
+    private void FinishShelfDrag(string path, bool screenshot, DataPackageOperation result)
+    {
+        _shelfDragActive = false;
+        if (_closed) return;
+        bool copied = (result & DataPackageOperation.Copy) != 0;
+        bool moved = (result & DataPackageOperation.Move) != 0;
+        if (moved && !ShelfFileExists(path))
+        {
+            _queuedDropFiles.Remove(path);
+            _shelfRenderPending = true;
+        }
+        if (copied || moved) SetDropStatusText("File dropped");
+        if (screenshot && copied && File.Exists(path))
+        {
+            App.RecentFileCatcher.TrackScreenshot(path);
+            if (App.RecentFileCatcher.AutoDeleteUsedScreenshots)
+            {
+                // Keep the original delay for asynchronous browser/chat uploads. A cancelled or
+                // self-drop never enters this path, and a move never tries to delete the source.
+                _ = Task.Run(async () =>
+                {
+                    await Task.Delay(2500);
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        if (_closed || _shelfDragActive || !App.RecentFileCatcher.AutoDeleteUsedScreenshots) return;
+                        if (App.RecentFileCatcher.QuickDeleteScreenshot(path, out string msg))
+                        {
+                            _queuedDropFiles.Remove(path);
+                            RenderDropShelf();
+                            ShowTransientToast("Auto-Deleted Screenshot", msg, string.Empty);
+                        }
+                    });
+                });
+            }
+            else ShowTransientToast("Screenshot Used", System.IO.Path.GetFileName(path), "Click Trash in Drop or run Quick-Delete");
+        }
+        if (_shelfRenderPending) RenderDropShelf();
+        if (!_openedExternally && !IsInteractingWithExpandedNotch()) _collapseDelayTimer.Start();
     }
 
     private void RenderDropPeerAvatars(NekoSnapshot s)
@@ -3860,6 +3978,7 @@ public sealed partial class IslandWindow : Window
 
     private void DropZone_DragOver(object sender, DragEventArgs e)
     {
+        if (_shelfDragActive) { e.AcceptedOperation = DataPackageOperation.None; e.Handled = true; return; }
         e.AcceptedOperation = DataPackageOperation.Copy;
         ApplyDragHighlight(true);
         if (!_isExpanded || _activeTab != 5)
@@ -3876,6 +3995,7 @@ public sealed partial class IslandWindow : Window
     private async void DropZone_Drop(object sender, DragEventArgs e)
     {
         ApplyDragHighlight(false);
+        if (_shelfDragActive) { e.AcceptedOperation = DataPackageOperation.None; e.Handled = true; return; }
         bool changed = false;
         if (e.DataView.Contains(StandardDataFormats.StorageItems))
         {
@@ -5341,7 +5461,7 @@ public sealed partial class IslandWindow : Window
             rightActions.Children.Add(dismissBtn);
             Grid.SetColumn(rightActions, 1);
 
-            row.Children.Add(openBtn);
+            row.Children.Add(nameText);
             row.Children.Add(rightActions);
 
             AlertsListPanel.Children.Add(new Border

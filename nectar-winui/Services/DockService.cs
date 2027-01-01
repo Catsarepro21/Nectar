@@ -913,7 +913,7 @@ public sealed class DockService : IDisposable
         return IntPtr.Zero;
     }
 
-    private static WriteableBitmap? ConvertHIconToPremultipliedBitmap(IntPtr hIcon)
+    internal static WriteableBitmap? ConvertHIconToPremultipliedBitmap(IntPtr hIcon)
     {
         if (!Win32InteropHelper.GetIconInfo(hIcon, out var iconInfo)) return null;
         try
