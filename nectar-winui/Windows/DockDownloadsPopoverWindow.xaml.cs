@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using Microsoft.UI.Composition;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Input;
 using Microsoft.UI.Text;
@@ -473,7 +474,7 @@ public sealed partial class DockDownloadsPopoverWindow : Window
             if (!dragged)
             {
                 HideImmediate();
-                try { using var _ = Process.Start(new ProcessStartInfo(capturedPath) { UseShellExecute = true }); } catch { }
+                try { using var proc = Process.Start(new ProcessStartInfo(capturedPath) { UseShellExecute = true }); } catch { }
             }
             e.Handled = true;
         };
@@ -490,7 +491,7 @@ public sealed partial class DockDownloadsPopoverWindow : Window
         openItem.Click += (_, _) =>
         {
             HideImmediate();
-            try { using var _ = Process.Start(new ProcessStartInfo(capturedPath) { UseShellExecute = true }); } catch { }
+            try { using var proc = Process.Start(new ProcessStartInfo(capturedPath) { UseShellExecute = true }); } catch { }
         };
         menu.Items.Add(openItem);
 
@@ -509,7 +510,7 @@ public sealed partial class DockDownloadsPopoverWindow : Window
         revealItem.Click += (_, _) =>
         {
             HideImmediate();
-            try { using var _ = Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{capturedPath}\"") { UseShellExecute = true }); } catch { }
+            try { using var proc = Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{capturedPath}\"") { UseShellExecute = true }); } catch { }
         };
         menu.Items.Add(revealItem);
 
@@ -571,7 +572,7 @@ public sealed partial class DockDownloadsPopoverWindow : Window
     {
         string downloadsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
         HideImmediate();
-        try { using var _ = Process.Start(new ProcessStartInfo(downloadsDir) { UseShellExecute = true }); } catch { }
+        try { using var proc = Process.Start(new ProcessStartInfo(downloadsDir) { UseShellExecute = true }); } catch { }
     }
 
     private void ClearRecentBtn_Click(object sender, RoutedEventArgs e)
