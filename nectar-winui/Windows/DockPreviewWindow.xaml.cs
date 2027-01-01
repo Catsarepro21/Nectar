@@ -35,6 +35,8 @@ public sealed partial class DockPreviewWindow : Window
     private DockItem? _activeItem;
     private bool _isVisible;
     private bool _isPointerInside;
+    private int _lastWindowXPx;
+    private GlassChromeAttachment? _glassChrome;
 
     public bool IsPointerInsideOrVisible => _isVisible && _isPointerInside;
 
@@ -45,6 +47,13 @@ public sealed partial class DockPreviewWindow : Window
 
         ConfigureWindowChrome();
         ConfigureAcrylicBackdrop();
+        _glassChrome = GlassChromeHelper.Attach(
+            PreviewSurface,
+            RootGrid,
+            PreviewSheenOverlay,
+            null,
+            isLightTheme: DisplayMotionHelper.ResolveEffectiveTheme(App.Settings.CurrentPreset) == ElementTheme.Light,
+            lightweightMode: App.GamingMode.IsActive);
         ApplyGlassPreset(App.Settings.CurrentPreset);
         App.Settings.PresetChanged += OnPresetChanged;
 
@@ -52,7 +61,10 @@ public sealed partial class DockPreviewWindow : Window
         _hideDelayTimer.Tick += (_, _) =>
         {
             _hideDelayTimer.Stop();
-            if (!_isPointerInside) HideImmediate();
+            if (!_isPointerInside)
+            {
+                MotionKit.AnimateSurfaceExit(PreviewSurface, new Vector3(0f, 8f, 0f), toScale: 0.94f, onCompleted: HideImmediate);
+            }
         };
 
         Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
@@ -62,6 +74,8 @@ public sealed partial class DockPreviewWindow : Window
             _hideDelayTimer.Stop();
             UnregisterActiveThumbnail();
             App.Settings.PresetChanged -= OnPresetChanged;
+            _glassChrome?.Dispose();
+            _glassChrome = null;
             _acrylicController?.Dispose();
             _acrylicController = null;
         };
@@ -114,8 +128,9 @@ public sealed partial class DockPreviewWindow : Window
 
         if (PreviewSurface is not null)
         {
+            bool isLight = DisplayMotionHelper.ResolveEffectiveTheme(spec) == ElementTheme.Light;
             PreviewSurface.Background = new SolidColorBrush(spec.DockSurfaceFill);
-            PreviewSurface.BorderBrush = new SolidColorBrush(spec.SpecularBorder);
+            _glassChrome?.UpdateState(isLight, App.GamingMode.IsActive);
         }
     }
 
@@ -153,6 +168,8 @@ public sealed partial class DockPreviewWindow : Window
         if (postDpi > 0) scale = postDpi / 96.0;
 
         bool wasVisible = _isVisible;
+        int prevX = _lastWindowXPx;
+        _lastWindowXPx = xPx;
         _isVisible = true;
         Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNOACTIVATE);
         RegisterThumbnail(item.Hwnd, scale);
@@ -160,6 +177,18 @@ public sealed partial class DockPreviewWindow : Window
         if (!wasVisible)
         {
             PlayFadeUp();
+        }
+        else if (prevX != xPx && !DisplayMotionHelper.IsReducedMotionEnabled())
+        {
+            float deltaDip = (float)Math.Clamp((prevX - xPx) / Math.Max(1.0, scale) * 0.35, -36.0, 36.0);
+            try
+            {
+                ElementCompositionPreview.SetIsTranslationEnabled(PreviewSurface, true);
+                var visual = ElementCompositionPreview.GetElementVisual(PreviewSurface);
+                visual.Properties.InsertVector3("Translation", new Vector3(deltaDip, 0f, 0f));
+                MotionKit.AnimateSpringTranslation(PreviewSurface, Vector3.Zero, useSelectionGlide: true);
+            }
+            catch { }
         }
     }
 
@@ -251,34 +280,7 @@ public sealed partial class DockPreviewWindow : Window
 
     private void PlayFadeUp()
     {
-        try
-        {
-            ElementCompositionPreview.SetIsTranslationEnabled(PreviewSurface, true);
-            var visual = ElementCompositionPreview.GetElementVisual(PreviewSurface);
-            var duration = DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(130));
-            if (duration <= TimeSpan.Zero)
-            {
-                visual.Opacity = 1f;
-                visual.Properties.InsertVector3("Translation", Vector3.Zero);
-                return;
-            }
-
-            var compositor = visual.Compositor;
-            var ease = compositor.CreateCubicBezierEasingFunction(new Vector2(0.22f, 1f), new Vector2(0.36f, 1f));
-
-            var opacityAnim = compositor.CreateScalarKeyFrameAnimation();
-            opacityAnim.InsertKeyFrame(0f, 0f);
-            opacityAnim.InsertKeyFrame(1f, 1f, ease);
-            opacityAnim.Duration = duration;
-            visual.StartAnimation("Opacity", opacityAnim);
-
-            var riseAnim = compositor.CreateVector3KeyFrameAnimation();
-            riseAnim.InsertKeyFrame(0f, new Vector3(0f, 8f, 0f));
-            riseAnim.InsertKeyFrame(1f, Vector3.Zero, ease);
-            riseAnim.Duration = duration;
-            visual.StartAnimation("Translation", riseAnim);
-        }
-        catch { }
+        MotionKit.AnimateSurfaceEnter(PreviewSurface, new Vector3(0f, 10f, 0f), fromScale: 0.94f);
     }
 
     private void RootGrid_PointerEntered(object sender, PointerRoutedEventArgs e)

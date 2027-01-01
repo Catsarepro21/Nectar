@@ -36,6 +36,8 @@ public sealed partial class DockWindow : Window
     private readonly DispatcherTimer _autoHideTimer;
     private readonly DispatcherTimer _previewHoverTimer;
     private DockPreviewWindow? _previewWindow;
+    private GlassChromeAttachment? _glassChrome;
+    private double _lastHoverPointerX = double.NaN;
     private DockItem? _pendingPreviewItem;
     private Button? _pendingPreviewBtn;
     private readonly List<Button> _dockButtons = [];
@@ -96,7 +98,15 @@ public sealed partial class DockWindow : Window
             // Attach tracked flyouts to ^ chevron and clock cluster
             TrayOverflowButton.ContextFlyout = BuildNectarUtilityMenu();
             ClockClusterButton.ContextFlyout = BuildClockPowerMenu();
-            ApplyGlassPreset(App.Settings.CurrentPreset);
+            _glassChrome = GlassChromeHelper.Attach(
+            null,
+            RootGrid,
+            DockSheenOverlay,
+            null,
+            isLightTheme: DisplayMotionHelper.ResolveEffectiveTheme(App.Settings.CurrentPreset) == ElementTheme.Light,
+            lightweightMode: App.GamingMode.IsActive || App.StreamingMode.IsActive);
+        Closed += (_, _) => _glassChrome?.Dispose();
+        ApplyGlassPreset(App.Settings.CurrentPreset);
 
             // Render pinned apps synchronously on frame 1 before EnumWindows runs
             _currentItems = App.Dock.GetPinnedFallbackSnapshot();
@@ -336,6 +346,17 @@ public sealed partial class DockWindow : Window
         ApplyParabolicHover(-1);
         _previewHoverTimer.Stop();
         _previewWindow?.ScheduleHide();
+    }
+
+    private void DockItemsPanel_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (_dragActive || _openFlyoutCount > 0 || _dockButtons.Count == 0) return;
+        var pt = e.GetCurrentPoint(DockItemsPanel).Position;
+        if (double.IsNaN(_lastHoverPointerX) || Math.Abs(pt.X - _lastHoverPointerX) >= 1.5)
+        {
+            _lastHoverPointerX = pt.X;
+            ApplyGaussianHover(pt.X);
+        }
     }
 
     private void DockItemsPanel_PointerExited(object sender, PointerRoutedEventArgs e)
@@ -605,17 +626,22 @@ public sealed partial class DockWindow : Window
 
             var indicator = new Border
             {
-                Width = item.IsFocused ? 5 : 4,
-                Height = item.IsFocused ? 5 : 4,
-                CornerRadius = new CornerRadius(2.5),
+                Width = item.IsFocused ? 14 : 4,
+                Height = item.IsFocused ? 3.5 : 4,
+                CornerRadius = new CornerRadius(item.IsFocused ? 1.75 : 2.0),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 Background = item.IsFocused
-                    ? new SolidColorBrush(Color.FromArgb(255, 245, 247, 250))
-                    : new SolidColorBrush(Color.FromArgb(148, 226, 232, 240)),
+                    ? new SolidColorBrush(Color.FromArgb(255, 248, 250, 252))
+                    : new SolidColorBrush(Color.FromArgb(158, 226, 232, 240)),
+                BorderBrush = item.IsFocused
+                    ? new SolidColorBrush(Color.FromArgb(92, 255, 255, 255))
+                    : new SolidColorBrush(Colors.Transparent),
+                BorderThickness = new Thickness(item.IsFocused ? 0.5 : 0),
                 Opacity = item.IsRunning ? 1.0 : 0.0
             };
-            var indicatorSlot = new Grid { Width = 10, Height = 5, HorizontalAlignment = HorizontalAlignment.Center };
+            MotionKit.AttachImplicitOffsetAndScale(indicator, MotionKit.SelectionGlideDamping, MotionKit.SelectionGlidePeriodMs);
+            var indicatorSlot = new Grid { Width = 18, Height = 5, HorizontalAlignment = HorizontalAlignment.Center };
             indicatorSlot.Children.Add(indicator);
 
             container.Children.Add(iconVisual);
@@ -655,7 +681,7 @@ public sealed partial class DockWindow : Window
                 _previewWindow?.HideImmediate();
                 new AppGrid(group).Activate();
             };
-            btn.AddHandler(UIElement.PointerReleasedEvent,new PointerEventHandler((_,_)=>hold.Stop()),true);
+            btn.AddHandler(UIElement.PointerReleasedEvent,new PointerEventHandler((_,_)=>{ hold.Stop(); MotionKit.AnimateMicroPress(btn, pressed: false); }),true);
             btn.PointerExited+=(_,_)=>hold.Stop();
             btn.PointerCanceled+=(_,_)=>hold.Stop();
             btn.Unloaded+=(_,_)=>hold.Stop();
@@ -709,7 +735,11 @@ public sealed partial class DockWindow : Window
             {
                 var props = e.GetCurrentPoint(btn).Properties;
                 exposed=false;
-                if(props.IsLeftButtonPressed && captured.IsRunning) hold.Start();
+                if (props.IsLeftButtonPressed)
+                {
+                    MotionKit.AnimateMicroPress(btn, pressed: true, pressedScale: 0.90f);
+                    if (captured.IsRunning) hold.Start();
+                }
                 if (props.IsMiddleButtonPressed)
                 {
                     _previewHoverTimer.Stop();
@@ -736,7 +766,7 @@ public sealed partial class DockWindow : Window
             // Enable Translation property so hover animation NEVER overwrites StackPanel's layout Offset.X
             ElementCompositionPreview.SetIsTranslationEnabled(btn, true);
             var visual = ElementCompositionPreview.GetElementVisual(btn);
-            visual.CenterPoint = new Vector3(22f, 34f, 0f);
+            visual.CenterPoint = new Vector3(22f, 40f, 0f);
 
             _dockButtons.Add(btn);
             DockItemsPanel.Children.Add(btn);
@@ -905,6 +935,10 @@ public sealed partial class DockWindow : Window
             var easeOut = compositor.CreateCubicBezierEasingFunction(new Vector2(0.22f, 1f), new Vector2(0.36f, 1f));
             var easeIn = compositor.CreateCubicBezierEasingFunction(new Vector2(0.64f, 0f), new Vector2(0.78f, 0f));
 
+            DisplayMotionHelper.BeginCompositorClockBoost();
+            var batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+            batch.Completed += (_, _) => DisplayMotionHelper.EndCompositorClockBoost();
+
             var bounce = compositor.CreateVector3KeyFrameAnimation();
             bounce.Duration = DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(440));
             bounce.InsertKeyFrame(0.00f, new Vector3(0f, 0f, 0f));
@@ -913,14 +947,40 @@ public sealed partial class DockWindow : Window
             bounce.InsertKeyFrame(0.78f, new Vector3(0f, -5f, 0f), easeOut);
             bounce.InsertKeyFrame(1.00f, new Vector3(0f, 0f, 0f), easeIn);
             visual.StartAnimation("Translation", bounce);
+
+            var scaleRecover = MotionKit.IslandExpandSpring(compositor, Vector3.One);
+            visual.StartAnimation(nameof(visual.Scale), scaleRecover);
+
+            batch.End();
         }
         catch { }
     }
 
     private void ApplyParabolicHover(int hoveredIdx)
     {
+        if (hoveredIdx < 0 || hoveredIdx >= _dockButtons.Count)
+        {
+            _lastHoverPointerX = double.NaN;
+            ApplyGaussianHover(double.NaN);
+            return;
+        }
+        double centerX = hoveredIdx * 48.0 + 22.0;
+        _lastHoverPointerX = centerX;
+        ApplyGaussianHover(centerX);
+    }
+
+    private void ApplyGaussianHover(double pointerX)
+    {
         try
         {
+            bool active = !double.IsNaN(pointerX);
+            bool reduced = DisplayMotionHelper.IsReducedMotionEnabled();
+            const double peakBoost = 0.20;
+            const double maxLiftDip = 5.0;
+            const double sigma = 68.0;
+            const double pushSigma = 82.0;
+            const double maxPushDip = 4.2;
+
             for (int i = 0; i < _dockButtons.Count; i++)
             {
                 var btn = _dockButtons[i];
@@ -929,45 +989,42 @@ public sealed partial class DockWindow : Window
 
                 float targetScale = 1.0f;
                 float targetLiftY = 0.0f;
+                float targetPushX = 0.0f;
 
-                if (hoveredIdx >= 0)
+                if (active)
                 {
-                    int dist = Math.Abs(i - hoveredIdx);
-                    if (dist == 0)
+                    double btnCenterX = i * 48.0 + 22.0;
+                    double dx = btnCenterX - pointerX;
+                    targetScale = (float)MotionMath.GaussianMagnification(dx, peakBoost, sigma);
+                    targetLiftY = -(float)MotionMath.GaussianLiftDip(dx, maxLiftDip, sigma);
+
+                    double absDx = Math.Abs(dx);
+                    if (absDx > 1.0)
                     {
-                        targetScale = 1.16f;
-                        targetLiftY = -3.0f;
-                    }
-                    else if (dist == 1)
-                    {
-                        targetScale = 1.08f;
-                        targetLiftY = -1.5f;
-                    }
-                    else if (dist == 2)
-                    {
-                        targetScale = 1.03f;
-                        targetLiftY = -0.5f;
+                        double spread = MotionMath.GaussianLiftDip(dx, maxPushDip, pushSigma) * (1.0 - Math.Exp(-absDx / 34.0));
+                        targetPushX = (float)(Math.Sign(dx) * spread);
                     }
                 }
 
-                if (DisplayMotionHelper.IsReducedMotionEnabled())
+                if (reduced)
                 {
                     visual.StopAnimation(nameof(visual.Scale));
                     visual.StopAnimation("Translation");
                     visual.Scale = new Vector3(targetScale, targetScale, 1.0f);
-                    visual.Properties.InsertVector3("Translation", new Vector3(0.0f, targetLiftY, 0.0f));
+                    visual.Properties.InsertVector3("Translation", new Vector3(targetPushX, targetLiftY, 0.0f));
                 }
                 else
                 {
+                    float damping = active ? 0.78f : 0.86f;
                     var scaleAnim = compositor.CreateSpringVector3Animation();
-                    scaleAnim.DampingRatio = 0.74f;
+                    scaleAnim.DampingRatio = damping;
                     scaleAnim.Period = TimeSpan.FromMilliseconds(36);
                     scaleAnim.FinalValue = new Vector3(targetScale, targetScale, 1.0f);
 
                     var transAnim = compositor.CreateSpringVector3Animation();
-                    transAnim.DampingRatio = 0.74f;
+                    transAnim.DampingRatio = damping;
                     transAnim.Period = TimeSpan.FromMilliseconds(36);
-                    transAnim.FinalValue = new Vector3(0.0f, targetLiftY, 0.0f);
+                    transAnim.FinalValue = new Vector3(targetPushX, targetLiftY, 0.0f);
 
                     visual.StartAnimation(nameof(visual.Scale), scaleAnim);
                     visual.StartAnimation("Translation", transAnim);
@@ -976,7 +1033,7 @@ public sealed partial class DockWindow : Window
         }
         catch (Exception ex)
         {
-            Win32InteropHelper.Log($"DockWindow.ApplyParabolicHover error: {ex.Message}");
+            Win32InteropHelper.Log($"DockWindow.ApplyGaussianHover error: {ex.Message}");
         }
     }
 
@@ -1216,8 +1273,16 @@ public sealed partial class DockWindow : Window
 
     private void ApplyGlassPreset(GlassPresetSpec spec)
     {
+        bool isLight = DisplayMotionHelper.ResolveEffectiveTheme(spec) == ElementTheme.Light;
+        bool lightweight = App.GamingMode.IsActive || App.StreamingMode.IsActive;
         DockOutlinePath.Fill = new SolidColorBrush(spec.DockSurfaceFill);
-        DockOutlinePath.Stroke = new SolidColorBrush(spec.SpecularBorder);
+        DockOutlinePath.Stroke = GlassChromeHelper.CreateSpecularRimBrush(isLight);
+        if (DockInnerTopSheen is not null)
+        {
+            DockInnerTopSheen.Background = GlassChromeHelper.CreateInnerTopSheenBrush(isLight);
+            DockInnerTopSheen.Opacity = lightweight ? 0.0 : 1.0;
+        }
+        _glassChrome?.UpdateState(isLight, lightweight);
         if (_acrylicController is not null)
         {
             DisplayMotionHelper.ApplyLiquidGlassMaterial(
@@ -1225,7 +1290,7 @@ public sealed partial class DockWindow : Window
                 _backdropConfig,
                 spec,
                 useDockSurface: true,
-                lightweightMode: App.GamingMode.IsActive || App.StreamingMode.IsActive);
+                lightweightMode: lightweight);
         }
     }
 

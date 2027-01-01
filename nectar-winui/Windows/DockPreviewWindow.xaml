@@ -15,7 +15,12 @@
                 BorderBrush="{StaticResource RimSpecularBrush}"
                 BorderThickness="1"
                 Padding="10,8,10,10">
-            <Grid RowSpacing="6">
+            <Grid>
+                <Border x:Name="PreviewSheenOverlay"
+                        Margin="-10,-8,-10,-10"
+                        CornerRadius="13"
+                        IsHitTestVisible="False" />
+                <Grid RowSpacing="6">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="24" />
                     <RowDefinition Height="*" />
@@ -51,13 +56,14 @@
                     </Button>
                 </Grid>
 
-                <!-- DWM Live Thumbnail Slot (composited directly into this rect by DWM) -->
+                <!-- DWM Live Thumbnail Slot (concentric radius: outer 14 - padding 8 = 6) -->
                 <Border x:Name="ThumbnailSlot"
                         Grid.Row="1"
-                        CornerRadius="8"
+                        CornerRadius="6"
                         Background="#0AFFFFFF"
                         BorderBrush="#16FFFFFF"
                         BorderThickness="1" />
+                </Grid>
             </Grid>
         </Border>
     </Grid>

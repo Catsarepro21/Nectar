@@ -10,18 +10,27 @@
           PointerEntered="RootGrid_PointerEntered"
           PointerExited="RootGrid_PointerExited">
 
-        <!-- Exact 66px Curved-Ear Silhouette & 1.25px Top-Lit Gradient Rim (Zero Headroom Slab) -->
+        <!-- Exact 66px Curved-Ear Silhouette & Top-Lit Liquid Glass Specular Rim (Zero Headroom Slab) -->
         <Path x:Name="DockOutlinePath"
               IsHitTestVisible="False"
               StrokeThickness="1"
-              Fill="{StaticResource SurfaceShellClear}">
-            <Path.Stroke>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                    <GradientStop Color="#42FFFFFF" Offset="0" />
-                    <GradientStop Color="#22FFFFFF" Offset="1" />
-                </LinearGradientBrush>
-            </Path.Stroke>
-        </Path>
+              Fill="{StaticResource SurfaceShellClear}"
+              Stroke="{StaticResource RimSpecularBrush}" />
+
+        <!-- Lightweight Pointer-Reactive Liquid Glass Sheen Overlay (zero CPU when idle) -->
+        <Border x:Name="DockSheenOverlay"
+                Margin="26,0,26,0"
+                Height="66"
+                CornerRadius="20"
+                IsHitTestVisible="False" />
+
+        <!-- 1px Inner Top-Edge Glass Thickness Catch -->
+        <Border x:Name="DockInnerTopSheen"
+                Margin="42,1,42,0"
+                Height="1"
+                VerticalAlignment="Top"
+                IsHitTestVisible="False"
+                Background="{StaticResource InnerTopSheenBrush}" />
 
         <!-- Dock Content Bar (internal top padding accommodates 1.16x hover scale + -3px Translation.Y) -->
         <Grid x:Name="DockSurface"
@@ -38,6 +47,7 @@
                             Orientation="Horizontal"
                             VerticalAlignment="Center"
                             Spacing="4"
+                            PointerMoved="DockItemsPanel_PointerMoved"
                             PointerExited="DockItemsPanel_PointerExited" />
 
                 <Border Width="1"
@@ -52,7 +62,7 @@
                         Width="44"
                         Height="44"
                         Padding="0"
-                        CornerRadius="10"
+                        CornerRadius="12"
                         Background="Transparent"
                         BorderThickness="0"
                         AutomationProperties.Name="Recent downloads" ToolTipService.ToolTip="Recent downloads">
@@ -69,7 +79,7 @@
                         Width="44"
                         Height="44"
                         Padding="0"
-                        CornerRadius="10"
+                        CornerRadius="12"
                         Background="Transparent"
                         BorderThickness="0"
                         ToolTipService.ToolTip="Recycle Bin">
