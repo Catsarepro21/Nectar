@@ -336,7 +336,8 @@ public static partial class ReliabilityHelpers
         string sourceDir,
         string targetDir,
         int currentPid,
-        string logPath)
+        string logPath,
+        bool removeSourceAfterSwap = false)
     {
         string escapedLog = logPath.Replace("'", "''");
         string escapedSource = sourceDir.Replace("'", "''");
@@ -346,17 +347,23 @@ public static partial class ReliabilityHelpers
             $ErrorActionPreference = 'Continue'
             $log = '{{escapedLog}}'
             function Write-SwapLog($m) { Add-Content -LiteralPath $log -Value ("[" + (Get-Date -Format 'u') + "] " + $m) }
-            Write-SwapLog "Swap started for PID {{currentPid}}"
-            try { Wait-Process -Id {{currentPid}} -Timeout 30 -ErrorAction SilentlyContinue } catch {}
-            if (Get-Process -Id {{currentPid}} -ErrorAction SilentlyContinue) {
-                Write-SwapLog "Nectar did not exit. Installation unchanged."
-                exit 1
-            }
-            Start-Sleep -Milliseconds 400
             $src = '{{escapedSource}}'
             $dst = '{{escapedTarget}}'
             $srcNorm = [System.IO.Path]::GetFullPath($src).TrimEnd('\')
             $dstNorm = [System.IO.Path]::GetFullPath($dst).TrimEnd('\')
+            function Remove-OwnedStage {
+                if ({{(removeSourceAfterSwap ? "$true" : "$false")}} -and -not $srcNorm.Equals($dstNorm, [System.StringComparison]::OrdinalIgnoreCase)) {
+                    Remove-Item -LiteralPath $srcNorm -Recurse -Force -ErrorAction SilentlyContinue
+                }
+            }
+            Write-SwapLog "Swap started for PID {{currentPid}}"
+            try { Wait-Process -Id {{currentPid}} -Timeout 30 -ErrorAction SilentlyContinue } catch {}
+            if (Get-Process -Id {{currentPid}} -ErrorAction SilentlyContinue) {
+                Write-SwapLog "Nectar did not exit. Installation unchanged."
+                Remove-OwnedStage
+                exit 1
+            }
+            Start-Sleep -Milliseconds 400
             $copied = $false
             $rolledBack = $false
             $backup = $null
@@ -460,6 +467,7 @@ public static partial class ReliabilityHelpers
             } else {
                 Write-SwapLog "ERROR: Skipping relaunch (copied=$copied, rolledBack=$rolledBack, exeExists=$(Test-Path -LiteralPath $exe))"
             }
+            if ($copied -or $rolledBack) { Remove-OwnedStage }
             Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue
             """;
     }

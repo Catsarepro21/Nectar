@@ -134,40 +134,45 @@ public sealed class LocalBuilderService
             return (false, $"git pull failed (exit {pullExit}).");
         }
 
-        const string buildArgs = "build nectar-winui/Nectar.WinUI.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained true";
-        onLog($"$ dotnet {buildArgs}");
-        int buildExit = await RunHiddenStreamingAsync("dotnet", buildArgs, repoPath, onLog, ct);
-        if (buildExit != 0)
+        // Never build into bin while Nectar may be running from that directory.
+        // A fresh output directory also prevents a failed build from selecting an older payload.
+        string stageDir = Directory.CreateTempSubdirectory("nectar-local-build-").FullName;
+        bool handedOff = false;
+        try
         {
-            onLog($"[error] dotnet build failed with exit code {buildExit}.");
-            return (false, $"Build failed (exit {buildExit}).");
-        }
+            string buildArgs = BuildArguments(stageDir);
+            onLog($"$ dotnet {buildArgs}");
+            int buildExit = await RunHiddenStreamingAsync("dotnet", buildArgs, repoPath, onLog, ct);
+            if (buildExit != 0)
+            {
+                onLog($"[error] dotnet build failed with exit code {buildExit}.");
+                return (false, $"Build failed (exit {buildExit}).");
+            }
 
-        string? builtDir = LocateBuildOutput(repoPath);
-        if (builtDir is null || !ReliabilityHelpers.HasDesktopPayload(builtDir))
+            if (!ReliabilityHelpers.HasDesktopPayload(stageDir))
+            {
+                onLog("[error] Staged WinUI desktop payload is incomplete.");
+                return (false, "Desktop payload incomplete.");
+            }
+
+            onLog($"[ok] Build succeeded: {stageDir}");
+            onLog("[swap] Scheduling hardened hidden binary swap (log: %LOCALAPPDATA%\\Nectar\\swap.log)...");
+            LaunchSwapScript(stageDir, AppContext.BaseDirectory, Environment.ProcessId);
+            handedOff = true;
+            return (true, "Build complete. Swapping binaries and relaunching Nectar...");
+        }
+        finally
         {
-            onLog("[error] Built WinUI desktop payload is incomplete.");
-            return (false, "Desktop payload incomplete.");
+            if (!handedOff)
+            {
+                try { Directory.Delete(stageDir, recursive: true); }
+                catch (Exception ex) { onLog($"[warning] Could not remove staging directory: {ex.Message}"); }
+            }
         }
-
-        onLog($"[ok] Build succeeded: {builtDir}");
-        onLog("[swap] Scheduling hardened hidden binary swap (log: %LOCALAPPDATA%\\Nectar\\swap.log)...");
-        LaunchSwapScript(builtDir, AppContext.BaseDirectory, Environment.ProcessId);
-        return (true, "Build complete. Swapping binaries and relaunching Nectar...");
     }
 
-    private static string? LocateBuildOutput(string repoPath)
-    {
-        string[] candidates =
-        [
-            Path.Combine(repoPath, "nectar-winui", "bin", "Release", "net8.0-windows10.0.22621.0", "win-x64"),
-            Path.Combine(repoPath, "nectar-winui", "bin", "x64", "Release", "net8.0-windows10.0.22621.0", "win-x64"),
-        ];
-        return candidates
-            .Where(c => File.Exists(Path.Combine(c, "Nectar.exe")))
-            .OrderByDescending(c => File.GetLastWriteTimeUtc(Path.Combine(c, "Nectar.exe")))
-            .FirstOrDefault();
-    }
+    internal static string BuildArguments(string stageDir) =>
+        $"build nectar-winui/Nectar.WinUI.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained true --output \"{stageDir}\"";
 
     private static void LaunchSwapScript(string sourceDir, string targetDir, int currentPid)
     {
@@ -175,7 +180,7 @@ public sealed class LocalBuilderService
         string logDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Nectar");
         Directory.CreateDirectory(logDir);
         string logPath = Path.Combine(logDir, "swap.log");
-        string script = ReliabilityHelpers.BuildLocalBuilderSwapScript(sourceDir, targetDir, currentPid, logPath);
+        string script = ReliabilityHelpers.BuildLocalBuilderSwapScript(sourceDir, targetDir, currentPid, logPath, removeSourceAfterSwap: true);
 
         File.WriteAllText(scriptPath, script, Encoding.UTF8);
 
@@ -187,7 +192,7 @@ public sealed class LocalBuilderService
             CreateNoWindow = true,
             WindowStyle = ProcessWindowStyle.Hidden,
         };
-        Process.Start(psi);
+        using var process = Process.Start(psi) ?? throw new InvalidOperationException("Could not start the update helper.");
     }
 
     private static async Task<(int ExitCode, string StdOut, string StdErr)> RunHiddenCaptureAsync(

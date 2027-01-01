@@ -34,6 +34,14 @@ public sealed class PortableSwapTests
     public void DoNotSelectTestOrPathAssets(string asset) =>
         Assert.False(ReliabilityHelpers.IsEligibleWinUiX64Asset(asset));
 
+    [Fact]
+    public void LocalBuilderTargetsFreshOutputNotRunningBin()
+    {
+        string args = LocalBuilderService.BuildArguments(@"C:\Temp\Nectar stage");
+        Assert.EndsWith(@"--output ""C:\Temp\Nectar stage""", args);
+        Assert.Contains("--self-contained true", args);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -61,7 +69,7 @@ public sealed class PortableSwapTests
                 }
                 """;
             File.WriteAllText(script, launchRecorder + Environment.NewLine +
-                ReliabilityHelpers.BuildLocalBuilderSwapScript(stage, old, int.MaxValue, log), Encoding.UTF8);
+                ReliabilityHelpers.BuildLocalBuilderSwapScript(stage, old, int.MaxValue, log, removeSourceAfterSwap: true), Encoding.UTF8);
             using var guard = locked ? File.Open(runtime, FileMode.Open, FileAccess.Read, FileShare.Read) : null;
             var info = new ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = true };
             foreach (string arg in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script })
@@ -80,6 +88,7 @@ public sealed class PortableSwapTests
             Assert.Equal(!locked, File.Exists(Path.Combine(old, "added.dll")));
             Assert.Equal("keep", File.ReadAllText(Path.Combine(old, "personal.txt")));
             Assert.Empty(root.GetDirectories("nectar-swap-backup-*"));
+            Assert.False(Directory.Exists(stage));
         }
         finally { root.Delete(true); }
     }

@@ -455,6 +455,10 @@ public sealed partial class SettingsWindow : Window
                 Application.Current.Exit();
             }
         }
+        catch (Exception ex)
+        {
+            BuilderStatusText.Text = $"Update failed: {ex.Message}";
+        }
         finally
         {
             _buildRunning = false;
