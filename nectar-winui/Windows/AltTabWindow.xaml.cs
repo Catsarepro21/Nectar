@@ -28,9 +28,11 @@ public sealed partial class AltTabWindow : Window
     private SystemBackdropConfiguration? _backdropConfig;
 
     private readonly List<Border> _nodeContainers = [];
+    private readonly DispatcherTimer _releaseWatchdog = new() { Interval = TimeSpan.FromMilliseconds(75) };
     private IReadOnlyList<AltTabEntry> _entries = [];
     private IntPtr _activeThumb = IntPtr.Zero;
     private int _selectedIndex;
+    private int _orbitAnchorIndex;
     private bool _isVisible;
     private long _sessionId;
     private int _wheelAccum;
@@ -74,12 +76,22 @@ public sealed partial class AltTabWindow : Window
                 we.Handled = true;
             }
         };
+        _releaseWatchdog.Tick += (_, _) =>
+        {
+            if (!_isVisible || _sessionId == 0) { _releaseWatchdog.Stop(); return; }
+            if ((Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_MENU) & 0x8000) == 0)
+            {
+                _releaseWatchdog.Stop();
+                CommitAndHide(_sessionId);
+            }
+        };
         _isInitialized = true;
 
         Activated += (_, _) => { if (_backdropConfig is not null) _backdropConfig.IsInputActive = true; };
 
         Closed += (_, _) =>
         {
+            _releaseWatchdog.Stop();
             UnregisterActiveThumbnail();
             App.Settings.PresetChanged -= OnPresetChanged;
             _acrylicController?.Dispose();
@@ -203,6 +215,7 @@ public sealed partial class AltTabWindow : Window
 
                 BuildOrbitalNodes(list);
                 _isVisible = true;
+                if (sessionId != 0) _releaseWatchdog.Start();
                 UpdateOrbitLayoutAndPreview(animate: false, scale);
             }
             catch (Exception ex)
@@ -260,10 +273,12 @@ public sealed partial class AltTabWindow : Window
         });
     }
 
-    public void CommitAndHide()
+    public void CommitAndHide(long expectedSessionId = 0)
     {
         DispatcherQueue.TryEnqueue(() =>
         {
+            if (expectedSessionId != 0 && expectedSessionId != _sessionId) return;
+            if (!_isVisible) return;
             IntPtr target = IntPtr.Zero;
             if (_isVisible && _selectedIndex >= 0 && _selectedIndex < _entries.Count)
             {
@@ -330,7 +345,8 @@ public sealed partial class AltTabWindow : Window
                 if (_isVisible && _selectedIndex != capturedIdx)
                 {
                     _selectedIndex = capturedIdx;
-                    UpdateOrbitLayoutAndPreview(animate: true, Win32InteropHelper.GetScaleFactor(_hwnd));
+                    // Do not rotate icons away from a stationary mouse pointer.
+                    UpdateOrbitLayoutAndPreview(animate: true, Win32InteropHelper.GetScaleFactor(_hwnd), rotate: false);
                 }
             };
             node.PointerPressed += (_, pe) =>
@@ -350,13 +366,14 @@ public sealed partial class AltTabWindow : Window
         }
     }
 
-    private void UpdateOrbitLayoutAndPreview(bool animate, double scale)
+    private void UpdateOrbitLayoutAndPreview(bool animate, double scale, bool rotate = true)
     {
         int count = _nodeContainers.Count;
         if (count == 0) return;
 
         bool inOverflow = _entries.Count > count && _selectedIndex >= count;
         int activeVisibleIdx = inOverflow ? -1 : (_selectedIndex % count);
+        if (rotate) _orbitAnchorIndex = Math.Max(0, activeVisibleIdx);
         var activeBorder = App.Accent.MatchWindowsAccent
             ? App.Accent.CreateSolidBrush(255)
             : MonochromeActiveBorder;
@@ -374,7 +391,7 @@ public sealed partial class AltTabWindow : Window
             var node = _nodeContainers[i];
             bool isApex = i == activeVisibleIdx;
 
-            double angleDeg = -90.0 + (i - Math.Max(0, activeVisibleIdx)) * (360.0 / count);
+            double angleDeg = -90.0 + (i - _orbitAnchorIndex) * (360.0 / count);
             double rad = angleDeg * Math.PI / 180.0;
 
             float x = (float)(CenterDip + OrbitRadiusDip * Math.Cos(rad) - NodeSlotDip / 2.0);
@@ -502,6 +519,7 @@ public sealed partial class AltTabWindow : Window
 
     private void HideOverlayCore()
     {
+        _releaseWatchdog.Stop();
         UnregisterActiveThumbnail();
         _isVisible = false;
         OrbitNodesCanvas.Children.Clear();

@@ -676,7 +676,7 @@ public sealed partial class IslandWindow : Window
     private double GetExpandedHeightForTab(int tab) => tab switch
     {
         0 => (AdaptiveSuggestionBar?.Visibility == Visibility.Visible ? 226.0 : 194.0), // Status
-        1 => 206.0, // Media
+        1 => 226.0, // Media — keep full volume and output controls inside the visible clip
         2 => _cachedBrightnessSupported ? 248.0 : 210.0, // Controls (clean 3-row layout, auto-tightens if Brightness hidden)
         3 => App.ClipboardHistory.Entries.Count == 0 ? 196.0 : 274.0, // Clips
         4 => 188.0, // Focus
@@ -1130,6 +1130,14 @@ public sealed partial class IslandWindow : Window
         string.Equals(f, path, StringComparison.OrdinalIgnoreCase)) == 1 && SmokeTabVisible(5);
     internal void ClearSmokeDrop() => DropClearShelf_Click(DropClearBtn, new RoutedEventArgs());
     internal bool SmokeDropEmpty => _queuedDropFiles.Count == 0;
+    internal bool SmokeMediaFits()
+    {
+        if (!SmokeTabVisible(1)) return false;
+        var origin = MediaVolumeTrack.TransformToVisual(NotchHost).TransformPoint(new global::Windows.Foundation.Point(0, 0));
+        var output = MediaOutputPillBtn.TransformToVisual(NotchHost).TransformPoint(new global::Windows.Foundation.Point(0, 0));
+        return MediaVolumeTrack.ActualHeight >= 29 &&
+            Math.Max(origin.Y + MediaVolumeTrack.ActualHeight, output.Y + MediaOutputPillBtn.ActualHeight) <= _curHeightDip - 4;
+    }
     internal void InvokeSmokeTab(int index)
     {
         Button[] buttons = [TabBtnStatus, TabBtnMedia, TabBtnControls, TabBtnClips, TabBtnFocus,
@@ -1478,8 +1486,19 @@ public sealed partial class IslandWindow : Window
         return false;
     }
 
-    private bool ShouldHoldExpandedForBackgroundTask() =>
-        _focusRunning || _queuedDropFiles.Count > 0 || App.AgentHook.IsTaskRunning || _bannerReplyInFlight;
+    // Background work continues while collapsed. Only a reply being submitted holds the surface.
+    private bool ShouldHoldExpandedForBackgroundTask() => _bannerReplyInFlight && _showingBanner;
+
+    private bool IsCursorInVisibleNotch(Win32InteropHelper.POINT pt)
+    {
+        var monitor = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
+        double scale = Win32InteropHelper.GetScaleFactor(_hwnd);
+        int width = (int)Math.Round(_curWidthDip * scale);
+        int height = (int)Math.Round(_curHeightDip * scale);
+        int left = monitor.rcMonitor.Left + (monitor.rcMonitor.Width - width) / 2;
+        return pt.X >= left - 4 && pt.X <= left + width + 4 &&
+            pt.Y >= monitor.rcMonitor.Top && pt.Y <= monitor.rcMonitor.Top + height + 6;
+    }
 
     private bool IsInteractingWithExpandedNotch()
     {
@@ -1496,30 +1515,14 @@ public sealed partial class IslandWindow : Window
             }
         }
         catch { }
-        if ((FocusGoalBox is not null && FocusGoalBox.FocusState != FocusState.Unfocused) ||
-            (ClipsSearchBox is not null && ClipsSearchBox.FocusState != FocusState.Unfocused) ||
-            (BannerReplyBox is not null && BannerReplyBox.FocusState != FocusState.Unfocused))
-        {
+        if (Win32InteropHelper.GetForegroundWindow() == _hwnd &&
+            ((_activeTab == 4 && FocusGoalBox is not null && FocusGoalBox.FocusState != FocusState.Unfocused) ||
+             (_activeTab == 3 && ClipsSearchBox is not null && ClipsSearchBox.FocusState != FocusState.Unfocused) ||
+             (_showingBanner && BannerReplyBox is not null && BannerReplyBox.FocusState != FocusState.Unfocused)))
             return true;
-        }
-        if (_isPointerInside)
-        {
-            return true;
-        }
-        if (_isExpanded && Win32InteropHelper.GetCursorPos(out var pt))
-        {
-            var monitor = Win32InteropHelper.GetPrimaryMonitorInfo(_hwnd);
-            double scale = Win32InteropHelper.GetScaleFactor(_hwnd);
-            int expW = (int)Math.Round(_curWidthDip * scale);
-            int expH = (int)Math.Round(_curHeightDip * scale);
-            int left = monitor.rcMonitor.Left + (monitor.rcMonitor.Width - expW) / 2;
-            if (pt.X >= left - 4 && pt.X <= left + expW + 4 &&
-                pt.Y >= monitor.rcMonitor.Top && pt.Y <= monitor.rcMonitor.Top + expH + 6)
-            {
-                return true;
-            }
-        }
-        return false;
+        if (Win32InteropHelper.GetCursorPos(out var pt))
+            return IsCursorInVisibleNotch(pt);
+        return _isPointerInside;
     }
 
     private void OnNotchVisibilityModeChanged(object? sender, NotchVisibilityMode mode)
@@ -1652,6 +1655,10 @@ public sealed partial class IslandWindow : Window
         }
 
         if (!Win32InteropHelper.GetCursorPos(out var pt)) return;
+        bool pointerInNotch = IsCursorInVisibleNotch(pt);
+        if (!pointerInNotch) _isPointerInside = false;
+        if ((GetAsyncKeyState(0x01) & 0x8000) == 0)
+            _scrubbingCtrlVol = _scrubbingMediaVol = _scrubbingBrightness = _scrubbingTimeline = false;
 
         // Adaptive idle poll cadence: 200ms when collapsed & cursor is far from top edge (~70% fewer wakeups),
         // 60ms when expanded or approaching the top edge for responsive hover/reveal.
@@ -1739,22 +1746,27 @@ public sealed partial class IslandWindow : Window
         // 2. Keep expanded notch open continuously while interacting or externally latched; collapse 280ms after leaving
         if (_isExpanded)
         {
+            if ((GetAsyncKeyState(0x1B) & 0x8000) != 0)
+            {
+                _openedExternally = false;
+                SetExpanded(false);
+                return;
+            }
             if (_openedExternally)
             {
                 _collapseDelayTimer.Stop();
-                if ((GetAsyncKeyState(0x1B) & 0x8000) != 0)
+                // A real pointer visit changes the temporary external latch into hover behavior.
+                if (pointerInNotch)
                 {
                     _openedExternally = false;
-                    SetExpanded(false);
                     return;
                 }
 
                 bool leftDown = (GetAsyncKeyState(0x01) & 0x8000) != 0;
                 double elapsedMs = (nowTick - _externalOpenTick) * 1000.0 / Stopwatch.Frequency;
-                if (leftDown && !_prevLeftDown && elapsedMs > 280.0 && Win32InteropHelper.GetWindowRect(_hwnd, out var rect))
+                if (leftDown && !_prevLeftDown && elapsedMs > 280.0)
                 {
-                    bool inside = pt.X >= rect.Left && pt.X <= rect.Right && pt.Y >= rect.Top && pt.Y <= rect.Bottom;
-                    if (!inside && !IsInteractingWithExpandedNotch())
+                    if (!pointerInNotch && !IsInteractingWithExpandedNotch())
                     {
                         _prevLeftDown = leftDown;
                         _openedExternally = false;
@@ -1766,7 +1778,7 @@ public sealed partial class IslandWindow : Window
                 return;
             }
 
-            if (!_focusRunning)
+            if (!ShouldHoldExpandedForBackgroundTask())
             {
                 if (IsInteractingWithExpandedNotch())
                 {
@@ -4795,16 +4807,15 @@ public sealed partial class IslandWindow : Window
 
     private async Task LaunchIPhoneMirroringWithTraceAsync()
     {
-        if (StatusIPhoneText is not null) StatusIPhoneText.Text = "Tracing...";
+        if (StatusIPhoneText is not null) StatusIPhoneText.Text = "Opening…";
         if (PhoneStartMirrorBtn is not null) PhoneStartMirrorBtn.IsEnabled = false;
         if (PhoneCompactMirrorBtn is not null) PhoneCompactMirrorBtn.IsEnabled = false;
-        if (PhoneStartMirrorText is not null) PhoneStartMirrorText.Text = "Tracing...";
-        if (PhoneCompactMirrorText is not null) PhoneCompactMirrorText.Text = "Tracing...";
-        if (PhoneStatusDetailText is not null) PhoneStatusDetailText.Text = "Initializing frameless mirror...";
-        if (PhoneCompactSubtitleText is not null) PhoneCompactSubtitleText.Text = "Initializing frameless mirror...";
+        if (PhoneStartMirrorText is not null) PhoneStartMirrorText.Text = "Opening…";
+        if (PhoneCompactMirrorText is not null) PhoneCompactMirrorText.Text = "Opening…";
+        if (PhoneStatusDetailText is not null) PhoneStatusDetailText.Text = "Connecting to iPhone…";
+        if (PhoneCompactSubtitleText is not null) PhoneCompactSubtitleText.Text = "Connecting to iPhone…";
 
-        var (anchorX, anchorY) = GetNotchBottomCenterScreenPoint();
-        var (ok, status) = await App.IPhoneLink.LaunchOrConnectAsync(anchorX, anchorY, _hwnd);
+        var (ok, status) = await App.IPhoneLink.LaunchOrConnectAsync(anchorHwnd: _hwnd);
 
         if (StatusIPhoneBtn is not null) ToolTipService.SetToolTip(StatusIPhoneBtn, status);
         if (StatusIPhoneText is not null) StatusIPhoneText.Text = ok ? "iPhone" : "Missing";

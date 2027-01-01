@@ -51,6 +51,9 @@ public sealed partial class SpotlightWindow : Window
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "Nectar", "search_frecency.json");
     private List<PaletteItem>? _cachedCatalog;
+    private readonly Dictionary<string, DockItem> _windowIconItems = new(StringComparer.Ordinal);
+    private Dictionary<string, global::Windows.Storage.Streams.RandomAccessStreamReference> _packagedLogos = new(StringComparer.Ordinal);
+    private readonly WeightedLruCache<string, Microsoft.UI.Xaml.Media.Imaging.BitmapImage> _packagedIconCache = new(64, 4 * 1024 * 1024, StringComparer.Ordinal);
     private IReadOnlyList<PaletteItem> _currentResults = Array.Empty<PaletteItem>();
     private readonly List<Border> _rowContainers = [];
     private int _selectedIndex;
@@ -282,6 +285,7 @@ public sealed partial class SpotlightWindow : Window
         _rowContainers.Clear();
         _currentResults = Array.Empty<PaletteItem>();
         _cachedCatalog = null;
+        _windowIconItems.Clear();
         _beforeGuide = "";
         _suppressTextChanged = true;
         try { SearchBox.Text = ""; }
@@ -463,6 +467,7 @@ public sealed partial class SpotlightWindow : Window
         _ = Task.Run(async () =>
         {
             var found = new List<PaletteItem>();
+            var logos = new Dictionary<string, global::Windows.Storage.Streams.RandomAccessStreamReference>(StringComparer.Ordinal);
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             try
             {
@@ -495,6 +500,12 @@ public sealed partial class SpotlightWindow : Window
                             Kind: PaletteItemKind.App,
                             Badge: "App",
                             Payload: $@"shell:AppsFolder\{aumid}"));
+                        try
+                        {
+                            if (entry.DisplayInfo?.GetLogo(new global::Windows.Foundation.Size(32, 32)) is { } logo)
+                                logos[$"uwp:{aumid}"] = logo;
+                        }
+                        catch { }
                         if (found.Count >= 180) break;
                     }
                     if (found.Count >= 180) break;
@@ -508,6 +519,7 @@ public sealed partial class SpotlightWindow : Window
             DispatcherQueue.TryEnqueue(() =>
             {
                 _cachedPackagedApps = found;
+                _packagedLogos = logos;
                 _packagedAppsIndexing = false;
                 if (_isVisible)
                 {
@@ -566,6 +578,7 @@ public sealed partial class SpotlightWindow : Window
     private List<PaletteItem> BuildCatalog()
     {
         var catalog = new List<PaletteItem>(96);
+        _windowIconItems.Clear();
 
         // 1. Live running windows
         try
@@ -575,8 +588,10 @@ public sealed partial class SpotlightWindow : Window
                 string exeName = string.IsNullOrEmpty(win.ExecutablePath)
                     ? "Running window"
                     : Path.GetFileNameWithoutExtension(win.ExecutablePath);
+                string id = $"win:{win.Hwnd}";
+                _windowIconItems[id] = new DockItem(id, win.Title, win.Hwnd, win.ExecutablePath, "\uE737", false, true, false, win.ExecutablePath);
                 catalog.Add(new PaletteItem(
-                    Id: $"win:{win.Hwnd}",
+                    Id: id,
                     Title: win.Title,
                     Subtitle: $"Switch to {exeName}",
                     Glyph: "\uE737",
@@ -617,7 +632,7 @@ public sealed partial class SpotlightWindow : Window
         catalog.Add(new PaletteItem("act:undo","Undo last Nectar change","Restore a file move, rename, snap or glass style","\uE7A7",PaletteItemKind.Action,"Undo","undo_change"));
         catalog.Add(new PaletteItem("act:desktop","Show or restore desktop","Run again to bring your windows back","\uE7F4",PaletteItemKind.Action,"Windows","show_desktop"));
         catalog.Add(new PaletteItem("act:reopen","Reopen closed Explorer folder",ExplorerTools.History?"Restore the last closed folder this session":"Enable folder history in Shortcuts","\uE8B7",PaletteItemKind.Action,"Files","reopen_folder"));
-        catalog.Add(new PaletteItem("act:tour","Get started with Nectar","Practice gestures and choose optional features","\uE897",PaletteItemKind.Action,"Help","tools:Tour"));
+        catalog.Add(new PaletteItem("act:tour","Get started with Nectar","Welcome, setup and interactive gesture practice","\uE897",PaletteItemKind.Action,"Help","tools:Welcome"));
         catalog.Add(new PaletteItem("act:setup_checklist","Integration setup","Connect BlueBubbles, Find My, NekoDrop, FanControl and SignalRGB","\uE713",PaletteItemKind.Action,"Settings","integration_checklist"));
         catalog.Add(new PaletteItem("act:checks","Run performance checks","Open diagnostics for CPU, memory and window recovery","\uE9D9",PaletteItemKind.Action,"Settings","session_dashboard"));
         // 2. Built-in Nectar & Windows shell actions
@@ -1215,6 +1230,40 @@ public sealed partial class SpotlightWindow : Window
         PositionCentered();
     }
 
+    private ImageSource? TryGetAppIcon(PaletteItem item)
+    {
+        try
+        {
+            if (_windowIconItems.TryGetValue(item.Id, out var window))
+                return App.Dock.GetOrExtractIcon(window);
+            if (_packagedIconCache.TryGetValue(item.Id, out var packaged))
+                return packaged;
+            if (item.Kind == PaletteItemKind.App && !item.Payload.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)
+                && File.Exists(item.Payload))
+                return App.Dock.GetOrExtractIcon(new DockItem(item.Id, item.Title, IntPtr.Zero, item.Payload, item.Glyph, false, false, false, null));
+        }
+        catch { }
+        return null;
+    }
+
+    private async Task LoadPackagedIconAsync(string id, global::Windows.Storage.Streams.RandomAccessStreamReference logo, Border target)
+    {
+        try
+        {
+            using var stream = await logo.OpenReadAsync();
+            if (!_isVisible) return;
+            var bitmap = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage { DecodePixelWidth = 32 };
+            await bitmap.SetSourceAsync(stream);
+            _packagedIconCache.Put(id, bitmap, 32 * 32 * 4);
+            if (_isVisible && target.IsLoaded)
+            {
+                target.Background = TransparentBrush;
+                target.Child = new Image { Source = bitmap, Width = 26, Height = 26, Stretch = Stretch.Uniform };
+            }
+        }
+        catch { }
+    }
+
     private void RenderResults()
     {
         ResultsPanel.Children.Clear();
@@ -1266,6 +1315,7 @@ public sealed partial class SpotlightWindow : Window
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             UIElement leadingVisual;
+            bool realIcon = false;
             bool isColorSwatch = CommandPaletteEngine.TryExtractSwatchColors(item, out var primaryColor, out var secondaryColor);
             if (isColorSwatch)
             {
@@ -1308,6 +1358,11 @@ public sealed partial class SpotlightWindow : Window
                     };
                 }
             }
+            else if (TryGetAppIcon(item) is { } icon)
+            {
+                leadingVisual = new Image { Source = icon, Width = 26, Height = 26, Stretch = Stretch.Uniform };
+                realIcon = true;
+            }
             else
             {
                 leadingVisual = new FontIcon
@@ -1325,10 +1380,12 @@ public sealed partial class SpotlightWindow : Window
                 Width = 28,
                 Height = 28,
                 CornerRadius = new CornerRadius(8),
-                Background = isColorSwatch ? TransparentBrush : new SolidColorBrush(Color.FromArgb(20, 255, 255, 255)),
+                Background = (isColorSwatch || realIcon) ? TransparentBrush : new SolidColorBrush(Color.FromArgb(20, 255, 255, 255)),
                 VerticalAlignment = VerticalAlignment.Center,
                 Child = leadingVisual
             };
+            if (!realIcon && _packagedLogos.TryGetValue(item.Id, out var logo))
+                _ = LoadPackagedIconAsync(item.Id, logo, iconBox);
             Grid.SetColumn(iconBox, 0);
             grid.Children.Add(iconBox);
 

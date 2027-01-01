@@ -19,6 +19,8 @@
     <Compile Include="..\Services\OtpCodeExtractor.cs" Link="OtpCodeExtractor.cs" />
     <Compile Include="..\Services\SpringMath.cs" Link="SpringMath.cs" />
     <Compile Include="..\Services\CommandPaletteEngine.cs" Link="CommandPaletteEngine.cs" />
+    <Compile Include="..\Services\RecentDownloads.cs" Link="RecentDownloads.cs" />
+    <Compile Include="..\Services\SwitcherRelease.cs" Link="SwitcherRelease.cs" />
     <Compile Include="..\Services\WindowSnapService.cs" Link="WindowSnapService.cs" />
     <Compile Include="..\Services\ClipboardSyncProtocol.cs" Link="ClipboardSyncProtocol.cs" />
     <Compile Include="..\Services\IcsParser.cs" Link="IcsParser.cs" />

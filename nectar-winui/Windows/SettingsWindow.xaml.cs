@@ -901,7 +901,7 @@ public sealed partial class SettingsWindow : Window
         WelcomeStrip.Visibility=Visibility.Collapsed;
         try{using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Nectar\Hints");key.SetValue("Tour",1);}catch{}
     }
-    private void Tour_Click(object sender,RoutedEventArgs e){Skip_Click(sender,e);DesktopTools.Open("Tour");}
+    private void Tour_Click(object sender,RoutedEventArgs e){Skip_Click(sender,e);DesktopTools.Open("Welcome");}
     private void Gestures_Click(object sender,RoutedEventArgs e)=>DesktopTools.Open("Keys");
 
     private void Explore_Click(object sender, RoutedEventArgs e) =>

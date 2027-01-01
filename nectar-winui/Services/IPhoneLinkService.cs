@@ -20,11 +20,9 @@ public sealed class IPhoneLinkService : IDisposable
 {
     private const int SwRestore = 9;
     private const int SwMinimize = 6;
-    private const double RiseDistanceDip = 36.0;
     private const double DefaultPhoneWidthDip = 346.0;
     private const double DefaultPhoneHeightDip = 760.0;
     private const int LaunchTimeoutMs = 8500;
-    private const int MinTraceSweepMs = 380;
 
     private static readonly HttpClient LocalApiClient = new()
     {
@@ -33,7 +31,7 @@ public sealed class IPhoneLinkService : IDisposable
 
     private string _customPath = string.Empty;
     private bool _autoClickStartMirroring = true;
-    private PerimeterTraceOverlay? _activeOverlay;
+    private int _launchInFlight;
 
     public string CustomPath
     {
@@ -250,12 +248,9 @@ public sealed class IPhoneLinkService : IDisposable
         return (left, top, w, h, scale);
     }
 
-    public async Task<(bool Ok, string Status)> LaunchOrConnectAsync(
-        int notchAnchorX = 0,
-        int notchAnchorY = 0,
-        IntPtr anchorHwnd = default)
+    public async Task<(bool Ok, string Status)> LaunchOrConnectAsync(IntPtr anchorHwnd = default)
     {
-        PerimeterTraceOverlay? overlay = null;
+        if (Interlocked.Exchange(ref _launchInFlight, 1) != 0) return (false, "Already connecting");
         try
         {
             using var running = FindRunningProcess();
@@ -267,7 +262,7 @@ public sealed class IPhoneLinkService : IDisposable
                 !Win32InteropHelper.IsIconic(hwnd) &&
                 Win32InteropHelper.GetForegroundWindow() == hwnd)
             {
-                await AnimateSlideOutAndMinimizeAsync(hwnd);
+                Win32InteropHelper.ShowWindow(hwnd, SwMinimize);
                 return (true, "iPhone Link hidden");
             }
 
@@ -285,30 +280,7 @@ public sealed class IPhoneLinkService : IDisposable
                 }
             }
 
-            // Start bounded click-through Perimeter Trace overlay from Notch anchor to target phone frame
-            if (notchAnchorX > 0 && notchAnchorY > 0)
-            {
-                DisposeActiveOverlay();
-                overlay = new PerimeterTraceOverlay(
-                    notchAnchorX,
-                    notchAnchorY,
-                    target.Left,
-                    target.Top,
-                    target.Width,
-                    target.Height,
-                    target.Scale);
-                if (overlay.Start())
-                {
-                    _activeOverlay = overlay;
-                }
-                else
-                {
-                    overlay.Dispose();
-                    overlay = null;
-                }
-            }
-
-            var traceSw = Stopwatch.StartNew();
+            var launchClock = Stopwatch.StartNew();
 
             if (running is null && exe is not null)
             {
@@ -332,7 +304,7 @@ public sealed class IPhoneLinkService : IDisposable
                 {
                     try
                     {
-                        if (startedHolder.Current.HasExited && startedHolder.Current.ExitCode != 0 && traceSw.ElapsedMilliseconds < 1800)
+                        if (startedHolder.Current.HasExited && startedHolder.Current.ExitCode != 0 && launchClock.ElapsedMilliseconds < 1800)
                         {
                             retriedWithoutFlags = true;
                             startedHolder.Replace(StartProcessSafe(exe, string.Empty));
@@ -347,43 +319,27 @@ public sealed class IPhoneLinkService : IDisposable
             }
 
             if (hwnd == IntPtr.Zero)
-            {
-                if (overlay is not null)
-                {
-                    await overlay.AbortFadeOutAsync();
-                    _activeOverlay = null;
-                }
                 return (false, "Timed out waiting for iPhone Link — check path or unlock iPhone");
-            }
-
-            // Let the symmetric perimeter trace complete its initial sweep before flashing into the window
-            int remainingSweep = MinTraceSweepMs - (int)traceSw.ElapsedMilliseconds;
-            if (overlay is not null && remainingSweep > 0)
-            {
-                await Task.Delay(remainingSweep);
-            }
 
             if (launchedNew && _autoClickStartMirroring)
-            {
                 _ = TryTriggerLocalMirrorStartAsync();
-            }
 
-            Task handoffTask = overlay is not null ? overlay.CompleteHandoffAsync() : Task.CompletedTask;
-            await AnimateSpringEntranceAsync(hwnd, target.Left, target.Top);
-            await handoffTask;
-            _activeOverlay = null;
-
+            // Let Windows own the transition. Layering a foreign DirectComposition
+            // video window or moving it every frame causes flashes and stutter.
+            if (Win32InteropHelper.IsIconic(hwnd)) Win32InteropHelper.ShowWindow(hwnd, SwRestore);
+            if (launchedNew)
+                Win32InteropHelper.SetWindowPos(hwnd, IntPtr.Zero, target.Left, target.Top, 0, 0,
+                    Win32InteropHelper.SWP_NOSIZE | Win32InteropHelper.SWP_NOZORDER | Win32InteropHelper.SWP_SHOWWINDOW);
+            else if (!Win32InteropHelper.IsWindowVisible(hwnd))
+                Win32InteropHelper.ShowWindow(hwnd, Win32InteropHelper.SW_SHOW);
+            DockService.FocusWindow(hwnd);
             return (true, launchedNew ? "iPhone Link mirroring" : "iPhone Link ready");
         }
         catch (Exception ex)
         {
-            if (overlay is not null)
-            {
-                try { await overlay.AbortFadeOutAsync(); } catch { overlay.Dispose(); }
-                _activeOverlay = null;
-            }
             return (false, $"Launch failed: {ex.Message}");
         }
+        finally { Interlocked.Exchange(ref _launchInFlight, 0); }
     }
 
     private sealed class ProcessDisposableHolder : IDisposable
@@ -454,169 +410,5 @@ public sealed class IPhoneLinkService : IDisposable
         return IntPtr.Zero;
     }
 
-    private static async Task AnimateSpringEntranceAsync(IntPtr hwnd, int targetX, int targetY)
-    {
-        try
-        {
-            if (Win32InteropHelper.IsIconic(hwnd))
-            {
-                Win32InteropHelper.ShowWindow(hwnd, SwRestore);
-            }
-
-            double scale = Win32InteropHelper.GetScaleFactor(hwnd);
-            if (!Win32InteropHelper.GetWindowRect(hwnd, out var rect))
-            {
-                Win32InteropHelper.ShowWindow(hwnd, SwRestore);
-                Win32InteropHelper.SetForegroundWindow(hwnd);
-                return;
-            }
-
-            int w = Math.Max(300, rect.Width);
-            int h = Math.Max(520, rect.Height);
-            int risePx = (int)Math.Round(RiseDistanceDip * scale);
-
-            long origEx = Win32InteropHelper.GetWindowLongPtr(hwnd, Win32InteropHelper.GWL_EXSTYLE).ToInt64();
-            bool hadLayered = (origEx & Win32InteropHelper.WS_EX_LAYERED) != 0;
-            if (!hadLayered)
-            {
-                Win32InteropHelper.SetWindowLongPtr(hwnd, Win32InteropHelper.GWL_EXSTYLE, new IntPtr(origEx | Win32InteropHelper.WS_EX_LAYERED));
-            }
-
-            Win32InteropHelper.SetLayeredWindowAttributes(hwnd, 0, 0, Win32InteropHelper.LWA_ALPHA);
-            Win32InteropHelper.SetWindowPos(
-                hwnd,
-                IntPtr.Zero,
-                targetX,
-                targetY + risePx,
-                w,
-                h,
-                Win32InteropHelper.SWP_NOZORDER | Win32InteropHelper.SWP_SHOWWINDOW);
-            Win32InteropHelper.SetForegroundWindow(hwnd);
-
-            double curY = targetY + risePx;
-            double velY = 0;
-            const double omega = 19.0;
-            var sw = Stopwatch.StartNew();
-            long lastMs = 0;
-
-            while (sw.ElapsedMilliseconds < 260 && Win32InteropHelper.IsWindow(hwnd))
-            {
-                await Task.Delay(12);
-                long nowMs = sw.ElapsedMilliseconds;
-                double dt = Math.Clamp((nowMs - lastMs) / 1000.0, 0.004, 0.033);
-                lastMs = nowMs;
-
-                StepSpring(ref curY, ref velY, targetY, omega, dt);
-                double p = Math.Clamp(nowMs / 210.0, 0.0, 1.0);
-                byte alpha = (byte)Math.Clamp((int)Math.Round(255.0 * (1.0 - Math.Pow(1.0 - p, 3.0))), 0, 255);
-
-                Win32InteropHelper.SetWindowPos(
-                    hwnd,
-                    IntPtr.Zero,
-                    targetX,
-                    (int)Math.Round(curY),
-                    0,
-                    0,
-                    Win32InteropHelper.SWP_NOSIZE | Win32InteropHelper.SWP_NOZORDER | Win32InteropHelper.SWP_NOACTIVATE);
-                Win32InteropHelper.SetLayeredWindowAttributes(hwnd, 0, alpha, Win32InteropHelper.LWA_ALPHA);
-            }
-
-            if (Win32InteropHelper.IsWindow(hwnd))
-            {
-                Win32InteropHelper.SetWindowPos(
-                    hwnd,
-                    IntPtr.Zero,
-                    targetX,
-                    targetY,
-                    0,
-                    0,
-                    Win32InteropHelper.SWP_NOSIZE | Win32InteropHelper.SWP_NOZORDER | Win32InteropHelper.SWP_NOACTIVATE);
-                Win32InteropHelper.SetLayeredWindowAttributes(hwnd, 0, 255, Win32InteropHelper.LWA_ALPHA);
-
-                // Remove WS_EX_LAYERED after settle so DirectComposition video playback has zero compositor overhead
-                if (!hadLayered)
-                {
-                    long curEx = Win32InteropHelper.GetWindowLongPtr(hwnd, Win32InteropHelper.GWL_EXSTYLE).ToInt64();
-                    Win32InteropHelper.SetWindowLongPtr(hwnd, Win32InteropHelper.GWL_EXSTYLE, new IntPtr(curEx & ~Win32InteropHelper.WS_EX_LAYERED));
-                }
-            }
-        }
-        catch { }
-    }
-
-    private static async Task AnimateSlideOutAndMinimizeAsync(IntPtr hwnd)
-    {
-        try
-        {
-            if (!Win32InteropHelper.GetWindowRect(hwnd, out var rect))
-            {
-                Win32InteropHelper.ShowWindow(hwnd, SwMinimize);
-                return;
-            }
-
-            double scale = Win32InteropHelper.GetScaleFactor(hwnd);
-            int dropPx = (int)Math.Round(RiseDistanceDip * scale);
-            long origEx = Win32InteropHelper.GetWindowLongPtr(hwnd, Win32InteropHelper.GWL_EXSTYLE).ToInt64();
-            bool hadLayered = (origEx & Win32InteropHelper.WS_EX_LAYERED) != 0;
-            if (!hadLayered)
-            {
-                Win32InteropHelper.SetWindowLongPtr(hwnd, Win32InteropHelper.GWL_EXSTYLE, new IntPtr(origEx | Win32InteropHelper.WS_EX_LAYERED));
-            }
-
-            var sw = Stopwatch.StartNew();
-            while (sw.ElapsedMilliseconds < 200 && Win32InteropHelper.IsWindow(hwnd))
-            {
-                await Task.Delay(12);
-                double t = Math.Clamp(sw.ElapsedMilliseconds / 190.0, 0.0, 1.0);
-                double eased = t * t;
-                int y = rect.Top + (int)Math.Round(dropPx * eased);
-                byte alpha = (byte)Math.Clamp((int)Math.Round(255.0 * (1.0 - eased)), 0, 255);
-
-                Win32InteropHelper.SetWindowPos(
-                    hwnd,
-                    IntPtr.Zero,
-                    rect.Left,
-                    y,
-                    0,
-                    0,
-                    Win32InteropHelper.SWP_NOSIZE | Win32InteropHelper.SWP_NOZORDER | Win32InteropHelper.SWP_NOACTIVATE);
-                Win32InteropHelper.SetLayeredWindowAttributes(hwnd, 0, alpha, Win32InteropHelper.LWA_ALPHA);
-            }
-
-            if (Win32InteropHelper.IsWindow(hwnd))
-            {
-                Win32InteropHelper.ShowWindow(hwnd, SwMinimize);
-                if (!hadLayered)
-                {
-                    long curEx = Win32InteropHelper.GetWindowLongPtr(hwnd, Win32InteropHelper.GWL_EXSTYLE).ToInt64();
-                    Win32InteropHelper.SetWindowLongPtr(hwnd, Win32InteropHelper.GWL_EXSTYLE, new IntPtr(curEx & ~Win32InteropHelper.WS_EX_LAYERED));
-                }
-            }
-        }
-        catch { }
-    }
-
-    private static void StepSpring(ref double value, ref double velocity, double target, double omega, double dt)
-    {
-        double f = 1.0 + 2.0 * dt * omega;
-        double oo = omega * omega;
-        double hoo = dt * oo;
-        double hhoo = dt * hoo;
-        double detInv = 1.0 / (f + hhoo);
-        double detX = f * value + dt * velocity + hhoo * target;
-        double detV = velocity + hoo * (target - value);
-        value = detX * detInv;
-        velocity = detV * detInv;
-    }
-
-    private void DisposeActiveOverlay()
-    {
-        var ov = Interlocked.Exchange(ref _activeOverlay, null);
-        ov?.Dispose();
-    }
-
-    public void Dispose()
-    {
-        DisposeActiveOverlay();
-    }
+    public void Dispose() { }
 }

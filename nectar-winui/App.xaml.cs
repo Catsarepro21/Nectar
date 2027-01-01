@@ -181,6 +181,21 @@ public partial class App : Application
         SyncActivity();
         StreamingMode.Initialize();
         DesktopTools.Start(_islandWindow.DispatcherQueue);
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" &&
+            Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted")
+        {
+            ui.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                try
+                {
+                    using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Nectar\Hints");
+                    if (key.GetValue("WelcomeV2") is 1) return;
+                    DesktopTools.Open("Welcome");
+                    key.SetValue("WelcomeV2", 1);
+                }
+                catch (Exception ex) { Win32InteropHelper.Log($"Welcome unavailable: {ex.Message}"); }
+            });
+        }
 #if CI_SMOKE || DEBUG
         StartSmokeControlWatcherIfEnabled();
 #endif

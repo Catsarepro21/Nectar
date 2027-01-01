@@ -180,6 +180,7 @@ internal sealed class DesktopToolsWindow : Window
                 case "Sort": Run(Preview); break;
                 case "Keys": Keys(); break;
                 case "Tour": Tour(); break;
+                case "Welcome": Welcome(); break;
                 case "Park": Park(); break;
             }
         });
@@ -771,6 +772,28 @@ internal sealed class DesktopToolsWindow : Window
             DesktopTools.Park(target,appName.Text,phrase.Text);
             status.Text="Parked. You can close this panel.";
         }),Btn("Restore all",()=>{ DesktopTools.Check(true); status.Text="Parking stopped."; })));
+    }
+
+    private void Welcome()
+    {
+        heading.Text = "Welcome to Nectar";
+        body.Children.Add(Note("Your Dock, notch and Windows search are ready. Choose what you want to explore; services and gestures are optional."));
+        void Step(string title, string detail, string action, Action run)
+        {
+            var panel = new StackPanel { Spacing = 6 };
+            panel.Children.Add(new TextBlock { Text = title, FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+            panel.Children.Add(Note(detail));
+            panel.Children.Add(Btn(action, run));
+            body.Children.Add(new Border { Padding = new Thickness(14), CornerRadius = new CornerRadius(12),
+                Background = new SolidColorBrush(global::Windows.UI.Color.FromArgb(22,255,255,255)), Child = panel });
+        }
+        Step("Find anything", "Press the Windows key to find apps, windows, files and Nectar actions. Browse shows available commands.",
+            "Open search", () => ((App)Application.Current).ShowSpotlight("? "));
+        Step("Make Nectar yours", "Hold a Dock icon to see its windows; try pointer gestures and choose shortcuts.",
+            "Practice gestures", () => ShowPage("Tour"));
+        Step("Connect your devices", "Set up BlueBubbles, Find My, AirDrop, lighting and fan control only if you use them.",
+            "Integration setup", () => ((App)Application.Current).OpenSetup());
+        body.Children.Add(Row(Btn("All shortcuts", () => ShowPage("Keys")), Btn("Done", Close)));
     }
 
     private void Tour()

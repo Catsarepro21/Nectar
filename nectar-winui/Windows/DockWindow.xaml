@@ -55,10 +55,12 @@
                         CornerRadius="10"
                         Background="Transparent"
                         BorderThickness="0"
-                        ToolTipService.ToolTip="Downloads Stack (Click for recent files)">
-                    <FontIcon Glyph="&#xE896;"
-                              FontSize="19"
-                              Foreground="#E6ECF5" />
+                        AutomationProperties.Name="Recent downloads" ToolTipService.ToolTip="Recent downloads">
+                    <Grid Width="30" Height="30" AutomationProperties.Name="Downloads">
+                        <Path Fill="#E1E6EF" Data="M 2,8 Q 2,5 5,5 L 12,5 L 15,8 L 25,8 Q 28,8 28,11 L 28,24 Q 28,27 25,27 L 5,27 Q 2,27 2,24 Z"/>
+                        <Path Stroke="#667085" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                              StrokeLineJoin="Round" Data="M 15,12 L 15,22 M 10,17 L 15,22 L 20,17"/>
+                    </Grid>
                 </Button>
 
                 <!-- Live Recycle Bin -->

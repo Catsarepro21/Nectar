@@ -1031,6 +1031,30 @@ public sealed partial class DockWindow : Window
         return $"{mb / 1024.0:0.##} GB";
     }
 
+    private DateTime _downloadsClearedUtc = ReadDownloadsClearTime();
+    private static DateTime ReadDownloadsClearTime()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Nectar\Hints");
+            if (key?.GetValue("DownloadsClearedUtc") is long ticks && ticks >= 0 && ticks <= DateTime.MaxValue.Ticks)
+                return new DateTime(ticks, DateTimeKind.Utc);
+        }
+        catch { }
+        return DateTime.MinValue;
+    }
+
+    private void SetDownloadsClearTime(DateTime cutoff)
+    {
+        _downloadsClearedUtc = cutoff;
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Nectar\Hints");
+            key.SetValue("DownloadsClearedUtc", cutoff.Ticks, Microsoft.Win32.RegistryValueKind.QWord);
+        }
+        catch { }
+    }
+
     private void DownloadsStackButton_Click(object sender, RoutedEventArgs e)
     {
         try
@@ -1044,13 +1068,14 @@ public sealed partial class DockWindow : Window
             {
                 var recentFiles = new DirectoryInfo(downloadsDir)
                     .EnumerateFileSystemInfos()
-                    .OrderByDescending(f => f.LastWriteTimeUtc)
+                    .Where(f => RecentDownloads.IsVisible(f.CreationTimeUtc, f.LastWriteTimeUtc, _downloadsClearedUtc))
+                    .OrderByDescending(f => RecentDownloads.ActivityTime(f.CreationTimeUtc, f.LastWriteTimeUtc))
                     .Take(12)
                     .ToList();
 
                 if (recentFiles.Count == 0)
                 {
-                    flyout.Items.Add(new MenuFlyoutItem { Text = "Downloads is empty", IsEnabled = false });
+                    flyout.Items.Add(new MenuFlyoutItem { Text = _downloadsClearedUtc == DateTime.MinValue ? "Downloads is empty" : "No new downloads", IsEnabled = false });
                 }
                 else
                 {
@@ -1083,6 +1108,19 @@ public sealed partial class DockWindow : Window
                 try { using var _ = Process.Start(new ProcessStartInfo(downloadsDir) { UseShellExecute = true }); } catch { }
             };
             flyout.Items.Add(openFolder);
+            var clear = new MenuFlyoutItem { Text = "Clear recent list", Icon = new FontIcon { Glyph = "\uE894" } };
+            clear.Click += (_, _) =>
+            {
+                SetDownloadsClearTime(DateTime.UtcNow);
+                ((App)Application.Current).ShowNotchToast("Downloads", "Recent list cleared. Your files are unchanged.");
+            };
+            flyout.Items.Add(clear);
+            if (_downloadsClearedUtc != DateTime.MinValue)
+            {
+                var showAll = new MenuFlyoutItem { Text = "Show all recent files", Icon = new FontIcon { Glyph = "\uE8A7" } };
+                showAll.Click += (_, _) => SetDownloadsClearTime(DateTime.MinValue);
+                flyout.Items.Add(showAll);
+            }
             flyout.ShowAt(DownloadsStackButton);
         }
         catch (Exception ex)
@@ -1291,6 +1329,9 @@ public sealed partial class DockWindow : Window
     {
         var flyout = TrackFlyout(new MenuFlyout());
 
+        var welcome = new MenuFlyoutItem { Text = "Get started with Nectar" };
+        welcome.Click += (_, _) => DesktopTools.Open("Welcome");
+        flyout.Items.Add(welcome);
         var browse = new MenuFlyoutItem { Text="Browse Nectar actions" };
         browse.Click += (_,_) => ((App)Application.Current).ShowSpotlight("? ");
         flyout.Items.Add(browse);

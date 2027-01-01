@@ -437,10 +437,11 @@ public sealed class AltTabHookService : IDisposable
                     {
                         bool lAltDown = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_LMENU) & 0x8000) != 0;
                         bool rAltDown = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_RMENU) & 0x8000) != 0;
-                        if (!lAltDown && !rAltDown)
+                        if (SwitcherRelease.ShouldCommit(vk, lAltDown, rAltDown))
                         {
                             _switcherVisible = false;
-                            QueueSwitcher(w => w.CommitAndHide());
+                            long commitSession = Volatile.Read(ref _switcherSessionId);
+                            QueueSwitcher(w => w.CommitAndHide(commitSession));
                         }
                     }
                     else if (isKeyDown)
@@ -449,7 +450,8 @@ public sealed class AltTabHookService : IDisposable
                         {
                             // Alt keyup was lost (e.g. UAC / elevated window); recover cleanly without swallowing user keys
                             _switcherVisible = false;
-                            QueueSwitcher(w => w.CommitAndHide());
+                            long commitSession = Volatile.Read(ref _switcherSessionId);
+                            QueueSwitcher(w => w.CommitAndHide(commitSession));
                         }
                         else if (vk == Win32InteropHelper.VK_ESCAPE)
                         {
@@ -460,7 +462,8 @@ public sealed class AltTabHookService : IDisposable
                         else if (vk == Win32InteropHelper.VK_RETURN)
                         {
                             _switcherVisible = false;
-                            QueueSwitcher(w => w.CommitAndHide());
+                            long commitSession = Volatile.Read(ref _switcherSessionId);
+                            QueueSwitcher(w => w.CommitAndHide(commitSession));
                             return (IntPtr)1;
                         }
                         else if (vk == Win32InteropHelper.VK_LEFT || vk == Win32InteropHelper.VK_UP)

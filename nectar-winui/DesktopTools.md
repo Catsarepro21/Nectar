@@ -102,7 +102,7 @@ The portable candidate artifact includes `install-portable.ps1`. Its optional ma
 From PowerShell in the extracted candidate artifact folder, pass the full ZIP filename and the checksum in SHA256SUMS.txt:
 
 ```powershell
-.\install-portable.ps1 -Action Install -InstallDir "$env:LOCALAPPDATA\NectarPortable" -Package ".\Nectar-2.0.0-winui.3-winui3-x64-portable-unsigned-dev.zip" -Sha256 "<checksum>"
+.\install-portable.ps1 -Action Install -InstallDir "$env:LOCALAPPDATA\NectarPortable" -Package ".\Nectar-2.0.0-winui.4-winui3-x64-portable-unsigned-dev.zip" -Sha256 "<checksum>"
 ```
 
 Run the same command with `-Action Upgrade` for another verified development ZIP. Use `-Action Uninstall -InstallDir "$env:LOCALAPPDATA\NectarPortable"` to remove the managed files and retain profile settings. This is a manual development installer. Signed publishing and production updater verification remain separate.

@@ -108,6 +108,9 @@ public partial class App
             await WaitFor(() => ((FrameworkElement)tools.Content).IsLoaded, "Desktop tools");
             await Task.Delay(450);
             await Capture("ci-desktop-tools.png");
+            tools.ShowPage("Welcome");
+            await Task.Delay(350);
+            await Capture("ci-welcome.png");
             tools.ShowPage("Tour");
             await Task.Delay(350);
             tools.VerifyTourLayout();
@@ -142,6 +145,7 @@ public partial class App
             if (index != 0) island.InvokeSmokeTab(index);
             await WaitFor(() => island.SmokeTabVisible(index), names[index]);
             await Task.Delay(420);
+            if (index == 1) await WaitFor(island.SmokeMediaFits, "full media controls");
             await Capture($"island-tab-{names[index]}.png", 900, 360);
             if (index == 0) await Capture("island-expanded.png", 900, 520);
             if (index == 8) await Burst("ci-notch-phone.png", 4);
@@ -155,6 +159,8 @@ public partial class App
         search.ShowPalette("blu");
         await Burst("ci-search-dock.png", 6);
         await Capture("dock-bottom.png", 1200, 180, Math.Max(0, height - 180));
+        search.ShowPalette("onboarding");
+        await WaitFor(() => search.SmokeQueryVisible("onboarding", "tools:Welcome"), "onboarding search");
         search.ShowPalette("? share");
         await Task.Delay(400);
         await Capture("ci-browse-share.png");

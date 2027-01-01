@@ -16,7 +16,7 @@
                 <TextBlock Text="Settings" FontSize="24" FontWeight="SemiBold" />
                 <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
                     <Button Content="Setup" Click="Setup_Click" />
-                    <Button Content="Practice" Click="Tour_Click" />
+                    <Button Content="Get started" Click="Tour_Click" />
                     <Button Content="Shortcuts &amp; gestures" Click="Gestures_Click" />
                     <Button Content="Actions" Click="Explore_Click" />
                 </StackPanel>
@@ -33,7 +33,7 @@
                           AutomationProperties.Name="Settings section" SelectionChanged="SectionPicker_SelectionChanged" />
             </Grid>
             <StackPanel x:Name="WelcomeStrip" Orientation="Horizontal" Spacing="10" Visibility="Collapsed">
-                <TextBlock VerticalAlignment="Center" Text="New to Nectar? Choose Practice above to try two gestures."/>
+                <TextBlock VerticalAlignment="Center" Text="New to Nectar? Open Get started for setup and practice."/>
 
                 <Button Content="Skip" Click="Skip_Click"/>
             </StackPanel>
