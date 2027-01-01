@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Diagnostics;
 using Microsoft.UI;
 using Microsoft.UI.Composition;
@@ -352,6 +353,17 @@ public sealed partial class RadialRingWindow : Window
         _hoveredIndex = index;
         PaintSlice(index, true);
         UpdateCenterHub(_stagedFilePath, index);
+        if (index >= 0 && CenterHub is not null && !DisplayMotionHelper.IsReducedMotionEnabled())
+        {
+            try
+            {
+                var hubVisual = ElementCompositionPreview.GetElementVisual(CenterHub);
+                hubVisual.CenterPoint = new Vector3(64f, 64f, 0f);
+                hubVisual.Scale = new Vector3(0.955f, 0.955f, 1f);
+                hubVisual.StartAnimation(nameof(hubVisual.Scale), MotionKit.MicroPressSpring(hubVisual.Compositor, Vector3.One));
+            }
+            catch { }
+        }
     }
 
     private void PaintSlice(int index, bool active)
@@ -360,26 +372,54 @@ public sealed partial class RadialRingWindow : Window
         var v = _sliceVisuals[index];
         v.Face.Fill = active ? _pearl : _frost;
         v.Icon.Foreground = v.Label.Foreground = active ? _selectedInk : _ink;
+
+        int count = Math.Max(1, _sliceVisuals.Count);
+        double midDeg = -90.0 + index * (360.0 / count);
+        double midRad = midDeg * Math.PI / 180.0;
+        Vector3 pull = active
+            ? new Vector3((float)(4.5 * Math.Cos(midRad)), (float)(4.5 * Math.Sin(midRad)), 0f)
+            : Vector3.Zero;
+        Vector3 scale = active ? new Vector3(1.035f, 1.035f, 1f) : Vector3.One;
+        var center = new Vector3((float)CenterDip, (float)CenterDip, 0f);
+
+        MotionKit.AnimateSpringTranslation(v.Face, pull, useSelectionGlide: true);
+        MotionKit.AnimateSpringScale(v.Face, scale, center);
+        MotionKit.AnimateSpringTranslation(v.Icon, pull, useSelectionGlide: true);
+        MotionKit.AnimateSpringTranslation(v.Label, pull, useSelectionGlide: true);
     }
 
     private void StartBloomAnimation()
     {
         StopBloomAnimation();
         if (DisplayMotionHelper.IsReducedMotionEnabled()) return;
-        // Keep the root and its hit targets stationary, even during drag entry.
+        // Spring outward petal bloom on SlicesCanvas while keeping root hit targets stationary.
         var visual = ElementCompositionPreview.GetElementVisual(SlicesCanvas);
+        visual.CenterPoint = new Vector3((float)CenterDip, (float)CenterDip, 0f);
+        visual.Scale = new Vector3(0.86f, 0.86f, 1f);
+        visual.Opacity = 0.25f;
+
+        DisplayMotionHelper.BeginCompositorClockBoost();
+        var batch = visual.Compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+        batch.Completed += (_, _) => DisplayMotionHelper.EndCompositorClockBoost();
+
+        var scaleSpring = MotionKit.IslandExpandSpring(visual.Compositor, Vector3.One);
         var fade = visual.Compositor.CreateScalarKeyFrameAnimation();
         fade.InsertKeyFrame(0, 0.25f);
         fade.InsertKeyFrame(1, 1f);
-        fade.Duration = TimeSpan.FromMilliseconds(125);
+        fade.Duration = DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(140));
+
+        visual.StartAnimation(nameof(visual.Scale), scaleSpring);
         visual.StartAnimation(nameof(visual.Opacity), fade);
+        batch.End();
     }
 
     private void StopBloomAnimation()
     {
         var visual = ElementCompositionPreview.GetElementVisual(SlicesCanvas);
         visual.StopAnimation(nameof(visual.Opacity));
+        visual.StopAnimation(nameof(visual.Scale));
         visual.Opacity = 1f;
+        visual.Scale = Vector3.One;
     }
 
     private void UpdateCenterHub(string? filePath, int hoveredIndex)

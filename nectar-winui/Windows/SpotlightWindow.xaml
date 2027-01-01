@@ -14,7 +14,12 @@
                 BorderThickness="1"
                 Padding="14,12,14,10"
                 VerticalAlignment="Bottom">
-            <Grid RowSpacing="8">
+            <Grid>
+                <Border x:Name="PaletteSheenOverlay"
+                        Margin="-14,-12,-14,-10"
+                        CornerRadius="21"
+                        IsHitTestVisible="False" />
+                <Grid RowSpacing="8">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
@@ -28,9 +33,21 @@
                               VerticalAlignment="Bottom"
                               VerticalScrollBarVisibility="Hidden"
                               HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel x:Name="ResultsPanel"
-                                VerticalAlignment="Bottom"
-                                Spacing="3" />
+                    <Grid x:Name="ResultsHost" VerticalAlignment="Bottom">
+                        <Border x:Name="SelectionPill"
+                                VerticalAlignment="Top"
+                                HorizontalAlignment="Stretch"
+                                Height="44"
+                                CornerRadius="12"
+                                Background="{StaticResource SurfaceFillElevated}"
+                                BorderBrush="{StaticResource RimSpecularBrush}"
+                                BorderThickness="1"
+                                Visibility="Collapsed"
+                                IsHitTestVisible="False" />
+                        <StackPanel x:Name="ResultsPanel"
+                                    VerticalAlignment="Bottom"
+                                    Spacing="3" />
+                    </Grid>
                 </ScrollViewer>
 
                 <!-- Subtle Hairline Divider -->
@@ -82,13 +99,35 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="FooterStatusText"
-                               Grid.Column="0"
-                               Text="↑↓ · ↵ Open · Ctrl+↵ Admin · Shift+↵ Folder · Ctrl+C Copy · Ctrl+Esc Start"
-                               FontFamily="Segoe UI Variable"
-                               FontSize="10.5"
-                               Foreground="{StaticResource TextTertiary}"
-                               VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <StackPanel x:Name="FooterKeycapBar" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                            <Border CornerRadius="4" Padding="4,1" Background="{StaticResource SurfaceKeycapFill}" BorderBrush="{StaticResource BorderKeycap}" BorderThickness="1">
+                                <TextBlock Text="↑↓" FontFamily="Segoe UI Variable" FontSize="9.5" FontWeight="SemiBold" Foreground="{StaticResource TextSecondary}" />
+                            </Border>
+                            <Border CornerRadius="4" Padding="4,1" Background="{StaticResource SurfaceKeycapFill}" BorderBrush="{StaticResource BorderKeycap}" BorderThickness="1">
+                                <TextBlock Text="↵" FontFamily="Segoe UI Variable" FontSize="9.5" FontWeight="SemiBold" Foreground="{StaticResource TextSecondary}" />
+                            </Border>
+                            <TextBlock Text="Open" FontFamily="Segoe UI Variable" FontSize="10" Foreground="{StaticResource TextTertiary}" VerticalAlignment="Center" Margin="0,0,2,0" />
+                            <Border CornerRadius="4" Padding="4,1" Background="{StaticResource SurfaceKeycapFill}" BorderBrush="{StaticResource BorderKeycap}" BorderThickness="1">
+                                <TextBlock Text="Ctrl+↵" FontFamily="Segoe UI Variable" FontSize="9.5" FontWeight="SemiBold" Foreground="{StaticResource TextSecondary}" />
+                            </Border>
+                            <TextBlock Text="Admin" FontFamily="Segoe UI Variable" FontSize="10" Foreground="{StaticResource TextTertiary}" VerticalAlignment="Center" Margin="0,0,2,0" />
+                            <Border CornerRadius="4" Padding="4,1" Background="{StaticResource SurfaceKeycapFill}" BorderBrush="{StaticResource BorderKeycap}" BorderThickness="1">
+                                <TextBlock Text="Shift+↵" FontFamily="Segoe UI Variable" FontSize="9.5" FontWeight="SemiBold" Foreground="{StaticResource TextSecondary}" />
+                            </Border>
+                            <TextBlock Text="Folder" FontFamily="Segoe UI Variable" FontSize="10" Foreground="{StaticResource TextTertiary}" VerticalAlignment="Center" Margin="0,0,2,0" />
+                            <Border CornerRadius="4" Padding="4,1" Background="{StaticResource SurfaceKeycapFill}" BorderBrush="{StaticResource BorderKeycap}" BorderThickness="1">
+                                <TextBlock Text="Esc" FontFamily="Segoe UI Variable" FontSize="9.5" FontWeight="SemiBold" Foreground="{StaticResource TextSecondary}" />
+                            </Border>
+                        </StackPanel>
+                        <TextBlock x:Name="FooterStatusText"
+                                   Visibility="Collapsed"
+                                   Text=""
+                                   FontFamily="Segoe UI Variable"
+                                   FontSize="10.5"
+                                   Foreground="{StaticResource TextTertiary}"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
                     <StackPanel Orientation="Horizontal" Grid.Column="1" Spacing="6">
                     <Button x:Name="PreviousPage" Content="‹" Padding="5,0" MinHeight="18" Visibility="Collapsed" AutomationProperties.Name="Previous actions" Click="PreviousPage_Click" />
                     <TextBlock x:Name="ResultCountText" Typography.NumeralAlignment="Tabular"
@@ -100,6 +139,7 @@
                                VerticalAlignment="Center" />
                     <Button x:Name="NextPage" Content="›" Padding="5,0" MinHeight="18" Visibility="Collapsed" AutomationProperties.Name="More actions" Click="NextPage_Click" />
                     </StackPanel>
+                </Grid>
                 </Grid>
             </Grid>
         </Border>

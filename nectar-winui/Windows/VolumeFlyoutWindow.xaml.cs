@@ -144,17 +144,35 @@ public sealed partial class VolumeFlyoutWindow : Window
         DispatcherQueue.TryEnqueue(() => ApplyGlassPreset(spec));
     }
 
+    private int _elasticPushCount;
+
     private void ApplyGlassPreset(GlassPresetSpec spec)
     {
+        bool isLight = DisplayMotionHelper.ResolveEffectiveTheme(spec) == ElementTheme.Light;
+        bool lightweight = App.GamingMode.IsActive || App.StreamingMode.IsActive;
         FlyoutCard.Background = new SolidColorBrush(spec.NotchSurfaceFill);
-        FlyoutCard.BorderBrush = new SolidColorBrush(spec.SpecularBorder);
+        FlyoutCard.BorderBrush = GlassChromeHelper.CreateSpecularRimBrush(isLight);
         if (_acrylicController is not null)
         {
-            _acrylicController.TintColor = spec.TintColor;
-            _acrylicController.TintOpacity = spec.NotchTintOpacity;
-            _acrylicController.LuminosityOpacity = spec.NotchLuminosityOpacity;
-            _acrylicController.FallbackColor = spec.FallbackColor;
+            DisplayMotionHelper.ApplyLiquidGlassMaterial(_acrylicController, _backdropConfig, spec, GlassSurfaceKind.Flyout, lightweight);
         }
+    }
+
+    private void TriggerElasticStretch(bool atTop)
+    {
+        if (DisplayMotionHelper.IsReducedMotionEnabled() || FlyoutCard is null) return;
+        _elasticPushCount = Math.Min(_elasticPushCount + 1, 6);
+        float stretchY = MotionMath.ComputeRubberBandStretch(_elasticPushCount, maxStretch: 1.045f);
+        try
+        {
+            var visual = ElementCompositionPreview.GetElementVisual(FlyoutCard);
+            float w = (float)Math.Max(1.0, FlyoutCard.ActualWidth);
+            float h = (float)Math.Max(1.0, FlyoutCard.ActualHeight);
+            visual.CenterPoint = new Vector3(w * 0.5f, atTop ? h : 0f, 0f);
+            visual.Scale = new Vector3(0.985f, stretchY, 1f);
+            visual.StartAnimation(nameof(visual.Scale), MotionKit.SnappySpring(visual.Compositor, Vector3.One));
+        }
+        catch { }
     }
 
     internal void HandleVolumeKey(int vk)
@@ -164,25 +182,45 @@ public sealed partial class VolumeFlyoutWindow : Window
             int vol = App.SystemControl.GetVolumePercent();
             bool muted = App.SystemControl.GetMuted();
 
+            bool hitCeiling = false;
+            bool hitFloor = false;
+            bool toggledMute = false;
             if (vk == Win32InteropHelper.VK_VOLUME_MUTE)
             {
                 muted = !muted;
+                toggledMute = true;
                 App.SystemControl.SetMuted(muted);
             }
             else if (vk == Win32InteropHelper.VK_VOLUME_UP)
             {
                 if (muted) App.SystemControl.SetMuted(false);
+                hitCeiling = vol >= 100;
                 vol = Math.Clamp(vol + 2, 0, 100);
                 App.SystemControl.SetVolumePercent(vol);
                 muted = false;
             }
             else if (vk == Win32InteropHelper.VK_VOLUME_DOWN)
             {
+                hitFloor = vol <= 0;
                 vol = Math.Clamp(vol - 2, 0, 100);
                 App.SystemControl.SetVolumePercent(vol);
             }
 
-            DispatcherQueue.TryEnqueue(() => ShowTransient(vol, muted));
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                ShowTransient(vol, muted);
+                if (hitCeiling) TriggerElasticStretch(atTop: true);
+                else if (hitFloor) TriggerElasticStretch(atTop: false);
+                else _elasticPushCount = 0;
+
+                if (toggledMute && MasterMuteButton is not null && !DisplayMotionHelper.IsReducedMotionEnabled())
+                {
+                    MotionKit.EnsureCenterPoint(MasterMuteButton);
+                    var v = ElementCompositionPreview.GetElementVisual(MasterMuteButton);
+                    v.Scale = new Vector3(0.84f, 0.84f, 1f);
+                    v.StartAnimation(nameof(v.Scale), MotionKit.IslandExpandSpring(v.Compositor, Vector3.One));
+                }
+            });
         });
     }
 
@@ -325,17 +363,22 @@ public sealed partial class VolumeFlyoutWindow : Window
             var compositor = visual.Compositor;
             var ease = compositor.CreateCubicBezierEasingFunction(new Vector2(0.22f, 1f), new Vector2(0.36f, 1f));
 
+            DisplayMotionHelper.BeginCompositorClockBoost();
             var batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
-            var slideAnim = compositor.CreateVector3KeyFrameAnimation();
-            slideAnim.Duration = duration;
             if (show)
             {
-                slideAnim.InsertKeyFrame(0f, new Vector3(offX, 0f, 0f));
-                slideAnim.InsertKeyFrame(1f, Vector3.Zero, ease);
+                MotionKit.EnsureCenterPoint(FlyoutCard);
+                visual.Properties.InsertVector3("Translation", new Vector3(offX, 0f, 0f));
+                visual.Scale = new Vector3(0.96f, 0.96f, 1f);
+                visual.StartAnimation("Translation", MotionKit.SnappySpring(compositor, Vector3.Zero));
+                visual.StartAnimation(nameof(visual.Scale), MotionKit.SnappySpring(compositor, Vector3.One));
             }
             else
             {
+                var slideAnim = compositor.CreateVector3KeyFrameAnimation();
+                slideAnim.Duration = duration;
                 slideAnim.InsertKeyFrame(1f, new Vector3(offX, 0f, 0f), ease);
+                visual.StartAnimation("Translation", slideAnim);
             }
 
             var fadeAnim = compositor.CreateScalarKeyFrameAnimation();
@@ -350,10 +393,10 @@ public sealed partial class VolumeFlyoutWindow : Window
                 fadeAnim.InsertKeyFrame(1f, 0f, ease);
             }
 
-            visual.StartAnimation("Translation", slideAnim);
             visual.StartAnimation("Opacity", fadeAnim);
             batch.Completed += (_, _) =>
             {
+                DisplayMotionHelper.EndCompositorClockBoost();
                 if (gen != _slideGen) return;
                 _isAnimating = false;
                 if (!show)

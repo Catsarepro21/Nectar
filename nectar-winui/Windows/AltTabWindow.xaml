@@ -15,6 +15,7 @@
                 BorderBrush="{StaticResource RimSpecularBrush}"
                 BorderThickness="1">
             <Grid>
+                <Border x:Name="OrbitSheenOverlay" CornerRadius="229" IsHitTestVisible="False" />
                 <!-- Subtle inner orbital guide ring -->
                 <Ellipse Width="336"
                          Height="336"
@@ -51,7 +52,7 @@
                         Width="210" Height="132"
                         CornerRadius="14"
                         Background="#480A0D14"
-                        BorderBrush="#24FFFFFF"
+                        BorderBrush="{StaticResource RimSpecularBrush}"
                         BorderThickness="1"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Top"

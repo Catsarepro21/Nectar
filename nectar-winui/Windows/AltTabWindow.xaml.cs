@@ -60,6 +60,14 @@ public sealed partial class AltTabWindow : Window
 
         ConfigureWindowChrome();
         ConfigureObsidianAcrylic();
+        _glassChrome = GlassChromeHelper.Attach(
+            OrbitCircleSurface,
+            OrbitCircleSurface,
+            OrbitSheenOverlay,
+            null,
+            isLightTheme: DisplayMotionHelper.ResolveEffectiveTheme(App.Settings.CurrentPreset) == ElementTheme.Light,
+            lightweightMode: App.GamingMode.IsActive || App.StreamingMode.IsActive);
+        Closed += (_, _) => _glassChrome?.Dispose();
         ApplyGlassPreset(App.Settings.CurrentPreset);
         App.Settings.PresetChanged += OnPresetChanged;
 
@@ -131,6 +139,7 @@ public sealed partial class AltTabWindow : Window
                 GlassSurfaceKind.AltTab,
                 lightweightMode: App.GamingMode.IsActive || App.StreamingMode.IsActive);
         }
+        _glassChrome?.UpdateState(DisplayMotionHelper.ResolveEffectiveTheme(spec) == ElementTheme.Light, App.GamingMode.IsActive || App.StreamingMode.IsActive);
     }
 
     private void ConfigureObsidianAcrylic()
@@ -241,6 +250,8 @@ public sealed partial class AltTabWindow : Window
     }
 
     private readonly Dictionary<nint,uint> tucked=[];
+    private double[] _nodeAnglesRad = Array.Empty<double>();
+    private GlassChromeAttachment? _glassChrome;
     private bool Tucked(nint handle)
     {
         Win32InteropHelper.GetWindowThreadProcessId(handle,out uint pid);
@@ -386,17 +397,29 @@ public sealed partial class AltTabWindow : Window
         var idleBg = MonochromeIdleBg;
         bool shouldAnimate = animate && !DisplayMotionHelper.IsReducedMotionEnabled();
 
+        bool hadPrevAngles = _nodeAnglesRad.Length == count;
+        double[] nextAngles = new double[count];
+
+        if (!animate && !DisplayMotionHelper.IsReducedMotionEnabled())
+        {
+            MotionKit.AnimateSurfaceEnter(OrbitCircleSurface, Vector3.Zero, fromScale: 0.88f, useIslandExpand: true);
+        }
+
         for (int i = 0; i < count; i++)
         {
             var node = _nodeContainers[i];
             bool isApex = i == activeVisibleIdx;
 
             double angleDeg = -90.0 + (i - _orbitAnchorIndex) * (360.0 / count);
-            double rad = angleDeg * Math.PI / 180.0;
+            double targetRad = angleDeg * Math.PI / 180.0;
+            nextAngles[i] = targetRad;
 
-            float x = (float)(CenterDip + OrbitRadiusDip * Math.Cos(rad) - NodeSlotDip / 2.0);
-            float y = (float)(CenterDip + OrbitRadiusDip * Math.Sin(rad) - NodeSlotDip / 2.0);
-            float nodeScale = isApex ? 1.0f : (count > 9 ? 0.76f : 0.80f);
+            double angNorm = Math.Abs(MotionMath.ShortestArcDeltaRadians(targetRad, -Math.PI / 2.0)) / Math.PI;
+            float x = (float)(CenterDip + OrbitRadiusDip * Math.Cos(targetRad) - NodeSlotDip / 2.0);
+            float y = (float)(CenterDip + OrbitRadiusDip * Math.Sin(targetRad) - NodeSlotDip / 2.0);
+            float baseScale = count > 9 ? 0.82f : 0.86f;
+            float nodeScale = isApex ? 1.0f : (float)(baseScale - 0.14 * angNorm);
+            float nodeOpacity = isApex ? 1.0f : (float)(0.92 - 0.28 * angNorm);
 
             node.BorderBrush = isApex ? activeBorder : idleBorder;
             node.BorderThickness = new Thickness(isApex ? 2.0 : 1.25);
@@ -409,25 +432,46 @@ public sealed partial class AltTabWindow : Window
             {
                 visual.StopAnimation(nameof(visual.Offset));
                 visual.StopAnimation(nameof(visual.Scale));
+                visual.StopAnimation(nameof(visual.Opacity));
                 visual.Offset = new Vector3(x, y, 0f);
                 visual.Scale = new Vector3(nodeScale, nodeScale, 1f);
+                visual.Opacity = nodeOpacity;
             }
             else
             {
                 var compositor = visual.Compositor;
-                var offsetSpring = compositor.CreateSpringVector3Animation();
-                offsetSpring.FinalValue = new Vector3(x, y, 0f);
-                offsetSpring.DampingRatio = 0.76f;
-                offsetSpring.Period = TimeSpan.FromMilliseconds(36);
-                visual.StartAnimation(nameof(visual.Offset), offsetSpring);
+                if (hadPrevAngles && Math.Abs(MotionMath.ShortestArcDeltaRadians(_nodeAnglesRad[i], targetRad)) > 0.01)
+                {
+                    double fromRad = _nodeAnglesRad[i];
+                    var arcAnim = compositor.CreateVector3KeyFrameAnimation();
+                    arcAnim.Duration = DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(185));
+                    var ease = compositor.CreateCubicBezierEasingFunction(new Vector2(0.22f, 1f), new Vector2(0.36f, 1f));
+                    for (int step = 1; step <= 5; step++)
+                    {
+                        float t = step / 5f;
+                        double stepRad = MotionMath.InterpolateAngleRadians(fromRad, targetRad, t);
+                        float sx = (float)(CenterDip + OrbitRadiusDip * Math.Cos(stepRad) - NodeSlotDip / 2.0);
+                        float sy = (float)(CenterDip + OrbitRadiusDip * Math.Sin(stepRad) - NodeSlotDip / 2.0);
+                        arcAnim.InsertKeyFrame(t, new Vector3(sx, sy, 0f), step == 5 ? ease : null);
+                    }
+                    visual.StartAnimation(nameof(visual.Offset), arcAnim);
+                }
+                else
+                {
+                    var offsetSpring = MotionKit.IslandExpandSpring(compositor, new Vector3(x, y, 0f));
+                    visual.StartAnimation(nameof(visual.Offset), offsetSpring);
+                }
 
-                var scaleSpring = compositor.CreateSpringVector3Animation();
-                scaleSpring.FinalValue = new Vector3(nodeScale, nodeScale, 1f);
-                scaleSpring.DampingRatio = 0.76f;
-                scaleSpring.Period = TimeSpan.FromMilliseconds(36);
+                var scaleSpring = MotionKit.IslandExpandSpring(compositor, new Vector3(nodeScale, nodeScale, 1f));
                 visual.StartAnimation(nameof(visual.Scale), scaleSpring);
+
+                var opAnim = compositor.CreateScalarKeyFrameAnimation();
+                opAnim.Duration = DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(150));
+                opAnim.InsertKeyFrame(1f, nodeOpacity);
+                visual.StartAnimation(nameof(visual.Opacity), opAnim);
             }
         }
+        _nodeAnglesRad = nextAngles;
 
         // Update Central Metadata & DWM Thumbnail
         var sel = _entries[Math.Clamp(_selectedIndex, 0, _entries.Count - 1)];

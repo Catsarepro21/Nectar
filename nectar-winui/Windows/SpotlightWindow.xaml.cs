@@ -70,6 +70,14 @@ public sealed partial class SpotlightWindow : Window
 
         ConfigureWindowChrome();
         ConfigureAcrylicBackdrop();
+        _glassChrome = GlassChromeHelper.Attach(
+            PaletteSurface,
+            RootGrid,
+            PaletteSheenOverlay,
+            null,
+            isLightTheme: DisplayMotionHelper.ResolveEffectiveTheme(App.Settings.CurrentPreset) == ElementTheme.Light,
+            lightweightMode: App.GamingMode.IsActive || App.StreamingMode.IsActive);
+        Closed += (_, _) => _glassChrome?.Dispose();
         ApplyGlassPreset(App.Settings.CurrentPreset);
         App.Settings.PresetChanged += OnPresetChanged;
 
@@ -161,8 +169,9 @@ public sealed partial class SpotlightWindow : Window
 
         if (PaletteSurface is not null)
         {
+            bool isLight = DisplayMotionHelper.ResolveEffectiveTheme(spec) == ElementTheme.Light;
             PaletteSurface.Background = new SolidColorBrush(spec.NotchSurfaceFill);
-            PaletteSurface.BorderBrush = new SolidColorBrush(spec.SpecularBorder);
+            _glassChrome?.UpdateState(isLight, App.GamingMode.IsActive || App.StreamingMode.IsActive);
         }
     }
 
@@ -220,6 +229,7 @@ public sealed partial class SpotlightWindow : Window
     }
 
     private int _paletteAnimGen;
+    private GlassChromeAttachment? _glassChrome;
     private int _lastRgnX = int.MinValue;
     private int _lastRgnY = int.MinValue;
     private int _lastRgnW;
@@ -301,43 +311,7 @@ public sealed partial class SpotlightWindow : Window
 
     private void PlayOpenAnimation()
     {
-        try
-        {
-            var visual = ElementCompositionPreview.GetElementVisual(PaletteSurface);
-            PaletteSurface.Opacity = 1;
-            foreach (string property in new[] { "Scale", "Offset", "Opacity" }) visual.StopAnimation(property);
-            visual.Scale = Vector3.One;
-            visual.Offset = Vector3.Zero;
-            visual.Opacity = 1;
-            var timing = DisplayMotionHelper.QueryPrimaryDisplayTiming();
-            if (timing.ReducedMotionEnabled) return;
-            var compositor = visual.Compositor;
-            int rows = Math.Max(1, _currentResults.Count);
-            double heightDip = BaseHeightDip + (rows * RowHeightDip);
-            // Anchor scale & rise animation at bottom center where Search meets the Dock
-            visual.CenterPoint = new Vector3((float)(PaletteWidthDip * 0.5), (float)heightDip, 0f);
-            var ease = compositor.CreateCubicBezierEasingFunction(new Vector2(0.22f, 1f), new Vector2(0.36f, 1f));
-
-            var scaleAnim = compositor.CreateVector3KeyFrameAnimation();
-            scaleAnim.InsertKeyFrame(0f, new Vector3(0.94f, 0.94f, 1f));
-            scaleAnim.InsertKeyFrame(1f, Vector3.One, ease);
-            scaleAnim.Duration = DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(190), timing);
-
-            var offsetAnim = compositor.CreateVector3KeyFrameAnimation();
-            offsetAnim.InsertKeyFrame(0f, new Vector3(0f, 20f, 0f));
-            offsetAnim.InsertKeyFrame(1f, Vector3.Zero, ease);
-            offsetAnim.Duration = DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(190), timing);
-
-            var opacityAnim = compositor.CreateScalarKeyFrameAnimation();
-            opacityAnim.InsertKeyFrame(0f, 0f);
-            opacityAnim.InsertKeyFrame(1f, 1f, ease);
-            opacityAnim.Duration = DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(140), timing);
-
-            visual.StartAnimation("Scale", scaleAnim);
-            visual.StartAnimation("Offset", offsetAnim);
-            visual.StartAnimation("Opacity", opacityAnim);
-        }
-        catch { }
+        MotionKit.AnimateSurfaceEnter(PaletteSurface, new Vector3(0f, 10f, 0f), fromScale: 0.96f);
     }
 
     private void PositionCentered()
@@ -1522,8 +1496,34 @@ public sealed partial class SpotlightWindow : Window
         for (int i = 0; i < _rowContainers.Count; i++)
         {
             bool sel = i == _selectedIndex;
-            _rowContainers[i].Background = sel ? RowSelectedBgBrush : TransparentBrush;
-            _rowContainers[i].BorderBrush = sel ? RowSelectedBorderBrush : TransparentBrush;
+            _rowContainers[i].Background = sel && SelectionPill is null ? RowSelectedBgBrush : TransparentBrush;
+            _rowContainers[i].BorderBrush = sel && SelectionPill is null ? RowSelectedBorderBrush : TransparentBrush;
+        }
+
+        if (SelectionPill is not null)
+        {
+            if (_selectedIndex >= 0 && _selectedIndex < _rowContainers.Count)
+            {
+                var row = _rowContainers[_selectedIndex];
+                SelectionPill.Visibility = Visibility.Visible;
+                double targetY = _selectedIndex * 47.0;
+                double targetH = row.ActualHeight > 20.0 ? row.ActualHeight : 44.0;
+                try
+                {
+                    if (row.IsLoaded && ResultsPanel.IsLoaded)
+                    {
+                        var pt = row.TransformToVisual(ResultsPanel).TransformPoint(new global::Windows.Foundation.Point(0, 0));
+                        if (pt.Y >= 0 && !double.IsNaN(pt.Y)) targetY = pt.Y;
+                    }
+                }
+                catch { }
+                SelectionPill.Height = targetH;
+                MotionKit.AnimateSpringTranslation(SelectionPill, new Vector3(0f, (float)targetY, 0f), useSelectionGlide: true);
+            }
+            else
+            {
+                SelectionPill.Visibility = Visibility.Collapsed;
+            }
         }
     }
 

@@ -1,3 +1,5 @@
+using System.Numerics;
+using Microsoft.UI.Xaml.Hosting;
 using System.Diagnostics;
 using Microsoft.UI;
 using Microsoft.UI.Composition;
@@ -161,6 +163,13 @@ public sealed partial class BrightnessFlyoutWindow : Window
             PositionWindow();
             Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNOACTIVATE);
             _isVisible = true;
+            if (!DisplayMotionHelper.IsReducedMotionEnabled() && FlyoutCard is not null)
+            {
+                MotionKit.EnsureCenterPoint(FlyoutCard);
+                var v = ElementCompositionPreview.GetElementVisual(FlyoutCard);
+                v.Scale = new Vector3(0.96f, 0.96f, 1f);
+                v.StartAnimation(nameof(v.Scale), MotionKit.SnappySpring(v.Compositor, Vector3.One));
+            }
             StartMotionAnimation(show: true, targetWidthDip: desiredWidth, durationMs: 190.0);
         }
         else if (Math.Abs(_widthTargetDip - desiredWidth) > 0.5 || !_targetShow)
@@ -305,8 +314,9 @@ public sealed partial class BrightnessFlyoutWindow : Window
             spec,
             GlassSurfaceKind.Flyout,
             lightweightMode: App.GamingMode.IsActive || App.StreamingMode.IsActive);
+        bool isLight = DisplayMotionHelper.ResolveEffectiveTheme(spec) == ElementTheme.Light;
         FlyoutCard.Background = new SolidColorBrush(spec.NotchSurfaceFill);
-        FlyoutCard.BorderBrush = new SolidColorBrush(spec.SpecularBorder);
+        FlyoutCard.BorderBrush = GlassChromeHelper.CreateSpecularRimBrush(isLight);
     }
 
     private void OnGamingModeChanged(object? sender, bool isGaming)
@@ -319,8 +329,37 @@ public sealed partial class BrightnessFlyoutWindow : Window
         DispatcherQueue.TryEnqueue(() => UpdateVisualState(split));
     }
 
+    private int _elasticPushCount;
+    private int _lastUnifiedLevel = -1;
+
+    private void TriggerElasticStretch(bool atTop)
+    {
+        if (DisplayMotionHelper.IsReducedMotionEnabled() || FlyoutCard is null) return;
+        _elasticPushCount = Math.Min(_elasticPushCount + 1, 6);
+        float stretchY = MotionMath.ComputeRubberBandStretch(_elasticPushCount, maxStretch: 1.045f);
+        try
+        {
+            var visual = ElementCompositionPreview.GetElementVisual(FlyoutCard);
+            float w = (float)Math.Max(1.0, FlyoutCard.ActualWidth);
+            float h = (float)Math.Max(1.0, FlyoutCard.ActualHeight);
+            visual.CenterPoint = new Vector3(w * 0.5f, atTop ? h : 0f, 0f);
+            visual.Scale = new Vector3(0.985f, stretchY, 1f);
+            visual.StartAnimation(nameof(visual.Scale), MotionKit.SnappySpring(visual.Compositor, Vector3.One));
+        }
+        catch { }
+    }
+
     private void UpdateVisualState(UnifiedBrightnessSplit split)
     {
+        if (_lastUnifiedLevel == split.UnifiedLevel && (split.UnifiedLevel >= 100 || split.UnifiedLevel <= 0))
+        {
+            TriggerElasticStretch(atTop: split.UnifiedLevel >= 100);
+        }
+        else
+        {
+            _elasticPushCount = 0;
+        }
+        _lastUnifiedLevel = split.UnifiedLevel;
         if (split.UnifiedLevel > 0) _lastPositiveLevel = split.UnifiedLevel;
 
         double ratio = DisplayBrightnessEngine.FillRatioFromLevel(split.UnifiedLevel);
