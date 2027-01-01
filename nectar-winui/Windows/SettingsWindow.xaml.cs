@@ -37,30 +37,12 @@ public sealed partial class SettingsWindow : Window
             link.Click += (_, _) => DesktopTools.Open("Keys", gesture: key);
             GestureResults.Children.Add(link);
         }
-        SectionPicker.Items.Add("All settings");
-        foreach (var card in SettingsCardsPanel.Children.OfType<Border>())
-        {
-            var title=Labels(card).FirstOrDefault() ?? "Settings";
-            int position=SectionPicker.Items.Count;
-            SectionPicker.Items.Add(title);
-            var menu=new MenuFlyout();
-            void Entry(string label,Action action)
-            {
-                var cmd=new MenuFlyoutItem{Text=label};
-                cmd.Click+=(_,_)=>action();
-                menu.Items.Add(cmd);
-            }
-            Entry("Show only this section",()=>{SettingsSearchBox.Text="";SectionPicker.SelectedIndex=position;});
-            Entry("Show all settings",()=>{SettingsSearchBox.Text="";SectionPicker.SelectedIndex=0;});
-            Entry("Browse Nectar actions",()=>((App)Application.Current).ShowSpotlight("? "));
-            card.ContextFlyout=menu;
-        }
-        SectionPicker.SelectedIndex = 0;
+        InitializeNavigation();
         ToolGlass.Attach(this, (FrameworkElement)Content);
         var work = Win32InteropHelper.GetMonitorInfoFromCursor().rcWork;
         double scale = Win32InteropHelper.GetDpiForWindow(WindowNative.GetWindowHandle(this)) / 96d;
-        int width = Math.Min(work.Width, (int)(760 * Math.Max(1, scale)));
-        int height = Math.Min(work.Height, (int)(740 * Math.Max(1, scale)));
+        int width = Math.Min(work.Width, (int)(1000 * Math.Max(1, scale)));
+        int height = Math.Min(work.Height, (int)(760 * Math.Max(1, scale)));
         AppWindow.MoveAndResize(new RectInt32(work.Left + (work.Width - width) / 2, work.Top + (work.Height - height) / 2, width, height));
         if (Microsoft.UI.Windowing.AppWindowTitleBar.IsCustomizationSupported())
         {
@@ -178,6 +160,7 @@ public sealed partial class SettingsWindow : Window
 
         RefreshRecoveryStatus();
         _initializing = false;
+        NavigateTo("general");
         try
         {
             using var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Nectar\Hints");
@@ -188,13 +171,12 @@ public sealed partial class SettingsWindow : Window
 
     internal void ShowChecks()
     {
-        SettingsSearchBox.Text="Performance & diagnostics";
-        DispatcherQueue.TryEnqueue(()=>SessionButton.StartBringIntoView());
+        FocusSetting(SessionButton);
     }
 
     internal void ShowIntegration(string id)
     {
-        SettingsSearchBox.Text = "App catalog";
+        NavigateTo("catalog");
         IntegrationCategoryCombo.SelectedIndex = 0;
         IntegrationEnabledOnlyCheck.IsChecked = false;
         IntegrationCatalogSearchBox.Text = IntegrationCatalog.FindById(id)?.DisplayName ?? "";
@@ -639,9 +621,8 @@ public sealed partial class SettingsWindow : Window
         }
         if (e.Key == global::Windows.System.VirtualKey.Escape)
         {
-            if (SectionPicker.IsDropDownOpen) return;
             if (SettingsSearchBox.Text.Length > 0) SettingsSearchBox.Text = "";
-            else if (SectionPicker.SelectedIndex > 0) SectionPicker.SelectedIndex = 0;
+            else if (_currentPage != "general") NavigateTo("general");
             else Close();
             e.Handled = true;
         }
@@ -910,93 +891,6 @@ public sealed partial class SettingsWindow : Window
 
     private void Explore_Click(object sender, RoutedEventArgs e) =>
         ((App)Application.Current).ShowSpotlight("? ");
-
-    private void SettingsSearchBox_TextChanged(object sender, TextChangedEventArgs e)
-    {
-        if (SectionPicker is null || SettingsCardsPanel is null) return;
-        FilterSettings();
-    }
-
-    private void SectionPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (SettingsCardsPanel is null) return;
-        if (SectionPicker.SelectedIndex > 0) SettingsSearchBox.Text = "";
-        FilterSettings();
-    }
-
-    private void FilterSettings()
-    {
-        var terms = SettingsSearchBox.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        // Programmatic searches can run before the deferred TextChanged event.
-        if (terms.Length > 0 && SectionPicker.SelectedIndex > 0)
-        {
-            SectionPicker.SelectedIndex = 0;
-            // SelectionChanged may run synchronously or be posted by XAML.
-        }
-        int index = 0, visible = 0;
-        foreach (var card in SettingsCardsPanel.Children.OfType<Border>())
-        {
-            index++;
-            bool match = SectionPicker.SelectedIndex <= 0 || SectionPicker.SelectedIndex == index;
-            if (match && terms.Length > 0)
-            {
-                var labels = card == SetupCard ? "Integration setup checklist connect devices" : string.Join(" ", Labels(card));
-                match = terms.All(term => labels.Contains(term, StringComparison.OrdinalIgnoreCase));
-            }
-            card.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
-            if (match) visible++;
-        }
-        bool hasGestures = false;
-        foreach (var link in GestureResults.Children.OfType<Button>())
-        {
-            bool match = SectionPicker.SelectedIndex <= 0 && link.Tag is int id &&
-                         EverydayRules.MatchesGesture(id, terms);
-            link.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
-            hasGestures |= match;
-        }
-        GestureResults.Visibility = hasGestures ? Visibility.Visible : Visibility.Collapsed;
-        NothingFound.Visibility = visible == 0 && !hasGestures ? Visibility.Visible : Visibility.Collapsed;
-        if (SettingsScroll.IsLoaded)
-        {
-            SettingsScroll.ChangeView(null,0,null,true);
-            if(terms.Length==0 && !App.GamingMode.IsActive)
-            {
-                var visual=Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(SettingsCardsPanel);
-                visual.StopAnimation("Opacity");
-                visual.Opacity=.7f;
-                DisplayMotionHelper.AnimateElementOpacity(SettingsCardsPanel,1,TimeSpan.FromMilliseconds(125));
-            }
-        }
-    }
-
-    // Walk declared controls even when their templates haven't loaded. Never search editable values.
-    private static IEnumerable<string> Labels(UIElement root)
-    {
-        object? label = root switch
-        {
-            TextBlock text => text.Text,
-            ToggleSwitch toggle => toggle.Header,
-            TextBox box => box.Header,
-            PasswordBox secret => secret.Header,
-            ComboBox combo => combo.Header,
-            ContentControl button => button.Content,
-            _ => null
-        };
-        if (label is string value && !string.IsNullOrWhiteSpace(value)) yield return value;
-        if (root is Panel panel)
-        {
-            foreach (var child in panel.Children)
-                foreach (var item in Labels(child)) yield return item;
-        }
-        else if (root is Border border && border.Child is UIElement inner)
-        {
-            foreach (var item in Labels(inner)) yield return item;
-        }
-        else if (root is ScrollViewer scroll && scroll.Content is UIElement content)
-        {
-            foreach (var item in Labels(content)) yield return item;
-        }
-    }
 
     private void SaveIPhoneLink_Click(object sender, RoutedEventArgs e)
     {
@@ -1275,8 +1169,7 @@ public sealed partial class SettingsWindow : Window
         SunshineStatusText.Text = AppIntegrationService.NormalizeSunshineUrl(App.Settings.SunshineUrl);
         DiscordQuickLinksBox.Text = string.Join(Environment.NewLine, App.Settings.DiscordQuickLinks);
         DiscordLinksStatusText.Text = $"{AppIntegrationService.ParseDiscordQuickLinks(App.Settings.DiscordQuickLinks).Count} channel(s)";
-        RenderIntegrationsHealth();
-        RenderIntegrationCatalog();
+        // Render the app catalog only when the user opens it.
     }
 
     private void RenderIntegrationsHealth()
@@ -1624,8 +1517,11 @@ public sealed partial class SettingsWindow : Window
         RenderIntegrationCatalog();
     }
 
+    private bool _catalogLoaded;
+
     private void RenderIntegrationCatalog()
     {
+        _catalogLoaded = true;
         if (IntegrationCatalogListPanel is null) return;
         var configs = App.Integrations.GetConfigsSnapshot();
         int enabledCount = configs.Values.Count(c => c.Enabled);

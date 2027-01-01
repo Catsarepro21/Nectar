@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Nectar.WinUI.Interop;
+using Nectar.WinUI.Services;
 using System.Diagnostics;
 using Windows.ApplicationModel.DataTransfer;
 using WinRT.Interop;
@@ -14,6 +15,33 @@ public sealed partial class SettingsWindow
 {
 #if CI_SMOKE || DEBUG
     internal Task<string> ExerciseMotionAsync() => CheckMotion(CancellationToken.None);
+
+    internal void ExerciseSettingsPage(string page)
+    {
+        NavigateTo(page);
+        SettingsScroll.UpdateLayout();
+        var cards = SettingsCardsPanel.Children.OfType<Border>().Where(card => card.Visibility == Visibility.Visible).ToArray();
+        if (cards.Length == 0 || cards.Any(card => !Equals(card.Tag, page)) ||
+            PageTitle.Text != SettingsNavigation.Pages.Single(p => p.Id == page).Title)
+            throw new InvalidOperationException("Invalid settings navigation: " + page);
+        if (page == "connections" && cards.Any(card => IsFoldable(card) && Body(card).Visibility != Visibility.Collapsed))
+            throw new InvalidOperationException("Connection forms should initially be collapsed");
+    }
+
+    internal void ExerciseSettingsSearch()
+    {
+        SettingsSearchBox.Text = "local source builder";
+        FilterSettings();
+        var cards = SettingsCardsPanel.Children.OfType<Border>().Where(card => card.Visibility == Visibility.Visible).ToArray();
+        if (cards.Length != 1 || !Equals(cards[0].Tag, "updates") || Body(cards[0]).Visibility != Visibility.Visible)
+            throw new InvalidOperationException("Source builder search did not expand the correct settings card");
+        SettingsSearchBox.Text = "no-such-setting-9999";
+        FilterSettings();
+        if (NothingFound.Visibility != Visibility.Visible) throw new InvalidOperationException("Search empty state missing");
+        SettingsSearchBox.Text = "";
+        FilterSettings();
+        if (NothingFound.Visibility == Visibility.Visible) throw new InvalidOperationException("Search did not restore selected page");
+    }
 
     internal void ExerciseDashboard()
     {

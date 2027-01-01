@@ -28,12 +28,12 @@ public sealed partial class SettingsWindow
         while (parent is not null && parent.Parent != SettingsCardsPanel)
             parent = parent.Parent as FrameworkElement;
         if (parent is not Border card) return;
-        SettingsSearchBox.Text = "";
-        SectionPicker.SelectedIndex = 1 + SettingsCardsPanel.Children.OfType<Border>().TakeWhile(c => c != card).Count();
-        FilterSettings();
+        if (card.Tag is not string page) return;
+        if (IsFoldable(card)) ExpandCard(card);
+        NavigateTo(page);
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
-            if (_setupClosed || card.Visibility != Visibility.Visible) return;
+            if (_setupClosed || card.Visibility != Visibility.Visible || Body(card).Visibility != Visibility.Visible) return;
             SettingsScroll.UpdateLayout();
             target.Focus(FocusState.Keyboard);
             target.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = .25, AnimationDesired = false });
@@ -135,7 +135,7 @@ public sealed partial class SettingsWindow
         {
             FocusSetting(target);
             SettingsScroll.UpdateLayout();
-            if (SectionPicker.SelectedIndex <= 0 || !target.IsLoaded || target.ActualHeight == 0)
+            if (_currentPage != "connections" || !target.IsLoaded || target.ActualHeight == 0)
                 throw new InvalidOperationException("Setup destination unavailable: " + target.Name);
         }
     }

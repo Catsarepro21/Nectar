@@ -123,6 +123,16 @@ public partial class App
         {
             Present(settings);
             await WaitFor(() => ((FrameworkElement)settings.Content).IsLoaded, "Settings");
+            foreach (string page in new[] { "general", "appearance", "shell", "shortcuts", "tools", "notifications", "connections", "catalog", "updates", "advanced" })
+            {
+                settings.ExerciseSettingsPage(page);
+                if (page is "general" or "appearance" or "shell" or "connections" or "updates")
+                {
+                    await Task.Delay(160);
+                    await Capture("ci-settings-" + page + ".png");
+                }
+            }
+            settings.ExerciseSettingsSearch();
             settings.ExerciseSetup();
             await Task.Delay(450);
             await Capture("ci-setup.png");
