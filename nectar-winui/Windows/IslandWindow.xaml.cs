@@ -315,8 +315,8 @@ public sealed partial class IslandWindow : Window
         _collapseDelayTimer.Tick += (_, _) =>
         {
             _collapseDelayTimer.Stop();
-            _caughtFilePeekTimer.Stop();
-            _postDragCollapseTimer.Stop();
+            _caughtFilePeekTimer?.Stop();
+            _postDragCollapseTimer?.Stop();
             if (!IsInteractingWithExpandedNotch() && _isExpanded && !_openedExternally && !ShouldHoldExpandedForBackgroundTask())
             {
                 SetExpanded(false);
@@ -763,8 +763,8 @@ public sealed partial class IslandWindow : Window
         {
             _openedExternally = false;
             _caughtFileAutoPeeking = false;
-            _caughtFilePeekTimer.Stop();
-            _postDragCollapseTimer.Stop();
+            _caughtFilePeekTimer?.Stop();
+            _postDragCollapseTimer?.Stop();
         }
         if (expanded)
         {

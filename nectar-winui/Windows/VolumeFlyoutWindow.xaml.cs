@@ -67,7 +67,6 @@ public sealed partial class VolumeFlyoutWindow : Window
         _autoHideTimer.Tick += (_, _) =>
         {
             _autoHideTimer.Stop();
-            _dismissWatcher.Dispose();
             if (!_isPinned && !_isPointerInside && !_isScrubbingMaster && !(OutputDeviceCombo?.IsDropDownOpen ?? false))
             {
                 HideFlyout();
@@ -105,6 +104,7 @@ public sealed partial class VolumeFlyoutWindow : Window
             displayWatcher.Dispose();
             StopSlideAnimation();
             _autoHideTimer.Stop();
+            _dismissWatcher.Dispose();
             App.Settings.PresetChanged -= OnPresetChanged;
             App.GamingMode.GamingModeChanged -= OnGamingModeChanged;
             _acrylicController?.Dispose();
