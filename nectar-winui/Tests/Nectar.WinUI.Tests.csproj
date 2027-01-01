@@ -18,6 +18,7 @@
     <Compile Include="..\Services\AdaptiveModel.cs" Link="AdaptiveModel.cs" />
     <Compile Include="..\Services\OtpCodeExtractor.cs" Link="OtpCodeExtractor.cs" />
     <Compile Include="..\Services\SpringMath.cs" Link="SpringMath.cs" />
+    <Compile Include="..\Services\MotionMath.cs" Link="MotionMath.cs" />
     <Compile Include="..\Services\CommandPaletteEngine.cs" Link="CommandPaletteEngine.cs" />
     <Compile Include="..\Services\RecentDownloads.cs" Link="RecentDownloads.cs" />
     <Compile Include="..\Services\SwitcherRelease.cs" Link="SwitcherRelease.cs" />
