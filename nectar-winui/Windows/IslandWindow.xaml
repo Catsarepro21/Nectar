@@ -81,6 +81,12 @@
                   StrokeThickness="1"
                   IsHitTestVisible="False" />
 
+            <!-- Pointer-Reactive Liquid Glass Specular Sheen (zero CPU when idle) -->
+            <Border x:Name="NotchSheenOverlay"
+                    Margin="12,0,12,0"
+                    CornerRadius="0,0,22,22"
+                    IsHitTestVisible="False" />
+
             <Border x:Name="PillSurface"
                     Background="Transparent"
                     BorderThickness="0"
@@ -408,10 +414,10 @@
                                     Orientation="Horizontal"
                                     Spacing="2"
                                     VerticalAlignment="Center">
-                            <Border x:Name="EqBar1" Width="2.5" Height="8" CornerRadius="1.5" Background="#DCE3EE" VerticalAlignment="Bottom" />
-                            <Border x:Name="EqBar2" Width="2.5" Height="13" CornerRadius="1.5" Background="#DCE3EE" VerticalAlignment="Bottom" />
-                            <Border x:Name="EqBar3" Width="2.5" Height="6" CornerRadius="1.5" Background="#DCE3EE" VerticalAlignment="Bottom" />
-                            <Border x:Name="EqBar4" Width="2.5" Height="11" CornerRadius="1.5" Background="#DCE3EE" VerticalAlignment="Bottom" />
+                            <Border x:Name="EqBar1" Width="2.5" Height="14" CornerRadius="1.5" Background="#DCE3EE" VerticalAlignment="Bottom" />
+                            <Border x:Name="EqBar2" Width="2.5" Height="14" CornerRadius="1.5" Background="#DCE3EE" VerticalAlignment="Bottom" />
+                            <Border x:Name="EqBar3" Width="2.5" Height="14" CornerRadius="1.5" Background="#DCE3EE" VerticalAlignment="Bottom" />
+                            <Border x:Name="EqBar4" Width="2.5" Height="14" CornerRadius="1.5" Background="#DCE3EE" VerticalAlignment="Bottom" />
                         </StackPanel>
                     </Grid>
                 </Grid>
@@ -430,7 +436,18 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
-                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Grid x:Name="TabRailHost" Grid.Column="0" VerticalAlignment="Center">
+                            <Border x:Name="TabSelectionPill"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Center"
+                                    Width="92"
+                                    Height="30"
+                                    CornerRadius="15"
+                                    Background="{StaticResource SurfaceFillActive}"
+                                    BorderBrush="{StaticResource RimSpecularBrush}"
+                                    BorderThickness="1"
+                                    IsHitTestVisible="False" />
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                             <Button x:Name="TabBtnStatus" Tag="0" Click="TabButton_Click" Height="30" Width="92" Padding="10,0" CornerRadius="15" BorderThickness="1" ToolTipService.ToolTip="Status (Ctrl+1)">
                                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                     <FontIcon x:Name="TabIconStatus" Glyph="&#xE706;" FontSize="13" />
@@ -473,7 +490,8 @@
                                     <TextBlock x:Name="TabLabelPhone" Text="Phone" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Visibility="Collapsed" />
                                 </StackPanel>
                             </Button>
-                        </StackPanel>
+                            </StackPanel>
+                        </Grid>
 
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                             <Button x:Name="TabBtnSpotlight" Click="SpotlightRail_Click" Width="30" Height="30" Padding="0" CornerRadius="15" Background="#0DFFFFFF" BorderThickness="0" ToolTipService.ToolTip="Spotlight Search (Alt+Space)">
@@ -767,7 +785,7 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
 
-                                    <Border Grid.Column="0" Width="56" Height="56" CornerRadius="12" Background="#14FFFFFF" BorderBrush="#16FFFFFF" BorderThickness="1">
+                                    <Border x:Name="ExpandedAlbumArtFrame" Grid.Column="0" Width="56" Height="56" CornerRadius="10" Background="#14FFFFFF" BorderBrush="#24FFFFFF" BorderThickness="1">
                                         <Grid>
                                             <FontIcon x:Name="ExpandedAlbumFallbackIcon" Glyph="&#xE8D6;" FontSize="22" Foreground="#B8C2D4" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                             <Image x:Name="ExpandedAlbumArt" Stretch="UniformToFill" Visibility="Collapsed" />

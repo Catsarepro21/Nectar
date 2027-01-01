@@ -166,7 +166,15 @@ public sealed partial class IslandWindow : Window
                 ElementCompositionPreview.SetIsTranslationEnabled(p, true);
             }
 
-            ApplyGlassPreset(App.Settings.CurrentPreset);
+            _glassChrome = GlassChromeHelper.Attach(
+            null,
+            RootGrid,
+            NotchSheenOverlay,
+            null,
+            isLightTheme: DisplayMotionHelper.ResolveEffectiveTheme(App.Settings.CurrentPreset) == ElementTheme.Light,
+            lightweightMode: App.GamingMode.IsActive || App.StreamingMode.IsActive);
+        Closed += (_, _) => _glassChrome?.Dispose();
+        ApplyGlassPreset(App.Settings.CurrentPreset);
             EnsureFixedHwndFootprint();
 
             ApplyAccent(App.Accent.CurrentAccent);
@@ -958,17 +966,33 @@ public sealed partial class IslandWindow : Window
         var idleBg = new SolidColorBrush(Colors.Transparent);
         var idleFg = new SolidColorBrush(Color.FromArgb(255, 154, 163, 178));
 
+        int activeRailSlot = -1;
         for (int i = 0; i < btns.Length; i++)
         {
             bool active = railTabIndices[i] == _activeTab;
+            if (active) activeRailSlot = i;
             btns[i].Width = active ? 92 : 34;
             btns[i].Padding = active ? new Thickness(10, 0, 10, 0) : new Thickness(0);
-            btns[i].Background = active ? activeBg : idleBg;
-            btns[i].BorderBrush = active ? activeBorder : idleBg;
-            btns[i].BorderThickness = active ? new Thickness(1) : new Thickness(0);
+            btns[i].Background = idleBg;
+            btns[i].BorderBrush = idleBg;
+            btns[i].BorderThickness = new Thickness(0);
             labels[i].Visibility = active ? Visibility.Visible : Visibility.Collapsed;
             labels[i].Foreground = active ? activeFg : idleFg;
             icons[i].Foreground = active ? activeFg : idleFg;
+        }
+
+        if (TabSelectionPill is not null)
+        {
+            if (activeRailSlot >= 0)
+            {
+                TabSelectionPill.Visibility = Visibility.Visible;
+                float targetX = activeRailSlot * 40f;
+                MotionKit.AnimateSpringTranslation(TabSelectionPill, new Vector3(targetX, 0f, 0f), useSelectionGlide: true);
+            }
+            else
+            {
+                TabSelectionPill.Visibility = Visibility.Collapsed;
+            }
         }
 
         // Right-rail icon pills for Alerts (6) and Calendar (7)
@@ -992,36 +1016,7 @@ public sealed partial class IslandWindow : Window
 
     private static void AnimateTabPanelEntrance(FrameworkElement panel, int direction)
     {
-        try
-        {
-            var visual = ElementCompositionPreview.GetElementVisual(panel);
-            var compositor = visual.Compositor;
-
-            float startX = direction == 0 ? 0f : (direction > 0 ? 11f : -11f);
-            float startY = direction == 0 ? 6f : 1.5f;
-            visual.Properties.InsertVector3("Translation", new Vector3(startX, startY, 0f));
-            visual.CenterPoint = new Vector3((float)Math.Max(1.0, panel.ActualWidth / 2.0), (float)Math.Max(1.0, panel.ActualHeight / 2.0), 0f);
-            visual.Scale = new Vector3(0.986f, 0.986f, 1f);
-            visual.Opacity = 0f;
-
-            var transAnim = compositor.CreateSpringVector3Animation();
-            transAnim.DampingRatio = 0.94f;
-            transAnim.Period = TimeSpan.FromMilliseconds(32);
-            transAnim.FinalValue = Vector3.Zero;
-            visual.StartAnimation("Translation", transAnim);
-
-            var scaleAnim = compositor.CreateSpringVector3Animation();
-            scaleAnim.DampingRatio = 0.95f;
-            scaleAnim.Period = TimeSpan.FromMilliseconds(32);
-            scaleAnim.FinalValue = Vector3.One;
-            visual.StartAnimation(nameof(visual.Scale), scaleAnim);
-
-            var opacityAnim = compositor.CreateScalarKeyFrameAnimation();
-            opacityAnim.Duration = TimeSpan.FromMilliseconds(145);
-            opacityAnim.InsertKeyFrame(1.0f, 1.0f);
-            visual.StartAnimation(nameof(visual.Opacity), opacityAnim);
-        }
-        catch { }
+        MotionKit.AnimateContentCrossfade(panel, null, direction);
     }
 
     private void RootGrid_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
@@ -1417,9 +1412,13 @@ public sealed partial class IslandWindow : Window
         _collapseDelayTimer.Stop();
         _openedExternally = false;
         _bannerDismissTimer.Stop();
-        if (!_isExpanded && !_showingBanner && !_hoverExpandTimer.IsEnabled && !App.GamingMode.IsActive)
+        if (!_isExpanded && !_showingBanner && !_showingHud && !App.GamingMode.IsActive)
         {
-            _hoverExpandTimer.Start();
+            SetHoverPeekVisual(true);
+            if (!_hoverExpandTimer.IsEnabled)
+            {
+                _hoverExpandTimer.Start();
+            }
         }
     }
 
@@ -1428,6 +1427,7 @@ public sealed partial class IslandWindow : Window
         if (BannerReplyBox is not null && BannerReplyBox.FocusState != FocusState.Unfocused) return;
         _isPointerInside = false;
         _hoverExpandTimer.Stop();
+        SetHoverPeekVisual(false);
         if (_showingBanner)
         {
             _bannerDismissTimer.Start();
@@ -1435,6 +1435,30 @@ public sealed partial class IslandWindow : Window
         else if (_isExpanded && !_openedExternally && !ShouldHoldExpandedForBackgroundTask() && !IsInteractingWithExpandedNotch())
         {
             _collapseDelayTimer.Start();
+        }
+    }
+
+    private void SetHoverPeekVisual(bool active)
+    {
+        if (_hoverPeekActive == active) return;
+        _hoverPeekActive = active;
+        if (NotchHost is null) return;
+        if (active && !_isExpanded && !App.GamingMode.IsActive)
+        {
+            var center = new Vector3((float)Math.Max(1.0, NotchHost.ActualWidth * 0.5), 0f, 0f);
+            MotionKit.AnimateSpringScale(NotchHost, new Vector3(1.035f, 1.02f, 1f), center, useIslandExpand: true);
+            if (NotchOutlinePath is not null)
+            {
+                bool isLight = DisplayMotionHelper.ResolveEffectiveTheme(App.Settings.CurrentPreset) == ElementTheme.Light;
+                NotchOutlinePath.Stroke = GlassChromeHelper.CreateSpecularRimBrush(isLight);
+                NotchOutlinePath.StrokeThickness = 1.0;
+            }
+        }
+        else
+        {
+            var center = new Vector3((float)Math.Max(1.0, NotchHost.ActualWidth * 0.5), 0f, 0f);
+            MotionKit.AnimateSpringScale(NotchHost, Vector3.One, center);
+            ApplyNotchSurfaceVisual();
         }
     }
 
@@ -1964,6 +1988,10 @@ public sealed partial class IslandWindow : Window
         UpdateSyncedLyricLine(s);
     }
 
+    private GlassChromeAttachment? _glassChrome;
+    private bool _lastMediaIsPlaying;
+    private bool _hoverPeekActive;
+    private Color? _cachedMediaDominant;
     private TrackLyricsResult? _activeLyrics;
     private string _activeLyricsTrackKey = string.Empty;
 
@@ -2022,6 +2050,15 @@ public sealed partial class IslandWindow : Window
         MediaArtistText.Text = s.HasSession ? s.Artist : "Start music or video in any app";
         MediaPlayPauseIcon.Glyph = s.IsPlaying ? "\uE769" : "\uE768";
         MediaPlayPauseIcon.Margin = s.IsPlaying ? new Thickness(0) : new Thickness(1, 0, 0, 0);
+        if (s.IsPlaying != _lastMediaIsPlaying)
+        {
+            _lastMediaIsPlaying = s.IsPlaying;
+            if (ExpandedAlbumArtFrame is not null)
+            {
+                float artScale = s.IsPlaying ? 1.0f : 0.92f;
+                MotionKit.AnimateSpringScale(ExpandedAlbumArtFrame, new Vector3(artScale, artScale, 1f), useIslandExpand: s.IsPlaying);
+            }
+        }
 
         UpdateTimeline(s);
 
@@ -2074,20 +2111,24 @@ public sealed partial class IslandWindow : Window
 
     private void ApplyMediaAmbientBleed(Color? dominant)
     {
-        if (dominant is null)
+        _cachedMediaDominant = dominant;
+        if (dominant is null || App.GamingMode.IsActive)
         {
             MediaAmbientCard.Background = new SolidColorBrush(Colors.Transparent);
             return;
         }
 
         var c = dominant.Value;
-        var bleed = new LinearGradientBrush
+        var bleed = new RadialGradientBrush
         {
-            StartPoint = new global::Windows.Foundation.Point(0, 0),
-            EndPoint = new global::Windows.Foundation.Point(1, 1)
+            Center = new global::Windows.Foundation.Point(0.18, 0.45),
+            GradientOrigin = new global::Windows.Foundation.Point(0.16, 0.40),
+            RadiusX = 0.78,
+            RadiusY = 0.95
         };
-        bleed.GradientStops.Add(new GradientStop { Color = Color.FromArgb(41, c.R, c.G, c.B), Offset = 0.0 });
-        bleed.GradientStops.Add(new GradientStop { Color = Color.FromArgb(0, c.R, c.G, c.B), Offset = 0.78 });
+        bleed.GradientStops.Add(new GradientStop { Color = Color.FromArgb(56, c.R, c.G, c.B), Offset = 0.0 });
+        bleed.GradientStops.Add(new GradientStop { Color = Color.FromArgb(20, c.R, c.G, c.B), Offset = 0.52 });
+        bleed.GradientStops.Add(new GradientStop { Color = Color.FromArgb(0, c.R, c.G, c.B), Offset = 1.0 });
         MediaAmbientCard.Background = bleed;
     }
 
@@ -2103,10 +2144,33 @@ public sealed partial class IslandWindow : Window
     private void AnimateEqualizerBars()
     {
         _eqTick = (_eqTick + 1) % 4;
-        EqBar1.Height = _eqTick switch { 0 => 6, 1 => 13, 2 => 8, _ => 11 };
-        EqBar2.Height = _eqTick switch { 0 => 13, 1 => 7, 2 => 14, _ => 9 };
-        EqBar3.Height = _eqTick switch { 0 => 8, 1 => 11, 2 => 5, _ => 13 };
-        EqBar4.Height = _eqTick switch { 0 => 11, 1 => 6, 2 => 12, _ => 7 };
+        float s1 = _eqTick switch { 0 => 0.42f, 1 => 0.94f, 2 => 0.58f, _ => 0.80f };
+        float s2 = _eqTick switch { 0 => 0.92f, 1 => 0.50f, 2 => 1.00f, _ => 0.64f };
+        float s3 = _eqTick switch { 0 => 0.56f, 1 => 0.78f, 2 => 0.36f, _ => 0.92f };
+        float s4 = _eqTick switch { 0 => 0.78f, 1 => 0.44f, 2 => 0.86f, _ => 0.52f };
+
+        AnimateEqBarGpu(EqBar1, s1);
+        AnimateEqBarGpu(EqBar2, s2);
+        AnimateEqBarGpu(EqBar3, s3);
+        AnimateEqBarGpu(EqBar4, s4);
+    }
+
+    private static void AnimateEqBarGpu(FrameworkElement bar, float scaleY)
+    {
+        try
+        {
+            var visual = ElementCompositionPreview.GetElementVisual(bar);
+            visual.CenterPoint = new Vector3(1.25f, 14f, 0f);
+            if (DisplayMotionHelper.IsReducedMotionEnabled())
+            {
+                visual.StopAnimation(nameof(visual.Scale));
+                visual.Scale = new Vector3(1f, scaleY, 1f);
+                return;
+            }
+            var spring = MotionKit.SelectionGlideSpring(visual.Compositor, new Vector3(1f, scaleY, 1f));
+            visual.StartAnimation(nameof(visual.Scale), spring);
+        }
+        catch { }
     }
 
     private static string FormatDuration(TimeSpan t)
@@ -3761,11 +3825,21 @@ public sealed partial class IslandWindow : Window
         if (NotchOutlinePath is null) return;
         if (active)
         {
-            NotchOutlinePath.Stroke = new SolidColorBrush(Color.FromArgb(170, 96, 165, 250));
+            NotchOutlinePath.Stroke = new SolidColorBrush(Color.FromArgb(204, 240, 246, 255));
             NotchOutlinePath.StrokeThickness = 1.5;
+            if (NotchHost is not null)
+            {
+                var center = new Vector3((float)Math.Max(1.0, NotchHost.ActualWidth * 0.5), 0f, 0f);
+                MotionKit.AnimateSpringScale(NotchHost, new Vector3(1.025f, 1.025f, 1f), center, useIslandExpand: true);
+            }
         }
         else
         {
+            if (NotchHost is not null)
+            {
+                var center = new Vector3((float)Math.Max(1.0, NotchHost.ActualWidth * 0.5), 0f, 0f);
+                MotionKit.AnimateSpringScale(NotchHost, Vector3.One, center);
+            }
             NotchOutlinePath.StrokeThickness = 0.75;
             ApplyNotchSurfaceVisual();
         }
@@ -4006,17 +4080,23 @@ public sealed partial class IslandWindow : Window
     private void ApplyNotchSurfaceVisual()
     {
         if (NotchOutlinePath is null) return;
+        var spec = App.Settings.CurrentPreset;
+        bool isLight = DisplayMotionHelper.ResolveEffectiveTheme(spec) == ElementTheme.Light;
+        bool lightweight = App.GamingMode.IsActive || App.StreamingMode.IsActive;
+        _glassChrome?.UpdateState(isLight, lightweight);
+
         if (!_isExpanded && !_showingBanner && !_showingHud)
         {
             NotchOutlinePath.Fill = MatteIdleFillBrush;
-            NotchOutlinePath.Stroke = MatteIdleStrokeBrush;
-            NotchOutlinePath.StrokeThickness = 0.75;
+            NotchOutlinePath.Stroke = _hoverPeekActive
+                ? GlassChromeHelper.CreateSpecularRimBrush(isLight)
+                : MatteIdleStrokeBrush;
+            NotchOutlinePath.StrokeThickness = _hoverPeekActive ? 1.0 : 0.75;
         }
         else
         {
-            var spec = App.Settings.CurrentPreset;
             NotchOutlinePath.Fill = new SolidColorBrush(spec.NotchSurfaceFill);
-            NotchOutlinePath.Stroke = new SolidColorBrush(spec.SpecularBorder);
+            NotchOutlinePath.Stroke = GlassChromeHelper.CreateSpecularRimBrush(isLight);
             NotchOutlinePath.StrokeThickness = 1.0;
         }
     }
