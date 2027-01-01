@@ -79,22 +79,41 @@
             <SolidColorBrush x:Key="SurfaceFillActive" Color="#2EFFFFFF" />
             <SolidColorBrush x:Key="SurfaceFillInverse" Color="#EAEFF5" />
 
+            <!-- Glass Interaction & Keycap Surfaces -->
+            <SolidColorBrush x:Key="SurfaceFillGlassHover" Color="#24FFFFFF" />
+            <SolidColorBrush x:Key="SurfaceFillGlassPressed" Color="#34FFFFFF" />
+            <SolidColorBrush x:Key="SurfaceKeycapFill" Color="#1AFFFFFF" />
+
             <!-- Hairline Borders & Directional Liquid Glass Specular Rim -->
+            <SolidColorBrush x:Key="BorderHairline" Color="#16FFFFFF" />
             <SolidColorBrush x:Key="BorderDivider" Color="#14FFFFFF" />
-            <SolidColorBrush x:Key="BorderSubtle" Color="#1AFFFFFF" />
-            <SolidColorBrush x:Key="BorderStrong" Color="#28FFFFFF" />
+            <SolidColorBrush x:Key="BorderSubtle" Color="#1CFFFFFF" />
+            <SolidColorBrush x:Key="BorderStrong" Color="#2EFFFFFF" />
+            <SolidColorBrush x:Key="BorderKeycap" Color="#30FFFFFF" />
             <LinearGradientBrush x:Key="RimSpecularBrush" StartPoint="0,0" EndPoint="0,1">
-                <GradientStop Color="#36FFFFFF" Offset="0" />
-                <GradientStop Color="#14FFFFFF" Offset="0.48" />
-                <GradientStop Color="#20FFFFFF" Offset="1" />
+                <GradientStop Color="#6BFFFFFF" Offset="0" />
+                <GradientStop Color="#22FFFFFF" Offset="0.28" />
+                <GradientStop Color="#18FFFFFF" Offset="0.65" />
+                <GradientStop Color="#2EFFFFFF" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="RimSpecularLightBrush" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#CCFFFFFF" Offset="0" />
+                <GradientStop Color="#44FFFFFF" Offset="0.34" />
+                <GradientStop Color="#1E0F172A" Offset="0.72" />
+                <GradientStop Color="#340F172A" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="InnerTopSheenBrush" StartPoint="0,0" EndPoint="1,0">
+                <GradientStop Color="#08FFFFFF" Offset="0" />
+                <GradientStop Color="#48FFFFFF" Offset="0.5" />
+                <GradientStop Color="#08FFFFFF" Offset="1" />
             </LinearGradientBrush>
 
             <!-- Monochrome Luminance Text Hierarchy (All >= 4.5:1 on #CC0B0D12) -->
-            <SolidColorBrush x:Key="TextPrimary" Color="#F2FFFFFF" />
-            <SolidColorBrush x:Key="TextSecondary" Color="#B8FFFFFF" />
-            <SolidColorBrush x:Key="TextTertiary" Color="#94FFFFFF" />
+            <SolidColorBrush x:Key="TextPrimary" Color="#F5FFFFFF" />
+            <SolidColorBrush x:Key="TextSecondary" Color="#C2FFFFFF" />
+            <SolidColorBrush x:Key="TextTertiary" Color="#99FFFFFF" />
             <SolidColorBrush x:Key="TextOnInverse" Color="#0B0D12" />
-            <SolidColorBrush x:Key="StatusMonochromeBrush" Color="#DCE3EE" />
+            <SolidColorBrush x:Key="StatusMonochromeBrush" Color="#E2E8F0" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>
