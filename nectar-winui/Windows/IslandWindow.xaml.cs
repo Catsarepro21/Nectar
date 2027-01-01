@@ -61,6 +61,13 @@ public sealed partial class IslandWindow : Window
     private readonly FileBadgeService _fileBadges = new();
     private readonly List<GlassChromeAttachment> _shelfChrome = [];
     private bool _shelfDragActive, _shelfRenderPending;
+    private DateTimeOffset? _lastCaughtFileUtc;
+    private bool _isOsDragOver;
+    private bool _caughtFileAutoPeeking;
+    private readonly DispatcherTimer _caughtFilePeekTimer;
+    private readonly DispatcherTimer _postDragCollapseTimer;
+    private int? _activeBannerTargetTab;
+    private Action? _activeBannerAction;
     private List<AudioOutputDevice> _audioDevices = [];
 
     private bool _phoneBadgeVisible, _phoneSweepActive;
@@ -267,15 +274,39 @@ public sealed partial class IslandWindow : Window
             }
         };
 
-        // Snappy 60ms hover-intent debounce for instant hover-to-expand (zero click required)
-        _hoverExpandTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
+        // Calm 190ms hover-intent debounce (immediate hover-peek feedback, no accidental opens reaching for browser tabs)
+        _hoverExpandTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ShellIntuitionEngine.IslandHoverIntentMs) };
         _hoverExpandTimer.Tick += (_, _) =>
         {
             _hoverExpandTimer.Stop();
-            if (_isPointerInside && !_isExpanded && !App.GamingMode.IsActive && !IsCursorOnPhoneBadge())
+            if (_isPointerInside && !_isExpanded && !App.GamingMode.IsActive && !IsCursorOnPhoneBadge()
+                && !ShouldSuppressNotchHoverExpand())
             {
-                _activeTab = App.Media.Current.HasSession ? 1 : 0;
+                _activeTab = ResolveContextualOpenTab();
                 SetExpanded(true);
+            }
+        };
+
+        _caughtFilePeekTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ShellIntuitionEngine.CaughtFileAutoPeekMs) };
+        _caughtFilePeekTimer.Tick += (_, _) =>
+        {
+            _caughtFilePeekTimer.Stop();
+            _caughtFileAutoPeeking = false;
+            if (_isExpanded && _activeTab == 5 && !_isPointerInside && !_shelfDragActive && !_openedExternally && !IsInteractingWithExpandedNotch())
+            {
+                SetExpanded(false);
+            }
+        };
+
+        _postDragCollapseTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ShellIntuitionEngine.PostDragCollapseMs) };
+        _postDragCollapseTimer.Tick += (_, _) =>
+        {
+            _postDragCollapseTimer.Stop();
+            if (_isExpanded && _activeTab == 5 && !_shelfDragActive && !_isPointerInside && !IsInteractingWithExpandedNotch())
+            {
+                _caughtFileAutoPeeking = false;
+                _openedExternally = false;
+                SetExpanded(false);
             }
         };
 
@@ -284,6 +315,8 @@ public sealed partial class IslandWindow : Window
         _collapseDelayTimer.Tick += (_, _) =>
         {
             _collapseDelayTimer.Stop();
+            _caughtFilePeekTimer.Stop();
+            _postDragCollapseTimer.Stop();
             if (!IsInteractingWithExpandedNotch() && _isExpanded && !_openedExternally && !ShouldHoldExpandedForBackgroundTask())
             {
                 SetExpanded(false);
@@ -575,6 +608,8 @@ public sealed partial class IslandWindow : Window
             }
             bool added = !_queuedDropFiles.Contains(filePath, StringComparer.OrdinalIgnoreCase);
             if (added) _queuedDropFiles.Add(filePath);
+            _lastCaughtFileUtc = DateTimeOffset.UtcNow;
+            UpdateDropQueueEarBadge();
             if (_isExpanded && _activeTab == 5)
             {
                 if (added) RenderDropShelf();
@@ -598,13 +633,83 @@ public sealed partial class IslandWindow : Window
                 _queuedDropFiles.Insert(0, evt.FullPath);
                 if (_queuedDropFiles.Count > 16) _queuedDropFiles.RemoveAt(_queuedDropFiles.Count - 1);
             }
+            _lastCaughtFileUtc = evt.CaughtAtUtc;
             RenderDropShelf();
-            string title = evt.Kind == CaughtFileKind.Screenshot ? "Screenshot Ready" : "Download Ready";
-            string sub = evt.Kind == CaughtFileKind.Screenshot
-                ? $"{evt.FileName} · Drag from Drop or Trash after use"
-                : $"{evt.FileName} · Staged in Drop shelf";
-            ShowTransientToast(title, evt.FileName, sub);
+            UpdateDropQueueEarBadge();
+
+            if (!App.GamingMode.IsActive)
+            {
+                _caughtFileAutoPeeking = true;
+                _postDragCollapseTimer.Stop();
+                if (!_isExpanded || _activeTab != 5)
+                {
+                    OpenExpandedTab(5, openedExternally: false, toggleIfAlreadyOpen: false);
+                }
+                else
+                {
+                    _collapseDelayTimer.Stop();
+                }
+                SetDropStatusText(evt.Kind == CaughtFileKind.Screenshot
+                    ? $"Screenshot ready: {evt.FileName} · Drag out"
+                    : $"Download ready: {evt.FileName} · Drag out");
+                _caughtFilePeekTimer.Stop();
+                if (!_isPointerInside && !_shelfDragActive)
+                {
+                    _caughtFilePeekTimer.Start();
+                }
+            }
         });
+    }
+
+    private int ResolveContextualOpenTab()
+    {
+        bool hasFreshCaught = _isOsDragOver
+            || (_queuedDropFiles.Count > 0 && ShellIntuitionEngine.IsFreshCaughtFile(_lastCaughtFileUtc, DateTimeOffset.UtcNow));
+        bool isMediaPlaying = App.Media.Current.HasSession && App.Media.Current.IsPlaying;
+        int unseenWin = App.Notifications.IsSupported
+            ? App.Notifications.Items.Count(it => !_seenAlertIds.Contains(it.Id.ToString()))
+            : 0;
+        int unreadAlerts = App.BlueBubbles.UnreadCount + unseenWin;
+        return ShellIntuitionEngine.ResolveContextualOpenTab(
+            hasFreshCaughtFileOrDrag: hasFreshCaught,
+            isMediaPlaying: isMediaPlaying,
+            isFocusRunning: _focusRunning,
+            unreadAlertsCount: unreadAlerts);
+    }
+
+    private bool ShouldSuppressNotchHoverExpand()
+    {
+        bool left = (GetAsyncKeyState(0x01) & 0x8000) != 0;
+        bool right = (GetAsyncKeyState(0x02) & 0x8000) != 0;
+        bool middle = (GetAsyncKeyState(0x04) & 0x8000) != 0;
+        return ShellIntuitionEngine.ShouldSuppressHoverExpand(left, right, middle, _isOsDragOver);
+    }
+
+    private void UpdateDropQueueEarBadge()
+    {
+        if (DropQueueEarBadge is null || DropQueueEarText is null) return;
+        int count = _queuedDropFiles.Count;
+        bool visible = count > 0;
+        bool wasVisible = DropQueueEarBadge.Visibility == Visibility.Visible;
+        DropQueueEarText.Text = count > 9 ? "9+" : count.ToString();
+        DropQueueEarBadge.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        if (visible != wasVisible && !_isExpanded && !_showingBanner && !_showingHud)
+        {
+            ResizeAndPositionIsland();
+        }
+    }
+
+    private void DropQueueEarBadge_Click(object sender, RoutedEventArgs e)
+    {
+        _hoverExpandTimer.Stop();
+        OpenExpandedTab(5, openedExternally: true, toggleIfAlreadyOpen: false);
+    }
+
+    private void DropQueueEarBadge_PointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        if (_isExpanded || App.GamingMode.IsActive || ShouldSuppressNotchHoverExpand()) return;
+        _hoverExpandTimer.Stop();
+        OpenExpandedTab(5, openedExternally: false, toggleIfAlreadyOpen: false);
     }
 
     private void ConfigureWindowChrome()
@@ -657,6 +762,9 @@ public sealed partial class IslandWindow : Window
         if (!expanded)
         {
             _openedExternally = false;
+            _caughtFileAutoPeeking = false;
+            _caughtFilePeekTimer.Stop();
+            _postDragCollapseTimer.Stop();
         }
         if (expanded)
         {
@@ -763,7 +871,7 @@ public sealed partial class IslandWindow : Window
         }
         else
         {
-            targetW = (App.Media.Current.HasSession ? CollapsedMediaWidth : (_focusRunning ? CollapsedIdleWidth + 68.0 : CollapsedIdleWidth)) + (_phoneBadgeVisible ? 106 : 0);
+            targetW = (App.Media.Current.HasSession ? CollapsedMediaWidth : (_focusRunning ? CollapsedIdleWidth + 68.0 : CollapsedIdleWidth)) + (_phoneBadgeVisible ? 106 : 0) + (_queuedDropFiles.Count > 0 ? 44 : 0);
             targetH = CollapsedHeight;
         }
 
@@ -1347,7 +1455,7 @@ public sealed partial class IslandWindow : Window
         if (CtrlPowerPlanText is not null) CtrlPowerPlanText.Text = plan;
     }
 
-    public void ShowTransientToast(string appName, string title, string body)
+    public void ShowTransientToast(string appName, string title, string body, int? targetTab = null, Action? onClick = null)
     {
         DispatcherQueue.TryEnqueue(() =>
         {
@@ -1360,6 +1468,8 @@ public sealed partial class IslandWindow : Window
             _activeBannerToast = null;
             _activeBlueBubblesMessage = null;
             _activeBannerOtp = null;
+            _activeBannerTargetTab = ShellIntuitionEngine.ResolveBannerTargetTab(appName, title, body, targetTab);
+            _activeBannerAction = onClick;
             if (BannerOtpBtn is not null) BannerOtpBtn.Visibility = Visibility.Collapsed;
             if (BannerQuickReplyRow is not null) BannerQuickReplyRow.Visibility = Visibility.Collapsed;
 
@@ -1415,7 +1525,7 @@ public sealed partial class IslandWindow : Window
         if (IsCursorOnPhoneBadge()) return;
         if (!_isExpanded)
         {
-            _activeTab = App.Media.Current.HasSession ? 1 : 0;
+            _activeTab = ResolveContextualOpenTab();
             SetExpanded(true);
         }
     }
@@ -1426,16 +1536,29 @@ public sealed partial class IslandWindow : Window
         SetExpanded(false);
     }
 
+    private bool IsActiveBannerInteractive() =>
+        _activeBlueBubblesMessage is not null
+        || _activeBannerToast is not null
+        || _activeBannerAction is not null
+        || _activeBannerTargetTab.HasValue
+        || (BannerOtpBtn?.Visibility == Visibility.Visible)
+        || (BannerQuickReplyRow?.Visibility == Visibility.Visible);
+
     private void RootGrid_PointerEntered(object sender, PointerRoutedEventArgs e)
     {
         _isPointerInside = true;
         _collapseDelayTimer.Stop();
+        _caughtFilePeekTimer.Stop();
+        _postDragCollapseTimer.Stop();
         _openedExternally = false;
-        _bannerDismissTimer.Stop();
+        if (_showingBanner && IsActiveBannerInteractive())
+        {
+            _bannerDismissTimer.Stop();
+        }
         if (!_isExpanded && !_showingBanner && !_showingHud && !App.GamingMode.IsActive)
         {
             SetHoverPeekVisual(true);
-            if (!_hoverExpandTimer.IsEnabled)
+            if (!ShouldSuppressNotchHoverExpand() && !_hoverExpandTimer.IsEnabled)
             {
                 _hoverExpandTimer.Start();
             }
@@ -1450,11 +1573,19 @@ public sealed partial class IslandWindow : Window
         SetHoverPeekVisual(false);
         if (_showingBanner)
         {
-            _bannerDismissTimer.Start();
+            if (!_bannerDismissTimer.IsEnabled) _bannerDismissTimer.Start();
         }
         else if (_isExpanded && !_openedExternally && !ShouldHoldExpandedForBackgroundTask() && !IsInteractingWithExpandedNotch())
         {
-            _collapseDelayTimer.Start();
+            if (_caughtFileAutoPeeking)
+            {
+                _caughtFilePeekTimer.Stop();
+                _caughtFilePeekTimer.Start();
+            }
+            else
+            {
+                _collapseDelayTimer.Start();
+            }
         }
     }
 
@@ -1503,11 +1634,7 @@ public sealed partial class IslandWindow : Window
         if (delta == 0) return;
 
         _lastTabWheelTick = nowTick;
-        int[] mainTabs = [0, 1, 2, 3, 4, 5, 8];
-        int curIdx = Array.IndexOf(mainTabs, _activeTab);
-        int nextTab = curIdx < 0
-            ? (delta < 0 ? 0 : 8)
-            : mainTabs[(curIdx + (delta < 0 ? 1 : -1) + mainTabs.Length) % mainTabs.Length];
+        int nextTab = ShellIntuitionEngine.StepVisualTab(_activeTab, delta);
 
         _activeTab = nextTab;
         ApplyActiveTabVisuals();
@@ -1727,10 +1854,11 @@ public sealed partial class IslandWindow : Window
                 {
                     _topEdgeEnterTick = nowTick;
                 }
-                else if ((nowTick - _topEdgeEnterTick) * 1000.0 / Stopwatch.Frequency >= 60.0)
+                else if (!ShouldSuppressNotchHoverExpand()
+                    && (nowTick - _topEdgeEnterTick) * 1000.0 / Stopwatch.Frequency >= ShellIntuitionEngine.IslandHoverIntentMs)
                 {
                     _topEdgeEnterTick = 0;
-                    _activeTab = App.Media.Current.HasSession ? 1 : 0;
+                    _activeTab = ResolveContextualOpenTab();
                     SetExpanded(true);
                 }
             }
@@ -1756,10 +1884,11 @@ public sealed partial class IslandWindow : Window
                 {
                     _topEdgeEnterTick = nowTick;
                 }
-                else if ((nowTick - _topEdgeEnterTick) * 1000.0 / Stopwatch.Frequency >= 60.0)
+                else if (!ShouldSuppressNotchHoverExpand()
+                    && (nowTick - _topEdgeEnterTick) * 1000.0 / Stopwatch.Frequency >= ShellIntuitionEngine.IslandHoverIntentMs)
                 {
                     _topEdgeEnterTick = 0;
-                    _activeTab = App.Media.Current.HasSession ? 1 : 0;
+                    _activeTab = ResolveContextualOpenTab();
                     SetExpanded(true);
                 }
             }
@@ -1789,7 +1918,25 @@ public sealed partial class IslandWindow : Window
 
         // OLE owns Escape and mouse release during a shelf drag. Never collapse its source.
         if (_shelfDragActive) return;
-        // 2. Keep expanded notch open continuously while interacting or externally latched; collapse 280ms after leaving
+        // 1c. Universal Dismiss for active banners on Escape or outside click
+        if (_showingBanner && !_isExpanded)
+        {
+            if ((GetAsyncKeyState(0x1B) & 0x8000) != 0)
+            {
+                DismissEphemeralOverlays();
+                return;
+            }
+            bool bannerLeftDown = (GetAsyncKeyState(0x01) & 0x8000) != 0;
+            if (bannerLeftDown && !_prevLeftDown && !pointerInNotch)
+            {
+                _prevLeftDown = bannerLeftDown;
+                DismissEphemeralOverlays();
+                return;
+            }
+            _prevLeftDown = bannerLeftDown;
+        }
+
+        // 2. Keep expanded notch open continuously while interacting or externally latched; collapse after leaving
         if (_isExpanded)
         {
             if ((GetAsyncKeyState(0x1B) & 0x8000) != 0)
@@ -1797,6 +1944,17 @@ public sealed partial class IslandWindow : Window
                 _openedExternally = false;
                 SetExpanded(false);
                 return;
+            }
+            if (!_openedExternally)
+            {
+                bool outsideLeftDown = (GetAsyncKeyState(0x01) & 0x8000) != 0;
+                if (outsideLeftDown && !_prevLeftDown && !pointerInNotch && !IsInteractingWithExpandedNotch())
+                {
+                    _prevLeftDown = outsideLeftDown;
+                    SetExpanded(false);
+                    return;
+                }
+                _prevLeftDown = outsideLeftDown;
             }
             if (_openedExternally)
             {
@@ -3125,6 +3283,8 @@ public sealed partial class IslandWindow : Window
         _activeBannerToast = null;
         _activeBlueBubblesMessage = null;
         _activeBannerOtp = null;
+        _activeBannerTargetTab = null;
+        _activeBannerAction = null;
         if (BannerOtpBtn is not null) BannerOtpBtn.Visibility = Visibility.Collapsed;
         if (BannerQuickReplyRow is not null) BannerQuickReplyRow.Visibility = Visibility.Collapsed;
 
@@ -3384,6 +3544,7 @@ public sealed partial class IslandWindow : Window
     {
         if (DropShelfPanel is null || !_isExpanded || _activeTab != 5) return;
         if (_shelfDragActive) { _shelfRenderPending = true; return; }
+        UpdateDropQueueEarBadge();
         _shelfRenderPending = false;
         DisposeShelfChrome();
         DropShelfPanel.Children.Clear();
@@ -3726,7 +3887,13 @@ public sealed partial class IslandWindow : Window
             _queuedDropFiles.Remove(path);
             _shelfRenderPending = true;
         }
-        if (copied || moved) SetDropStatusText("File dropped");
+        if (copied || moved)
+        {
+            SetDropStatusText("File dropped");
+            _caughtFilePeekTimer.Stop();
+            _postDragCollapseTimer.Stop();
+            _postDragCollapseTimer.Start();
+        }
         else if (DropStatusSubtitle?.Text == "Drag to an app • Esc to cancel") SetDropStatusText("Drag cancelled");
         if (screenshot && copied && File.Exists(path))
         {
@@ -4004,6 +4171,7 @@ public sealed partial class IslandWindow : Window
     private void DropZone_DragOver(object sender, DragEventArgs e)
     {
         if (_shelfDragActive) { e.AcceptedOperation = DataPackageOperation.None; e.Handled = true; return; }
+        _isOsDragOver = true;
         e.AcceptedOperation = DataPackageOperation.Copy;
         ApplyDragHighlight(true);
         if (!_isExpanded || _activeTab != 5)
@@ -4014,11 +4182,13 @@ public sealed partial class IslandWindow : Window
 
     private void DropZone_DragLeave(object sender, DragEventArgs e)
     {
+        _isOsDragOver = false;
         ApplyDragHighlight(false);
     }
 
     private async void DropZone_Drop(object sender, DragEventArgs e)
     {
+        _isOsDragOver = false;
         ApplyDragHighlight(false);
         if (_shelfDragActive) { e.AcceptedOperation = DataPackageOperation.None; e.Handled = true; return; }
         bool changed = false;
@@ -5126,9 +5296,13 @@ public sealed partial class IslandWindow : Window
     {
         var bb = _activeBlueBubblesMessage;
         var toast = _activeBannerToast;
+        var action = _activeBannerAction;
+        int? targetTab = _activeBannerTargetTab;
         DismissEphemeralOverlays();
         if (bb is not null) _ = NotificationService.TryActivateBlueBubbles(bb.ChatGuid, bb.MessageGuid);
         else if (toast is not null) App.Notifications.ActivateToast(toast);
+        else if (action is not null) action();
+        else if (targetTab.HasValue) OpenExpandedTab(targetTab.Value, openedExternally: true, toggleIfAlreadyOpen: false);
     }
 
     private void NotifBannerDismiss_Click(object sender, RoutedEventArgs e)

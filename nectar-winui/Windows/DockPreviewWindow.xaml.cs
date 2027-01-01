@@ -36,6 +36,9 @@ public sealed partial class DockPreviewWindow : Window
     private bool _isVisible;
     private bool _isPointerInside;
     private int _lastWindowXPx;
+    private int _anchorCenterScreenX;
+    private int _dockTopScreenY;
+    private readonly OverlayDismissWatcher _dismissWatcher;
     private GlassChromeAttachment? _glassChrome;
 
     public bool IsPointerInsideOrVisible => _isVisible && _isPointerInside;
@@ -57,21 +60,31 @@ public sealed partial class DockPreviewWindow : Window
         ApplyGlassPreset(App.Settings.CurrentPreset);
         App.Settings.PresetChanged += OnPresetChanged;
 
-        _hideDelayTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
+        _hideDelayTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ShellIntuitionEngine.DockPreviewHideGraceMs) };
         _hideDelayTimer.Tick += (_, _) =>
         {
             _hideDelayTimer.Stop();
-            if (!_isPointerInside)
+            if (_isPointerInside) return;
+            if (IsCursorInSafeCorridor())
             {
-                MotionKit.AnimateSurfaceExit(PreviewSurface, new Vector3(0f, 8f, 0f), toScale: 0.94f, onCompleted: HideImmediate);
+                _hideDelayTimer.Start();
+                return;
             }
+            MotionKit.AnimateSurfaceExit(PreviewSurface, new Vector3(0f, 8f, 0f), toScale: 0.94f, onCompleted: HideImmediate);
         };
+
+        _dismissWatcher = new OverlayDismissWatcher(
+            _hwnd,
+            isVisible: () => _isVisible,
+            isPinned: () => false,
+            onDismiss: HideImmediate);
 
         Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
 
         Closed += (_, _) =>
         {
             _hideDelayTimer.Stop();
+            _dismissWatcher.Dispose();
             UnregisterActiveThumbnail();
             App.Settings.PresetChanged -= OnPresetChanged;
             _glassChrome?.Dispose();
@@ -143,6 +156,8 @@ public sealed partial class DockPreviewWindow : Window
         }
 
         _hideDelayTimer.Stop();
+        _anchorCenterScreenX = anchorCenterScreenX;
+        _dockTopScreenY = dockTopScreenY;
         _activeItem = item;
         WindowTitleText.Text = item.Title;
 
@@ -172,6 +187,7 @@ public sealed partial class DockPreviewWindow : Window
         _lastWindowXPx = xPx;
         _isVisible = true;
         Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNOACTIVATE);
+        _dismissWatcher.Arm();
         RegisterThumbnail(item.Hwnd, scale);
 
         if (!wasVisible)
@@ -207,6 +223,7 @@ public sealed partial class DockPreviewWindow : Window
     public void HideImmediate()
     {
         _hideDelayTimer.Stop();
+        _dismissWatcher.Disarm();
         _isPointerInside = false;
         _activeItem = null;
         UnregisterActiveThumbnail();
@@ -288,26 +305,60 @@ public sealed partial class DockPreviewWindow : Window
         MotionKit.AnimateSurfaceEnter(PreviewSurface, new Vector3(0f, 10f, 0f), fromScale: 0.94f, originY: 1f);
     }
 
+    private bool IsCursorInSafeCorridor()
+    {
+        if (!Win32InteropHelper.GetCursorPos(out var pt) || !Win32InteropHelper.GetWindowRect(_hwnd, out var rect))
+            return false;
+        return ShellIntuitionEngine.IsInPreviewCorridor(
+            pt.X, pt.Y,
+            _anchorCenterScreenX, _dockTopScreenY,
+            rect.Left, rect.Top, rect.Right, rect.Bottom);
+    }
+
     private void RootGrid_PointerEntered(object sender, PointerRoutedEventArgs e)
     {
         _isPointerInside = true;
         _hideDelayTimer.Stop();
+        if (PreviewActionsPanel is not null) PreviewActionsPanel.Opacity = 1.0;
     }
 
     private void RootGrid_PointerExited(object sender, PointerRoutedEventArgs e)
     {
         _isPointerInside = false;
+        if (PreviewActionsPanel is not null) PreviewActionsPanel.Opacity = 0.62;
         ScheduleHide();
     }
 
     private void RootGrid_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        if (!e.GetCurrentPoint(RootGrid).Properties.IsLeftButtonPressed) return;
+        var props = e.GetCurrentPoint(RootGrid).Properties;
+        if (props.IsMiddleButtonPressed)
+        {
+            var closeTarget = _activeItem;
+            HideImmediate();
+            if (closeTarget is not null)
+            {
+                App.Dock.CloseWindow(closeTarget);
+            }
+            e.Handled = true;
+            return;
+        }
+        if (!props.IsLeftButtonPressed) return;
         var item = _activeItem;
         HideImmediate();
         if (item is not null && item.Hwnd != IntPtr.Zero)
         {
             DockService.FocusWindow(item.Hwnd);
+        }
+    }
+
+    private void MinimizeWindowBtn_Click(object sender, RoutedEventArgs e)
+    {
+        var item = _activeItem;
+        HideImmediate();
+        if (item is not null && item.Hwnd != IntPtr.Zero)
+        {
+            _ = Win32InteropHelper.ShowWindow(item.Hwnd, Win32InteropHelper.SW_MINIMIZE);
         }
     }
 

@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Windows.ApplicationModel.DataTransfer;
+using Windows.Graphics.Imaging;
 using Windows.Storage;
 using Windows.Storage.Streams;
 
@@ -40,6 +41,7 @@ public sealed class ClipboardHistoryService : IDisposable
     }
 
     public event EventHandler<string>? CleanCopyUrlScrubbed;
+    public event Action<byte[]>? BitmapCaptured;
     public int PasteStackCount { get { lock (_sync) return _pasteStack.Count; } }
 
     public event EventHandler? PasteStackChanged;
@@ -244,6 +246,10 @@ public sealed class ClipboardHistoryService : IDisposable
             }
 
             HistoryChanged?.Invoke(this, EventArgs.Empty);
+            if (kind == "Image" && capturedImageBytes is { Length: > 0 })
+            {
+                BitmapCaptured?.Invoke(capturedImageBytes);
+            }
         }
         catch { }
         finally
@@ -365,6 +371,75 @@ public sealed class ClipboardHistoryService : IDisposable
         catch (Exception ex)
         {
             return (false, $"Could not strip clipboard formatting: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Materializes a clipboard bitmap stream (BMP/DIB/PNG/etc.) into a bounded temp PNG under
+    /// %TEMP%\NectarDrop\snip_yyyyMMdd_HHmmss.png so Win+Shift+S snips can be dragged straight out.
+    /// </summary>
+    public static async Task<string?> MaterializeBitmapToTempPngAsync(byte[] imageBytes, DateTimeOffset? now = null)
+    {
+        if (imageBytes is null || imageBytes.Length == 0 || imageBytes.Length > 12 * 1024 * 1024)
+            return null;
+
+        try
+        {
+            string dropDir = Path.Combine(Path.GetTempPath(), "NectarDrop");
+            Directory.CreateDirectory(dropDir);
+            string stamp = (now ?? DateTimeOffset.Now).ToString("yyyyMMdd_HHmmss");
+            string targetPath = Path.Combine(dropDir, $"snip_{stamp}.png");
+            if (File.Exists(targetPath))
+            {
+                targetPath = Path.Combine(dropDir, $"snip_{stamp}_{Environment.TickCount64 % 1000:D3}.png");
+            }
+
+            // Fast-path if clipboard bytes are already a PNG
+            bool isAlreadyPng = imageBytes.Length >= 8
+                && imageBytes[0] == 0x89 && imageBytes[1] == 0x50 && imageBytes[2] == 0x4E && imageBytes[3] == 0x47
+                && imageBytes[4] == 0x0D && imageBytes[5] == 0x0A && imageBytes[6] == 0x1A && imageBytes[7] == 0x0A;
+
+            if (isAlreadyPng)
+            {
+                await File.WriteAllBytesAsync(targetPath, imageBytes);
+            }
+            else
+            {
+                using var inputRas = new InMemoryRandomAccessStream();
+                using (var writer = new DataWriter(inputRas.GetOutputStreamAt(0)))
+                {
+                    writer.WriteBytes(imageBytes);
+                    await writer.StoreAsync();
+                    writer.DetachStream();
+                }
+                inputRas.Seek(0);
+
+                var decoder = await BitmapDecoder.CreateAsync(inputRas);
+                var softwareBitmap = await decoder.GetSoftwareBitmapAsync();
+                using (softwareBitmap)
+                using (var outRas = new InMemoryRandomAccessStream())
+                {
+                    var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, outRas);
+                    encoder.SetSoftwareBitmap(softwareBitmap);
+                    await encoder.FlushAsync();
+
+                    outRas.Seek(0);
+                    uint outSize = (uint)outRas.Size;
+                    if (outSize == 0) return null;
+                    var pngBytes = new byte[outSize];
+                    using var reader = new DataReader(outRas.GetInputStreamAt(0));
+                    await reader.LoadAsync(outSize);
+                    reader.ReadBytes(pngBytes);
+                    await File.WriteAllBytesAsync(targetPath, pngBytes);
+                }
+            }
+
+            RecentFileCatcherService.PruneOldTempSnips(dropDir, maxFiles: 24);
+            return File.Exists(targetPath) ? targetPath : null;
+        }
+        catch
+        {
+            return null;
         }
     }
 

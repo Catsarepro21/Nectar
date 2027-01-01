@@ -70,6 +70,7 @@ public static class RecentFileCatcherEngine
 public sealed class RecentFileCatcherService : IDisposable
 {
     private static readonly Guid FolderIdDownloads = new("374DE290-123F-4565-9164-39C4925E467B");
+    private static readonly Guid FolderIdScreenshots = new("B7BEDE81-DF94-4682-A7D8-57A52620B86F");
 
     [DllImport("shell32.dll")]
     private static extern int SHGetKnownFolderPath(
@@ -120,6 +121,8 @@ public sealed class RecentFileCatcherService : IDisposable
     private volatile bool _autoDeleteUsedScreenshots;
     private volatile bool _disposed;
     private string? _lastCaughtScreenshotPath;
+    private DateTimeOffset? _lastFileScreenshotCaughtUtc;
+    private readonly List<CaughtFileEvent> _recentCaughtFiles = [];
 
     public bool IsEnabled
     {
@@ -137,6 +140,16 @@ public sealed class RecentFileCatcherService : IDisposable
         get { lock (_sync) return _lastCaughtScreenshotPath; }
     }
 
+    public DateTimeOffset? LastFileScreenshotCaughtUtc
+    {
+        get { lock (_sync) return _lastFileScreenshotCaughtUtc; }
+    }
+
+    public IReadOnlyList<CaughtFileEvent> RecentCaughtFiles
+    {
+        get { lock (_sync) return [.. _recentCaughtFiles]; }
+    }
+
     public event Action<CaughtFileEvent>? FileCaught;
 
     public void Start()
@@ -146,7 +159,10 @@ public sealed class RecentFileCatcherService : IDisposable
             if (_disposed || _cts is not null) return;
             _cts = new CancellationTokenSource();
             AddWatcher(ResolveDownloadsFolder(), CaughtFileKind.Download);
-            AddWatcher(ResolveScreenshotsFolder(), CaughtFileKind.Screenshot);
+            foreach (string shotDir in ResolveScreenshotFolders())
+            {
+                AddWatcher(shotDir, CaughtFileKind.Screenshot);
+            }
             _workerTask = Task.Run(() => ProcessQueueAsync(_cts.Token));
         }
     }
@@ -172,6 +188,56 @@ public sealed class RecentFileCatcherService : IDisposable
         }
     }
 
+    public bool EmitClipboardScreenshot(string fullPath)
+    {
+        if (_disposed || !_enabled || string.IsNullOrWhiteSpace(fullPath) || !File.Exists(fullPath))
+            return false;
+
+        var now = DateTimeOffset.UtcNow;
+        lock (_sync)
+        {
+            if (!ShellIntuitionEngine.ShouldMaterializeClipboardBitmap(_lastFileScreenshotCaughtUtc, now))
+                return false;
+            _lastCaughtScreenshotPath = fullPath;
+        }
+
+        var evt = new CaughtFileEvent(fullPath, Path.GetFileName(fullPath), CaughtFileKind.Screenshot, now);
+        RecordRecentCaughtFile(evt);
+        FileCaught?.Invoke(evt);
+        return true;
+    }
+
+    private void RecordRecentCaughtFile(CaughtFileEvent evt)
+    {
+        lock (_sync)
+        {
+            _recentCaughtFiles.RemoveAll(x => string.Equals(x.FullPath, evt.FullPath, StringComparison.OrdinalIgnoreCase));
+            _recentCaughtFiles.Insert(0, evt);
+            if (_recentCaughtFiles.Count > 16)
+            {
+                _recentCaughtFiles.RemoveRange(16, _recentCaughtFiles.Count - 16);
+            }
+        }
+    }
+
+    public static void PruneOldTempSnips(string dropDir, int maxFiles = 24)
+    {
+        try
+        {
+            if (!Directory.Exists(dropDir)) return;
+            var snips = new DirectoryInfo(dropDir)
+                .EnumerateFiles("snip_*.png")
+                .OrderByDescending(f => f.LastWriteTimeUtc)
+                .Skip(Math.Max(1, maxFiles))
+                .ToList();
+            foreach (var old in snips)
+            {
+                try { old.Delete(); } catch { }
+            }
+        }
+        catch { }
+    }
+
     /// <summary>
     /// Moves a used screenshot safely to the Windows Recycle Bin (with fallback to direct delete
     /// only for temporary NectarDrop snips if Recycle Bin fails).
@@ -191,13 +257,16 @@ public sealed class RecentFileCatcherService : IDisposable
 
         string tempNectarPrefix = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "NectarDrop"))
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        string? shotsDir = ResolveScreenshotsFolder();
-        string shotsPrefix = !string.IsNullOrWhiteSpace(shotsDir)
-            ? Path.GetFullPath(shotsDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar
-            : string.Empty;
-
         bool inTempDrop = target.StartsWith(tempNectarPrefix, StringComparison.OrdinalIgnoreCase);
-        bool inShots = !string.IsNullOrEmpty(shotsPrefix) && target.StartsWith(shotsPrefix, StringComparison.OrdinalIgnoreCase);
+        bool inShots = ResolveScreenshotFolders().Any(dir =>
+        {
+            try
+            {
+                string prefix = Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                return target.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }
+        });
         if ((!inTempDrop && !inShots) || !RecentFileCatcherEngine.IsScreenshotPath(target))
         {
             message = "Refused to delete non-screenshot path";
@@ -341,10 +410,16 @@ public sealed class RecentFileCatcherService : IDisposable
                 var effectiveKind = RecentFileCatcherEngine.IsScreenshotPath(path) ? CaughtFileKind.Screenshot : kind;
                 if (effectiveKind == CaughtFileKind.Screenshot)
                 {
-                    TrackScreenshot(path);
+                    lock (_sync)
+                    {
+                        _lastCaughtScreenshotPath = path;
+                        _lastFileScreenshotCaughtUtc = now;
+                    }
                 }
 
-                FileCaught?.Invoke(new CaughtFileEvent(path, Path.GetFileName(path), effectiveKind, now));
+                var evt = new CaughtFileEvent(path, Path.GetFileName(path), effectiveKind, now);
+                RecordRecentCaughtFile(evt);
+                FileCaught?.Invoke(evt);
             }
         }
         catch (OperationCanceledException) { }
@@ -393,13 +468,59 @@ public sealed class RecentFileCatcherService : IDisposable
         return Directory.Exists(fallback) ? fallback : null;
     }
 
-    private static string? ResolveScreenshotsFolder()
+    public static IReadOnlyList<string> ResolveScreenshotFolders()
     {
-        string pics = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
-        if (string.IsNullOrWhiteSpace(pics)) return null;
-        string shots = Path.Combine(pics, "Screenshots");
-        return Directory.Exists(shots) ? shots : null;
+        var candidates = new List<string?>();
+
+        // 1. Known Folder: FOLDERID_Screenshots ({B7BEDE81-DF94-4682-A7D8-57A52620B86F})
+        IntPtr ptr = IntPtr.Zero;
+        try
+        {
+            if (OperatingSystem.IsWindows()
+                && SHGetKnownFolderPath(FolderIdScreenshots, 0, IntPtr.Zero, out ptr) == 0
+                && ptr != IntPtr.Zero)
+            {
+                candidates.Add(Marshal.PtrToStringUni(ptr));
+            }
+        }
+        catch { }
+        finally
+        {
+            if (ptr != IntPtr.Zero) Marshal.FreeCoTaskMem(ptr);
+        }
+
+        // 2. MyPictures\Screenshots
+        string myPics = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+        if (!string.IsNullOrWhiteSpace(myPics))
+        {
+            candidates.Add(Path.Combine(myPics, "Screenshots"));
+        }
+
+        // 3. %USERPROFILE%\Pictures\Screenshots
+        string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrWhiteSpace(userProfile))
+        {
+            candidates.Add(Path.Combine(userProfile, "Pictures", "Screenshots"));
+            candidates.Add(Path.Combine(userProfile, "OneDrive", "Pictures", "Screenshots"));
+        }
+
+        // 4. OneDrive environment-configured Pictures\Screenshots
+        foreach (string envName in new[] { "OneDrive", "OneDriveConsumer", "OneDriveCommercial" })
+        {
+            string? od = Environment.GetEnvironmentVariable(envName);
+            if (!string.IsNullOrWhiteSpace(od))
+            {
+                candidates.Add(Path.Combine(od, "Pictures", "Screenshots"));
+            }
+        }
+
+        return ShellIntuitionEngine.DeduplicateFolderPaths(candidates)
+            .Where(Directory.Exists)
+            .ToList();
     }
+
+    private static string? ResolveScreenshotsFolder() =>
+        ResolveScreenshotFolders().FirstOrDefault();
 
     public void Dispose()
     {

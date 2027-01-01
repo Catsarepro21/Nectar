@@ -36,6 +36,8 @@ public sealed partial class DockWindow : Window
     private readonly DispatcherTimer _autoHideTimer;
     private readonly DispatcherTimer _previewHoverTimer;
     private DockPreviewWindow? _previewWindow;
+    private DockDownloadsPopoverWindow? _downloadsPopover;
+    private readonly DispatcherTimer _downloadsHoverTimer = new() { Interval = TimeSpan.FromMilliseconds(160) };
     private GlassChromeAttachment? _glassChrome;
     private double _lastHoverPointerX = double.NaN;
     private DockItem? _pendingPreviewItem;
@@ -88,6 +90,11 @@ public sealed partial class DockWindow : Window
         {
             _previewHoverTimer.Stop();
             ShowPendingDockPreview();
+        };
+        _downloadsHoverTimer.Tick += (_, _) =>
+        {
+            _downloadsHoverTimer.Stop();
+            OpenDownloadsPopover(pinned: false);
         };
 
         try
@@ -184,6 +191,8 @@ public sealed partial class DockWindow : Window
             _displayWatcher?.Dispose();
             _displayWatcher = null;
             _previewWindow?.Close();
+            _downloadsHoverTimer.Stop();
+            _downloadsPopover?.Close();
             StopHwndSlideRendering();
             App.Accent.AccentChanged -= OnAccentChanged;
             App.Dock.VisibilityModeChanged -= OnVisibilityModeChanged;
@@ -732,6 +741,15 @@ public sealed partial class DockWindow : Window
                 }
             };
 
+            btn.PointerWheelChanged += (_, we) =>
+            {
+                if (!captured.IsRunning || captured.Hwnd == IntPtr.Zero) return;
+                int delta = we.GetCurrentPoint(btn).Properties.MouseWheelDelta;
+                if (delta == 0) return;
+                HandleRunningDockIconWheel(captured, delta);
+                we.Handled = true;
+            };
+
             btn.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((s, e) =>
             {
                 var props = e.GetCurrentPoint(btn).Properties;
@@ -1113,78 +1131,85 @@ public sealed partial class DockWindow : Window
         catch { }
     }
 
-    private void DownloadsStackButton_Click(object sender, RoutedEventArgs e)
+    private void HandleRunningDockIconWheel(DockItem item, int wheelDelta)
     {
         try
         {
-            string downloadsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
-            var flyout = new MenuFlyout();
-            flyout.Opening += TrackedFlyout_Opening;
-            flyout.Closed += TrackedFlyout_Closed;
+            // Check if this app has multiple windows in Alt-Tab list for smooth cycling
+            var appWindows = !string.IsNullOrWhiteSpace(item.ExecutablePath)
+                ? App.Dock.GetAltTabWindows(24)
+                    .Where(w => string.Equals(w.ExecutablePath, item.ExecutablePath, StringComparison.OrdinalIgnoreCase))
+                    .ToList()
+                : [];
 
-            if (Directory.Exists(downloadsDir))
+            if (appWindows.Count > 1)
             {
-                var recentFiles = new DirectoryInfo(downloadsDir)
-                    .EnumerateFileSystemInfos()
-                    .Where(f => RecentDownloads.IsVisible(f.CreationTimeUtc, f.LastWriteTimeUtc, _downloadsClearedUtc))
-                    .OrderByDescending(f => RecentDownloads.ActivityTime(f.CreationTimeUtc, f.LastWriteTimeUtc))
-                    .Take(12)
-                    .ToList();
-
-                if (recentFiles.Count == 0)
-                {
-                    flyout.Items.Add(new MenuFlyoutItem { Text = _downloadsClearedUtc == DateTime.MinValue ? "Downloads is empty" : "No new downloads", IsEnabled = false });
-                }
-                else
-                {
-                    foreach (var entry in recentFiles)
-                    {
-                        string fullPath = entry.FullName;
-                        string label = entry.Name.Length > 38 ? entry.Name[..37] + "…" : entry.Name;
-                        var item = new MenuFlyoutItem
-                        {
-                            Text = label,
-                            Icon = new FontIcon { Glyph = entry is DirectoryInfo ? "" : "" }
-                        };
-                        item.Click += (_, _) =>
-                        {
-                            try { using var _ = Process.Start(new ProcessStartInfo(fullPath) { UseShellExecute = true }); } catch { }
-                        };
-                        flyout.Items.Add(item);
-                    }
-                }
+                IntPtr fg = Win32InteropHelper.GetForegroundWindow();
+                int idx = appWindows.FindIndex(w => w.Hwnd == fg);
+                int nextIdx = idx < 0
+                    ? 0
+                    : (idx + (wheelDelta > 0 ? 1 : -1) + appWindows.Count) % appWindows.Count;
+                DockService.FocusWindow(appWindows[nextIdx].Hwnd);
+                return;
             }
 
-            flyout.Items.Add(new MenuFlyoutSeparator());
-            var openFolder = new MenuFlyoutItem
+            if (wheelDelta > 0)
             {
-                Text = "Open Downloads Folder",
-                Icon = new FontIcon { Glyph = "" }
-            };
-            openFolder.Click += (_, _) =>
-            {
-                try { using var _ = Process.Start(new ProcessStartInfo(downloadsDir) { UseShellExecute = true }); } catch { }
-            };
-            flyout.Items.Add(openFolder);
-            var clear = new MenuFlyoutItem { Text = "Clear recent list", Icon = new FontIcon { Glyph = "\uE894" } };
-            clear.Click += (_, _) =>
-            {
-                SetDownloadsClearTime(DateTime.UtcNow);
-                ((App)Application.Current).ShowNotchToast("Downloads", "Recent list cleared. Your files are unchanged.");
-            };
-            flyout.Items.Add(clear);
-            if (_downloadsClearedUtc != DateTime.MinValue)
-            {
-                var showAll = new MenuFlyoutItem { Text = "Show all recent files", Icon = new FontIcon { Glyph = "\uE8A7" } };
-                showAll.Click += (_, _) => SetDownloadsClearTime(DateTime.MinValue);
-                flyout.Items.Add(showAll);
+                DockService.FocusWindow(item.Hwnd);
             }
-            flyout.ShowAt(DownloadsStackButton);
+            else if (!Win32InteropHelper.IsIconic(item.Hwnd))
+            {
+                _ = Win32InteropHelper.ShowWindow(item.Hwnd, Win32InteropHelper.SW_MINIMIZE);
+            }
+        }
+        catch { }
+    }
+
+    private void OpenDownloadsPopover(bool pinned)
+    {
+        try
+        {
+            if (!Win32InteropHelper.GetWindowRect(_hwnd, out var dockRect)) return;
+            uint dpi = Win32InteropHelper.GetDpiForWindow(_hwnd);
+            double scale = dpi > 0 ? dpi / 96.0 : 1.0;
+            var ptDip = DownloadsStackButton.TransformToVisual(RootGrid)
+                .TransformPoint(new global::Windows.Foundation.Point(DownloadsStackButton.ActualWidth * 0.5, 0));
+            int anchorX = dockRect.Left + (int)Math.Round(ptDip.X * scale);
+            _previewHoverTimer.Stop();
+            _previewWindow?.HideImmediate();
+            (_downloadsPopover ??= new DockDownloadsPopoverWindow()).ShowAtDock(
+                anchorX,
+                dockRect.Top,
+                _hwnd,
+                pinned,
+                getClearedUtc: () => _downloadsClearedUtc,
+                setClearedUtc: SetDownloadsClearTime);
         }
         catch (Exception ex)
         {
-            Win32InteropHelper.Log($"DockWindow.DownloadsStackButton_Click error: {ex.Message}");
+            Win32InteropHelper.Log($"DockWindow.OpenDownloadsPopover error: {ex.Message}");
         }
+    }
+
+    private void DownloadsStackButton_Click(object sender, RoutedEventArgs e)
+    {
+        _downloadsHoverTimer.Stop();
+        OpenDownloadsPopover(pinned: true);
+    }
+
+    private void DownloadsStackButton_PointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        if (_dragActive || _openFlyoutCount > 0 || App.GamingMode.IsActive) return;
+        _downloadsPopover?.CancelPendingHide();
+        if (_downloadsPopover?.IsVisible == true) return;
+        _downloadsHoverTimer.Stop();
+        _downloadsHoverTimer.Start();
+    }
+
+    private void DownloadsStackButton_PointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        _downloadsHoverTimer.Stop();
+        _downloadsPopover?.ScheduleHide();
     }
 
     private void RecycleBinButton_Click(object sender, RoutedEventArgs e)

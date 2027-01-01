@@ -59,6 +59,8 @@
                 <!-- Lazy-Loaded Downloads Folder Stack (0 B/s idle disk I/O — enumerates strictly on click) -->
                 <Button x:Name="DownloadsStackButton"
                         Click="DownloadsStackButton_Click"
+                        PointerEntered="DownloadsStackButton_PointerEntered"
+                        PointerExited="DownloadsStackButton_PointerExited"
                         Width="44"
                         Height="44"
                         Padding="0"

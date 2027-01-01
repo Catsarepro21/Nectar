@@ -157,6 +157,25 @@ public partial class App : Application
         UsbDevices.DriveRemoved += (_, drv) => _islandWindow?.ShowTransientToast("USB Removed", drv.DisplayTitle, "Disconnected");
         UsbDevices.Start();
         RecentFileCatcher.FileCaught += evt => _islandWindow?.StageCaughtFile(evt);
+        ClipboardHistory.BitmapCaptured += bytes =>
+        {
+            if (!RecentFileCatcher.IsEnabled) return;
+            if (!ShellIntuitionEngine.ShouldMaterializeClipboardBitmap(RecentFileCatcher.LastFileScreenshotCaughtUtc, DateTimeOffset.UtcNow))
+                return;
+            _ = Task.Run(async () =>
+            {
+                // Brief 160ms yield so any simultaneous disk-saved screenshot watcher fires first for dedup
+                await Task.Delay(160);
+                if (!RecentFileCatcher.IsEnabled) return;
+                if (!ShellIntuitionEngine.ShouldMaterializeClipboardBitmap(RecentFileCatcher.LastFileScreenshotCaughtUtc, DateTimeOffset.UtcNow))
+                    return;
+                string? pngPath = await ClipboardHistoryService.MaterializeBitmapToTempPngAsync(bytes);
+                if (!string.IsNullOrWhiteSpace(pngPath))
+                {
+                    RecentFileCatcher.EmitClipboardScreenshot(pngPath);
+                }
+            });
+        };
         RecentFileCatcher.Start();
         WakeAnchor.WindowsRestored += (_, msg) => _islandWindow?.ShowTransientToast("Wake Anchor", msg, "Multi-monitor layout restored");
         WakeAnchor.Start();

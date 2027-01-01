@@ -29,6 +29,7 @@ public sealed partial class VolumeFlyoutWindow : Window
 
     private readonly IntPtr _hwnd;
     private readonly DispatcherTimer _autoHideTimer;
+    private readonly OverlayDismissWatcher _dismissWatcher;
     private DesktopAcrylicController? _acrylicController;
     private SystemBackdropConfiguration? _backdropConfig;
     private IReadOnlyList<AudioOutputDevice> _outputDevices = [];
@@ -62,15 +63,23 @@ public sealed partial class VolumeFlyoutWindow : Window
         ConfigureAcrylic();
         ApplyGlassPreset(App.Settings.CurrentPreset);
 
-        _autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+        _autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ShellIntuitionEngine.ComputeFlyoutDwellMs(FlyoutTriggerKind.KeyOrWheel)) };
         _autoHideTimer.Tick += (_, _) =>
         {
             _autoHideTimer.Stop();
+            _dismissWatcher.Dispose();
             if (!_isPinned && !_isPointerInside && !_isScrubbingMaster && !(OutputDeviceCombo?.IsDropDownOpen ?? false))
             {
                 HideFlyout();
             }
         };
+
+        _dismissWatcher = new OverlayDismissWatcher(
+            _hwnd,
+            isVisible: () => _isVisible,
+            isPinned: () => _isPinned,
+            onDismiss: HideFlyout,
+            isSuspended: () => _isScrubbingMaster || (OutputDeviceCombo?.IsDropDownOpen ?? false));
 
         App.Settings.PresetChanged += OnPresetChanged;
         App.GamingMode.GamingModeChanged += OnGamingModeChanged;
@@ -270,7 +279,7 @@ public sealed partial class VolumeFlyoutWindow : Window
         if (!_isPinned && !_isPointerInside && !_isScrubbingMaster)
         {
             _autoHideTimer.Stop();
-            _autoHideTimer.Interval = TimeSpan.FromMilliseconds(1800);
+            _autoHideTimer.Interval = TimeSpan.FromMilliseconds(ShellIntuitionEngine.ComputeFlyoutDwellMs(FlyoutTriggerKind.KeyOrWheel));
             _autoHideTimer.Start();
         }
         if (!_isVisible)
@@ -294,7 +303,8 @@ public sealed partial class VolumeFlyoutWindow : Window
         RefreshMasterAndMixerAsync();
         ShowFlyout();
         _autoHideTimer.Stop();
-        _autoHideTimer.Interval = TimeSpan.FromMilliseconds(900);
+        _autoHideTimer.Interval = TimeSpan.FromMilliseconds(ShellIntuitionEngine.ComputeFlyoutDwellMs(FlyoutTriggerKind.EdgeReveal));
+        _autoHideTimer.Start();
     }
 
     internal bool TrackPointer(Win32InteropHelper.POINT pt)
@@ -313,7 +323,7 @@ public sealed partial class VolumeFlyoutWindow : Window
             }
             else if (!_autoHideTimer.IsEnabled)
             {
-                _autoHideTimer.Interval = TimeSpan.FromMilliseconds(900);
+                _autoHideTimer.Interval = TimeSpan.FromMilliseconds(ShellIntuitionEngine.ComputeFlyoutDwellMs(FlyoutTriggerKind.PointerExit));
                 _autoHideTimer.Start();
             }
         }
@@ -324,6 +334,7 @@ public sealed partial class VolumeFlyoutWindow : Window
     {
         bool initializeShow = !Win32InteropHelper.IsWindowVisible(_hwnd);
         _isVisible = true;
+        _dismissWatcher.Arm();
         Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNOACTIVATE);
         StartSlideAnimation(show: true, initializeShow);
     }
@@ -333,6 +344,7 @@ public sealed partial class VolumeFlyoutWindow : Window
         _isPinned = false;
         _isVisible = false;
         _autoHideTimer.Stop();
+        _dismissWatcher.Disarm();
         StartSlideAnimation(show: false);
     }
 
@@ -836,7 +848,7 @@ public sealed partial class VolumeFlyoutWindow : Window
         _isPointerInside = false;
         if (!_isPinned && _isVisible && !_isScrubbingMaster && !(OutputDeviceCombo?.IsDropDownOpen ?? false))
         {
-            _autoHideTimer.Interval = TimeSpan.FromMilliseconds(900);
+            _autoHideTimer.Interval = TimeSpan.FromMilliseconds(ShellIntuitionEngine.ComputeFlyoutDwellMs(FlyoutTriggerKind.PointerExit));
             _autoHideTimer.Start();
         }
     }

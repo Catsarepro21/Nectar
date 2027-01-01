@@ -72,6 +72,21 @@ public sealed partial class AltTabWindow : Window
         App.Settings.PresetChanged += OnPresetChanged;
 
         Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+        PreviewFrame.PointerPressed += (_, pe) =>
+        {
+            if (!_isVisible || _entries.Count == 0) return;
+            var props = pe.GetCurrentPoint(PreviewFrame).Properties;
+            if (props.IsMiddleButtonPressed)
+            {
+                CloseEntryAndRebalance(_selectedIndex);
+                pe.Handled = true;
+            }
+            else if (props.IsLeftButtonPressed)
+            {
+                CommitAndHide();
+                pe.Handled = true;
+            }
+        };
         OrbitCircleSurface.PointerWheelChanged += (_, we) =>
         {
             if (!_isVisible || _entries.Count <= 1) return;
@@ -311,6 +326,41 @@ public sealed partial class AltTabWindow : Window
         DispatcherQueue.TryEnqueue(HideOverlayCore);
     }
 
+    private void CloseEntryAndRebalance(int index)
+    {
+        if (!_isVisible || index < 0 || index >= _entries.Count) return;
+        var target = _entries[index];
+        if (target.Hwnd != IntPtr.Zero)
+        {
+            _ = Win32InteropHelper.PostMessageW(target.Hwnd, Win32InteropHelper.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+        }
+
+        var remaining = _entries.Where((_, i) => i != index).ToList();
+        if (remaining.Count == 0)
+        {
+            HideOverlayCore();
+            return;
+        }
+
+        _entries = remaining;
+        _selectedIndex = Math.Clamp(_selectedIndex >= index ? Math.Max(0, _selectedIndex - 1) : _selectedIndex, 0, remaining.Count - 1);
+        _orbitAnchorIndex = Math.Clamp(_orbitAnchorIndex, 0, Math.Min(remaining.Count, MaxVisibleSlots) - 1);
+        _nodeAnglesRad = Array.Empty<double>();
+        BuildOrbitalNodes(remaining);
+        UpdateOrbitLayoutAndPreview(animate: true, Win32InteropHelper.GetScaleFactor(_hwnd), rotate: false);
+    }
+
+    private void UpdateCenterMetadataOnly(int index)
+    {
+        if (index < 0 || index >= _entries.Count) return;
+        var sel = _entries[index];
+        SelectedTitleText.Text = sel.Title;
+        SelectedAppText.Text = !string.IsNullOrWhiteSpace(sel.ExecutablePath)
+            ? System.IO.Path.GetFileNameWithoutExtension(sel.ExecutablePath)
+            : "Window";
+        CounterText.Text = $"{index + 1}/{_entries.Count}";
+    }
+
     private void BuildOrbitalNodes(IReadOnlyList<AltTabEntry> entries)
     {
         OrbitNodesCanvas.Children.Clear();
@@ -353,19 +403,31 @@ public sealed partial class AltTabWindow : Window
             int capturedIdx = i;
             node.PointerEntered += (_, _) =>
             {
-                if (_isVisible && _selectedIndex != capturedIdx)
+                if (!_isVisible || capturedIdx < 0 || capturedIdx >= _entries.Count) return;
+                if (_selectedIndex != capturedIdx)
                 {
                     _selectedIndex = capturedIdx;
                     // Do not rotate icons away from a stationary mouse pointer.
                     UpdateOrbitLayoutAndPreview(animate: true, Win32InteropHelper.GetScaleFactor(_hwnd), rotate: false);
                 }
+                else
+                {
+                    UpdateCenterMetadataOnly(capturedIdx);
+                }
             };
             node.PointerPressed += (_, pe) =>
             {
-                if (pe.GetCurrentPoint(node).Properties.IsLeftButtonPressed)
+                var props = pe.GetCurrentPoint(node).Properties;
+                if (props.IsMiddleButtonPressed)
+                {
+                    CloseEntryAndRebalance(capturedIdx);
+                    pe.Handled = true;
+                }
+                else if (props.IsLeftButtonPressed)
                 {
                     _selectedIndex = capturedIdx;
                     CommitAndHide();
+                    pe.Handled = true;
                 }
             };
 

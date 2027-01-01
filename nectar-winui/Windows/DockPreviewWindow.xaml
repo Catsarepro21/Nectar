@@ -42,18 +42,35 @@
                                TextTrimming="CharacterEllipsis"
                                MaxLines="1"
                                VerticalAlignment="Center" />
-                    <Button x:Name="CloseWindowBtn"
-                            Grid.Column="1"
-                            Click="CloseWindowBtn_Click"
-                            Width="24"
-                            Height="24"
-                            Padding="0"
-                            CornerRadius="12"
-                            Background="#16FFFFFF"
-                            BorderThickness="0"
-                            ToolTipService.ToolTip="Close window">
-                        <FontIcon Glyph="&#xE711;" FontSize="10" Foreground="#CBD5E1" />
-                    </Button>
+                    <StackPanel x:Name="PreviewActionsPanel"
+                                Grid.Column="1"
+                                Orientation="Horizontal"
+                                Spacing="4"
+                                Opacity="0.62"
+                                VerticalAlignment="Center">
+                        <Button x:Name="MinimizeWindowBtn"
+                                Click="MinimizeWindowBtn_Click"
+                                Width="22"
+                                Height="22"
+                                Padding="0"
+                                CornerRadius="11"
+                                Background="#18FFFFFF"
+                                BorderThickness="0"
+                                ToolTipService.ToolTip="Minimize window">
+                            <FontIcon Glyph="&#xE921;" FontSize="9.5" Foreground="#CBD5E1" />
+                        </Button>
+                        <Button x:Name="CloseWindowBtn"
+                                Click="CloseWindowBtn_Click"
+                                Width="22"
+                                Height="22"
+                                Padding="0"
+                                CornerRadius="11"
+                                Background="#18FFFFFF"
+                                BorderThickness="0"
+                                ToolTipService.ToolTip="Close window (or middle-click preview)">
+                            <FontIcon Glyph="&#xE711;" FontSize="9.5" Foreground="#CBD5E1" />
+                        </Button>
+                    </StackPanel>
                 </Grid>
 
                 <!-- DWM Live Thumbnail Slot (concentric radius: outer 14 - padding 8 = 6) -->

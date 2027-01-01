@@ -31,6 +31,7 @@ public sealed partial class BrightnessFlyoutWindow : Window
 
     private readonly IntPtr _hwnd;
     private readonly DispatcherTimer _autoHideTimer;
+    private readonly OverlayDismissWatcher _dismissWatcher;
     private DesktopAcrylicController? _acrylicController;
     private SystemBackdropConfiguration? _backdropConfig;
 
@@ -63,7 +64,7 @@ public sealed partial class BrightnessFlyoutWindow : Window
         RefreshRatePills();
         ApplyGlassPreset(App.Settings.CurrentPreset);
 
-        _autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(950) };
+        _autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ShellIntuitionEngine.ComputeFlyoutDwellMs(FlyoutTriggerKind.KeyOrWheel)) };
         _autoHideTimer.Tick += (_, _) =>
         {
             _autoHideTimer.Stop();
@@ -73,6 +74,13 @@ public sealed partial class BrightnessFlyoutWindow : Window
             }
         };
 
+        _dismissWatcher = new OverlayDismissWatcher(
+            _hwnd,
+            isVisible: () => _isVisible,
+            isPinned: () => _isPinned,
+            onDismiss: HideFlyout,
+            isSuspended: () => _isScrubbing);
+
         App.Settings.PresetChanged += OnPresetChanged;
         App.GamingMode.GamingModeChanged += OnGamingModeChanged;
         App.DisplayBrightness.BrightnessChanged += OnBrightnessChanged;
@@ -81,6 +89,7 @@ public sealed partial class BrightnessFlyoutWindow : Window
         {
             StopMotionAnimation();
             _autoHideTimer.Stop();
+            _dismissWatcher.Dispose();
             App.Settings.PresetChanged -= OnPresetChanged;
             App.GamingMode.GamingModeChanged -= OnGamingModeChanged;
             App.DisplayBrightness.BrightnessChanged -= OnBrightnessChanged;
@@ -164,9 +173,11 @@ public sealed partial class BrightnessFlyoutWindow : Window
         {
             StartMotionAnimation(show: true, targetWidthDip: desiredWidth, durationMs: 180.0);
         }
+        _dismissWatcher.Arm();
         if (!_isPinned)
         {
             _autoHideTimer.Stop();
+            _autoHideTimer.Interval = TimeSpan.FromMilliseconds(ShellIntuitionEngine.ComputeFlyoutDwellMs(FlyoutTriggerKind.EdgeReveal));
             _autoHideTimer.Start();
         }
     }
@@ -179,6 +190,8 @@ public sealed partial class BrightnessFlyoutWindow : Window
     {
         if (!_isVisible || (_isMotionAnimating && !_targetShow)) return;
         _isPinned = false;
+        _autoHideTimer.Stop();
+        _dismissWatcher.Disarm();
         StartMotionAnimation(show: false, targetWidthDip: _currentWidthDip, durationMs: 165.0);
     }
 
@@ -516,6 +529,7 @@ public sealed partial class BrightnessFlyoutWindow : Window
         if (!_isPinned && !_isScrubbing)
         {
             _autoHideTimer.Stop();
+            _autoHideTimer.Interval = TimeSpan.FromMilliseconds(ShellIntuitionEngine.ComputeFlyoutDwellMs(FlyoutTriggerKind.PointerExit));
             _autoHideTimer.Start();
         }
     }

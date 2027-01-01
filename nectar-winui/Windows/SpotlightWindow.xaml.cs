@@ -1424,17 +1424,70 @@ public sealed partial class SpotlightWindow : Window
                     UpdateSelectionHighlight();
                 }
             };
-            row.PointerPressed += (_, pe) =>
-            {
-                if (pe.GetCurrentPoint(row).Properties.IsLeftButtonPressed)
-                {
-                    ExecuteItem(item);
-                }
-            };
-
             if (item.Payload.StartsWith("openpath:", StringComparison.Ordinal))
             {
                 string path = item.Payload["openpath:".Length..];
+                uint? dragPointer = null;
+                global::Windows.Foundation.Point dragStart = default;
+                bool didDrag = false;
+
+                row.PointerPressed += (_, pe) =>
+                {
+                    var pt = pe.GetCurrentPoint(row);
+                    if (!pt.Properties.IsLeftButtonPressed) return;
+                    if (pt.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse
+                        && (File.Exists(path) || Directory.Exists(path))
+                        && row.CapturePointer(pe.Pointer))
+                    {
+                        dragPointer = pe.Pointer.PointerId;
+                        dragStart = pt.Position;
+                        didDrag = false;
+                        pe.Handled = true;
+                        return;
+                    }
+                    ExecuteItem(item);
+                };
+                row.PointerMoved += (_, pe) =>
+                {
+                    if (dragPointer != pe.Pointer.PointerId) return;
+                    var pt = pe.GetCurrentPoint(row);
+                    if (!pt.Properties.IsLeftButtonPressed)
+                    {
+                        dragPointer = null;
+                        row.ReleasePointerCapture(pe.Pointer);
+                        return;
+                    }
+                    if (Math.Abs(pt.Position.X - dragStart.X) < 5 && Math.Abs(pt.Position.Y - dragStart.Y) < 5)
+                        return;
+
+                    dragPointer = null;
+                    didDrag = true;
+                    row.ReleasePointerCapture(pe.Pointer);
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        try
+                        {
+                            if ((Win32InteropHelper.GetAsyncKeyState(0x01) & 0x8000) == 0) return;
+                            if (!File.Exists(path) && !Directory.Exists(path)) return;
+                            var op = ShellFileDrag.Start(path, allowMove: false);
+                            if (op != DataPackageOperation.None) HidePalette();
+                        }
+                        catch (Exception ex)
+                        {
+                            Win32InteropHelper.Log($"Spotlight native drag failed: {ex.Message}");
+                        }
+                    });
+                };
+                row.PointerReleased += (_, pe) =>
+                {
+                    if (dragPointer != pe.Pointer.PointerId) return;
+                    dragPointer = null;
+                    row.ReleasePointerCapture(pe.Pointer);
+                    if (!didDrag) ExecuteItem(item);
+                    pe.Handled = true;
+                };
+                row.PointerCanceled += (_, _) => dragPointer = null;
+                row.PointerCaptureLost += (_, _) => dragPointer = null;
                 var menu = new MenuFlyout();
                 void Entry(string title, Action action)
                 {
@@ -1448,6 +1501,16 @@ public sealed partial class SpotlightWindow : Window
                 Entry("Add to basket",()=>DesktopTools.AddFile(path));
                 Entry("Open file ring",()=>((App)Application.Current).ShowRadialRingAtCursor(path));
                 row.ContextFlyout = menu;
+            }
+            else
+            {
+                row.PointerPressed += (_, pe) =>
+                {
+                    if (pe.GetCurrentPoint(row).Properties.IsLeftButtonPressed)
+                    {
+                        ExecuteItem(item);
+                    }
+                };
             }
             _rowContainers.Add(row);
             ResultsPanel.Children.Add(row);
@@ -1490,7 +1553,7 @@ public sealed partial class SpotlightWindow : Window
         FooterStatusText.Text = Browsing ? "Type to filter · PgUp/PgDn to browse · Esc to return" :
             current is null ? "F1 Browse actions · Esc Close" :
             current.Payload.StartsWith("openpath:", StringComparison.Ordinal) && current.Kind == PaletteItemKind.Action ?
-                "Right-click for file actions · Shift+Enter Show folder · Ctrl+C Copy path" :
+                "Ctrl+Space / → Quick Look · Drag out · Shift+Enter Folder · Ctrl+C Copy path" :
             current.Kind == PaletteItemKind.App ? "Enter Open · Ctrl+Enter Admin · Shift+Enter Folder · Ctrl+C Copy path" :
             current.Kind is PaletteItemKind.Clipboard or PaletteItemKind.Calculator ? "Enter Copy · Esc Close" :
             "↑↓ Select · Enter Run · F1 Browse actions · Esc Close";
@@ -1559,6 +1622,25 @@ public sealed partial class SpotlightWindow : Window
 
         bool shiftDown = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_SHIFT) & 0x8000) != 0;
         bool ctrlDown = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_CONTROL) & 0x8000) != 0;
+        bool altDown = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_MENU) & 0x8000) != 0;
+
+        if (!Browsing && _currentResults.Count > 0)
+        {
+            var sel = _currentResults[Math.Clamp(_selectedIndex, 0, _currentResults.Count - 1)];
+            if (sel.Payload.StartsWith("openpath:", StringComparison.Ordinal))
+            {
+                string peekPath = sel.Payload["openpath:".Length..];
+                bool isCaretAtEnd = SearchBox is null || (SearchBox.SelectionLength == 0 && SearchBox.SelectionStart >= SearchBox.Text.Length);
+                bool triggerPeek = (e.Key == VirtualKey.Space && (ctrlDown || altDown || SearchBox?.FocusState == FocusState.Unfocused || string.IsNullOrEmpty(SearchBox?.Text)))
+                    || (e.Key == VirtualKey.Right && isCaretAtEnd);
+                if (triggerPeek && File.Exists(peekPath))
+                {
+                    FilePeek.ShowFile(peekPath);
+                    e.Handled = true;
+                    return;
+                }
+            }
+        }
 
         if ((e.Key == VirtualKey.Down || (e.Key == VirtualKey.Tab && !shiftDown)) && _currentResults.Count > 1)
         {
