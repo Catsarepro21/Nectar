@@ -71,7 +71,7 @@ public sealed class PhoneHandoffTests
             if (!cloak) uncloaks++;
             return true;
         });
-        Assert.ThrowsAny<Exception>(() =>
+        Assert.ThrowsAny<Exception>((Action)(() =>
         {
             using (lease)
             {
@@ -80,7 +80,7 @@ public sealed class PhoneHandoffTests
                 if (cancelled) throw new OperationCanceledException();
                 throw new InvalidOperationException("thumbnail failed");
             }
-        });
+        }));
         Assert.False(cloaked);
         lease.Dispose();
         Assert.Equal(1, uncloaks);
