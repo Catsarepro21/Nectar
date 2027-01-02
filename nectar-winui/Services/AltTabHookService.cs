@@ -45,14 +45,24 @@ public sealed class AltTabHookService : IDisposable
     public event EventHandler? NotchToggleHotkeyPressed;
     public event EventHandler? SpotlightHotkeyPressed;
 
+    private bool _sessionSuspended;
+    private bool _replaceWinKey = true;
+
     public NotchHotkeyPreset NotchHotkeyPreset { get; set; } = NotchHotkeyPreset.AltShiftN;
     public SpotlightHotkeyPreset SpotlightHotkeyPreset { get; set; } = SpotlightHotkeyPreset.Disabled;
-    public bool ReplaceWinKeyWithSpotlight { get; set; } = true;
+    public bool ReplaceWinKeyWithSpotlight
+    {
+        get => !_sessionSuspended && _replaceWinKey;
+        set => _replaceWinKey = value;
+    }
     public bool InterceptVolumeKeys { get; set; } = true;
+
+    internal bool PersistedIsEnabled => _isEnabled;
+    internal bool PersistedReplaceWinKeyWithSpotlight => _replaceWinKey;
 
     public bool IsEnabled
     {
-        get => _isEnabled;
+        get => !_sessionSuspended && _isEnabled;
         set
         {
             if (_isEnabled == value) return;
@@ -112,6 +122,7 @@ public sealed class AltTabHookService : IDisposable
     /// </summary>
     public void EmergencySuspendForSession()
     {
+        _sessionSuspended = true;
         StopIntercepting();
         UninstallHook();
         _ui?.TryEnqueue(() => _window?.CancelAndHide());
