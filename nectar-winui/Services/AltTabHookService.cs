@@ -25,9 +25,13 @@ public sealed class AltTabHookService : IDisposable
 {
     private readonly object _hookLock = new();
     private volatile bool _shutdown;
+    private const uint WmQuit = 0x0012;
     private IntPtr _hookId = IntPtr.Zero;
     private Win32InteropHelper.LowLevelKeyboardProc? _proc;
     private GCHandle _procPin;
+    private Thread? _hookThread;
+    private uint _hookThreadId;
+    private readonly AltTabKeyPairState _tabKeyPair = new();
     private AltTabWindow? _window;
     private Microsoft.UI.Dispatching.DispatcherQueue? _ui;
     private volatile bool _isEnabled = true;
@@ -152,7 +156,35 @@ public sealed class AltTabHookService : IDisposable
 
     private void InstallHook()
     {
-        if (_hookId != IntPtr.Zero) return;
+        if (_hookThread is not null || _hookId != IntPtr.Zero) return;
+        try
+        {
+            using var ready = new ManualResetEventSlim(false);
+            var thread = new Thread(() => RunHookMessagePump(ready))
+            {
+                IsBackground = true,
+                Name = "Nectar.KeyboardHook",
+                Priority = ThreadPriority.AboveNormal
+            };
+            _hookThread = thread;
+            thread.Start();
+            ready.Wait(TimeSpan.FromSeconds(2));
+        }
+        catch (Exception ex)
+        {
+            _hookThread = null;
+            Win32InteropHelper.Log($"AltTabHookService.InstallHook failed: {ex}");
+        }
+    }
+
+    /// <summary>
+    /// Hosts WH_KEYBOARD_LL on a dedicated background native message-pump thread so WinUI
+    /// XAML layout or window creation can never stall past LowLevelHooksTimeout (~300 ms).
+    /// </summary>
+    private void RunHookMessagePump(ManualResetEventSlim ready)
+    {
+        _hookThreadId = Win32InteropHelper.GetCurrentThreadId();
+        IntPtr localHook = IntPtr.Zero;
         try
         {
             _proc = HookCallback;
@@ -163,45 +195,73 @@ public sealed class AltTabHookService : IDisposable
             using var curProcess = Process.GetCurrentProcess();
             using var curModule = curProcess.MainModule;
             IntPtr hMod = Win32InteropHelper.GetModuleHandleW(curModule?.ModuleName);
-            _hookId = Win32InteropHelper.SetWindowsHookExW(Win32InteropHelper.WH_KEYBOARD_LL, _proc, hMod, 0);
-            if (_hookId == IntPtr.Zero && _procPin.IsAllocated)
+            localHook = Win32InteropHelper.SetWindowsHookExW(Win32InteropHelper.WH_KEYBOARD_LL, _proc, hMod, 0);
+            _hookId = localHook;
+            if (localHook == IntPtr.Zero)
             {
-                _procPin.Free();
+                if (_procPin.IsAllocated) _procPin.Free();
+                _proc = null;
+                ready.Set();
+                return;
+            }
+            ready.Set();
+
+            // Pure native Win32 message loop — keeps WH_KEYBOARD_LL responsive in < 0.1 ms.
+            while (!_shutdown && Win32InteropHelper.GetMessageW(out _, IntPtr.Zero, 0, 0) > 0)
+            {
             }
         }
         catch (Exception ex)
         {
-            if (_hookId == IntPtr.Zero && _procPin.IsAllocated)
+            ready.Set();
+            Win32InteropHelper.Log($"AltTabHookService.RunHookMessagePump error: {ex.Message}");
+        }
+        finally
+        {
+            bool unhooked = true;
+            if (localHook != IntPtr.Zero)
+            {
+                unhooked = Win32InteropHelper.UnhookWindowsHookEx(localHook);
+                if (unhooked) _hookId = IntPtr.Zero;
+            }
+            if (unhooked && _procPin.IsAllocated)
             {
                 _procPin.Free();
                 _proc = null;
             }
-            Win32InteropHelper.Log($"AltTabHookService.InstallHook failed: {ex}");
+            _hookThreadId = 0;
+            _hookThread = null;
+            _switcherVisible = false;
+            _tabKeyPair.Reset();
+            DesktopTools.Holding = false;
+            _winKeyDownAlone = false;
+            _winKeyHeld = false;
         }
     }
 
     private void UninstallHook()
     {
+        Thread? threadToJoin;
+        uint tid;
         lock (_hookLock)
         {
             _shutdown = true;
-            ReleaseHook();
+            threadToJoin = _hookThread;
+            tid = _hookThreadId;
         }
-    }
 
-    private void ReleaseHook()
-    {
-        if (_hookId != IntPtr.Zero)
+        if (tid != 0)
         {
-            if (!Win32InteropHelper.UnhookWindowsHookEx(_hookId)) return; // Keep callback rooted on failure.
-            _hookId = IntPtr.Zero;
+            _ = Win32InteropHelper.PostThreadMessageW(tid, WmQuit, IntPtr.Zero, IntPtr.Zero);
         }
-        if (_procPin.IsAllocated)
+
+        if (threadToJoin is not null && Thread.CurrentThread != threadToJoin)
         {
-            _procPin.Free();
+            try { threadToJoin.Join(TimeSpan.FromMilliseconds(500)); } catch { }
         }
-        _proc = null;
+
         _switcherVisible = false;
+        _tabKeyPair.Reset();
         DesktopTools.Holding = false;
         _winKeyDownAlone = false;
         _winKeyHeld = false;
@@ -229,34 +289,41 @@ public sealed class AltTabHookService : IDisposable
             bool isKeyDown = msg == Win32InteropHelper.WM_KEYDOWN || msg == Win32InteropHelper.WM_SYSKEYDOWN;
             bool isKeyUp = msg == Win32InteropHelper.WM_KEYUP || msg == Win32InteropHelper.WM_SYSKEYUP;
 
-            if(vk==0x20 && (_peekDown || (ExplorerTools.Space && !_switcherVisible && isKeyDown && !App.GamingMode.IsActive &&
-                (Win32InteropHelper.GetAsyncKeyState(0x10)&0x8000)==0 &&
-                (Win32InteropHelper.GetAsyncKeyState(0x11)&0x8000)==0 &&
-                (Win32InteropHelper.GetAsyncKeyState(0x12)&0x8000)==0 &&
-                (Win32InteropHelper.GetAsyncKeyState(0x5B)&0x8000)==0 &&
-                (Win32InteropHelper.GetAsyncKeyState(0x5C)&0x8000)==0 && ExplorerTools.Peek())))
+            if (vk == 0x20 && ExplorerTools.Space && !_switcherVisible && isKeyDown && !App.GamingMode.IsActive &&
+                (Win32InteropHelper.GetAsyncKeyState(0x10) & 0x8000) == 0 &&
+                (Win32InteropHelper.GetAsyncKeyState(0x11) & 0x8000) == 0 &&
+                (Win32InteropHelper.GetAsyncKeyState(0x12) & 0x8000) == 0 &&
+                (Win32InteropHelper.GetAsyncKeyState(0x5B) & 0x8000) == 0 &&
+                (Win32InteropHelper.GetAsyncKeyState(0x5C) & 0x8000) == 0)
             {
-                _peekDown=!isKeyUp;
+                if (!_peekDown)
+                {
+                    _peekDown = true;
+                    ThreadPool.QueueUserWorkItem(_ => ExplorerTools.Peek());
+                }
+            }
+            else if (vk == 0x20 && isKeyUp)
+            {
+                _peekDown = false;
+            }
+            if (vk == 0x79 && (_moveDown || (ExplorerTools.Drag && isKeyDown && !App.GamingMode.IsActive &&
+                (Win32InteropHelper.GetAsyncKeyState(0x11) & 0x8000) != 0 && (Win32InteropHelper.GetAsyncKeyState(0x12) & 0x8000) != 0)))
+            {
+                if (!_moveDown) _ui?.TryEnqueue(() => ExplorerTools.BeginMove());
+                _moveDown = !isKeyUp;
                 return (IntPtr)1;
             }
-            if(vk==0x79 && (_moveDown || (ExplorerTools.Drag && isKeyDown && !App.GamingMode.IsActive &&
-                (Win32InteropHelper.GetAsyncKeyState(0x11)&0x8000)!=0 && (Win32InteropHelper.GetAsyncKeyState(0x12)&0x8000)!=0)))
+            if (vk == 0x48 && (_holdingH || (_isEnabled && _switcherVisible && isKeyDown)))
             {
-                if(!_moveDown)ExplorerTools.BeginMove();
-                _moveDown=!isKeyUp;
+                if (isKeyDown && !_holdingH) QueueSwitcher(w => w.ToggleSelectedApp());
+                _holdingH = !isKeyUp;
                 return (IntPtr)1;
             }
-            if(vk==0x48 && (_holdingH || (_isEnabled && _switcherVisible && isKeyDown)))
+            if (vk == 0x78 && (_repeatDown || (DesktopTools.RepeatEnabled && isKeyDown && !App.GamingMode.IsActive
+                && (Win32InteropHelper.GetAsyncKeyState(0x11) & 0x8000) != 0 && (Win32InteropHelper.GetAsyncKeyState(0x12) & 0x8000) != 0)))
             {
-                if(isKeyDown && !_holdingH)QueueSwitcher(w => w.ToggleSelectedApp());
-                _holdingH=!isKeyUp;
-                return (IntPtr)1;
-            }
-            if(vk==0x78 && (_repeatDown || (DesktopTools.RepeatEnabled && isKeyDown && !App.GamingMode.IsActive
-                && (Win32InteropHelper.GetAsyncKeyState(0x11)&0x8000)!=0 && (Win32InteropHelper.GetAsyncKeyState(0x12)&0x8000)!=0)))
-            {
-                if(isKeyDown && !_repeatDown)DesktopTools.Repeat();
-                _repeatDown=!isKeyUp;
+                if (isKeyDown && !_repeatDown) _ui?.TryEnqueue(() => DesktopTools.Repeat());
+                _repeatDown = !isKeyUp;
                 return (IntPtr)1;
             }
             if (vk == 0x77 && DesktopTools.InkEnabled) // F8
@@ -272,7 +339,7 @@ public sealed class AltTabHookService : IDisposable
                     if (!DesktopTools.Holding)
                     {
                         DesktopTools.Holding = true;
-                        DesktopTools.Ink();
+                        _ui?.TryEnqueue(() => DesktopTools.Ink());
                     }
                     return (IntPtr)1;
                 }
@@ -433,25 +500,31 @@ public sealed class AltTabHookService : IDisposable
                 }
             }
 
-            // 4. Kinetic Orbit Alt+Tab interception
+            // 4. Kinetic Orbit Alt+Tab interception (complete key-pair swallow + VK_NONAME Alt masking)
             if (_isEnabled && _ui is not null)
             {
                 bool altDown = (info.flags & 0x20) != 0 || (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_MENU) & 0x8000) != 0;
                 bool ctrlDown = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_CONTROL) & 0x8000) != 0;
 
-                if (isKeyDown && vk == Win32InteropHelper.VK_TAB && altDown && !ctrlDown)
+                if (vk == Win32InteropHelper.VK_TAB &&
+                    _tabKeyPair.ShouldSwallowTab(isKeyDown, isKeyUp, altDown, ctrlDown, _switcherVisible))
                 {
-                    bool shiftDown = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_SHIFT) & 0x8000) != 0;
-                    int delta = shiftDown ? -1 : 1;
-                    if (!_switcherVisible)
+                    if (isKeyDown)
                     {
-                        _switcherVisible = true;
-                        long sid = Interlocked.Increment(ref _switcherSessionId);
-                        QueueSwitcher(w => w.ShowAndCycle(delta, sid), create: true, sessionId: sid);
-                    }
-                    else
-                    {
-                        QueueSwitcher(w => w.CycleSelection(delta));
+                        bool shiftDown = (Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_SHIFT) & 0x8000) != 0;
+                        int delta = shiftDown ? -1 : 1;
+                        if (!_switcherVisible)
+                        {
+                            _switcherVisible = true;
+                            // Send harmless VK_NONAME (0xFC) mask key so stock Windows switcher and app menu bars never trigger on Alt release.
+                            ThreadPool.QueueUserWorkItem(_ => Win32InteropHelper.SendMaskKeyToCancelStart());
+                            long sid = Interlocked.Increment(ref _switcherSessionId);
+                            QueueSwitcher(w => w.ShowAndCycle(delta, sid), create: true, sessionId: sid);
+                        }
+                        else
+                        {
+                            QueueSwitcher(w => w.CycleSelection(delta));
+                        }
                     }
                     return (IntPtr)1;
                 }
@@ -465,6 +538,8 @@ public sealed class AltTabHookService : IDisposable
                         if (SwitcherRelease.ShouldCommit(vk, lAltDown, rAltDown))
                         {
                             _switcherVisible = false;
+                            _tabKeyPair.Reset();
+                            Win32InteropHelper.SendMaskKeyToCancelStart();
                             long commitSession = Volatile.Read(ref _switcherSessionId);
                             QueueSwitcher(w => w.CommitAndHide(commitSession));
                         }
@@ -520,6 +595,7 @@ public sealed class AltTabHookService : IDisposable
         if (sessionId == 0 || sessionId == Volatile.Read(ref _switcherSessionId))
         {
             _switcherVisible = false;
+            _tabKeyPair.Reset();
         }
     }
 

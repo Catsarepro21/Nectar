@@ -107,7 +107,7 @@ public sealed class Wave42BugfixAndPolishTests
         {
             var slices = RadialRingEngine.BuildSlicesForFile(sample);
             Assert.Equal(6, slices.Count);
-            Assert.Contains(slices, s => s.ActionId == "stage_drop" && s.Label == "Drop Tray");
+            Assert.Contains(slices, s => s.ActionId == "stage_drop" && s.Label == "Shelf" && s.Subtitle == "Hold on Shelf");
             Assert.DoesNotContain(slices, s => s.ActionId == "shelf_1hr");
         }
 

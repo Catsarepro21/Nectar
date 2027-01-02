@@ -36,6 +36,7 @@ public sealed partial class RadialRingWindow : Window
     private const double OuterRadiusDip = 164.0;
     private const double SliceGapDegrees = 1.6;
     private const int VkLButton = 0x01;
+    private const int VkMButton = 0x04;
     private const int VkEscape = 0x1B;
 
     private readonly IntPtr _hwnd;
@@ -50,10 +51,15 @@ public sealed partial class RadialRingWindow : Window
 
     private bool _isVisible;
     private bool _openedForDrag;
+    private bool _openedForMiddleDrag;
+    private int _windowLeftPx;
+    private int _windowTopPx;
+    private double _windowScale = 1.0;
     private bool _inConvertSubRing;
     private int _hoveredIndex = -1;
     private int _lastRgnSizePx;
     private string? _stagedFilePath;
+    private List<string> _stagedPaths = [];
     private long _shownAtTickMs;
     private long _dragReleaseAtTickMs;
 
@@ -106,21 +112,29 @@ public sealed partial class RadialRingWindow : Window
         if (!App.Settings.RadialRingEnabled && _openedForDrag) HideRing();
     }
 
-    public void ShowAtCursor(string? stagedFilePath = null, bool openedForDrag = false)
+    public void ShowAtCursor(string? stagedFilePath = null, bool openedForDrag = false) =>
+        ShowAtCursor(
+            string.IsNullOrWhiteSpace(stagedFilePath) ? null : new[] { stagedFilePath },
+            openedForDrag: openedForDrag,
+            openedForMiddleDrag: false);
+
+    public void ShowAtCursor(IReadOnlyList<string>? stagedPaths, bool openedForDrag = false, bool openedForMiddleDrag = false)
     {
         DispatcherQueue.TryEnqueue(() =>
         {
-            if (openedForDrag && (_isVisible || !App.Settings.RadialRingEnabled || App.GamingMode.IsActualGamingActive)) return;
+            if ((openedForDrag || openedForMiddleDrag) && (_isVisible || !App.Settings.RadialRingEnabled || App.GamingMode.IsActualGamingActive)) return;
 
-            _stagedFilePath = stagedFilePath;
+            _stagedPaths = stagedPaths is { Count: > 0 } ? stagedPaths.Where(s => !string.IsNullOrWhiteSpace(s)).ToList() : [];
+            _stagedFilePath = _stagedPaths.Count > 0 ? _stagedPaths[0] : null;
             _openedForDrag = openedForDrag;
+            _openedForMiddleDrag = openedForMiddleDrag;
             _inConvertSubRing = false;
             _shownAtTickMs = Environment.TickCount64;
             _dragReleaseAtTickMs = 0;
 
-            _activeSlices = RadialRingEngine.BuildSlicesForFile(stagedFilePath);
+            _activeSlices = RadialRingEngine.BuildSlicesForFile(_stagedFilePath);
             RebuildSliceVisuals(_activeSlices);
-            UpdateCenterHub(stagedFilePath, hoveredIndex: -1);
+            UpdateCenterHub(_stagedFilePath, hoveredIndex: -1);
 
             bool initializeShow = !_isVisible;
             PositionAtCursor();
@@ -128,7 +142,7 @@ public sealed partial class RadialRingWindow : Window
             Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNOACTIVATE);
             _isVisible = true;
             _pollTimer.Start();
-            if (!_openedForDrag) _dismissWatcher.Arm(); else _dismissWatcher.Disarm();
+            if (!_openedForDrag && !_openedForMiddleDrag) _dismissWatcher.Arm(); else _dismissWatcher.Disarm();
             SetHoveredSlice(-1);
             StartBloomAnimation(initializeShow);
         });
@@ -141,11 +155,13 @@ public sealed partial class RadialRingWindow : Window
         _pollTimer.Stop();
         _dismissWatcher.Disarm();
         _openedForDrag = false;
+        _openedForMiddleDrag = false;
         _dragReleaseAtTickMs = 0;
         _inConvertSubRing = false;
         PaintSlice(_hoveredIndex, false);
         _hoveredIndex = -1;
         _stagedFilePath = null;
+        _stagedPaths.Clear();
         StopBloomAnimation();
         Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
     }
@@ -254,9 +270,13 @@ public sealed partial class RadialRingWindow : Window
                 monitor.rcWork.Right, monitor.rcWork.Bottom,
                 margin: 14.0 * scale);
 
+            _windowLeftPx = (int)Math.Round(left);
+            _windowTopPx = (int)Math.Round(top);
+            _windowScale = Math.Max(0.5, scale);
+
             Win32InteropHelper.SetWindowPos(
                 _hwnd, Win32InteropHelper.HWND_TOPMOST,
-                (int)Math.Round(left), (int)Math.Round(top), sizePx, sizePx,
+                _windowLeftPx, _windowTopPx, sizePx, sizePx,
                 Win32InteropHelper.SWP_NOACTIVATE);
 
             if (sizePx != _lastRgnSizePx)
@@ -276,6 +296,47 @@ public sealed partial class RadialRingWindow : Window
             HideRing();
             return;
         }
+
+        if (_openedForMiddleDrag)
+        {
+            int idx = _hoveredIndex;
+            if (Win32InteropHelper.GetCursorPos(out var pt))
+            {
+                double dx = (pt.X - _windowLeftPx) / _windowScale - CenterDip;
+                double dy = (pt.Y - _windowTopPx) / _windowScale - CenterDip;
+                idx = RadialRingEngine.HitTestSlice(dx, dy, InnerRadiusDip, OuterRadiusDip, _activeSlices.Count);
+                SetHoveredSlice(idx);
+            }
+
+            bool middleDown = (Win32InteropHelper.GetAsyncKeyState(VkMButton) & 0x8000) != 0;
+            if (!middleDown)
+            {
+                if (idx >= 0 && idx < _activeSlices.Count)
+                {
+                    var chosen = _activeSlices[idx];
+                    var paths = _stagedPaths.Count > 0
+                        ? new List<string>(_stagedPaths)
+                        : (_stagedFilePath is not null ? new List<string> { _stagedFilePath } : new List<string>());
+                    if (chosen.ActionId == "convert_menu" && paths.Count > 0)
+                    {
+                        _openedForMiddleDrag = false;
+                        EnterConvertSubRing(paths[0]);
+                        return;
+                    }
+                    HideRing();
+                    if (paths.Count > 0)
+                    {
+                        _ = ExecuteSliceActionAsync(chosen, paths);
+                    }
+                }
+                else
+                {
+                    HideRing();
+                }
+            }
+            return;
+        }
+
         if (!_openedForDrag) return;
 
         bool leftDown = (Win32InteropHelper.GetAsyncKeyState(VkLButton) & 0x8000) != 0;

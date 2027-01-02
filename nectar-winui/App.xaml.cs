@@ -153,6 +153,12 @@ public partial class App : Application
         };
         Updater.StartBackgroundChecks();
         ShakeShelf.IsEnabled = Settings.RadialRingEnabled;
+        ShakeShelf.ShakeEnabled = false;
+        ShakeShelf.MiddleDragTriggered += (_, e) => ui.TryEnqueue(() =>
+            FileRing.ShowAtCursor(
+                e.StagedPaths,
+                openedForDrag: e.Kind == RadialTriggerKind.LeftDragMiddleClick,
+                openedForMiddleDrag: e.Kind == RadialTriggerKind.ExplorerMiddleDrag));
         ShakeShelf.ShakeDetected += (_, _) => ui.TryEnqueue(() => FileRing.ShowAtCursor(openedForDrag: true));
         ShakeShelf.Start();
         UsbDevices.DriveArrived += (_, drv) => _islandWindow?.ShowTransientToast("USB Connected", drv.DisplayTitle, drv.CapacitySubtitle);

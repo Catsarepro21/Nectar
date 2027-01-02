@@ -179,7 +179,7 @@ public static class RadialRingEngine
                 new("convert_menu", "Convert", "PNG, JPG, WebP, ICO, Resize", "\uE8AB"),
                 new("strip_exif", "Clean photo", "Copy without metadata", "\uE72E"),
                 new("compress", "Create ZIP", "Compress a copy", "\uF012"),
-                new("stage_drop", "Drop Tray", "Stage in Notch Drop", "\uE896"),
+                new("stage_drop", "Shelf", "Hold on Shelf", "\uE896"),
                 new("copy_path", "Copy Path", "Copy file path", "\uE8C8")
             ],
             RadialFileCategory.Video =>
@@ -187,7 +187,7 @@ public static class RadialRingEngine
                 new("share", "Share", "Windows Share", "\uE72D"),
                 new("convert_menu", "Convert", "MP4, <10MB, GIF, MP3", "\uE8AB"),
                 new("compress", "Create ZIP", "Compress a copy", "\uF012"),
-                new("stage_drop", "Drop Tray", "Stage in Notch Drop", "\uE896"),
+                new("stage_drop", "Shelf", "Hold on Shelf", "\uE896"),
                 new("open_folder", "Open Folder", "Reveal in Explorer", "\uE8B7"),
                 new("copy_path", "Copy Path", "Copy file path", "\uE8C8")
             ],
@@ -197,7 +197,7 @@ public static class RadialRingEngine
                 new("convert_menu", "Convert", "HTML, JSON, CSV, Base64", "\uE8AB"),
                 new("notion_drop", "Notion", "Send to Notion", "\uE70F"),
                 new("compress", "Create ZIP", "Compress a copy", "\uF012"),
-                new("stage_drop", "Drop Tray", "Stage in Notch Drop", "\uE896"),
+                new("stage_drop", "Shelf", "Hold on Shelf", "\uE896"),
                 new("copy_path", "Copy Path", "Copy file path", "\uE8C8")
             ],
             RadialFileCategory.Model3D =>
@@ -206,7 +206,7 @@ public static class RadialRingEngine
                 new("convert_menu", "Convert", "Binary / ASCII STL", "\uE8AB"),
                 new("inspect_3d", "Inspect Size", "Read STL bounds (mm)", "\uE809"),
                 new("compress", "Create ZIP", "Compress a copy", "\uF012"),
-                new("stage_drop", "Drop Tray", "Stage in Notch Drop", "\uE896"),
+                new("stage_drop", "Shelf", "Hold on Shelf", "\uE896"),
                 new("copy_path", "Copy Path", "Copy file path", "\uE8C8")
             ],
             _ =>
@@ -214,7 +214,7 @@ public static class RadialRingEngine
                 new("share", "Share", "Windows Share", "\uE72D"),
                 new("convert_menu", "Convert", "Base64, SHA-256, Zip", "\uE8AB"),
                 new("compress", "Create ZIP", "Compress a copy", "\uF012"),
-                new("stage_drop", "Drop Tray", "Stage in Notch Drop", "\uE896"),
+                new("stage_drop", "Shelf", "Hold on Shelf", "\uE896"),
                 new("open_folder", "Open Folder", "Reveal in Explorer", "\uE8B7"),
                 new("copy_path", "Copy Path", "Copy file path", "\uE8C8")
             ]
@@ -269,7 +269,7 @@ public static class RadialRingEngine
                 new("conv_base64", "To Base64", "Save Base64 text", "\uE8C1"),
                 new("conv_sha256", "SHA-256", "Copy file checksum", "\uE72E"),
                 new("compress", "Create ZIP", "Compress a copy", "\uF012"),
-                new("stage_drop", "Drop Tray", "Stage in Notch Drop", "\uE896"),
+                new("stage_drop", "Shelf", "Hold on Shelf", "\uE896"),
                 new("open_folder", "Open Folder", "Reveal in Explorer", "\uE8B7"),
                 new("convert_back", "Back", "Return to main ring", "\uE72B")
             ]
@@ -300,7 +300,7 @@ public static class RadialRingEngine
             return (false, "Choose files", "Folders can be dropped on Create ZIP.");
 
         if (itemCount > 1 && actionId is not ("share" or "copy_path" or "compress" or "stage_drop"))
-            return (false, "Choose one file", "Share, Copy Path, Create ZIP, and Drop Tray accept multiple files.");
+            return (false, "Choose one file", "Share, Copy Path, Create ZIP, and Shelf accept multiple files.");
 
         return (true, string.Empty, string.Empty);
     }

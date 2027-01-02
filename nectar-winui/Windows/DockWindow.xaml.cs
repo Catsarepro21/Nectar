@@ -79,6 +79,9 @@ public sealed partial class DockWindow : Window
 
     // GPU slide animation state
     private int _dockSlideGen;
+    private bool _slideInProgress;
+    private bool _regionDirtyWhileHidden;
+    private readonly DispatcherTimer _hideGuardTimer;
     private Win32InteropHelper.DisplayChangeWatcher? _displayWatcher;
 
     public DockWindow()
@@ -165,6 +168,19 @@ public sealed partial class DockWindow : Window
         _autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
         _autoHideTimer.Tick += (_, _) => EvaluateAutoHide();
 
+        // Guaranteed one-shot hide-completion guard (AutoHideHideMs + 40ms) so an interrupted
+        // Composition batch can never leave an empty dark curved-ear acrylic HWND visible.
+        _hideGuardTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(AutoHideHideMs + 40) };
+        _hideGuardTimer.Tick += (_, _) =>
+        {
+            _hideGuardTimer.Stop();
+            _slideInProgress = false;
+            if (_isAutoHidden && Win32InteropHelper.IsWindowVisible(_hwnd))
+            {
+                _ = Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+            }
+        };
+
         UpdateAutoHideTimerState();
         _displayWatcher = new Win32InteropHelper.DisplayChangeWatcher(_hwnd, 102, () =>
         {
@@ -188,6 +204,7 @@ public sealed partial class DockWindow : Window
             _winEventDebounceTimer.Stop();
             _clockTimer.Stop();
             _autoHideTimer.Stop();
+        _hideGuardTimer.Stop();
             _previewHoverTimer.Stop();
             _displayWatcher?.Dispose();
             _displayWatcher = null;
@@ -434,6 +451,12 @@ public sealed partial class DockWindow : Window
                 return;
             }
 
+            // Invariant guard: if auto-hidden and no slide is in flight, HWND must never remain visible.
+            if (_isAutoHidden && !_slideInProgress && Win32InteropHelper.IsWindowVisible(_hwnd))
+            {
+                _ = Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+            }
+
             // Suppress bottom-edge auto-hide trigger during Gaming Mode
             if (App.GamingMode.IsActive)
             {
@@ -524,6 +547,11 @@ public sealed partial class DockWindow : Window
 
             if (!hide)
             {
+                if (_regionDirtyWhileHidden && _dockWidthPx > 0 && _dockHeightPx > 0)
+                {
+                    _regionDirtyWhileHidden = false;
+                    ApplyCurvedEarRegion(_dockWidthPx, _dockHeightPx, Win32InteropHelper.GetScaleFactor(_hwnd), redraw: true);
+                }
                 _ = Win32InteropHelper.SetWindowPos(
                     _hwnd, Win32InteropHelper.HWND_TOPMOST, _dockLeftPx, visibleY, _dockWidthPx, _dockHeightPx,
                     Win32InteropHelper.SWP_NOACTIVATE | Win32InteropHelper.SWP_FRAMECHANGED);
@@ -533,6 +561,7 @@ public sealed partial class DockWindow : Window
             var duration = App.GamingMode.IsActive ? TimeSpan.Zero : DisplayMotionHelper.ComputeTransitionDuration(TimeSpan.FromMilliseconds(hide ? AutoHideHideMs : AutoHideShowMs));
             if (duration <= TimeSpan.Zero)
             {
+                _slideInProgress = false;
                 rootVisual.StopAnimation("Translation");
                 rootVisual.StopAnimation("Opacity");
                 rootVisual.StopAnimation(nameof(rootVisual.Scale));
@@ -541,6 +570,13 @@ public sealed partial class DockWindow : Window
                 rootVisual.Scale = hide ? new Vector3(1f, 0.94f, 1f) : Vector3.One;
                 if (hide) _ = Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
                 return;
+            }
+
+            _slideInProgress = true;
+            if (hide)
+            {
+                _hideGuardTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(AutoHideHideMs, duration.TotalMilliseconds) + 40.0);
+                _hideGuardTimer.Start();
             }
 
             var compositor = rootVisual.Compositor;
@@ -590,12 +626,16 @@ public sealed partial class DockWindow : Window
             batch.Completed += (_, _) =>
             {
                 if (gen != _dockSlideGen) return;
+                _slideInProgress = false;
+                _hideGuardTimer.Stop();
                 if (hide) _ = Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
             };
             batch.End();
         }
         catch
         {
+            _slideInProgress = false;
+            _hideGuardTimer.Stop();
             if (hide) _ = Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
         }
     }
@@ -603,6 +643,8 @@ public sealed partial class DockWindow : Window
     private void StopHwndSlideRendering()
     {
         Interlocked.Increment(ref _dockSlideGen);
+        _slideInProgress = false;
+        _hideGuardTimer.Stop();
     }
 
     private void RefreshDockItems()
@@ -1803,7 +1845,15 @@ public sealed partial class DockWindow : Window
             }
 
             UpdateDockOutlinePath(widthDip);
-            ApplyCurvedEarRegion(widthPx, heightPx, scale);
+            if (_isAutoHidden)
+            {
+                _regionDirtyWhileHidden = true;
+            }
+            else
+            {
+                _regionDirtyWhileHidden = false;
+                ApplyCurvedEarRegion(widthPx, heightPx, scale, redraw: true);
+            }
         }
         catch (Exception ex)
         {
@@ -1864,7 +1914,7 @@ public sealed partial class DockWindow : Window
         DockOutlinePath.Data = geo;
     }
 
-    private void ApplyCurvedEarRegion(int wPx, int hPx, double scale)
+    private void ApplyCurvedEarRegion(int wPx, int hPx, double scale, bool redraw = true)
     {
         if (wPx <= 0 || hPx <= 0)
         {
@@ -1880,7 +1930,7 @@ public sealed partial class DockWindow : Window
             if (pts.Length >= 6)
             {
                 IntPtr rgn = Win32InteropHelper.CreatePolygonRgn(pts, pts.Length, Win32InteropHelper.WINDING);
-                Win32InteropHelper.ApplyWindowRegion(_hwnd, rgn, true);
+                Win32InteropHelper.ApplyWindowRegion(_hwnd, rgn, redraw && !_isAutoHidden);
             }
         }
         catch (Exception ex)

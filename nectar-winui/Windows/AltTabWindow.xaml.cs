@@ -102,6 +102,7 @@ public sealed partial class AltTabWindow : Window
         _releaseWatchdog.Tick += (_, _) =>
         {
             if (!_isVisible || _sessionId == 0) { _releaseWatchdog.Stop(); return; }
+            DismissStockWindowsSwitcher();
             if ((Win32InteropHelper.GetAsyncKeyState(Win32InteropHelper.VK_MENU) & 0x8000) == 0)
             {
                 _releaseWatchdog.Stop();
@@ -221,6 +222,7 @@ public sealed partial class AltTabWindow : Window
                 int x = monitor.rcMonitor.Left + (monitor.rcMonitor.Width - sizePx) / 2;
                 int y = monitor.rcMonitor.Top + (monitor.rcMonitor.Height - sizePx) / 2;
 
+                DismissStockWindowsSwitcher();
                 Win32InteropHelper.SetWindowPos(
                     _hwnd,
                     Win32InteropHelper.HWND_TOPMOST,
@@ -319,6 +321,31 @@ public sealed partial class AltTabWindow : Window
                 DockService.FocusWindow(target);
             }
         });
+    }
+
+    private const uint WmCancelMode = 0x001F;
+
+    /// <summary>
+    /// Anti-overlap guard: if Windows' stock switcher (MultitaskingViewFrame / TaskSwitcherWnd)
+    /// appears concurrently with Orbit, dismiss/hide it immediately so the two never overlap.
+    /// </summary>
+    private static void DismissStockWindowsSwitcher()
+    {
+        try
+        {
+            ReadOnlySpan<string> stockClasses = ["MultitaskingViewFrame", "TaskSwitcherWnd"];
+            foreach (string cls in stockClasses)
+            {
+                IntPtr hwnd = IntPtr.Zero;
+                while ((hwnd = Win32InteropHelper.FindWindowExW(IntPtr.Zero, hwnd, cls, null)) != IntPtr.Zero)
+                {
+                    if (!Win32InteropHelper.IsWindowVisible(hwnd)) continue;
+                    _ = Win32InteropHelper.PostMessageW(hwnd, WmCancelMode, IntPtr.Zero, IntPtr.Zero);
+                    _ = Win32InteropHelper.ShowWindow(hwnd, Win32InteropHelper.SW_HIDE);
+                }
+            }
+        }
+        catch { }
     }
 
     public void CancelAndHide()

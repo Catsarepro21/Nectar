@@ -44,6 +44,7 @@ public sealed class NekoDropService : IDisposable
     public NekoSnapshot Current { get; private set; } = new(false, false, "offline", false, 0, false, [], "Checking NekoDrop...");
 
     public event EventHandler<NekoSnapshot>? SnapshotChanged;
+    public event EventHandler? DragFloatDetected;
 
     public string? FindCompanionExecutable()
     {
@@ -794,10 +795,7 @@ public sealed class NekoDropService : IDisposable
         var cls = new StringBuilder(64);
         if (Win32InteropHelper.GetClassNameW(hwnd, cls, cls.Capacity) <= 0) return false;
         string className = cls.ToString();
-        if (!className.StartsWith("HwndWrapper[", StringComparison.Ordinal)) return false;
-
-        int titleLen = Win32InteropHelper.GetWindowTextLengthW(hwnd);
-        if (titleLen != 0) return false;
+        if (!NekoDropDragMatcher.IsDragFloatClassName(className)) return false;
 
         uint style = unchecked((uint)Win32InteropHelper.GetWindowLongPtr(hwnd, Win32InteropHelper.GWL_STYLE).ToInt64());
         uint exStyle = unchecked((uint)Win32InteropHelper.GetWindowLongPtr(hwnd, Win32InteropHelper.GWL_EXSTYLE).ToInt64());
@@ -805,16 +803,21 @@ public sealed class NekoDropService : IDisposable
         if ((exStyle & NekoDropDragMatcher.WsExToolWindow) == 0 || (exStyle & NekoDropDragMatcher.WsExLayered) == 0)
             return false;
 
+        int titleLen = Win32InteropHelper.GetWindowTextLengthW(hwnd);
+        if (className.StartsWith("HwndWrapper[", StringComparison.Ordinal) && titleLen != 0) return false;
+
         string? exePath = Win32InteropHelper.TryGetProcessPath(pid);
         return NekoDropDragMatcher.IsDragFloatMeta(exePath, className, titleLen, style, exStyle);
     }
 
-    public void CloakDragFloatWindow(IntPtr hwnd)
+    public void CloakDragFloatWindow(IntPtr hwnd) => _ = TryCloakDragFloatWindow(hwnd);
+
+    private bool TryCloakDragFloatWindow(IntPtr hwnd)
     {
-        if (!_floatSuppressionEnabled || hwnd == IntPtr.Zero) return;
+        if (!_floatSuppressionEnabled || hwnd == IntPtr.Zero) return false;
         try
         {
-            if (!IsDragFloatWindow(hwnd)) return;
+            if (!IsDragFloatWindow(hwnd)) return false;
             int cloak = 1;
             int hr = Win32InteropHelper.DwmSetWindowAttribute(hwnd, Win32InteropHelper.DWMWA_CLOAK, ref cloak, sizeof(int));
             if (hr == 0)
@@ -828,8 +831,9 @@ public sealed class NekoDropService : IDisposable
                     }
                 }
             }
+            return true;
         }
-        catch { }
+        catch { return false; }
     }
 
     public void CloakExistingDragFloats()
@@ -885,9 +889,10 @@ public sealed class NekoDropService : IDisposable
             ReadOnlySpan<string> classes = ["SysDragImage", "DragImage"];
             foreach (string cls in classes)
             {
-                IntPtr hwnd = Win32InteropHelper.FindWindowW(cls, null);
-                if (hwnd != IntPtr.Zero && Win32InteropHelper.IsWindowVisible(hwnd))
+                IntPtr hwnd = IntPtr.Zero;
+                while ((hwnd = Win32InteropHelper.FindWindowExW(IntPtr.Zero, hwnd, cls, null)) != IntPtr.Zero)
                 {
+                    if (!Win32InteropHelper.IsWindowVisible(hwnd)) continue;
                     _ = Win32InteropHelper.GetWindowThreadProcessId(hwnd, out uint pid);
                     if (pid != 0 && pid != selfPid) return true;
                 }
@@ -949,7 +954,10 @@ public sealed class NekoDropService : IDisposable
         IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime)
     {
         if (!_floatSuppressionEnabled || idObject != 0 || idChild != 0 || hwnd == IntPtr.Zero) return;
-        CloakDragFloatWindow(hwnd);
+        if (TryCloakDragFloatWindow(hwnd))
+        {
+            DragFloatDetected?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     public void Dispose()

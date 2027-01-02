@@ -8,10 +8,19 @@ public sealed class ShellIntuitionTests
     [Fact]
     public void ResolveContextualOpenTab_RespectsStrictPriorityHierarchy()
     {
-        // 1. Fresh caught file or drag always wins -> Drop (5)
+        // 1a. Active global OS file drag always wins -> Drop (5)
         Assert.Equal(ShellIntuitionEngine.TabDrop,
             ShellIntuitionEngine.ResolveContextualOpenTab(
-                hasFreshCaughtFileOrDrag: true,
+                hasFreshCaughtFile: true,
+                isMediaPlaying: true,
+                isFocusRunning: true,
+                unreadAlertsCount: 4,
+                isGlobalOsFileDragActive: true));
+
+        // 1b. Fresh caught screenshot/download -> Shelf (9)
+        Assert.Equal(ShellIntuitionEngine.TabShelf,
+            ShellIntuitionEngine.ResolveContextualOpenTab(
+                hasFreshCaughtFile: true,
                 isMediaPlaying: true,
                 isFocusRunning: true,
                 unreadAlertsCount: 4));
@@ -19,7 +28,7 @@ public sealed class ShellIntuitionTests
         // 2. Active playing media wins over Focus/Alerts/Status -> Media (1)
         Assert.Equal(ShellIntuitionEngine.TabMedia,
             ShellIntuitionEngine.ResolveContextualOpenTab(
-                hasFreshCaughtFileOrDrag: false,
+                hasFreshCaughtFile: false,
                 isMediaPlaying: true,
                 isFocusRunning: true,
                 unreadAlertsCount: 3));
@@ -27,7 +36,7 @@ public sealed class ShellIntuitionTests
         // 3. Running Focus timer wins over Alerts/Status (and paused media) -> Focus (4)
         Assert.Equal(ShellIntuitionEngine.TabFocus,
             ShellIntuitionEngine.ResolveContextualOpenTab(
-                hasFreshCaughtFileOrDrag: false,
+                hasFreshCaughtFile: false,
                 isMediaPlaying: false,
                 isFocusRunning: true,
                 unreadAlertsCount: 2));
@@ -35,7 +44,7 @@ public sealed class ShellIntuitionTests
         // 4. Unread BlueBubbles/Alerts win over Status -> Alerts (6)
         Assert.Equal(ShellIntuitionEngine.TabAlerts,
             ShellIntuitionEngine.ResolveContextualOpenTab(
-                hasFreshCaughtFileOrDrag: false,
+                hasFreshCaughtFile: false,
                 isMediaPlaying: false,
                 isFocusRunning: false,
                 unreadAlertsCount: 1));
@@ -43,7 +52,7 @@ public sealed class ShellIntuitionTests
         // 5. Fallback -> Status (0)
         Assert.Equal(ShellIntuitionEngine.TabStatus,
             ShellIntuitionEngine.ResolveContextualOpenTab(
-                hasFreshCaughtFileOrDrag: false,
+                hasFreshCaughtFile: false,
                 isMediaPlaying: false,
                 isFocusRunning: false,
                 unreadAlertsCount: 0));
@@ -62,7 +71,7 @@ public sealed class ShellIntuitionTests
     [Fact]
     public void StepVisualTab_MatchesVisualTabOrderIncludingAlertsAndCalendar()
     {
-        int[] expected = [0, 1, 2, 3, 4, 5, 8, 6, 7];
+        int[] expected = [0, 1, 2, 3, 4, 9, 5, 8, 6, 7];
         Assert.Equal(expected, ShellIntuitionEngine.IslandVisualTabOrder);
 
         // Walk forward (wheel down: delta < 0) through all 9 tabs and wrap back to 0
@@ -155,7 +164,8 @@ public sealed class ShellIntuitionTests
     [Fact]
     public void ResolveBannerTargetTab_MapsTransientToastsToOwningTab()
     {
-        Assert.Equal(ShellIntuitionEngine.TabDrop, ShellIntuitionEngine.ResolveBannerTargetTab("Screenshot Ready", "snip.png", "Drag out"));
+        Assert.Equal(ShellIntuitionEngine.TabShelf, ShellIntuitionEngine.ResolveBannerTargetTab("Screenshot Ready", "snip.png", "Drag out"));
+        Assert.Equal(ShellIntuitionEngine.TabDrop, ShellIntuitionEngine.ResolveBannerTargetTab("NekoDrop", "AirDrop Ready", "2 nearby"));
         Assert.Equal(ShellIntuitionEngine.TabMedia, ShellIntuitionEngine.ResolveBannerTargetTab("Now Playing", "Song", "Artist"));
         Assert.Equal(ShellIntuitionEngine.TabAlerts, ShellIntuitionEngine.ResolveBannerTargetTab("iMessage · BlueBubbles", "+2 more", "Open Alerts"));
         Assert.Equal(ShellIntuitionEngine.TabClips, ShellIntuitionEngine.ResolveBannerTargetTab("Clean Copy", "Stripped tracking params", ""));

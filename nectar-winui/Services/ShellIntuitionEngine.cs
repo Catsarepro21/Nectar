@@ -34,28 +34,32 @@ public static class ShellIntuitionEngine
     public const int TabAlerts = 6;
     public const int TabCalendar = 7;
     public const int TabPhone = 8;
+    public const int TabShelf = 9;
 
     /// <summary>
     /// Canonical left-to-right visual tab order in the Dynamic Island rail:
-    /// Status (0), Media (1), Controls (2), Clips (3), Focus (4), Drop (5), Phone (8), Alerts (6), Calendar (7).
+    /// Status (0), Media (1), Controls (2), Clips (3), Focus (4), Shelf (9), Drop (5), Phone (8), Alerts (6), Calendar (7).
     /// </summary>
-    public static readonly int[] IslandVisualTabOrder = [0, 1, 2, 3, 4, 5, 8, 6, 7];
+    public static readonly int[] IslandVisualTabOrder = [0, 1, 2, 3, 4, 9, 5, 8, 6, 7];
 
     /// <summary>
     /// Priority-based contextual tab selection when opening the Dynamic Island:
-    /// 1. Freshly caught screenshot/download (within 30s) or active OS file drag -> Drop (5)
-    /// 2. Active playing media (not merely paused) -> Media (1)
-    /// 3. Active Focus timer running -> Focus (4)
-    /// 4. Unread BlueBubbles/Alerts waiting -> Alerts (6)
-    /// 5. Fallback -> Status (0)
+    /// 1. Active global OS file drag -> Drop (5) for instant AirDrop prompt
+    /// 2. Freshly caught screenshot/download (within 30s) -> Shelf (9)
+    /// 3. Active playing media (not merely paused) -> Media (1)
+    /// 4. Active Focus timer running -> Focus (4)
+    /// 5. Unread BlueBubbles/Alerts waiting -> Alerts (6)
+    /// 6. Fallback -> Status (0)
     /// </summary>
     public static int ResolveContextualOpenTab(
-        bool hasFreshCaughtFileOrDrag,
+        bool hasFreshCaughtFile,
         bool isMediaPlaying,
         bool isFocusRunning,
-        int unreadAlertsCount)
+        int unreadAlertsCount,
+        bool isGlobalOsFileDragActive = false)
     {
-        if (hasFreshCaughtFileOrDrag) return TabDrop;
+        if (isGlobalOsFileDragActive) return TabDrop;
+        if (hasFreshCaughtFile) return TabShelf;
         if (isMediaPlaying) return TabMedia;
         if (isFocusRunning) return TabFocus;
         if (unreadAlertsCount > 0) return TabAlerts;
@@ -111,12 +115,17 @@ public static class ShellIntuitionEngine
     {
         if (explicitTargetTab.HasValue) return explicitTargetTab.Value;
         string combined = $"{appName} {title} {body}";
-        if (combined.Contains("Screenshot", StringComparison.OrdinalIgnoreCase)
-            || combined.Contains("Download", StringComparison.OrdinalIgnoreCase)
-            || combined.Contains("NekoDrop", StringComparison.OrdinalIgnoreCase)
-            || combined.Contains("Drop shelf", StringComparison.OrdinalIgnoreCase))
+        if (combined.Contains("NekoDrop", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("AirDrop", StringComparison.OrdinalIgnoreCase))
         {
             return TabDrop;
+        }
+        if (combined.Contains("Screenshot", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("Download", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("Drop shelf", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("Shelf", StringComparison.OrdinalIgnoreCase))
+        {
+            return TabShelf;
         }
         if (combined.Contains("Now Playing", StringComparison.OrdinalIgnoreCase)
             || combined.Contains("Spotify", StringComparison.OrdinalIgnoreCase))

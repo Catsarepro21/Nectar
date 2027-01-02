@@ -146,16 +146,133 @@ public sealed class ShakeShelfEngine
     }
 }
 
+public enum RadialTriggerKind
+{
+    None = 0,
+    LeftDragMiddleClick = 1,
+    ExplorerMiddleDrag = 2
+}
+
 /// <summary>
-/// Adaptive drag-shake monitor: suspends when disabled and ramps to 18ms
-/// only while the left mouse button is actively held down outside fullscreen games.
+/// Pure state machine for Nectar's Middle-Click Drag Radial Ring trigger.
+/// 1. Left-Drag + Middle-Click (VK_LBUTTON held + VK_MBUTTON press): triggers immediately.
+/// 2. Middle-Click Drag in Explorer / Desktop (VK_MBUTTON held + drag > 14 px while foreground is explorer.exe / desktop):
+///    triggers once the drag threshold is exceeded.
+/// 3. Normal single middle-clicks (browser tab close/open, autoscroll) or middle-clicking outside Explorer without LMB held
+///    NEVER trigger the Radial Ring.
+/// </summary>
+public sealed class MiddleClickDragTrigger
+{
+    public const int ExplorerDragThresholdPx = 14;
+
+    private bool _prevMiddleDown;
+    private bool _trackingExplorerDrag;
+    private bool _triggeredThisPress;
+    private int _anchorX;
+    private int _anchorY;
+
+    public static bool IsExplorerOrDesktopForeground(string? processName, string? className)
+    {
+        if (!string.IsNullOrWhiteSpace(className))
+        {
+            string cls = className.Trim();
+            if (cls.Equals("CabinetWClass", StringComparison.OrdinalIgnoreCase)
+                || cls.Equals("ExploreWClass", StringComparison.OrdinalIgnoreCase)
+                || cls.Equals("Progman", StringComparison.OrdinalIgnoreCase)
+                || cls.Equals("WorkerW", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(processName)) return false;
+        string exe = Path.GetFileName(processName.Trim());
+        return exe.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public void Reset()
+    {
+        _prevMiddleDown = false;
+        _trackingExplorerDrag = false;
+        _triggeredThisPress = false;
+    }
+
+    public RadialTriggerKind Evaluate(
+        bool leftDown,
+        bool middleDown,
+        int x,
+        int y,
+        bool isExplorerOrDesktopForeground,
+        bool isSuppressed = false)
+    {
+        if (isSuppressed)
+        {
+            Reset();
+            return RadialTriggerKind.None;
+        }
+
+        bool middlePressedEdge = middleDown && !_prevMiddleDown;
+        _prevMiddleDown = middleDown;
+
+        if (!middleDown)
+        {
+            _trackingExplorerDrag = false;
+            _triggeredThisPress = false;
+            return RadialTriggerKind.None;
+        }
+
+        if (middlePressedEdge)
+        {
+            if (leftDown)
+            {
+                _trackingExplorerDrag = false;
+                _triggeredThisPress = true;
+                return RadialTriggerKind.LeftDragMiddleClick;
+            }
+
+            if (isExplorerOrDesktopForeground)
+            {
+                _anchorX = x;
+                _anchorY = y;
+                _trackingExplorerDrag = true;
+                _triggeredThisPress = false;
+            }
+            else
+            {
+                _trackingExplorerDrag = false;
+                _triggeredThisPress = false;
+            }
+            return RadialTriggerKind.None;
+        }
+
+        if (_trackingExplorerDrag && !_triggeredThisPress)
+        {
+            long dx = x - _anchorX;
+            long dy = y - _anchorY;
+            if (dx * dx + dy * dy > (long)ExplorerDragThresholdPx * ExplorerDragThresholdPx)
+            {
+                _trackingExplorerDrag = false;
+                _triggeredThisPress = true;
+                return RadialTriggerKind.ExplorerMiddleDrag;
+            }
+        }
+
+        return RadialTriggerKind.None;
+    }
+}
+
+/// <summary>
+/// Adaptive Radial Ring trigger monitor: defaults to Middle-Click Drag (with mouse-shake disabled by default),
+/// suspends when disabled/suppressed, and ramps to 18ms only while LMB or MMB is actively held.
 /// </summary>
 public sealed class GlobalMouseShakeService : IDisposable
 {
     private const int VK_LBUTTON = 0x01;
+    private const int VK_MBUTTON = 0x04;
 
     private readonly object _sync = new();
     private readonly ShakeShelfEngine _engine = new();
+    private readonly MiddleClickDragTrigger _middleDrag = new();
     private readonly ShakeShelfEngine _locator=new(3,540,36,1600);
     private readonly SemaphoreSlim resume=new(0,1);
     private volatile bool locate;
@@ -168,6 +285,7 @@ public sealed class GlobalMouseShakeService : IDisposable
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
     private volatile bool _enabled = true;
+    private volatile bool _shakeEnabled; // Disabled by default; Middle-Click Drag is the primary trigger
     private volatile bool _suppressed;
     private volatile bool _disposed;
 
@@ -177,7 +295,14 @@ public sealed class GlobalMouseShakeService : IDisposable
         set { _enabled=value; if(value)Wake(); }
     }
 
+    public bool ShakeEnabled
+    {
+        get => _shakeEnabled;
+        set => _shakeEnabled = value;
+    }
+
     public event EventHandler<(int X, int Y)>? ShakeDetected;
+    public event EventHandler<(int X, int Y, RadialTriggerKind Kind, IReadOnlyList<string> StagedPaths)>? MiddleDragTriggered;
 
     public void SetSuppressed(bool suppressed){_suppressed=suppressed;if(!suppressed)Wake();}
 
@@ -201,35 +326,68 @@ public sealed class GlobalMouseShakeService : IDisposable
                 if ((!_enabled && !Locate) || _suppressed)
                 {
                     _engine.Reset();
+                    _middleDrag.Reset();
                     _locator.Reset();
                     await resume.WaitAsync(ct);
                     continue;
                 }
 
                 bool leftDown = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
-                if (!leftDown)
+                bool middleDown = (GetAsyncKeyState(VK_MBUTTON) & 0x8000) != 0;
+
+                if (!leftDown && !middleDown)
                 {
                     _engine.Reset();
-                    if(Locate && GetCursorPos(out var cursor))
+                    _middleDrag.Evaluate(false, false, 0, 0, false, false);
+                    if (Locate && GetCursorPos(out var cursor))
                     {
-                        if(_locator.RecordSample(cursor.X,cursor.Y,Environment.TickCount64,true))Located?.Invoke();
-                        await Task.Delay(45,ct);
+                        if (_locator.RecordSample(cursor.X, cursor.Y, Environment.TickCount64, true)) Located?.Invoke();
+                        await Task.Delay(45, ct);
                     }
                     else await Task.Delay(140, ct);
                     continue;
                 }
 
                 _locator.Reset();
-                if(!_enabled){await Task.Delay(140,ct);continue;}
+                if (!_enabled) { await Task.Delay(140, ct); continue; }
+
                 if (GetCursorPos(out var pt))
                 {
-                    long now = Environment.TickCount64;
-                    if (_engine.RecordSample(pt.X, pt.Y, now, leftButtonDown: true))
+                    IntPtr fg = middleDown ? GetForegroundWindow() : IntPtr.Zero;
+                    bool isExplorerFg = middleDown && IsForegroundExplorerOrDesktop(fg);
+                    var trigger = _middleDrag.Evaluate(leftDown, middleDown, pt.X, pt.Y, isExplorerFg, _suppressed);
+                    if (trigger == RadialTriggerKind.LeftDragMiddleClick)
                     {
-                        if (!ShouldSuppressCurrentForegroundShake())
+                        MiddleDragTriggered?.Invoke(this, (pt.X, pt.Y, trigger, Array.Empty<string>()));
+                    }
+                    else if (trigger == RadialTriggerKind.ExplorerMiddleDrag)
+                    {
+                        IntPtr capturedFg = fg;
+                        var capturedPt = pt;
+                        _ = Task.Run(() =>
                         {
-                            ShakeDetected?.Invoke(this, (pt.X, pt.Y));
+                            var paths = ResolveExplorerSelectionSta(capturedFg);
+                            if (paths.Count > 0)
+                            {
+                                MiddleDragTriggered?.Invoke(this, (capturedPt.X, capturedPt.Y, RadialTriggerKind.ExplorerMiddleDrag, paths));
+                            }
+                        }, ct);
+                    }
+
+                    if (leftDown && _shakeEnabled)
+                    {
+                        long now = Environment.TickCount64;
+                        if (_engine.RecordSample(pt.X, pt.Y, now, leftButtonDown: true))
+                        {
+                            if (!ShouldSuppressCurrentForegroundShake())
+                            {
+                                ShakeDetected?.Invoke(this, (pt.X, pt.Y));
+                            }
                         }
+                    }
+                    else if (!leftDown)
+                    {
+                        _engine.Reset();
                     }
                 }
                 await Task.Delay(18, ct);
@@ -285,6 +443,98 @@ public sealed class GlobalMouseShakeService : IDisposable
             return false;
         }
     }
+
+    private static bool IsForegroundExplorerOrDesktop(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return false;
+        try
+        {
+            var sb = new StringBuilder(64);
+            string? cls = GetClassNameW(hwnd, sb, sb.Capacity) > 0 ? sb.ToString() : null;
+            string? proc = GetForegroundProcessName(hwnd);
+            return MiddleClickDragTrigger.IsExplorerOrDesktopForeground(proc, cls);
+        }
+        catch { return false; }
+    }
+
+    /// <summary>
+    /// Resolves selected file/folder paths from the active Explorer window or Desktop on a dedicated
+    /// STA thread via Shell.Application / IShellWindows (zero UI-thread COM blocking).
+    /// </summary>
+    private static IReadOnlyList<string> ResolveExplorerSelectionSta(IntPtr targetHwnd)
+    {
+        var results = new List<string>();
+        try
+        {
+            var thread = new Thread(() =>
+            {
+                object? shell = null;
+                object? windows = null;
+                try
+                {
+                    var shellType = Type.GetTypeFromProgID("Shell.Application");
+                    if (shellType is null) return;
+                    shell = Activator.CreateInstance(shellType);
+                    if (shell is null) return;
+                    windows = ((dynamic)shell).Windows();
+                    if (windows is null) return;
+                    int count = (int)((dynamic)windows).Count;
+                    for (int i = 0; i < count; i++)
+                    {
+                        object? win = null;
+                        try
+                        {
+                            win = ((dynamic)windows).Item(i);
+                            if (win is null) continue;
+                            long hwndVal = Convert.ToInt64(((dynamic)win).HWND);
+                            if (targetHwnd != IntPtr.Zero && new IntPtr(hwndVal) != targetHwnd) continue;
+                            object? doc = ((dynamic)win).Document;
+                            if (doc is null) continue;
+                            object? sel = ((dynamic)doc).SelectedItems();
+                            if (sel is null) continue;
+                            int selCount = (int)((dynamic)sel).Count;
+                            for (int j = 0; j < selCount && results.Count < 16; j++)
+                            {
+                                object? item = ((dynamic)sel).Item(j);
+                                string? path = item is not null ? (string?)((dynamic)item).Path : null;
+                                if (!string.IsNullOrWhiteSpace(path) && (File.Exists(path) || Directory.Exists(path)))
+                                {
+                                    results.Add(path);
+                                }
+                            }
+                            if (results.Count > 0) return;
+                        }
+                        catch { }
+                        finally
+                        {
+                            if (win is not null && Marshal.IsComObject(win)) Marshal.ReleaseComObject(win);
+                        }
+                    }
+                }
+                catch { }
+                finally
+                {
+                    if (windows is not null && Marshal.IsComObject(windows)) Marshal.ReleaseComObject(windows);
+                    if (shell is not null && Marshal.IsComObject(shell)) Marshal.ReleaseComObject(shell);
+                }
+            })
+            {
+                IsBackground = true,
+                Name = "Nectar.ExplorerSelection"
+            };
+            if (OperatingSystem.IsWindows())
+            {
+                thread.SetApartmentState(ApartmentState.STA);
+            }
+            thread.Start();
+            thread.Join(350);
+        }
+        catch { }
+        return results;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassNameW(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
 
     private static string? GetForegroundProcessName(IntPtr hwnd)
     {

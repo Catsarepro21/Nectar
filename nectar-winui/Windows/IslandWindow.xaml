@@ -474,51 +474,57 @@
                             <Border x:Name="TabSelectionPill"
                                     HorizontalAlignment="Left"
                                     VerticalAlignment="Center"
-                                    Width="92"
+                                    Width="84"
                                     Height="30"
                                     CornerRadius="15"
                                     Background="{StaticResource SurfaceFillActive}"
                                     BorderBrush="{StaticResource RimSpecularBrush}"
                                     BorderThickness="1"
                                     IsHitTestVisible="False" />
-                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                            <Button x:Name="TabBtnStatus" Tag="0" Click="TabButton_Click" Height="30" Width="92" Padding="10,0" CornerRadius="15" BorderThickness="1" ToolTipService.ToolTip="Status (Ctrl+1)">
-                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                            <Button x:Name="TabBtnStatus" Tag="0" Click="TabButton_Click" Height="30" Width="84" Padding="10,0" CornerRadius="15" BorderThickness="1" ToolTipService.ToolTip="Status (Ctrl+1)">
+                                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
                                     <FontIcon x:Name="TabIconStatus" Glyph="&#xE706;" FontSize="13" />
                                     <TextBlock x:Name="TabLabelStatus" Text="Status" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" />
                                 </StackPanel>
                             </Button>
-                            <Button x:Name="TabBtnMedia" Tag="1" Click="TabButton_Click" Height="30" Width="34" Padding="0" CornerRadius="15" BorderThickness="0" ToolTipService.ToolTip="Media (Ctrl+2)">
-                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <Button x:Name="TabBtnMedia" Tag="1" Click="TabButton_Click" Height="30" Width="32" Padding="0" CornerRadius="15" BorderThickness="0" ToolTipService.ToolTip="Media (Ctrl+2)">
+                                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" HorizontalAlignment="Center">
                                     <FontIcon x:Name="TabIconMedia" Glyph="&#xE8D6;" FontSize="13" />
                                     <TextBlock x:Name="TabLabelMedia" Text="Media" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Visibility="Collapsed" />
                                 </StackPanel>
                             </Button>
-                            <Button x:Name="TabBtnControls" Tag="2" Click="TabButton_Click" Height="30" Width="34" Padding="0" CornerRadius="15" BorderThickness="0" ToolTipService.ToolTip="Controls (Ctrl+3)">
-                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <Button x:Name="TabBtnControls" Tag="2" Click="TabButton_Click" Height="30" Width="32" Padding="0" CornerRadius="15" BorderThickness="0" ToolTipService.ToolTip="Controls (Ctrl+3)">
+                                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" HorizontalAlignment="Center">
                                     <FontIcon x:Name="TabIconControls" Glyph="&#xE713;" FontSize="13" />
                                     <TextBlock x:Name="TabLabelControls" Text="Controls" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Visibility="Collapsed" />
                                 </StackPanel>
                             </Button>
-                            <Button x:Name="TabBtnClips" Tag="3" Click="TabButton_Click" Height="30" Width="34" Padding="0" CornerRadius="15" BorderThickness="0" ToolTipService.ToolTip="Clips (Ctrl+4)">
-                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <Button x:Name="TabBtnClips" Tag="3" Click="TabButton_Click" Height="30" Width="32" Padding="0" CornerRadius="15" BorderThickness="0" ToolTipService.ToolTip="Clips (Ctrl+4)">
+                                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" HorizontalAlignment="Center">
                                     <FontIcon x:Name="TabIconClips" Glyph="&#xE77F;" FontSize="13" />
                                     <TextBlock x:Name="TabLabelClips" Text="Clips" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Visibility="Collapsed" />
                                 </StackPanel>
                             </Button>
-                            <Button x:Name="TabBtnFocus" Tag="4" Click="TabButton_Click" Height="30" Width="34" Padding="0" CornerRadius="15" BorderThickness="0" ToolTipService.ToolTip="Focus (Ctrl+5)">
-                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <Button x:Name="TabBtnFocus" Tag="4" Click="TabButton_Click" Height="30" Width="32" Padding="0" CornerRadius="15" BorderThickness="0" ToolTipService.ToolTip="Focus (Ctrl+5)">
+                                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" HorizontalAlignment="Center">
                                     <FontIcon x:Name="TabIconFocus" Glyph="&#xE916;" FontSize="13" />
                                     <TextBlock x:Name="TabLabelFocus" Text="Focus" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Visibility="Collapsed" />
                                 </StackPanel>
                             </Button>
-                            <Button x:Name="TabBtnDrop" Tag="5" Click="TabButton_Click" RightTapped="TabBtnDrop_RightTapped" Height="30" Width="34" Padding="0" CornerRadius="15" BorderThickness="0" ToolTipService.ToolTip="Drop (Ctrl+6 · right-click to switch layout)">
-                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <Button x:Name="TabBtnShelf" Tag="9" Click="TabButton_Click" Height="30" Width="32" Padding="0" CornerRadius="15" BorderThickness="0" ToolTipService.ToolTip="Shelf (Ctrl+6 · Staged files &amp; screenshots)">
+                                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                    <FontIcon x:Name="TabIconShelf" Glyph="&#xE896;" FontSize="13" />
+                                    <TextBlock x:Name="TabLabelShelf" Text="Shelf" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Visibility="Collapsed" />
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="TabBtnDrop" Tag="5" Click="TabButton_Click" RightTapped="TabBtnDrop_RightTapped" Height="30" Width="32" Padding="0" CornerRadius="15" BorderThickness="0" ToolTipService.ToolTip="Drop · AirDrop (Ctrl+7 · right-click to switch layout)">
+                                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" HorizontalAlignment="Center">
                                     <FontIcon x:Name="TabIconDrop" Glyph="&#xE898;" FontSize="13" />
                                     <TextBlock x:Name="TabLabelDrop" Text="Drop" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Visibility="Collapsed" />
                                 </StackPanel>
                             </Button>
-                            <Button x:Name="TabBtnPhone" Tag="8" Click="TabButton_Click" RightTapped="TabBtnPhone_RightTapped" Height="30" Width="34" Padding="0" CornerRadius="15" BorderThickness="0" ToolTipService.ToolTip="Phone (Ctrl+7 · right-click to switch layout)">
+                            <Button x:Name="TabBtnPhone" Tag="8" Click="TabButton_Click" RightTapped="TabBtnPhone_RightTapped" Height="30" Width="32" Padding="0" CornerRadius="15" BorderThickness="0" ToolTipService.ToolTip="Phone (Ctrl+8 · right-click to switch layout)">
                                 <Grid>
                                     <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" HorizontalAlignment="Center">
                                         <FontIcon x:Name="TabIconPhone" Glyph="&#xE8EA;" FontSize="13" />
@@ -1277,163 +1283,237 @@
                         </StackPanel>
                     </Grid>
 
-                    <!-- TAB 5: DROP (Borderless AirDrop Shelf + Peer Avatars / Minimalist Ripple) -->
-                    <Grid x:Name="PanelDrop" Grid.Row="1" Visibility="Collapsed" Padding="4,4,4,6">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="1.05*" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="0.95*" />
-                        </Grid.ColumnDefinitions>
+                    <!-- TAB 9: SHELF (Dedicated Full-Width Obsidian Liquid Glass File Stash Strip) -->
+                    <Grid x:Name="PanelShelf" Grid.Row="1" Visibility="Collapsed" Padding="4,4,4,6" RowSpacing="8">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
 
-                        <!-- Left Column: Borderless Staging Shelf + Quiet Ghost Actions -->
-                        <Grid Grid.Column="0" RowSpacing="8">
+                        <Grid Grid.Row="0" RowSpacing="6">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <ScrollViewer Grid.Row="0"
+                                          HorizontalScrollBarVisibility="Auto"
+                                          VerticalScrollBarVisibility="Disabled"
+                                          HorizontalScrollMode="Enabled"
+                                          VerticalScrollMode="Disabled">
+                                <StackPanel x:Name="DropShelfPanel"
+                                            Orientation="Horizontal"
+                                            Spacing="10"
+                                            VerticalAlignment="Center"
+                                            Padding="2,2,2,4" />
+                            </ScrollViewer>
+                            <StackPanel x:Name="DropIntegrationsRow" Grid.Row="1" Orientation="Horizontal" Spacing="6" Visibility="Collapsed" />
+                        </Grid>
+
+                        <Grid Grid.Row="1" ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                                <Button Click="DropPickFiles_Click" Background="Transparent" BorderThickness="0" Padding="2,2" ToolTipService.ToolTip="Choose files to stash on Shelf">
+                                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                        <FontIcon Glyph="&#xE710;" FontSize="10" Foreground="#94A3B8" />
+                                        <TextBlock Text="Add" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#B4BECA" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="DropPasteBtn" Click="DropPaste_Click" Background="Transparent" BorderThickness="0" Padding="2,2" ToolTipService.ToolTip="Paste files, screenshot, or text (Ctrl+V)">
+                                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                        <FontIcon Glyph="&#xE77F;" FontSize="10" Foreground="#94A3B8" />
+                                        <TextBlock Text="Paste" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#B4BECA" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="ShelfToDropBtn" Click="ShelfToDrop_Click" Background="Transparent" BorderThickness="0" Padding="2,2" ToolTipService.ToolTip="Send staged files via AirDrop">
+                                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                        <FontIcon Glyph="&#xE898;" FontSize="10" Foreground="#94A3B8" />
+                                        <TextBlock Text="AirDrop" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#CBD5E1" FontWeight="SemiBold" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+
+                            <TextBlock x:Name="ShelfStatusText"
+                                       Grid.Column="1"
+                                       Text="Screenshots &amp; downloads auto-stash here"
+                                       FontFamily="Segoe UI Variable"
+                                       FontSize="10"
+                                       Foreground="#94A3B8"
+                                       HorizontalAlignment="Right"
+                                       VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" />
+
+                            <Button AutomationProperties.Name="Clear the file shelf" ToolTipService.ToolTip="Clear the file shelf" x:Name="DropClearBtn" Grid.Column="2" Click="DropClearShelf_Click" HorizontalAlignment="Right" Background="Transparent" BorderThickness="0" Padding="4,2" Visibility="Collapsed">
+                                <TextBlock Text="Clear" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#A8B4C6" />
+                            </Button>
+                        </Grid>
+                    </Grid>
+
+                    <!-- TAB 5: DROP (Dedicated Full-Width AirDrop / NekoDrop Radar & Instant Drop Prompt) -->
+                    <Grid x:Name="PanelDrop" Grid.Row="1" Visibility="Collapsed" Padding="6,4,6,6">
+                        <!-- STYLE A: Full-Width AirDrop Prompt + Prominent Peer Avatars + Send Pill + Hold on Shelf Target -->
+                        <Grid x:Name="DropAvatarsView" Visibility="Visible" RowSpacing="8">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <Grid Grid.Row="0" ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                    <FontIcon Glyph="&#xE898;" FontSize="12" Foreground="#DCE3EE" />
+                                    <TextBlock x:Name="DropPromptText"
+                                               Text="Drop here to AirDrop to nearby devices"
+                                               FontFamily="Segoe UI Variable"
+                                               FontSize="11.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="#EEF2F8"
+                                               TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                                <Button x:Name="DropHoldOnShelfBtn"
+                                        Grid.Column="1"
+                                        AllowDrop="True"
+                                        DragOver="HoldOnShelf_DragOver"
+                                        Drop="HoldOnShelf_Drop"
+                                        Click="HoldOnShelf_Click"
+                                        Height="24"
+                                        Padding="10,0"
+                                        CornerRadius="12"
+                                        Background="#12FFFFFF"
+                                        BorderBrush="#24FFFFFF"
+                                        BorderThickness="1"
+                                        ToolTipService.ToolTip="Drop or click to stash files on Shelf instead of AirDrop">
+                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                        <FontIcon Glyph="&#xE896;" FontSize="10" Foreground="#CBD5E1" />
+                                        <TextBlock Text="Hold on Shelf" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+
+                            <Grid Grid.Row="1" ColumnSpacing="16" VerticalAlignment="Center">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel x:Name="DropPeerAvatarsPanel" Grid.Column="0" Orientation="Horizontal" Spacing="18" HorizontalAlignment="Center" VerticalAlignment="Center" />
+
+                                <Button AutomationProperties.Name="Send staged files with NekoDrop" ToolTipService.ToolTip="Send staged files with NekoDrop" x:Name="DropSendBtn"
+                                        Grid.Column="1"
+                                        Click="DropSend_Click"
+                                        Height="34"
+                                        Padding="20,0"
+                                        CornerRadius="17"
+                                        Background="#1AFFFFFF"
+                                        BorderBrush="#24FFFFFF"
+                                        BorderThickness="1"
+                                        VerticalAlignment="Center">
+                                    <TextBlock x:Name="DropSendBtnText" Text="Send" FontFamily="Segoe UI Variable" FontSize="12" FontWeight="SemiBold" Foreground="#A8B4C6" />
+                                </Button>
+                            </Grid>
+
+                            <Grid Grid.Row="2" ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="DropStatusSubtitle"
+                                           Grid.Column="0"
+                                           Text="Scanning nearby..."
+                                           FontFamily="Segoe UI Variable"
+                                           FontSize="10"
+                                           Foreground="#B8C2D4"
+                                           VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                    <Button AutomationProperties.Name="Start NekoDrop" ToolTipService.ToolTip="Start NekoDrop" x:Name="DropStartServiceBtn" Click="DropStartService_Click" Visibility="Collapsed" Background="Transparent" BorderThickness="0" Padding="2,1">
+                                        <TextBlock Text="Start" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                                    </Button>
+                                    <Button Click="DropReceive_Click" Background="Transparent" BorderThickness="0" Padding="2,1" ToolTipService.ToolTip="Open received AirDrop files folder">
+                                        <TextBlock Text="Inbox" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#94A3B8" />
+                                    </Button>
+                                    <Button AutomationProperties.Name="Open NekoDrop" ToolTipService.ToolTip="Open NekoDrop" x:Name="DropOpenAppBtn" Click="DropOpenApp_Click" Background="Transparent" BorderThickness="0" Padding="2,1">
+                                        <TextBlock Text="Open" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#94A3B8" />
+                                    </Button>
+                                    <Button x:Name="DropRefreshBtn" Click="DropRefresh_Click" Background="Transparent" BorderThickness="0" Padding="2,1" ToolTipService.ToolTip="Refresh nearby devices">
+                                        <FontIcon Glyph="&#xE72C;" FontSize="10" Foreground="#A8B4C6" />
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+                        </Grid>
+
+                        <!-- STYLE B: Full-Width Minimalist White-Hairline Concentric Ripple -->
+                        <Grid x:Name="DropRippleView" Visibility="Collapsed" RowSpacing="4">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="*" />
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
-                            <Grid Grid.Row="0" RowSpacing="6">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="*" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
-                                    <StackPanel x:Name="DropShelfPanel" Spacing="0" VerticalAlignment="Center" />
-                                </ScrollViewer>
-                                <StackPanel x:Name="DropIntegrationsRow" Grid.Row="1" Orientation="Horizontal" Spacing="6" Visibility="Collapsed" />
-                            </Grid>
-
-                            <Grid Grid.Row="1">
-                                <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                    <Button Click="DropPickFiles_Click" Background="Transparent" BorderThickness="0" Padding="2,2" ToolTipService.ToolTip="Choose files to stage">
-                                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                                            <FontIcon Glyph="&#xE710;" FontSize="10" Foreground="#94A3B8" />
-                                            <TextBlock Text="Add" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#B4BECA" />
-                                        </StackPanel>
-                                    </Button>
-                                    <Button x:Name="DropPasteBtn" Click="DropPaste_Click" Background="Transparent" BorderThickness="0" Padding="2,2" ToolTipService.ToolTip="Paste files, screenshot, or text (Ctrl+V)">
-                                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                                            <FontIcon Glyph="&#xE77F;" FontSize="10" Foreground="#94A3B8" />
-                                            <TextBlock Text="Paste" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#B4BECA" />
-                                        </StackPanel>
-                                    </Button>
-                                    <Button Click="DropReceive_Click" Background="Transparent" BorderThickness="0" Padding="2,2" ToolTipService.ToolTip="Open received files folder">
-                                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                                            <FontIcon Glyph="&#xE896;" FontSize="10" Foreground="#94A3B8" />
-                                            <TextBlock Text="Inbox" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#B4BECA" />
-                                        </StackPanel>
-                                    </Button>
-                                </StackPanel>
-
-                                <Button AutomationProperties.Name="Clear the file shelf" ToolTipService.ToolTip="Clear the file shelf" x:Name="DropClearBtn" Click="DropClearShelf_Click" HorizontalAlignment="Right" Background="Transparent" BorderThickness="0" Padding="4,2" Visibility="Collapsed">
-                                    <TextBlock Text="Clear" FontFamily="Segoe UI Variable" FontSize="10.5" Foreground="#A8B4C6" />
+                            <Grid Grid.Row="0">
+                                <Canvas x:Name="RadarCanvas" Width="280" Height="116" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                <Button AllowDrop="True"
+                                        DragOver="HoldOnShelf_DragOver"
+                                        Drop="HoldOnShelf_Drop"
+                                        Click="HoldOnShelf_Click"
+                                        HorizontalAlignment="Right"
+                                        VerticalAlignment="Top"
+                                        Height="24"
+                                        Padding="10,0"
+                                        CornerRadius="12"
+                                        Background="#12FFFFFF"
+                                        BorderBrush="#24FFFFFF"
+                                        BorderThickness="1"
+                                        ToolTipService.ToolTip="Drop or click to stash files on Shelf">
+                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                        <FontIcon Glyph="&#xE896;" FontSize="10" Foreground="#CBD5E1" />
+                                        <TextBlock Text="Hold on Shelf" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#DCE3EE" />
+                                    </StackPanel>
                                 </Button>
                             </Grid>
-                        </Grid>
 
-                        <!-- Quiet Vertical Hairline -->
-                        <Border Grid.Column="1" Width="1" Background="#14FFFFFF" Margin="16,4,16,4" />
-
-                        <!-- Right Column: Style A (Peer Avatars + Send Pill) OR Style B (Minimalist Ripple) -->
-                        <Grid Grid.Column="2">
-                            <!-- STYLE A: Borderless Circular AirDrop Peer Avatars + Solid White Send Pill -->
-                            <Grid x:Name="DropAvatarsView" Visibility="Visible" RowSpacing="8">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="*" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-
-                                <Grid Grid.Row="0" ColumnSpacing="12" VerticalAlignment="Center">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-
-                                    <StackPanel x:Name="DropPeerAvatarsPanel" Grid.Column="0" Orientation="Horizontal" Spacing="14" HorizontalAlignment="Center" VerticalAlignment="Center" />
-
-                                    <Button AutomationProperties.Name="Send staged files with NekoDrop" ToolTipService.ToolTip="Send staged files with NekoDrop" x:Name="DropSendBtn"
-                                            Grid.Column="1"
+                            <Grid Grid.Row="1" ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="DropRippleStatusText"
+                                           Grid.Column="0"
+                                           Text="Scanning nearby..."
+                                           FontFamily="Segoe UI Variable"
+                                           FontSize="10"
+                                           Foreground="#B8C2D4"
+                                           VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                    <Button AutomationProperties.Name="Send staged files with NekoDrop" ToolTipService.ToolTip="Send staged files with NekoDrop" x:Name="DropRippleSendBtn"
                                             Click="DropSend_Click"
-                                            Height="32"
-                                            Padding="16,0"
-                                            CornerRadius="16"
-                                            Background="#1AFFFFFF"
-                                            BorderBrush="#24FFFFFF"
-                                            BorderThickness="1"
-                                            Margin="0,0,0,16"
-                                            VerticalAlignment="Center">
-                                        <TextBlock x:Name="DropSendBtnText" Text="Send" FontFamily="Segoe UI Variable" FontSize="11.5" FontWeight="SemiBold" Foreground="#A8B4C6" />
+                                            Visibility="Collapsed"
+                                            Height="22"
+                                            Padding="10,0"
+                                            CornerRadius="11"
+                                            Background="#F5F7FA"
+                                            BorderThickness="0">
+                                        <TextBlock Text="Send" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#0A0C10" />
                                     </Button>
-                                </Grid>
-
-                                <Grid Grid.Row="1" ColumnSpacing="8">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock x:Name="DropStatusSubtitle"
-                                               Grid.Column="0"
-                                               Text="Scanning nearby..."
-                                               FontFamily="Segoe UI Variable"
-                                               FontSize="10"
-                                               Foreground="#B8C2D4"
-                                               VerticalAlignment="Center"
-                                               TextTrimming="CharacterEllipsis" />
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                        <Button AutomationProperties.Name="Start NekoDrop" ToolTipService.ToolTip="Start NekoDrop" x:Name="DropStartServiceBtn" Click="DropStartService_Click" Visibility="Collapsed" Background="Transparent" BorderThickness="0" Padding="2,1">
-                                            <TextBlock Text="Start" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#CBD5E1" />
-                                        </Button>
-                                        <Button AutomationProperties.Name="Open NekoDrop" ToolTipService.ToolTip="Open NekoDrop" x:Name="DropOpenAppBtn" Click="DropOpenApp_Click" Background="Transparent" BorderThickness="0" Padding="2,1">
-                                            <TextBlock Text="Open" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#94A3B8" />
-                                        </Button>
-                                        <Button x:Name="DropRefreshBtn" Click="DropRefresh_Click" Background="Transparent" BorderThickness="0" Padding="2,1" ToolTipService.ToolTip="Refresh nearby devices">
-                                            <FontIcon Glyph="&#xE72C;" FontSize="10" Foreground="#A8B4C6" />
-                                        </Button>
-                                    </StackPanel>
-                                </Grid>
-                            </Grid>
-
-                            <!-- STYLE B: Minimalist White-Hairline Concentric Ripple (Zero Crosshairs, Zero Boxes) -->
-                            <Grid x:Name="DropRippleView" Visibility="Collapsed" RowSpacing="4">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="*" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-
-                                <Canvas x:Name="RadarCanvas" Grid.Row="0" Width="220" Height="112" HorizontalAlignment="Center" VerticalAlignment="Center" />
-
-                                <Grid Grid.Row="1" ColumnSpacing="8">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock x:Name="DropRippleStatusText"
-                                               Grid.Column="0"
-                                               Text="Scanning nearby..."
-                                               FontFamily="Segoe UI Variable"
-                                               FontSize="10"
-                                               Foreground="#B8C2D4"
-                                               VerticalAlignment="Center"
-                                               TextTrimming="CharacterEllipsis" />
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                        <Button AutomationProperties.Name="Send staged files with NekoDrop" ToolTipService.ToolTip="Send staged files with NekoDrop" x:Name="DropRippleSendBtn"
-                                                Click="DropSend_Click"
-                                                Visibility="Collapsed"
-                                                Height="22"
-                                                Padding="10,0"
-                                                CornerRadius="11"
-                                                Background="#F5F7FA"
-                                                BorderThickness="0">
-                                            <TextBlock Text="Send" FontFamily="Segoe UI Variable" FontSize="10" FontWeight="SemiBold" Foreground="#0A0C10" />
-                                        </Button>
-                                        <Button AutomationProperties.Name="Open NekoDrop" ToolTipService.ToolTip="Open NekoDrop" Click="DropOpenApp_Click" Background="Transparent" BorderThickness="0" Padding="2,1">
-                                            <TextBlock Text="Open" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#B8C2D4" />
-                                        </Button>
-                                        <Button Click="DropRefresh_Click" Background="Transparent" BorderThickness="0" Padding="2,1" ToolTipService.ToolTip="Refresh nearby devices">
-                                            <FontIcon Glyph="&#xE72C;" FontSize="10" Foreground="#A8B4C6" />
-                                        </Button>
-                                    </StackPanel>
-                                </Grid>
+                                    <Button Click="DropReceive_Click" Background="Transparent" BorderThickness="0" Padding="2,1" ToolTipService.ToolTip="Open received AirDrop files folder">
+                                        <TextBlock Text="Inbox" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#94A3B8" />
+                                    </Button>
+                                    <Button AutomationProperties.Name="Open NekoDrop" ToolTipService.ToolTip="Open NekoDrop" Click="DropOpenApp_Click" Background="Transparent" BorderThickness="0" Padding="2,1">
+                                        <TextBlock Text="Open" FontFamily="Segoe UI Variable" FontSize="10" Foreground="#B8C2D4" />
+                                    </Button>
+                                    <Button Click="DropRefresh_Click" Background="Transparent" BorderThickness="0" Padding="2,1" ToolTipService.ToolTip="Refresh nearby devices">
+                                        <FontIcon Glyph="&#xE72C;" FontSize="10" Foreground="#A8B4C6" />
+                                    </Button>
+                                </StackPanel>
                             </Grid>
                         </Grid>
                     </Grid>

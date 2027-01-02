@@ -215,9 +215,19 @@ public partial class App
         await Capture("ci-izzy-notch.png", 380, 96);
         await Capture("island-collapsed.png", 800, 260);
         island.OpenExpandedTab(0, openedExternally: true);
-        string[] names = ["status", "media", "controls", "clips", "focus", "drop", "alerts", "calendar", "phone"];
+        string[] names = ["status", "media", "controls", "clips", "focus", "drop", "alerts", "calendar", "phone", "shelf"];
+        string smokePdf = Path.Combine(Path.GetTempPath(), "Nectar_Architecture_Brief.pdf");
+        if (!File.Exists(smokePdf)) File.WriteAllText(smokePdf, "%PDF-1.4
+%Nectar visual smoke fixture
+");
         for (int index = 0; index < names.Length; index++)
         {
+            if (index == 9)
+            {
+                // Stage realistic sample files (PNG screenshot + PDF + README) so the Shelf card strip renders populated cards.
+                island.StageDropFilesAndOpen([Path.Combine(output, "island-collapsed.png"), smokePdf, Path.Combine(workspace, "README.md")]);
+                await Task.Delay(180);
+            }
             if (index != 0) island.InvokeSmokeTab(index);
             await WaitFor(() => island.SmokeTabVisible(index), names[index]);
             await Task.Delay(420);
@@ -226,6 +236,7 @@ public partial class App
             if (index == 0) await Capture("island-expanded.png", 900, 520);
             if (index == 8) await Burst("ci-notch-phone.png", 4);
             if (!island.SmokeTabVisible(index)) throw new InvalidOperationException("Tab changed during " + names[index]);
+            if (index == 9) island.ClearSmokeDrop();
         }
         island.CollapseForCapture();
         await Task.Delay(350);
