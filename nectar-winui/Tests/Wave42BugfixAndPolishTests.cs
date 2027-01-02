@@ -107,13 +107,13 @@ public sealed class Wave42BugfixAndPolishTests
         {
             var slices = RadialRingEngine.BuildSlicesForFile(sample);
             Assert.Equal(6, slices.Count);
-            Assert.Contains(slices, s => s.Id == "stage_drop" && s.Label == "Drop Tray");
-            Assert.DoesNotContain(slices, s => s.Id == "shelf_1hr");
+            Assert.Contains(slices, s => s.ActionId == "stage_drop" && s.Label == "Drop Tray");
+            Assert.DoesNotContain(slices, s => s.ActionId == "shelf_1hr");
         }
 
         var imageSub = RadialRingEngine.BuildConvertSubSlices("photo.png");
         Assert.Equal(6, imageSub.Count);
-        Assert.Contains(imageSub, s => s.Id == "convert_back" && s.Label == "Back");
+        Assert.Contains(imageSub, s => s.ActionId == "convert_back" && s.Label == "Back");
     }
 
     [Fact]
@@ -227,13 +227,13 @@ public sealed class Wave42BugfixAndPolishTests
     public void AgentHookService_ResolvesWorkingWaitingDoneAndHiddenStates()
     {
         Assert.Equal(AgentSessionVisualState.Working, AgentHookService.ResolveVisualState(
-            new AgentHookEvent("Claude Code", "running", "Editing files", false)));
+            new AgentHookEvent("Claude Code", "running", "Editing files", null, false)));
         Assert.Equal(AgentSessionVisualState.WaitingApproval, AgentHookService.ResolveVisualState(
-            new AgentHookEvent("Claude Code", "running", "Approve bash?", true)));
+            new AgentHookEvent("Claude Code", "running", "Approve bash?", "rm -rf build", true)));
         Assert.Equal(AgentSessionVisualState.WaitingApproval, AgentHookService.ResolveVisualState(
-            new AgentHookEvent("Codex", "waiting_input", "Needs confirmation", false)));
+            new AgentHookEvent("Codex", "waiting_input", "Needs confirmation", null, false)));
         Assert.Equal(AgentSessionVisualState.Done, AgentHookService.ResolveVisualState(
-            new AgentHookEvent("Claude Code", "completed", "Tests passed", false)));
+            new AgentHookEvent("Claude Code", "completed", "Tests passed", null, false)));
         Assert.Equal(AgentSessionVisualState.Hidden, AgentHookService.ResolveVisualState(null));
     }
 
