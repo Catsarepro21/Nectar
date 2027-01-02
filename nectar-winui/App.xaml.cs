@@ -60,6 +60,7 @@ public partial class App : Application
 
     private static Mutex? _singleInstanceMutex;
     private static int _ownsSingleInstance;
+    private int _exitRequested;
 
     private IslandWindow? _islandWindow;
     private DockWindow? _dockWindow;
@@ -114,6 +115,7 @@ public partial class App : Application
         _ = Media.InitializeAsync();
         _ = Notifications.InitializeAsync();
         NekoDrop.StartPluginBridgeListener();
+        NekoDrop.StartDragFloatSuppression();
         _ = NekoDrop.RefreshSnapshotAsync();
 
         _islandWindow = new IslandWindow();
@@ -189,6 +191,7 @@ public partial class App : Application
             SignalRgb.ReconcileActivity(gaming, StreamingMode.IsActive);
             ShakeShelf.SetSuppressed(gaming);
             FocusDimmer.SetSuppressed(gaming);
+            ui.TryEnqueue(() => _subZeroVeilWindow?.SyncGamingModeSuppression(gaming));
         }
         GamingMode.GamingModeChanged += (_, _) => SyncActivity();
         StreamingMode.StreamingModeChanged += (_, active) =>
@@ -231,6 +234,7 @@ public partial class App : Application
     public int GetDockTopPx() => _dockWindow?.GetDockTopPx() ?? 0;
     public void ShowNotchToast(string title, string body) => _islandWindow?.ShowTransientToast("Nectar", title, body);
     public void StageDropFileInNotch(string filePath) => _islandWindow?.StageDropFileAndOpen(filePath);
+    public void StageDropFilesInNotch(IReadOnlyList<string> filePaths) => _islandWindow?.StageDropFilesAndOpen(filePaths);
     private bool _choosingFiles;
     internal async void ShareFiles(IReadOnlyList<string>? paths = null, Window? owner = null)
     {
@@ -531,6 +535,42 @@ public partial class App : Application
         _findMyWindow.Closed += (_, _) => _findMyWindow = null;
         _findMyWindow.Activate();
         _findMyWindow.BringToFront();
+    }
+
+    public void RequestGracefulExit()
+    {
+        if (Interlocked.Exchange(ref _exitRequested, 1) != 0) return;
+
+        // 1. Immediately restore Shell_TrayWnd, uncloak NekoDrop windows, unhook keyboard hooks, and release mutex.
+        CleanupGlobalHooks();
+
+        // 2. Arm a 1.5s background watchdog so WinUI's multi-window Exit() hang can never strand the process.
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(1500).ConfigureAwait(false);
+            Environment.Exit(0);
+        });
+
+        // 3. Close active WinUI windows cleanly and invoke Exit().
+        Window?[] windows =
+        [
+            _settingsWindow,
+            _findMyWindow,
+            _radialRingWindow,
+            _spotlightWindow,
+            _volumeFlyoutWindow,
+            _brightnessFlyoutWindow,
+            _subZeroVeilWindow,
+            _dockWindow,
+            _islandWindow
+        ];
+        foreach (var w in windows)
+        {
+            if (w is null) continue;
+            try { w.Close(); } catch { }
+        }
+
+        try { Exit(); } catch { Environment.Exit(0); }
     }
 
     public static void CleanupGlobalHooks()

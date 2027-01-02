@@ -25,6 +25,7 @@ public sealed partial class SubZeroVeilWindow : Window
 
     private readonly IntPtr _hwnd;
     private bool _isVisible;
+    private byte _storedAlpha;
 
     public SubZeroVeilWindow()
     {
@@ -57,7 +58,8 @@ public sealed partial class SubZeroVeilWindow : Window
 
     public void ApplyAlpha(byte alpha)
     {
-        if (alpha == 0)
+        _storedAlpha = alpha;
+        if (alpha == 0 || App.GamingMode.IsActualGamingActive)
         {
             HideVeil();
             return;
@@ -77,6 +79,18 @@ public sealed partial class SubZeroVeilWindow : Window
         {
             Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNOACTIVATE);
             _isVisible = true;
+        }
+    }
+
+    public void SyncGamingModeSuppression(bool gamingActive)
+    {
+        if (gamingActive)
+        {
+            HideVeil();
+        }
+        else if (_storedAlpha > 0)
+        {
+            ApplyAlpha(_storedAlpha);
         }
     }
 

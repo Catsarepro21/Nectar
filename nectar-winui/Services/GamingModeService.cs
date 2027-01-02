@@ -5,34 +5,11 @@ namespace Nectar.WinUI.Services;
 
 public sealed class GamingModeService
 {
-    private static readonly HashSet<string> NonGameProcesses = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "explorer.exe",
-        "brave.exe",
-        "chrome.exe",
-        "msedge.exe",
-        "firefox.exe",
-        "opera.exe",
-        "vivaldi.exe",
-        "arc.exe",
-        "searchhost.exe",
-        "startmenuexperiencehost.exe",
-        "shellexperiencehost.exe",
-        "applicationframehost.exe",
-        "lockapp.exe",
-        "nectar.exe",
-        "code.exe",
-        "windowsterminal.exe",
-        "powershell.exe",
-        "pwsh.exe",
-        "discord.exe",
-        "obsidian.exe",
-        "notion.exe",
-        "spotify.exe",
-        "vlc.exe",
-        "obs64.exe",
-        "steamwebhelper.exe"
-    };
+    private const int LocationChangeDebounceMs = 250;
+
+    private readonly object _debounceLock = new();
+    private CancellationTokenSource? _locationDebounceCts;
+    private IntPtr _lastForegroundHwnd = IntPtr.Zero;
 
     private bool _autoActive;
     private bool _manualOverride;
@@ -72,15 +49,65 @@ public sealed class GamingModeService
     }
 
     /// <summary>
-    /// Called strictly from DockService's existing EVENT_SYSTEM_FOREGROUND WinEventHook (zero polling).
+    /// Called strictly from DockService's EVENT_SYSTEM_FOREGROUND WinEventHook (zero polling).
     /// Evaluates true D3D fullscreen OR genuine borderless fullscreen non-shell/non-browser apps,
     /// and detects Windows Start Menu / Search foreground transitions for Dock auto-reveal.
     /// </summary>
     public void OnForegroundWindowChanged(IntPtr hwnd)
     {
+        _lastForegroundHwnd = hwnd;
+        EvaluateForegroundInternal(hwnd, emitForegroundChanged: true);
+    }
+
+    /// <summary>
+    /// Called from DockService's EVENT_OBJECT_LOCATIONCHANGE hook (filtered strictly to the
+    /// foreground HWND's OBJID_WINDOW). Debounces ~250 ms so games that launch windowed and
+    /// immediately resize into borderless fullscreen enter Gaming Mode without idle polling.
+    /// </summary>
+    public void OnForegroundLocationChanged(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        CancellationTokenSource cts;
+        lock (_debounceLock)
+        {
+            try { _locationDebounceCts?.Cancel(); } catch { }
+            try { _locationDebounceCts?.Dispose(); } catch { }
+            cts = new CancellationTokenSource();
+            _locationDebounceCts = cts;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(LocationChangeDebounceMs, cts.Token).ConfigureAwait(false);
+                IntPtr fg = Win32InteropHelper.GetForegroundWindow();
+                if (fg != IntPtr.Zero && fg == hwnd)
+                {
+                    EvaluateForegroundInternal(fg, emitForegroundChanged: false);
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch { }
+        });
+    }
+
+    /// <summary>
+    /// Lightweight on-demand re-evaluation invoked from IslandWindow's existing 300 ms retract check.
+    /// </summary>
+    public void ReevaluateForeground()
+    {
+        IntPtr fg = Win32InteropHelper.GetForegroundWindow();
+        if (fg != IntPtr.Zero)
+        {
+            EvaluateForegroundInternal(fg, emitForegroundChanged: false);
+        }
+    }
+
+    private void EvaluateForegroundInternal(IntPtr hwnd, bool emitForegroundChanged)
+    {
         try
         {
-            // 1. Check Start Menu / Windows Search foreground state
             string procName = Win32InteropHelper.GetWindowProcessName(hwnd);
             bool startOpen = procName is "startmenuexperiencehost.exe" or "searchhost.exe";
             if (startOpen != _startOrSearchOpen)
@@ -89,8 +116,6 @@ public sealed class GamingModeService
                 StartOrSearchForegroundChanged?.Invoke(this, _startOrSearchOpen);
             }
 
-            // 2. Trigger automatic Gaming Mode ONLY on true D3D fullscreen (never generic QUNS_BUSY)
-            //    OR when foreground window is a genuine borderless fullscreen non-shell/non-browser app.
             bool nextAuto = false;
             if (Win32InteropHelper.SHQueryUserNotificationState(out int quns) == 0 &&
                 quns == Win32InteropHelper.QUNS_RUNNING_D3D_FULL_SCREEN)
@@ -112,7 +137,10 @@ public sealed class GamingModeService
                 }
             }
 
-            ForegroundWindowChanged?.Invoke(this, hwnd);
+            if (emitForegroundChanged)
+            {
+                ForegroundWindowChanged?.Invoke(this, hwnd);
+            }
         }
         catch { }
     }
@@ -120,29 +148,33 @@ public sealed class GamingModeService
     private static bool IsGenuineBorderlessFullscreen(IntPtr hwnd, string procName)
     {
         if (hwnd == IntPtr.Zero || string.IsNullOrEmpty(procName)) return false;
-        if (NonGameProcesses.Contains(procName)) return false;
-        if (!Win32InteropHelper.IsWindowVisible(hwnd) || Win32InteropHelper.IsIconic(hwnd)) return false;
+        if (GamingModeRules.NonGameProcesses.Contains(procName)) return false;
+        bool isVisible = Win32InteropHelper.IsWindowVisible(hwnd);
+        bool isIconic = Win32InteropHelper.IsIconic(hwnd);
+        if (!isVisible || isIconic) return false;
 
         var cls = new StringBuilder(64);
         Win32InteropHelper.GetClassNameW(hwnd, cls, cls.Capacity);
         string className = cls.ToString();
-        if (className is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
-        {
-            return false;
-        }
-
-        long style = Win32InteropHelper.GetWindowLongPtr(hwnd, Win32InteropHelper.GWL_STYLE).ToInt64();
-        bool hasCaptionOrBorder = (style & Win32InteropHelper.WS_CAPTION) != 0
-                                  || (style & Win32InteropHelper.WS_THICKFRAME) != 0;
-        if (hasCaptionOrBorder) return false;
 
         if (!Win32InteropHelper.GetWindowRect(hwnd, out var rect)) return false;
+        if (!Win32InteropHelper.GetClientRect(hwnd, out var client)) return false;
         var mon = Win32InteropHelper.GetPrimaryMonitorInfo(hwnd);
-        if (mon.rcMonitor.Width <= 0 || mon.rcMonitor.Height <= 0) return false;
 
-        return rect.Left <= mon.rcMonitor.Left
-               && rect.Top <= mon.rcMonitor.Top
-               && rect.Right >= mon.rcMonitor.Right
-               && rect.Bottom >= mon.rcMonitor.Bottom;
+        return GamingModeRules.IsGenuineBorderlessFullscreen(
+            procName,
+            className,
+            isVisible,
+            isIconic,
+            rect.Left,
+            rect.Top,
+            rect.Right,
+            rect.Bottom,
+            client.Width,
+            client.Height,
+            mon.rcMonitor.Left,
+            mon.rcMonitor.Top,
+            mon.rcMonitor.Right,
+            mon.rcMonitor.Bottom);
     }
 }

@@ -421,6 +421,14 @@
                         </StackPanel>
                     </Grid>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                        <Border x:Name="AgentSessionEarBadge" Visibility="Collapsed"
+                                Width="18" Height="18" Margin="4,0,0,0" CornerRadius="9"
+                                Background="#1CFFFFFF" BorderBrush="#2DFFFFFF" BorderThickness="1"
+                                VerticalAlignment="Center"
+                                ToolTipService.ToolTip="AI Agent session">
+                            <Ellipse x:Name="AgentSessionDot" Width="7" Height="7" Fill="#3B82F6"
+                                     HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
                         <Button x:Name="DropQueueEarBadge" Visibility="Collapsed"
                                 Height="22" Padding="6,0" Margin="4,0,0,0" CornerRadius="11"
                                 BorderThickness="1" BorderBrush="#2DFFFFFF" Background="#1AFFFFFF"

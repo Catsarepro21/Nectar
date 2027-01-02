@@ -60,6 +60,7 @@ public sealed partial class DockWindow : Window
     private int _openFlyoutCount;
     private bool _startRevealPinned;
     private bool _isAutoHidden;
+    private bool _hiddenForGaming;
     private DateTimeOffset _lastPointerInsideTime = DateTimeOffset.UtcNow;
     private DateTimeOffset _lastRecycleBinCheck = DateTimeOffset.MinValue;
     private DateTimeOffset _lastStatusPoll = DateTimeOffset.MinValue;
@@ -278,6 +279,11 @@ public sealed partial class DockWindow : Window
     {
         DispatcherQueue.TryEnqueue(() =>
         {
+            if (App.GamingMode.IsActualGamingActive)
+            {
+                HideDockForGamingIsolation();
+                return;
+            }
             UpdateAutoHideTimerState();
             if (mode == DockVisibilityMode.AlwaysVisible)
             {
@@ -293,15 +299,31 @@ public sealed partial class DockWindow : Window
     private void OnTaskbarVisibilityChanged(object? sender, bool hidden) =>
         DispatcherQueue.TryEnqueue(() => PositionAndClipDock(force: true));
 
+    private void HideDockForGamingIsolation()
+    {
+        _hiddenForGaming = true;
+        _reconcileTimer.Stop();
+        _winEventDebounceTimer.Stop();
+        _autoHideTimer.Stop();
+        _previewHoverTimer.Stop();
+        _previewWindow?.HideImmediate();
+        Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_HIDE);
+    }
+
     private void OnGamingModeChanged(object? sender, bool active)
     {
         DispatcherQueue.TryEnqueue(() =>
         {
             if (!_isInitialized) return;
             ApplyGlassPreset(App.Settings.CurrentPreset);
-            if (active)
+            if (App.GamingMode.IsActualGamingActive)
             {
-                if(App.Dock.VisibilityMode!=DockVisibilityMode.AlwaysVisible)
+                // True DWM Independent-Flip isolation: force SW_HIDE even when AlwaysVisible.
+                HideDockForGamingIsolation();
+            }
+            else if (active)
+            {
+                if (App.Dock.VisibilityMode != DockVisibilityMode.AlwaysVisible)
                 {
                     _reconcileTimer.Stop();
                     _winEventDebounceTimer.Stop();
@@ -314,6 +336,16 @@ public sealed partial class DockWindow : Window
             }
             else
             {
+                if (_hiddenForGaming)
+                {
+                    _hiddenForGaming = false;
+                    Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNOACTIVATE);
+                    if (App.Dock.VisibilityMode == DockVisibilityMode.AlwaysVisible)
+                    {
+                        _isAutoHidden = false;
+                        PositionAndClipDock(force: true);
+                    }
+                }
                 _reconcileTimer.Start();
                 RefreshDockItems();
                 UpdateAutoHideTimerState();
@@ -381,6 +413,12 @@ public sealed partial class DockWindow : Window
 
         try
         {
+            if (App.GamingMode.IsActualGamingActive)
+            {
+                HideDockForGamingIsolation();
+                return;
+            }
+
             if (App.Dock.VisibilityMode == DockVisibilityMode.AlwaysVisible)
             {
                 if (_isAutoHidden) StartHwndSlide(hide: false);
@@ -1494,8 +1532,7 @@ public sealed partial class DockWindow : Window
         };
         exitItem.Click += (_, _) =>
         {
-            App.CleanupGlobalHooks();
-            Application.Current.Exit();
+            (Application.Current as App)?.RequestGracefulExit();
         };
         flyout.Items.Add(exitItem);
 

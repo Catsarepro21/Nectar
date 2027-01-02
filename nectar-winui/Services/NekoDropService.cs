@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.IO.Pipes;
 using System.Net;
 using System.Net.Sockets;
@@ -30,6 +31,12 @@ public sealed class NekoDropService : IDisposable
     public const int PluginBridgePort = 49271;
 
     private TcpListener? _pluginListener;
+    private readonly object _cloakSync = new();
+    private readonly List<IntPtr> _cloakedDragFloats = [];
+    private volatile bool _floatSuppressionEnabled;
+    private Win32InteropHelper.WinEventDelegate? _floatShowProc;
+    private GCHandle _floatShowPin;
+    private IntPtr _floatShowHook = IntPtr.Zero;
     private CancellationTokenSource? _pluginCts;
     private string? _lastPluginState;
     private DateTimeOffset _lastPluginUpdate = DateTimeOffset.MinValue;
@@ -748,8 +755,208 @@ public sealed class NekoDropService : IDisposable
         catch { }
     }
 
+    /// <summary>
+    /// Starts NekoDrop corner drag-float suppression: cloaks any visible matching drag pills
+    /// and installs an out-of-context EVENT_OBJECT_SHOW hook so newly spawned pills are cloaked
+    /// immediately (never touching titled Main/Send/Finder/Confirm/Settings windows).
+    /// </summary>
+    public void StartDragFloatSuppression()
+    {
+        _floatSuppressionEnabled = true;
+        InstallDragFloatShowHook();
+        CloakExistingDragFloats();
+    }
+
+    public void SetFloatSuppression(bool enabled)
+    {
+        _floatSuppressionEnabled = enabled;
+        if (enabled)
+        {
+            InstallDragFloatShowHook();
+            CloakExistingDragFloats();
+        }
+        else
+        {
+            UninstallDragFloatShowHook();
+            UncloakDragFloats();
+        }
+    }
+
+    public static bool IsDragFloatMeta(string? exePath, string? className, int titleLength, uint style, uint exStyle) =>
+        NekoDropDragMatcher.IsDragFloatMeta(exePath, className, titleLength, style, exStyle);
+
+    public static bool IsDragFloatWindow(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return false;
+        _ = Win32InteropHelper.GetWindowThreadProcessId(hwnd, out uint pid);
+        if (pid == 0 || pid == (uint)Environment.ProcessId) return false;
+
+        var cls = new StringBuilder(64);
+        if (Win32InteropHelper.GetClassNameW(hwnd, cls, cls.Capacity) <= 0) return false;
+        string className = cls.ToString();
+        if (!className.StartsWith("HwndWrapper[", StringComparison.Ordinal)) return false;
+
+        int titleLen = Win32InteropHelper.GetWindowTextLengthW(hwnd);
+        if (titleLen != 0) return false;
+
+        uint style = unchecked((uint)Win32InteropHelper.GetWindowLongPtr(hwnd, Win32InteropHelper.GWL_STYLE).ToInt64());
+        uint exStyle = unchecked((uint)Win32InteropHelper.GetWindowLongPtr(hwnd, Win32InteropHelper.GWL_EXSTYLE).ToInt64());
+        if ((style & NekoDropDragMatcher.WsCaption) != 0) return false;
+        if ((exStyle & NekoDropDragMatcher.WsExToolWindow) == 0 || (exStyle & NekoDropDragMatcher.WsExLayered) == 0)
+            return false;
+
+        string? exePath = Win32InteropHelper.TryGetProcessPath(pid);
+        return NekoDropDragMatcher.IsDragFloatMeta(exePath, className, titleLen, style, exStyle);
+    }
+
+    public void CloakDragFloatWindow(IntPtr hwnd)
+    {
+        if (!_floatSuppressionEnabled || hwnd == IntPtr.Zero) return;
+        try
+        {
+            if (!IsDragFloatWindow(hwnd)) return;
+            int cloak = 1;
+            int hr = Win32InteropHelper.DwmSetWindowAttribute(hwnd, Win32InteropHelper.DWMWA_CLOAK, ref cloak, sizeof(int));
+            if (hr == 0)
+            {
+                lock (_cloakSync)
+                {
+                    if (!_cloakedDragFloats.Contains(hwnd))
+                    {
+                        if (_cloakedDragFloats.Count >= 32) _cloakedDragFloats.RemoveAt(0);
+                        _cloakedDragFloats.Add(hwnd);
+                    }
+                }
+            }
+        }
+        catch { }
+    }
+
+    public void CloakExistingDragFloats()
+    {
+        if (!_floatSuppressionEnabled) return;
+        try
+        {
+            Win32InteropHelper.EnumWindows((hwnd, _) =>
+            {
+                if (Win32InteropHelper.IsWindowVisible(hwnd))
+                {
+                    CloakDragFloatWindow(hwnd);
+                }
+                return true;
+            }, IntPtr.Zero);
+        }
+        catch { }
+    }
+
+    public void UncloakDragFloats()
+    {
+        List<IntPtr> hwnds;
+        lock (_cloakSync)
+        {
+            if (_cloakedDragFloats.Count == 0) return;
+            hwnds = [.. _cloakedDragFloats];
+            _cloakedDragFloats.Clear();
+        }
+        int uncloak = 0;
+        foreach (IntPtr hwnd in hwnds)
+        {
+            if (hwnd == IntPtr.Zero) continue;
+            try
+            {
+                if (Win32InteropHelper.IsWindow(hwnd))
+                {
+                    _ = Win32InteropHelper.DwmSetWindowAttribute(hwnd, Win32InteropHelper.DWMWA_CLOAK, ref uncloak, sizeof(int));
+                }
+            }
+            catch { }
+        }
+    }
+
+    /// <summary>
+    /// Detects an active external OS file drag by checking for a visible SysDragImage or DragImage
+    /// window owned by another process (only called while VK_LBUTTON is held — zero idle polling).
+    /// </summary>
+    public static bool IsExternalOsFileDragVisible()
+    {
+        try
+        {
+            uint selfPid = (uint)Environment.ProcessId;
+            ReadOnlySpan<string> classes = ["SysDragImage", "DragImage"];
+            foreach (string cls in classes)
+            {
+                IntPtr hwnd = Win32InteropHelper.FindWindowW(cls, null);
+                if (hwnd != IntPtr.Zero && Win32InteropHelper.IsWindowVisible(hwnd))
+                {
+                    _ = Win32InteropHelper.GetWindowThreadProcessId(hwnd, out uint pid);
+                    if (pid != 0 && pid != selfPid) return true;
+                }
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    private void InstallDragFloatShowHook()
+    {
+        if (_floatShowHook != IntPtr.Zero) return;
+        try
+        {
+            _floatShowProc = OnDragFloatShowEvent;
+            if (!_floatShowPin.IsAllocated)
+            {
+                _floatShowPin = GCHandle.Alloc(_floatShowProc);
+            }
+            _floatShowHook = Win32InteropHelper.SetWinEventHook(
+                Win32InteropHelper.EVENT_OBJECT_SHOW,
+                Win32InteropHelper.EVENT_OBJECT_SHOW,
+                IntPtr.Zero,
+                _floatShowProc,
+                0,
+                0,
+                Win32InteropHelper.WINEVENT_OUTOFCONTEXT | Win32InteropHelper.WINEVENT_SKIPOWNPROCESS);
+            if (_floatShowHook == IntPtr.Zero && _floatShowPin.IsAllocated)
+            {
+                _floatShowPin.Free();
+                _floatShowProc = null;
+            }
+        }
+        catch
+        {
+            if (_floatShowHook == IntPtr.Zero && _floatShowPin.IsAllocated)
+            {
+                _floatShowPin.Free();
+                _floatShowProc = null;
+            }
+        }
+    }
+
+    private void UninstallDragFloatShowHook()
+    {
+        if (_floatShowHook != IntPtr.Zero)
+        {
+            _ = Win32InteropHelper.UnhookWinEvent(_floatShowHook);
+            _floatShowHook = IntPtr.Zero;
+        }
+        if (_floatShowPin.IsAllocated)
+        {
+            _floatShowPin.Free();
+        }
+        _floatShowProc = null;
+    }
+
+    private void OnDragFloatShowEvent(
+        IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime)
+    {
+        if (!_floatSuppressionEnabled || idObject != 0 || idChild != 0 || hwnd == IntPtr.Zero) return;
+        CloakDragFloatWindow(hwnd);
+    }
+
     public void Dispose()
     {
+        _floatSuppressionEnabled = false;
+        UninstallDragFloatShowHook();
+        UncloakDragFloats();
         try
         {
             _pluginCts?.Cancel();

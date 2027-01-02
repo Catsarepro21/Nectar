@@ -31,6 +31,8 @@ public sealed partial class IslandWindow : Window
     private const double CollapsedIdleWidth = 214.0;   // matte obsidian idle notch with room for Izzy + clock + weather
     private const double CollapsedMediaWidth = 276.0;  // compact active media ticker
     private const double CollapsedHeight = 32.0;
+    private const double ThinStripWidth = 112.0;
+    private const double ThinStripHeight = 6.0;
     private const double ExpandedWidth = 580.0;
     private const double FixedHwndWidthDip = 612.0;   // +16 DIP per side for Apple-style spring overshoot
     private const double FixedHwndHeightDip = 404.0;  // +24 DIP vertical overshoot headroom
@@ -63,6 +65,12 @@ public sealed partial class IslandWindow : Window
     private bool _shelfDragActive, _shelfRenderPending;
     private DateTimeOffset? _lastCaughtFileUtc;
     private bool _isOsDragOver;
+    private bool _globalOsFileDragActive;
+    private bool _globalDragAutoPeeking;
+    private long _globalDragReleaseDeadlineMs;
+    private long _lastGlobalDragNekoRefreshMs;
+    private bool _isThinStripActive;
+    private bool _agentDotVisible;
     private bool _caughtFileAutoPeeking;
     private readonly DispatcherTimer _caughtFilePeekTimer;
     private readonly DispatcherTimer _postDragCollapseTimer;
@@ -216,6 +224,8 @@ public sealed partial class IslandWindow : Window
         App.Privacy.StateChanged += OnPrivacyStateChanged;
         ApplyPrivacyIndicator(App.Privacy.Current);
         App.Settings.NotchVisibilityModeChanged += OnNotchVisibilityModeChanged;
+        App.Settings.ThinStripRestingModeChanged += OnThinStripModeChanged;
+        App.AgentHook.AgentEventReceived += OnAgentHookEventReceived;
         App.Settings.DisplayPreferencesChanged += OnDisplayPreferencesChanged;
         App.Adaptive.StateChanged += OnAdaptiveStateChanged;
         App.Integrations.StateChanged += OnIntegrationsStateChanged;
@@ -385,6 +395,8 @@ public sealed partial class IslandWindow : Window
             App.Settings.PresetChanged -= OnPresetChanged;
             App.Privacy.StateChanged -= OnPrivacyStateChanged;
             App.Settings.NotchVisibilityModeChanged -= OnNotchVisibilityModeChanged;
+            App.Settings.ThinStripRestingModeChanged -= OnThinStripModeChanged;
+            App.AgentHook.AgentEventReceived -= OnAgentHookEventReceived;
             App.Settings.DisplayPreferencesChanged -= OnDisplayPreferencesChanged;
         App.Adaptive.StateChanged -= OnAdaptiveStateChanged;
         App.Integrations.StateChanged -= OnIntegrationsStateChanged;
@@ -599,20 +611,38 @@ public sealed partial class IslandWindow : Window
     public void StageDropFileAndOpen(string filePath)
     {
         if (string.IsNullOrWhiteSpace(filePath)) return;
+        StageDropFilesAndOpen([filePath]);
+    }
+
+    public void StageDropFilesAndOpen(IReadOnlyList<string> filePaths)
+    {
+        if (filePaths is null || filePaths.Count == 0) return;
         DispatcherQueue.TryEnqueue(() =>
         {
-            if (_closed || !System.IO.File.Exists(filePath)) return;
-            if (RecentFileCatcherEngine.IsScreenshotPath(filePath))
+            if (_closed) return;
+            bool anyAdded = false;
+            bool anyValid = false;
+            foreach (string filePath in filePaths)
             {
-                App.RecentFileCatcher.TrackScreenshot(filePath);
+                if (string.IsNullOrWhiteSpace(filePath) || !System.IO.File.Exists(filePath)) continue;
+                anyValid = true;
+                if (RecentFileCatcherEngine.IsScreenshotPath(filePath))
+                {
+                    App.RecentFileCatcher.TrackScreenshot(filePath);
+                }
+                if (!_queuedDropFiles.Contains(filePath, StringComparer.OrdinalIgnoreCase))
+                {
+                    _queuedDropFiles.Insert(0, filePath);
+                    if (_queuedDropFiles.Count > 16) _queuedDropFiles.RemoveAt(_queuedDropFiles.Count - 1);
+                    anyAdded = true;
+                }
             }
-            bool added = !_queuedDropFiles.Contains(filePath, StringComparer.OrdinalIgnoreCase);
-            if (added) _queuedDropFiles.Add(filePath);
+            if (!anyValid) return;
             _lastCaughtFileUtc = DateTimeOffset.UtcNow;
             UpdateDropQueueEarBadge();
             if (_isExpanded && _activeTab == 5)
             {
-                if (added) RenderDropShelf();
+                if (anyAdded) RenderDropShelf();
                 _openedExternally = true;
                 _externalOpenTick = Stopwatch.GetTimestamp();
                 _prevLeftDown = (GetAsyncKeyState(0x01) & 0x8000) != 0;
@@ -768,6 +798,8 @@ public sealed partial class IslandWindow : Window
         }
         if (expanded)
         {
+            _isThinStripActive = false;
+            if (CollapsedView is not null) CollapsedView.Opacity = 1.0;
             _hideOnSpringSettle = false;
             _showingHud = false;
             _showingBanner = false;
@@ -869,9 +901,17 @@ public sealed partial class IslandWindow : Window
             targetW = _hudTargetWidthDip;
             targetH = 34.0;
         }
+        else if (_isThinStripActive)
+        {
+            targetW = ThinStripWidth;
+            targetH = ThinStripHeight;
+        }
         else
         {
-            targetW = (App.Media.Current.HasSession ? CollapsedMediaWidth : (_focusRunning ? CollapsedIdleWidth + 68.0 : CollapsedIdleWidth)) + (_phoneBadgeVisible ? 106 : 0) + (_queuedDropFiles.Count > 0 ? 44 : 0);
+            targetW = (App.Media.Current.HasSession ? CollapsedMediaWidth : (_focusRunning ? CollapsedIdleWidth + 68.0 : CollapsedIdleWidth))
+                + (_phoneBadgeVisible ? 106 : 0)
+                + (_queuedDropFiles.Count > 0 ? 44 : 0)
+                + (_agentDotVisible ? 24 : 0);
             targetH = CollapsedHeight;
         }
 
@@ -893,8 +933,10 @@ public sealed partial class IslandWindow : Window
             _springZeta = SpringMath.MorphZeta;
         }
 
-        double width = Math.Clamp(targetW, 144.0, FixedHwndWidthDip);
-        double height = Math.Clamp(targetH, 28.0, FixedHwndHeightDip);
+        double minW = _isThinStripActive ? 96.0 : 144.0;
+        double minH = _isThinStripActive ? ThinStripHeight : 28.0;
+        double width = Math.Clamp(targetW, minW, FixedHwndWidthDip);
+        double height = Math.Clamp(targetH, minH, FixedHwndHeightDip);
         bool changed = Math.Abs(width - _targetWidthDip) > .01 || Math.Abs(height - _targetHeightDip) > .01;
         _targetWidthDip = width;
         _targetHeightDip = height;
@@ -970,21 +1012,22 @@ public sealed partial class IslandWindow : Window
     {
         try
         {
-            double w = Math.Clamp(widthDip, 144.0, FixedHwndWidthDip);
-            double h = Math.Clamp(heightDip, 28.0, FixedHwndHeightDip);
-            double bottomRadDip = SpringMath.InterpolateCornerRadius(h);
+            double w = Math.Clamp(widthDip, 96.0, FixedHwndWidthDip);
+            double h = Math.Clamp(heightDip, ThinStripHeight, FixedHwndHeightDip);
+            double bottomRadDip = h <= 12.0 ? Math.Max(3.0, h * 0.5) : SpringMath.InterpolateCornerRadius(h);
+            double earDip = h <= 12.0 ? Math.Max(3.0, h * 0.5) : EarRadiusDip;
 
             NotchHost.Width = w;
             NotchHost.Height = h;
-            NotchOutlinePath.Data = BuildFlushBezelNotchGeometry(w, h, bottomRadDip, EarRadiusDip);
+            NotchOutlinePath.Data = BuildFlushBezelNotchGeometry(w, h, bottomRadDip, earDip);
             UpdateNotchGpuClip(w, h, bottomRadDip);
 
             double scale = Win32InteropHelper.GetScaleFactor(_hwnd);
             int maxWPx = Math.Max(320, (int)Math.Round(FixedHwndWidthDip * scale));
-            int pillWPx = Math.Max(120, (int)Math.Round(w * scale));
-            int pillHPx = Math.Max(26, (int)Math.Round(h * scale));
-            int radPx = Math.Max(10, (int)Math.Round(bottomRadDip * scale));
-            int earPx = Math.Max(6, (int)Math.Round(EarRadiusDip * scale));
+            int pillWPx = Math.Max(80, (int)Math.Round(w * scale));
+            int pillHPx = Math.Max(4, (int)Math.Round(h * scale));
+            int radPx = Math.Max(3, Math.Min(pillHPx / 2, (int)Math.Round(bottomRadDip * scale)));
+            int earPx = Math.Max(3, (int)Math.Round(earDip * scale));
 
             if (pillWPx == _lastAppliedWidthPx && pillHPx == _lastAppliedHeightPx && radPx == _lastAppliedRadPx)
             {
@@ -1557,6 +1600,7 @@ public sealed partial class IslandWindow : Window
         }
         if (!_isExpanded && !_showingBanner && !_showingHud && !App.GamingMode.IsActive)
         {
+            SyncThinStripState();
             SetHoverPeekVisual(true);
             if (!ShouldSuppressNotchHoverExpand() && !_hoverExpandTimer.IsEnabled)
             {
@@ -1575,14 +1619,14 @@ public sealed partial class IslandWindow : Window
         {
             if (!_bannerDismissTimer.IsEnabled) _bannerDismissTimer.Start();
         }
-        else if (_isExpanded && !_openedExternally && !ShouldHoldExpandedForBackgroundTask() && !IsInteractingWithExpandedNotch())
+        else if (_isExpanded && !_openedExternally && !IsInteractingWithExpandedNotch())
         {
-            if (_caughtFileAutoPeeking)
+            if (_caughtFileAutoPeeking && !_shelfDragActive && !_globalOsFileDragActive)
             {
                 _caughtFilePeekTimer.Stop();
                 _caughtFilePeekTimer.Start();
             }
-            else
+            else if (!ShouldHoldExpandedForBackgroundTask())
             {
                 _collapseDelayTimer.Start();
             }
@@ -1657,8 +1701,13 @@ public sealed partial class IslandWindow : Window
         return false;
     }
 
-    // Background work continues while collapsed. Only a reply being submitted holds the surface.
-    private bool ShouldHoldExpandedForBackgroundTask() => _bannerReplyInFlight && _showingBanner;
+    // Hold expanded during reply submission, 5.5s caught-file screenshot auto-peek, or active global OS file drag.
+    private bool ShouldHoldExpandedForBackgroundTask() =>
+        ShellIntuitionEngine.ShouldHoldIslandExpanded(
+            _bannerReplyInFlight,
+            _showingBanner,
+            _caughtFileAutoPeeking,
+            _globalOsFileDragActive || _isOsDragOver);
 
     private bool IsCursorInVisibleNotch(Win32InteropHelper.POINT pt)
     {
@@ -1701,6 +1750,112 @@ public sealed partial class IslandWindow : Window
         DispatcherQueue.TryEnqueue(UpdateRetractedState);
     }
 
+    private void OnThinStripModeChanged(object? sender, bool enabled)
+    {
+        DispatcherQueue.TryEnqueue(UpdateRetractedState);
+    }
+
+    private void OnAgentHookEventReceived(object? sender, AgentHookEvent ev)
+    {
+        DispatcherQueue.TryEnqueue(() => UpdateAgentSessionEarDot(ev));
+    }
+
+    private void UpdateAgentSessionEarDot(AgentHookEvent? ev)
+    {
+        if (_closed || AgentSessionEarBadge is null || AgentSessionDot is null) return;
+        var state = App.AgentHook.VisualState;
+        bool visible = state != AgentSessionVisualState.Hidden;
+        bool wasVisible = _agentDotVisible;
+        _agentDotVisible = visible;
+        AgentSessionEarBadge.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+
+        Color dotColor = state switch
+        {
+            AgentSessionVisualState.Working => Color.FromArgb(255, 59, 130, 246),         // Blue = working
+            AgentSessionVisualState.WaitingApproval => Color.FromArgb(255, 245, 158, 11), // Amber = waiting on approval/input
+            AgentSessionVisualState.Done => Color.FromArgb(255, 34, 197, 94),             // Green = done
+            _ => Color.FromArgb(255, 148, 163, 184)
+        };
+        AgentSessionDot.Fill = new SolidColorBrush(dotColor);
+
+        string tip = ev is not null
+            ? $"{ev.Agent} · {ev.Status}{(string.IsNullOrWhiteSpace(ev.Detail) ? "" : " — " + ev.Detail)}"
+            : $"{App.AgentHook.LastAgentName} · {App.AgentHook.LastAgentStatus}";
+        ToolTipService.SetToolTip(AgentSessionEarBadge, tip);
+
+        try
+        {
+            var dotVisual = ElementCompositionPreview.GetElementVisual(AgentSessionDot);
+            dotVisual.StopAnimation(nameof(dotVisual.Opacity));
+            if (state == AgentSessionVisualState.Working &&
+                !DisplayMotionHelper.IsReducedMotionEnabled() &&
+                !App.GamingMode.IsActive)
+            {
+                var pulse = dotVisual.Compositor.CreateScalarKeyFrameAnimation();
+                pulse.InsertKeyFrame(0.0f, 1.0f);
+                pulse.InsertKeyFrame(0.5f, 0.35f);
+                pulse.InsertKeyFrame(1.0f, 1.0f);
+                pulse.Duration = TimeSpan.FromMilliseconds(1200);
+                pulse.IterationBehavior = AnimationIterationBehavior.Forever;
+                dotVisual.StartAnimation(nameof(dotVisual.Opacity), pulse);
+            }
+            else
+            {
+                dotVisual.Opacity = 1.0f;
+            }
+        }
+        catch { }
+
+        if (visible != wasVisible && !_isExpanded && !_showingBanner && !_showingHud)
+        {
+            ResizeAndPositionIsland();
+        }
+    }
+
+    private bool IsFullscreenVideoForeground()
+    {
+        try
+        {
+            IntPtr fg = Win32InteropHelper.GetForegroundWindow();
+            if (fg == IntPtr.Zero || fg == _hwnd) return false;
+            if (!Win32InteropHelper.IsWindowVisible(fg) || Win32InteropHelper.IsIconic(fg)) return false;
+            string proc = Win32InteropHelper.GetWindowProcessName(fg);
+            if (!ShellIntuitionEngine.IsFullscreenVideoProcess(proc)) return false;
+            if (!Win32InteropHelper.GetWindowRect(fg, out var rect)) return false;
+            var mon = Win32InteropHelper.GetPrimaryMonitorInfo(fg);
+            return rect.Left <= mon.rcMonitor.Left + 2
+                && rect.Top <= mon.rcMonitor.Top + 2
+                && rect.Right >= mon.rcMonitor.Right - 2
+                && rect.Bottom >= mon.rcMonitor.Bottom - 2;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void SyncThinStripState()
+    {
+        bool nextThin = !App.GamingMode.IsActive && ShellIntuitionEngine.ShouldUseThinStripRestingMode(
+            thinStripOptIn: App.Settings.ThinStripRestingMode,
+            isExpanded: _isExpanded,
+            showingBanner: _showingBanner,
+            showingHud: _showingHud,
+            isPointerInside: _isPointerInside,
+            isFullscreenVideoForeground: IsFullscreenVideoForeground());
+
+        if (nextThin == _isThinStripActive) return;
+        _isThinStripActive = nextThin;
+        if (CollapsedView is not null)
+        {
+            CollapsedView.Opacity = nextThin ? 0.0 : 1.0;
+        }
+        if (!_isExpanded && !_showingBanner && !_showingHud && !_isRetracted)
+        {
+            ResizeAndPositionIsland();
+        }
+    }
+
     private void OnForegroundWindowChanged(object? sender, IntPtr hwnd)
     {
         DispatcherQueue.TryEnqueue(UpdateRetractedState);
@@ -1710,6 +1865,7 @@ public sealed partial class IslandWindow : Window
     {
         if (_isExpanded || _showingHud || _showingBanner || _isPointerInside) return false;
         if (App.GamingMode.IsActive) return true;
+        if (App.Settings.ThinStripRestingMode || IsFullscreenVideoForeground()) return false;
         if (_phoneBadgeVisible || App.Settings.NotchVisibilityMode == NotchVisibilityMode.AlwaysVisible) return false;
 
         IntPtr fg = Win32InteropHelper.GetForegroundWindow();
@@ -1773,6 +1929,7 @@ public sealed partial class IslandWindow : Window
     private void UpdateRetractedState()
     {
         if (!_isInitialized) return;
+        SyncThinStripState();
         bool retract = ShouldRetractNotch();
         if (retract == _isRetracted) return;
 
@@ -1811,11 +1968,12 @@ public sealed partial class IslandWindow : Window
 
         long nowTick = Stopwatch.GetTimestamp();
 
-        // Periodically re-check Smart Auto-Hide (~300ms) in case a window was dragged to/from top edge
+        // Periodically re-check Gaming Mode + Smart Auto-Hide (~300ms) in case a window resized to borderless or moved to top edge
         if (!_isExpanded && !_showingHud && !_showingBanner &&
             (nowTick - _lastRetractCheckTick) * 1000.0 / Stopwatch.Frequency >= 300.0)
         {
             _lastRetractCheckTick = nowTick;
+            App.GamingMode.ReevaluateForeground();
             UpdateRetractedState();
         }
 
@@ -1828,8 +1986,54 @@ public sealed partial class IslandWindow : Window
         if (!Win32InteropHelper.GetCursorPos(out var pt)) return;
         bool pointerInNotch = IsCursorInVisibleNotch(pt);
         if (!pointerInNotch) _isPointerInside = false;
-        if ((GetAsyncKeyState(0x01) & 0x8000) == 0)
+        bool lmbDown = (GetAsyncKeyState(0x01) & 0x8000) != 0;
+        if (!lmbDown)
             _scrubbingCtrlVol = _scrubbingMediaVol = _scrubbingBrightness = _scrubbingTimeline = false;
+
+        // Global OS file-drag detection (zero polling when LMB is up; ~180ms release grace).
+        long nowMs = Environment.TickCount64;
+        if (lmbDown)
+        {
+            if (NekoDropService.IsExternalOsFileDragVisible())
+            {
+                _globalDragReleaseDeadlineMs = 0;
+                if (!_globalOsFileDragActive)
+                {
+                    _globalOsFileDragActive = true;
+                    App.NekoDrop.CloakExistingDragFloats();
+                    if (nowMs - _lastGlobalDragNekoRefreshMs > 5000)
+                    {
+                        _lastGlobalDragNekoRefreshMs = nowMs;
+                        _ = App.NekoDrop.RefreshSnapshotAsync();
+                    }
+                    if (!_isExpanded || _activeTab != 5)
+                    {
+                        _globalDragAutoPeeking = true;
+                        OpenExpandedTab(5, openedExternally: false, toggleIfAlreadyOpen: false);
+                    }
+                }
+            }
+        }
+        else if (_globalOsFileDragActive)
+        {
+            if (_globalDragReleaseDeadlineMs == 0)
+            {
+                _globalDragReleaseDeadlineMs = nowMs + NekoDropDragMatcher.GlobalDragReleaseGraceMs;
+            }
+            else if (NekoDropDragMatcher.ShouldExpireGlobalDragRelease(_globalOsFileDragActive, false, _globalDragReleaseDeadlineMs, nowMs))
+            {
+                _globalOsFileDragActive = false;
+                _globalDragReleaseDeadlineMs = 0;
+                if (_globalDragAutoPeeking)
+                {
+                    _globalDragAutoPeeking = false;
+                    if (_isExpanded && !_isPointerInside && !ShouldHoldExpandedForBackgroundTask() && !_collapseDelayTimer.IsEnabled)
+                    {
+                        _collapseDelayTimer.Start();
+                    }
+                }
+            }
+        }
 
         // Adaptive idle poll cadence: 200ms when collapsed & cursor is far from top edge (~70% fewer wakeups),
         // 60ms when expanded or approaching the top edge for responsive hover/reveal.
@@ -1982,7 +2186,11 @@ public sealed partial class IslandWindow : Window
                 return;
             }
 
-            if (!ShouldHoldExpandedForBackgroundTask())
+            if (ShouldHoldExpandedForBackgroundTask())
+            {
+                _collapseDelayTimer.Stop();
+            }
+            else
             {
                 if (IsInteractingWithExpandedNotch())
                 {

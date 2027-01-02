@@ -239,6 +239,7 @@ public sealed partial class VolumeFlyoutWindow : Window
     /// </summary>
     public void StepMasterVolume(int deltaPercent)
     {
+        if (App.GamingMode.IsActualGamingActive) return;
         _ = Task.Run(() =>
         {
             int cur = App.SystemControl.GetVolumePercent();
@@ -292,7 +293,16 @@ public sealed partial class VolumeFlyoutWindow : Window
 
     private void OnGamingModeChanged(object? sender, bool active)
     {
-        if (active) DispatcherQueue.TryEnqueue(() => { if (_isVisible && !_isPinned) HideFlyout(); });
+        if (active)
+        {
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (_isVisible && (App.GamingMode.IsActualGamingActive || !_isPinned))
+                {
+                    HideFlyout();
+                }
+            });
+        }
     }
 
     internal void ShowFromEdge()
@@ -563,7 +573,7 @@ public sealed partial class VolumeFlyoutWindow : Window
 
     private void RootGrid_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
     {
-        if (e.Handled) return;
+        if (e.Handled || App.GamingMode.IsActualGamingActive) return;
         _masterWheelAccum += e.GetCurrentPoint(RootGrid).Properties.MouseWheelDelta;
         if (Math.Abs(_masterWheelAccum) >= 120)
         {
@@ -779,6 +789,7 @@ public sealed partial class VolumeFlyoutWindow : Window
             int appWheelAccum = 0;
             track.PointerWheelChanged += (_, args) =>
             {
+                if (App.GamingMode.IsActualGamingActive) return;
                 appWheelAccum += args.GetCurrentPoint(track).Properties.MouseWheelDelta;
                 if (Math.Abs(appWheelAccum) >= 120)
                 {

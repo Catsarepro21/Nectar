@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace Nectar.WinUI.Services;
 
@@ -13,6 +14,52 @@ public sealed class ShakeShelfEngine
     public const int DefaultWindowMs = 380;
     public const int DefaultMinExcursionPx = 24;
     public const int DefaultCooldownMs = 1400;
+
+    private static readonly string[] ExcludedCreativeAndCadTokens =
+    [
+        "blender",
+        "fusion360",
+        "solidworks",
+        "sldworks",
+        "freecad",
+        "photoshop",
+        "illustrator",
+        "figma",
+        "clipstudiopaint",
+        "krita",
+        "aseprite",
+        "gimp",
+        "davinci",
+        "resolve",
+        "premiere"
+    ];
+
+    public static bool IsExcludedForegroundProcess(string? processName)
+    {
+        if (string.IsNullOrWhiteSpace(processName)) return false;
+        string normalized = Path.GetFileNameWithoutExtension(processName.Trim());
+        if (string.IsNullOrEmpty(normalized)) return false;
+        foreach (string token in ExcludedCreativeAndCadTokens)
+        {
+            if (normalized.Equals(token, StringComparison.OrdinalIgnoreCase) ||
+                normalized.StartsWith(token + "-", StringComparison.OrdinalIgnoreCase) ||
+                normalized.Contains(token, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static bool ShouldSuppressShakeTrigger(
+        string? foregroundProcessName,
+        bool isDraggingWindowTitlebar,
+        bool isActiveTextSelection)
+    {
+        return isDraggingWindowTitlebar
+            || isActiveTextSelection
+            || IsExcludedForegroundProcess(foregroundProcessName);
+    }
 
     private readonly int _requiredReversals;
     private readonly int _windowMs;
@@ -179,7 +226,10 @@ public sealed class GlobalMouseShakeService : IDisposable
                     long now = Environment.TickCount64;
                     if (_engine.RecordSample(pt.X, pt.Y, now, leftButtonDown: true))
                     {
-                        ShakeDetected?.Invoke(this, (pt.X, pt.Y));
+                        if (!ShouldSuppressCurrentForegroundShake())
+                        {
+                            ShakeDetected?.Invoke(this, (pt.X, pt.Y));
+                        }
                     }
                 }
                 await Task.Delay(18, ct);
@@ -201,9 +251,118 @@ public sealed class GlobalMouseShakeService : IDisposable
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int vKey);
 
+    private const uint GuiInMoveSize = 0x0002;
+    private const uint ProcessQueryLimitedInformation = 0x1000;
+    private const int IdcIBeam = 32513;
+
+    private static bool ShouldSuppressCurrentForegroundShake()
+    {
+        try
+        {
+            IntPtr fg = GetForegroundWindow();
+            string? procName = GetForegroundProcessName(fg);
+            bool inMoveSize = false;
+            if (fg != IntPtr.Zero)
+            {
+                uint tid = GetWindowThreadProcessId(fg, out _);
+                var gui = new GUITHREADINFO { cbSize = Marshal.SizeOf<GUITHREADINFO>() };
+                if (GetGUIThreadInfo(tid, ref gui))
+                {
+                    inMoveSize = (gui.flags & GuiInMoveSize) != 0;
+                }
+            }
+            bool isTextCursor = false;
+            var ci = new CURSORINFO { cbSize = Marshal.SizeOf<CURSORINFO>() };
+            if (GetCursorInfo(ref ci) && ci.hCursor != IntPtr.Zero)
+            {
+                IntPtr iBeam = LoadCursorW(IntPtr.Zero, (IntPtr)IdcIBeam);
+                isTextCursor = iBeam != IntPtr.Zero && ci.hCursor == iBeam;
+            }
+            return ShakeShelfEngine.ShouldSuppressShakeTrigger(procName, inMoveSize, isTextCursor);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string? GetForegroundProcessName(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return null;
+        _ = GetWindowThreadProcessId(hwnd, out uint pid);
+        if (pid == 0) return null;
+        IntPtr hProc = OpenProcess(ProcessQueryLimitedInformation, false, pid);
+        if (hProc == IntPtr.Zero) return null;
+        try
+        {
+            var sb = new StringBuilder(520);
+            uint len = (uint)sb.Capacity;
+            if (!QueryFullProcessImageNameW(hProc, 0, sb, ref len)) return null;
+            return Path.GetFileName(sb.ToString());
+        }
+        finally
+        {
+            _ = CloseHandle(hProc);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GUITHREADINFO
+    {
+        public int cbSize;
+        public uint flags;
+        public IntPtr hwndActive;
+        public IntPtr hwndFocus;
+        public IntPtr hwndCapture;
+        public IntPtr hwndMenuOwner;
+        public IntPtr hwndMoveSize;
+        public IntPtr hwndCaret;
+        public RECT rcCaret;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CURSORINFO
+    {
+        public int cbSize;
+        public uint flags;
+        public IntPtr hCursor;
+        public POINT ptScreenPos;
+    }
+
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetCursorPos(out POINT lpPoint);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetGUIThreadInfo(uint idThread, ref GUITHREADINFO lpgui);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetCursorInfo(ref CURSORINFO pci);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr LoadCursorW(IntPtr hInstance, IntPtr lpCursorName);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenProcess(uint dwDesiredAccess, [MarshalAs(UnmanagedType.Bool)] bool bInheritHandle, uint dwProcessId);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool QueryFullProcessImageNameW(IntPtr hProcess, uint dwFlags, StringBuilder lpExeName, ref uint lpdwSize);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseHandle(IntPtr hObject);
 
     public void Dispose()
     {

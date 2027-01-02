@@ -536,6 +536,7 @@ public sealed partial class BrightnessFlyoutWindow : Window
 
     private void RootGrid_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
     {
+        if (App.GamingMode.IsActualGamingActive) return;
         int delta = e.GetCurrentPoint(RootGrid).Properties.MouseWheelDelta;
         int step = delta > 0 ? 5 : -5;
         App.DisplayBrightness.StepUnifiedLevel(step);

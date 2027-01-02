@@ -434,7 +434,7 @@ public sealed partial class SettingsWindow : Window
             BuilderStatusText.Text = message;
             if (success)
             {
-                Application.Current.Exit();
+                (Application.Current as App)?.RequestGracefulExit();
             }
         }
         catch (Exception ex)
@@ -1419,7 +1419,7 @@ public sealed partial class SettingsWindow : Window
         ConsumerUpdateStatusText.Text = msg;
         if (ok)
         {
-            Application.Current.Exit();
+            (Application.Current as App)?.RequestGracefulExit();
         }
     }
 

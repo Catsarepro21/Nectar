@@ -40,6 +40,7 @@ public sealed partial class RadialRingWindow : Window
 
     private readonly IntPtr _hwnd;
     private readonly DispatcherTimer _pollTimer;
+    private readonly OverlayDismissWatcher _dismissWatcher;
     private DesktopAcrylicController? _acrylicController;
     private SystemBackdropConfiguration? _backdropConfig;
 
@@ -54,6 +55,7 @@ public sealed partial class RadialRingWindow : Window
     private int _lastRgnSizePx;
     private string? _stagedFilePath;
     private long _shownAtTickMs;
+    private long _dragReleaseAtTickMs;
 
     private readonly SolidColorBrush _ink = new(Color.FromArgb(255, 248, 248, 250));
     private readonly SolidColorBrush _selectedInk = new(Color.FromArgb(255, 24, 24, 27));
@@ -73,6 +75,12 @@ public sealed partial class RadialRingWindow : Window
 
         _pollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(28) };
         _pollTimer.Tick += PollTimer_Tick;
+        _dismissWatcher = new OverlayDismissWatcher(
+            _hwnd,
+            isVisible: () => _isVisible,
+            isPinned: () => !_openedForDrag,
+            onDismiss: HideRing,
+            isSuspended: () => _openedForDrag);
         SyncEnabledState();
 
         App.Settings.PresetChanged += OnPresetChanged;
@@ -82,6 +90,7 @@ public sealed partial class RadialRingWindow : Window
         {
             StopBloomAnimation();
             _pollTimer.Stop();
+            _dismissWatcher.Dispose();
             App.Settings.PresetChanged -= OnPresetChanged;
             App.GamingMode.GamingModeChanged -= OnGamingModeChanged;
             _acrylicController?.Dispose();
@@ -107,6 +116,7 @@ public sealed partial class RadialRingWindow : Window
             _openedForDrag = openedForDrag;
             _inConvertSubRing = false;
             _shownAtTickMs = Environment.TickCount64;
+            _dragReleaseAtTickMs = 0;
 
             _activeSlices = RadialRingEngine.BuildSlicesForFile(stagedFilePath);
             RebuildSliceVisuals(_activeSlices);
@@ -118,6 +128,7 @@ public sealed partial class RadialRingWindow : Window
             Win32InteropHelper.ShowWindow(_hwnd, Win32InteropHelper.SW_SHOWNOACTIVATE);
             _isVisible = true;
             _pollTimer.Start();
+            if (!_openedForDrag) _dismissWatcher.Arm(); else _dismissWatcher.Disarm();
             SetHoveredSlice(-1);
             StartBloomAnimation(initializeShow);
         });
@@ -128,7 +139,9 @@ public sealed partial class RadialRingWindow : Window
         if (!_isVisible) return;
         _isVisible = false;
         _pollTimer.Stop();
+        _dismissWatcher.Disarm();
         _openedForDrag = false;
+        _dragReleaseAtTickMs = 0;
         _inConvertSubRing = false;
         PaintSlice(_hoveredIndex, false);
         _hoveredIndex = -1;
@@ -141,7 +154,9 @@ public sealed partial class RadialRingWindow : Window
     {
         _stagedFilePath = filePath ?? _stagedFilePath;
         _openedForDrag = false; // Stay open so the user can click a target format cleanly
+        _dragReleaseAtTickMs = 0;
         _inConvertSubRing = true;
+        _dismissWatcher.Arm();
         _activeSlices = RadialRingEngine.BuildConvertSubSlices(_stagedFilePath);
         RebuildSliceVisuals(_activeSlices);
         SetHoveredSlice(-1);
@@ -222,9 +237,8 @@ public sealed partial class RadialRingWindow : Window
     {
         try
         {
-            double scale = Win32InteropHelper.GetScaleFactor(_hwnd);
+            var (monitor, scale) = Win32InteropHelper.GetMonitorAndScaleFromCursor();
             int sizePx = (int)Math.Round(RingDiameterDip * scale);
-            var monitor = Win32InteropHelper.GetMonitorInfoFromCursor();
 
             double cursorX = (monitor.rcWork.Left + monitor.rcWork.Right) * 0.5;
             double cursorY = (monitor.rcWork.Top + monitor.rcWork.Bottom) * 0.5;
@@ -257,9 +271,32 @@ public sealed partial class RadialRingWindow : Window
 
     private void PollTimer_Tick(object? sender, object e)
     {
-        if ((Win32InteropHelper.GetAsyncKeyState(VkEscape) & 0x8000) != 0 ||
-            (_openedForDrag && (Win32InteropHelper.GetAsyncKeyState(VkLButton) & 0x8000) == 0 &&
-             Environment.TickCount64 - _shownAtTickMs > 180)) HideRing();
+        if ((Win32InteropHelper.GetAsyncKeyState(VkEscape) & 0x8000) != 0)
+        {
+            HideRing();
+            return;
+        }
+        if (!_openedForDrag) return;
+
+        bool leftDown = (Win32InteropHelper.GetAsyncKeyState(VkLButton) & 0x8000) != 0;
+        long now = Environment.TickCount64;
+        if (leftDown)
+        {
+            _dragReleaseAtTickMs = 0;
+            return;
+        }
+        if (now - _shownAtTickMs > RadialRingEngine.DragReleaseGraceMs)
+        {
+            if (_dragReleaseAtTickMs == 0)
+            {
+                _dragReleaseAtTickMs = now;
+                return;
+            }
+            if (RadialRingEngine.ShouldHideAfterDragRelease(_openedForDrag, leftDown, _shownAtTickMs, _dragReleaseAtTickMs, now))
+            {
+                HideRing();
+            }
+        }
     }
 
     private void RebuildSliceVisuals(IReadOnlyList<RadialSliceSpec> slices)
@@ -480,9 +517,11 @@ public sealed partial class RadialRingWindow : Window
             var items = await e.DataView.GetStorageItemsAsync();
             if (!_isVisible || !ReferenceEquals(menu, _activeSlices)) return;
             var paths = items.Select(i => i.Path).Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
-            if (paths.Count == 0 || paths.Count != items.Count || items.Any(i => i is not StorageFile))
+            bool hasFolder = items.Any(i => i is StorageFolder);
+            bool hasUnsupported = items.Any(i => i is not StorageFile and not StorageFolder);
+            if (paths.Count == 0 || paths.Count != items.Count || hasUnsupported)
             {
-                (Application.Current as App)?.ShowNotchToast("Choose files", "Folders can be shared after you zip them.");
+                (Application.Current as App)?.ShowNotchToast("Choose files", "Folders can be dropped on Create ZIP.");
                 HideRing();
                 return;
             }
@@ -494,10 +533,11 @@ public sealed partial class RadialRingWindow : Window
                 return;
             }
 
-            if (paths.Count > 1 && chosen.ActionId is not ("share" or "copy_path"))
+            var (allowed, errTitle, errDetail) = RadialRingEngine.ValidateDrop(chosen.ActionId, paths.Count, hasFolder);
+            if (!allowed)
             {
                 HideRing();
-                (Application.Current as App)?.ShowNotchToast("Choose one file", "Share and Copy Path accept multiple files.");
+                (Application.Current as App)?.ShowNotchToast(errTitle, errDetail);
                 return;
             }
             if (chosen.ActionId == "convert_menu")
@@ -586,7 +626,10 @@ public sealed partial class RadialRingWindow : Window
 
             case "strip_exif":
                 var exifOutcome = await Task.Run(() => RadialRingEngine.StripImageMetadata(primary));
-                app?.ShowNotchToast(exifOutcome.Title, exifOutcome.Detail);
+                if (exifOutcome.Success && !string.IsNullOrWhiteSpace(exifOutcome.OutputPath))
+                    app?.StageDropFileInNotch(exifOutcome.OutputPath);
+                else
+                    app?.ShowNotchToast(exifOutcome.Title, exifOutcome.Detail);
                 break;
 
             case "photoshop":
@@ -595,16 +638,15 @@ public sealed partial class RadialRingWindow : Window
                 break;
 
             case "compress":
-                var zipOutcome = await Task.Run(() => RadialRingEngine.CompressToZip(primary));
-                app?.ShowNotchToast(zipOutcome.Title, zipOutcome.Detail);
+                var zipOutcome = await Task.Run(() => RadialRingEngine.CompressPathsToZip(paths));
+                if (zipOutcome.Success && !string.IsNullOrWhiteSpace(zipOutcome.OutputPath))
+                    app?.StageDropFileInNotch(zipOutcome.OutputPath);
+                else
+                    app?.ShowNotchToast(zipOutcome.Title, zipOutcome.Detail);
                 break;
 
             case "shelf_1hr":
-                string shelfRoot = System.IO.Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "Nectar", "ephemeral-shelf");
-                var shelfOutcome = await Task.Run(() => RadialRingEngine.StageToEphemeralShelf(primary, shelfRoot));
-                app?.ShowNotchToast(shelfOutcome.Title, shelfOutcome.Detail);
+                app?.StageDropFilesInNotch(paths);
                 break;
 
             case "copy_path":
@@ -673,19 +715,23 @@ public sealed partial class RadialRingWindow : Window
                 break;
             case "conv_md_html":
                 var mdOut = await Task.Run(() => RadialRingEngine.ConvertMarkdownToHtml(primary));
-                app?.ShowNotchToast(mdOut.Title, mdOut.Detail);
+                if (mdOut.Success && !string.IsNullOrWhiteSpace(mdOut.OutputPath)) app?.StageDropFileInNotch(mdOut.OutputPath);
+                else app?.ShowNotchToast(mdOut.Title, mdOut.Detail);
                 break;
             case "conv_csv_json":
                 var dataOut = await Task.Run(() => RadialRingEngine.ConvertCsvOrJson(primary));
-                app?.ShowNotchToast(dataOut.Title, dataOut.Detail);
+                if (dataOut.Success && !string.IsNullOrWhiteSpace(dataOut.OutputPath)) app?.StageDropFileInNotch(dataOut.OutputPath);
+                else app?.ShowNotchToast(dataOut.Title, dataOut.Detail);
                 break;
             case "conv_pretty_json":
                 var jsonOut = await Task.Run(() => RadialRingEngine.PrettyPrintJson(primary));
-                app?.ShowNotchToast(jsonOut.Title, jsonOut.Detail);
+                if (jsonOut.Success && !string.IsNullOrWhiteSpace(jsonOut.OutputPath)) app?.StageDropFileInNotch(jsonOut.OutputPath);
+                else app?.ShowNotchToast(jsonOut.Title, jsonOut.Detail);
                 break;
             case "conv_base64":
                 var b64Out = await Task.Run(() => RadialRingEngine.EncodeFileToBase64(primary));
-                app?.ShowNotchToast(b64Out.Title, b64Out.Detail);
+                if (b64Out.Success && !string.IsNullOrWhiteSpace(b64Out.OutputPath)) app?.StageDropFileInNotch(b64Out.OutputPath);
+                else app?.ShowNotchToast(b64Out.Title, b64Out.Detail);
                 break;
             case "conv_sha256":
                 var shaOut = await Task.Run(() => RadialRingEngine.ComputeSha256Hex(primary));
@@ -694,11 +740,13 @@ public sealed partial class RadialRingWindow : Window
                 break;
             case "conv_stl_bin":
                 var binOut = await Task.Run(() => RadialRingEngine.ConvertStlFormat(primary, toBinary: true));
-                app?.ShowNotchToast(binOut.Title, binOut.Detail);
+                if (binOut.Success && !string.IsNullOrWhiteSpace(binOut.OutputPath)) app?.StageDropFileInNotch(binOut.OutputPath);
+                else app?.ShowNotchToast(binOut.Title, binOut.Detail);
                 break;
             case "conv_stl_ascii":
                 var ascOut = await Task.Run(() => RadialRingEngine.ConvertStlFormat(primary, toBinary: false));
-                app?.ShowNotchToast(ascOut.Title, ascOut.Detail);
+                if (ascOut.Success && !string.IsNullOrWhiteSpace(ascOut.OutputPath)) app?.StageDropFileInNotch(ascOut.OutputPath);
+                else app?.ShowNotchToast(ascOut.Title, ascOut.Detail);
                 break;
 
             case "media_encoder":
@@ -712,7 +760,7 @@ public sealed partial class RadialRingWindow : Window
 
             case "stage_drop":
             default:
-                app?.StageDropFileInNotch(primary);
+                app?.StageDropFilesInNotch(paths);
                 break;
         }
     }
@@ -771,7 +819,7 @@ public sealed partial class RadialRingWindow : Window
             reader.ReadBytes(bytes);
             await File.WriteAllBytesAsync(targetPath, bytes);
 
-            app?.ShowNotchToast("Converted", $"Saved {System.IO.Path.GetFileName(targetPath)}");
+            app?.StageDropFileInNotch(targetPath);
         }
         catch (Exception ex)
         {
@@ -807,7 +855,7 @@ public sealed partial class RadialRingWindow : Window
 
             byte[] icoBytes = RadialRingEngine.PackPngAsIco(pngBytes, (int)dim, (int)dim);
             await File.WriteAllBytesAsync(targetPath, icoBytes);
-            app?.ShowNotchToast("ICO Saved", $"Saved {System.IO.Path.GetFileName(targetPath)} ({dim}px)");
+            app?.StageDropFileInNotch(targetPath);
         }
         catch (Exception ex)
         {
@@ -854,7 +902,10 @@ public sealed partial class RadialRingWindow : Window
             }
         });
 
-        app?.ShowNotchToast(ok ? "Converted" : "Convert Failed", ok ? System.IO.Path.GetFileName(targetPath) : err);
+        if (ok && File.Exists(targetPath))
+            app?.StageDropFileInNotch(targetPath);
+        else
+            app?.ShowNotchToast("Convert Failed", err);
     }
 
     private static bool TryFindFfmpeg(out string path)

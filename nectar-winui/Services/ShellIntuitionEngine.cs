@@ -245,4 +245,42 @@ public static class ShellIntuitionEngine
         double elapsed = (nowUtc - lastFileScreenshotUtc.Value).TotalSeconds;
         return elapsed < 0.0 || elapsed > dedupWindowSeconds;
     }
+
+    /// <summary>
+    /// Determines whether the Dynamic Island should remain expanded without starting
+    /// the 420 ms collapse delay timer (e.g. during reply submission, 5.5s caught-file
+    /// screenshot auto-peek, or an active global OS file drag).
+    /// </summary>
+    public static bool ShouldHoldIslandExpanded(
+        bool bannerReplyInFlight,
+        bool showingBanner,
+        bool caughtFileAutoPeeking,
+        bool globalOsFileDragActive)
+    {
+        return (bannerReplyInFlight && showingBanner)
+            || caughtFileAutoPeeking
+            || globalOsFileDragActive;
+    }
+
+    private static readonly HashSet<string> FullscreenVideoProcesses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "chrome.exe", "msedge.exe", "brave.exe", "firefox.exe", "opera.exe",
+        "vivaldi.exe", "arc.exe", "vlc.exe", "mpv.exe", "mpc-hc64.exe",
+        "potplayermini64.exe", "netflix.exe"
+    };
+
+    public static bool IsFullscreenVideoProcess(string? processName) =>
+        !string.IsNullOrWhiteSpace(processName) && FullscreenVideoProcesses.Contains(processName.Trim());
+
+    public static bool ShouldUseThinStripRestingMode(
+        bool thinStripOptIn,
+        bool isExpanded,
+        bool showingBanner,
+        bool showingHud,
+        bool isPointerInside,
+        bool isFullscreenVideoForeground)
+    {
+        if (isExpanded || showingBanner || showingHud || isPointerInside) return false;
+        return thinStripOptIn || isFullscreenVideoForeground;
+    }
 }

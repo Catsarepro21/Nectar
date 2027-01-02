@@ -75,5 +75,8 @@
     <Compile Include="..\Services\WakeAnchorService.cs" Link="WakeAnchorService.cs" />
     <Compile Include="..\Services\HeadphoneAutoMuteService.cs" Link="HeadphoneAutoMuteService.cs" />
     <Compile Include="..\Services\FileLocksmithService.cs" Link="FileLocksmithService.cs" />
+    <Compile Include="..\Services\NekoDropDragMatcher.cs" Link="NekoDropDragMatcher.cs" />
+    <Compile Include="..\Services\GamingModeRules.cs" Link="GamingModeRules.cs" />
+    <Compile Include="..\Services\MediaSourceFilter.cs" Link="MediaSourceFilter.cs" />
   </ItemGroup>
 </Project>

@@ -49,6 +49,7 @@ public sealed class DockService : IDisposable
     private IntPtr _fgEventHook = IntPtr.Zero;
     private IntPtr _objEventHook = IntPtr.Zero;
     private IntPtr _nameEventHook = IntPtr.Zero;
+    private IntPtr _locationEventHook = IntPtr.Zero;
     public event EventHandler? WindowsChanged;
 
     public DockService()
@@ -76,7 +77,11 @@ public sealed class DockService : IDisposable
                 Win32InteropHelper.EVENT_OBJECT_NAMECHANGE,
                 Win32InteropHelper.EVENT_OBJECT_NAMECHANGE,
                 IntPtr.Zero, _winEventProc, 0, 0, flags);
-            if (_fgEventHook == IntPtr.Zero && _objEventHook == IntPtr.Zero && _nameEventHook == IntPtr.Zero && _winEventPin.IsAllocated)
+            _locationEventHook = Win32InteropHelper.SetWinEventHook(
+                Win32InteropHelper.EVENT_OBJECT_LOCATIONCHANGE,
+                Win32InteropHelper.EVENT_OBJECT_LOCATIONCHANGE,
+                IntPtr.Zero, _winEventProc, 0, 0, flags);
+            if (_fgEventHook == IntPtr.Zero && _objEventHook == IntPtr.Zero && _nameEventHook == IntPtr.Zero && _locationEventHook == IntPtr.Zero && _winEventPin.IsAllocated)
             {
                 _winEventPin.Free();
                 _winEventProc = null;
@@ -84,7 +89,7 @@ public sealed class DockService : IDisposable
         }
         catch (Exception ex)
         {
-            if (_fgEventHook == IntPtr.Zero && _objEventHook == IntPtr.Zero && _nameEventHook == IntPtr.Zero && _winEventPin.IsAllocated)
+            if (_fgEventHook == IntPtr.Zero && _objEventHook == IntPtr.Zero && _nameEventHook == IntPtr.Zero && _locationEventHook == IntPtr.Zero && _winEventPin.IsAllocated)
             {
                 _winEventPin.Free();
                 _winEventProc = null;
@@ -98,6 +103,14 @@ public sealed class DockService : IDisposable
         // Only react to top-level window events (OBJID_WINDOW = 0)
         if (idObject != 0 || idChild != 0 || hwnd == IntPtr.Zero) return;
         ExplorerTools.Observe(hwnd,eventType);
+        if (eventType == Win32InteropHelper.EVENT_OBJECT_LOCATIONCHANGE)
+        {
+            if (hwnd == Win32InteropHelper.GetForegroundWindow())
+            {
+                App.GamingMode.OnForegroundLocationChanged(hwnd);
+            }
+            return;
+        }
         if (eventType == Win32InteropHelper.EVENT_SYSTEM_FOREGROUND)
         {
             App.GamingMode.OnForegroundWindowChanged(hwnd);
@@ -124,6 +137,11 @@ public sealed class DockService : IDisposable
         {
             _ = Win32InteropHelper.UnhookWinEvent(_nameEventHook);
             _nameEventHook = IntPtr.Zero;
+        }
+        if (_locationEventHook != IntPtr.Zero)
+        {
+            _ = Win32InteropHelper.UnhookWinEvent(_locationEventHook);
+            _locationEventHook = IntPtr.Zero;
         }
         if (_objEventHook != IntPtr.Zero)
         {

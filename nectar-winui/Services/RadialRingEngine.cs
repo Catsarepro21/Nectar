@@ -130,6 +130,7 @@ public sealed class DragShakeDetector
 public static class RadialRingEngine
 {
     public const int DefaultSliceCount = 6;
+    public const long DragReleaseGraceMs = 180;
 
     private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -178,7 +179,7 @@ public static class RadialRingEngine
                 new("convert_menu", "Convert", "PNG, JPG, WebP, ICO, Resize", "\uE8AB"),
                 new("strip_exif", "Clean photo", "Copy without metadata", "\uE72E"),
                 new("compress", "Create ZIP", "Compress a copy", "\uF012"),
-                new("shelf_1hr", "Keep 1 hr", "Save a temporary copy", "\uE823"),
+                new("stage_drop", "Drop Tray", "Stage in Notch Drop", "\uE896"),
                 new("copy_path", "Copy Path", "Copy file path", "\uE8C8")
             ],
             RadialFileCategory.Video =>
@@ -186,7 +187,7 @@ public static class RadialRingEngine
                 new("share", "Share", "Windows Share", "\uE72D"),
                 new("convert_menu", "Convert", "MP4, <10MB, GIF, MP3", "\uE8AB"),
                 new("compress", "Create ZIP", "Compress a copy", "\uF012"),
-                new("shelf_1hr", "Keep 1 hr", "Save a temporary copy", "\uE823"),
+                new("stage_drop", "Drop Tray", "Stage in Notch Drop", "\uE896"),
                 new("open_folder", "Open Folder", "Reveal in Explorer", "\uE8B7"),
                 new("copy_path", "Copy Path", "Copy file path", "\uE8C8")
             ],
@@ -196,7 +197,7 @@ public static class RadialRingEngine
                 new("convert_menu", "Convert", "HTML, JSON, CSV, Base64", "\uE8AB"),
                 new("notion_drop", "Notion", "Send to Notion", "\uE70F"),
                 new("compress", "Create ZIP", "Compress a copy", "\uF012"),
-                new("shelf_1hr", "Keep 1 hr", "Save a temporary copy", "\uE823"),
+                new("stage_drop", "Drop Tray", "Stage in Notch Drop", "\uE896"),
                 new("copy_path", "Copy Path", "Copy file path", "\uE8C8")
             ],
             RadialFileCategory.Model3D =>
@@ -205,7 +206,7 @@ public static class RadialRingEngine
                 new("convert_menu", "Convert", "Binary / ASCII STL", "\uE8AB"),
                 new("inspect_3d", "Inspect Size", "Read STL bounds (mm)", "\uE809"),
                 new("compress", "Create ZIP", "Compress a copy", "\uF012"),
-                new("shelf_1hr", "Keep 1 hr", "Save a temporary copy", "\uE823"),
+                new("stage_drop", "Drop Tray", "Stage in Notch Drop", "\uE896"),
                 new("copy_path", "Copy Path", "Copy file path", "\uE8C8")
             ],
             _ =>
@@ -213,7 +214,7 @@ public static class RadialRingEngine
                 new("share", "Share", "Windows Share", "\uE72D"),
                 new("convert_menu", "Convert", "Base64, SHA-256, Zip", "\uE8AB"),
                 new("compress", "Create ZIP", "Compress a copy", "\uF012"),
-                new("shelf_1hr", "Keep 1 hr", "Save a temporary copy", "\uE823"),
+                new("stage_drop", "Drop Tray", "Stage in Notch Drop", "\uE896"),
                 new("open_folder", "Open Folder", "Reveal in Explorer", "\uE8B7"),
                 new("copy_path", "Copy Path", "Copy file path", "\uE8C8")
             ]
@@ -234,7 +235,7 @@ public static class RadialRingEngine
                 new("conv_webp", "To WebP", "Modern web image", "\uEB9F"),
                 new("conv_ico", "To ICO", "Windows icon (.ico)", "\uE7C3"),
                 new("conv_resize50", "Resize 50%", "Half-resolution copy", "\uE740"),
-                new("photoshop", "Photoshop", "Open or run action", "\uE790")
+                new("convert_back", "Back", "Return to main ring", "\uE72B")
             ],
             RadialFileCategory.Video =>
             [
@@ -277,6 +278,33 @@ public static class RadialRingEngine
 
     // Explorer may reveal the filename only after release. Never reinterpret a
     // displayed sector as the same index in a different file type's menu.
+    public static bool ShouldHideAfterDragRelease(
+        bool openedForDrag,
+        bool leftButtonDown,
+        long shownAtTickMs,
+        long releaseAtTickMs,
+        long nowTickMs)
+    {
+        if (!openedForDrag || leftButtonDown) return false;
+        if (nowTickMs - shownAtTickMs <= DragReleaseGraceMs) return false;
+        if (releaseAtTickMs == 0) return false;
+        return nowTickMs - releaseAtTickMs >= DragReleaseGraceMs;
+    }
+
+    public static (bool Allowed, string Title, string Detail) ValidateDrop(string actionId, int itemCount, bool hasFolder)
+    {
+        if (itemCount <= 0)
+            return (false, "Choose files", "No valid files were dropped.");
+
+        if (hasFolder && actionId != "compress")
+            return (false, "Choose files", "Folders can be dropped on Create ZIP.");
+
+        if (itemCount > 1 && actionId is not ("share" or "copy_path" or "compress" or "stage_drop"))
+            return (false, "Choose one file", "Share, Copy Path, Create ZIP, and Drop Tray accept multiple files.");
+
+        return (true, string.Empty, string.Empty);
+    }
+
     public static RadialSliceSpec? ResolveDrop(
         IReadOnlyList<RadialSliceSpec> displayed, int index, bool converting, string path)
     {
@@ -905,6 +933,74 @@ public static class RadialRingEngine
 
         cleaned = ms.ToArray();
         return cleaned.Length >= 8;
+    }
+
+    public static RadialActionOutcome CompressPathsToZip(IReadOnlyList<string> sourcePaths, string? outputZipPath = null)
+    {
+        if (sourcePaths is null || sourcePaths.Count == 0)
+            return new RadialActionOutcome(false, "Compress", "No paths provided.");
+        if (sourcePaths.Count == 1)
+            return CompressToZip(sourcePaths[0], outputZipPath);
+
+        var valid = sourcePaths
+            .Where(p => !string.IsNullOrWhiteSpace(p) && (File.Exists(p) || Directory.Exists(p)))
+            .ToList();
+        if (valid.Count == 0)
+            return new RadialActionOutcome(false, "Compress", "No valid files or folders found.");
+
+        try
+        {
+            string primary = valid[0];
+            string targetZip = outputZipPath ?? BuildNonDestructivePath(primary, "_bundle", ".zip");
+            string? targetDir = Path.GetDirectoryName(targetZip);
+            if (!string.IsNullOrEmpty(targetDir)) Directory.CreateDirectory(targetDir);
+
+            using (var archive = ZipFile.Open(targetZip, ZipArchiveMode.Create))
+            {
+                var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (string item in valid)
+                {
+                    if (File.Exists(item))
+                    {
+                        string entryName = MakeUniqueZipEntryName(Path.GetFileName(item), usedNames);
+                        archive.CreateEntryFromFile(item, entryName, CompressionLevel.Optimal);
+                    }
+                    else if (Directory.Exists(item))
+                    {
+                        string folderName = new DirectoryInfo(item).Name;
+                        foreach (string file in Directory.EnumerateFiles(item, "*", SearchOption.AllDirectories))
+                        {
+                            string rel = Path.GetRelativePath(item, file).Replace('\\', '/');
+                            string entryName = MakeUniqueZipEntryName($"{folderName}/{rel}", usedNames);
+                            archive.CreateEntryFromFile(file, entryName, CompressionLevel.Optimal);
+                        }
+                    }
+                }
+            }
+
+            long zipBytes = new FileInfo(targetZip).Length;
+            return new RadialActionOutcome(true, "Compressed", $"Created {Path.GetFileName(targetZip)} ({valid.Count} items, {FormatBytes(zipBytes)}).", targetZip);
+        }
+        catch (Exception ex)
+        {
+            return new RadialActionOutcome(false, "Compress", ex.Message);
+        }
+    }
+
+    private static string MakeUniqueZipEntryName(string candidate, HashSet<string> usedNames)
+    {
+        if (usedNames.Add(candidate)) return candidate;
+        string dir = Path.GetDirectoryName(candidate)?.Replace('\\', '/') ?? string.Empty;
+        string stem = Path.GetFileNameWithoutExtension(candidate);
+        string ext = Path.GetExtension(candidate);
+        for (int i = 2; i < 1000; i++)
+        {
+            string next = string.IsNullOrEmpty(dir) ? $"{stem} ({i}){ext}" : $"{dir}/{stem} ({i}){ext}";
+            if (usedNames.Add(next)) return next;
+        }
+        string fallback = $"{stem}_{Guid.NewGuid().ToString("N")[..6]}{ext}";
+        usedNames.Add(fallback);
+        return fallback;
     }
 
     public static RadialActionOutcome CompressToZip(string sourcePath, string? outputZipPath = null)

@@ -4,6 +4,14 @@ using System.Text.Json;
 
 namespace Nectar.WinUI.Services;
 
+public enum AgentSessionVisualState
+{
+    Hidden = 0,
+    Working = 1,
+    WaitingApproval = 2,
+    Done = 3
+}
+
 public sealed record AgentHookEvent(
     string Agent,
     string Status,
@@ -29,19 +37,39 @@ public sealed class AgentHookService : IDisposable
     private string _lastAgentName = string.Empty;
     private string _lastAgentStatus = string.Empty;
 
+    private volatile int _visualState;
+    public DateTimeOffset LastEventUtc { get; private set; } = DateTimeOffset.MinValue;
+
     public bool IsTaskRunning => _activeTaskCount > 0;
     public bool HasPendingApproval => _pendingApprovalFlag > 0;
     public string LastAgentName => _lastAgentName;
     public string LastAgentStatus => _lastAgentStatus;
+    public AgentSessionVisualState VisualState => (AgentSessionVisualState)_visualState;
+
+    public static AgentSessionVisualState ResolveVisualState(AgentHookEvent? ev)
+    {
+        if (ev is null) return AgentSessionVisualState.Hidden;
+        string s = (ev.Status ?? string.Empty).Trim().ToLowerInvariant();
+        if (ev.RequiresApproval || s.Contains("approv") || s.Contains("wait") || s.Contains("input") || s.Contains("confirm"))
+            return AgentSessionVisualState.WaitingApproval;
+        if (IsRunningEvent(ev))
+            return AgentSessionVisualState.Working;
+        if (s is "done" or "complete" or "completed" or "finished" or "success" or "succeeded")
+            return AgentSessionVisualState.Done;
+        return AgentSessionVisualState.Hidden;
+    }
 
     public void ApplyEventForState(AgentHookEvent ev)
     {
         _lastAgentName = ev.Agent ?? string.Empty;
         _lastAgentStatus = ev.Status ?? string.Empty;
+        LastEventUtc = DateTimeOffset.UtcNow;
+        var visual = ResolveVisualState(ev);
+        Interlocked.Exchange(ref _visualState, (int)visual);
         if (IsRunningEvent(ev))
         {
             Interlocked.Exchange(ref _activeTaskCount, 1);
-            Interlocked.Exchange(ref _pendingApprovalFlag, ev.RequiresApproval ? 1 : 0);
+            Interlocked.Exchange(ref _pendingApprovalFlag, ev.RequiresApproval || visual == AgentSessionVisualState.WaitingApproval ? 1 : 0);
         }
         else
         {

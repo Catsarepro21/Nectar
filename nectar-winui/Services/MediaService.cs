@@ -52,17 +52,55 @@ public sealed class MediaService : IDisposable
         }
     }
 
+    public bool IgnoreNoisyBrowserSessions { get; set; } = true;
+
+    public void AddBlockedApp(string appPattern)
+    {
+        if (string.IsNullOrWhiteSpace(appPattern)) return;
+        lock (_filterSync) _blockedApps.Add(appPattern.Trim());
+        if (_manager is not null)
+        {
+            AttachSession(SelectBestSession(_manager));
+            _ = RefreshSnapshotAsync();
+        }
+    }
+
+    public void RemoveBlockedApp(string appPattern)
+    {
+        if (string.IsNullOrWhiteSpace(appPattern)) return;
+        lock (_filterSync) _blockedApps.Remove(appPattern.Trim());
+        if (_manager is not null)
+        {
+            AttachSession(SelectBestSession(_manager));
+            _ = RefreshSnapshotAsync();
+        }
+    }
+
     public bool IsBlockedApp(string? sourceAppId)
     {
         if (string.IsNullOrWhiteSpace(sourceAppId)) return false;
         lock (_filterSync)
         {
-            foreach (string b in _blockedApps)
-            {
-                if (sourceAppId.Contains(b, StringComparison.OrdinalIgnoreCase)) return true;
-            }
+            return MediaSourceFilter.ShouldIgnoreSource(
+                sourceAppId,
+                _blockedApps,
+                isPlaying: true,
+                title: "active",
+                ignoreMutedOrIdleBrowsers: false);
         }
-        return false;
+    }
+
+    private bool ShouldIgnoreSession(string? sourceAppId, bool isPlaying, string? title)
+    {
+        lock (_filterSync)
+        {
+            return MediaSourceFilter.ShouldIgnoreSource(
+                sourceAppId,
+                _blockedApps,
+                isPlaying: isPlaying,
+                title: title,
+                ignoreMutedOrIdleBrowsers: IgnoreNoisyBrowserSessions);
+        }
     }
 
     private GlobalSystemMediaTransportControlsSession? SelectBestSession(GlobalSystemMediaTransportControlsSessionManager manager)
@@ -243,14 +281,13 @@ public sealed class MediaService : IDisposable
             TimeSpan position = tl.Position > tl.StartTime ? tl.Position - tl.StartTime : TimeSpan.Zero;
 
             string sourceApp = session.SourceAppUserModelId ?? string.Empty;
-            if (IsBlockedApp(sourceApp))
+            string title = props?.Title ?? string.Empty;
+            if (ShouldIgnoreSession(sourceApp, isPlaying, title))
             {
                 Current = new MediaSnapshot(false, false, string.Empty, string.Empty, TimeSpan.Zero, TimeSpan.Zero, null);
                 MediaChanged?.Invoke(this, Current);
                 return;
             }
-
-            string title = props?.Title ?? string.Empty;
             string artist = props?.Artist ?? string.Empty;
             Current = new MediaSnapshot(
                 HasSession: true,

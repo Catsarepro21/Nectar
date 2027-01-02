@@ -106,6 +106,20 @@ public sealed class AltTabHookService : IDisposable
     /// Emergency recovery: completely unregisters Nectar's global WH_KEYBOARD_LL hook
     /// and disables all global keyboard interception so native Windows behavior is restored.
     /// </summary>
+    /// <summary>
+    /// Emergency recovery for the current session: releases the global WH_KEYBOARD_LL hook
+    /// and disables live interception without overwriting the user's persisted hotkey/switcher settings.
+    /// </summary>
+    public void EmergencySuspendForSession()
+    {
+        StopIntercepting();
+        UninstallHook();
+        _ui?.TryEnqueue(() => _window?.CancelAndHide());
+        ExplorerTools.Stop();
+        MagneticEdges.Enable(false);
+        Nectar.WinUI.Windows.SaveDrop.Configure(false);
+    }
+
     public void EmergencyDisableAllHooks()
     {
         StopIntercepting();

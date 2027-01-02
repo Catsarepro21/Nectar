@@ -65,6 +65,7 @@ public sealed class NectarSettingsSnapshot
     public string SpotlightHotkeyPreset { get; set; } = nameof(Services.SpotlightHotkeyPreset.Disabled);
     public string DockVisibilityMode { get; set; } = nameof(Services.DockVisibilityMode.SmartAutoHide);
     public string NotchVisibilityMode { get; set; } = nameof(Services.NotchVisibilityMode.SmartAutoHide);
+    public bool ThinStripRestingMode { get; set; }
     public string DropTabStyle { get; set; } = nameof(Services.DropTabStyle.PeerAvatars);
     public string PhoneTabStyle { get; set; } = nameof(Services.PhoneTabStyle.LockscreenPreview);
     public bool SuppressNativeToasts { get; set; }
@@ -123,6 +124,7 @@ public sealed class SettingsService
     private bool _suppressAutoSave;
     private GlassPresetId _activePreset = GlassPresetId.FrostedGlass;
     private NotchVisibilityMode _notchVisibilityMode = NotchVisibilityMode.SmartAutoHide;
+    private bool _thinStripRestingMode;
     private DropTabStyle _dropTabStyle = DropTabStyle.PeerAvatars;
     private PhoneTabStyle _phoneTabStyle = PhoneTabStyle.LockscreenPreview;
     private DateTimeOffset? _sideStoreLastRefreshUtc;
@@ -185,6 +187,7 @@ public sealed class SettingsService
 
     public event EventHandler<GlassPresetSpec>? PresetChanged;
     public event EventHandler<NotchVisibilityMode>? NotchVisibilityModeChanged;
+    public event EventHandler<bool>? ThinStripRestingModeChanged;
     public event EventHandler? DisplayPreferencesChanged;
 
     public bool ExcludeNotchFromCapture
@@ -369,6 +372,18 @@ public sealed class SettingsService
         }
     }
 
+    public bool ThinStripRestingMode
+    {
+        get => _thinStripRestingMode;
+        set
+        {
+            if (_thinStripRestingMode == value) return;
+            _thinStripRestingMode = value;
+            ThinStripRestingModeChanged?.Invoke(this, _thinStripRestingMode);
+            SaveToDisk();
+        }
+    }
+
     public void SelectPreset(GlassPresetId id)
     {
         if (_activePreset == id) return;
@@ -517,6 +532,7 @@ public sealed class SettingsService
             SpotlightHotkeyPreset = App.AltTabHook.SpotlightHotkeyPreset.ToString(),
             DockVisibilityMode = App.Dock.VisibilityMode.ToString(),
             NotchVisibilityMode = _notchVisibilityMode.ToString(),
+            ThinStripRestingMode = _thinStripRestingMode,
             DropTabStyle = _dropTabStyle.ToString(),
             PhoneTabStyle = _phoneTabStyle.ToString(),
             SuppressNativeToasts = App.Notifications.SuppressNativeToasts,
@@ -632,6 +648,7 @@ public sealed class SettingsService
             {
                 NotchVisibilityMode = notchMode;
             }
+            ThinStripRestingMode = snap.ThinStripRestingMode;
 
             if (Enum.TryParse<DropTabStyle>(snap.DropTabStyle, ignoreCase: true, out var dropStyle))
             {

@@ -192,9 +192,10 @@ public sealed class TaskbarService : IDisposable
     {
         _hideTaskbar = false;
         Restore();
-        try { App.AltTabHook.EmergencyDisableAllHooks(); }
+        try { App.AltTabHook.EmergencySuspendForSession(); }
         finally
         {
+            // Persist ONLY HideTaskbar = false; never wipe AltTab/WinKey/hotkey presets on disk.
             App.Settings.SaveToDisk();
             HideTaskbarChanged?.Invoke(this, false);
         }
