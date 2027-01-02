@@ -1356,7 +1356,7 @@
                     <!-- TAB 5: DROP (Dedicated Full-Width AirDrop / NekoDrop Radar & Instant Drop Prompt) -->
                     <Grid x:Name="PanelDrop" Grid.Row="1" Visibility="Collapsed" Padding="6,4,6,6">
                         <!-- STYLE A: Full-Width AirDrop Prompt + Prominent Peer Avatars + Send Pill + Hold on Shelf Target -->
-                        <Grid x:Name="DropAvatarsView" Visibility="Visible" RowSpacing="8">
+                        <Grid x:Name="DropAvatarsView" Visibility="Visible" RowSpacing="4">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />

@@ -182,7 +182,7 @@ public sealed partial class IslandWindow : Window
             ConfigureObsidianAcrylic();
 
             // Enable Translation on each tab panel for lightweight GPU transitions
-            foreach (var p in new FrameworkElement[] { PanelStatus, PanelMedia, PanelControls, PanelClips, PanelFocus, PanelDrop, PanelAlerts, PanelCalendar, PanelPhone })
+            foreach (var p in new FrameworkElement[] { PanelStatus, PanelMedia, PanelControls, PanelClips, PanelFocus, PanelShelf, PanelDrop, PanelAlerts, PanelCalendar, PanelPhone })
             {
                 ElementCompositionPreview.SetIsTranslationEnabled(p, true);
             }
@@ -844,11 +844,11 @@ public sealed partial class IslandWindow : Window
         2 => _cachedBrightnessSupported ? 248.0 : 210.0, // Controls (clean 3-row layout, auto-tightens if Brightness hidden)
         3 => App.ClipboardHistory.Entries.Count == 0 ? 196.0 : 274.0, // Clips
         4 => 188.0, // Focus
-        5 => App.Settings.DropTabStyle == DropTabStyle.MinimalistRipple ? 196.0 : 188.0, // Drop
+        5 => 196.0, // Drop (full-width AirDrop radar + peer avatars + Hold on Shelf)
         6 => 264.0, // Alerts Inbox
         7 => 268.0, // Calendar Agenda
         8 => App.Settings.PhoneTabStyle == PhoneTabStyle.CompactBar ? 136.0 : 186.0, // Phone
-        9 => 196.0, // Shelf (Obsidian Liquid Glass card strip)
+        9 => 212.0, // Shelf (Obsidian Liquid Glass card strip with filename + size)
         _ => 192.0
     };
 
@@ -3867,7 +3867,7 @@ public sealed partial class IslandWindow : Window
 
             // Generous Obsidian Liquid Glass card (144x104)
             var cardGrid = new Grid { Width = 144, Height = 104 };
-            cardGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(60) });
+            cardGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(54) });
             cardGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
             // Preview area (crisp thumbnail for images or FileBadgeService icon incl. red PDF badge)
@@ -3991,7 +3991,7 @@ public sealed partial class IslandWindow : Window
             var metaStack = new StackPanel
             {
                 Spacing = 1,
-                Padding = new Thickness(8, 5, 8, 6),
+                Padding = new Thickness(8, 3, 8, 4),
                 VerticalAlignment = VerticalAlignment.Center
             };
             var nameText = new TextBlock
@@ -4288,7 +4288,7 @@ public sealed partial class IslandWindow : Window
                 }
             };
 
-            var stack = new StackPanel { Spacing = 5, HorizontalAlignment = HorizontalAlignment.Center };
+            var stack = new StackPanel { Spacing = 3, HorizontalAlignment = HorizontalAlignment.Center };
             stack.Children.Add(emptyCircle);
             stack.Children.Add(new TextBlock
             {
