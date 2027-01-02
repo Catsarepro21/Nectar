@@ -4018,7 +4018,7 @@ public sealed partial class IslandWindow : Window
             };
             var sizeTb = new TextBlock
             {
-                Text = string.IsNullOrEmpty(sizeLabel) ? badgeSpec.Tag : sizeLabel,
+                Text = string.IsNullOrEmpty(sizeLabel) ? badgeSpec.Label : sizeLabel,
                 FontFamily = new FontFamily("Segoe UI Variable"),
                 FontSize = 9.5,
                 Foreground = new SolidColorBrush(Color.FromArgb(255, 148, 163, 184)),
