@@ -1,0 +1,53 @@
+name: WinUI distinct-version upgrade
+on:
+  push:
+    branches: [feat/winui3-shell]
+    paths:
+      - '.github/workflows/winui-upgrade.yml'
+      - 'nectar-winui/release-pipeline/test-install-lifecycle.ps1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 6a2ca8cbaf4acf526c87f4491e720fa145310298
+          path: previous-release
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build and package distinct versions
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($entry in @(@{Source='previous-release'; Folder='baseline'}, @{Source='.'; Folder='candidate'})) {
+            $project = Join-Path $entry.Source 'nectar-winui/Nectar.WinUI.csproj'
+            dotnet restore $project -r win-x64
+            if ($LASTEXITCODE -ne 0) { throw 'Restore failed' }
+            dotnet build $project -c Release -p:Platform=x64 --no-restore
+            if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+            $version = ([xml](Get-Content -Raw $project)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+            $commit = git -C $entry.Source rev-parse HEAD
+            $out = Get-ChildItem (Join-Path $entry.Source 'nectar-winui/bin') -Recurse -Filter Nectar.exe | Select-Object -First 1 -ExpandProperty DirectoryName
+            ./nectar-winui/release-pipeline/build-winui-release.ps1 -Version $version -Channel dev-unsigned -AllowUnsignedDev -CommitSha $commit -BuildDir $out -OutDir (Join-Path 'upgrade-results' $entry.Folder)
+          }
+      - name: Test actual upgrade and uninstall
+        shell: pwsh
+        run: |
+          $old = Get-Content upgrade-results/baseline/nectar-winui-manifest.json -Raw | ConvertFrom-Json
+          $new = Get-Content upgrade-results/candidate/nectar-winui-manifest.json -Raw | ConvertFrom-Json
+          ./nectar-winui/release-pipeline/test-install-lifecycle.ps1 -Package (Join-Path 'upgrade-results/candidate' $new.Assets[0].AssetName) -Sha256 $new.Assets[0].Sha256 -PreviousPackage (Join-Path 'upgrade-results/baseline' $old.Assets[0].AssetName) -PreviousSha256 $old.Assets[0].Sha256 -ReportPath upgrade-results/upgrade-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nectar-distinct-upgrade-report
+          path: |
+            upgrade-results/upgrade-report.json
+            upgrade-results/*/nectar-winui-manifest.json
+          if-no-files-found: warn

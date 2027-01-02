@@ -1,0 +1,8 @@
+<Window
+    x:Class="Nectar.WinUI.Windows.SubZeroVeilWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Nectar Sub-Zero Veil">
+
+    <Grid Background="#FF000000" IsHitTestVisible="False" />
+</Window>

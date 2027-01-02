@@ -1,47 +1,15 @@
-# AGENTS.md
+# AGENTS.md — Nectar WinUI 3 Contributor Guide
 
-Instructions for contributors and coding agents working in the Nectar repository.
+## Active Architecture
 
-## Repository layout
+- **Primary codebase:** `nectar-winui/` (C# 12, `.NET 8`, WinUI 3 / Windows App SDK 1.6, unpackaged x64).
+- **Unit tests:** `nectar-winui/Tests/Nectar.WinUI.Tests.csproj` (pure `net8.0` xUnit project linking pure-C# engine/service files from `nectar-winui/Services/`).
+- **Legacy archive:** `archive/legacy-tauri-vite/` (read-only historical Tauri v2 + React/Vite prototype — do not modify).
 
-- Root (`src/`, `src-tauri/`): Main Nectar desktop application (Tauri v2 + React/TypeScript, built with Bun and Cargo).
-- `installer-app/` (`installer-app/src/`, `installer-app/src-tauri/`): Standalone Windows custom installer application (Tauri v2 + React/TypeScript + Win32 Rust APIs, built with npm and Cargo).
+## Design & Engineering Invariants
 
-## Local verification
-
-### `installer-app`
-
-Run these commands inside `installer-app` to match `.github/workflows/installer-app.yml`:
-
-```bash
-cd installer-app
-npm ci
-npm run build
-npm run tauri build -- --no-bundle
-```
-
-What each step verifies:
-
-- `npm ci`: Installs exact dependencies from `installer-app/package-lock.json`.
-- `npm run build`: Runs `tsc && vite build` to verify TypeScript types and the Vite frontend bundle.
-- `npm run tauri build -- --no-bundle`: Compiles the Tauri v2 and Win32 Rust backend on Windows. If `installer-app/src-tauri/payload.zip` is absent, `installer-app/src-tauri/build.rs` automatically creates an empty placeholder `payload.zip` so compilation checks succeed without building the main app first.
-
-After `npm run tauri build -- --no-bundle` finishes on Windows, confirm the compiled binary exists at:
-
-```text
-installer-app/src-tauri/target/release/nectar-installer.exe
-```
-
-To package a real release payload instead of the placeholder, run `./installer-app/scripts/build-payload.ps1` from the repository root before building the installer.
-
-### Main desktop app
-
-See `CONTRIBUTING.md` and `.github/workflows/windows-dev.yml` for main app setup and checks:
-
-```bash
-bun install --frozen-lockfile
-node --test scripts/test-features.mjs
-npx tsc --noEmit
-bun run tauri build --no-bundle
-cd src-tauri && cargo test --locked --bin nectar -- --skip nectar_drop::
-```
+1. **Monochrome Obsidian Liquid Glass:** All translucent windows route through `DisplayMotionHelper.ApplyLiquidGlassMaterial(..., GlassSurfaceKind)` and `App.xaml` `ThemeDictionaries`. Never introduce default Windows blue accent controls.
+2. **180 Hz GPU-First Motion:** Prefer WinUI `Composition` (`Visual.Translation`, `Opacity`, `Scale`, `SpringVector3NaturalMotionAnimation`, `CompositionScopedBatch`) over UI-thread `CompositionTarget.Rendering` loops that call `SetWindowPos` or `SetWindowRgn`. Always respect `DisplayMotionHelper.IsReducedMotionEnabled()`.
+3. **Low Idle Overhead:** Use adaptive/demand-driven timer intervals when surfaces are hidden and dispose all Win32/OS handles (`Process`, GDI regions, DWM thumbnails, named pipes).
+4. **Hotkey & Recovery Safety:** Never bind `Ctrl+Shift+Space` (reserved for 1Password). Preserve `Ctrl+Alt+Shift+T` emergency restore (`TaskbarService.EmergencyRestore` + `AltTabHookService.EmergencyDisableAllHooks`).
+5. **CI Verification:** Every change to `nectar-winui/` must pass **WinUI 3 CI** (`dotnet test` + Release x64 build with 0 warnings / 0 errors + visual smoke capture `Failure Count: 0`).

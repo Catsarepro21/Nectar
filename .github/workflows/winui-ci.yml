@@ -1,0 +1,167 @@
+name: WinUI 3 CI
+
+on:
+  push:
+    paths:
+      - 'nectar-winui/**'
+      - 'nectar-nekodrop-plugin/**'
+      - '.github/workflows/winui-ci.yml'
+  pull_request:
+    paths:
+      - 'nectar-winui/**'
+      - 'nectar-nekodrop-plugin/**'
+      - '.github/workflows/winui-ci.yml'
+  workflow_dispatch:
+
+jobs:
+  build-winui:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Run WinUI unit tests
+        run: dotnet test nectar-winui/Tests/Nectar.WinUI.Tests.csproj -c Release --verbosity normal
+
+      - name: Restore WinUI 3 dependencies
+        run: dotnet restore nectar-winui/Nectar.WinUI.csproj -r win-x64
+
+      - name: Build unpackaged WinUI 3 (x64 Release)
+        run: dotnet build nectar-winui/Nectar.WinUI.csproj -c Release -p:Platform=x64 --no-restore
+
+      - name: Regression test local build with running executable locked
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem 'nectar-winui/bin' -Recurse -Filter 'Nectar.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'Missing original executable' }
+          $hash = (Get-FileHash -LiteralPath $exe.FullName).Hash
+          $stage = Join-Path $env:RUNNER_TEMP ('nectar local stage ' + [guid]::NewGuid().ToString('N'))
+          $guard = [IO.File]::Open($exe.FullName, 'Open', 'Read', 'Read')
+          try {
+            dotnet build nectar-winui/Nectar.WinUI.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained true --output "$stage"
+            if ($LASTEXITCODE -ne 0) { throw 'Staged build failed with original executable locked' }
+            foreach ($file in 'Nectar.exe','Nectar.dll','Nectar.deps.json','Nectar.runtimeconfig.json','Restore-Taskbar.exe','hostfxr.dll','coreclr.dll','Microsoft.ui.xaml.dll','WebView2Loader.dll','Assets/Map/map.html','Assets/Map/leaflet.js','Assets/Map/leaflet.css','scripts/measure-nectar-perf.ps1') {
+              if (-not (Test-Path -LiteralPath (Join-Path $stage $file) -PathType Leaf)) { throw "Missing staged $file" }
+            }
+            if ((Get-FileHash -LiteralPath $exe.FullName).Hash -ne $hash) { throw 'Original executable changed during staged build' }
+            Write-Host 'Locked executable regression passed.'
+          } finally {
+            $guard.Dispose()
+            if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+          }
+
+      - name: Stage build output
+        shell: pwsh
+        run: |
+          $outDir = Get-ChildItem -Path "nectar-winui/bin" -Recurse -Filter "Nectar.exe" | Select-Object -First 1 -ExpandProperty DirectoryName
+          if (-not $outDir) { throw "Nectar.exe was not found in nectar-winui/bin" }
+          New-Item -ItemType Directory -Path "nectar-winui-dist" -Force | Out-Null
+          Copy-Item -Path (Join-Path $outDir "*") -Destination "nectar-winui-dist" -Recurse -Force
+          Write-Host "Staged WinUI 3 output from $outDir"
+
+      - name: Upload Nectar WinUI 3 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nectar-winui-x64
+          path: nectar-winui-dist
+          retention-days: 14
+
+      - name: Build & package NekoDrop v3 integration plugin
+        shell: pwsh
+        run: |
+          dotnet publish nectar-nekodrop-plugin/nectar-nekodrop-plugin.csproj -c Release -r win-x64 --self-contained false -o plugin-stage
+          $pkgDir = "plugin-pkg"
+          New-Item -ItemType Directory -Path $pkgDir -Force | Out-Null
+          Copy-Item "nectar-nekodrop-plugin/plugin.json" -Destination (Join-Path $pkgDir "plugin.json") -Force
+          Copy-Item "plugin-stage/nectar-nekodrop-bridge.exe" -Destination (Join-Path $pkgDir "nectar-nekodrop-bridge.exe") -Force
+          $deps = Join-Path "plugin-stage" "nectar-nekodrop-bridge.deps.json"
+          if (Test-Path $deps) { Copy-Item $deps -Destination $pkgDir -Force }
+          $rc = Join-Path "plugin-stage" "nectar-nekodrop-bridge.runtimeconfig.json"
+          if (Test-Path $rc) { Copy-Item $rc -Destination $pkgDir -Force }
+          $dll = Join-Path "plugin-stage" "nectar-nekodrop-bridge.dll"
+          if (Test-Path $dll) { Copy-Item $dll -Destination $pkgDir -Force }
+          $artifactOut = "nectar-nekodrop-dist"
+          New-Item -ItemType Directory -Path $artifactOut -Force | Out-Null
+          $outZip = Join-Path $artifactOut "com.catsarepro.nectar-bridge-1.0.0.nekoplugin"
+          if (Test-Path $outZip) { Remove-Item $outZip -Force }
+          Compress-Archive -Path (Join-Path $pkgDir "*") -DestinationPath $outZip -Force
+          Copy-Item "nectar-nekodrop-plugin/nectar-obsidian.nekotheme" -Destination (Join-Path $artifactOut "nectar-obsidian.nekotheme") -Force
+          Write-Host "Packaged $outZip and nectar-obsidian.nekotheme"
+
+      - name: Upload NekoDrop plugin & theme artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nectar-nekodrop-plugin
+          path: nectar-nekodrop-dist/
+          retention-days: 14
+
+      - name: Verify portable installation and measure warm idle
+        shell: pwsh
+        run: ./nectar-winui/release-pipeline/test-portable.ps1 -BuildDir nectar-winui-dist -OutDir candidate
+
+      - name: Build separate visual test executable
+        run: dotnet build nectar-winui/Nectar.WinUI.csproj -c Release -p:Platform=x64 -p:NectarVisualSmoke=true --no-restore --no-incremental
+
+      - name: Visual smoke test & screenshot capture
+        shell: pwsh
+        env:
+          NECTAR_VISUAL_SMOKE: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $PWD 'smoke-artifacts'
+          New-Item -ItemType Directory -Path $out -Force | Out-Null
+          $log = Join-Path $env:LOCALAPPDATA 'Nectar/winui.log'
+          $exe = Get-ChildItem 'nectar-winui/bin' -Recurse -Filter 'Nectar.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'Missing visual test executable' }
+          $process = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru -RedirectStandardOutput "$out/stdout.log" -RedirectStandardError "$out/stderr.log"
+          try {
+            $deadline = [DateTime]::UtcNow.AddSeconds(300)
+            while (-not (Test-Path "$out/complete.txt")) {
+              if (Test-Path "$out/failed.txt") { throw (Get-Content "$out/failed.txt" -Raw) }
+              if ($process.HasExited) { throw "Exited before capture completed ($($process.ExitCode))" }
+              if ([DateTime]::UtcNow -ge $deadline) { throw 'Timed out waiting for visual checks' }
+              Start-Sleep -Milliseconds 250
+            }
+            $tabs = 'status','media','controls','clips','focus','drop','alerts','calendar','phone'
+            $hashes = foreach ($tab in $tabs) { (Get-FileHash -LiteralPath "$out/island-tab-$tab.png").Hash }
+            if (($hashes | Sort-Object -Unique).Count -ne $tabs.Count) { throw 'Duplicate notch panels captured' }
+            foreach ($name in 'ci-settings-general','ci-settings-appearance','ci-settings-shell','ci-settings-connections','ci-settings-updates','ci-gesture-practice','ci-setup','ci-diagnostics','ci-desktop-tools','ci-search-dock','ci-browse-share','ci-radial-ring','ci-alttab','ci-brightness-flyout','ci-volume','island-collapsed','dock-bottom') {
+              if ((Get-Item "$out/$name.png").Length -eq 0) { throw "Empty capture $name" }
+            }
+            if ((Test-Path $log) -and (Select-String -LiteralPath $log -Pattern 'UnhandledException|ctor error:' -Quiet)) {
+              throw 'Nectar logged a constructor or unhandled error'
+            }
+            if ($process.HasExited) { throw "Nectar exited during verification ($($process.ExitCode))" }
+            Write-Host "Failure Count: 0"
+            "### Visual checks passed — nine distinct tabs, gesture layout and Settings" >> $env:GITHUB_STEP_SUMMARY
+            Get-Content "$out/motion.txt","$out/recovery.txt","$out/repeat-scenes.txt" >> $env:GITHUB_STEP_SUMMARY
+          } catch {
+            Write-Host "Failure Count: 1"
+            throw
+          } finally {
+            if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit(5000) | Out-Null }
+            $process.Dispose()
+            if (Test-Path $log) { Copy-Item -LiteralPath $log -Destination "$out/winui.log" }
+          }
+
+      - name: Upload smoke-test screenshots & logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nectar-winui-screenshots
+          path: smoke-artifacts/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload unsigned portable candidate and measurements
+        uses: actions/upload-artifact@v4
+        with:
+          name: nectar-portable-test-x64
+          path: candidate/
+          retention-days: 14
+          if-no-files-found: error

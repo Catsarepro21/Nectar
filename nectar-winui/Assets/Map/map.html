@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="./leaflet.css" />
+  <style>
+    html, body, #map {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: #080A0F;
+      font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;
+    }
+    body.light-theme, body.light-theme #map {
+      background: #F1F5F9;
+    }
+    body.dark-theme .leaflet-tile-pane {
+      filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(88%) saturate(70%);
+    }
+    .leaflet-control-attribution {
+      background: rgba(11, 13, 18, 0.78) !important;
+      color: #CBD5E1 !important;
+      font-size: 10.5px !important;
+      padding: 2px 7px !important;
+      border-top-left-radius: 6px;
+    }
+    .leaflet-control-attribution a {
+      color: #E2E8F0 !important;
+    }
+    body.light-theme .leaflet-control-attribution {
+      background: rgba(255, 255, 255, 0.85) !important;
+      color: #334155 !important;
+    }
+    body.light-theme .leaflet-control-attribution a {
+      color: #0F172A !important;
+    }
+    .nectar-pin {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(15, 19, 28, 0.92);
+      color: #F5F7FA;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      font-size: 11px;
+      white-space: nowrap;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+    }
+    .nectar-pin.selected {
+      background: #F5F7FA;
+      color: #0B0D12;
+      border-color: #FFFFFF;
+      font-weight: 600;
+    }
+    .nectar-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #86EFAC;
+      flex-shrink: 0;
+    }
+    .nectar-dot.Stale { background: #FBBF24; }
+    .nectar-dot.Offline, .nectar-dot.Unknown { background: #64748B; }
+  </style>
+</head>
+<body class="dark-theme">
+  <div id="map"></div>
+  <script src="./leaflet.js"></script>
+  <script>
+    (function () {
+      function postToHost(payload) {
+        try {
+          if (window.chrome && window.chrome.webview) {
+            window.chrome.webview.postMessage(JSON.stringify(payload));
+          }
+        } catch (_) {}
+      }
+
+      window.addEventListener('error', function (ev) {
+        postToHost({ type: 'initerror', message: ev && ev.message ? ev.message : 'Map script error' });
+      });
+
+      if (typeof L === 'undefined') {
+        postToHost({ type: 'initerror', message: 'Local Leaflet library failed to load.' });
+        return;
+      }
+
+      // Neutral world view — never hardcoded to any personal city or region
+      const map = L.map('map', {
+        zoomControl: true,
+        attributionControl: true,
+        worldCopyJump: true
+      }).setView([20, 0], 2);
+
+      let tileErrors = 0;
+      let tilesLoaded = 0;
+      let tileFailureNotified = false;
+      let retryPending = false;
+      let hasInitialViewport = false;
+      let userMovedMap = false;
+
+      map.on('dragstart zoomstart', function () {
+        userMovedMap = true;
+      });
+
+      const tileLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
+      });
+
+      tileLayer.on('tileload', function () {
+        retryPending = false;
+        tilesLoaded++;
+        tileErrors = 0;
+        if (tileFailureNotified) {
+          tileFailureNotified = false;
+          postToHost({ type: 'tilerecovered', tilesLoaded: tilesLoaded });
+        }
+      });
+
+      tileLayer.on('tileerror', function () {
+        tileErrors++;
+        if (tileErrors >= 4 && (!tileFailureNotified || retryPending)) {
+          retryPending = false;
+          tileFailureNotified = true;
+          postToHost({ type: 'tileerror', count: tileErrors, hadPriorTiles: tilesLoaded > 0 });
+        }
+      });
+
+      window.retryTiles = function () {
+        tileErrors = 0;
+        // Keep tileFailureNotified=true so the first successful tileload emits tilerecovered
+        retryPending = true;
+        tileLayer.redraw();
+      };
+
+      tileLayer.addTo(map);
+      const layerGroup = L.layerGroup().addTo(map);
+
+      window.setMapTheme = function (isDark) {
+        document.body.className = isDark ? 'dark-theme' : 'light-theme';
+      };
+
+      window.updateDevices = function (devices, selectedId, flyTo) {
+        layerGroup.clearLayers();
+        if (!devices || devices.length === 0) return;
+
+        let target = null;
+        const bounds = [];
+
+        devices.forEach(function (d) {
+          if (typeof d.lat !== 'number' || typeof d.lon !== 'number') return;
+          bounds.push([d.lat, d.lon]);
+          const isSel = d.id === selectedId || d.selected;
+          if (isSel) target = d;
+
+          L.circle([d.lat, d.lon], {
+            radius: Math.max(10, Math.min(d.acc || 25, 2500)),
+            color: isSel ? '#E5E7EB' : '#64748B',
+            weight: 1,
+            fillColor: isSel ? '#E5E7EB' : '#64748B',
+            fillOpacity: isSel ? 0.16 : 0.08
+          }).addTo(layerGroup);
+
+          const safeName = String(d.name || 'Device').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+          const icon = L.divIcon({
+            className: '',
+            html: '<div class="nectar-pin ' + (isSel ? 'selected' : '') + '"><span class="nectar-dot ' + d.freshness + '"></span><span>' + safeName + '</span></div>',
+            iconAnchor: [14, 14]
+          });
+
+          const m = L.marker([d.lat, d.lon], { icon: icon }).addTo(layerGroup);
+          m.on('click', function () {
+            postToHost({ type: 'select', id: d.id });
+          });
+        });
+
+        if (!hasInitialViewport && bounds.length > 0) {
+          hasInitialViewport = true;
+          if (bounds.length === 1) {
+            map.setView(bounds[0], 15, { animate: false });
+          } else {
+            map.fitBounds(bounds, { padding: [48, 48], maxZoom: 15 });
+          }
+          return;
+        }
+
+        if (flyTo && target) {
+          map.flyTo([target.lat, target.lon], Math.max(map.getZoom(), 15), { duration: 0.65 });
+        } else if (!userMovedMap && target && !hasInitialViewport) {
+          map.setView([target.lat, target.lon], 15);
+        }
+      };
+
+      postToHost({ type: 'ready' });
+    })();
+  </script>
+</body>
+</html>

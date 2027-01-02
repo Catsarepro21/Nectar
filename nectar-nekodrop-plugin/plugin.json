@@ -1,0 +1,19 @@
+{
+  "api": 3,
+  "id": "com.catsarepro.nectar-bridge",
+  "name": "Nectar Bridge",
+  "version": "1.0.0",
+  "kind": "integration",
+  "category": "integration",
+  "minNekodrop": "3.0.0",
+  "description": "Forwards sanitized NekoDrop v3 service and radio readiness snapshots to Nectar on 127.0.0.1 with zero idle polling.",
+  "entry": {
+    "type": "exe",
+    "program": "nectar-nekodrop-bridge.exe"
+  },
+  "permissions": [
+    "local-apps",
+    "service-state",
+    "network-events"
+  ]
+}

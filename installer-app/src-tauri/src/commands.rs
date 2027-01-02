@@ -111,7 +111,7 @@ pub async fn start_install(
 
     let app_extract = app.clone();
     let install_path_extract = install_path.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    let installed_entries = tauri::async_runtime::spawn_blocking(move || {
         crate::payload::extract(&install_path_extract, |p, msg| {
             let _ = app_extract.emit(
                 "install-progress",
@@ -153,6 +153,7 @@ pub async fn start_install(
         install_path.join(".install-scope"),
         if all_users { "all-users" } else { "user" },
     );
+    let _ = crate::payload::write_install_manifest(&install_path, &installed_entries);
 
     let size_kb = dir_size_kb(&install_path);
     let uninstall_string = format!("\"{}\" --uninstall", uninstall_exe.to_string_lossy());
