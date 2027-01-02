@@ -217,9 +217,7 @@ public partial class App
         island.OpenExpandedTab(0, openedExternally: true);
         string[] names = ["status", "media", "controls", "clips", "focus", "drop", "alerts", "calendar", "phone", "shelf"];
         string smokePdf = Path.Combine(Path.GetTempPath(), "Nectar_Architecture_Brief.pdf");
-        if (!File.Exists(smokePdf)) File.WriteAllText(smokePdf, "%PDF-1.4
-%Nectar visual smoke fixture
-");
+        if (!File.Exists(smokePdf)) File.WriteAllText(smokePdf, "%PDF-1.4\n%Nectar visual smoke fixture\n");
         for (int index = 0; index < names.Length; index++)
         {
             if (index == 9)
